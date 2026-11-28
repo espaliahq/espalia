@@ -98,6 +98,15 @@ class Operations::TeamPlanning::EditPositionTest < ActiveSupport::TestCase
     assert_equal "2026-05-01", position[:target_start]
   end
 
+  should "move an undated seat from before the rule without asking for a date" do
+    @position = call(UndatedSeat, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id, level_id: @e2.level_id,
+                                  unit_id: @growth, fte: 1, basis: "new")[:position_id]
+
+    call(Operations::TeamPlanning::MovePosition, plan_id: @plan_id, scenario_id: @q1, position_id: @position, to_unit_id: @payments)
+    assert_equal [ @payments, nil ], position.values_at(:unit_id, :target_start)
+    assert_equal Operations::TeamPlanning::SetPosition::UNDATED, refusal(unit_id: @growth, fte: 0.5)
+  end
+
   should "take a new seat's start from a dated leaver it replaces" do
     call(Operations::TeamPlanning::SetDeparture, plan_id: @plan_id, scenario_id: @q1, person_id: @bo.id, position_id: @position,
                                                  leaves_on: "2026-04-30")

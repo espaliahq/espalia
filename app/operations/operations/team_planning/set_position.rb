@@ -72,13 +72,20 @@ class Operations::TeamPlanning::SetPosition < Operations::Base
   # them must never refuse.
   def start_date!(plan, position_id, end_state)
     stored = POSITION.end_state(end_state)
-    return if stored[:target_start] || stored[:basis] == "backfill"
+    return if stored[:target_start] || stored[:basis] == "backfill" || moved_only?(plan, position_id, stored)
+    raise Operations::Base::ParameterError, UNDATED if params[:position_id].nil?
 
     map = ::TeamPlanning::Resolution.new(context:, plan: TeamPlanningPlan.find(plan_id!), scenario_id: scenario_id!(:scenario_id)).structure(plan)
     position = map.positions.find { it.id == position_id }
     return if position && !undated?(map, position.with(fte: stored[:fte], target_start: nil))
 
     raise Operations::Base::ParameterError, UNDATED
+  end
+
+  # A move keeps every other field, and the ruling leaves moves alone.
+  def moved_only?(plan, position_id, stored)
+    current = winning_change(plan, position_id, POSITION.facet) or return false
+    POSITION.end_state(current.data).except(:unit_id) == stored.except(:unit_id)
   end
 
   def undated?(map, position)
