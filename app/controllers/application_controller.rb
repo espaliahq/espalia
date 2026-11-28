@@ -17,13 +17,64 @@ class ApplicationController < ActionController::Base
 
   before_action :authenticate_user!
   before_action :set_tenant
+  before_action :refuse_without_tenant
   before_action :enforce_impersonation_read_only
   around_action :wrap_with_audit_metadata
 
   rescue_from Pundit::NotAuthorizedError, with: :user_not_authorized
   rescue_from AccountGrants::Aggregate::LinkRefused, with: :link_refused
 
+  # The only actions a request with no tenant reaches, by controller path; every other is
+  # refused before its controller looks anything up. With no tenant, acts_as_tenant scopes
+  # no query, so a lookup there would read every tenant's rows. :all covers a gem's controller.
+  TENANTLESS = {
+    "home" => [ %w[show], "the landing page lists the account's own tenants, or none" ],
+    "notifications" => [ %w[index bell update read_all], "notifications belong to the account, not a tenant" ],
+    "settings/connected_clients" => [ %w[index destroy], "the account's own MCP tokens, found among its own" ],
+    "settings/notifications" => [ %w[show update], "the account's own notification preferences" ],
+    "settings/color_schemes" => [ %w[update], "the account's own display preference" ],
+    "users/tenant_switches" => [ %w[create], "choosing a tenant among the account's memberships" ],
+    "users/sessions" => [ :all, "signing in and out comes before any tenant" ],
+    "users/omniauth_callbacks" => [ :all, "signing in with Google comes before any tenant" ],
+    "devise/passwords" => [ :all, "resetting a password comes before any tenant" ],
+    "oauth/authorizations" => [ :all, "MCP consent names its tenant, which must be one of the account's memberships" ],
+    "mcp/approvals" => [ %w[show approve reject], "an approval names its tenant, and is found only among the account's own" ],
+    "impersonations" => [ %w[destroy], "stopping must work even when the membership ended mid-session" ],
+    "doorkeeper/applications" => [ :all, "the MCP client registry belongs to no tenant, and only global admins reach it" ]
+  }.freeze
+
+  NO_TENANT_MESSAGE = "That page belongs to a workspace your account isn't in."
+  CHOOSE_TENANT_MESSAGE = "You're no longer in that workspace. Choose one of yours from your account menu."
+
   private
+
+  # Refuses a request with no tenant before any controller callback can look up a record,
+  # with one answer for every path and id. An account whose session names a tenant it has
+  # left, but which holds others, is sent to choose one rather than moved silently.
+  def refuse_without_tenant
+    return if ActsAsTenant.current_tenant || tenantless_action?
+
+    if current_user && ActsAsTenant.without_tenant { current_user.tenants.exists? }
+      refuse_tenantless(CHOOSE_TENANT_MESSAGE, root_path)
+    else
+      refuse_tenantless(NO_TENANT_MESSAGE, root_path)
+    end
+  end
+
+  def tenantless_action?
+    actions, = TENANTLESS[controller_path]
+    actions == :all || actions&.include?(action_name)
+  end
+
+  def refuse_tenantless(message, location)
+    if turbo_frame_request?
+      render_turbo_frame_recovery(message)
+    elsif request.format.html?
+      redirect_to location, alert: message, status: :see_other
+    else
+      head :forbidden
+    end
+  end
 
   # Resolves the TenantUser the request should act as, honouring an active
   # impersonation session (see {Impersonatable}). Falls back to the real
