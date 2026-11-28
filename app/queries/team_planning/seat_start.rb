@@ -44,6 +44,9 @@ class TeamPlanning::SeatStart
     #   takes that open before it starts, each open until the day before
     attr_reader :bridges
 
+    # @return [Hash{String => TeamPlanning::Baseline::Position}] the map's positions by id
+    attr_reader :positions_by_id
+
     # @param map [TeamPlanning::Baseline::Map]
     def initialize(map)
       occupants = Hash.new { |hash, key| hash[key] = [] }
@@ -62,8 +65,8 @@ class TeamPlanning::SeatStart
         took.each { |hire, parts| taken[hire] += parts }
         left
       end
-      by_id = positions.index_by(&:id)
-      @starts = taken.to_h { |hire, parts| [ hire.id, hire_start(hire, parts, by_id) ] }
+      @positions_by_id = positions.index_by(&:id)
+      @starts = taken.to_h { |hire, parts| [ hire.id, hire_start(hire, parts, @positions_by_id) ] }
       @bridges = taken.flat_map { |hire, parts| bridged(parts, @starts[hire.id]) }
     end
 

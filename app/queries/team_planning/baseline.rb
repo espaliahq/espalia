@@ -191,7 +191,7 @@ class TeamPlanning::Baseline
     def started?(member, seats)
       return true unless step && member.placeholder?
 
-      position = member.memberships.lazy.filter_map { positions_by_id[it.position_id] if it.position_id }.first
+      position = member.memberships.lazy.filter_map { seats.positions_by_id[it.position_id] if it.position_id }.first
       position.nil? || seats.placeholder(position, member).started_in?(step)
     end
 
