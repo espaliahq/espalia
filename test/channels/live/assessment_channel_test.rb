@@ -4,6 +4,7 @@ require "test_helper"
 
 class Live::AssessmentChannelTest < ActionCable::Channel::TestCase
   include LiveChannelHelpers
+  include LiveTenantChannelFailures
 
   QUERIES_PER_MESSAGE = 6
 
@@ -92,4 +93,8 @@ class Live::AssessmentChannelTest < ActionCable::Channel::TestCase
       metadata: { tenant_id:, framework_id: @assignment.framework_id, person_id: @assessee.id }
     )
   end
+  def entitled_user = @manager
+  def parts = @parts
+  def rights_check = [ AssessmentPolicy, :show? ]
+  def remove_record! = ActsAsTenant.with_tenant(@tenant) { @assignment.destroy! }
 end

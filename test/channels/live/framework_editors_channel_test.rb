@@ -4,6 +4,7 @@ require "test_helper"
 
 class Live::FrameworkEditorsChannelTest < ActionCable::Channel::TestCase
   include LiveChannelHelpers
+  include LiveTenantChannelFailures
 
   QUERIES_PER_MESSAGE = 5
 
@@ -57,4 +58,11 @@ class Live::FrameworkEditorsChannelTest < ActionCable::Channel::TestCase
 
     assert_queries_per_message(QUERIES_PER_MESSAGE)
   end
+
+  private
+
+  def entitled_user = @entitled_user ||= @collaborator
+  def parts = @parts
+  def rights_check = [ FrameworkPolicy, :edit? ]
+  def remove_record! = ActsAsTenant.with_tenant(@tenant) { @framework.destroy! }
 end

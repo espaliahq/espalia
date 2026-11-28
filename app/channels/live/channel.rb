@@ -70,7 +70,7 @@ class Live::Channel < ActionCable::Channel::Base
   # @return [void]
   def subscribed
     @parts = verified_parts
-    return reject unless @parts && entitled?
+    return reject unless @parts && listening_allowed?
 
     stream_from self.class.stream_name(@parts), method(:relay), coder: ActiveSupport::JSON
   end
@@ -78,11 +78,22 @@ class Live::Channel < ActionCable::Channel::Base
   private
 
   def relay(message)
-    if entitled?
+    if listening_allowed?
       transmit message, via: "streamed from #{self.class.kind}"
     else
       stop_all_streams
     end
+  rescue => e
+    stop_all_streams
+    Rails.logger.warn("[#{self.class.name}] Relay failed: #{e.class}")
+  end
+
+  # A check that raises answers no: a refusal at subscribe, a stopped stream after.
+  def listening_allowed?
+    entitled?
+  rescue => e
+    Rails.logger.warn("[#{self.class.name}] Rights check failed: #{e.class}")
+    false
   end
 
   # @return [Boolean] whether `current_user` may receive this stream now
