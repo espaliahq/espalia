@@ -37,6 +37,21 @@ class TeamPlanning::SeatStart
     end
   end
 
+  # A placeholder hired into a backfill seat starts no earlier than the day
+  # after the leaver it replaces goes, so the plan never counts or pays both
+  # for the same day. A leaver with no date goes with the step, so leaves the
+  # seat's own start alone.
+  #
+  # @param map [TeamPlanning::Baseline::Map]
+  # @param position [TeamPlanning::Baseline::Position] the seat the placeholder fills
+  # @return [SeatStart]
+  def self.placeholder(map, position)
+    after = map.people.filter_map do |person|
+      TeamPlanning::Events::DepartureSet.leaving_date(person.departure[:leaves_on])&.next_day if person.leaving? && person.backfill_id == position.id
+    end.max
+    new(position, opens_on: [ position.opened_on, after ].compact.max)
+  end
+
   # @param member [TeamPlanning::Baseline::Member]
   # @return [Rational] the FTE the plan counts, 1 when nobody knows it
   def self.fte_of(member)

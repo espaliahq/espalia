@@ -181,7 +181,9 @@ class TeamPlanning::Baseline
     end
 
     # A placeholder hire fills the first position it is placed in, so it
-    # starts when that seat does; one in no position starts with the step.
+    # starts when that seat does, and never before a leaver it backfills has
+    # gone ({TeamPlanning::SeatStart.placeholder}); one in no position starts
+    # with the step.
     #
     # @param member [Member]
     # @return [Boolean] whether the person is in post by the step's last day
@@ -189,7 +191,7 @@ class TeamPlanning::Baseline
       return true unless step && member.placeholder?
 
       position = member.memberships.lazy.filter_map { positions_by_id[it.position_id] if it.position_id }.first
-      position.nil? || TeamPlanning::SeatStart.new(position).started_in?(step)
+      position.nil? || TeamPlanning::SeatStart.placeholder(self, position).started_in?(step)
     end
 
     # A leaver is still in post on their last day, so one leaving on or after

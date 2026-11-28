@@ -401,6 +401,27 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
     assert_equal({ "EUR" => 0r, "NZD" => 0r }, report.difference.native)
   end
 
+  should "start a placeholder hired into a backfill the day after its leaver goes, so the two never cost the same day" do
+    seat = open_position(basis: "backfill")
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+    operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: seat, allocation: 1 } ])
+    operation(Operations::TeamPlanning::SetDeparture, person_id: @ada.id, position_id: seat, leaves_on: "2026-07-01")
+    scenario = cost.scenario
+    ada, placeholder = lines(scenario, @ada.id).sole, lines(scenario, hire).sole
+
+    assert_equal [ BASE_ON..Date.new(2026, 7, 1), Date.new(2026, 7, 2)..Date.new(2026, 12, 31) ], [ ada.held, placeholder.held ]
+    assert_equal 100_000r, ada.amount + placeholder.amount
+  end
+
+  should "start a placeholder hired into a backfill with the step when its leaver has no date" do
+    seat = open_position(basis: "backfill")
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+    operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: seat, allocation: 1 } ])
+    operation(Operations::TeamPlanning::SetDeparture, person_id: @ada.id, position_id: seat)
+
+    assert_equal [ BASE_ON..Date.new(2026, 12, 31) ], lines(cost.scenario, hire).map(&:held)
+  end
+
   should "have a leaver with no date cost nothing in the step, and their backfill the whole of it" do
     seat = open_position(basis: "backfill")
     operation(Operations::TeamPlanning::SetDeparture, person_id: @ada.id, position_id: seat)
