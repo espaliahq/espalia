@@ -2123,10 +2123,13 @@ leaving on the step's last day counts in its end state and their backfill doesn'
 with no date goes with the step, and their backfill counts
 ([#476](https://github.com/espaliahq/espalia/issues/476)).
 
-A placeholder hire in a backfill seat follows the same rule in cost and capacity: it starts
-at the later of the seat's own start and the day after its leaver goes, so the plan never
-pays the leaver and their replacement for the same day. With an undated leaver it keeps the
-seat's own start.
+A placeholder hire in a backfill seat follows the same rule in cost and capacity, so the
+plan never counts or pays the leaver and their replacement for the same day. When the seat
+has room for the placeholder beside its leavers, as a 0.2 FTE hire beside a 0.8 leaver in a
+full-time seat does, it keeps the seat's own start. Otherwise it starts at the later of the
+seat's own start and the day after its last dated leaver goes. An undated leaver never holds
+it back. A placeholder starts whole, so with two leavers on different dates and no room the
+seat counts and costs less than it holds between the two dates.
 
 One edge stays as it is. Budget head counts take a position's FTE whatever its start, and
 the budget treats forecast rows as unfunded.

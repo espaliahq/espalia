@@ -230,6 +230,7 @@ class TeamPlanning::Capacity
     @positions = @rules = @own_levels = nil
     @overrides = @map.people.to_h { [ it.id, it.capacity_overrides ] }
     @live = @map.units.to_set(&:id)
+    @backfills = TeamPlanning::SeatStart::Backfills.new(@map)
     people = @map.people.map { person_seat(it) }
     seats = people + open_positions
     families = family_ids(seats)
@@ -248,7 +249,7 @@ class TeamPlanning::Capacity
     shares = member.memberships.empty? ? TeamPlanning::Baseline::Membership.shares([ TeamPlanning::Baseline::Membership.new(unit_id: nil, allocation: 1.0, role: nil) ]) : @map.counted_shares(member)
     places, reasons = shares.map { |placement, allocation, known| person_place(placement, allocation, known, own) }.transpose
     reasons = reasons.map { "leaving" } if @map.gone_by_end?(member)
-    reasons = reasons.map { "not_started" } unless @map.started?(member)
+    reasons = reasons.map { "not_started" } unless @map.started?(member, @backfills)
     (@own_levels ||= {})[member.id] = own.level&.level_id
     [ Model::Seat.new(id: member.id, kind: "person", fte:, fte_known:, places:), reasons ]
   end

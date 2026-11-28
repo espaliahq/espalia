@@ -417,6 +417,7 @@ class TeamPlanning::Cost
     @live = map.units.to_set(&:id)
     @rules = {}
     @positions = map.positions.index_by(&:id)
+    @backfills = TeamPlanning::SeatStart::Backfills.new(map)
     @cost_centres = TeamPlanning::PositionCostCentres.new(map, tenant_id: @plan.tenant_id, base: standing_base(map), titles:)
     people = map.people.flat_map { person_lines(it) }
     lines = people + open_lines(map)
@@ -528,11 +529,11 @@ class TeamPlanning::Cost
   end
 
   # A placeholder hire starts when the position it fills does, and never
-  # before a leaver it backfills has gone ({TeamPlanning::SeatStart.placeholder});
+  # before a leaver it backfills has gone ({TeamPlanning::SeatStart::Backfills#placeholder});
   # one in no position holds the whole step.
   def placeholder_held(member)
     position = member.memberships.lazy.filter_map { @positions[it.position_id] if it.position_id }.first
-    position ? TeamPlanning::SeatStart.placeholder(@map, position, member).held_in(@period) : @period
+    position ? @backfills.placeholder(position, member).held_in(@period) : @period
   end
 
   def fte_of(member)

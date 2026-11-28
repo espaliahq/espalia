@@ -425,6 +425,62 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
                  "the leaver's share opens after them"
   end
 
+  # Seat FTE, leavers as [person, FTE, last day], the placeholder's FTE, and
+  # the FTE-days the seat holds short: a placeholder with no room waits for
+  # its last leaver whole.
+  BACKFILL_MIXES = {
+    "a full-time leaver and a full-time placeholder" => [ 1, [ [ :ada, "1", "2026-07-01" ] ], 1, 0r ],
+    "a placeholder that fits beside its leaver" => [ 1, [ [ :ada, "0.8", "2026-07-01" ] ], 0.2, 0r ],
+    "a placeholder too big to fit beside its leaver" => [ 1, [ [ :ada, "0.8", "2026-07-01" ] ], 0.5, 0.2r * 182 ],
+    "two leavers and a placeholder with no room" => [ 1, [ [ :ada, "0.5", "2026-03-31" ], [ :dee, "0.5", "2026-09-30" ] ], 1, 0.5r * 183 ],
+    "two leavers and a placeholder the first leaver's share makes room for" =>
+      [ 1, [ [ :ada, "0.5", "2026-03-31" ], [ :dee, "0.5", "2026-09-30" ] ], 0.5, 0r ],
+    "a part-time seat" => [ 0.5, [ [ :ada, "0.5", "2026-07-01" ] ], 0.5, 0r ]
+  }.freeze
+
+  # Capacity's reasons for a place not counted in the step's end state; no
+  # capacity model is chosen here, so the rest read "no_model".
+  OUT_OF_POST = %w[leaving not_started].freeze
+
+  BACKFILL_MIXES.each do |mix, (seat_fte, leaving, hire_fte, short)|
+    should "never count or pay a backfill seat for more than it holds on any day, with #{mix}" do
+      seat = open_position(fte: seat_fte, basis: "backfill")
+      leavers = leaving.map do |name, fte, leaves_on|
+        person = instance_variable_get(:"@#{name}")
+        operation(Operations::TeamPlanning::SetPlanValue, person_id: person.id, field: "fte", value: fte)
+        operation(Operations::TeamPlanning::SetDeparture, person_id: person.id, position_id: seat, leaves_on:)
+        person.id
+      end
+      hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: hire_fte)[:placeholder_id]
+      operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: seat, allocation: 1 } ])
+      held = [ seat, hire, *leavers ].flat_map { lines(cost.scenario, it) }
+      counted = ->(day) { held.select { it.held&.cover?(day) }.sum(0r) { it.fte * it.fraction } }
+      year = BASE_ON..Date.new(2026, 12, 31)
+
+      year.each { |day| assert_operator counted.(day), :<=, Rational(seat_fte.to_s), "#{mix} on #{day}" }
+      assert_equal short, year.sum(0r) { |day| Rational(seat_fte.to_s) - counted.(day) }
+      held.group_by(&:currency).each do |currency, priced|
+        by_day = year.sum(0r) { |day| priced.select { it.held&.cover?(day) }.sum(0r) { it.yearly * it.fte * it.fraction / it.year_days } }
+        assert_equal by_day, priced.sum(0r, &:base), "#{mix} in #{currency}"
+      end
+      report = as_tenant { TeamPlanning::Capacity.split(context: context_for(@planner), plan: TeamPlanningPlan.find(@plan_id), scenario_id: @year) }.report
+      at_end = report.seats.select { [ seat, hire, *leavers ].include?(it.seat.id) }
+                     .sum(0r) { |row| row.places.reject { OUT_OF_POST.include?(it.reason) }.sum(0r) { row.seat.fte * it.place.allocation } }
+      assert_equal counted.(year.end), at_end, "capacity counts the seat as cost holds it on the step's last day"
+    end
+  end
+
+  should "price a position with no FTE recorded as a full-time seat" do
+    seat = TeamPlanning::Events::PositionSet.stub(:fte!, nil) { open_position(basis: "backfill") }
+    operation(Operations::TeamPlanning::SetDeparture, person_id: @ada.id, position_id: seat, leaves_on: "2026-07-01")
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+    operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: seat, allocation: 1 } ])
+
+    assert_equal [ Date.new(2026, 7, 2)..Date.new(2026, 12, 31) ], lines(cost.scenario, hire).map(&:held)
+    report = as_tenant { TeamPlanning::Capacity.split(context: context_for(@planner), plan: TeamPlanningPlan.find(@plan_id), scenario_id: @year) }.report
+    assert_not_includes report.seats.find { it.seat.id == hire }.places.map(&:reason), "not_started"
+  end
+
   should "start a placeholder hired into a backfill with the step when its leaver has no date" do
     seat = open_position(basis: "backfill")
     hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
