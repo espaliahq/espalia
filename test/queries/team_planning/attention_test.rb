@@ -40,6 +40,18 @@ class TeamPlanning::AttentionTest < ActiveSupport::TestCase
                                         .select { it.check == :late_hires }, "a start today has not passed"
   end
 
+  should "flag an open seat with no target start, naming a backfill as waiting for a leaving date, but not a dated or full one" do
+    seat = ->(id, basis: "new", **hiring) { B::Position.new(id:, role_id: nil, level_id: nil, unit_id: LIVE, fte: 1, basis:, role_name: "Engineer", level_name: nil, **hiring) }
+    positions = [ seat.("undated"), seat.("backfill", basis: "backfill"), seat.("dated", target_start: Date.new(2027, 4, 1)),
+                  seat.("held", hiring_status: "on_hold"), seat.("full") ]
+    placed = member.with(memberships: [ B::Membership.new(unit_id: LIVE, position_id: "full", allocation: 1, role: nil) ])
+    items = TeamPlanning::Attention.new(map(positions:, people: [ placed ]), {}).call.select { it.check == :undated_seats }
+
+    assert_equal [ [ "backfill", "position", "A backfill waiting for a leaving date" ], [ "held", "position", "No target start" ],
+                   [ "undated", "position", "No target start" ] ],
+                 items.map { [ it.subject_id, it.facet, it.reason ] }.sort
+  end
+
   should "mark a place that counts for no capacity, but not a leaver's, a forgotten override's or a closed position's" do
     position = SecureRandom.uuid_v7
     unclassified = { "no_model" => nil, "leaving" => nil, "override_unknown" => nil, "closed_position" => position }.map do |reason, position_id|
@@ -239,7 +251,8 @@ class TeamPlanning::AttentionTest < ActiveSupport::TestCase
 
   should "credit an open seat's own change when the report is a position" do
     position_id = SecureRandom.uuid_v7
-    position = B::Position.new(id: position_id, unit_id: LIVE, role_id: nil, level_id: nil, fte: 1, basis: "new", role_name: nil, level_name: nil)
+    position = B::Position.new(id: position_id, unit_id: LIVE, role_id: nil, level_id: nil, fte: 1, basis: "new", role_name: nil, level_name: nil,
+                               target_start: Date.new(2027, 1, 1))
     moved = change(TeamPlanning::Events::PositionSet, position_id)
     seat = priced_seat
     working = seat.places.first.figure.working.map { it.subject_id == REPORT ? it.with(subject_id: position_id) : it }
@@ -580,7 +593,7 @@ class TeamPlanning::AttentionTest < ActiveSupport::TestCase
 
   should "mark a manager or a manager's position that is no longer in the scenario" do
     position = B::Position.new(id: SecureRandom.uuid_v7, role_id: nil, level_id: LEVEL, unit_id: ROOT, fte: 1.0, basis: "new",
-                               role_name: nil, level_name: nil)
+                               role_name: nil, level_name: nil, target_start: Date.new(2027, 1, 1))
     under_seat = member(SecureRandom.uuid_v7, manager_position_id: position.id)
     elsewhere = member(SecureRandom.uuid_v7, places: [ [ ROOT, 1 ] ], manager_position_id: position.id)
     assert_empty reasons(map(positions: [ position ], people: [ member, under_seat, elsewhere ]))
