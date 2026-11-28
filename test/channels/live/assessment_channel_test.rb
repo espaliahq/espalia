@@ -1,0 +1,95 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+class Live::AssessmentChannelTest < ActionCable::Channel::TestCase
+  include LiveChannelHelpers
+
+  QUERIES_PER_MESSAGE = 6
+
+  setup do
+    @tenant = create(:tenant)
+    @manager = account_in(@tenant)
+    @assessee = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, manager: person_of(@manager, @tenant)) }
+    @assignment = ActsAsTenant.with_tenant(@tenant) do
+      create(:person_framework_assignment, tenant: @tenant, person_id: @assessee.id)
+    end
+    @parts = [ @tenant.id, @assignment.framework_id, @assessee.id ]
+  end
+
+  should "stream to the assessee's manager" do
+    subscribe_as(@manager, Live::AssessmentChannel.signed_name(*@parts))
+
+    assert subscription.confirmed?
+    assert_has_stream Live::AssessmentChannel.stream_name(@parts)
+    assert_relayed
+  end
+
+  should "refuse a member who may not see the assessment" do
+    assert_refuses(account_in(@tenant), Live::AssessmentChannel.signed_name(*@parts))
+  end
+
+  should "refuse an admin of another tenant holding a valid name" do
+    assert_refuses(account_in(create(:tenant), role: :admin), Live::AssessmentChannel.signed_name(*@parts))
+  end
+
+  should "refuse a name it did not sign for this channel" do
+    assert_refuses(@manager, *foreign_names(@parts))
+  end
+
+  should "stop streaming once the manager changes" do
+    subscribe_as(@manager, Live::AssessmentChannel.signed_name(*@parts))
+    ActsAsTenant.with_tenant(@tenant) { @assessee.update!(manager: nil) }
+
+    assert_cut_off
+  end
+
+  should "stop streaming once a rating delegation is revoked" do
+    delegate = account_in(@tenant)
+    delegation = ActsAsTenant.with_tenant(@tenant) do
+      create(:manager_assessment_delegation, tenant: @tenant, person_id: @assessee.id,
+        framework_id: @assignment.framework_id, delegate_person_id: person_of(delegate, @tenant).id)
+    end
+    subscribe_as(delegate, Live::AssessmentChannel.signed_name(*@parts))
+
+    assert_relayed
+
+    ActsAsTenant.with_tenant(@tenant) { delegation.update!(status: "revoked") }
+
+    assert_cut_off
+  end
+
+  should "check the rule with a pinned number of queries per message" do
+    subscribe_as(@manager, Live::AssessmentChannel.signed_name(*@parts))
+
+    assert_queries_per_message(QUERIES_PER_MESSAGE)
+  end
+
+  should "reach the manager when a projection runs outside any request" do
+    subscribe_as(@manager, Live::AssessmentChannel.signed_name(*@parts))
+    sent = []
+
+    assert_nil ActsAsTenant.current_tenant
+    Turbo::StreamsChannel.stub(:broadcast_replace_to, ->(name, **) { sent << name }) do
+      Live::AssessmentChannel.broadcast_sync(sync_event(tenant_id: @tenant.id))
+    end
+
+    assert_equal [ Live::AssessmentChannel.stream_name(@parts) ], sent
+    assert_has_stream sent.first
+  end
+
+  should "fail loudly when a broadcast has no tenant" do
+    assert_raises(Live::Channel::UnnamedStream) do
+      Live::AssessmentChannel.broadcast_sync(sync_event(tenant_id: nil))
+    end
+  end
+
+  private
+
+  def sync_event(tenant_id:)
+    PersonDevelopment::Events::ManagerRatingDelegated.new(
+      data: {},
+      metadata: { tenant_id:, framework_id: @assignment.framework_id, person_id: @assessee.id }
+    )
+  end
+end
