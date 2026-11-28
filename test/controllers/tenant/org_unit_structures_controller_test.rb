@@ -260,6 +260,22 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     assert_equal "Guild", drawer.at_css("input[name='names[#{@org[:squad]}]']")["value"]
   end
 
+  should "open the ordinary step from a link carrying nested junk where a choice belongs" do
+    junk = { "nested" => { "deeper" => "x" } }
+
+    get new_tenant_org_unit_structure_declaration_path(@org[:checkout], conversion: { @org[:squad] => junk })
+    assert_response :success
+    assert_equal "Squad", selected("conversion[#{@org[:squad]}]")
+
+    get new_tenant_org_unit_structure_declaration_path(@org[:checkout], fresh: 1, names: { @org[:squad] => junk })
+    assert_response :success
+    assert_equal "Squad", drawer.at_css("input[name='names[#{@org[:squad]}]']")["value"]
+
+    get new_tenant_org_unit_structure_declaration_path(@org[:checkout], fresh: 1, names: { @org[:squad] => [ "a", "b" ] })
+    assert_response :success
+    assert_equal "Squad", drawer.at_css("input[name='names[#{@org[:squad]}]']")["value"]
+  end
+
   context "as Checkout's owner" do
     setup do
       owner_user = create(:user)

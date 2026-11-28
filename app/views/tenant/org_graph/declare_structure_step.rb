@@ -80,7 +80,10 @@ class Views::Tenant::OrgGraph::DeclareStructureStep < Views::Tenant::OrgGraph::S
     end
   end
 
-  def first_name_sent = (@carried["names"].first if @carried["names"].is_a?(Array))
+  def first_name_sent
+    sent = @carried["names"].first if @carried["names"].is_a?(Array)
+    sent if sent.is_a?(String)
+  end
 
   def no_units = p(class: "text-sm text-default") { "No unit sits beneath #{@unit.name} yet, so none changes type." }
 end

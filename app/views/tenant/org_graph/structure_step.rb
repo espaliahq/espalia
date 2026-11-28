@@ -25,7 +25,8 @@ class Views::Tenant::OrgGraph::StructureStep < Views::Tenant::OrgGraph::UnitStep
   # @return [String, nil] what the refused write sent for this type
   def carried(field, type)
     sent = @carried[field]
-    sent[type.id].presence if sent.is_a?(Hash)
+    choice = sent[type.id] if sent.is_a?(Hash)
+    choice.presence if choice.is_a?(String)
   end
 
   # The carried choice when it is still offered, else the first fallback that is.
