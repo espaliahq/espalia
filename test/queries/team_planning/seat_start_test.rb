@@ -25,6 +25,20 @@ class TeamPlanning::SeatStartTest < ActiveSupport::TestCase
     assert_equal [ [ 1r, Date.new(2026, 4, 16) ] ], opens.(vacated.(1r, Date.new(2026, 4, 16)), vacated.(1r, Date.new(2026, 5, 16)))
   end
 
+  should "leave a placeholder no room beside an earlier step's leaver, so it waits for this step's" do
+    member = lambda do |id, departure: nil, placeholder: nil|
+      TeamPlanning::Baseline::Member.new(id:, title: nil, level: nil, manager_id: nil, cost_centre: nil, site: nil, country: nil, fte: 1/2r,
+                                         employment_type: nil, memberships: [ TeamPlanning::Baseline::Membership.new(unit_id: "u", allocation: 1.0, role: nil, position_id: "p") ],
+                                         departure:, placeholder:)
+    end
+    seat = position(vacated: [ TeamPlanning::Baseline::Vacated.new(fte: 1/2r, opens_on: Date.new(2026, 3, 2)) ])
+    hire = member.("hire", placeholder: "Engineer")
+    map = TeamPlanning::Baseline::Map.new(base_on: nil, known_on: nil, units: [], people: [ hire, member.("leaver", departure: { position_id: "p", leaves_on: "2026-05-15" }) ],
+                                          unassigned_ids: [], positions: [ seat ], names: {}, rules: nil)
+
+    assert_equal Date.new(2026, 5, 16), TeamPlanning::SeatStart::Backfills.new(map).placeholder(seat, hire).planned
+  end
+
   should "hold an undated seat for the whole step it is open in" do
     assert_equal STEP, start.held_in(STEP)
     assert_equal "opened", start.basis

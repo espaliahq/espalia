@@ -2127,9 +2127,11 @@ A placeholder hire in a backfill seat follows the same rule in cost and capacity
 plan never counts or pays the leaver and their replacement for the same day. When the seat
 has room for the placeholder beside its leavers, as a 0.2 FTE hire beside a 0.8 leaver in a
 full-time seat does, it keeps the seat's own start. Otherwise it starts at the later of the
-seat's own start and the day after its last dated leaver goes. An undated leaver never holds
-it back. A placeholder starts whole, so with two leavers on different dates and no room the
-seat counts and costs less than it holds between the two dates.
+seat's own start and the day after its last dated leaver goes. An undated leaver, and one
+who left in an earlier step, take their share of the room, since the seat holds that share
+open all step, but give the placeholder no day to wait for. A placeholder starts whole, so
+with two leavers on different dates and no room the seat counts and costs less than it holds
+between the two dates.
 
 One edge stays as it is. Budget head counts take a position's FTE whatever its start, and
 the budget treats forecast rows as unfunded.

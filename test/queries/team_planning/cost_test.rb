@@ -435,7 +435,8 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
     "two leavers and a placeholder with no room" => [ 1, [ [ :ada, "0.5", "2026-03-31" ], [ :dee, "0.5", "2026-09-30" ] ], 1, 0.5r * 183 ],
     "two leavers and a placeholder the first leaver's share makes room for" =>
       [ 1, [ [ :ada, "0.5", "2026-03-31" ], [ :dee, "0.5", "2026-09-30" ] ], 0.5, 0r ],
-    "a part-time seat" => [ 0.5, [ [ :ada, "0.5", "2026-07-01" ] ], 0.5, 0r ]
+    "a part-time seat" => [ 0.5, [ [ :ada, "0.5", "2026-07-01" ] ], 0.5, 0r ],
+    "an undated leaver beside a dated one" => [ 1, [ [ :ada, "0.5", nil ], [ :dee, "0.5", "2026-09-30" ] ], 0.5, 0r ]
   }.freeze
 
   # Capacity's reasons for a place not counted in the step's end state; no

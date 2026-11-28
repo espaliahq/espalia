@@ -37,7 +37,7 @@ class TeamPlanning::SeatStart
     end
   end
 
-  # Each backfill seat's dated leavers and occupants on one map, for
+  # Each backfill seat's leavers and occupants on one map, for
   # {#placeholder}. Build it once per map: a timeline asks about every
   # placeholder on every step.
   class Backfills
@@ -45,8 +45,10 @@ class TeamPlanning::SeatStart
     def initialize(map)
       seats = Hash.new { |hash, key| hash[key] = [ [], [] ] }
       map.people.each do |person|
-        leaves_on = (TeamPlanning::Events::DepartureSet.leaving_date(person.departure[:leaves_on]) if person.leaving? && person.backfill_id)
-        seats[person.backfill_id].first << [ TeamPlanning::SeatStart.fte_of(person), leaves_on.next_day ] if leaves_on
+        if person.leaving? && person.backfill_id
+          leaves_on = TeamPlanning::Events::DepartureSet.leaving_date(person.departure[:leaves_on])
+          seats[person.backfill_id].first << [ TeamPlanning::SeatStart.fte_of(person), leaves_on&.next_day ]
+        end
         TeamPlanning::Baseline::Membership.shares(person.memberships).each do |placement, share, _|
           next unless placement.position_id && placement.position_id != person.backfill_id
 
@@ -59,10 +61,11 @@ class TeamPlanning::SeatStart
     # A placeholder hired into a backfill seat starts no earlier than the
     # day after the leaver it replaces goes, so the plan never counts or
     # pays both for the same day. It waits only when the seat has no room
-    # for it beside its dated leavers and the occupants placed before it, as
-    # {SeatStart.openings} gives a leaver's share to the open part that
-    # follows them. An undated leaver goes with the step, and one who left
-    # in an earlier step is gone before it, so neither holds it back.
+    # for it beside its leavers and the occupants placed before it, as
+    # {SeatStart.openings} gives each leaver's share, and each earlier
+    # step's, to an open part of its own. Those parts with no date in the
+    # step are held all of it, so they take room but give it no day to wait
+    # for.
     #
     # With no room it waits for the last of its leavers, so between two
     # leavers' dates the seat counts and costs a little less than it holds.
@@ -73,12 +76,14 @@ class TeamPlanning::SeatStart
     def placeholder(position, member)
       leavers, occupants = @seats.fetch(position.id, [ [], [] ])
       mine = occupants.index { it.first == member.id }
-      return TeamPlanning::SeatStart.new(position) if leavers.empty? || mine.nil?
+      last_leaver = leavers.filter_map(&:last).max
+      return TeamPlanning::SeatStart.new(position) if last_leaver.nil? || mine.nil?
 
-      room = TeamPlanning::SeatStart.seat_fte(position) - leavers.sum(&:first) - occupants.first(mine).sum(&:last)
+      gone = position.vacated.sum(0r) { Rational(it.fte.to_s) }
+      room = TeamPlanning::SeatStart.seat_fte(position) - gone - leavers.sum(&:first) - occupants.first(mine).sum(&:last)
       return TeamPlanning::SeatStart.new(position) if room >= occupants[mine].last
 
-      TeamPlanning::SeatStart.new(position, opens_on: [ position.opened_on, leavers.map(&:last).max ].compact.max)
+      TeamPlanning::SeatStart.new(position, opens_on: [ position.opened_on, last_leaver ].compact.max)
     end
   end
 
