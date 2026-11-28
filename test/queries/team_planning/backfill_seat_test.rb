@@ -1,0 +1,186 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# What a backfill seat holds on each day of the second of two steps, with
+# leavers gone in the first, leaving in the second with or without a date,
+# people placed in it and placeholders hired into it, all built through the
+# operations ([#476](https://github.com/espaliahq/espalia/issues/476)).
+class TeamPlanning::BackfillSeatTest < ActiveSupport::TestCase
+  ESPALIA = { provider: "espalia", effective_on: "2025-12-01" }.freeze
+  SYSTEM = OrgGraph::Authorization::SYSTEM
+  BASE_ON = Date.new(2026, 1, 1)
+  STEP = Date.new(2027, 1, 1)..Date.new(2027, 12, 31)
+  OUT_OF_POST = %w[leaving not_started].freeze
+
+  setup do
+    @tenant = create(:tenant, :with_hibob_config)
+    @org = OrgGraph::CommandHandler.new(actor: SYSTEM)
+    structure = OrgGraph::StructureCommandHandler.new(actor: SYSTEM)
+    departments = SecureRandom.uuid_v7
+    @engineering = SecureRandom.uuid_v7
+
+    travel_to Time.utc(2025, 12, 15, 9)
+    as_tenant do
+      engineer = create(:framework_role, code: "E", name: "Software Engineer")
+      @e5 = create(:framework_level, role_id: engineer.role_id, ordinal: 5, title: "Senior SWE")
+      structure.define_taxonomy([ { level_id: departments, name: "Department" } ], effective_on: "2025-01-01")
+      structure.create_unit(@engineering, "Engineering", level_id: departments, effective_on: "2025-01-01")
+      add_pay_band!(level: @e5, location: nil, currency: "EUR", period: "year", minimum: 0, midpoint: 100_000, maximum: 200_000)
+      ReferenceCurrency.create!(currency: "EUR")
+      @planner = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant))
+      @plan_id = SecureRandom.uuid_v7
+      TeamPlanning::CommandHandler.new(actor: context_for(@planner)).create_plan(@plan_id, name: "Two years", base_on: BASE_ON)
+    end
+    @first = operation(Operations::TeamPlanning::ForkScenario, scenario_id: nil, relation: "then", name: "2026", ends_on: "2026-12-31")[:scenario_id]
+    @second = operation(Operations::TeamPlanning::ForkScenario, scenario_id: nil, parent_id: @first, relation: "then", name: "2027",
+                                                                ends_on: "2027-12-31")[:scenario_id]
+    operation(Operations::TeamPlanning::SetRule, scenario_id: @plan_id, rule: "time_to_hire", value: { days: "0" })
+  end
+
+  def as_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
+
+  def context_for(tenant_user) = AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: tenant_user.person)
+
+  def operation(operation, scenario_id: @second, **params)
+    as_tenant { operation.call(context: context_for(@planner), params: { plan_id: @plan_id, scenario_id:, **params }.compact) }
+  end
+
+  def engineer(fte)
+    as_tenant do
+      person = create(:person, tenant: @tenant)
+      @org.record_person(person.id, **ESPALIA, employment_status: "employed", title: "Software Engineer", level: "5", fte:)
+      @org.set_membership(person.id, @engineering, **ESPALIA, allocation: 1.0)
+      person.id
+    end
+  end
+
+  # A seat and what fills and empties it. Each leaver is [fte, kind, date]:
+  # kind :gone leaves in the first step, :leaving in the second, and a nil
+  # date is no date. Each person is [fte, share], placed in the seat for
+  # that share and in the unit for the rest. Each placeholder is its FTE.
+  #
+  # @return [Hash] the seat's id and the ids of everyone in it
+  def build(seat_fte:, leavers: [], people: [], placeholders: [])
+    seat = operation(Operations::TeamPlanning::SetPosition, scenario_id: @first, role_id: @e5.role_id, level_id: @e5.level_id,
+                                                            unit_id: @engineering, fte: seat_fte, basis: "backfill")[:position_id]
+    left = leavers.map do |fte, kind, leaves_on|
+      engineer(fte).tap { operation(Operations::TeamPlanning::SetDeparture, scenario_id: kind == :gone ? @first : @second, person_id: it, position_id: seat, leaves_on:) }
+    end
+    placed = people.map do |fte, share|
+      engineer(fte).tap do
+        rest = ([ { unit_id: @engineering, allocation: 1 - share } ] if share < 1)
+        operation(Operations::TeamPlanning::SetAssignment, person_id: it, placements: [ { position_id: seat, allocation: share }, *rest ])
+      end
+    end
+    hires = placeholders.map do |fte|
+      operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte:)[:placeholder_id].tap do
+        operation(Operations::TeamPlanning::SetAssignment, person_id: it, placements: [ { position_id: seat, allocation: 1 } ])
+      end
+    end
+    { seat:, fte: Rational(seat_fte.to_s), leavers: left, people: placed, placeholders: hires }
+  end
+
+  def figures
+    plan = TeamPlanningPlan.find(@plan_id)
+    as_tenant do
+      { cost: TeamPlanning::Cost.new(context: context_for(@planner), plan:, scenario_id: @second).call.scenario,
+        capacity: TeamPlanning::Capacity.split(context: context_for(@planner), plan:, scenario_id: @second).report }
+    end
+  end
+
+  # The seat's own open lines, and the lines of everyone placed in it or
+  # leaving it, in the seat's share only.
+  def held_lines(cost, seat)
+    ids = [ seat[:seat], *seat[:people], *seat[:placeholders] ]
+    cost.lines.select { (ids.include?(it.seat_id) && it.position_id == seat[:seat]) || seat[:leavers].include?(it.seat_id) }
+  end
+
+  def counted(lines, day) = lines.select { it.held&.cover?(day) }.sum(0r) { it.fte * it.fraction }
+
+  def counted_at_end(capacity, seat)
+    capacity.seats.sum(0r) do |row|
+      next 0r unless row.seat.id == seat[:seat] || seat.values_at(:people, :placeholders, :leavers).flatten.include?(row.seat.id)
+
+      places = row.places.reject { OUT_OF_POST.include?(it.reason) }
+      places = places.select { it.place.position_id == seat[:seat] } unless seat[:leavers].include?(row.seat.id)
+      places.sum(0r) { row.seat.fte * it.place.allocation }
+    end
+  end
+
+  def assert_holds_exactly(figures, seat, label)
+    lines = held_lines(figures[:cost], seat)
+    STEP.each { |day| assert_equal seat[:fte], counted(lines, day), "#{label} on #{day}" }
+    by_day = STEP.sum(0r) { |day| lines.select { it.held&.cover?(day) }.sum(0r) { it.yearly * it.fte * it.fraction / it.year_days } }
+    assert_equal by_day, lines.sum(0r, &:base), "#{label}: the base is its lines' days"
+    assert_equal counted(lines, STEP.end), counted_at_end(figures[:capacity], seat), "#{label}: capacity at the step's end"
+  end
+
+  should "hold a seat a leaver left in the first step, and another leaves in the second, exactly, with its placeholder after the second" do
+    seat = build(seat_fte: 1, leavers: [ [ 0.5, :gone, "2026-06-30" ], [ 0.5, :leaving, "2027-06-30" ] ], placeholders: [ 0.5 ])
+    result = figures
+
+    assert_holds_exactly(result, seat, "earlier, dated and a placeholder")
+    assert_equal [ Date.new(2027, 7, 1)..STEP.end ], result[:cost].lines.select { it.seat_id == seat[:placeholders].first }.map(&:held)
+    assert_equal [ STEP ], result[:cost].lines.select { it.seat_id == seat[:seat] }.map(&:held), "the first leaver's share is open all step"
+  end
+
+  should "price every occupant of an over-placed seat for its own days, the first placeholder after the leaver and the second from the start" do
+    seat = build(seat_fte: 1, leavers: [ [ 1, :leaving, "2027-06-30" ] ], placeholders: [ 1, 1 ])
+    first, second = seat[:placeholders].sort
+    result = figures
+    held = ->(id) { result[:cost].lines.select { it.seat_id == id }.map(&:held) }
+
+    assert_empty held.(seat[:seat]), "no open part is left, and none is negative"
+    assert_equal [ Date.new(2027, 7, 1)..STEP.end ], held.(first), "the first placeholder takes the leaver's share"
+    assert_equal [ STEP ], held.(second), "the second finds no part left, so holds the seat from its start"
+    assert_equal [ STEP.begin..Date.new(2027, 6, 30) ], held.(seat[:leavers].first)
+    lines = held_lines(result[:cost], seat)
+    assert(lines.all? { it.base.positive? }, "everyone is priced")
+    assert_equal [ 2r ], [ STEP.begin, Date.new(2027, 6, 30), Date.new(2027, 7, 1), STEP.end ].map { counted(lines, it) }.uniq,
+                 "the seat holds the two FTE placed in it every day"
+    assert_equal 2r, counted_at_end(result[:capacity], seat), "capacity counts both placeholders, and nothing open"
+    assert_not(result[:capacity].seats.any? { it.seat.id == seat[:seat] }, "capacity has no open part for the seat")
+  end
+
+  # Seats drawn at random whose occupants fit: their leavers and people
+  # beside each other, their people and placeholders once the leavers have
+  # gone. Each holds exactly its FTE on every day.
+  SEATS = 120
+  FTES = [ 1r, 4/5r, 1/2r, 1/5r ].freeze
+  DATES = %w[2027-01-31 2027-03-31 2027-06-30 2027-09-30 2027-12-30 2027-12-31].freeze
+  KINDS = [ [ :leaving, :dated ], [ :leaving, nil ], [ :gone, :dated ], [ :gone, nil ] ].freeze
+
+  def self.draw(random, seat_fte)
+    room = seat_fte
+    leavers = Array.new(random.rand(0..3)).filter_map do
+      fte = FTES.select { it <= room }.sample(random:) or next
+      room -= fte
+      kind, dated = KINDS.sample(random:)
+      [ fte.to_f, kind, (dated && (kind == :gone ? DATES.sample(random:).sub("2027", "2026") : DATES.sample(random:))) ]
+    end
+    people = Array.new(random.rand(0..2)).filter_map do
+      fte, share = FTES.sample(random:), [ 1r, 1/2r ].sample(random:)
+      next if fte * share > room
+
+      room -= fte * share
+      [ fte.to_f, share.to_f ]
+    end
+    open = seat_fte - people.sum { Rational(it[0].to_s) * Rational(it[1].to_s) }
+    placeholders = Array.new(random.rand(0..2)).filter_map do
+      fte = FTES.select { it <= open }.sample(random:) or next
+      open -= fte
+      fte.to_f
+    end
+    { seat_fte: seat_fte.to_f, leavers:, people:, placeholders: }
+  end
+
+  should "hold exactly its FTE on every day, in #{SEATS} seats drawn at random whose occupants fit" do
+    random = Random.new(476)
+    specs = Array.new(SEATS) { self.class.draw(random, [ 1r, 4/5r, 1/2r ].sample(random:)) }
+    seats = specs.map { build(**it) }
+    result = figures
+
+    seats.zip(specs).each { |seat, spec| assert_holds_exactly(result, seat, spec.inspect) }
+  end
+end
