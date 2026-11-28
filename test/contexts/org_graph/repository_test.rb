@@ -29,11 +29,11 @@ class OrgGraph::RepositoryTest < ActiveSupport::TestCase
       end
     end
 
-    should "share the structure stream's lock only when it reads who supplies facts" do
+    should "share the structure stream's lock only when asked" do
       ActsAsTenant.with_tenant(create(:tenant)) do
-        shares = [ false, true ].map do |facts|
+        shares = [ false, true ].map do |share_structure|
           share = nil
-          OrgGraph::Repository.new.with_person(SecureRandom.uuid_v7, facts:) { share = advisory_lock_modes.include?("ShareLock") }
+          OrgGraph::Repository.new.with_person(SecureRandom.uuid_v7, share_structure:) { share = advisory_lock_modes.include?("ShareLock") }
           share
         end
 

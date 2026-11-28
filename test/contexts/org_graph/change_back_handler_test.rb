@@ -197,9 +197,9 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     renamed = latest(@payments)
     repository = OrgGraph::Repository.new
     structure = @structure
-    repository.define_singleton_method(:lock_structure) do
+    repository.define_singleton_method(:lock_structure) do |**options|
       structure.rename_unit(renamed.unit_id, "Payments Next", effective_on: "2026-02-01")
-      super()
+      super(**options)
     end
 
     assert_raises(RuntimeError, match: "later change") do
@@ -370,9 +370,9 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       end
       repository = OrgGraph::Repository.new
       locked = []
-      repository.define_singleton_method(:lock_stream) do |stream|
+      repository.define_singleton_method(:lock_stream) do |stream, **options|
         locked << stream
-        super(stream)
+        super(stream, **options)
       end
 
       as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM, repository:).change_back_group("request-1") }
