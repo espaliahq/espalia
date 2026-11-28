@@ -227,8 +227,11 @@ organisation or for one unit.
   should sit in the pay band for that level, and the forecast moves pay toward it. The
   result is shown as a total for the unit.
 - **Hiring.** An open position has a hiring status (not started, hiring, offer made, on
-  hold) and a target start date. Both are planned. Where no date is set, the tenant's
-  usual time to hire gives a forecast one, never before today. An archived plan reads the
+  hold) and a target start date. Both are planned. Opening or editing a seat asks for
+  its target start. A backfill can wait for its leaver's leaving date instead, while it
+  stays a backfill. Where no date is set, on a backfill waiting or a seat opened before
+  dates were asked for, the tenant's usual time to hire gives a forecast one, never before
+  today. An archived plan reads the
   day it was archived as today, so its forecast holds still. Cost starts on that date.
   Where a hiring system is connected it supplies the status.
 - **Ramp.** A new hire delivers less at first. The capacity model states how long a hire
@@ -273,6 +276,10 @@ The draws on a budget line never add up to more than its amount. When positions 
 ask for more than a line holds, filled positions draw first, then open ones in the order
 they were created. What the line cannot cover is unfunded, and Remaining never falls
 below zero. A position never draws more than its cost, across all the lines it draws on.
+
+A position takes a funded head from its start: its target start, or the day it opened when
+it has none. A seat dated after a step is not one of that step's heads. A seat on hold
+keeps its head, as the budget stays committed, but costs nothing until recruiting resumes.
 
 Nobody wires each position to a budget line by hand. The plan works out a default in two steps, and
 shows its reason beside the position.
@@ -488,6 +495,8 @@ inconsistencies from the organisation's rules.
 - A role nobody has classified for capacity.
 - A person the plan places who has since left; a placeholder whose hire has arrived.
 - A planned change the Org Graph now contradicts, and one carried over from a passed step.
+- An open seat with no target start, which counts from the day it opened, and a backfill
+  still waiting for its leaver's leaving date.
 
 ### Share and discuss
 
