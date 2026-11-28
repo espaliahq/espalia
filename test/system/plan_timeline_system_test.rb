@@ -41,7 +41,7 @@ class PlanTimelineSystemTest < ApplicationSystemTestCase
     fork(parent_id: @q1, relation: "then", name: "Q2 settle", ends_on: (Date.current + 240).iso8601)
     call(Operations::TeamPlanning::SetAssignment, @planner, plan_id: @plan_id, scenario_id: @q1, person_id: @bo.id,
                                                             placements: [ { unit_id: @growth, allocation: 1, role: "PM" } ])
-    backfill = call(Operations::TeamPlanning::SetPosition, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id,
+    backfill = call(UndatedSeat, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id,
                                                                      level_id: @level_id, unit_id: @payments, fte: 1, basis: "backfill")[:position_id]
     call(Operations::TeamPlanning::SetDeparture, @planner, plan_id: @plan_id, scenario_id: @q1, person_id: @ada.id, position_id: backfill)
     # An alternative inherits Q1's changes; this one keeps Ada.

@@ -40,7 +40,7 @@ class PlanUndoSystemTest < ApplicationSystemTestCase
     call(Operations::TeamPlanning::AddPlanMember, @planner, plan_id: @plan_id, person_id: @viewer.person.id, role: "viewer")
     @year = call(Operations::TeamPlanning::ForkScenario, @planner, plan_id: @plan_id, relation: "then", name: "Year one",
                                                                    ends_on: (Date.current + 365).iso8601)[:scenario_id]
-    @position_id = call(Operations::TeamPlanning::SetPosition, @planner, plan_id: @plan_id, scenario_id: @year, role_id: @role_id,
+    @position_id = call(UndatedSeat, @planner, plan_id: @plan_id, scenario_id: @year, role_id: @role_id,
                                                                          level_id: @level_id, unit_id: @payments, fte: 0.5, basis: "new")[:position_id]
   end
 
@@ -106,7 +106,7 @@ class PlanUndoSystemTest < ApplicationSystemTestCase
         sign_in_as(@planner.user)
         visit map_plan_path(@plan_id, scenario: @year)
         assert_selector UNDO
-        call(Operations::TeamPlanning::SetPosition, @editor, plan_id: @plan_id, scenario_id: @year, position_id: @position_id, role_id: @role_id,
+        call(UndatedSeat, @editor, plan_id: @plan_id, scenario_id: @year, position_id: @position_id, role_id: @role_id,
                                                              level_id: @level_id, unit_id: @payments, fte: 1.0, basis: "new")
 
         click_selector_with_js_fallback(UNDO, expect_text: "The page was out of date, so nothing changed.")
