@@ -3,6 +3,8 @@
 require "test_helper"
 
 class ApplicationCable::ConnectionTest < ActionCable::Connection::TestCase
+  include ForgottenMembershipHelpers
+
   setup do
     @tenant = create(:tenant)
     @account = create(:user)
@@ -24,6 +26,12 @@ class ApplicationCable::ConnectionTest < ActionCable::Connection::TestCase
     ActsAsTenant.without_tenant { @membership.destroy! }
 
     assert_reject_connection { connect env: { "warden" => signed_in(@account) } }
+  end
+
+  should "reject an account whose only membership was forgotten" do
+    forget_membership!(@membership)
+
+    assert_reject_connection { connect env: { "warden" => signed_in(@account.reload) } }
   end
 
   private

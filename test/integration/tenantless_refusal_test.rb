@@ -4,6 +4,7 @@ require "test_helper"
 
 class TenantlessRefusalTest < ActionDispatch::IntegrationTest
   include McpRequestCredentialsHelpers
+  include ForgottenMembershipHelpers
 
   # Callbacks that may run ahead of the refusal, none of which reads a tenant's rows: authentication
   # and tenant resolution, Devise's and Doorkeeper's own sign-in steps, and framework set-up. A block
@@ -95,6 +96,70 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
     pairs.each do |name, visit|
       assert_equal answer_to { visit.(SecureRandom.uuid) }, answer_to { visit.(real[name]) }, name
     end
+  end
+
+  should "give the same answer for another tenant's suggestion comment as for a made-up one" do
+    tenant = create(:tenant)
+    framework = create(:framework_state, tenant:)
+    suggestion = create(:framework_suggested_edit, tenant:, framework_id: framework.framework_id)
+    comment = ActsAsTenant.with_tenant(tenant) do
+      FrameworkState::SuggestionComment.create!(tenant:, framework_id: suggestion.framework_id, suggestion_id: suggestion.suggestion_id,
+                                                author_id: suggestion.author_id, body: "Example comment.", posted_at: Time.current)
+    end
+    real = [ comment.framework_id, comment.suggestion_id, comment.id ]
+    made_up = Array.new(3) { SecureRandom.uuid }
+
+    { patch: { comment: { body: "Changed." } }, delete: {} }.each do |verb, params|
+      answers = [ made_up, real ].map do |ids|
+        answer_to { send(verb, framework_suggestion_comment_path(*ids), params:) }
+      end
+      assert_equal(*answers, verb)
+    end
+    assert_equal "Example comment.", comment.reload.body
+    assert_equal "active", comment.status
+  end
+
+  should "give the same answer for a real id as for a made-up one in every family" do
+    tenant = create(:tenant)
+    planner = ActsAsTenant.with_tenant(tenant) { create(:tenant_user, tenant:, role: :admin, person: create(:person, tenant:)) }
+    plan_id = SecureRandom.uuid_v7
+    ActsAsTenant.with_tenant(tenant) do
+      TeamPlanning::CommandHandler.new(actor: AuthorizationContext.new(user: planner.user, tenant_user: planner, person: planner.person))
+        .create_plan(plan_id, name: "Example plan", base_on: Date.current)
+    end
+
+    routes = {
+      "assessments#show" => [ :assessment_path, create(:person_framework_assignment, tenant:).id ],
+      "evidence_hub#item" => [ :evidence_hub_item_path, create(:evidence_item, tenant:).id ],
+      "assessment_cycles#show" => [ :assessment_cycle_path, ActsAsTenant.with_tenant(tenant) { create(:assessment_cycle, tenant:) }.id ],
+      "plans#show" => [ :plan_path, plan_id ],
+      "tenant/org_people#show" => [ :tenant_org_person_path, planner.person_id ],
+      "tenant/users#show" => [ :tenant_user_path, planner.id ]
+    }
+
+    differing = routes.filter_map do |name, (helper, id)|
+      made_up, real = answer_to { get send(helper, SecureRandom.uuid) }, answer_to { get send(helper, id) }
+      "#{name}: #{made_up} for a made-up id, #{real} for a real one" unless made_up == real
+    end
+    assert_empty differing
+  end
+
+  should "treat an account whose only membership was forgotten as having no tenant" do
+    tenant = create(:tenant, name: "Forgotten Workspace")
+    membership = ActsAsTenant.with_tenant(tenant) { create(:tenant_user, tenant:, user: @account) }
+    post users_tenant_switch_path, params: { tenant_id: tenant.id }
+    forget_membership!(membership)
+
+    assert_nil TenantUser.unscoped.find(membership.id).user_id
+    assert_empty ActsAsTenant.without_tenant { @account.reload.tenants }
+
+    get "/frameworks"
+
+    assert_redirected_to root_path
+    assert_equal ApplicationController::NO_TENANT_MESSAGE, flash[:alert]
+    assert_equal tenant.id, session[:current_tenant_id], "the session should still name the forgotten tenant"
+    follow_redirect!
+    assert_not_includes response.body, tenant.name
   end
 
   should "give the same answer for someone else's MCP approval as for a made-up one" do
