@@ -60,7 +60,11 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
     refused_routes.each do |verb, path|
       ids = path.scan(/[0-9a-f-]{36}/)
       queries = []
-      record = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" || payload[:sql].match?(/\A(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)/) }
+      record = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA" || payload[:sql].match?(/\A(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)/)
+
+        queries << [ payload[:sql], *Array(payload[:type_casted_binds]).map(&:to_s) ].join(" ")
+      end
       ActiveSupport::Notifications.subscribed(record, "sql.active_record") { send(verb, path) }
 
       tables = queries.flat_map { it.scan(/(?:FROM|JOIN|INTO|UPDATE)\s+"(\w+)"/).flatten }.uniq - LOOKUP_TABLES
@@ -118,6 +122,18 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, tenant.name
   end
 
+  should "show a global admin with no tenant no cards on the landing page" do
+    @account.update!(global_admin: true, global_admin_source: "admin_task")
+    tenant = create(:tenant)
+    ActsAsTenant.with_tenant(tenant) { create(:assessment_cycle, tenant:, name: "Elsewhere Cycle") }
+
+    get root_path
+
+    assert_response :success
+    assert_select "turbo-frame[id^='home-card-']", count: 0
+    assert_not_includes response.body, "Elsewhere Cycle"
+  end
+
   should "send a member whose session names a tenant it has left to choose one of its others" do
     left, kept = create_list(:tenant, 2)
     membership = ActsAsTenant.with_tenant(left) { create(:tenant_user, tenant: left, user: @account) }
@@ -151,6 +167,10 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
     get "/frameworks", headers: { "Turbo-Frame" => "panel" }
     assert_response :success
     assert_includes response.body, ERB::Util.html_escape(ApplicationController::NO_TENANT_MESSAGE)
+
+    post "/frameworks/#{SecureRandom.uuid}/illustrations", headers: { "Accept" => "text/vnd.turbo-stream.html, text/html" }
+    assert_redirected_to root_path
+    assert_equal ApplicationController::NO_TENANT_MESSAGE, flash[:alert]
 
     get "/frameworks.json"
     assert_response :forbidden

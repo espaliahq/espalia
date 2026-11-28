@@ -47,16 +47,16 @@ class ApplicationController < ActionController::Base
 
   private
 
-  # Refuses a request with no tenant before any controller callback runs, with one answer
+  # Refuses a request with no tenant before any callback the app's controllers declare, with one answer
   # for every path and id. An account whose session names a tenant it has
   # left, but which holds others, is sent to choose one rather than moved silently.
   def refuse_without_tenant
     return if ActsAsTenant.current_tenant || tenantless_action?
 
     if current_user && ActsAsTenant.without_tenant { current_user.tenants.exists? }
-      refuse_tenantless(CHOOSE_TENANT_MESSAGE, root_path)
+      refuse_tenantless(CHOOSE_TENANT_MESSAGE)
     else
-      refuse_tenantless(NO_TENANT_MESSAGE, root_path)
+      refuse_tenantless(NO_TENANT_MESSAGE)
     end
   end
 
@@ -65,11 +65,11 @@ class ApplicationController < ActionController::Base
     actions == :all || actions&.include?(action_name)
   end
 
-  def refuse_tenantless(message, location)
+  def refuse_tenantless(message)
     if turbo_frame_request?
       render_turbo_frame_recovery(message)
     elsif request.format.html?
-      redirect_to location, alert: message, status: :see_other
+      redirect_to root_path, alert: message, status: :see_other
     else
       head :forbidden
     end
