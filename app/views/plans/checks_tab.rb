@@ -13,7 +13,7 @@ class Views::Plans::ChecksTab < Views::Base
     placements: [ "Placements", "People placed in a unit or position the scenario no longer has." ],
     positions: [ "Positions", "Positions in a unit the scenario retired, or filled past their FTE." ],
     late_hires: [ "Late hires", "Open seats whose target start has passed with nobody started in them." ],
-    undated_seats: [ "Undated seats", "Open seats with no target start. Each counts from the day it opened; give it a date when you next edit it." ],
+    undated_seats: [ "Undated seats", "Open seats with no target start. Each counts from the day it opened. A backfill can wait for its leaver's leaving date; any other needs a date at its next edit." ],
     units: [ "Units", "Units whose parent the scenario retired." ],
     misfits: [ "Unit types", "Units whose type can no longer sit where the scenario puts them." ],
     unresolved: [ "People the plan can't place", "People placed who joined after the base or have left, so the Org Graph can't place them." ],
