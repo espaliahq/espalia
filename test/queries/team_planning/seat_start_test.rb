@@ -50,6 +50,14 @@ class TeamPlanning::SeatStartTest < ActiveSupport::TestCase
     assert_equal "on_hold", held.basis
   end
 
+  should "count a funded head from the seat's start, the day it opens when undated, on hold or not" do
+    assert_equal Date.new(2026, 3, 2), start.counts_from
+    assert_equal Date.new(2026, 5, 4), start(target_start: Date.new(2026, 5, 4)).counts_from
+    assert_equal Date.new(2026, 3, 2), start(target_start: Date.new(2026, 1, 5)).counts_from, "never before it opens"
+    assert_equal Date.new(2026, 5, 4), start(hiring_status: "on_hold", target_start: Date.new(2026, 5, 4)).counts_from
+    assert_nil start(opened_on: nil).counts_from
+  end
+
   should "forecast only an undated seat, from the day it opens" do
     assert_equal Date.new(2026, 5, 31), start.forecast(time_to_hire: 90, today: STEP.begin)
     assert_nil start(target_start: Date.new(2026, 5, 4)).forecast(time_to_hire: 90, today: STEP.begin)

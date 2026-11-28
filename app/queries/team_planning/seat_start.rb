@@ -72,6 +72,13 @@ class TeamPlanning::SeatStart
   #   from before any step, or never while on hold
   def planned = ([ @position.target_start, @opens_on ].compact.max unless on_hold?)
 
+  # The day the seat takes a funded head from: its start, held or not, as a
+  # head is committed budget while recruiting is paused
+  # ([#475](https://github.com/espaliahq/espalia/issues/475)).
+  #
+  # @return [Date, nil] nil for one counted from before any step
+  def counts_from = [ @position.target_start, @opens_on ].compact.max
+
   # @param time_to_hire [Integer] days
   # @param today [Date] the tenant's today: a seat still open can't have filled before it
   # @return [Date, nil] when an undated open seat is forecast to fill; nil
