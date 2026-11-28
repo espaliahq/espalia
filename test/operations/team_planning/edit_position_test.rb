@@ -70,6 +70,16 @@ class Operations::TeamPlanning::EditPositionTest < ActiveSupport::TestCase
     assert_equal "2026-05-01", open_seat(basis: "new", target_start: "2026-05-01")[:target_start]
   end
 
+  should "ask a seat on hold for a target start too, as the hold changes its spend, not when its head counts" do
+    assert_equal Operations::TeamPlanning::SetPosition::UNDATED,
+                 assert_raises(Operations::Base::ParameterError) { open_seat(basis: "new", hiring_status: "on_hold") }.message
+    assert_equal %w[on_hold 2026-05-01], open_seat(basis: "new", hiring_status: "on_hold", target_start: "2026-05-01")
+                                           .values_at(:hiring_status, :target_start)
+
+    edit(basis: "new", target_start: "2026-05-01")
+    assert_equal Operations::TeamPlanning::SetPosition::UNDATED, refusal(hiring_status: "on_hold", target_start: nil)
+  end
+
   should "let a backfill wait for its leaver's leaving date, while its basis stays backfill" do
     assert_nil open_seat(basis: "backfill")[:target_start]
 
