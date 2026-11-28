@@ -215,11 +215,14 @@ class TeamPlanning::Attention
 
   # An open seat the plan doesn't date: one from before a start date was
   # required, or a backfill still waiting for its leaver's leaving date
-  # ([#475](https://github.com/espaliahq/espalia/issues/475)). It counts from
-  # the day it opened; nothing refuses it.
+  # ([#475](https://github.com/espaliahq/espalia/issues/475)). A seat of any
+  # basis replacing a leaver with no leaving date is that backfill too. It
+  # counts from the day it opened; nothing refuses it.
   def undated_seats
+    waiting = @map.people.select { it.leaving? && it.departure[:leaves_on].nil? }.to_set(&:backfill_id)
     TeamPlanning::SeatStart.undated(@map).map do |position|
-      item(position.id, POSITION, position.basis == "backfill" ? "A backfill waiting for a leaving date" : "No target start")
+      backfill = position.basis == "backfill" || waiting.include?(position.id)
+      item(position.id, POSITION, backfill ? "A backfill waiting for a leaving date" : "No target start")
     end
   end
 

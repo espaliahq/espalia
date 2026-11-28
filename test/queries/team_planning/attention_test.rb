@@ -52,6 +52,15 @@ class TeamPlanning::AttentionTest < ActiveSupport::TestCase
                  items.map { [ it.subject_id, it.facet, it.reason ] }.sort
   end
 
+  should "name a seat replacing a leaver with no leaving date as a backfill waiting for one, and not flag one whose leaver is dated" do
+    seat = ->(id) { B::Position.new(id:, role_id: nil, level_id: nil, unit_id: LIVE, fte: 1, basis: "new", role_name: "Engineer", level_name: nil) }
+    leaver = ->(id, position_id, **leaves_on) { member(id).with(departure: { leaves_in_id: ROOT, position_id:, **leaves_on }) }
+    people = [ leaver.(SecureRandom.uuid_v7, "waiting"), leaver.(SecureRandom.uuid_v7, "dated", leaves_on: "2027-02-28") ]
+    items = TeamPlanning::Attention.new(map(positions: [ seat.("waiting"), seat.("dated") ], people:), {}).call.select { it.check == :undated_seats }
+
+    assert_equal [ [ "waiting", "position", "A backfill waiting for a leaving date" ] ], items.map { [ it.subject_id, it.facet, it.reason ] }
+  end
+
   should "mark a place that counts for no capacity, but not a leaver's, a forgotten override's or a closed position's" do
     position = SecureRandom.uuid_v7
     unclassified = { "no_model" => nil, "leaving" => nil, "override_unknown" => nil, "closed_position" => position }.map do |reason, position_id|
