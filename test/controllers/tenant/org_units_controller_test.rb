@@ -397,6 +397,31 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_equal @org[:checkout], unit(:payments).parent_id
     end
 
+    should "send a move into another structure to its step when the parent id is in capitals" do
+      sign_in @admin_user
+      post tenant_org_unit_structure_declaration_path(@org[:checkout]), params: { start: "copy", conversion: { @org[:squad] => @org[:squad] } }
+
+      events = Rails.configuration.event_store.read.count
+
+      patch tenant_org_unit_path(@org[:payments]), params: { org_unit: { parent_id: @org[:platform].upcase } }
+
+      assert_redirected_to new_tenant_org_unit_structure_move_path(@org[:payments], parent_id: @org[:platform])
+      assert_equal events, Rails.configuration.event_store.read.count
+      follow_redirect!
+      assert drawer.at_css("select[name^='conversion[']")
+    end
+
+    should "refuse a parent sent as a list as a bad request, writing nothing" do
+      sign_in @owner_user
+      events = Rails.configuration.event_store.read.count
+
+      patch tenant_org_unit_path(@org[:payments]), params: { org_unit: { parent_id: [ @org[:platform].upcase ] } }
+
+      assert_response :bad_request
+      assert_equal events, Rails.configuration.event_store.read.count
+      assert_equal @org[:checkout], unit(:payments).parent_id
+    end
+
     should "move a unit within its structure without the structure step (#510)" do
       ledger, till = SecureRandom.uuid_v7, SecureRandom.uuid_v7
       ActsAsTenant.with_tenant(@tenant) do

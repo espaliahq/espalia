@@ -36,6 +36,7 @@ class OrgGraph::StructureCrossingTest < ActiveSupport::TestCase
 
     assert crosses?(:platform, @org[:checkout])
     assert crosses?(:platform, @org[:payments])
+    assert crosses?(:platform, @org[:checkout].upcase)
   end
 
   should "cross out of a structure, to another parent or to the top" do

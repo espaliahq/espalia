@@ -10,6 +10,7 @@ class OrgGraph::StructureCrossing
   def initialize(unit, parent_id)
     @unit = unit
     @parent_id = parent_id.presence
+    @parent_id = @parent_id.downcase if @parent_id.is_a?(String)
   end
 
   # @return [Boolean] false when the parent is not a live unit, or not even a
