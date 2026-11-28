@@ -3,7 +3,11 @@
 # Writes a seat as the plan held one before a target start was required
 # ([#475](https://github.com/espaliahq/espalia/issues/475)): the PositionSet
 # goes straight to the plan, past SetPosition's checks. Called as SetPosition
-# is, for tests about something other than how a seat is dated.
+# is, for tests about how an undated seat behaves.
+#
+# It skips SetPosition's authorisation and its see-pay check on cost centre,
+# so never use it to set up a pay or permission test: those drive the real
+# write path.
 class UndatedSeat
   FIELDS = %i[role_id level_id unit_id fte basis cost_centre hiring_status target_start].freeze
 

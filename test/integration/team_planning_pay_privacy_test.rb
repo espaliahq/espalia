@@ -624,9 +624,9 @@ class TeamPlanningPayPrivacyTest < ActiveSupport::TestCase
     should "fund a budget line from held pay for a holder, and from midpoints alone for everyone else" do
       line = BudgetLine.create!(starts_on: "2026-01-01", ends_on: "2026-12-31", origin: "new", amount: 80_000, currency: "AUD",
                                 period: "year", cost_centre: "Platform").id
-      position_id = call(UndatedSeat, @holder, plan_id: @plan_id, scenario_id: @q1, role_id: @e5.role_id,
+      position_id = call(Operations::TeamPlanning::SetPosition, @holder, plan_id: @plan_id, scenario_id: @q1, role_id: @e5.role_id,
                                                                          level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "new",
-                                                                         cost_centre: "Platform")[:position_id]
+                                                                         target_start: "2026-03-02", cost_centre: "Platform")[:position_id]
       call(Operations::TeamPlanning::SetAssignment, @holder, plan_id: @plan_id, scenario_id: @q1, person_id: @in.id,
                                                              placements: [ { position_id:, allocation: 1 } ])
       share = Rational(121, 365)
@@ -655,9 +655,9 @@ class TeamPlanningPayPrivacyTest < ActiveSupport::TestCase
     should "mark a timeline step over as each member's Budget tab and variance check do, with no currency without the right" do
       line = BudgetLine.create!(starts_on: "2026-01-01", ends_on: "2026-12-31", origin: "new", amount: 1_000, currency: "AUD",
                                 period: "year", cost_centre: "Platform", head_count: 1)
-      position_id = call(UndatedSeat, @holder, plan_id: @plan_id, scenario_id: @q1, role_id: @e5.role_id,
+      position_id = call(Operations::TeamPlanning::SetPosition, @holder, plan_id: @plan_id, scenario_id: @q1, role_id: @e5.role_id,
                                                                          level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "new",
-                                                                         cost_centre: "Platform")[:position_id]
+                                                                         target_start: "2026-03-02", cost_centre: "Platform")[:position_id]
       call(Operations::TeamPlanning::SetAssignment, @holder, plan_id: @plan_id, scenario_id: @q1, person_id: @in.id,
                                                              placements: [ { position_id:, allocation: 1 } ])
       over = lambda do |account|
@@ -683,9 +683,9 @@ class TeamPlanningPayPrivacyTest < ActiveSupport::TestCase
 
     should "show each member the Budget tab's totals exactly as team_planning_budget gives them, with no figure from held pay without the right" do
       BudgetLine.create!(starts_on: "2026-01-01", ends_on: "2026-12-31", origin: "new", amount: 500_000, currency: "AUD", period: "year", cost_centre: "Platform")
-      position_id = call(UndatedSeat, @holder, plan_id: @plan_id, scenario_id: @q1, role_id: @e5.role_id,
+      position_id = call(Operations::TeamPlanning::SetPosition, @holder, plan_id: @plan_id, scenario_id: @q1, role_id: @e5.role_id,
                                                                          level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "new",
-                                                                         cost_centre: "Platform")[:position_id]
+                                                                         target_start: "2026-03-02", cost_centre: "Platform")[:position_id]
       call(Operations::TeamPlanning::SetAssignment, @holder, plan_id: @plan_id, scenario_id: @q1, person_id: @in.id,
                                                              placements: [ { position_id:, allocation: 1 } ])
       budget = call(Operations::TeamPlanning::Budget, @holder, plan_id: @plan_id, scenario_id: @q1)
@@ -708,9 +708,9 @@ class TeamPlanningPayPrivacyTest < ActiveSupport::TestCase
     should "give each member the timeline's budget figures as team_planning_budget gives them, with no budget money without the right" do
       BudgetLine.create!(starts_on: "2026-01-01", ends_on: "2026-12-31", origin: "new", amount: 500_000, currency: "AUD", period: "year", cost_centre: "Platform")
       BudgetLine.create!(starts_on: "2026-01-01", ends_on: "2026-12-31", origin: "new", amount: 654_321, currency: "AUD", period: "year", cost_centre: "Field Sales")
-      position_id = call(UndatedSeat, @holder, plan_id: @plan_id, scenario_id: @q1, role_id: @e5.role_id,
+      position_id = call(Operations::TeamPlanning::SetPosition, @holder, plan_id: @plan_id, scenario_id: @q1, role_id: @e5.role_id,
                                                                          level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "new",
-                                                                         cost_centre: "Platform")[:position_id]
+                                                                         target_start: "2026-03-02", cost_centre: "Platform")[:position_id]
       call(Operations::TeamPlanning::SetAssignment, @holder, plan_id: @plan_id, scenario_id: @q1, person_id: @in.id,
                                                              placements: [ { position_id:, allocation: 1 } ])
       held = call(Operations::TeamPlanning::Budget, @holder, plan_id: @plan_id, scenario_id: @q1)[:total][:funded][:native]["AUD"]
@@ -813,9 +813,9 @@ class TeamPlanningPayPrivacyTest < ActiveSupport::TestCase
       setup do
         @line = BudgetLine.create!(starts_on: "2026-01-01", ends_on: "2026-12-31", origin: "new", amount: 80_000, currency: "AUD",
                                    period: "year", cost_centre: "Platform").id
-        position_id = call(UndatedSeat, @holder, plan_id: @plan_id, scenario_id: @q1, role_id: @e5.role_id,
+        position_id = call(Operations::TeamPlanning::SetPosition, @holder, plan_id: @plan_id, scenario_id: @q1, role_id: @e5.role_id,
                                                                            level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "new",
-                                                                           cost_centre: "Platform")[:position_id]
+                                                                           target_start: "2026-03-02", cost_centre: "Platform")[:position_id]
         call(Operations::TeamPlanning::SetAssignment, @holder, plan_id: @plan_id, scenario_id: @q1, person_id: @in.id,
                                                                placements: [ { position_id:, allocation: 1 } ])
         call(Operations::TeamPlanning::SetRule, @holder, plan_id: @plan_id, scenario_id: @plan_id, rule: "attrition", value: { "yearly_rate" => "0.1" })

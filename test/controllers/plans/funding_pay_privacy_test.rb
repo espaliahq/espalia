@@ -43,9 +43,9 @@ class Plans::FundingPayPrivacyTest < ActionDispatch::IntegrationTest
       @platform, @growth = %w[Platform Growth].map do
         BudgetLine.create!(starts_on: "2026-01-01", ends_on: "2026-12-31", origin: "new", amount: 500_000, currency: "AUD", period: "year", cost_centre: it).id
       end
-      @position = call(UndatedSeat, @holder, plan_id: @plan_id, scenario_id: @q1, role_id: e5.role_id,
+      @position = call(Operations::TeamPlanning::SetPosition, @holder, plan_id: @plan_id, scenario_id: @q1, role_id: e5.role_id,
                                                                        level_id: e5.level_id, unit_id: payments, fte: 1, basis: "new",
-                                                                       cost_centre: "Platform")[:position_id]
+                                                                       target_start: "2026-03-02", cost_centre: "Platform")[:position_id]
       call(Operations::TeamPlanning::SetAssignment, @holder, plan_id: @plan_id, scenario_id: @q1, person_id: ada.id,
                                                              placements: [ { position_id: @position, allocation: 1 } ])
       funded = call(Operations::TeamPlanning::Budget, @holder, plan_id: @plan_id, scenario_id: @q1)[:total][:funded][:native]["AUD"]
