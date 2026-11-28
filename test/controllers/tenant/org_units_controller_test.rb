@@ -385,6 +385,18 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_equal @org[:checkout], unit(:payments).parent_id
     end
 
+    should "give a parent that isn't a UUID the move's own refusal" do
+      sign_in @owner_user
+      events = Rails.configuration.event_store.read.count
+
+      patch tenant_org_unit_path(@org[:payments]), params: { org_unit: { parent_id: "not-a-uuid" } }
+
+      assert_redirected_to edit_tenant_org_unit_path(@org[:payments])
+      assert_match(/must be a UUID/, flash[:drawer_alert])
+      assert_equal events, Rails.configuration.event_store.read.count
+      assert_equal @org[:checkout], unit(:payments).parent_id
+    end
+
     should "move a unit within its structure without the structure step (#510)" do
       ledger, till = SecureRandom.uuid_v7, SecureRandom.uuid_v7
       ActsAsTenant.with_tenant(@tenant) do

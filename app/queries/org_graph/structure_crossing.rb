@@ -12,15 +12,17 @@ class OrgGraph::StructureCrossing
     @parent_id = parent_id.presence
   end
 
-  # @return [Boolean] false when the parent is not a live unit, so the move
-  #   itself refuses it
+  # @return [Boolean] false when the parent is not a live unit, or not even a
+  #   UUID, so the move itself refuses it
   def crosses?
-    return false if @parent_id && !parents.key?(@parent_id)
+    return false if @parent_id && !(uuid?(@parent_id) && parents.key?(@parent_id))
 
     structure_left != structure_joined
   end
 
   private
+
+  def uuid?(id) = id.is_a?(String) && Operations::OrgGraph::UnitWrite::UUID_RE.match?(id)
 
   def structure_left = declaring_above(@unit.id)
 

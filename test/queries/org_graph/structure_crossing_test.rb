@@ -65,6 +65,17 @@ class OrgGraph::StructureCrossingTest < ActiveSupport::TestCase
     assert_not crosses?(:payments, SecureRandom.uuid_v7)
   end
 
+  should "leave a parent that isn't a UUID to the move itself, before any query" do
+    payments = OrgUnit.find(@org[:payments])
+    answers = nil
+    queries = count_queries do
+      answers = [ "not-a-uuid", [ @org[:platform] ] ].map { OrgGraph::StructureCrossing.new(payments, it).crosses? }
+    end
+
+    assert_equal [ false, false ], answers
+    assert_equal 0, queries
+  end
+
   should "read the same number of queries however deep the tree" do
     shallow = count_queries { crosses?(:payments, @org[:platform]) }
     parent = @org[:payments]
