@@ -40,8 +40,9 @@ class PlanUndoSystemTest < ApplicationSystemTestCase
     call(Operations::TeamPlanning::AddPlanMember, @planner, plan_id: @plan_id, person_id: @viewer.person.id, role: "viewer")
     @year = call(Operations::TeamPlanning::ForkScenario, @planner, plan_id: @plan_id, relation: "then", name: "Year one",
                                                                    ends_on: (Date.current + 365).iso8601)[:scenario_id]
-    @position_id = call(UndatedSeat, @planner, plan_id: @plan_id, scenario_id: @year, role_id: @role_id,
-                                                                         level_id: @level_id, unit_id: @payments, fte: 0.5, basis: "new")[:position_id]
+    @position_id = call(Operations::TeamPlanning::SetPosition, @planner, plan_id: @plan_id, scenario_id: @year, role_id: @role_id,
+                                                                         level_id: @level_id, unit_id: @payments, fte: 0.5, basis: "new",
+                                                                         target_start: (Date.current + 1).iso8601)[:position_id]
   end
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
@@ -106,11 +107,12 @@ class PlanUndoSystemTest < ApplicationSystemTestCase
         sign_in_as(@planner.user)
         visit map_plan_path(@plan_id, scenario: @year)
         assert_selector UNDO
-        call(UndatedSeat, @editor, plan_id: @plan_id, scenario_id: @year, position_id: @position_id, role_id: @role_id,
-                                                             level_id: @level_id, unit_id: @payments, fte: 1.0, basis: "new")
+        call(Operations::TeamPlanning::SetPosition, @editor, plan_id: @plan_id, scenario_id: @year, position_id: @position_id, role_id: @role_id,
+                                                             level_id: @level_id, unit_id: @payments, fte: 1.0, basis: "new",
+                                                             target_start: (Date.current + 1).iso8601)
 
         click_selector_with_js_fallback(UNDO, expect_text: "The page was out of date, so nothing changed.")
-        assert_plan_holds_position(true, total: "EUR 275k")
+        assert_plan_holds_position(true, total: "EUR 300k")
       end
 
       should "offer a viewer no undo, redo or clear" do
@@ -169,7 +171,7 @@ class PlanUndoSystemTest < ApplicationSystemTestCase
 
   def tab_rows = evaluate_script(%(new Set([...document.querySelectorAll('nav[aria-label="Plan views"] a')].map(a => a.getBoundingClientRect().top)).size))
 
-  def assert_plan_holds_position(held, total: held ? "EUR 238k" : "EUR 200k")
+  def assert_plan_holds_position(held, total: held ? "EUR 250k" : "EUR 200k")
     within("[data-cost-strip]") { assert_selector "[data-cost-total]", text: total }
     held ? assert_selector("[data-map-position]") : assert_no_selector("[data-map-position]")
     visit changes_plan_path(@plan_id, scenario: @year)
