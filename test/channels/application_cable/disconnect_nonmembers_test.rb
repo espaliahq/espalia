@@ -27,6 +27,10 @@ class ApplicationCable::DisconnectNonmembersTest < ActiveSupport::TestCase
     assert_broadcasts(disconnects, 1) { ActsAsTenant.without_tenant { @membership.destroy! } }
   end
 
+  should "close the connections of an account deleted with its memberships" do
+    assert_broadcasts(disconnects, 1) { ActsAsTenant.without_tenant { @account.destroy! } }
+  end
+
   should "close nothing when the forgetting rolls back" do
     assert_no_broadcasts(disconnects) do
       ActiveRecord::Base.transaction(requires_new: true) do
