@@ -37,6 +37,11 @@ class TeamPlanning::SeatStart
     end
   end
 
+  # @param map [TeamPlanning::Baseline::Map]
+  # @return [Array<TeamPlanning::Baseline::Position>] the open positions some
+  #   part of which the plan doesn't date ({#dated?})
+  def self.undated(map) = openings(map).reject { |_, _, start| start.dated? }.map(&:first).uniq
+
   # @param member [TeamPlanning::Baseline::Member]
   # @return [Rational] the FTE the plan counts, 1 when nobody knows it
   def self.fte_of(member)
@@ -52,7 +57,7 @@ class TeamPlanning::SeatStart
       next unless fte.positive?
 
       open -= fte
-      [ position, fte, new(position, opens_on:) ]
+      [ position, fte, new(position, opens_on:, known: !opens_on.nil?) ]
     end
     open.positive? ? parts << [ position, open, new(position) ] : parts
   end
@@ -60,10 +65,17 @@ class TeamPlanning::SeatStart
 
   # @param position [TeamPlanning::Baseline::Position]
   # @param opens_on [Date, nil] the day this part of the seat opens; the position's own by default
-  def initialize(position, opens_on: position.opened_on)
+  # @param known [Boolean] a leaver's date sets the day, so the part needs no target start
+  def initialize(position, opens_on: position.opened_on, known: false)
     @position = position
     @opens_on = opens_on
+    @known = known
   end
+
+  # @return [Boolean] the plan says when this part starts: by a target start,
+  #   or the day after the leaver it replaces goes
+  #   ([#475](https://github.com/espaliahq/espalia/issues/475))
+  def dated? = @known || !@position.target_start.nil?
 
   # @return [Boolean] recruiting is paused, so the seat stays empty
   def on_hold? = @position.hiring_status == "on_hold"

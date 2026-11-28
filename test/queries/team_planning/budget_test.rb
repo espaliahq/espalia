@@ -67,7 +67,7 @@ class TeamPlanning::BudgetTest < ActiveSupport::TestCase
   end
 
   def open_position(level: @e5, unit_id: @payments, fte: 1, cost_centre: "Platform")
-    operation(Operations::TeamPlanning::SetPosition, role_id: level.role_id, level_id: level.level_id, unit_id:, fte:, basis: "new", cost_centre:)[:position_id]
+    operation(UndatedSeat, role_id: level.role_id, level_id: level.level_id, unit_id:, fte:, basis: "new", cost_centre:)[:position_id]
   end
 
   def line(**attributes) = as_tenant { BudgetLine.create!(**YEAR, **attributes).id }

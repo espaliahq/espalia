@@ -73,7 +73,7 @@ class TeamPlanning::CapacityTest < ActiveSupport::TestCase
   def open_position(role: @engineer, level: @e5, unit_id: @payments, fte: 1)
     as_tenant do
       context = context_for(@planner)
-      Operations::TeamPlanning::SetPosition.call(context:, params: { plan_id: @plan_id, scenario_id: @plan_id, role_id: role.role_id,
+      UndatedSeat.call(context:, params: { plan_id: @plan_id, scenario_id: @plan_id, role_id: role.role_id,
                                                                      level_id: level.level_id, unit_id:, fte:, basis: "new" })[:position_id]
     end
   end

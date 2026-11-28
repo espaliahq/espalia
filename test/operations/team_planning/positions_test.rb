@@ -33,7 +33,7 @@ class Operations::TeamPlanning::PositionsTest < ActiveSupport::TestCase
 
   def open_position(scenario_id, **params)
     call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id:, role_id: @engineer.role_id,
-                                                level_id: @e2.level_id, unit_id: @unit_id, fte: 1, basis: "new", **params)
+                                                level_id: @e2.level_id, unit_id: @unit_id, fte: 1, basis: "new", target_start: "2027-01-01", **params)
   end
 
   def close(scenario_id, position_id) = call(Operations::TeamPlanning::ClosePosition, plan_id: @plan_id, scenario_id:, position_id:)
@@ -45,7 +45,7 @@ class Operations::TeamPlanning::PositionsTest < ActiveSupport::TestCase
   end
 
   should "open a position with its budget, and list it with the framework's names" do
-    opened = open_position(@q1, basis: "backfill", fte: 0.5)
+    opened = open_position(@q1, basis: "backfill", fte: 0.5, target_start: nil)
     assert_equal({ plan_id: @plan_id, scenario_id: @q1, position_id: opened[:position_id], role_id: @engineer.role_id,
                    level_id: @e2.level_id, unit_id: @unit_id, fte: 0.5, basis: "backfill", cost_centre: nil, hiring_status: "not_started",
                    target_start: nil, budget: "committed" }, opened)

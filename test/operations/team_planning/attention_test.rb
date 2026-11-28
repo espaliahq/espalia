@@ -57,7 +57,7 @@ class Operations::TeamPlanning::AttentionTest < ActiveSupport::TestCase
 
   def open_position(scenario_id, unit_id: @growth)
     write(Operations::TeamPlanning::SetPosition, scenario_id, role_id: @engineer.role_id, level_id: @e2.level_id, unit_id:,
-                                                              fte: 1, basis: "new")[:position_id]
+                                                                                    fte: 1, basis: "new", target_start: "2026-04-01")[:position_id]
   end
 
   def attention(scenario_id = @q2, as: @editor) = call(Operations::TeamPlanning::Attention, as:, plan_id: @plan_id, scenario_id:)

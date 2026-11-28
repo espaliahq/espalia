@@ -48,7 +48,7 @@ class TeamPlanning::AttentionBudgetTest < ActiveSupport::TestCase
   end
 
   def open_position(cost_centre: "Platform", fte: 1)
-    operation(Operations::TeamPlanning::SetPosition, role_id: @e5.role_id, level_id: @e5.level_id, unit_id: @payments, fte:, basis: "new", cost_centre:)[:position_id]
+    operation(UndatedSeat, role_id: @e5.role_id, level_id: @e5.level_id, unit_id: @payments, fte:, basis: "new", cost_centre:)[:position_id]
   end
 
   def line(**attributes) = as_tenant { BudgetLine.create!(**YEAR, amount: 1_000_000, currency: "EUR", period: "year", **attributes).id }

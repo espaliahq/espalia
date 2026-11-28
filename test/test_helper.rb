@@ -14,6 +14,7 @@ require_relative "support/pay_figure_assertions"
 require_relative "support/planning_inputs_helpers"
 require_relative "support/write_catalogue"
 require_relative "support/paused_run"
+require_relative "support/undated_seat"
 require_relative "support/test_database_autovacuum"
 
 paused_run = PausedRun.new

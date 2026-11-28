@@ -14,7 +14,7 @@ class Plans::PositionsController < ApplicationController
   include Plans::MapEditing
 
   TODAY = "Today can't be edited. Fork a scenario and edit that."
-  PERMITTED = %i[scenario_id unit_id level_id fte basis cost_centre].freeze
+  PERMITTED = %i[scenario_id unit_id level_id fte basis target_start cost_centre].freeze
   NOTICES = { open: "Position opened.", edit: "Position saved." }.freeze
 
   # POST /planning/:plan_id/positions
@@ -97,6 +97,7 @@ class Plans::PositionsController < ApplicationController
 
   # The form names a level, which belongs to one role, so the role comes
   # with it. A blank or non-numeric FTE is refused rather than read as 0.
+  # A blank date field sends no target start.
   def fields(given)
     given = given.except(:scenario_id)
     if given.key?(:level_id)
@@ -105,6 +106,7 @@ class Plans::PositionsController < ApplicationController
       given = given.merge(role_id: level.role_id)
     end
     given = given.merge(fte: fte!(given[:fte])) if given.key?(:fte)
+    given = given.merge(target_start: given[:target_start].presence) if given.key?(:target_start)
     given
   end
 

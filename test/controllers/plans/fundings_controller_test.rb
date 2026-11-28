@@ -25,7 +25,7 @@ class Plans::FundingsControllerTest < ActionDispatch::IntegrationTest
       level = create(:framework_level, tenant: @tenant, role_id: role.role_id, ordinal: 2, title: "Engineer II")
       @platform = budget_line("Platform")
       @growth = budget_line("Growth")
-      @position = call(Operations::TeamPlanning::SetPosition, @editor, plan_id: @plan_id, scenario_id: @q1, role_id: role.role_id,
+      @position = call(UndatedSeat, @editor, plan_id: @plan_id, scenario_id: @q1, role_id: role.role_id,
                                                                      level_id: level.level_id, unit_id: payments, fte: 1, basis: "new")[:position_id]
     end
   end

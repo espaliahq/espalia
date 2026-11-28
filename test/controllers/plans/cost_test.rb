@@ -40,7 +40,7 @@ class Plans::CostTest < ActionDispatch::IntegrationTest
     @year = call(Operations::TeamPlanning::ForkScenario, plan_id: @plan_id, relation: "then", name: "2026", ends_on: "2026-12-31")[:scenario_id]
     # These price open seats from the day they open; the hiring lag has its own tests.
     call(Operations::TeamPlanning::SetRule, plan_id: @plan_id, scenario_id: @plan_id, rule: "time_to_hire", value: { days: "0" })
-    call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @year, role_id: @engineer.role_id,
+    call(UndatedSeat, plan_id: @plan_id, scenario_id: @year, role_id: @engineer.role_id,
                                                 level_id: @e5.level_id, unit_id: @payments, fte: 0.5, basis: "new")
     sign_in @editor.user
   end
@@ -238,7 +238,7 @@ class Plans::CostTest < ActionDispatch::IntegrationTest
 
   should "show the budget of an open step whose backfill is held only after its months, and set and clear that backfill's funding" do
     open_step = call(Operations::TeamPlanning::ForkScenario, plan_id: @plan_id, parent_id: @year, relation: "then", name: "2027 on")[:scenario_id]
-    seat = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: open_step, role_id: @engineer.role_id,
+    seat = call(UndatedSeat, plan_id: @plan_id, scenario_id: open_step, role_id: @engineer.role_id,
                                                        level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "backfill")[:position_id]
     call(Operations::TeamPlanning::SetDeparture, plan_id: @plan_id, scenario_id: open_step, person_id: @ada.id, position_id: seat, leaves_on: "2028-03-31")
     line = ActsAsTenant.with_tenant(@tenant) do

@@ -59,7 +59,7 @@ class Operations::TeamPlanning::CostTest < ActiveSupport::TestCase
   end
 
   should "give totals, units and cost centres as decimal strings beside the baseline, without any seat's working" do
-    position_id = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @year, role_id: @engineer.role_id,
+    position_id = call(UndatedSeat, plan_id: @plan_id, scenario_id: @year, role_id: @engineer.role_id,
                                                                level_id: @e5.level_id, unit_id: @payments, fte: 0.5, basis: "new")[:position_id]
     result = cost
 
@@ -305,7 +305,7 @@ class Operations::TeamPlanning::CostTest < ActiveSupport::TestCase
   end
 
   should "give the run rate on the scenario's last day, with its units and cost centres adding up to it" do
-    call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @year, role_id: @engineer.role_id,
+    call(UndatedSeat, plan_id: @plan_id, scenario_id: @year, role_id: @engineer.role_id,
                                                  level_id: @e5.level_id, unit_id: @payments, fte: 0.5, basis: "new")
     at_end = cost[:run_rate_at_end]
 

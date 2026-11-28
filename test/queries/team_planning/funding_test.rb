@@ -54,7 +54,7 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
   end
 
   def open_position(level: @e5, unit_id: @payments, fte: 1, basis: "new", cost_centre: nil, **hiring)
-    operation(Operations::TeamPlanning::SetPosition, role_id: level.role_id, level_id: level.level_id, unit_id:, fte:, basis:, cost_centre:,
+    operation(UndatedSeat, role_id: level.role_id, level_id: level.level_id, unit_id:, fte:, basis:, cost_centre:,
                                                      **hiring)[:position_id]
   end
 

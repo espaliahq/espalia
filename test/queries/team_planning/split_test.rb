@@ -41,10 +41,10 @@ class TeamPlanning::SplitTest < ActiveSupport::TestCase
     end
     @h1 = fork(@plan_id, "H1", ends_on: "2026-06-30")
     @h2 = fork(@h1, "H2", ends_on: "2026-12-31")
-    @hire = operation(Operations::TeamPlanning::SetPosition, scenario_id: @h1, role_id: @e5.role_id, level_id: @e5.level_id,
+    @hire = operation(UndatedSeat, scenario_id: @h1, role_id: @e5.role_id, level_id: @e5.level_id,
                                                              unit_id: @engineering, fte: 1, basis: "new")[:position_id]
     operation(Operations::TeamPlanning::SetDeparture, scenario_id: @h1, person_id: @brook.id)
-    operation(Operations::TeamPlanning::SetPosition, scenario_id: @h2, role_id: @e5.role_id, level_id: @e5.level_id,
+    operation(UndatedSeat, scenario_id: @h2, role_id: @e5.role_id, level_id: @e5.level_id,
                                                      unit_id: @engineering, fte: 0.5, basis: "new")
   end
 
