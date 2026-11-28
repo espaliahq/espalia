@@ -25,8 +25,7 @@ class ApplicationController < ActionController::Base
   rescue_from AccountGrants::Aggregate::LinkRefused, with: :link_refused
 
   # The only actions a request with no tenant reaches, by controller path; every other is
-  # refused before its controller looks anything up. With no tenant, acts_as_tenant scopes
-  # no query, so a lookup there would read every tenant's rows. :all covers a gem's controller.
+  # refused before its controller runs. :all covers a gem's controller.
   TENANTLESS = {
     "home" => [ %w[show], "the landing page lists the account's own tenants, or none" ],
     "notifications" => [ %w[index bell update read_all], "notifications belong to the account, not a tenant" ],
@@ -48,8 +47,8 @@ class ApplicationController < ActionController::Base
 
   private
 
-  # Refuses a request with no tenant before any controller callback can look up a record,
-  # with one answer for every path and id. An account whose session names a tenant it has
+  # Refuses a request with no tenant before any controller callback runs, with one answer
+  # for every path and id. An account whose session names a tenant it has
   # left, but which holds others, is sent to choose one rather than moved silently.
   def refuse_without_tenant
     return if ActsAsTenant.current_tenant || tenantless_action?

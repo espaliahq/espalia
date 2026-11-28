@@ -98,7 +98,7 @@ end
 
 ### Requests with no tenant
 
-`ApplicationController#refuse_without_tenant` answers every request that has no tenant before any controller callback runs. So a `before_action` that loads a record never sees a tenantless request, and no lookup reads across tenants.
+`ApplicationController#refuse_without_tenant` answers every request that has no tenant before any controller callback runs, so a `before_action` that loads a record never sees one.
 
 An action that must work without a tenant goes in `ApplicationController::TENANTLESS`, with a reason. Only list an action that reads the account's own rows, or checks the account's membership of the tenant the request names. `test/integration/tenantless_refusal_test.rb` fails on an entry no route reaches, and on a callback placed ahead of the refusal.
 
