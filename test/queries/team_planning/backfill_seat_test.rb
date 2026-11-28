@@ -78,7 +78,8 @@ class TeamPlanning::BackfillSeatTest < ActiveSupport::TestCase
         operation(Operations::TeamPlanning::SetAssignment, person_id: it, placements: [ { position_id: seat, allocation: 1 } ])
       end
     end
-    { seat:, fte: Rational(seat_fte.to_s), leavers: left, people: placed, placeholders: hires }
+    gone = left.zip(leavers).filter_map { |id, (_, kind, _)| id if kind == :gone }
+    { seat:, fte: Rational(seat_fte.to_s), leavers: left, gone:, people: placed, placeholders: hires }
   end
 
   def figures
@@ -111,6 +112,13 @@ class TeamPlanning::BackfillSeatTest < ActiveSupport::TestCase
   def assert_holds_exactly(figures, seat, label)
     lines = held_lines(figures[:cost], seat)
     STEP.each { |day| assert_equal seat[:fte], counted(lines, day), "#{label} on #{day}" }
+    assert_consistent(figures, seat, label)
+  end
+
+  def assert_consistent(figures, seat, label)
+    lines = held_lines(figures[:cost], seat)
+    assert(lines.none? { it.base.negative? || it.fte.negative? }, "#{label}: no negative line")
+    (seat[:leavers] - seat[:gone] + seat[:placeholders]).each { |id| assert(lines.any? { it.seat_id == id }, "#{label}: a line for #{id}") }
     by_day = STEP.sum(0r) { |day| lines.select { it.held&.cover?(day) }.sum(0r) { it.yearly * it.fte * it.fraction / it.year_days } }
     assert_equal by_day, lines.sum(0r, &:base), "#{label}: the base is its lines' days"
     assert_equal counted(lines, STEP.end), counted_at_end(figures[:capacity], seat), "#{label}: capacity at the step's end"
@@ -141,6 +149,42 @@ class TeamPlanning::BackfillSeatTest < ActiveSupport::TestCase
                  "the seat holds the two FTE placed in it every day"
     assert_equal 2r, counted_at_end(result[:capacity], seat), "capacity counts both placeholders, and nothing open"
     assert_not(result[:capacity].seats.any? { it.seat.id == seat[:seat] }, "capacity has no open part for the seat")
+  end
+
+  def timeline = operation(Operations::TeamPlanning::Timeline, scenario_id: @second)
+
+  should "price and count nothing for a bridge that ends before the step, and hire the placeholder in the step it starts" do
+    seat = build(seat_fte: 1, leavers: [ [ 0.5, :gone, "2026-03-31" ] ])
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, scenario_id: @first, label: "Engineer", fte: 1)[:placeholder_id]
+    operation(Operations::TeamPlanning::SetAssignment, scenario_id: @first, person_id: hire, placements: [ { position_id: seat[:seat], allocation: 1 } ])
+    seat[:placeholders] << hire
+    result = figures
+
+    assert_holds_exactly(result, seat, "a bridge before the step")
+    assert_equal [ STEP ], result[:cost].lines.select { it.seat_id == hire }.map(&:held)
+    assert_equal [ [ nil, 0r ] ], result[:cost].lines.select { it.seat_id == seat[:seat] }.map { [ it.held, it.base ] },
+                 "the bridge to 31 Mar 2026 holds no day of the step"
+    assert_not(result[:capacity].seats.any? { it.seat.id == seat[:seat] }, "capacity has no open part for the seat")
+    assert_equal [ 1, 0 ], timeline[:walk].drop(1).pluck(:hires), "the placeholder is hired in the first step"
+  end
+
+  should "price and count nothing for a bridge that opens after the step, and leave its placeholder unhired" do
+    later = operation(Operations::TeamPlanning::SetPosition, scenario_id: @first, role_id: @e5.role_id, level_id: @e5.level_id,
+                                                             unit_id: @engineering, fte: 0.5, basis: "new", target_start: "2028-03-01")[:position_id]
+    seat = build(seat_fte: 0.5, leavers: [ [ 0.5, :leaving, "2027-12-31" ] ])
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+    operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: later, allocation: 0.5 }, { position_id: seat[:seat], allocation: 0.5 } ])
+    seat[:placeholders] << hire
+    result = figures
+
+    assert_holds_exactly(result, seat, "a bridge after the step")
+    assert_equal [ nil, nil ], result[:cost].lines.select { it.seat_id == hire }.map(&:held), "the placeholder starts with its first seat, in 2028"
+    bridge = result[:cost].lines.select { it.seat_id == seat[:seat] }
+    assert_equal [ [ nil, 0r ] ], bridge.map { [ it.held, it.base ] }, "the bridge from 1 Jan 2028 holds no day of the step"
+    assert_empty result[:cost].lines.select { it.seat_id == later }, "the placeholder takes all of its first seat"
+    places = result[:capacity].seats.select { it.seat.id == seat[:seat] }.flat_map(&:places)
+    assert_equal [ "not_started" ], places.map(&:reason).uniq, "the bridge reads not started at the step's end"
+    assert_equal [ 0, 0 ], timeline[:walk].drop(1).pluck(:hires), "the placeholder is hired in neither step"
   end
 
   # Seats drawn at random whose occupants fit: their leavers and people
@@ -182,5 +226,17 @@ class TeamPlanning::BackfillSeatTest < ActiveSupport::TestCase
     result = figures
 
     seats.zip(specs).each { |seat, spec| assert_holds_exactly(result, seat, spec.inspect) }
+  end
+
+  should "price every occupant once and match capacity, in #{SEATS / 2} seats drawn at random with placeholders beyond their FTE" do
+    random = Random.new(654)
+    specs = Array.new(SEATS / 2) do
+      spec = self.class.draw(random, [ 1r, 4/5r, 1/2r ].sample(random:))
+      spec.merge(placeholders: spec[:placeholders] + Array.new(random.rand(1..2)) { FTES.sample(random:).to_f })
+    end
+    seats = specs.map { build(**it) }
+    result = figures
+
+    seats.zip(specs).each { |seat, spec| assert_consistent(result, seat, spec.inspect) }
   end
 end
