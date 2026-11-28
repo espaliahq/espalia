@@ -2124,14 +2124,21 @@ with no date goes with the step, and their backfill counts
 ([#476](https://github.com/espaliahq/espalia/issues/476)).
 
 A placeholder hire in a backfill seat follows the same rule in cost and capacity, so the
-plan never counts or pays the leaver and their replacement for the same day. When the seat
-has room for the placeholder beside its leavers, as a 0.2 FTE hire beside a 0.8 leaver in a
-full-time seat does, it keeps the seat's own start. Otherwise it starts at the later of the
-seat's own start and the day after its last dated leaver goes. An undated leaver, and one
-who left in an earlier step, take their share of the room, since the seat holds that share
-open all step, but give the placeholder no day to wait for. A placeholder starts whole, so
-with two leavers on different dates and no room the seat counts and costs less than it holds
-between the two dates.
+plan never counts or pays the leaver and their replacement for the same day. Each seat is one
+list of parts in the order they open: what leavers in earlier steps left, this step's
+undated leavers, its dated ones by day, then the rest of the seat. People placed in the seat
+take their FTE off the seat first. Placeholders, by id, then take theirs from the end of the
+list, so a 0.2 FTE hire beside a 0.8 leaver takes the 0.2 the seat already has open and keeps
+the seat's own start.
+
+A placeholder is one hire, so it starts when the last part it takes opens. A part it takes
+that opens sooner stays an open seat until the day before it starts. With two 0.5 leavers on
+different dates and a full-time placeholder, the first leaver's share is open between the
+two dates, and the placeholder starts the day after the second goes. Every day, cost and
+capacity count exactly the seat's FTE, as long as its occupants fit in it
+([#476](https://github.com/espaliahq/espalia/issues/476)). A seat placed beyond its FTE has
+nothing open, and its extra placeholders hold it from their own start. A placeholder placed
+in several seats starts by its first one only.
 
 One edge stays as it is. Budget head counts take a position's FTE whatever its start, and
 the budget treats forecast rows as unfunded.
