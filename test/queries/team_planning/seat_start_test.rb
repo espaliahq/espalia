@@ -36,7 +36,7 @@ class TeamPlanning::SeatStartTest < ActiveSupport::TestCase
     map = TeamPlanning::Baseline::Map.new(base_on: nil, known_on: nil, units: [], people: [ hire, member.("leaver", departure: { position_id: "p", leaves_on: "2026-05-15" }) ],
                                           unassigned_ids: [], positions: [ seat ], names: {}, rules: nil)
 
-    assert_equal Date.new(2026, 5, 16), TeamPlanning::SeatStart::Backfills.new(map).placeholder(seat, hire).planned
+    assert_equal Date.new(2026, 5, 16), TeamPlanning::SeatStart::Seats.new(map).placeholder(seat, hire).planned
   end
 
   should "hold an undated seat for the whole step it is open in" do

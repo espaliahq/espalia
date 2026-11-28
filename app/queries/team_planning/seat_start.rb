@@ -23,67 +23,101 @@ class TeamPlanning::SeatStart
   #
   # @param map [TeamPlanning::Baseline::Map]
   # @return [Array<Array(TeamPlanning::Baseline::Position, Rational, SeatStart)>] position, open FTE and start
-  def self.openings(map)
-    filled = Hash.new(0r)
-    map.people.each do |person|
-      TeamPlanning::Baseline::Membership.shares(person.memberships).each do |placement, share, _|
-        filled[placement.position_id] += fte_of(person) * share if placement.position_id && placement.position_id != person.backfill_id
-      end
-    end
-    leavers = map.people.select(&:leaving?).group_by(&:backfill_id)
-    map.positions.sort_by(&:id).flat_map do |position|
-      open = seat_fte(position) - filled[position.id]
-      open.positive? ? parts(position, open, leavers.fetch(position.id, [])) : []
-    end
-  end
+  def self.openings(map) = Seats.new(map).openings
 
-  # Each backfill seat's leavers and occupants on one map, for
-  # {#placeholder}. Build it once per map: a timeline asks about every
-  # placeholder on every step.
-  class Backfills
+  # Every position's seat on one map. Its parts run in the order they open:
+  # what earlier steps' leavers left, this step's undated leavers, its dated
+  # ones by day, then the rest. Its occupants take parts from the end of
+  # that list, people first, then placeholders by id, and the parts left
+  # are its {#openings}.
+  #
+  # A placeholder is one hire, so it starts when the last part it takes in
+  # its first position opens. A part it takes that opens sooner stays an
+  # open seat until then ({#bridges}), so each day the seat holds what it
+  # has, and never a leaver and their replacement both. Build it once per
+  # map: a timeline asks about every placeholder on every step.
+  class Seats
+    # @return [Array<Array(TeamPlanning::Baseline::Position, Rational, SeatStart)>] the parts no occupant takes
+    attr_reader :openings
+
+    # @return [Array<Array(TeamPlanning::Baseline::Position, Rational, SeatStart)>] the parts a placeholder
+    #   takes that open before it starts, each open until the day before
+    attr_reader :bridges
+
     # @param map [TeamPlanning::Baseline::Map]
     def initialize(map)
-      seats = Hash.new { |hash, key| hash[key] = [ [], [] ] }
+      occupants = Hash.new { |hash, key| hash[key] = [] }
       map.people.each do |person|
-        if person.leaving? && person.backfill_id
-          leaves_on = TeamPlanning::Events::DepartureSet.leaving_date(person.departure[:leaves_on])
-          seats[person.backfill_id].first << [ TeamPlanning::SeatStart.fte_of(person), leaves_on&.next_day ]
-        end
         TeamPlanning::Baseline::Membership.shares(person.memberships).each do |placement, share, _|
           next unless placement.position_id && placement.position_id != person.backfill_id
 
-          seats[placement.position_id].last << [ person.id, TeamPlanning::SeatStart.fte_of(person) * share, person.placeholder? ]
+          occupants[placement.position_id] << [ person, TeamPlanning::SeatStart.fte_of(person) * share ]
         end
       end
-      @seats = seats.to_h { |id, (dated, placed)| [ id, [ dated, placed.sort_by { |occupant, _, placeholder| [ placeholder ? 1 : 0, occupant ] }.map { it.first(2) } ] ] }
+      leavers = map.people.select(&:leaving?).group_by(&:backfill_id)
+      positions = map.positions.sort_by(&:id)
+      taken = Hash.new { |hash, key| hash[key] = [] }
+      @openings = positions.flat_map do |position|
+        left, took = seat(position, occupants[position.id], leavers.fetch(position.id, []))
+        took.each { |hire, parts| taken[hire] += parts }
+        left
+      end
+      by_id = positions.index_by(&:id)
+      @starts = taken.to_h { |hire, parts| [ hire.id, hire_start(hire, parts, by_id) ] }
+      @bridges = taken.flat_map { |hire, parts| bridged(parts, @starts[hire.id]) }
     end
 
-    # A placeholder hired into a backfill seat starts no earlier than the
-    # day after the leaver it replaces goes, so the plan never counts or
-    # pays both for the same day. It waits only when the seat has no room
-    # for it beside its leavers and the occupants placed before it, as
-    # {SeatStart.openings} gives each leaver's share, and each earlier
-    # step's, to an open part of its own. Those parts with no date in the
-    # step are held all of it, so they take room but give it no day to wait
-    # for.
-    #
-    # With no room it waits for the last of its leavers, so between two
-    # leavers' dates the seat counts and costs a little less than it holds.
-    #
-    # @param position [TeamPlanning::Baseline::Position] the seat the placeholder fills
+    # @param position [TeamPlanning::Baseline::Position] the first seat the placeholder fills
     # @param member [TeamPlanning::Baseline::Member] the placeholder
     # @return [SeatStart]
-    def placeholder(position, member)
-      leavers, occupants = @seats.fetch(position.id, [ [], [] ])
-      mine = occupants.index { it.first == member.id }
-      last_leaver = leavers.filter_map(&:last).max
-      return TeamPlanning::SeatStart.new(position) if last_leaver.nil? || mine.nil?
+    def placeholder(position, member) = @starts.fetch(member.id) { TeamPlanning::SeatStart.new(position) }
 
-      gone = position.vacated.sum(0r) { Rational(it.fte.to_s) }
-      room = TeamPlanning::SeatStart.seat_fte(position) - gone - leavers.sum(&:first) - occupants.first(mine).sum(&:last)
-      return TeamPlanning::SeatStart.new(position) if room >= occupants[mine].last
+    private
 
-      TeamPlanning::SeatStart.new(position, opens_on: [ position.opened_on, last_leaver ].compact.max)
+    def seat(position, occupants, leavers)
+      people, hires = occupants.partition { |person, _| !person.placeholder? }
+      open = TeamPlanning::SeatStart.seat_fte(position) - people.sum(0r, &:last)
+      parts = open.positive? ? parts(position, open, leavers) : []
+      took = hires.sort_by { |hire, _| hire.id }.map { |hire, fte| [ hire, take(parts, fte) ] }
+      [ parts, took ]
+    end
+
+    def take(parts, fte)
+      took = []
+      while fte.positive? && (part = parts.pop)
+        position, open, start = part
+        share = [ open, fte ].min
+        took << [ position, share, start ]
+        parts << [ position, open - share, start ] if open > share
+        fte -= share
+      end
+      took
+    end
+
+    def parts(position, open, leavers)
+      staying = leavers.map { [ TeamPlanning::SeatStart.fte_of(it), TeamPlanning::Events::DepartureSet.leaving_date(it.departure[:leaves_on])&.next_day ] }
+      gone = position.vacated.map { [ Rational(it.fte.to_s), it.opens_on ] }
+      parts = (gone + staying).sort_by { |_, opens_on| opens_on || Date.new(0) }.filter_map do |fte, opens_on|
+        fte = [ fte, open ].min
+        next unless fte.positive?
+
+        open -= fte
+        [ position, fte, TeamPlanning::SeatStart.new(position, opens_on:) ]
+      end
+      open.positive? ? parts << [ position, open, TeamPlanning::SeatStart.new(position) ] : parts
+    end
+
+    def hire_start(hire, parts, by_id)
+      first = hire.memberships.lazy.filter_map { by_id[it.position_id] if it.position_id }.first
+      opens = parts.filter_map { |position, _, start| start.opens_on if position == first }
+      TeamPlanning::SeatStart.new(first, opens_on: [ first.opened_on, *opens ].compact.max)
+    end
+
+    def bridged(parts, start)
+      from = start.planned or return []
+      parts.filter_map do |position, fte, part|
+        [ position, fte, TeamPlanning::SeatStart.new(position, opens_on: part.opens_on, ends_on: from - 1) ] if part.planned.nil? || part.planned < from
+      end
     end
   end
 
@@ -102,25 +136,16 @@ class TeamPlanning::SeatStart
     fte.nil? || fte == TeamPlanning::Baseline::UNKNOWN ? 1r : Rational(fte.to_s)
   end
 
-  def self.parts(position, open, leavers)
-    staying = leavers.map { [ fte_of(it), TeamPlanning::Events::DepartureSet.leaving_date(it.departure[:leaves_on])&.next_day ] }
-    gone = position.vacated.map { [ Rational(it.fte.to_s), it.opens_on ] }
-    parts = (gone + staying).sort_by { |_, opens_on| opens_on || Date.new(0) }.filter_map do |fte, opens_on|
-      fte = [ fte, open ].min
-      next unless fte.positive?
-
-      open -= fte
-      [ position, fte, new(position, opens_on:) ]
-    end
-    open.positive? ? parts << [ position, open, new(position) ] : parts
-  end
-  private_class_method :parts
+  # @return [Date, nil] the day this part of the seat opens
+  attr_reader :opens_on
 
   # @param position [TeamPlanning::Baseline::Position]
   # @param opens_on [Date, nil] the day this part of the seat opens; the position's own by default
-  def initialize(position, opens_on: position.opened_on)
+  # @param ends_on [Date, nil] its last day open, when a placeholder takes it over
+  def initialize(position, opens_on: position.opened_on, ends_on: nil)
     @position = position
     @opens_on = opens_on
+    @ends_on = ends_on
   end
 
   # @return [Boolean] recruiting is paused, so the seat stays empty
@@ -156,6 +181,11 @@ class TeamPlanning::SeatStart
   def held_in(step)
     return unless started_in?(step)
 
-    [ planned, step.begin ].compact.max..step.end
+    from, to = [ planned, step.begin ].compact.max, [ @ends_on, step.end ].compact.min
+    from..to if from <= to
   end
+
+  # @param step [Range<Date>]
+  # @return [Boolean] whether a placeholder took this part over before the step's last day
+  def ended_by?(step) = !@ends_on.nil? && @ends_on < step.end
 end

@@ -417,7 +417,7 @@ class TeamPlanning::Cost
     @live = map.units.to_set(&:id)
     @rules = {}
     @positions = map.positions.index_by(&:id)
-    @backfills = TeamPlanning::SeatStart::Backfills.new(map)
+    @seats = TeamPlanning::SeatStart::Seats.new(map)
     @cost_centres = TeamPlanning::PositionCostCentres.new(map, tenant_id: @plan.tenant_id, base: standing_base(map), titles:)
     people = map.people.flat_map { person_lines(it) }
     lines = people + open_lines(map)
@@ -476,7 +476,7 @@ class TeamPlanning::Cost
   end
 
   def open_lines(map)
-    TeamPlanning::SeatStart.openings(map).map do |position, fte, start|
+    (@seats.openings + @seats.bridges).map do |position, fte, start|
       line(seat_id: position.id, kind: "position", unit_id: live_unit(position.unit_id), position_id: position.id,
            **cost_centre_working(@cost_centres.of(position)),
            level_id: position.level_id, level_source: nil, country: nil, fte:, fraction: 1r, held: start.held_in(@period), reason: nil)
@@ -529,11 +529,11 @@ class TeamPlanning::Cost
   end
 
   # A placeholder hire starts when the position it fills does, and never
-  # before a leaver it backfills has gone ({TeamPlanning::SeatStart::Backfills#placeholder});
+  # before a leaver it backfills has gone ({TeamPlanning::SeatStart::Seats#placeholder});
   # one in no position holds the whole step.
   def placeholder_held(member)
     position = member.memberships.lazy.filter_map { @positions[it.position_id] if it.position_id }.first
-    position ? @backfills.placeholder(position, member).held_in(@period) : @period
+    position ? @seats.placeholder(position, member).held_in(@period) : @period
   end
 
   def fte_of(member)

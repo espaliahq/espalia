@@ -182,23 +182,23 @@ class TeamPlanning::Baseline
 
     # A placeholder hire fills the first position it is placed in, so it
     # starts when that seat does, and never before a leaver it backfills has
-    # gone ({TeamPlanning::SeatStart::Backfills#placeholder}); one in no
+    # gone ({TeamPlanning::SeatStart::Seats#placeholder}); one in no
     # position starts with the step.
     #
     # @param member [Member]
-    # @param backfills [TeamPlanning::SeatStart::Backfills] this map's, built once
+    # @param seats [TeamPlanning::SeatStart::Seats] this map's, built once
     # @return [Boolean] whether the person is in post by the step's last day
-    def started?(member, backfills)
+    def started?(member, seats)
       return true unless step && member.placeholder?
 
       position = member.memberships.lazy.filter_map { positions_by_id[it.position_id] if it.position_id }.first
-      position.nil? || backfills.placeholder(position, member).started_in?(step)
+      position.nil? || seats.placeholder(position, member).started_in?(step)
     end
 
     # @return [Array<Member>] the people in post by the step's last day ({#started?})
     def started_people
-      backfills = TeamPlanning::SeatStart::Backfills.new(self)
-      people.select { started?(it, backfills) }
+      seats = TeamPlanning::SeatStart::Seats.new(self)
+      people.select { started?(it, seats) }
     end
 
     # A leaver is still in post on their last day, so one leaving on or after

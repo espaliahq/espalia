@@ -230,7 +230,7 @@ class TeamPlanning::Capacity
     @positions = @rules = @own_levels = nil
     @overrides = @map.people.to_h { [ it.id, it.capacity_overrides ] }
     @live = @map.units.to_set(&:id)
-    @backfills = TeamPlanning::SeatStart::Backfills.new(@map)
+    @seats = TeamPlanning::SeatStart::Seats.new(@map)
     people = @map.people.map { person_seat(it) }
     seats = people + open_positions
     families = family_ids(seats)
@@ -249,7 +249,7 @@ class TeamPlanning::Capacity
     shares = member.memberships.empty? ? TeamPlanning::Baseline::Membership.shares([ TeamPlanning::Baseline::Membership.new(unit_id: nil, allocation: 1.0, role: nil) ]) : @map.counted_shares(member)
     places, reasons = shares.map { |placement, allocation, known| person_place(placement, allocation, known, own) }.transpose
     reasons = reasons.map { "leaving" } if @map.gone_by_end?(member)
-    reasons = reasons.map { "not_started" } unless @map.started?(member, @backfills)
+    reasons = reasons.map { "not_started" } unless @map.started?(member, @seats)
     (@own_levels ||= {})[member.id] = own.level&.level_id
     [ Model::Seat.new(id: member.id, kind: "person", fte:, fte_known:, places:), reasons ]
   end
@@ -271,10 +271,14 @@ class TeamPlanning::Capacity
   # state, so each open part counts once it has started by the step's last
   # day, as cost and funding split it: a backfill's leaver's share opens the
   # day after they go ({TeamPlanning::SeatStart.openings},
-  # [#476](https://github.com/espaliahq/espalia/issues/476)). A seat with no
-  # part started yet shows its whole open FTE as not started.
+  # [#476](https://github.com/espaliahq/espalia/issues/476)). A part a
+  # placeholder takes stays open until the placeholder starts
+  # ({TeamPlanning::SeatStart::Seats#bridges}), so counts while that is after
+  # the step's last day. A seat with no part started yet shows its whole
+  # open FTE as not started.
   def open_positions
-    TeamPlanning::SeatStart.openings(@map).group_by(&:first).map do |position, parts|
+    open = @seats.openings + @seats.bridges.reject { |_, _, start| @map.step.nil? || start.ended_by?(@map.step) }
+    open.group_by(&:first).map do |position, parts|
       started = parts.select { |_, _, start| @map.step.nil? || start.started_in?(@map.step) }.sum(0r) { it[1] }
       place = Model::Place.new(unit_id: position.unit_id, allocation: 1r, allocation_known: true, role_id: position.role_id,
                                level_id: position.level_id, position_id: position.id)
