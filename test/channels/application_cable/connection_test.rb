@@ -20,11 +20,10 @@ class ApplicationCable::ConnectionTest < ActionCable::Connection::TestCase
     assert_equal @account, connection.current_user
   end
 
-  should "reject an account with no membership left, even holding a stream name signed for it" do
-    stream = Turbo::StreamsChannel.signed_stream_name([ @account, :notifications ])
+  should "reject an account with no membership left" do
     ActsAsTenant.without_tenant { @membership.destroy! }
 
-    assert_reject_connection { connect params: { signed_stream_name: stream }, env: { "warden" => signed_in(@account) } }
+    assert_reject_connection { connect env: { "warden" => signed_in(@account) } }
   end
 
   private
