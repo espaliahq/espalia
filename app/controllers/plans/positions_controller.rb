@@ -97,7 +97,6 @@ class Plans::PositionsController < ApplicationController
 
   # The form names a level, which belongs to one role, so the role comes
   # with it. A blank or non-numeric FTE is refused rather than read as 0.
-  # A blank date field sends no target start.
   def fields(given)
     given = given.except(:scenario_id)
     if given.key?(:level_id)

@@ -27,7 +27,7 @@ class Operations::TeamPlanning::Attention < Operations::Base
               "a person or an open position, is listed once under the facet capacity, overridden or not. " \
               "A position whose target start is before today while some of its FTE is still open is listed under its position facet, with that FTE. " \
               "An open position with no target start is listed under its position facet: \"No target start\", or for a backfill " \
-              "\"A backfill waiting for a leaving date\". It counts from the day it opened; give it a date when next editing it. " \
+              "\"A backfill waiting for a leaving date\". It counts from the day it opened. A backfill can wait for its leaver's leaving date; any other needs a date at its next edit. " \
               "In a scenario with budget lines it also checks the budget: a held position no line matches, or two lines tie for, " \
               "with no funding set; a seat held in the period with no cost centre, once a line or seat in the plan has one; " \
               "a person costed in one cost centre while the cost centre entries that match them, their position, or a budget line it draws on names another; a line, " \
