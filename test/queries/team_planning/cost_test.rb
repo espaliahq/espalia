@@ -413,6 +413,18 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
     assert_equal 100_000r, ada.amount + placeholder.amount
   end
 
+  should "start a placeholder with its seat when the seat has room for it beside the leaver" do
+    seat = open_position(basis: "backfill")
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 0.2)[:placeholder_id]
+    operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: seat, allocation: 1 } ])
+    operation(Operations::TeamPlanning::SetDeparture, person_id: @brook.id, position_id: seat, leaves_on: "2026-07-01")
+    scenario = cost.scenario
+
+    assert_equal [ BASE_ON..Date.new(2026, 12, 31) ], lines(scenario, hire).map(&:held)
+    assert_equal [ [ 0.8r, Date.new(2026, 7, 2)..Date.new(2026, 12, 31) ] ], lines(scenario, seat).map { [ it.fte, it.held ] },
+                 "the leaver's share opens after them"
+  end
+
   should "start a placeholder hired into a backfill with the step when its leaver has no date" do
     seat = open_position(basis: "backfill")
     hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]

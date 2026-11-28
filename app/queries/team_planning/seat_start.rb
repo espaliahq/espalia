@@ -39,18 +39,49 @@ class TeamPlanning::SeatStart
 
   # A placeholder hired into a backfill seat starts no earlier than the day
   # after the leaver it replaces goes, so the plan never counts or pays both
-  # for the same day. A leaver with no date goes with the step, so leaves the
-  # seat's own start alone.
+  # for the same day. It waits only when the seat has no room for it beside
+  # its dated leavers and the occupants placed before it, as
+  # {.openings} gives a leaver's share to the open part that follows them.
+  # An undated leaver goes with the step, and one who left in an earlier
+  # step is gone before it, so neither holds the placeholder back.
   #
   # @param map [TeamPlanning::Baseline::Map]
   # @param position [TeamPlanning::Baseline::Position] the seat the placeholder fills
+  # @param member [TeamPlanning::Baseline::Member] the placeholder
   # @return [SeatStart]
-  def self.placeholder(map, position)
-    after = map.people.filter_map do |person|
-      TeamPlanning::Events::DepartureSet.leaving_date(person.departure[:leaves_on])&.next_day if person.leaving? && person.backfill_id == position.id
-    end.max
-    new(position, opens_on: [ position.opened_on, after ].compact.max)
+  def self.placeholder(map, position, member)
+    leavers, occupants = backfill_index(map).fetch(position.id, [ [], [] ])
+    mine = occupants.index { it.first == member.id }
+    return new(position) if leavers.empty? || mine.nil?
+
+    room = Rational(position.fte.to_s) - leavers.sum(&:first) - occupants.first(mine).sum(&:last)
+    return new(position) if room >= occupants[mine].last
+
+    new(position, opens_on: [ position.opened_on, leavers.map(&:last).max ].compact.max)
   end
+
+  BACKFILL_INDEX = ObjectSpace::WeakMap.new
+  private_constant :BACKFILL_INDEX
+
+  # Per seat, its dated leavers ([FTE, the day after they go]) and its
+  # occupants ([id, FTE placed]), people before placeholders, built once per
+  # map: a timeline asks for every placeholder on every step.
+  def self.backfill_index(map)
+    BACKFILL_INDEX[map] ||= begin
+      index = Hash.new { |hash, key| hash[key] = [ [], [] ] }
+      map.people.each do |person|
+        leaves_on = (TeamPlanning::Events::DepartureSet.leaving_date(person.departure[:leaves_on]) if person.leaving? && person.backfill_id)
+        index[person.backfill_id].first << [ fte_of(person), leaves_on.next_day ] if leaves_on
+        TeamPlanning::Baseline::Membership.shares(person.memberships).each do |placement, share, _|
+          next unless placement.position_id && placement.position_id != person.backfill_id
+
+          index[placement.position_id].last << [ person.id, fte_of(person) * share, person.placeholder? ]
+        end
+      end
+      index.transform_values { |dated, placed| [ dated, placed.sort_by { |id, _, placeholder| [ placeholder ? 1 : 0, id ] }.map { it.first(2) } ] }
+    end
+  end
+  private_class_method :backfill_index
 
   # @param member [TeamPlanning::Baseline::Member]
   # @return [Rational] the FTE the plan counts, 1 when nobody knows it

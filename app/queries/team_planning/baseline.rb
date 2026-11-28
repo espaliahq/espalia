@@ -191,7 +191,7 @@ class TeamPlanning::Baseline
       return true unless step && member.placeholder?
 
       position = member.memberships.lazy.filter_map { positions_by_id[it.position_id] if it.position_id }.first
-      position.nil? || TeamPlanning::SeatStart.placeholder(self, position).started_in?(step)
+      position.nil? || TeamPlanning::SeatStart.placeholder(self, position, member).started_in?(step)
     end
 
     # A leaver is still in post on their last day, so one leaving on or after

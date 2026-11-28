@@ -532,7 +532,7 @@ class TeamPlanning::Cost
   # one in no position holds the whole step.
   def placeholder_held(member)
     position = member.memberships.lazy.filter_map { @positions[it.position_id] if it.position_id }.first
-    position ? TeamPlanning::SeatStart.placeholder(@map, position).held_in(@period) : @period
+    position ? TeamPlanning::SeatStart.placeholder(@map, position, member).held_in(@period) : @period
   end
 
   def fte_of(member)
