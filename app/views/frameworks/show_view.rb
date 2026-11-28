@@ -655,9 +655,10 @@ class Views::Frameworks::ShowView < Views::Base
       # Live sync: any framework activity event broadcasts a replace of the
       # signal element below; the context-pane controller observes it and
       # reloads the feed frame for every edit-mode viewer (incl. the actor).
-      turbo_stream_from "framework_activity", @framework.framework_id
-      if @can_publish
-        turbo_stream_from Views::Frameworks::Explorer::DraftStatus::PUBLISHERS_STREAM, @framework.framework_id
+      live_stream_from Live::FrameworkActivityChannel, @current_tenant.id, @framework.framework_id
+      if @mode == :edit
+        live_stream_from Live::FrameworkEditorsChannel, @current_tenant.id, @framework.framework_id
+        live_stream_from Live::FrameworkPublishersChannel, @current_tenant.id, @framework.framework_id if @can_publish
       end
       div(id: "framework-activity-sync-signal", class: "hidden",
           data: { context_pane_target: "signal" })

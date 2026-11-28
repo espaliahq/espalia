@@ -82,10 +82,8 @@ class Frameworks::BindingEditorSystemTest < ApplicationSystemTestCase
     assert_selector "#framework-publish-action a", text: "Publish v2"
   end
 
-  def subscribed_streams
-    all("turbo-cable-stream-source", visible: :all).map do |source|
-      Turbo::StreamsChannel.verified_stream_name(source["signed-stream-name"])
-    end
+  def subscribed_channels
+    all("turbo-cable-stream-source", visible: :all).map { |source| source["channel"] }
   end
 
   # `patch_fetch` is shared — test/support/system/fetch_stub_helpers.rb.
@@ -223,8 +221,8 @@ class Frameworks::BindingEditorSystemTest < ApplicationSystemTestCase
       assert_no_selector "#framework-publish-action a"
       # The absence above can't wait for a button that arrives late, so prove
       # the page never joined the stream that carries it.
-      assert_not_includes subscribed_streams, "#{Views::Frameworks::Explorer::DraftStatus::PUBLISHERS_STREAM}:#{@framework_id}"
-      assert_includes subscribed_streams, "framework_activity:#{@framework_id}"
+      assert_not_includes subscribed_channels, Live::FrameworkPublishersChannel.name
+      assert_includes subscribed_channels, Live::FrameworkEditorsChannel.name
     end
   end
 

@@ -109,6 +109,6 @@ class Frameworks::Projections::SuggestionThread
   #
   # @param event [RubyEventStore::Event]
   def broadcast_framework_activity(event)
-    broadcast_framework_activity_signal(event.data[:framework_id])
+    broadcast_framework_activity_signal(event.metadata[:tenant_id], event.data[:framework_id])
   end
 end
