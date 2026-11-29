@@ -187,6 +187,21 @@ class TeamPlanning::BackfillSeatTest < ActiveSupport::TestCase
     assert_equal [ 0, 0 ], timeline[:walk].drop(1).pluck(:hires), "the placeholder is hired in neither step"
   end
 
+  should "list a seat open only through a bridge in id order among the open seats" do
+    later = operation(Operations::TeamPlanning::SetPosition, scenario_id: @first, role_id: @e5.role_id, level_id: @e5.level_id,
+                                                             unit_id: @engineering, fte: 0.5, basis: "new", target_start: "2028-03-01")[:position_id]
+    seat = build(seat_fte: 0.5, leavers: [ [ 0.5, :leaving, "2027-06-30" ] ])
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+    operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: later, allocation: 0.5 }, { position_id: seat[:seat], allocation: 0.5 } ])
+    open = operation(Operations::TeamPlanning::SetPosition, scenario_id: @first, role_id: @e5.role_id, level_id: @e5.level_id,
+                                                            unit_id: @engineering, fte: 0.5, basis: "new")[:position_id]
+    assert_operator seat[:seat], :<, open, "the bridged seat's id sorts first"
+
+    positions = figures[:capacity].seats.select { it.seat.kind == "position" }.map { it.seat.id }
+
+    assert_equal [ seat[:seat], open ], positions, "open seats run by position id, the bridge's among them"
+  end
+
   # Seats drawn at random whose occupants fit: their leavers and people
   # beside each other, their people and placeholders once the leavers have
   # gone. Each holds exactly its FTE on every day.

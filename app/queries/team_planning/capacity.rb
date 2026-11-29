@@ -278,7 +278,7 @@ class TeamPlanning::Capacity
   # open FTE as not started.
   def open_positions
     open = @seats.openings + @seats.bridges.reject { |_, _, start| @map.step.nil? || start.ended_by?(@map.step) }
-    open.group_by(&:first).map do |position, parts|
+    open.group_by(&:first).sort_by { |position, _| position.id }.map do |position, parts|
       started = parts.select { |_, _, start| @map.step.nil? || start.started_in?(@map.step) }.sum(0r) { it[1] }
       place = Model::Place.new(unit_id: position.unit_id, allocation: 1r, allocation_known: true, role_id: position.role_id,
                                level_id: position.level_id, position_id: position.id)
