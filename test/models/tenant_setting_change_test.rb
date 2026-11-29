@@ -3,7 +3,11 @@
 require "test_helper"
 
 class TenantSettingChangeTest < ActiveSupport::TestCase
-  def history(tenant) = ActsAsTenant.with_tenant(tenant) { tenant.setting_changes.order(:changed_at, :id).pluck(:setting, :value) }
+  # Each setting on its own: one save gives every changed setting the same changed_at.
+  def history(tenant)
+    rows = ActsAsTenant.with_tenant(tenant) { tenant.setting_changes.order(:changed_at, :id).pluck(:setting, :value) }
+    rows.group_by(&:first).transform_values { it.map(&:last) }
+  end
 
   def smallest_group(tenant, size)
     config = tenant.comparison_config.dup
@@ -15,7 +19,7 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
     should "record both settings when the tenant is created" do
       tenant = create(:tenant, time_zone: "Australia/Sydney")
 
-      assert_equal [ %w[time_zone Australia/Sydney], %w[min_group_size 5] ], history(tenant)
+      assert_equal({ "time_zone" => %w[Australia/Sydney], "min_group_size" => %w[5] }, history(tenant))
     end
 
     should "record a change to either setting, and nothing for an unrelated save" do
@@ -25,7 +29,7 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
       smallest_group(tenant, 7)
       tenant.update!(name: "Renamed")
 
-      assert_equal [ %w[time_zone UTC], %w[min_group_size 5], %w[time_zone Europe/Paris], %w[min_group_size 7] ], history(tenant)
+      assert_equal({ "time_zone" => %w[UTC Europe/Paris], "min_group_size" => %w[5 7] }, history(tenant))
     end
 
     should "record nothing when the save rolls back" do
@@ -36,7 +40,7 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
         raise ActiveRecord::Rollback
       end
 
-      assert_equal [ %w[time_zone UTC], %w[min_group_size 5] ], history(tenant)
+      assert_equal({ "time_zone" => %w[UTC], "min_group_size" => %w[5] }, history(tenant))
     end
   end
 
@@ -76,7 +80,7 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
 
       assert_raises(ActiveRecord::RecordInvalid) { @tenant.save!(validate: false) }
       assert_equal 5, @tenant.reload.comparison_config.min_group_size
-      assert_equal [ %w[time_zone UTC], %w[min_group_size 5] ], history(@tenant)
+      assert_equal({ "time_zone" => %w[UTC], "min_group_size" => %w[5] }, history(@tenant))
     end
   end
 
