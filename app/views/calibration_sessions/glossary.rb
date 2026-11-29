@@ -132,7 +132,7 @@ module Views::CalibrationSessions::Glossary
       label: "median",
       definition: "The midpoint of the unlocked scores at this level — half sit " \
                   "above it, half below. People whose score is still locked behind " \
-                  "the coverage gate aren't counted."
+                  "the coverage gate aren't counted, and nor are former members."
     },
     score_gate: {
       label: "score unlocks",

@@ -40,20 +40,23 @@ class CalibrationSessions::CohortScores
     @population_seeds = population_seeds
   end
 
-  # @return [Hash] `{ cohorts: [ { ordinal:, median_pct:, people: [dot] } ] }`
+  # @return [Hash] `{ cohorts: [ { ordinal:, head_count:, median_pct:, people: [dot] } ] }`
   #   — cohorts sorted by ordinal; dots sorted lowest score first (gated
   #   last), each `{ person_id:, rater_id:, ordinal:, pct:, rated:, total:,
   #   unlock_target:, unlocked:, carried_count:, carried_majority: }`.
-  #   `pct` is nil while gated. `median_pct` is over unlocked dots only,
-  #   a forgotten person's included, though their own dot is left out.
+  #   `pct` is nil while gated. `head_count` counts everyone at the level;
+  #   a forgotten person has no dot and no part in `median_pct`, which is
+  #   over the remembered unlocked dots.
   def call
     @call ||= {
       cohorts: dots.group_by { |dot| dot[:ordinal] }.sort.map do |ordinal, people|
-        unlocked = people.select { |dot| dot[:unlocked] }.map { |dot| dot[:pct] }
+        remembered = people.reject { |dot| forgotten_ids.include?(dot[:person_id]) }
+        unlocked = remembered.select { |dot| dot[:unlocked] }.map { |dot| dot[:pct] }
         {
           ordinal: ordinal,
+          head_count: people.size,
           median_pct: median(unlocked),
-          people: people.reject { |dot| forgotten_ids.include?(dot[:person_id]) }
+          people: remembered
             .sort_by { |dot| [ dot[:unlocked] ? 0 : 1, dot[:pct] || 0 ] }
         }
       end
