@@ -18,7 +18,7 @@ class OrgGraph::MembershipRetireLockingTest < ActiveSupport::TestCase
     @org = build_org_graph(@tenant)
   end
 
-  teardown { purge(@tenant) if @tenant && !@writer_survived }
+  teardown { purge(@tenant) if @tenant && !@writers_unconfirmed }
 
   should "make an add wait for a retire holding the lock, then refuse it" do
     retire, add = race(first: -> { retire_platform }, second: -> { add_ezra })
@@ -53,6 +53,7 @@ class OrgGraph::MembershipRetireLockingTest < ActiveSupport::TestCase
   #
   # @return [Array] each write's :committed, or its error message
   def race(first:, second:)
+    @writers_unconfirmed = true
     written, release = Queue.new, Queue.new
     holder = in_thread { first.call.tap { written << backend_pid; release.pop } }
     holder_pid = written.pop(timeout: 15) or flunk("the first write never finished: #{holder.join(1)&.value.inspect}")
@@ -61,13 +62,13 @@ class OrgGraph::MembershipRetireLockingTest < ActiveSupport::TestCase
     release << true
     [ holder, waiter ].map { |thread| thread.join(15) ? thread.value : flunk("a write never finished") }
   ensure
-    # Neither may still be writing when teardown purges.
+    # Teardown purges only once both are known to have stopped, so a raise
+    # in here leaves the tenant's rows behind instead.
     release << true
     survivors = [ holder, waiter ].compact.reject { stopped?(it) }
-    if survivors.any?
-      @writer_survived = true
-      flunk "writer survived kill"
-    end
+    flunk "writer survived kill" if survivors.any?
+
+    @writers_unconfirmed = false
   end
 
   # A kill alone may not end a writer stuck in a statement, so its backend
@@ -75,9 +76,15 @@ class OrgGraph::MembershipRetireLockingTest < ActiveSupport::TestCase
   def stopped?(thread)
     return true if ended { thread.join(15) }
 
-    pid = thread.thread_variable_get(:backend_pid)
-    ActiveRecord::Base.connection.select_value(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_terminate_backend(?)", pid ])) if pid
+    terminate(thread.thread_variable_get(:backend_pid))
     ended { thread.kill.join(5) }
+  end
+
+  # A failed terminate still leaves the kill to try.
+  def terminate(pid)
+    ActiveRecord::Base.connection.select_value(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_terminate_backend(?)", pid ])) if pid
+  rescue StandardError
+    nil
   end
 
   # A join that raises means the thread ended raising; the body already
