@@ -263,12 +263,13 @@ class Views::CalibrationSessions::ShowView < Views::Base
   end
 
   def readiness_card
+    remembered = @calibrant_ids.reject { |id| @people[id]&.forgotten? }
     render Views::CalibrationSessions::ReadinessCard.new(
       readiness: @stats&.dig(:readiness),
       raters: @stats ? @stats[:raters] : [],
       people: @people,
-      people_total: @calibrant_ids.size,
-      fully_rated_count: (@readiness[:manager_complete_ids] & @calibrant_ids).size,
+      people_total: remembered.size,
+      fully_rated_count: (@readiness[:manager_complete_ids] & remembered).size,
       unenrolled_count: @calibrant_ids.size - (@readiness[:enrolled_ids] & @calibrant_ids).size,
       open: @session.draft?
     )
