@@ -57,7 +57,7 @@ class Operations::TeamPlanning::AttentionTest < ActiveSupport::TestCase
 
   def open_position(scenario_id, unit_id: @growth)
     write(Operations::TeamPlanning::SetPosition, scenario_id, role_id: @engineer.role_id, level_id: @e2.level_id, unit_id:,
-                                                              fte: 1, basis: "new")[:position_id]
+                                                                                    fte: 1, basis: "new", target_start: "2026-04-01")[:position_id]
   end
 
   def attention(scenario_id = @q2, as: @editor) = call(Operations::TeamPlanning::Attention, as:, plan_id: @plan_id, scenario_id:)
@@ -65,6 +65,25 @@ class Operations::TeamPlanning::AttentionTest < ActiveSupport::TestCase
   def items(scenario_id = @q2) = attention(scenario_id)[:items].map { it.values_at(:subject_id, :facet, :reason) }
 
   def change_of(subject_id, scenario_id = @q2) = attention(scenario_id)[:items].find { it[:subject_id] == subject_id }[:change]
+
+  def openings(scenario_id, position_id)
+    ActsAsTenant.with_tenant(@tenant) do
+      context = AuthorizationContext.new(user: @editor.user, tenant_user: @editor, person: @editor.person)
+      map = TeamPlanning::Resolution.new(context:, plan: TeamPlanningPlan.find(@plan_id), scenario_id:).structure
+      TeamPlanning::SeatStart.openings(map).select { it.first.id == position_id }.map { [ it[1], it.last.counts_from ] }
+    end
+  end
+
+  should "have a seat wait in the step its leaver goes with no leaving date, and be open by the next step's start" do
+    seat = call(UndatedSeat, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id, level_id: @e2.level_id,
+                             unit_id: @growth, fte: 1, basis: "new")[:position_id]
+    write(Operations::TeamPlanning::SetDeparture, @q1, person_id: @bo.id, position_id: seat)
+
+    assert_includes items(@q1), [ seat, "position", "Waiting for a leaving date" ]
+    assert_equal [ [ 1r, nil ] ], openings(@q1, seat)
+    assert_empty items.select { it.first == seat }
+    assert_equal [ [ 1r, Date.new(2026, 3, 2) ] ], openings(@q2, seat)
+  end
 
   should "list each place no capacity model covers once one is chosen, naming the people" do
     assert_empty attention(@q1)[:items]

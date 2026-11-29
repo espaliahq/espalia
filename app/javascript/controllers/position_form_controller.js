@@ -9,15 +9,16 @@
 //   <button data-action="click->modal#open" data-modal-target-id="edit-position-modal"
 //           data-position-action="/planning/…/positions/…" data-position-name="Backfill: Designer"
 //           data-position-unit-id="…" data-position-level-id="…" data-position-fte="1"
-//           data-position-basis="backfill" data-position-cost-centre="">Edit…</button>
+//           data-position-basis="backfill" data-position-target-start="2027-04-01"
+//           data-position-cost-centre="">Edit…</button>
 
 import BaseController from "controllers/base_controller"
 
-const FIELDS = { unit_id: "positionUnitId", level_id: "positionLevelId", fte: "positionFte", basis: "positionBasis", cost_centre: "positionCostCentre" }
+const FIELDS = { unit_id: "positionUnitId", level_id: "positionLevelId", fte: "positionFte", basis: "positionBasis", target_start: "positionTargetStart", cost_centre: "positionCostCentre" }
 const DEFAULTS = { fte: "1", basis: "new" }
 
 export default class extends BaseController {
-  static targets = ["name", "unit_id", "level_id", "fte", "basis", "cost_centre", "original"]
+  static targets = ["name", "unit_id", "level_id", "fte", "basis", "target_start", "cost_centre", "original"]
   static values = { mode: String }
 
   connect() {

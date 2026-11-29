@@ -216,6 +216,33 @@ class PlanChecksSystemTest < ApplicationSystemTestCase
     end
   end
 
+  [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
+    context "open seats with no target start, on a #{label}" do
+      setup do
+        page.driver.browser.manage.window.resize_to(*size)
+        level = ActsAsTenant.with_tenant(@tenant) do
+          role = create(:framework_role, code: "E", name: "Software Engineer")
+          create(:framework_level, role_id: role.role_id, ordinal: 2, title: "Engineer II")
+        end
+        seat = { plan_id: @plan_id, scenario_id: @plan_id, role_id: level.role_id, level_id: level.level_id, unit_id: @payments, fte: 1.0 }
+        call(UndatedSeat, @planner, **seat, basis: "new")
+        backfill = call(Operations::TeamPlanning::SetPosition, @planner, **seat, basis: "backfill")[:position_id]
+        call(Operations::TeamPlanning::SetDeparture, @planner, plan_id: @plan_id, scenario_id: @plan_id, person_id: @bo.id, position_id: backfill)
+      end
+
+      should "list each under Undated seats, naming the seat someone is leaving as waiting for a leaving date" do
+        sign_in_as(@planner.user)
+        visit checks_plan_path(@plan_id)
+        within("#checks-undated-seats") do
+          assert_selector "h4", text: "Undated seats"
+          assert_selector "[data-check-item]", text: "No target start", count: 1
+          assert_selector "[data-check-item]", text: "Waiting for a leaving date", count: 1
+        end
+        assert_no_sideways_overflow
+      end
+    end
+  end
+
   # Squad may sit under Team when the plan places Risk, then may only sit at the top.
   def misfit_unit
     squad = SecureRandom.uuid_v7

@@ -45,7 +45,7 @@ class PlanMapSystemTest < ApplicationSystemTestCase
                                                                  ends_on: (Date.current + 120).iso8601)[:scenario_id]
     call(Operations::TeamPlanning::SetAssignment, @planner, plan_id: @plan_id, scenario_id: @q1, person_id: @bo.id,
                                                             placements: [ { unit_id: @growth, allocation: 1, role: "PM" } ])
-    call(Operations::TeamPlanning::SetPosition, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id,
+    call(UndatedSeat, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id,
                                                           level_id: @level_id, unit_id: @growth, fte: 1, basis: "new")
   end
 
@@ -193,7 +193,7 @@ class PlanMapSystemTest < ApplicationSystemTestCase
       role = create(:framework_role, tenant: @tenant, name: LONG_POSITION_ROLE)
       create(:framework_level, tenant: @tenant, role_id: role.role_id, ordinal: 1, title: "One")
     end
-    position_id = call(Operations::TeamPlanning::SetPosition, @planner, plan_id:, scenario_id:, role_id: level.role_id, level_id: level.level_id,
+    position_id = call(UndatedSeat, @planner, plan_id:, scenario_id:, role_id: level.role_id, level_id: level.level_id,
                                                                         unit_id: platform, fte: 1, basis: "new")[:position_id]
     call(Operations::TeamPlanning::SetAssignment, @planner, plan_id:, scenario_id:, person_id: occupant.id,
                                                             placements: [ { position_id:, allocation: 1 } ])

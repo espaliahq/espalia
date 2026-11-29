@@ -108,7 +108,7 @@ class TeamPlanning::SeatStart
         next unless fte.positive?
 
         open -= fte
-        [ position, fte, TeamPlanning::SeatStart.new(position, opens_on:) ]
+        [ position, fte, TeamPlanning::SeatStart.new(position, opens_on:, known: true) ]
       end
       open.positive? ? parts << [ position, open, TeamPlanning::SeatStart.new(position) ] : parts
     end
@@ -124,10 +124,26 @@ class TeamPlanning::SeatStart
 
       from = start.planned or return []
       parts.filter_map do |position, fte, part|
-        [ position, fte, TeamPlanning::SeatStart.new(position, opens_on: part.opens_on, ends_on: from - 1) ] if part.planned.nil? || part.planned < from
+        [ position, fte, TeamPlanning::SeatStart.new(position, opens_on: part.opens_on, ends_on: from - 1, known: part.known?) ] if part.planned.nil? || part.planned < from
       end
     end
   end
+
+  # @param map [TeamPlanning::Baseline::Map]
+  # @return [Array<TeamPlanning::Baseline::Position>] the open positions some
+  #   part of which the plan doesn't date ({#dated?})
+  def self.undated(map) = openings(map).reject { |_, _, start| start.dated? }.map(&:first).uniq
+
+  # @param map [TeamPlanning::Baseline::Map]
+  # @param position [TeamPlanning::Baseline::Position]
+  # @return [Boolean] someone leaving in this step is linked to it; a leaver
+  #   who went in an earlier step no longer counts
+  def self.replacing?(map, position) = map.people.any? { it.leaving? && it.backfill_id == position.id }
+
+  # @param map [TeamPlanning::Baseline::Map]
+  # @return [Array<TeamPlanning::Baseline::Position>] the open positions some
+  #   part of which waits for its leaver's leaving date ({#waiting?})
+  def self.waiting(map) = openings(map).select { |_, _, start| start.waiting? }.map(&:first).uniq
 
   # Every write checks a position's FTE ({TeamPlanning::Events::PositionSet}),
   # so none should be missing; one that is counts as full time, as a
@@ -150,11 +166,27 @@ class TeamPlanning::SeatStart
   # @param position [TeamPlanning::Baseline::Position]
   # @param opens_on [Date, nil] the day this part of the seat opens; the position's own by default
   # @param ends_on [Date, nil] its last day open, when a placeholder takes it over
-  def initialize(position, opens_on: position.opened_on, ends_on: nil)
+  # @param known [Boolean] a leaver sets the day, so the part needs no target
+  #   start: the day after they go, or, while they have no leaving date, the
+  #   day they are given one
+  def initialize(position, opens_on: position.opened_on, ends_on: nil, known: false)
     @position = position
     @opens_on = opens_on
     @ends_on = ends_on
+    @known = known
   end
+
+  # @return [Boolean] the plan says when this part starts: by a target start,
+  #   or by the leaver it replaces
+  #   ([#475](https://github.com/espaliahq/espalia/issues/475))
+  def dated? = @known || !@position.target_start.nil?
+
+  # @return [Boolean] a leaver sets the day this part opens
+  def known? = @known
+
+  # @return [Boolean] a leaver sets the day but has no leaving date yet, and
+  #   no target start dates the seat meanwhile
+  def waiting? = @known && @opens_on.nil? && @position.target_start.nil?
 
   # @return [Boolean] recruiting is paused, so the seat stays empty
   def on_hold? = @position.hiring_status == "on_hold"
@@ -162,6 +194,13 @@ class TeamPlanning::SeatStart
   # @return [Date, nil] the day the seat is filled from; nil for one filled
   #   from before any step, or never while on hold
   def planned = ([ @position.target_start, @opens_on ].compact.max unless on_hold?)
+
+  # The day the seat takes a funded head from: its start, held or not, as a
+  # head is committed budget while recruiting is paused
+  # ([#475](https://github.com/espaliahq/espalia/issues/475)).
+  #
+  # @return [Date, nil] nil for one counted from before any step
+  def counts_from = [ @position.target_start, @opens_on ].compact.max
 
   # @param time_to_hire [Integer] days
   # @param today [Date] the tenant's today: a seat still open can't have filled before it

@@ -57,6 +57,164 @@ class Operations::TeamPlanning::EditPositionTest < ActiveSupport::TestCase
 
   def refusal(**params) = assert_raises(Operations::Base::ParameterError) { edit(**params) }.message
 
+  def open_seat(**params)
+    call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id, level_id: @e2.level_id,
+                                                unit_id: @growth, fte: 1, **params)
+  end
+
+  should "refuse to open a new seat with no target start, saying what to add" do
+    message = assert_raises(Operations::Base::ParameterError) { open_seat(basis: "new") }.message
+
+    assert_equal Operations::TeamPlanning::SetPosition::UNDATED, message
+    assert_match(/Give the seat a target start/, message)
+    assert_equal "2026-05-01", open_seat(basis: "new", target_start: "2026-05-01")[:target_start]
+  end
+
+  should "ask a seat on hold for a target start too, as the hold changes its spend, not when its head counts" do
+    assert_equal Operations::TeamPlanning::SetPosition::UNDATED,
+                 assert_raises(Operations::Base::ParameterError) { open_seat(basis: "new", hiring_status: "on_hold") }.message
+    assert_equal %w[on_hold 2026-05-01], open_seat(basis: "new", hiring_status: "on_hold", target_start: "2026-05-01")
+                                           .values_at(:hiring_status, :target_start)
+
+    edit(basis: "new", target_start: "2026-05-01")
+    assert_equal Operations::TeamPlanning::SetPosition::UNDATED, refusal(hiring_status: "on_hold", target_start: nil)
+  end
+
+  should "let a backfill wait for its leaver's leaving date, while its basis stays backfill" do
+    assert_nil open_seat(basis: "backfill")[:target_start]
+
+    edit(fte: 0.8)
+    assert_nil position[:target_start]
+    assert_equal Operations::TeamPlanning::SetPosition::UNDATED, refusal(basis: "new")
+    assert_equal "backfill", position[:basis]
+
+    edit(basis: "new", target_start: "2026-05-01")
+    assert_equal [ "new", "2026-05-01" ], position.values_at(:basis, :target_start)
+  end
+
+  should "refuse to clear the target start of a new seat" do
+    edit(basis: "new", target_start: "2026-05-01")
+
+    assert_equal Operations::TeamPlanning::SetPosition::UNDATED, refusal(target_start: nil)
+  end
+
+  should "ask an undated seat from before the rule for a date at its next edit, and leave it alone until then" do
+    @position = call(UndatedSeat, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id, level_id: @e2.level_id,
+                                  unit_id: @growth, fte: 1, basis: "new")[:position_id]
+    assert_nil position[:target_start]
+
+    assert_equal Operations::TeamPlanning::SetPosition::UNDATED, refusal(fte: 0.5)
+    edit(fte: 0.5, target_start: "2026-05-01")
+    assert_equal "2026-05-01", position[:target_start]
+  end
+
+  should "move an undated seat from before the rule without asking for a date" do
+    @position = call(UndatedSeat, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id, level_id: @e2.level_id,
+                                  unit_id: @growth, fte: 1, basis: "new")[:position_id]
+
+    call(Operations::TeamPlanning::MovePosition, plan_id: @plan_id, scenario_id: @q1, position_id: @position, to_unit_id: @payments)
+    assert_equal [ @payments, nil ], position.values_at(:unit_id, :target_start)
+    assert_equal Operations::TeamPlanning::SetPosition::UNDATED, refusal(unit_id: @growth, fte: 0.5)
+  end
+
+  should "take a new seat's start from a dated leaver it replaces" do
+    call(Operations::TeamPlanning::SetDeparture, plan_id: @plan_id, scenario_id: @q1, person_id: @bo.id, position_id: @position,
+                                                 leaves_on: "2026-04-30")
+
+    edit(basis: "new")
+    assert_equal [ "new", nil ], position.values_at(:basis, :target_start)
+  end
+
+  def undated_items(scenario_id = @q1)
+    call(Operations::TeamPlanning::Attention, plan_id: @plan_id, scenario_id:)[:items].select { it[:check] == "undated_seats" }
+  end
+
+  def undated_reasons(position_id = @position, scenario_id = @q1) = undated_items(scenario_id).select { it[:subject_id] == position_id }.map { it[:reason] }
+
+  def leave(person = @bo, position_id: @position, **leaves_on)
+    call(Operations::TeamPlanning::SetDeparture, plan_id: @plan_id, scenario_id: @q1, person_id: person.id, position_id:, **leaves_on)
+  end
+
+  should "let a new seat wait for a linked leaver with no leaving date, so an edit without a date goes through" do
+    leave
+
+    edit(basis: "new")
+    assert_equal [ "new", nil ], position.values_at(:basis, :target_start)
+    assert_equal [ "Waiting for a leaving date" ], undated_reasons
+  end
+
+  should "let a backfill wait for a linked leaver with no leaving date too" do
+    leave
+
+    edit(fte: 0.8)
+    assert_nil position[:target_start]
+    assert_equal [ "Waiting for a leaving date" ], undated_reasons
+  end
+
+  should "accept an undated edit to a backfill nobody is linked to yet, and list it as having no target start" do
+    edit(fte: 0.8)
+
+    assert_nil position[:target_start]
+    assert_equal [ "No target start" ], undated_reasons
+  end
+
+  def part_time(person, fte)
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .change_employment(person.id, fte:, employment_type: "permanent", **ESPALIA, effective_on: "2026-01-02")
+    end
+  end
+
+  should "let a seat a part-time leaver is linked to wait, the leaver's part waiting and the rest with no target start" do
+    part_time(@bo, 0.5)
+    seat = call(UndatedSeat, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id, level_id: @e2.level_id,
+                             unit_id: @growth, fte: 1, basis: "new")[:position_id]
+    leave(position_id: seat)
+
+    call(Operations::TeamPlanning::EditPosition, plan_id: @plan_id, scenario_id: @q1, position_id: seat, fte: 0.9)
+    assert_equal [ "No target start", "Waiting for a leaving date" ], undated_reasons(seat).sort
+  end
+
+  def q2 = @q2 ||= call(Operations::TeamPlanning::ForkScenario, plan_id: @plan_id, parent_id: @q1, relation: "then", name: "Q2",
+                                                                 ends_on: "2026-09-30")[:scenario_id]
+
+  should "stop exempting a seat once its leaver has gone, so raising it in the next step needs a date" do
+    part_time(@bo, 0.5)
+    seat = call(UndatedSeat, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id, level_id: @e2.level_id,
+                             unit_id: @growth, fte: 0.5, basis: "new")[:position_id]
+    leave(position_id: seat)
+    raise_seat = ->(**params) { call(Operations::TeamPlanning::EditPosition, plan_id: @plan_id, scenario_id: q2, position_id: seat, fte: 1, **params) }
+
+    assert_equal Operations::TeamPlanning::SetPosition::UNDATED, assert_raises(Operations::Base::ParameterError) { raise_seat.call }.message
+    raise_seat.call(target_start: "2026-08-01")
+    assert_empty undated_reasons(seat, q2)
+  end
+
+  should "never refuse a seat the check calls waiting, and list every seat it refuses for a date as having no target start" do
+    refused = []
+    [ 1, 0.5 ].product(%w[new backfill], [ nil, :dateless, :dated, :gone ], [ nil, "2026-05-01" ]).each do |leaver_fte, basis, leaver, target_start|
+      part_time(@bo, leaver_fte)
+      seat = call(UndatedSeat, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id, level_id: @e2.level_id,
+                               unit_id: @growth, fte: 1, basis:, target_start:)[:position_id]
+      leave(position_id: seat, **(leaver == :dated ? { leaves_on: "2026-04-30" } : {})) if leaver
+      step = leaver == :gone ? q2 : @q1
+      reasons = undated_reasons(seat, step)
+      label = [ leaver_fte, basis, leaver, target_start ].inspect
+
+      begin
+        call(Operations::TeamPlanning::EditPosition, plan_id: @plan_id, scenario_id: step, position_id: seat, fte: 0.9)
+      rescue Operations::Base::ParameterError => e
+        assert_equal Operations::TeamPlanning::SetPosition::UNDATED, e.message, label
+        refused << label
+        assert_includes reasons, "No target start", "#{label} is refused, so the check must list it"
+      end
+      assert_not_includes refused, label, "#{label} waits, so the write must let it through" if reasons.include?("Waiting for a leaving date")
+      call(Operations::TeamPlanning::ClearChange, plan_id: @plan_id, scenario_id: @q1, subject_id: @bo.id, facet: TeamPlanning::Events::DepartureSet.facet) if leaver
+    end
+
+    assert_equal [ [ 1, "new", nil, nil ], [ 0.5, "new", nil, nil ], [ 0.5, "new", :gone, nil ] ].map(&:inspect), refused
+  end
+
   should "change only the fields it is given, so two edits in turn both stay" do
     edit(fte: 0.8)
     edit(role_id: @designer.role_id, level_id: @d1.level_id)
@@ -65,7 +223,7 @@ class Operations::TeamPlanning::EditPositionTest < ActiveSupport::TestCase
   end
 
   should "keep an omitted cost centre, and clear one given as null or empty" do
-    edit(basis: "new")
+    edit(basis: "new", target_start: "2026-05-01")
     assert_equal "Platform", position[:cost_centre]
 
     edit(cost_centre: nil)

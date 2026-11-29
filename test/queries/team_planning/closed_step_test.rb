@@ -76,7 +76,7 @@ class TeamPlanning::ClosedStepTest < ActiveSupport::TestCase
 
   def position(plan_id, scenario_id)
     as_tenant do
-      Operations::TeamPlanning::SetPosition.call(context:, params: { plan_id:, scenario_id:, role_id: @e5.role_id, level_id: @e5.level_id,
+      UndatedSeat.call(context:, params: { plan_id:, scenario_id:, role_id: @e5.role_id, level_id: @e5.level_id,
                                                                      unit_id: @payments, fte: 1, basis: "new", cost_centre: "Platform" })
     end
   end
@@ -95,7 +95,7 @@ class TeamPlanning::ClosedStepTest < ActiveSupport::TestCase
   # Ada, already in Payments, seated in a new Payments position in H1: the Org Graph holds the move, not the seat.
   def seated_in_h1
     as_tenant do
-      Operations::TeamPlanning::SetPosition.call(context:, params: { plan_id: @plan_id, scenario_id: @h1, role_id: @e5.role_id, level_id: @e5.level_id,
+      UndatedSeat.call(context:, params: { plan_id: @plan_id, scenario_id: @h1, role_id: @e5.role_id, level_id: @e5.level_id,
                                                                      unit_id: @payments, fte: 1, basis: "new", cost_centre: "Platform" })[:position_id]
         .tap do |seat|
           handler.set_change(@plan_id, TeamPlanning::Events::AssignmentSet, scenario_id: @h1, subject_id: @ada.id,
@@ -188,7 +188,7 @@ class TeamPlanning::ClosedStepTest < ActiveSupport::TestCase
     seat = as_tenant do
       Operations::TeamPlanning::SetRule.call(context:, params: { plan_id: @plan_id, scenario_id: @plan_id, unit_id: @platform, rule: "cost_centre",
                                                                  value: { entries: [ { unit_id: @platform, cost_centre: "Platform rule" } ] } })
-      Operations::TeamPlanning::SetPosition.call(context:, params: { plan_id: @plan_id, scenario_id: @h2, role_id: @e5.role_id, level_id: @e5.level_id,
+      UndatedSeat.call(context:, params: { plan_id: @plan_id, scenario_id: @h2, role_id: @e5.role_id, level_id: @e5.level_id,
                                                                      unit_id: @platform, fte: 1, basis: "new" })[:position_id]
     end
     as_tenant do
@@ -221,7 +221,7 @@ class TeamPlanning::ClosedStepTest < ActiveSupport::TestCase
     seat = as_tenant do
       Operations::TeamPlanning::SetRule.call(context:, params: { plan_id: @plan_id, scenario_id: @plan_id, unit_id: @platform, rule: "cost_centre",
                                                                  value: { entries: [ { unit_id: @platform, cost_centre: "Platform rule" } ] } })
-      Operations::TeamPlanning::SetPosition.call(context:, params: { plan_id: @plan_id, scenario_id: @h2, role_id: @e5.role_id, level_id: @e5.level_id,
+      UndatedSeat.call(context:, params: { plan_id: @plan_id, scenario_id: @h2, role_id: @e5.role_id, level_id: @e5.level_id,
                                                                      unit_id: @platform, fte: 1, basis: "new" })[:position_id]
     end
     as_tenant do

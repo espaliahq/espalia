@@ -40,6 +40,35 @@ class TeamPlanning::AttentionTest < ActiveSupport::TestCase
                                         .select { it.check == :late_hires }, "a start today has not passed"
   end
 
+  should "flag an open seat with no target start, a backfill nobody is linked to included, but not a dated or full one" do
+    seat = ->(id, basis: "new", **hiring) { B::Position.new(id:, role_id: nil, level_id: nil, unit_id: LIVE, fte: 1, basis:, role_name: "Engineer", level_name: nil, **hiring) }
+    positions = [ seat.("undated"), seat.("backfill", basis: "backfill"), seat.("dated", target_start: Date.new(2027, 4, 1)),
+                  seat.("held", hiring_status: "on_hold"), seat.("full") ]
+    placed = member.with(memberships: [ B::Membership.new(unit_id: LIVE, position_id: "full", allocation: 1, role: nil) ])
+    items = TeamPlanning::Attention.new(map(positions:, people: [ placed ]), {}).call.select { it.check == :undated_seats }
+
+    assert_equal [ [ "backfill", "position", "No target start" ], [ "held", "position", "No target start" ],
+                   [ "undated", "position", "No target start" ] ],
+                 items.map { [ it.subject_id, it.facet, it.reason ] }.sort
+  end
+
+  should "name a seat a leaver with no leaving date is linked to as waiting for one, and not flag one whose leaver is dated" do
+    seat = ->(id) { B::Position.new(id:, role_id: nil, level_id: nil, unit_id: LIVE, fte: 1, basis: "new", role_name: "Engineer", level_name: nil) }
+    leaver = ->(id, position_id, **leaves_on) { member(id).with(departure: { leaves_in_id: ROOT, position_id:, **leaves_on }) }
+    people = [ leaver.(SecureRandom.uuid_v7, "waiting"), leaver.(SecureRandom.uuid_v7, "dated", leaves_on: "2027-02-28") ]
+    items = TeamPlanning::Attention.new(map(positions: [ seat.("waiting"), seat.("dated") ], people:), {}).call.select { it.check == :undated_seats }
+
+    assert_equal [ [ "waiting", "position", "Waiting for a leaving date" ] ], items.map { [ it.subject_id, it.facet, it.reason ] }
+  end
+
+  should "flag a mixed seat part by part: the leaver's part waits, and the rest has no target start" do
+    seat = B::Position.new(id: "mixed", role_id: nil, level_id: nil, unit_id: LIVE, fte: 1.5, basis: "new", role_name: "Engineer", level_name: nil)
+    leaver = member(SecureRandom.uuid_v7).with(departure: { leaves_in_id: ROOT, position_id: "mixed" })
+    items = TeamPlanning::Attention.new(map(positions: [ seat ], people: [ leaver ]), {}).call.select { it.check == :undated_seats }
+
+    assert_equal [ [ "mixed", "No target start" ], [ "mixed", "Waiting for a leaving date" ] ], items.map { [ it.subject_id, it.reason ] }.sort
+  end
+
   should "mark a place that counts for no capacity, but not a leaver's, a forgotten override's or a closed position's" do
     position = SecureRandom.uuid_v7
     unclassified = { "no_model" => nil, "leaving" => nil, "override_unknown" => nil, "closed_position" => position }.map do |reason, position_id|
@@ -239,7 +268,8 @@ class TeamPlanning::AttentionTest < ActiveSupport::TestCase
 
   should "credit an open seat's own change when the report is a position" do
     position_id = SecureRandom.uuid_v7
-    position = B::Position.new(id: position_id, unit_id: LIVE, role_id: nil, level_id: nil, fte: 1, basis: "new", role_name: nil, level_name: nil)
+    position = B::Position.new(id: position_id, unit_id: LIVE, role_id: nil, level_id: nil, fte: 1, basis: "new", role_name: nil, level_name: nil,
+                               target_start: Date.new(2027, 1, 1))
     moved = change(TeamPlanning::Events::PositionSet, position_id)
     seat = priced_seat
     working = seat.places.first.figure.working.map { it.subject_id == REPORT ? it.with(subject_id: position_id) : it }
@@ -580,7 +610,7 @@ class TeamPlanning::AttentionTest < ActiveSupport::TestCase
 
   should "mark a manager or a manager's position that is no longer in the scenario" do
     position = B::Position.new(id: SecureRandom.uuid_v7, role_id: nil, level_id: LEVEL, unit_id: ROOT, fte: 1.0, basis: "new",
-                               role_name: nil, level_name: nil)
+                               role_name: nil, level_name: nil, target_start: Date.new(2027, 1, 1))
     under_seat = member(SecureRandom.uuid_v7, manager_position_id: position.id)
     elsewhere = member(SecureRandom.uuid_v7, places: [ [ ROOT, 1 ] ], manager_position_id: position.id)
     assert_empty reasons(map(positions: [ position ], people: [ member, under_seat, elsewhere ]))

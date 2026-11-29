@@ -17,8 +17,10 @@ class Operations::TeamPlanning::SetPosition < Operations::Base
               "changes, ahead of the cost_centre rules; an occupant the plan leaves alone keeps their own. Omit it to leave " \
               "the position to the rules, which clears any label it had. hiring_status is not_started (the default), recruiting, " \
               "on_hold (recruiting paused: the seat is empty and gets no forecast start) or offer_accepted, which needs a " \
-              "target_start. target_start is the date the seat is filled from; without one, an open seat is forecast to start " \
-              "the unit's time_to_hire rule after it opens. Give every field each time: the scenario's position becomes exactly this. Steps after " \
+              "target_start. target_start is the date the seat is filled from. An open seat needs one, though a backfill, or a seat " \
+              "someone leaves in this step, can wait, as the leaver's leaving date sets the day. A seat " \
+              "left undated from before this rule counts from the day it opened, is forecast to start the unit's " \
+              "time_to_hire rule after that, and, unless it is a backfill or a seat someone leaves in this step, needs a target_start at its next edit. Give every field each time: the scenario's position becomes exactly this. Steps after " \
               "the scenario, and its alternatives, inherit it unless they change it. Refused unless the caller " \
               "is one of the plan's editors."
   category :write
@@ -36,6 +38,9 @@ class Operations::TeamPlanning::SetPosition < Operations::Base
   parameter :hiring_status, String, schema: { enum: POSITION::HIRING_STATUSES }
   parameter :target_start, String, allow_blank: false, schema: Operations::OrgGraph::DateParameter::DATE_SCHEMA
 
+  UNDATED = "Give the seat a target start, the day it is filled from. An open seat needs one, though a backfill, " \
+            "or a seat someone leaves in this step, can wait."
+
   # @return [Hash] `{ plan_id, scenario_id, position_id, role_id, level_id, unit_id, fte, basis, cost_centre, hiring_status, target_start, budget }`
   def perform
     position_id = params[:position_id].nil? ? SecureRandom.uuid_v7 : uuid!(:position_id)
@@ -44,6 +49,7 @@ class Operations::TeamPlanning::SetPosition < Operations::Base
     set_change!(POSITION, subject_id: position_id, end_state:) do |plan|
       known_position!(plan, position_id) unless params[:position_id].nil?
       role_and_level!(end_state)
+      start_date!(plan, position_id, end_state)
     end
 
     stored = POSITION.end_state(end_state)
@@ -57,6 +63,38 @@ class Operations::TeamPlanning::SetPosition < Operations::Base
     return if winning_change(plan, position_id, POSITION.facet)
 
     raise Operations::Base::ParameterError, "This scenario has no such position"
+  end
+
+  # A backfill may wait for its leaver's date, as a leaver is linked to a
+  # seat that already exists, and so may any seat someone leaving in this
+  # step is linked to. A leaver who went in an earlier step exempts nothing.
+  # Every seat this lets through undated that no leaver dates is still on the
+  # Undated seats check. Seats already undated stay so until someone
+  # writes them ([#475](https://github.com/espaliahq/espalia/issues/475)), which is why
+  # this lives here and not in {TeamPlanning::Events::PositionSet}: replaying
+  # them must never refuse.
+  def start_date!(plan, position_id, end_state)
+    stored = POSITION.end_state(end_state)
+    return if stored[:target_start] || stored[:basis] == "backfill" || moved_only?(plan, position_id, stored)
+    raise Operations::Base::ParameterError, UNDATED if params[:position_id].nil?
+
+    map = ::TeamPlanning::Resolution.new(context:, plan: TeamPlanningPlan.find(plan_id!), scenario_id: scenario_id!(:scenario_id)).structure(plan)
+    position = map.positions.find { it.id == position_id }
+    return if position && (::TeamPlanning::SeatStart.replacing?(map, position) || !undated?(map, position.with(fte: stored[:fte], target_start: nil)))
+
+    raise Operations::Base::ParameterError, UNDATED
+  end
+
+  # A move keeps every other field, and the ruling leaves moves alone.
+  def moved_only?(plan, position_id, stored)
+    current = winning_change(plan, position_id, POSITION.facet)
+    return false unless current.is_a?(POSITION)
+
+    POSITION.end_state(current.data).except(:unit_id) == stored.except(:unit_id)
+  end
+
+  def undated?(map, position)
+    ::TeamPlanning::SeatStart.undated(map.with(positions: map.positions.map { it.id == position.id ? position : it })).include?(position)
   end
 
   def role_and_level!(end_state)

@@ -33,7 +33,7 @@ class Operations::TeamPlanning::PositionsTest < ActiveSupport::TestCase
 
   def open_position(scenario_id, **params)
     call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id:, role_id: @engineer.role_id,
-                                                level_id: @e2.level_id, unit_id: @unit_id, fte: 1, basis: "new", **params)
+                                                level_id: @e2.level_id, unit_id: @unit_id, fte: 1, basis: "new", target_start: "2027-01-01", **params)
   end
 
   def close(scenario_id, position_id) = call(Operations::TeamPlanning::ClosePosition, plan_id: @plan_id, scenario_id:, position_id:)
@@ -45,7 +45,7 @@ class Operations::TeamPlanning::PositionsTest < ActiveSupport::TestCase
   end
 
   should "open a position with its budget, and list it with the framework's names" do
-    opened = open_position(@q1, basis: "backfill", fte: 0.5)
+    opened = open_position(@q1, basis: "backfill", fte: 0.5, target_start: nil)
     assert_equal({ plan_id: @plan_id, scenario_id: @q1, position_id: opened[:position_id], role_id: @engineer.role_id,
                    level_id: @e2.level_id, unit_id: @unit_id, fte: 0.5, basis: "backfill", cost_centre: nil, hiring_status: "not_started",
                    target_start: nil, budget: "committed" }, opened)
@@ -109,6 +109,17 @@ class Operations::TeamPlanning::PositionsTest < ActiveSupport::TestCase
 
     open_position(@q2, position_id:, basis: "backfill")
     assert_equal [ [ position_id, "committed" ] ], positions(@q2).map { it.values_at(:position_id, :budget) }
+  end
+
+  should "ask a closed seat reopened without a target start for one, as it would a new seat" do
+    position_id = open_position(@q1)[:position_id]
+    close(@q2, position_id)
+
+    assert_equal Operations::TeamPlanning::SetPosition::UNDATED,
+                 refusal(Operations::TeamPlanning::SetPosition, scenario_id: @q2, position_id:, role_id: @engineer.role_id,
+                                                                level_id: @e2.level_id, unit_id: @unit_id, fte: 1, basis: "new")
+    open_position(@q2, position_id:, target_start: "2027-04-01")
+    assert_equal [ "2027-04-01" ], positions(@q2).pluck(:target_start)
   end
 
   should "refuse a role or level the framework lacks, a level of another role, and a position the scenario lacks" do
