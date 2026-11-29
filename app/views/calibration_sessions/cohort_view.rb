@@ -132,11 +132,13 @@ class Views::CalibrationSessions::CohortView < Views::Base
     div(class: "flex flex-wrap items-baseline gap-x-3 gap-y-1") do
       render Components::Kit::Badge.new("L#{cohort[:ordinal]}", variant: :outline)
       span(class: "text-xs text-muted") do
-        plain "#{cohort[:people].size} #{'person'.pluralize(cohort[:people].size)}"
+        plain "#{cohort[:head_count]} #{'person'.pluralize(cohort[:head_count])}"
         if cohort[:median_pct]
           plain " · "
           defined_term(:cohort_median, suffix: cohort[:ordinal].to_s,
                        label: "median #{cohort[:median_pct]}%")
+          scored = cohort[:people].count { |dot| dot[:unlocked] }
+          plain " over #{scored}" if scored < cohort[:head_count]
         end
       end
     end

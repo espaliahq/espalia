@@ -23,6 +23,8 @@
 # {PersonDevelopmentComment} for actions on an existing comment.
 #
 class PersonDevelopmentCommentPolicy < ApplicationPolicy
+  include ForgottenSubjectRefusal
+
   # @return [Boolean]
   def index? = view_assessment?
 
@@ -62,6 +64,7 @@ class PersonDevelopmentCommentPolicy < ApplicationPolicy
   # `framework_id`.
   def view_assessment?
     return false unless person.present?
+    return false if subject_forgotten?
     return true if tenant_admin?
     return true if record.person_id == person.id
     return true if active_rating_delegate?

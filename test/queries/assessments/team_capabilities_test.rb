@@ -103,6 +103,54 @@ class Assessments::TeamCapabilitiesTest < ActiveSupport::TestCase
     end
   end
 
+  context "a forgotten member" do
+    setup do
+      rate(@ada, @critical, 2, "consistent")
+      rate(@ada, @player_coach, 2, "some")
+      rate(@bo, @critical, 3, "none")
+      rate(@bo, @player_coach, 3, "none")
+      rate(@cy, @critical, 1, "consistent")
+      rate(@cy, @player_coach, 1, "some")
+      @bo.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+    end
+
+    should "stay in the head counts" do
+      assert_equal 3, result.people
+      assert_equal 3, result.roles.sum(&:people)
+      assert_equal({ "E1" => 1, "E2" => 1, "E3" => 1 }, result.levels.to_h { |l| [ l.code, l.people ] })
+    end
+
+    should "give a mixed team the figures of its remembered members alone" do
+      remembered = result(person_ids: [ @ada, @cy ].map(&:id))
+
+      assert_equal [ 2, 2 ], [ result.scored, result.scored_on_role ]
+      assert_equal team_figures(remembered), team_figures(result)
+    end
+
+    should "give a level whose only member is forgotten its head count and no figure" do
+      narrowed = result(level_ordinal: 3)
+
+      assert_equal 1, narrowed.people
+      assert_equal 0, narrowed.scored
+      assert narrowed.capabilities.all? { |c| c.score.nil? && c.scored.zero? && c.short.zero? }
+      assert_equal [ 0, [] ], [ narrowed.met, narrowed.gaps ]
+    end
+
+    should "start on the role most remembered members hold, still counting everyone on each" do
+      designers = %w[Di Ed Flo Gus].each_with_index.map { |name, i| enroll(name, @designer, (i % 3) + 1) }
+      designers.each { it.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current) }
+      team = result(person_ids: [ @ada, @bo, @cy, *designers ].map(&:id))
+
+      assert_equal @engineer.role_id, team.role.role_id
+      assert_equal [ [ "Software Engineer", 3 ], [ "Product Designer", 4 ] ], team.roles.map { [ it.name, it.people ] }
+    end
+
+    should "keep the level head counts adding up to the team" do
+      assert_equal result.people, result.levels.sum(&:people)
+      assert_equal result.people, [ 1, 2, 3 ].sum { |ordinal| result(level_ordinal: ordinal).people }
+    end
+  end
+
   should "leave out someone whose score hasn't unlocked yet" do
     rate(@ada, @critical, 2, "consistent")
     rate(@ada, @player_coach, 2, "consistent")
@@ -204,6 +252,11 @@ class Assessments::TeamCapabilitiesTest < ActiveSupport::TestCase
   end
 
   private
+
+  def team_figures(team)
+    [ team.scored, team.met, team.gaps.map(&:stable_id),
+      team.capabilities.map { |c| [ c.stable_id, c.score, c.scored, c.short ] } ]
+  end
 
   def result(person_ids: [ @ada, @bo, @cy ].map(&:id), **options)
     Assessments::TeamCapabilities.new(person_ids:, **options).call

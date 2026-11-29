@@ -97,4 +97,19 @@ class AssessmentCycles::CohortSystemTest < ApplicationSystemTestCase
 
     assert_text "Engineer"
   end
+
+  should "count a forgotten participant and show them as a former member with no link" do
+    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    ActsAsTenant.with_tenant(@tenant) do
+      Person.find(@report_assignment.person_id)
+        .update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+    end
+
+    visit cohort_assessment_cycle_path(@cycle)
+
+    assert_text "1 enrolled"
+    assert_text Person::FORMER_MEMBER
+    assert_no_link Person::FORMER_MEMBER
+    assert_no_text "Report One"
+  end
 end

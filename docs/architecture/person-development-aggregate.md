@@ -431,6 +431,14 @@ the author's id and no reason. Adding a reason to the list is
 a reviewed decision; `forgotten_subject_writes_test.rb` walks every command and
 fails on one that opens the stream any other way.
 
+## Reads about a forgotten person
+
+The projections keep a forgotten person's rows, so the read side has to close
+them. The policies over the record refuse through `ForgottenSubjectRefusal`,
+lists leave them out, and figures keep them counted with no detail.
+[authorization.md → Assessment Permissions](../guidelines/authorization.md#assessment-permissions)
+lists each read and which way it goes.
+
 ## Projections
 
 All projection read models have `tenant_id` and `acts_as_tenant :tenant`.

@@ -13,7 +13,9 @@ class Operations::Reporting::EvidenceCoverage < Operations::Base
               "request statuses, fulfilment rate, participant coverage, " \
               "and optional manager/role/level groups. Pass month (YYYY-MM) to narrow to feedback " \
               "recorded and requests sent in one calendar month of the cycle; the response lists " \
-              "the months available."
+              "the months available. A former member counts in participant_count, and apart in " \
+              "former_member_count; feedback and requests about them count in no other figure, so " \
+              "participant_coverage_pct is participants_with_feedback over the remembered participants."
   category :read
   approval :none
 
@@ -130,6 +132,7 @@ class Operations::Reporting::EvidenceCoverage < Operations::Base
   def metrics_payload(metrics)
     {
       participant_count: metrics.participant_count,
+      former_member_count: metrics.former_member_count,
       participants_with_feedback: metrics.participants_with_feedback,
       participant_coverage_pct: metrics.participant_coverage_pct,
       feedback_provided: metrics.feedback_provided,

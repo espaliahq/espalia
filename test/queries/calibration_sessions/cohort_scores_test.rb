@@ -105,6 +105,26 @@ class CalibrationSessions::CohortScoresTest < ActiveSupport::TestCase
     assert_equal ((dot_for(@r2)[:pct] + 100) / 2.0).round, l3[:median_pct]
   end
 
+  should "count a forgotten person at their level, and leave their dot, why and score out of the median" do
+    rate(@r1, @cap_a, "consistent")
+    rate(@r1, @cap_b, "consistent")
+    rate(@r2, @cap_a, "some")
+    rate(@r2, @cap_b, "consistent")
+    rate(@r3, @cap_a, "some", ordinal: 4)
+    rate(@r3, @cap_b, "some", ordinal: 4)
+    @r2.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+    @r3.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+    cohort_scores = CalibrationSessions::CohortScores.new(session: @session)
+    l3, l4 = cohort_scores.call[:cohorts]
+    assert_equal [ 2, @r1.id ], [ l3[:head_count], l3[:people].sole[:person_id] ]
+    assert_equal dot_for(@r1)[:pct], l3[:median_pct], "a mixed level's median is its remembered members' alone"
+    assert_equal [ 4, 1, [], nil ], [ l4[:ordinal], l4[:head_count], l4[:people], l4[:median_pct] ]
+    assert_equal 3, cohort_scores.call[:cohorts].sum { it[:head_count] }
+    assert_nil cohort_scores.why_for(@r2.id)
+    assert cohort_scores.why_for(@r1.id)
+  end
+
   should "compare only manager judgments — self ratings never move the number" do
     # The trap is the :effective fallback chain (aligned → manager → self):
     # it only shows on a cell the manager HASN'T rated. Ivy self-rates that

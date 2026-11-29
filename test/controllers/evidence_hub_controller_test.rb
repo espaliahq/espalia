@@ -204,7 +204,7 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
       assert_select "[data-testid='group-report'][data-attention='true']"
     end
 
-    should "stop asking a manager to place feedback about a report once the report is forgotten" do
+    should "drop feedback about a report from the manager's hub once the report is forgotten" do
       sign_in @manager_user
       get evidence_conversation_path(@peer.id, view: "report")
       assert_select "##{EvidenceItem.dom_id(@unplaced_id)} button", text: "Place on a capability"
@@ -213,8 +213,7 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
         @assessee.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
       end
       get evidence_conversation_path(@peer.id, view: "report")
-      assert_select "##{EvidenceItem.dom_id(@unplaced_id)}"
-      assert_select "##{EvidenceItem.dom_id(@unplaced_id)} button", text: "Place on a capability", count: 0
+      assert_select "##{EvidenceItem.dom_id(@unplaced_id)}", count: 0
     end
 
     should "open a thread with a place action on owed feedback" do
@@ -228,7 +227,7 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
-    should "offer a manager Edit links on placed feedback about a report, until the report is forgotten" do
+    should "offer a manager Edit links on placed feedback about a report, and drop it once the report is forgotten" do
       cap = ActsAsTenant.with_tenant(@tenant) do
         cat = create(:framework_capability_category, framework_id: @framework_id, name: "Thinking", ordinal: 1)
         create(:framework_capability, category_id: cat.category_id, name: "Critical Thinking")
@@ -248,8 +247,7 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
         @assessee.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
       end
       get evidence_conversation_path(@peer.id, view: "person")
-      assert_select "##{EvidenceItem.dom_id(placed_id)}"
-      assert_select "##{EvidenceItem.dom_id(placed_id)} button", text: "Edit links", count: 0
+      assert_select "##{EvidenceItem.dom_id(placed_id)}", count: 0
     end
 
     should "offer the author Edit and Withdraw on their feedback, and only Withdraw once its subject is forgotten" do
@@ -267,6 +265,51 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
       assert_select item
       assert_select "#{item} button", text: "Edit", count: 0
       assert_select "#{item} button", text: "Withdraw"
+    end
+
+    should "keep feedback about a forgotten person on its author's hub, with no Edit and no name" do
+      forget!(@assessee)
+      sign_in @peer_user
+
+      get evidence_conversation_path(@assessee.id)
+      item = "##{EvidenceItem.dom_id(@unplaced_id)}"
+      assert_select item, text: /Ran the incident call calmly\./
+      assert_select "#{item} button", text: "Edit", count: 0
+      assert_select "[data-testid='conversation-thread'] h2", text: Person::FORMER_MEMBER
+      assert_no_match(/Alex/, response.body)
+    end
+
+    should "let the author withdraw feedback about a forgotten person from the hub's button, and land back on the thread" do
+      forget!(@assessee)
+      sign_in @peer_user
+      thread = evidence_conversation_path(@assessee.id)
+      item = "##{EvidenceItem.dom_id(@unplaced_id)}"
+
+      get thread
+      assert_select "#{item} form[action='#{evidence_item_path(@unplaced_id)}'] button", text: "Withdraw"
+
+      delete evidence_item_path(@unplaced_id), headers: { "Referer" => "http://www.example.com#{thread}" }
+      assert_redirected_to thread
+      follow_redirect!
+
+      assert_response :ok
+      assert_includes Nokogiri::HTML5(response.body).text, "Feedback withdrawn."
+      assert_select item, count: 0
+      assert_no_match(/Alex/, response.body)
+      ActsAsTenant.with_tenant(@tenant) { assert EvidenceItem.find(@unplaced_id).withdrawn? }
+    end
+
+    should "show feedback a forgotten person wrote to its living subject and their manager, under Former member" do
+      forget!(@peer)
+
+      [ [ @assessee_user, {} ], [ @manager_user, { view: "report" } ] ].each do |user, params|
+        sign_in user
+        get evidence_conversation_path(@peer.id, **params)
+        assert_select "##{EvidenceItem.dom_id(@unplaced_id)}", text: /Ran the incident call calmly\./
+        assert_select "[data-testid='conversation-thread'] p", text: /\A#{Person::FORMER_MEMBER} · /
+        assert_no_match(/Jordan/, response.body)
+        sign_out user
+      end
     end
 
     should "offer Give and Ask in a thread, until the other person is forgotten" do

@@ -54,6 +54,23 @@ class AssessmentCycles::AttainmentsControllerTest < ActionDispatch::IntegrationT
       assert_includes response.body, "1/1 assessed"
     end
 
+    should "leave a former member out of the percentage, and say so" do
+      ActsAsTenant.with_tenant(@tenant) do
+        former = create(:person, tenant: @tenant, name: "Gone", manager: @manager)
+        create(:assessment_cycle_enrollment, tenant: @tenant, cycle: @cycle,
+          person_id: former.id, role_id: @role.role_id, level_ordinal: 2, status: "enrolled")
+        former.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      end
+      sign_in @admin_user
+      get attainment_assessment_cycle_path(@cycle)
+
+      assert_response :success
+      assert_includes response.body, "2 people"
+      assert_includes response.body, "100%"
+      assert_includes response.body, "1/1 assessed"
+      assert_includes response.body, "Former members count in the 2, and in no percentage."
+    end
+
     should "render unsuppressed values for a subtree-scoped manager" do
       sign_in @manager_user
       get attainment_assessment_cycle_path(@cycle)

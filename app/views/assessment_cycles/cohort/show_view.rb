@@ -112,6 +112,7 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
           funnel_bar("Manager-assessed", @result.funnel.manager_done, @result.funnel.manager_pct, "bg-progress-manager")
           funnel_bar("Aligned", @result.funnel.aligned, @result.funnel.aligned_pct, "bg-progress-aligned")
         end
+        former_members_note
       end
     end
   end
@@ -120,13 +121,13 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
     div do
       div(class: "mb-1 flex items-baseline justify-between text-sm") do
         span(class: "font-medium text-muted") { label }
-        span(class: "text-muted") { "#{count} of #{@result.total} · #{pct}%" }
+        span(class: "text-muted") { "#{count} of #{@result.funnel.enrolled} · #{pct}%" }
       end
       div(
         class: "h-2 w-full overflow-hidden rounded-full bg-neutral-subtle",
         role: "progressbar",
         aria: {
-          label: "#{label}: #{count} of #{@result.total} (#{pct}%)",
+          label: "#{label}: #{count} of #{@result.funnel.enrolled} (#{pct}%)",
           valuenow: pct, valuemin: 0, valuemax: 100
         }
       ) do
@@ -135,21 +136,33 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
     end
   end
 
+  def former_members_note
+    left_out = @result.total - @result.funnel.enrolled
+    return unless left_out.positive?
+
+    p(class: "mt-3 text-xs text-muted") do
+      "Former members count in the cohort's #{@result.total}, and not in these figures."
+    end
+  end
+
   def needs_attention_card
-    at_risk = @result.participants.select(&:at_risk)
+    count = @result.at_risk_count
+    named = @result.participants.select(&:at_risk)
     render Components::Kit::Card.new(title: "Needs attention") do |card|
       card.body do
-        if at_risk.empty?
+        if count.zero?
           p(class: "text-sm text-muted") { "Nobody is flagged — the cohort is on track." }
         else
           p(class: "text-sm text-muted") do
-            "#{at_risk.size} #{at_risk.size == 1 ? "participant is" : "participants are"} at risk (past the deadline or idle)."
+            "#{count} #{count == 1 ? "participant is" : "participants are"} at risk (past the deadline or idle)."
           end
-          ul(class: "mt-2 space-y-1") do
-            at_risk.first(8).each do |participant|
-              li(class: "text-sm text-muted") do
-                participant_name(participant)
-                span(class: "text-muted") { " · #{participant.role_name || "—"}" }
+          if named.any?
+            ul(class: "mt-2 space-y-1") do
+              named.first(8).each do |participant|
+                li(class: "text-sm text-muted") do
+                  participant_name(participant)
+                  span(class: "text-muted") { " · #{participant.role_name || "—"}" }
+                end
               end
             end
           end
@@ -207,12 +220,17 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
         span(class: "ml-2 text-xs text-muted") { "#{group.total} #{group.total == 1 ? "person" : "people"}" }
       end
       div(class: "flex items-center gap-3 text-xs text-muted") do
-        span { "Aligned #{group.funnel.aligned_pct}%" }
+        span { group_aligned(group) } if group.funnel.enrolled.positive?
         if group.at_risk_count.positive?
           render Components::Kit::Badge.new("#{group.at_risk_count} at risk", variant: :warning)
         end
       end
     end
+  end
+
+  def group_aligned(group)
+    label = "Aligned #{group.funnel.aligned_pct}%"
+    group.funnel.enrolled < group.total ? "#{label} of #{group.funnel.enrolled}" : label
   end
 
   def participants_card
@@ -229,6 +247,8 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
   end
 
   def participant_row(participant)
+    return former_member_row(participant) if participant.former_member
+
     div(class: "flex flex-wrap items-center justify-between gap-2 px-6 py-3") do
       div do
         span(class: "text-sm font-medium text-default") { participant_name(participant) }
@@ -242,6 +262,14 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
         status_badge(participant)
         render(Components::Kit::Badge.new("At risk", variant: :warning)) if participant.at_risk
       end
+    end
+  end
+
+  # A forgotten participant still counts toward the cohort, so the row stays,
+  # but nothing about their progress does.
+  def former_member_row(participant)
+    div(class: "px-6 py-3") do
+      span(class: "text-sm font-medium text-muted") { participant.name }
     end
   end
 

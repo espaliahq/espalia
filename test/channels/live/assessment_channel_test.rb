@@ -6,7 +6,8 @@ class Live::AssessmentChannelTest < ActionCable::Channel::TestCase
   include LiveChannelHelpers
   include LiveTenantChannelFailures
 
-  QUERIES_PER_MESSAGE = 7
+  # The eighth is ForgottenSubjectRefusal's lookup of the assessee, in AssessmentPolicy#show?.
+  QUERIES_PER_MESSAGE = 8
 
   setup do
     @tenant = create(:tenant)
@@ -60,6 +61,22 @@ class Live::AssessmentChannelTest < ActionCable::Channel::TestCase
     assert_cut_off
   end
 
+  should "refuse the manager once the assessee is forgotten" do
+    forget(@assessee)
+
+    assert_refuses(@manager, Live::AssessmentChannel.signed_name(*@parts))
+  end
+
+  should "stop streaming once the assessee is forgotten" do
+    subscribe_as(@manager, Live::AssessmentChannel.signed_name(*@parts))
+
+    assert_relayed
+
+    forget(@assessee)
+
+    assert_cut_off
+  end
+
   should "check the rule with a pinned number of queries per message" do
     subscribe_as(@manager, Live::AssessmentChannel.signed_name(*@parts))
 
@@ -86,6 +103,10 @@ class Live::AssessmentChannelTest < ActionCable::Channel::TestCase
   end
 
   private
+
+  def forget(person)
+    person.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+  end
 
   def sync_event(tenant_id:)
     PersonDevelopment::Events::ManagerRatingDelegated.new(

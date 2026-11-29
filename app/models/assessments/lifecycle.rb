@@ -33,6 +33,9 @@ Assessments::Lifecycle = Data.define(
     )
   end
 
+  # @return [Assessments::Lifecycle] one with no milestones, for a row that shows none
+  def self.blank = new(**members.index_with(nil))
+
   # @return [Float, nil]
   def days_to_align
     return nil unless aligned_at && enrolled_at

@@ -36,6 +36,8 @@ class Views::Assessments::TeamCard < Views::Base
 
   def shaped? = @team[:scored] >= MIN_SCORED
 
+  def former_members = @team.fetch(:former_members, 0)
+
   def capabilities = @team[:capabilities]
 
   def blades
@@ -113,9 +115,13 @@ class Views::Assessments::TeamCard < Views::Base
     return p(class: "mt-1 text-sm text-muted") { "None of your reports is in an open assessment cycle yet." } if @team[:in_view].zero?
 
     p(class: "mt-1 text-sm text-muted") do
-      plain "Shows once at least two of your reports have a score. "
-      strong(class: "text-default tabular-nums") { "#{@team[:scored]} of #{@team[:in_view]}" }
-      plain " #{@team[:scored] == 1 ? 'has' : 'have'} one so far."
+      plain "Shows once at least two of your reports have a score."
+      if @team[:in_view] > former_members
+        plain " "
+        strong(class: "text-default tabular-nums") { "#{@team[:scored]} of #{@team[:in_view] - former_members}" }
+        plain " #{@team[:scored] == 1 ? 'has' : 'have'} one so far."
+      end
+      plain " Former members count in the team's size, and never get one." if former_members.positive?
     end
     p(class: "mt-2 text-sm text-muted") do
       "A report gets a score once enough of their capabilities are rated, the same point their assessment shows its score."

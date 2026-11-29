@@ -27,4 +27,7 @@ class CalibrationSessionMember < ApplicationRecord
 
   scope :participants, -> { where(member_type: "participant") }
   scope :calibrants, -> { where(member_type: "calibrant") }
+  # A forgotten calibrant still counts toward the session's figures, but
+  # nothing shows them one by one (ForgottenSubjectRefusal).
+  scope :remembered, -> { where.not(person_id: Person.forgotten.select(:id)) }
 end

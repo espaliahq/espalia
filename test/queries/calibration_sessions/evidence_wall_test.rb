@@ -127,6 +127,14 @@ class CalibrationSessions::EvidenceWallTest < ActiveSupport::TestCase
       .any? { |i| i[:content].include?("Outsider") }
   end
 
+  should "leave feedback about a forgotten member off the wall" do
+    @r2.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+    result = wall
+    assert_equal 2, result[:total]
+    assert_not_includes result[:groups].flat_map { |g| g[:items] }.map { |i| i[:person_name] }, Person::FORMER_MEMBER
+  end
+
   should "label an item authored by neither the person nor their manager as peer" do
     peer = wall(level: 3)[:groups].first[:items].find { |i| i[:content].start_with?("Unblocked") }
 

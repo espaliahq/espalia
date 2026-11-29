@@ -470,7 +470,8 @@ re-fetched on a tab click.
   is visible, on draft and live sessions only. The endpoint
   (`CalibrationSessions::Freshness`) answers with the latest `updated_at`
   over the population's ratings this cycle, their evidence links and items,
-  and their enrollments — four `MAX` queries — and, only when that moved
+  and their enrollments, plus the latest `forgotten_at` among the calibrants
+  — five `MAX` queries — and, only when that moved
   past `since`, the summary of what moved: at-level manager ratings per
   rater (`last_manager_rated_at`), self-ratings uncredited (the manager
   didn't write them), and feedback / evidence items added, relinked or

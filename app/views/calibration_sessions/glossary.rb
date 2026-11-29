@@ -35,7 +35,8 @@ module Views::CalibrationSessions::Glossary
       label: "Reports",
       definition: "How many of this rater's reports are in the session, and how " \
                   "many at-level cells they hold between them. Those cells are " \
-                  "the denominator for every percentage on this card."
+                  "the denominator for every percentage on this card. A former " \
+                  "member counts in Reports and holds no cells."
     },
     rated_cells: {
       label: "n",
@@ -132,7 +133,7 @@ module Views::CalibrationSessions::Glossary
       label: "median",
       definition: "The midpoint of the unlocked scores at this level — half sit " \
                   "above it, half below. People whose score is still locked behind " \
-                  "the coverage gate aren't counted."
+                  "the coverage gate aren't counted, and nor are former members."
     },
     score_gate: {
       label: "score unlocks",

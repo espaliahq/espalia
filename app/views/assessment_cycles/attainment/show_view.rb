@@ -79,6 +79,7 @@ class Views::AssessmentCycles::Attainment::ShowView < Views::Base
           "Unassessed capabilities count as below — read the % together with its assessed coverage."
       end
       report_navigation
+      former_member_note
       suppression_note
       div(class: "mt-3 flex flex-wrap items-center gap-3") do
         perspective_tabs
@@ -98,6 +99,14 @@ class Views::AssessmentCycles::Attainment::ShowView < Views::Base
         href: evidence_assessment_cycle_path(cycle),
         class: "inline-flex min-h-11 items-center text-sm text-link hover:text-link-hover hover:underline"
       ) { "Feedback & evidence" }
+    end
+  end
+
+  def former_member_note
+    return unless @result.former_member_count.positive?
+
+    p(class: "mt-1 text-xs text-muted") do
+      "Former members count in the #{@result.total_people}, and in no percentage."
     end
   end
 
