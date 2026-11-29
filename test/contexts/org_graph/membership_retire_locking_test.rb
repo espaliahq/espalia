@@ -64,7 +64,7 @@ class OrgGraph::MembershipRetireLockingTest < ActiveSupport::TestCase
     # Neither may still be writing when teardown purges.
     release << true
     [ holder, waiter ].compact.each do |thread|
-      thread.join(15)
+      thread.join(15) || thread.kill.join(5)
     rescue StandardError
       nil
     end
