@@ -53,14 +53,15 @@ class ForgottenPersonSuggestionsTest < ActionDispatch::IntegrationTest
     assert_equal %w[accepted dismissed closed], statuses
   end
 
-  should "list nothing for the forgotten person over MCP" do
+  should "refuse the forgotten person's suggestions over MCP" do
     decide_then_forget
-    payload = ActsAsTenant.with_tenant(@tenant) do
-      Operations::Assessments::EvidenceSuggestionsList.call(context: context_for(@morgan),
-                                                            params: { assignment_id: @assignment.id })
-    end
 
-    assert_empty payload[:suggestions]
+    assert_raises(Pundit::NotAuthorizedError) do
+      ActsAsTenant.with_tenant(@tenant) do
+        Operations::Assessments::EvidenceSuggestionsList.call(context: context_for(@morgan),
+                                                              params: { assignment_id: @assignment.id })
+      end
+    end
   end
 
   should "store no new suggestions once the person is forgotten" do
