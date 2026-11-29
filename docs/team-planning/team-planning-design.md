@@ -2125,8 +2125,8 @@ with no date goes with the step, and their backfill counts
 
 A placeholder hire in a backfill seat follows the same rule in cost and capacity, so the
 plan never counts or pays the leaver and their replacement for the same day. Each seat is one
-list of parts in the order they open: what leavers in earlier steps left, this step's
-undated leavers, its dated ones by day, then the rest of the seat. People placed in the seat
+list of parts in the order they open: this step's undated leavers, then what leavers in
+earlier steps left and this step's dated leavers, by the day each opens, then the rest of the seat. People placed in the seat
 take their FTE off the seat first. Placeholders, by id, then take theirs from the end of the
 list, so a 0.2 FTE hire beside a 0.8 leaver takes the 0.2 the seat already has open and keeps
 the seat's own start.

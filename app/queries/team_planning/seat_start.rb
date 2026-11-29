@@ -26,10 +26,10 @@ class TeamPlanning::SeatStart
   def self.openings(map) = Seats.new(map).openings
 
   # Every position's seat on one map. Its parts run in the order they open:
-  # what earlier steps' leavers left, this step's undated leavers, its dated
-  # ones by day, then the rest. Its occupants take parts from the end of
-  # that list, people first, then placeholders by id, and the parts left
-  # are its {#openings}.
+  # this step's undated leavers, then what earlier steps' leavers left and
+  # this step's dated leavers, by the day each opens, then the rest. Its
+  # occupants take parts from the end of that list, people first, then
+  # placeholders by id, and the parts left are its {#openings}.
   #
   # A placeholder is one hire, so it starts when the last part it takes in
   # its first position opens. A part it takes that opens sooner stays an
