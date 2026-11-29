@@ -739,7 +739,8 @@ share of the seat) is priced on its own:
 - **An allocation the HRIS didn't give** shares what the person's other places leave, and
   the working says so.
 - **A leaver** counts nowhere, with the reason "leaving": their backfill position carries
-  the seat, and their own place in it never counts as filling it.
+  the seat, and their own place in it never counts as filling it. One whose last day is
+  the step's last day is still in post at its end, so counts there as anyone else does.
 
 A place no model covers counts nowhere and is listed as unclassified with its reason: no
 title, a title mapped to no role, a role not in the framework, a position since closed, no
@@ -2118,9 +2119,38 @@ Each leaver's share of a backfill opens the day after they go, and the rest open
 position. That holds in the step they leave in and in every step after, so the hiring lag on
 each share runs from its own day.
 
-Two edges stay as they are. Capacity counts a backfill in full when its leaver leaves on the
-step's last day, while cost prices it 0 days. Budget head counts take a position's FTE
-whatever its start, and the budget treats forecast rows as unfunded.
+Capacity splits a backfill the same way. A leaver is still in post on their last day, so one
+leaving on the step's last day counts in its end state and their backfill doesn't yet; one
+with no date goes with the step, and their backfill counts
+([#476](https://github.com/espaliahq/espalia/issues/476)).
+
+A placeholder hire in a backfill seat follows the same rule in cost and capacity, so the
+plan never counts or pays the leaver and their replacement for the same day. Each seat is one
+list of parts in the order they open: this step's undated leavers, then what leavers in
+earlier steps left and this step's dated leavers, by the day each opens, then the rest of the seat. People placed in the seat
+take their FTE off the seat first. Placeholders, by id, then take theirs from the end of the
+list, so a 0.2 FTE hire beside a 0.8 leaver takes the 0.2 the seat already has open and keeps
+the seat's own start.
+
+A placeholder is one hire, so it starts when the last part it takes opens. A part it takes
+that opens sooner stays an open seat until the day before it starts. With two 0.5 leavers on
+different dates and a full-time placeholder, the first leaver's share is open between the
+two dates, and the placeholder starts the day after the second goes. From the day the seat
+starts under the hiring dates above, cost and capacity count exactly its FTE every day, as
+long as its occupants fit in it; a part that hasn't started yet counts nothing
+([#476](https://github.com/espaliahq/espalia/issues/476)). A seat placed beyond its FTE has
+nothing open, and its extra placeholders hold it from their own start.
+
+A placeholder placed in several seats is still one hire with one start: the latest day any
+of its seats opens or reaches its target start, or any part it takes opens. The order of
+its placements changes nothing. Half in an open seat and half in a seat whose leaver goes on
+30 June, it starts on 1 July, and its share of the open seat is priced as an open seat until
+then. While any of its seats is on hold it doesn't start, so each part it took stays open
+all step: a seat that is recruiting counts its share, and the seat on hold counts nothing, as
+a held seat does.
+
+One edge stays as it is. Budget head counts take a position's FTE whatever its start, and
+the budget treats forecast rows as unfunded.
 
 Checks lists each open seat whose target start is before today under **Late hires**, with
 the FTE still open. The map labels an open seat with its status and start, such as

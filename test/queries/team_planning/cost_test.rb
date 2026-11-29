@@ -401,6 +401,96 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
     assert_equal({ "EUR" => 0r, "NZD" => 0r }, report.difference.native)
   end
 
+  should "start a placeholder hired into a backfill the day after its leaver goes, so the two never cost the same day" do
+    seat = open_position(basis: "backfill")
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+    operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: seat, allocation: 1 } ])
+    operation(Operations::TeamPlanning::SetDeparture, person_id: @ada.id, position_id: seat, leaves_on: "2026-07-01")
+    scenario = cost.scenario
+    ada, placeholder = lines(scenario, @ada.id).sole, lines(scenario, hire).sole
+
+    assert_equal [ BASE_ON..Date.new(2026, 7, 1), Date.new(2026, 7, 2)..Date.new(2026, 12, 31) ], [ ada.held, placeholder.held ]
+    assert_equal 100_000r, ada.amount + placeholder.amount
+  end
+
+  should "start a placeholder with its seat when the seat has room for it beside the leaver" do
+    seat = open_position(basis: "backfill")
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 0.2)[:placeholder_id]
+    operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: seat, allocation: 1 } ])
+    operation(Operations::TeamPlanning::SetDeparture, person_id: @brook.id, position_id: seat, leaves_on: "2026-07-01")
+    scenario = cost.scenario
+
+    assert_equal [ BASE_ON..Date.new(2026, 12, 31) ], lines(scenario, hire).map(&:held)
+    assert_equal [ [ 0.8r, Date.new(2026, 7, 2)..Date.new(2026, 12, 31) ] ], lines(scenario, seat).map { [ it.fte, it.held ] },
+                 "the leaver's share opens after them"
+  end
+
+  # Seat FTE, leavers as [person, FTE, last day], the placeholder's FTE, and
+  # the FTE-days the seat holds short: a placeholder with no room waits for
+  # its last leaver whole.
+  BACKFILL_MIXES = {
+    "a full-time leaver and a full-time placeholder" => [ 1, [ [ :ada, "1", "2026-07-01" ] ], 1 ],
+    "a placeholder that fits beside its leaver" => [ 1, [ [ :ada, "0.8", "2026-07-01" ] ], 0.2 ],
+    "a placeholder too big to fit beside its leaver" => [ 1, [ [ :ada, "0.8", "2026-07-01" ] ], 0.5 ],
+    "two leavers and a placeholder with no room" => [ 1, [ [ :ada, "0.5", "2026-03-31" ], [ :dee, "0.5", "2026-09-30" ] ], 1 ],
+    "two leavers and a placeholder the first leaver's share makes room for" =>
+      [ 1, [ [ :ada, "0.5", "2026-03-31" ], [ :dee, "0.5", "2026-09-30" ] ], 0.5 ],
+    "a part-time seat" => [ 0.5, [ [ :ada, "0.5", "2026-07-01" ] ], 0.5 ],
+    "an undated leaver beside a dated one" => [ 1, [ [ :ada, "0.5", nil ], [ :dee, "0.5", "2026-09-30" ] ], 0.5 ]
+  }.freeze
+
+  # Capacity's reasons for a place not counted in the step's end state; no
+  # capacity model is chosen here, so the rest read "no_model".
+  OUT_OF_POST = %w[leaving not_started].freeze
+
+  BACKFILL_MIXES.each do |mix, (seat_fte, leaving, hire_fte)|
+    should "count and pay a backfill seat for exactly what it holds on every day, with #{mix}" do
+      seat = open_position(fte: seat_fte, basis: "backfill")
+      leavers = leaving.map do |name, fte, leaves_on|
+        person = instance_variable_get(:"@#{name}")
+        operation(Operations::TeamPlanning::SetPlanValue, person_id: person.id, field: "fte", value: fte)
+        operation(Operations::TeamPlanning::SetDeparture, person_id: person.id, position_id: seat, leaves_on:)
+        person.id
+      end
+      hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: hire_fte)[:placeholder_id]
+      operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: seat, allocation: 1 } ])
+      report = cost.scenario
+      held = [ seat, hire, *leavers ].flat_map { lines(report, it) }
+      counted = ->(day) { held.select { it.held&.cover?(day) }.sum(0r) { it.fte * it.fraction } }
+      year = BASE_ON..Date.new(2026, 12, 31)
+
+      year.each { |day| assert_equal Rational(seat_fte.to_s), counted.(day), "#{mix} on #{day}" }
+      held.group_by(&:currency).each do |currency, priced|
+        by_day = year.sum(0r) { |day| priced.select { it.held&.cover?(day) }.sum(0r) { it.yearly * it.fte * it.fraction / it.year_days } }
+        assert_equal by_day, priced.sum(0r, &:base), "#{mix} in #{currency}"
+      end
+      report = as_tenant { TeamPlanning::Capacity.split(context: context_for(@planner), plan: TeamPlanningPlan.find(@plan_id), scenario_id: @year) }.report
+      at_end = report.seats.select { [ seat, hire, *leavers ].include?(it.seat.id) }
+                     .sum(0r) { |row| row.places.reject { OUT_OF_POST.include?(it.reason) }.sum(0r) { row.seat.fte * it.place.allocation } }
+      assert_equal counted.(year.end), at_end, "capacity counts the seat as cost holds it on the step's last day"
+    end
+  end
+
+  should "price a position with no FTE recorded as a full-time seat" do
+    seat = TeamPlanning::Events::PositionSet.stub(:fte!, nil) { open_position(basis: "backfill") }
+    operation(Operations::TeamPlanning::SetDeparture, person_id: @ada.id, position_id: seat, leaves_on: "2026-07-01")
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+    operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: seat, allocation: 1 } ])
+
+    assert_equal [ Date.new(2026, 7, 2)..Date.new(2026, 12, 31) ], lines(cost.scenario, hire).map(&:held)
+    report = as_tenant { TeamPlanning::Capacity.split(context: context_for(@planner), plan: TeamPlanningPlan.find(@plan_id), scenario_id: @year) }.report
+    assert_not_includes report.seats.find { it.seat.id == hire }.places.map(&:reason), "not_started"
+  end
+
+  should "start a placeholder hired into a backfill with the step when its leaver has no date" do
+    seat = open_position(basis: "backfill")
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+    operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: seat, allocation: 1 } ])
+    operation(Operations::TeamPlanning::SetDeparture, person_id: @ada.id, position_id: seat)
+
+    assert_equal [ BASE_ON..Date.new(2026, 12, 31) ], lines(cost.scenario, hire).map(&:held)
+  end
+
   should "have a leaver with no date cost nothing in the step, and their backfill the whole of it" do
     seat = open_position(basis: "backfill")
     operation(Operations::TeamPlanning::SetDeparture, person_id: @ada.id, position_id: seat)
