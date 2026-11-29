@@ -401,6 +401,24 @@ class McpServerTest < ActionDispatch::IntegrationTest
       assert_includes uris, "assessment://#{@resource_assignment.id}"
     end
 
+    should "list a direct report's assessment, and not once the report is forgotten" do
+      report_assignment = ActsAsTenant.with_tenant(@tenant) do
+        report = create(:person, tenant: @tenant, manager: @person)
+        create(:person_framework_assignment, tenant: @tenant, person_id: report.id, framework_id: @resource_framework_id)
+      end
+      listed = lambda do
+        post_mcp({ jsonrpc: "2.0", id: 302, method: "resources/list" })
+        json_body.dig("result", "resources").map { |r| r["uri"] }
+      end
+
+      assert_includes listed.call, "assessment://#{report_assignment.id}"
+
+      Person.find(report_assignment.person_id)
+        .update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      assert_not_includes listed.call, "assessment://#{report_assignment.id}"
+    end
+
     should "read a framework:// resource and return the Frameworks::Get payload" do
       post_mcp({
         jsonrpc: "2.0", id: 301, method: "resources/read",
