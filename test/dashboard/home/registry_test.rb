@@ -173,5 +173,13 @@ class Home::RegistryTest < ActiveSupport::TestCase
       assert_equal [ report.id ], Home::RecentActivityCard.scope_person_ids(@context)
       assert Home::RecentActivityCard.audience?(@context)
     end
+
+    should "leave a forgotten report out of the manager's scope" do
+      live = create(:person, tenant: @tenant, manager: @person)
+      create(:person, tenant: @tenant, manager: @person, name: Person::FORMER_MEMBER, email: nil,
+        forgotten_at: Time.current)
+
+      assert_equal [ live.id ], Home::RecentActivityCard.scope_person_ids(@context)
+    end
   end
 end
