@@ -76,15 +76,17 @@ class OrgGraph::MembershipRetireLockingTest < ActiveSupport::TestCase
   def stopped?(thread)
     return true if ended { thread.join(15) }
 
-    terminate(thread.thread_variable_get(:backend_pid))
-    ended { thread.kill.join(5) }
+    terminated = terminate(thread.thread_variable_get(:backend_pid))
+    ended { thread.kill.join(5) } && terminated
   end
 
-  # A failed terminate still leaves the kill to try.
+  # A dead thread can leave its backend holding the transaction, so a failed
+  # terminate leaves the writer unconfirmed even once the kill ends it.
   def terminate(pid)
     ActiveRecord::Base.connection.select_value(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_terminate_backend(?)", pid ])) if pid
+    true
   rescue StandardError
-    nil
+    false
   end
 
   # A join that raises means the thread ended raising; the body already
