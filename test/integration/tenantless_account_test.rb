@@ -205,7 +205,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
             page_requests(:get, template, route, tenant).each do |path, headers|
               status, text = answer_text(:get, path, headers:)
               found = markers_in(text)
-              leaks << "#{path} (#{status}): #{found.first(3).join(', ')}" if found.any?
+              leaks << "#{tenant.slug}: #{path} (#{status}): #{found.first(3).join(', ')}" if found.any?
             end
           end
         end
