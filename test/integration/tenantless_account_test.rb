@@ -213,7 +213,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
   end
 
   should "be refused by every route that writes, in each tenant, and change nothing" do
-    before = fingerprints
+    before = fingerprints(own_settings_may_change: true)
     answered = []
     assert_no_enqueued_jobs do
       assert_no_emails do
@@ -231,13 +231,13 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
     assert_empty errors, "a tenantless request raised"
     assert_empty answered, "a write answered a tenantless account other than with a refusal"
     assert_empty (NOT_REFUSED.keys + REFUSED_ELSEWHERE.keys) - write_routes(demo_tenants.first).map(&:last), "an entry names no crawled write: remove it"
-    assert_equal before, fingerprints, "a tenantless write changed a table"
+    assert_equal before, fingerprints(own_settings_may_change: true), "a tenantless write changed a table"
     get root_path
     assert_response :success, "the crawl should run signed in throughout"
   end
 
   should "answer a real id and a made-up one alike, on every route with an id, in each tenant" do
-    before = fingerprints
+    before = fingerprints(own_settings_may_change: true)
     differ = []
     demo_tenants.each do |tenant|
       crawl(tenant).each do |verb, path, template|
@@ -253,7 +253,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
 
     assert_empty errors, "a tenantless request raised"
     assert_empty differ, "a tenantless account could tell a real id from a made-up one"
-    assert_equal before, fingerprints, "a tenantless request changed a table"
+    assert_equal before, fingerprints(own_settings_may_change: true), "a tenantless request changed a table"
   end
 
   should "find tenant names on the same pages for a member, so the check above can fail" do
@@ -673,15 +673,15 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
     pay_figures.select { text.include?(it) }
   end
 
-  # A checksum of every row, so an update counts as well as an insert or a delete. The crawling
-  # account's own settings may change; every other user's are checked like any other column.
-  def fingerprints
+  # A checksum of every row, so an update counts as well as an insert or a delete. Only a write may
+  # change the crawling account's own settings; every other user's are checked like any other column.
+  def fingerprints(own_settings_may_change: false)
     (connection.tables - UNTOUCHED_TABLES).sort.index_with do |table|
       columns = connection.columns(table).map(&:name)
       next checksum(table, columns) unless table == "users"
 
       own = "id = #{connection.quote(@account.id)}"
-      [ checksum(table, columns, "NOT (#{own})"), checksum(table, columns - OWN_SETTINGS, own) ]
+      [ checksum(table, columns, "NOT (#{own})"), checksum(table, own_settings_may_change ? columns - OWN_SETTINGS : columns, own) ]
     end
   end
 
