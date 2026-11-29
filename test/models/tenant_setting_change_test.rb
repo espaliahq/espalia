@@ -65,6 +65,81 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
       assert_equal({ "time_zone" => %w[UTC], "min_group_size" => %w[5] }, history(tenant))
       assert_equal Time.utc(2026, 11, 2).end_of_day, tenant.end_of_day_then(day)
     end
+
+    should "not bring back a rolled-back zone change on the tenant's next save" do
+      tenant = tenant_in("UTC")
+
+      Tenant.transaction do
+        tenant.update!(time_zone: "Europe/Paris")
+        raise ActiveRecord::Rollback
+      end
+      tenant.update!(name: "Renamed")
+
+      assert_equal({ "time_zone" => %w[UTC], "min_group_size" => %w[5] }, history(tenant))
+    end
+
+    should "not bring back a rolled-back group size on the tenant's next save" do
+      tenant = tenant_in("UTC")
+
+      Tenant.transaction do
+        smallest_group(tenant, 7)
+        raise ActiveRecord::Rollback
+      end
+      tenant.update!(name: "Renamed")
+
+      assert_equal({ "time_zone" => %w[UTC], "min_group_size" => %w[5] }, history(tenant))
+    end
+
+    should "date a change made after a rollback by its own save" do
+      tenant = tenant_in("UTC")
+
+      Tenant.transaction do
+        tenant.update!(time_zone: "Europe/Paris")
+        raise ActiveRecord::Rollback
+      end
+      change_zone(tenant, "Asia/Tokyo", at: Time.utc(2026, 11, 1, 13))
+
+      rows = ActsAsTenant.with_tenant(tenant) { tenant.setting_changes.where(setting: "time_zone").order(:changed_at, :id).pluck(:value, :changed_at) }
+      assert_equal [ [ "UTC", Time.utc(2026, 11, 1, 12) ], [ "Asia/Tokyo", Time.utc(2026, 11, 1, 13) ] ], rows
+    end
+
+    should "record each of two saves in one transaction once" do
+      tenant = tenant_in("UTC")
+
+      Tenant.transaction do
+        tenant.update!(time_zone: "Europe/Paris")
+        smallest_group(tenant, 7)
+      end
+      tenant.update!(name: "Renamed")
+
+      assert_equal({ "time_zone" => %w[UTC Europe/Paris], "min_group_size" => %w[5 7] }, history(tenant))
+    end
+
+    should "keep the outer save's row when a nested save rolls back" do
+      tenant = tenant_in("UTC")
+
+      Tenant.transaction do
+        tenant.update!(time_zone: "Europe/Paris")
+        Tenant.transaction(requires_new: true) do
+          smallest_group(tenant, 7)
+          raise ActiveRecord::Rollback
+        end
+      end
+      tenant.update!(name: "Renamed")
+
+      assert_equal({ "time_zone" => %w[UTC Europe/Paris], "min_group_size" => %w[5] }, history(tenant))
+    end
+
+    should "file the row under the tenant saved, whatever tenant is current" do
+      tenant = tenant_in("UTC")
+      other = create(:tenant)
+
+      ActsAsTenant.without_tenant { tenant.update!(time_zone: "Europe/Paris") }
+      ActsAsTenant.with_tenant(other) { smallest_group(tenant, 7) }
+
+      assert_equal({ "time_zone" => %w[UTC Europe/Paris], "min_group_size" => %w[5 7] }, history(tenant))
+      assert_equal({ "time_zone" => %w[UTC], "min_group_size" => %w[5] }, history(other))
+    end
   end
 
   should "stop its tenant being destroyed, rather than vanish with it" do

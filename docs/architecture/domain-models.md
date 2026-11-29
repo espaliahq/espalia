@@ -64,7 +64,7 @@ A tenant's theme is Default, the Bento preset, or Custom (ADR-23). Custom stores
 
 ### Setting history
 
-Every change to two settings leaves a row in `tenant_setting_changes`: the setting, its new value and when. `Tenant` writes the row in the save that changes the setting, so the two commit together. Rows are never changed; a saved row is read-only.
+Every change to two settings leaves a row in `tenant_setting_changes`: the setting, its new value and when. `Tenant` writes the row in the save that changes the setting, so the two commit together. It creates the row directly, not through `setting_changes`: a row built through a `has_many` inside a callback stays in the association after a rollback, and the tenant's next save would write it again. Rows are never changed; a saved row is read-only.
 
 | Setting | Read by |
 |---|---|

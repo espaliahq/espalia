@@ -537,7 +537,9 @@ class Tenant < ApplicationRecord
     return if changed.empty?
 
     at = Time.current
-    ActsAsTenant.with_tenant(self) { changed.each { |setting, value| setting_changes.create!(setting:, value:, changed_at: at) } }
+    # Not through `setting_changes`: a rolled-back row left in its target is saved again with the tenant's next save.
+    ActsAsTenant.with_tenant(self) { changed.each { |setting, value| TenantSettingChange.create!(tenant_id: id, setting:, value:, changed_at: at) } }
+    setting_changes.reset
     @setting_history = nil
   end
 
