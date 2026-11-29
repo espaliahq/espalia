@@ -140,10 +140,12 @@ class OrgGraph::ChangeBackHandler
 
   # Takes the stream locks every ordinary write to these facts takes, the
   # structure's before any person's, so no change can land between the checks
-  # and the inverses. The caller reads the entries afresh once they are held.
+  # and the inverses. A person's write shares the structure's, so a change-back
+  # of people alone shares it too. The caller reads the entries afresh once
+  # they are held.
   def lock(entries)
     structure, person_ids = streams(entries).partition { |stream| stream == :structure }
-    @repository.lock_structure if structure.any?
+    @repository.lock_structure(shared: structure.none?)
     person_ids.sort.each { |person_id| @repository.lock_person(person_id) }
     streams(entries)
   end

@@ -70,7 +70,8 @@ module Operations::OrgGraph::UnitWrite
   # Yields who supplies the person's membership of the unit, or nil, as their
   # stream has it: org_memberships is empty while a Members rebuild runs
   # ([#170](https://github.com/espaliahq/espalia/issues/170)).
-  # Holds the stream's lock, so the command the block makes can't be overtaken.
+  # Holds the stream's lock, so the command the block makes can't be overtaken,
+  # after sharing the structure's, the order every person write takes them in.
   #
   # @param person [Person]
   # @param unit [OrgUnit]
@@ -78,6 +79,7 @@ module Operations::OrgGraph::UnitWrite
   def with_membership(person, unit)
     repository = ::OrgGraph::Repository.new
     ActiveRecord::Base.transaction do
+      repository.lock_structure(shared: true)
       repository.lock_person(person.id)
       yield repository.load_person(person.id).membership_provider(unit.id)
     end

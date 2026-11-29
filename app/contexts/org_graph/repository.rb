@@ -17,12 +17,13 @@ class OrgGraph::Repository
   # @param person_id [String] UUID of the person
   # @param plan [OrgGraph::PlanReference, nil] stamped on every event written
   # @param cause_id [String, nil] the correlation id every event written shares
-  # @param facts [Boolean] also share the structure stream's lock, taken
-  #   first, so {#fact_providers} can't change before the write is stored
+  # @param share_structure [Boolean] also share the structure stream's lock,
+  #   taken first, so neither {#fact_providers} nor a unit's retirement can
+  #   change before the write is stored
   # @yield [OrgGraph::PersonAggregate] the loaded aggregate
   # @raise [ArgumentError] if no tenant context is available
-  def with_person(person_id, plan: nil, cause_id: nil, facts: false, &block)
-    sharing = EventStreamNaming.org_structure_stream if facts
+  def with_person(person_id, plan: nil, cause_id: nil, share_structure: false, &block)
+    sharing = EventStreamNaming.org_structure_stream if share_structure
     with_locked_stream(EventStreamNaming.person_stream(person_id), cause_id, sharing:) do |stream|
       @repository.with_aggregate(OrgGraph::PersonAggregate.new, stream) do |person|
         person.within_plan(plan, &block)
@@ -80,8 +81,12 @@ class OrgGraph::Repository
   # @param person_id [String] UUID of the person
   def lock_person(person_id) = lock_stream(EventStreamNaming.person_stream(person_id))
 
-  # Holds the write lock on the tenant's structure stream, as {#with_structure} does.
-  def lock_structure = lock_stream(EventStreamNaming.org_structure_stream)
+  # Holds the write lock on the tenant's structure stream, as {#with_structure}
+  # does, or shares it, as a write to a person's facts or memberships does.
+  # Take it before any person's.
+  #
+  # @param shared [Boolean]
+  def lock_structure(shared: false) = lock_stream(EventStreamNaming.org_structure_stream, shared:)
 
   private
 

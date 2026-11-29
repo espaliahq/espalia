@@ -133,7 +133,7 @@ class OrgGraph::CommandHandler
   def record_absence(person_id, provider:, effective_on:)
     authorize_structure!
     written = 0
-    with_person(person_id, nil, facts: true) do |person|
+    with_person(person_id, nil) do |person|
       with_actor_reread { authorize_structure! }
       person.leave_when_absent(provider:, effective_on:)
       written = person.unpublished_events.count
@@ -219,10 +219,11 @@ class OrgGraph::CommandHandler
   def set_membership(person_id, unit_id, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
     authorize_membership!(person_id, unit_id)
-    unit = ensure_live_unit!(unit_id)
+    ensure_live_unit!(unit_id)
     with_person(person_id, plan) do |person|
       # Again under the member's lock, as their manager may have changed meanwhile.
       with_actor_reread { authorize_membership!(person_id, unit_id) }
+      unit = live_unit_under_lock!(unit_id)
       ensure_provides_unit!(unit, options[:provider], person_id, held: person.membership_provider(unit.id))
       person.set_membership(unit_id, **attributed(options, :set_by_id))
     end
@@ -273,10 +274,11 @@ class OrgGraph::CommandHandler
   def move_membership(person_id, from_unit_id, unit_id, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
     authorize_move_membership!(person_id, from_unit_id, unit_id)
-    unit = ensure_live_unit!(unit_id)
+    ensure_live_unit!(unit_id)
     from = find_unit(from_unit_id) or raise "Unit not found"
     with_person(person_id, plan) do |person|
       with_actor_reread { authorize_move_membership!(person_id, from_unit_id, unit_id) }
+      unit = live_unit_under_lock!(unit_id)
       provider = person.membership_provider(from.id) or raise "Not a member of this unit"
       # Espalia keeps a membership it holds as it moves between one provider's units.
       unless provider == OrgGraph::StructureAggregate::ESPALIA && from.provider == unit.provider
@@ -303,7 +305,7 @@ class OrgGraph::CommandHandler
     else
       authorize_structure!
     end
-    with_person(person_id, plan, facts: !membership) do |person|
+    with_person(person_id, plan) do |person|
       with_actor_reread { membership ? authorize_membership!(person_id, unit.id) : authorize_structure! }
       if membership
         ensure_provides_unit!(unit, OrgGraph::StructureAggregate::ESPALIA, person_id, held: person.membership_provider(unit.id))
@@ -316,15 +318,19 @@ class OrgGraph::CommandHandler
 
   private
 
-  def with_person(person_id, plan, facts: false, &block)
-    @repository.with_person(person_id, plan:, cause_id: @cause_id, facts:, &block)
+  # Every command here shares the structure's lock, taken first, so a unit
+  # can't be retired, nor a fact handed to another provider, between the
+  # checks and the write. {#forget_person} alone takes only the person's,
+  # since the erase holds the person's row first.
+  def with_person(person_id, plan, &block)
+    @repository.with_person(person_id, plan:, cause_id: @cause_id, share_structure: true, &block)
   end
 
   # Who supplies each fact can't change while the shared lock is held, so
   # every check inside one command reads the stream once. Every caller needs
   # the right to change people's facts, checked again under the lock.
   def with_facts(person_id, plan, provider, *keys)
-    with_person(person_id, plan, facts: true) do |person|
+    with_person(person_id, plan) do |person|
       with_actor_reread { authorize_structure! }
       outer, @fact_providers = @fact_providers, @repository.fact_providers
       ensure_provides!(person_id, provider, *keys)
@@ -349,6 +355,11 @@ class OrgGraph::CommandHandler
 
     unit
   end
+
+  # A retire that committed before the shared lock was granted shows here, so
+  # no membership lands in a unit it has already emptied. Uncached, as the
+  # check before the lock may have read the row.
+  def live_unit_under_lock!(unit_id) = ActiveRecord::Base.uncached { ensure_live_unit!(unit_id) }
 
   # Reads who supplies each fact from the structure stream, whose lock
   # {#with_facts} holds. A provider holds a fact only for people who carry its

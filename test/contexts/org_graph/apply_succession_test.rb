@@ -69,7 +69,7 @@ class OrgGraph::ApplySuccessionTest < ActiveSupport::TestCase
   should "lock the structure before any person, as retiring a unit does" do
     locked = []
     repository = OrgGraph::Repository.new
-    repository.define_singleton_method(:lock_stream) { |stream| locked << stream; super(stream) }
+    repository.define_singleton_method(:lock_stream) { |stream, **options| locked << stream; super(stream, **options) }
     handler = OrgGraph::StructureCommandHandler.new(actor: approver, repository:)
     as_tenant do
       handler.apply_succession(SecureRandom.uuid_v7, predecessor_ids: [ @payments ], successor_ids: [ @billing ],
