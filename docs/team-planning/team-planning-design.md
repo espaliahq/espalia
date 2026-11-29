@@ -739,7 +739,8 @@ share of the seat) is priced on its own:
 - **An allocation the HRIS didn't give** shares what the person's other places leave, and
   the working says so.
 - **A leaver** counts nowhere, with the reason "leaving": their backfill position carries
-  the seat, and their own place in it never counts as filling it.
+  the seat, and their own place in it never counts as filling it. One whose last day is
+  the step's last day is still in post at its end, so counts there as anyone else does.
 
 A place no model covers counts nowhere and is listed as unclassified with its reason: no
 title, a title mapped to no role, a role not in the framework, a position since closed, no
@@ -2134,8 +2135,9 @@ the seat's own start.
 A placeholder is one hire, so it starts when the last part it takes opens. A part it takes
 that opens sooner stays an open seat until the day before it starts. With two 0.5 leavers on
 different dates and a full-time placeholder, the first leaver's share is open between the
-two dates, and the placeholder starts the day after the second goes. Every day, cost and
-capacity count exactly the seat's FTE, as long as its occupants fit in it
+two dates, and the placeholder starts the day after the second goes. From the day the seat
+starts under the hiring dates above, cost and capacity count exactly its FTE every day, as
+long as its occupants fit in it; a part that hasn't started yet counts nothing
 ([#476](https://github.com/espaliahq/espalia/issues/476)). A seat placed beyond its FTE has
 nothing open, and its extra placeholders hold it from their own start. A placeholder placed
 in several seats starts by its first one only.
