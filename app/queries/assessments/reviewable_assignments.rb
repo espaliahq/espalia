@@ -15,6 +15,9 @@
 # drifted immediately (delegated skip-level assignments leaked into the MCP
 # skip-level list while the web index filed them under Team) — keep any
 # future change to this split HERE, not in a caller.
+#
+# A forgotten person appears in neither list: their record is closed to
+# everyone (ForgottenSubjectRefusal).
 class Assessments::ReviewableAssignments
   # @param person [Person]
   def initialize(person)
@@ -37,7 +40,7 @@ class Assessments::ReviewableAssignments
   # @return [ActiveRecord::Relation<PersonFrameworkAssignment>]
   def skip_level
     @skip_level ||= begin
-      skip_person_ids = @person.all_reports.pluck(:id) - direct_report_person_ids
+      skip_person_ids = @person.all_reports.remembered.pluck(:id) - direct_report_person_ids
       scope =
         if skip_person_ids.empty?
           PersonFrameworkAssignment.none
@@ -57,7 +60,7 @@ class Assessments::ReviewableAssignments
   end
 
   def direct_report_person_ids
-    @direct_report_person_ids ||= @person.direct_reports.pluck(:id)
+    @direct_report_person_ids ||= @person.direct_reports.remembered.pluck(:id)
   end
 
   def direct_report_assignment_ids
@@ -69,6 +72,7 @@ class Assessments::ReviewableAssignments
   # Assignment ids the person holds an active manager-rating delegation for.
   def delegated_assignment_ids
     pairs = ManagerAssessmentDelegation.active.for_delegate(@person.id)
+      .where.not(person_id: Person.forgotten.select(:id))
       .pluck(:person_id, :framework_id)
     return [] if pairs.empty?
 
