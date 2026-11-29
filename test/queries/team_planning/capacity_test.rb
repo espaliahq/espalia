@@ -373,6 +373,19 @@ class TeamPlanning::CapacityTest < ActiveSupport::TestCase
     should "count the backfill, not the leaver, when the leaving date isn't known" do
       assert_equal [ [ "leaving", 1r ], [ nil, 1r ] ], end_state(nil)
     end
+
+    should "count a placeholder hired into the backfill only once the leaver has gone, so the seat counts once" do
+      hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+      operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: @backfill, allocation: 1 } ])
+      reasons = lambda do |leaves_on|
+        operation(Operations::TeamPlanning::SetDeparture, scenario_id: @year, person_id: @ada.id, position_id: @backfill, leaves_on:)
+        report = split(@year).report
+        [ @ada.id, hire ].map { seat(report, it).places.first.reason }
+      end
+
+      assert_equal [ [ nil, "not_started" ], [ "leaving", nil ], [ "leaving", nil ] ],
+                   [ reasons.("2026-12-31"), reasons.("2026-12-30"), reasons.(nil) ]
+    end
   end
 
   should "refuse someone who isn't on the plan" do

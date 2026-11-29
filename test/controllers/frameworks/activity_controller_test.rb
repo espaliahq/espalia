@@ -257,7 +257,7 @@ class Frameworks::ActivityControllerTest < ActionDispatch::IntegrationTest
       get framework_activity_path(@framework_id, layout: "panel")
 
       assert_redirected_to root_path
-      assert_equal "You are not authorized to perform this action.", flash[:alert]
+      assert_equal ApplicationController::NO_TENANT_MESSAGE, flash[:alert]
     end
   end
 end
