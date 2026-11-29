@@ -32,8 +32,7 @@ class ActsAsTenantContractTest < ActiveSupport::TestCase
   end
 
   context "a read with no tenant set" do
-    # require_tenant is off, so an unset tenant applies no scope at all: every
-    # caller outside a request must set one or say without_tenant.
+    # require_tenant is off, so an unset tenant applies no scope at all.
     should "return every tenant's rows" do
       assert_nil ActsAsTenant.current_tenant
       assert_equal [ @alice.id, @bob.id ].sort, Person.where(id: [ @alice.id, @bob.id ]).pluck(:id).sort
@@ -42,9 +41,9 @@ class ActsAsTenantContractTest < ActiveSupport::TestCase
 
   context "a write under a tenant" do
     # The library behaviour we rely on: a record created under tenant A lands in A,
-    # whatever tenant it was given. Version 1 overwrites the given tenant; version 2
-    # refuses the record. If this fails after an upgrade, decide which the app wants
-    # and fix the factories and callers that build records for another tenant.
+    # whatever tenant it was given, because 1.0's create callback overwrites tenant_id.
+    # If an upgrade fails this, decide what the app wants, then fix the factories and
+    # callers that build a record for a tenant other than the current one.
     should "put a record given another tenant's id into the current tenant" do
       person = ActsAsTenant.with_tenant(@a) { create(:person, tenant: @b, name: "Carol") }
 
@@ -54,6 +53,7 @@ class ActsAsTenantContractTest < ActiveSupport::TestCase
     should "refuse to move a saved record to another tenant" do
       ActsAsTenant.with_tenant(@a) do
         assert_raises(ActsAsTenant::Errors::TenantIsImmutable) { @alice.tenant_id = @b.id }
+        assert_raises(ActsAsTenant::Errors::TenantIsImmutable) { @alice.tenant = @b }
       end
     end
 
@@ -82,9 +82,13 @@ class ActsAsTenantContractTest < ActiveSupport::TestCase
   context "without_tenant" do
     should "see every tenant inside a tenant's block, then restore it" do
       ActsAsTenant.with_tenant(@a) do
-        seen = ActsAsTenant.without_tenant { Person.where(id: [ @alice.id, @bob.id ]).pluck(:id) }
+        seen = ActsAsTenant.without_tenant do
+          assert ActsAsTenant.unscoped?
+          Person.where(id: [ @alice.id, @bob.id ]).pluck(:id)
+        end
 
         assert_equal [ @alice.id, @bob.id ].sort, seen.sort
+        assert_not ActsAsTenant.unscoped?
         assert_equal @a, ActsAsTenant.current_tenant
         assert_equal [ @alice.id ], Person.where(id: [ @alice.id, @bob.id ]).pluck(:id)
       end
@@ -96,6 +100,22 @@ class ActsAsTenantContractTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@a) do
         assert_equal [ @alice.id, @bob.id ].sort, Person.unscoped.where(id: [ @alice.id, @bob.id ]).pluck(:id).sort
       end
+    end
+  end
+
+  class ProbeJob < ApplicationJob
+    def perform; end
+  end
+
+  context "a job" do
+    should "run under the tenant it was enqueued under" do
+      data = ActsAsTenant.with_tenant(@a) { ProbeJob.new.serialize }
+
+      assert_nil ActsAsTenant.current_tenant
+      ActiveJob::Base.deserialize(data)
+      assert_equal @a, ActsAsTenant.current_tenant
+    ensure
+      ActsAsTenant.current_tenant = nil
     end
   end
 end
