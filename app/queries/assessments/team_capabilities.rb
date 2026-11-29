@@ -7,6 +7,8 @@
 #
 # Only people whose own score has unlocked count, and a capability someone
 # hasn't rated is left out of that capability's mean rather than read as 0.
+# A former member counts in `people`, the roles and the levels, and never
+# has a score, so no mean, short or gap is built from their ratings.
 # Names never leave this query: it returns counts and means only.
 class Assessments::TeamCapabilities
   # A role the team holds, with how many of them hold it.
@@ -25,9 +27,11 @@ class Assessments::TeamCapabilities
     def gap? = short * 2 > scored
   end
 
-  # `people` are those in view on the role and level; `scored` those of them
-  # with a score, and `scored_on_role` those with one at any level of the role.
-  Result = Data.define(:people, :scored, :scored_on_role, :capabilities, :roles, :role, :levels, :level_ordinal) do
+  # `people` are those in view on the role and level, `former_members` among
+  # them included; `scored` those of them with a score, and `scored_on_role`
+  # those with one at any level of the role.
+  Result = Data.define(:people, :former_members, :scored, :scored_on_role, :capabilities, :roles, :role, :levels,
+                       :level_ordinal) do
     # @return [Integer] capabilities the team meets on average
     def met = capabilities.count(&:met?)
 
@@ -62,7 +66,8 @@ class Assessments::TeamCapabilities
     in_view = @level_ordinal ? on_role.select { |enrollment| enrollment.level_ordinal == @level_ordinal } : on_role
     scored_on_role = on_role.filter_map { |enrollment| scoring_for(enrollment) }
     scorings = scored_on_role.select { |_, _, level| @level_ordinal.nil? || level == @level_ordinal }
-    Result.new(people: in_view.size, scored: scorings.size, scored_on_role: scored_on_role.size,
+    Result.new(people: in_view.size, former_members: in_view.count { |member| forgotten_ids.include?(member.person_id) },
+               scored: scorings.size, scored_on_role: scored_on_role.size,
                capabilities: role ? capabilities(scorings) : [], roles:, role:, levels: role ? levels(on_role) : [],
                level_ordinal: @level_ordinal)
   end
@@ -118,6 +123,8 @@ class Assessments::TeamCapabilities
 
   # The person's scoring, or nil until their score unlocks as their hero's does.
   def scoring_for(enrollment)
+    return if forgotten_ids.include?(enrollment.person_id)
+
     mine = ratings.fetch([ enrollment.cycle_id, enrollment.person_id ], [])
     return unless unlocked?(mine, enrollment)
 
@@ -127,6 +134,8 @@ class Assessments::TeamCapabilities
       thresholds: framework&.scoring_thresholds || {}, perspective: @perspective
     ).then { |scoring| [ scoring, mine, enrollment.level_ordinal ] }
   end
+
+  def forgotten_ids = @forgotten_ids ||= Person.forgotten.where(id: enrollments.map(&:person_id)).pluck(:id).to_set
 
   def unlocked?(mine, enrollment)
     level = enrollment.level_ordinal
