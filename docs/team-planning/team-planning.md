@@ -228,8 +228,8 @@ organisation or for one unit.
   result is shown as a total for the unit.
 - **Hiring.** An open position has a hiring status (not started, hiring, offer made, on
   hold) and a target start date. Both are planned. Opening or editing a seat asks for
-  its target start. A backfill can wait for its leaver's leaving date instead, while it
-  stays a backfill. Where no date is set, on a backfill waiting or a seat opened before
+  its target start. A backfill, or a seat someone is leaving, can wait: the leaver's
+  leaving date sets the day. Where no date is set, on a seat waiting or a seat opened before
   dates were asked for, the tenant's usual time to hire gives a forecast one, never before
   today. An archived plan reads the
   day it was archived as today, so its forecast holds still. Cost starts on that date.
@@ -498,8 +498,9 @@ inconsistencies from the organisation's rules.
 - A role nobody has classified for capacity.
 - A person the plan places who has since left; a placeholder whose hire has arrived.
 - A planned change the Org Graph now contradicts, and one carried over from a passed step.
-- An open seat with no target start, which counts from the day it opened, and a backfill
-  still waiting for its leaver's leaving date.
+- An open seat with no target start, which counts from the day it opened, part by part: the
+  part a leaver with no leaving date is linked to is waiting for that date, and any other part,
+  a backfill nobody is linked to yet among them, has no target start.
 
 ### Share and discuss
 
