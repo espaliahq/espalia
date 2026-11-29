@@ -190,6 +190,23 @@ class OrgGraph::ChangesBetweenTest < ActiveSupport::TestCase
     assert_equal [ Date.new(2026, 3, 3) ], changes("2026-04-09", "2026-04-10", by: :learned).changes.map(&:effective_on)
   end
 
+  should "leave out what was learned since a day closed, when a move backwards makes it today again, until the new zone's next day starts" do
+    travel_to Time.utc(2026, 4, 18, 2)
+    as_tenant { @handler.change_title(@ada.id, "Senior Engineer", **ESPALIA, effective_on: "2026-03-03") }
+    travel_to Time.utc(2026, 4, 18, 3)
+    @tenant.update!(time_zone: "America/Los_Angeles")
+    learned_today = -> { kinds(changes((@tenant.today - 1).iso8601, @tenant.today.iso8601, by: :learned)) }
+
+    assert_equal Date.new(2026, 4, 17), @tenant.today
+    assert_empty learned_today.()
+    travel_to Time.utc(2026, 4, 18, 6, 59, 59)
+    assert_empty learned_today.()
+
+    travel_to Time.utc(2026, 4, 18, 7)
+    assert_equal Date.new(2026, 4, 18), @tenant.today
+    assert_equal %i[fact_changed], learned_today.()
+  end
+
   should "include the changes already recorded for a later day" do
     as_tenant do
       @handler.record_person(@linus.id, **ESPALIA, effective_on: "2026-02-01", employment_status: "pending")

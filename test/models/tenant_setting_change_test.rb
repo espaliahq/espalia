@@ -202,9 +202,15 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
     change_zone(tenant, "America/Los_Angeles", at: Time.utc(2026, 11, 18, 3))
     since_closing = learned(tenant, Time.utc(2026, 11, 18, 2))
 
-    assert_equal Date.new(2026, 11, 17), Time.current.in_time_zone(tenant.time_zone).to_date
-    assert_not_includes known_on(tenant, Date.new(2026, 11, 17)), since_closing.id
-    assert_includes known_on(tenant, Date.new(2026, 11, 18)), since_closing.id
+    assert_equal Date.new(2026, 11, 17), tenant.today
+    assert_not_includes known_on(tenant, tenant.today), since_closing.id
+
+    travel_to Time.utc(2026, 11, 18, 7, 59, 59)
+    assert_not_includes known_on(tenant, tenant.today), since_closing.id
+
+    travel_to Time.utc(2026, 11, 18, 8)
+    assert_equal Date.new(2026, 11, 18), tenant.today
+    assert_includes known_on(tenant, tenant.today), since_closing.id
   end
 
   should "never end a day before the day ahead of it, when the zone moves by more than a day" do
