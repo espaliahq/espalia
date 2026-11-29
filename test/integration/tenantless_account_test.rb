@@ -199,11 +199,12 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
     before = fingerprints
     leaks = []
     demo_tenants.each do |tenant|
-      get_routes(tenant).each do |template, path|
-        path, headers = page_request(template, path, tenant)
-        status, body = visit(:get, path, headers:)
-        found = markers_in(body)
-        leaks << "#{path} (#{status}): #{found.first(3).join(', ')}" if found.any?
+      get_routes(tenant).each do |template, route|
+        page_requests(:get, template, route, tenant).each do |path, headers|
+          status, body = visit(:get, path, headers:)
+          found = markers_in(body)
+          leaks << "#{path} (#{status}): #{found.first(3).join(', ')}" if found.any?
+        end
       end
     end
 
@@ -248,8 +249,10 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
 
         params = body_for(template, path, tenant)
         asked = (path.split("/") - made_up.split("/")) + (made_up.split("/") - path.split("/"))
-        real, fake = [ path, made_up ].map { answer(verb, it, params, asked) }
-        differ << "#{tenant.slug}: #{verb.upcase} #{template}: #{real.inspect} for a real id, #{fake.inspect} for a made-up one" unless real == fake
+        page_requests(verb, template, path, tenant).zip(page_requests(verb, template, made_up, tenant)) do |(real_path, headers), (fake_path, _)|
+          real, fake = [ real_path, fake_path ].map { answer(verb, it, params, headers, asked) }
+          differ << "#{tenant.slug}: #{verb.upcase} #{template}: #{real.inspect} for a real id, #{fake.inspect} for a made-up one" unless real == fake
+        end
       end
     end
 
@@ -519,10 +522,14 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
   def get_routes(tenant) = crawl(tenant).filter_map { |verb, path, template| [ template, path ] if verb == :get }
   def write_routes(tenant) = crawl(tenant).reject { |verb, path| verb == :get || path == destroy_user_session_path }
 
-  # A page's path and headers as its own planner asks for it, with the scenario and the frame.
   def page_request(template, path, tenant)
     path = "#{path}?scenario=#{seeded_id(":scenario_id", "scenarios", nil, tenant)}" if SCENARIO_PAGES.key?(template)
     [ path, (FRAMES[template] && { "Turbo-Frame" => FRAMES[template] }) ]
+  end
+
+  # A frame or scenario page takes a different path to its refusal with and without its frame or query.
+  def page_requests(verb, template, path, tenant)
+    verb == :get ? [ [ path, nil ], page_request(template, path, tenant) ].uniq : [ [ path, nil ] ]
   end
 
   def planning_and_org_routes(tenant)
@@ -562,9 +569,9 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
   end
 
   # No redirect is followed, so a response's flash would still be readable on the next request; a visit home spends it.
-  def answer(verb, path, params, asked)
+  def answer(verb, path, params, headers, asked)
     get root_path if session["flash"]
-    status, body = visit(verb, path, params:)
+    status, body = visit(verb, path, params:, headers:)
     [ status, response.location, flash.to_h, comparable(body, asked) ]
   end
 
