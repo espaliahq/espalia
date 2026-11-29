@@ -18,7 +18,7 @@ class OrgGraph::MembershipRetireLockingTest < ActiveSupport::TestCase
     @org = build_org_graph(@tenant)
   end
 
-  teardown { purge(@tenant) if @tenant }
+  teardown { purge(@tenant) if @tenant && !@writer_survived }
 
   should "make an add wait for a retire holding the lock, then refuse it" do
     retire, add = race(first: -> { retire_platform }, second: -> { add_ezra })
@@ -63,16 +63,35 @@ class OrgGraph::MembershipRetireLockingTest < ActiveSupport::TestCase
   ensure
     # Neither may still be writing when teardown purges.
     release << true
-    [ holder, waiter ].compact.each do |thread|
-      thread.join(15) || thread.kill.join(5)
-    rescue StandardError
-      nil
+    survivors = [ holder, waiter ].compact.reject { stopped?(it) }
+    if survivors.any?
+      @writer_survived = true
+      flunk "writer survived kill"
     end
+  end
+
+  # A kill alone may not end a writer stuck in a statement, so its backend
+  # is ended first.
+  def stopped?(thread)
+    return true if ended { thread.join(15) }
+
+    pid = thread.thread_variable_get(:backend_pid)
+    ActiveRecord::Base.connection.select_value(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_terminate_backend(?)", pid ])) if pid
+    ended { thread.kill.join(5) }
+  end
+
+  # A join that raises means the thread ended raising; the body already
+  # reported its error.
+  def ended
+    yield
+  rescue StandardError
+    true
   end
 
   def in_thread
     Thread.new do
       ActiveRecord::Base.connection_pool.with_connection do |connection|
+        Thread.current.thread_variable_set(:backend_pid, connection.select_value("SELECT pg_backend_pid()"))
         ActsAsTenant.with_tenant(@tenant) do
           connection.transaction do
             connection.execute("SET LOCAL lock_timeout = '10s'")
