@@ -137,7 +137,8 @@ class Views::CalibrationSessions::CohortView < Views::Base
           plain " · "
           defined_term(:cohort_median, suffix: cohort[:ordinal].to_s,
                        label: "median #{cohort[:median_pct]}%")
-          plain " over #{cohort[:people].size}" if cohort[:people].size < cohort[:head_count]
+          scored = cohort[:people].count { |dot| dot[:unlocked] }
+          plain " over #{scored}" if scored < cohort[:head_count]
         end
       end
     end
