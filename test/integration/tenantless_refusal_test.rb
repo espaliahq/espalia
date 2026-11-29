@@ -305,7 +305,12 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
   end
 
   # No redirect is followed, so a response's flash would still be readable on the next request; a visit home spends it.
-  def spend_flash = get(root_path)
+  def spend_flash
+    return unless session["flash"]
+
+    get root_path
+    assert_nil session["flash"], "the visit home should spend the last response's flash"
+  end
 
   # False for a route the refusal doesn't answer: an opt-out, or a controller outside ApplicationController.
   def refused_action?(controller, action)
