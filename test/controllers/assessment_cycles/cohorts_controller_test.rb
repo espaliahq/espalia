@@ -143,6 +143,7 @@ class AssessmentCycles::CohortsControllerTest < ActionDispatch::IntegrationTest
 
       assert_response :success
       assert_includes response.body, "1 participant is at risk"
+      assert_includes response.body, "1 is a former member, not named here."
     end
   end
 

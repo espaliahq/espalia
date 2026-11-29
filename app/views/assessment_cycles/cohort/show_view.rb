@@ -146,12 +146,20 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
           p(class: "text-sm text-muted") do
             "#{count} #{count == 1 ? "participant is" : "participants are"} at risk (past the deadline or idle)."
           end
-          ul(class: "mt-2 space-y-1") do
-            named.first(8).each do |participant|
-              li(class: "text-sm text-muted") do
-                participant_name(participant)
-                span(class: "text-muted") { " · #{participant.role_name || "—"}" }
+          if named.any?
+            ul(class: "mt-2 space-y-1") do
+              named.first(8).each do |participant|
+                li(class: "text-sm text-muted") do
+                  participant_name(participant)
+                  span(class: "text-muted") { " · #{participant.role_name || "—"}" }
+                end
               end
+            end
+          end
+          former = count - named.size
+          if former.positive?
+            p(class: "mt-2 text-sm text-muted") do
+              "#{former} #{former == 1 ? "is a former member" : "are former members"}, not named here."
             end
           end
         end
