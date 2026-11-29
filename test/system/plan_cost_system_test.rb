@@ -38,7 +38,7 @@ class PlanCostSystemTest < ApplicationSystemTestCase
     @plan_id = call(Operations::TeamPlanning::CreatePlan, name: "Next year", base_on: (Date.current + 1).iso8601)[:plan_id]
     @year = call(Operations::TeamPlanning::ForkScenario, plan_id: @plan_id, relation: "then", name: "Year one",
                                                          ends_on: (Date.current + 365).iso8601)[:scenario_id]
-    call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @year, role_id: @role_id,
+    call(UndatedSeat, plan_id: @plan_id, scenario_id: @year, role_id: @role_id,
                                                 level_id: @level_id, unit_id: @payments, fte: 0.5, basis: "new")
   end
 

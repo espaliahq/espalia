@@ -1,6 +1,6 @@
 {
   "name": "team_planning_edit_position",
-  "description": "Change some fields of a position in a scenario of a Team Planning plan and keep the rest. Give position_id and only the fields to change: an omitted field keeps its value, and null clears an optional one, such as cost_centre or target_start. Written as one PositionSet, with the same checks as team_planning_set_position. Refused unless the caller is one of the plan's editors. `note` is Markdown: links, **bold**, _italic_, lists and `code` render, a bare URL becomes a link, typed HTML shows as text and images render as links.",
+  "description": "Change some fields of a position in a scenario of a Team Planning plan and keep the rest. Give position_id and only the fields to change: an omitted field keeps its value, and null clears an optional one, such as cost_centre or target_start. An edit that leaves an open seat with no target_start is refused, unless the seat is a backfill or a seat someone leaves in this step, or the edit only moves it. Written as one PositionSet, with the same checks as team_planning_set_position. Refused unless the caller is one of the plan's editors. `note` is Markdown: links, **bold**, _italic_, lists and `code` render, a bare URL becomes a link, typed HTML shows as text and images render as links.",
   "inputSchema": {
     "type": "object",
     "properties": {

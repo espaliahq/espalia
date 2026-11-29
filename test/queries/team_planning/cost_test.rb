@@ -93,7 +93,7 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
   end
 
   def open_position(level: @e5, unit_id: @engineering, fte: 1, basis: "new")
-    operation(Operations::TeamPlanning::SetPosition, role_id: level.role_id, level_id: level.level_id, unit_id:, fte:, basis:)[:position_id]
+    operation(UndatedSeat, role_id: level.role_id, level_id: level.level_id, unit_id:, fte:, basis:)[:position_id]
   end
 
   def cost(scenario_id = @year)
@@ -211,7 +211,7 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
   def open_cost_centre(priced, position_id) = lines(priced, position_id).sole.then { [ it.cost_centre, it.cost_centre_source, it.cost_centre_rule ] }
 
   should "put an open seat under its position's own cost centre first, then an untouched occupant's" do
-    labelled = operation(Operations::TeamPlanning::SetPosition, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @engineering,
+    labelled = operation(UndatedSeat, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @engineering,
                                                                 fte: 1, basis: "new", cost_centre: "Platform")[:position_id]
     shared = open_position
     operation(Operations::TeamPlanning::SetAssignment, person_id: @ada.id, placements: [ { position_id: labelled, allocation: 0.5 },
@@ -221,7 +221,7 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
     assert_equal [ "Platform", "position", nil ], open_cost_centre(cost.scenario, labelled), "its own label beats Ada's CC-1"
     assert_equal [ "CC-1", "person", nil ], open_cost_centre(cost.scenario, shared), "Ada still sits in Engineering at E5 and brings CC-1"
 
-    operation(Operations::TeamPlanning::SetPosition, position_id: shared, role_id: @engineer.role_id, level_id: @e5.level_id,
+    operation(UndatedSeat, position_id: shared, role_id: @engineer.role_id, level_id: @e5.level_id,
                                                      unit_id: @payments, fte: 1, basis: "new")
     assert_equal [ "Engineering", "rule", 0 ], open_cost_centre(cost.scenario, shared), "moved to Payments, Ada no longer brings hers"
   end
@@ -263,11 +263,11 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
 
       assert_equal [ [ "Payments", "rule", 2 ] ], person_cost_centre(today, @cy.id), "Cy has none, so the rules decide even in Today"
       assert_equal({ "unit_id" => @payments }, lines(today, @cy.id).sole.cost_centre_matcher)
-      cy_engineer = operation(Operations::TeamPlanning::SetPosition, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @engineering,
+      cy_engineer = operation(UndatedSeat, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @engineering,
                                                                      fte: 1, basis: "new")[:position_id]
       operation(Operations::TeamPlanning::SetAssignment, person_id: @cy.id, placements: [ { position_id: cy_engineer, allocation: 1 } ])
       assert_equal [ [ "Engineering", "rule", 0 ] ], person_cost_centre(cost.scenario, @cy.id), "an engineer outside Payments"
-      operation(Operations::TeamPlanning::SetPosition, position_id: cy_engineer, role_id: @engineer.role_id, level_id: @e5.level_id,
+      operation(UndatedSeat, position_id: cy_engineer, role_id: @engineer.role_id, level_id: @e5.level_id,
                                                        unit_id: @payments, fte: 1, basis: "new")
       assert_equal [ [ "Payments", "rule", 2 ] ], person_cost_centre(cost.scenario, @cy.id), "the department entry has the last word"
     end
@@ -293,7 +293,7 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
       cost_centre_rules({ level_ordinal: 5, cost_centre: "Seniors" })
       assert_equal [ [ "CC-3", "person", nil ] ], person_cost_centre(cost.scenario, eve.id), "no level of her own and no seat yet"
 
-      seat = operation(Operations::TeamPlanning::SetPosition, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @payments,
+      seat = operation(UndatedSeat, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @payments,
                                                               fte: 1, basis: "new")[:position_id]
       operation(Operations::TeamPlanning::SetAssignment, person_id: eve.id, placements: [ { position_id: seat, allocation: 1 } ])
 
@@ -343,7 +343,7 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
       operation(Operations::TeamPlanning::SetPlannedLevel, person_id: @dee.id, level: "6")
       assert_equal [ [ "Staff", "rule", 0 ] ], person_cost_centre(cost.scenario, @dee.id)
 
-      labelled = operation(Operations::TeamPlanning::SetPosition, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @payments,
+      labelled = operation(UndatedSeat, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @payments,
                                                                   fte: 1, basis: "new", cost_centre: "Platform")[:position_id]
       operation(Operations::TeamPlanning::SetAssignment, person_id: @dee.id, placements: [ { position_id: labelled, allocation: 1 } ])
       assert_equal [ [ "Platform", "position", nil ] ], person_cost_centre(cost.scenario, @dee.id)
@@ -364,7 +364,7 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
   end
 
   should "give a placeholder hire their position's cost centre, as they have none of their own" do
-    seat = operation(Operations::TeamPlanning::SetPosition, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @payments,
+    seat = operation(UndatedSeat, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @payments,
                                                             fte: 1, basis: "new", cost_centre: "Platform")[:position_id]
     hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Payments engineer", fte: 1)[:placeholder_id]
     operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: seat, allocation: 1 } ])

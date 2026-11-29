@@ -26,7 +26,8 @@ class Plans::FundingsControllerTest < ActionDispatch::IntegrationTest
       @platform = budget_line("Platform")
       @growth = budget_line("Growth")
       @position = call(Operations::TeamPlanning::SetPosition, @editor, plan_id: @plan_id, scenario_id: @q1, role_id: role.role_id,
-                                                                     level_id: level.level_id, unit_id: payments, fte: 1, basis: "new")[:position_id]
+                                                                     level_id: level.level_id, unit_id: payments, fte: 1, basis: "new",
+                                                                     target_start: "2026-11-14")[:position_id]
     end
   end
 

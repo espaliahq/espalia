@@ -19,7 +19,7 @@ class PlanBudgetSystemTest < ApplicationSystemTestCase
     @q1 = call(Operations::TeamPlanning::ForkScenario, @planner, plan_id: @plan_id, relation: "then", name: "Q1 hires",
                                                                  ends_on: (starts_on + 89).iso8601)[:scenario_id]
     2.times do
-      call(Operations::TeamPlanning::SetPosition, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @e2.role_id, level_id: @e2.level_id,
+      call(UndatedSeat, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @e2.role_id, level_id: @e2.level_id,
                                                             unit_id: SecureRandom.uuid_v7, fte: 1, basis: "new", cost_centre: "Platform")
     end
   end

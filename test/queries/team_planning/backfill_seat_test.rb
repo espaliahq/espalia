@@ -193,8 +193,9 @@ class TeamPlanning::BackfillSeatTest < ActiveSupport::TestCase
     seat = build(seat_fte: 0.5, leavers: [ [ 0.5, :leaving, "2027-06-30" ] ])
     hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
     operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: later, allocation: 0.5 }, { position_id: seat[:seat], allocation: 0.5 } ])
-    open = operation(Operations::TeamPlanning::SetPosition, scenario_id: @first, role_id: @e5.role_id, level_id: @e5.level_id,
-                                                            unit_id: @engineering, fte: 0.5, basis: "new")[:position_id]
+    # Undated, as seats were before the start-date rule ([#475](https://github.com/espaliahq/espalia/issues/475)): this test reads an undated seat's opening.
+    open = operation(UndatedSeat, scenario_id: @first, role_id: @e5.role_id, level_id: @e5.level_id,
+                     unit_id: @engineering, fte: 0.5, basis: "new")[:position_id]
     assert_operator seat[:seat], :<, open, "the bridged seat's id sorts first"
 
     positions = figures[:capacity].seats.select { it.seat.kind == "position" }.map { it.seat.id }
@@ -203,8 +204,9 @@ class TeamPlanning::BackfillSeatTest < ActiveSupport::TestCase
   end
 
   def open_seat(fte, hiring_status: nil)
-    operation(Operations::TeamPlanning::SetPosition, scenario_id: @first, role_id: @e5.role_id, level_id: @e5.level_id,
-                                                     unit_id: @engineering, fte:, basis: "new", hiring_status:)[:position_id]
+    # Undated, as seats were before the start-date rule ([#475](https://github.com/espaliahq/espalia/issues/475)): these tests read an undated seat's opening.
+    operation(UndatedSeat, scenario_id: @first, role_id: @e5.role_id, level_id: @e5.level_id,
+              unit_id: @engineering, fte:, basis: "new", hiring_status:)[:position_id]
   end
 
   def seat_of(id, fte) = { seat: id, fte: Rational(fte.to_s), leavers: [], gone: [], people: [], placeholders: [] }

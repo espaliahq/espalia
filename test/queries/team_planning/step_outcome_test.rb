@@ -81,7 +81,7 @@ class TeamPlanning::StepOutcomeTest < ActiveSupport::TestCase
 
   def position
     as_tenant do
-      Operations::TeamPlanning::SetPosition.call(context:, params: { plan_id: @plan_id, scenario_id: @h1, role_id: @e5.role_id, level_id: @e5.level_id,
+      UndatedSeat.call(context:, params: { plan_id: @plan_id, scenario_id: @h1, role_id: @e5.role_id, level_id: @e5.level_id,
                                                                      unit_id: @platform, fte: 1, basis: "new" })[:position_id]
     end
   end

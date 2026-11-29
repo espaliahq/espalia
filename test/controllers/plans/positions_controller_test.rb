@@ -34,7 +34,7 @@ class Plans::PositionsControllerTest < ActionDispatch::IntegrationTest
       @senior = create(:framework_level, tenant: @tenant, role_id: @role.role_id, ordinal: 3, title: "Senior Engineer", code: "E3")
       @position = call(Operations::TeamPlanning::SetPosition, @editor, plan_id: @plan_id, scenario_id: @q1, role_id: @role.role_id,
                                                                      level_id: @level.level_id, unit_id: @payments, fte: 1, basis: "new",
-                                                                     cost_centre: "Platform")[:position_id]
+                                                                     cost_centre: "Platform", target_start: "2026-07-01")[:position_id]
     end
   end
 
@@ -47,7 +47,7 @@ class Plans::PositionsControllerTest < ActionDispatch::IntegrationTest
                                                                    fte: "0.5", basis: "backfill", cost_centre: "" }.merge(fields) }
   end
 
-  ORIGINAL = { basis: "new", cost_centre: "Platform", fte: "1.0" }.freeze
+  ORIGINAL = { basis: "new", cost_centre: "Platform", fte: "1.0", target_start: "2026-07-01" }.freeze
 
   def edit_position(scenario_id: @q1, original: ORIGINAL, as: :html, **fields)
     patch plan_position_path(@plan_id, @position), as:, params: { position: { scenario_id:, **fields }, original: }
@@ -79,7 +79,7 @@ class Plans::PositionsControllerTest < ActionDispatch::IntegrationTest
       get map_plan_path(@plan_id, scenario: @q1)
       row = "[data-map-position='#{@position}'][draggable='true']"
       assert_select "#{row} button[aria-haspopup=menu][data-menu=position][data-menu-id='#{@position}'][data-menu-unit='#{@payments}']" \
-                    "[data-menu-level='#{@level.level_id}'][data-menu-cost-centre='Platform']"
+                    "[data-menu-level='#{@level.level_id}'][data-menu-cost-centre='Platform'][data-menu-target-start='2026-07-01']"
       assert_select "template[data-delegated-menu-kind=position]", count: 1
       assert_select "template[data-delegated-menu-kind=position] [role=menuitem]", text: /Edit…|Move…|Close…/, count: 3
       assert_select "template [data-modal-target-id='move-position-modal'][data-move-action='#{plan_positions_path(@plan_id)}/{id}/move'][data-move-from='{unit}']"
@@ -96,6 +96,32 @@ class Plans::PositionsControllerTest < ActionDispatch::IntegrationTest
       assert_equal "Position opened.", flash[:notice]
       opened = positions.find { it[:unit_id] == @growth }
       assert_equal [ @role.role_id, @senior.level_id, 0.5, "backfill", nil ], opened.values_at(:role_id, :level_id, :fte, :basis, :cost_centre)
+    end
+
+    should "open a new seat from its target start, and refuse one with none, saying what to add" do
+      open_position(basis: "new", target_start: "2026-09-01")
+      assert_equal "2026-09-01", positions.find { it[:unit_id] == @growth }[:target_start]
+
+      open_position(as: :turbo_stream, basis: "new", target_start: "")
+      assert_response :unprocessable_content
+      assert_select "turbo-stream[action=replace][target=open-position-form] template" do
+        assert_select "[role=alert]", text: /Give the seat a target start/
+        assert_select "input[name='position[target_start]'][type=date]"
+      end
+      assert_equal 1, positions.count { it[:unit_id] == @growth }
+    end
+
+    should "let a backfill open with a blank target start" do
+      open_position(target_start: "")
+      assert_nil positions.find { it[:unit_id] == @growth }[:target_start]
+    end
+
+    should "save a new target start, and keep the one it opened with when untouched" do
+      edit_position(target_start: "2026-08-01", fte: "1.0")
+      assert_equal "2026-08-01", position[:target_start]
+
+      edit_position(target_start: "2026-07-01", fte: "0.5")
+      assert_equal "2026-08-01", position[:target_start]
     end
 
     should "save only the fields the dialog changed" do

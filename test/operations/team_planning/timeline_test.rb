@@ -54,7 +54,7 @@ class Operations::TeamPlanning::TimelineTest < ActiveSupport::TestCase
   def unit(scenario_id, **params) = call(Operations::TeamPlanning::SetUnit, plan_id: @plan_id, scenario_id:, **params)[:unit_id]
 
   def open_position(scenario_id, unit_id: @payments, basis: "new")
-    call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id:, role_id: @engineer.role_id,
+    call(UndatedSeat, plan_id: @plan_id, scenario_id:, role_id: @engineer.role_id,
                                                 level_id: @e2.level_id, unit_id:, fte: 1, basis:)[:position_id]
   end
 
@@ -173,7 +173,7 @@ class Operations::TeamPlanning::TimelineTest < ActiveSupport::TestCase
 
   should "give each position where its hiring stood in every column" do
     seat = open_position(@q1)
-    call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @q2, position_id: seat, role_id: @engineer.role_id,
+    call(UndatedSeat, plan_id: @plan_id, scenario_id: @q2, position_id: seat, role_id: @engineer.role_id,
                                                 level_id: @e2.level_id, unit_id: @payments, fte: 1, basis: "new", hiring_status: "on_hold")
 
     assert_equal [ nil, { hiring_status: "not_started", target_start: nil }, { hiring_status: "on_hold", target_start: nil } ],

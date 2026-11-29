@@ -55,7 +55,7 @@ class Operations::TeamPlanning::MovePlaceTest < ActiveSupport::TestCase
   end
 
   def open_position(unit_id: @growth)
-    call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id,
+    call(UndatedSeat, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id,
                                                 level_id: @e2.level_id, unit_id:, fte: 1, basis: "new")[:position_id]
   end
 

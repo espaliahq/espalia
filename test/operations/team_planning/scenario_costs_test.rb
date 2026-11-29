@@ -49,7 +49,7 @@ class Operations::TeamPlanning::ScenarioCostsTest < ActiveSupport::TestCase
 
   should "give every scenario's totals, the same as team_planning_cost gives each" do
     later = call(Operations::TeamPlanning::ForkScenario, plan_id: @plan_id, parent_id: @year, relation: "then", name: "2027", ends_on: "2027-12-31")[:scenario_id]
-    call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @year, role_id: @engineer.role_id,
+    call(UndatedSeat, plan_id: @plan_id, scenario_id: @year, role_id: @engineer.role_id,
                                                  level_id: @e5.level_id, unit_id: @payments, fte: 0.5, basis: "new")
     result = costs
 
