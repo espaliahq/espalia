@@ -198,12 +198,16 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
   should "read no tenant's people, names, plans or pay on any page, and change nothing" do
     before = fingerprints
     leaks = []
-    demo_tenants.each do |tenant|
-      get_routes(tenant).each do |template, route|
-        page_requests(:get, template, route, tenant).each do |path, headers|
-          status, body = visit(:get, path, headers:)
-          found = markers_in(answer_text(body))
-          leaks << "#{path} (#{status}): #{found.first(3).join(', ')}" if found.any?
+    assert_no_enqueued_jobs do
+      assert_no_emails do
+        demo_tenants.each do |tenant|
+          get_routes(tenant).each do |template, route|
+            page_requests(:get, template, route, tenant).each do |path, headers|
+              status, body = visit(:get, path, headers:)
+              found = markers_in(answer_text(body))
+              leaks << "#{path} (#{status}): #{found.first(3).join(', ')}" if found.any?
+            end
+          end
         end
       end
     end
