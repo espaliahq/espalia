@@ -19,6 +19,16 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
     tenant.update!(time_zone: zone)
   end
 
+  def learned(tenant, at)
+    ActsAsTenant.with_tenant(tenant) do
+      OrgFactPeriod.create!(subject_type: "person", subject_id: SecureRandom.uuid_v7, fact: "site", value: { country: "AU" },
+                            effective_from: Date.new(2026, 1, 1), learned_at: at,
+                            event_id: SecureRandom.uuid_v7, learned_by_event_id: SecureRandom.uuid_v7)
+    end
+  end
+
+  def known_on(tenant, date) = ActsAsTenant.with_tenant(tenant) { OrgFactPeriod.known_on(date).ids }
+
   def smallest_group(tenant, size)
     config = tenant.comparison_config.dup
     config.min_group_size = size
@@ -170,16 +180,31 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
       assert_equal Time.utc(2026, 11, 11, 5), tenant.end_of_day_then(Date.new(2026, 11, 10))
     end
 
-    should "still hold everything learned before the change" do
+    should "hold what was learned before the change on that day, and nothing learned after" do
       tenant = tenant_in("America/Los_Angeles")
-      travel_to Time.utc(2026, 11, 18, 0, 59, 59)
-      learned = Time.current
-      before = tenant.end_of_day_then(Date.new(2026, 11, 17))
       change_zone(tenant, "UTC", at: Time.utc(2026, 11, 18, 1))
+      before = learned(tenant, Time.utc(2026, 11, 18, 0, 59, 59))
+      learned(tenant, Time.utc(2026, 11, 18, 1, 0, 1))
 
-      assert_operator learned, :<=, before
-      assert_operator learned, :<=, tenant.end_of_day_then(Date.new(2026, 11, 17))
+      assert_equal [ before.id ], known_on(tenant, Date.new(2026, 11, 17))
     end
+
+    should "leave a day with no length, when the zone jumps past the whole of the next one" do
+      tenant = tenant_in("Pacific/Pago_Pago")
+      change_zone(tenant, "Pacific/Kiritimati", at: Time.utc(2026, 11, 11, 10, 30))
+
+      assert_equal [ Time.utc(2026, 11, 11, 10, 30) ] * 2, [ 10, 11 ].map { tenant.end_of_day_then(Date.new(2026, 11, it)) }
+    end
+  end
+
+  should "keep a day closed when a move backwards makes it today again, until the new zone's next day starts" do
+    tenant = tenant_in("UTC")
+    change_zone(tenant, "America/Los_Angeles", at: Time.utc(2026, 11, 18, 3))
+    since_closing = learned(tenant, Time.utc(2026, 11, 18, 2))
+
+    assert_equal Date.new(2026, 11, 17), Time.current.in_time_zone(tenant.time_zone).to_date
+    assert_not_includes known_on(tenant, Date.new(2026, 11, 17)), since_closing.id
+    assert_includes known_on(tenant, Date.new(2026, 11, 18)), since_closing.id
   end
 
   should "never end a day before the day ahead of it, when the zone moves by more than a day" do

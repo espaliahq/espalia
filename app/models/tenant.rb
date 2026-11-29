@@ -234,6 +234,8 @@ class Tenant < ApplicationRecord
 
   # The last moment of a past day where the tenant worked then: in the zone in
   # force at the end of that day, so a later change of zone doesn't move it.
+  # A day still open when the zone changed ends no earlier than the change, so
+  # the result can be the instant of the change itself.
   # Never before the end of the day before, as a zone moved by more than a day
   # would otherwise end a day before the one ahead of it.
   #
