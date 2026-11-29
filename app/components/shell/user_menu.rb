@@ -60,7 +60,7 @@ class Components::Shell::UserMenu < Components::Base
 
   def menu_content
     email_header
-    tenant_section if @tenants.size > 1
+    tenant_section if @tenants.size > 1 || (@current_tenant.nil? && @tenants.any?)
     color_scheme_section
     divider
     notifications_link
