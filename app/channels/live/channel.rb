@@ -89,14 +89,20 @@ class Live::Channel < ActionCable::Channel::Base
   end
 
   # A check that raises answers no: a refusal at subscribe, a stopped stream after.
+  # The account is read afresh each time, as the connection's copy keeps a
+  # cleared global-admin flag, and outlives a deleted account.
   def listening_allowed?
-    entitled?
+    @listener = User.find_by(id: current_user.id)
+    listener.present? && entitled?
   rescue => e
     Rails.logger.warn("[#{self.class.name}] Rights check failed: #{e.class}")
     false
   end
 
-  # @return [Boolean] whether `current_user` may receive this stream now
+  # @return [User, nil] the subscribing account as stored now
+  attr_reader :listener
+
+  # @return [Boolean] whether {#listener} may receive this stream now
   def entitled? = raise(NotImplementedError)
 
   # @return [Integer] how many parts a name of this stream carries

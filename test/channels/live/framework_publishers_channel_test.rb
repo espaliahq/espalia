@@ -6,7 +6,7 @@ class Live::FrameworkPublishersChannelTest < ActionCable::Channel::TestCase
   include LiveChannelHelpers
   include LiveTenantChannelFailures
 
-  QUERIES_PER_MESSAGE = 5
+  QUERIES_PER_MESSAGE = 6
 
   setup do
     @tenant = create(:tenant)

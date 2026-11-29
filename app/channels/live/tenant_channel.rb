@@ -8,11 +8,11 @@ class Live::TenantChannel < Live::Channel
 
   def entitled?
     tenant_id, *record_ids = @parts
-    membership = ActsAsTenant.without_tenant { current_user.tenant_users.find_by(tenant_id:) }
+    membership = ActsAsTenant.without_tenant { listener.tenant_users.find_by(tenant_id:) }
     return false unless membership
 
     ActsAsTenant.with_tenant(membership.tenant) do
-      permitted?(AuthorizationContext.new(user: current_user, tenant_user: membership, person: membership.person),
+      permitted?(AuthorizationContext.new(user: listener, tenant_user: membership, person: membership.person),
                  *record_ids)
     end
   end

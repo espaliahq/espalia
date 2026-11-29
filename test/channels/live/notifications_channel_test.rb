@@ -6,7 +6,7 @@ class Live::NotificationsChannelTest < ActionCable::Channel::TestCase
   include LiveChannelHelpers
   include ForgottenMembershipHelpers
 
-  QUERIES_PER_MESSAGE = 1
+  QUERIES_PER_MESSAGE = 2
 
   setup do
     @tenant = create(:tenant)
@@ -32,6 +32,13 @@ class Live::NotificationsChannelTest < ActionCable::Channel::TestCase
   should "stop streaming once the last membership is forgotten" do
     subscribe_as(@account, Live::NotificationsChannel.signed_name(@account))
     forget_membership!(ActsAsTenant.without_tenant { @account.tenant_users.sole })
+
+    assert_cut_off
+  end
+
+  should "stop streaming once the account is deleted" do
+    subscribe_as(@account, Live::NotificationsChannel.signed_name(@account))
+    ActsAsTenant.without_tenant { User.find(@account.id).destroy! }
 
     assert_cut_off
   end

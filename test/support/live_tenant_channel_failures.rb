@@ -33,6 +33,25 @@ module LiveTenantChannelFailures
       assert_empty(capture_cable_warnings { assert_cut_off })
     end
 
+    should "stop streaming once the account is deleted" do
+      subscribe_as(entitled_user, channel_class.signed_name(*parts))
+      ActsAsTenant.without_tenant { User.find(entitled_user.id).destroy! }
+
+      assert_cut_off
+    end
+
+    should "stop streaming a global admin once the flag is cleared" do
+      admin = account_in(@tenant)
+      ActsAsTenant.without_tenant { set_global_admin!(admin, true) }
+      subscribe_as(admin.reload, channel_class.signed_name(*parts))
+      assert_relayed
+
+      ActsAsTenant.without_tenant { set_global_admin!(User.find(admin.id), false) }
+
+      assert admin.global_admin?, "the connection's copy of the account still holds the flag"
+      assert_cut_off
+    end
+
     should "refuse when the rights check raises, logging only its class" do
       warnings = with_raising_policy do
         capture_cable_warnings { subscribe_as(entitled_user, channel_class.signed_name(*parts)) }
@@ -56,6 +75,11 @@ module LiveTenantChannelFailures
   private
 
   def channel_class = self.class.channel_class
+
+  def set_global_admin!(user, value)
+    user.global_admin_source = "console"
+    user.update!(global_admin: value)
+  end
 
   def person_less_member_entitled? = false
 

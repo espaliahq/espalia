@@ -8,6 +8,6 @@ class Live::NotificationsChannel < Live::Channel
   def part_count = 1
 
   def entitled?
-    @parts.first == current_user.to_gid_param && ActsAsTenant.without_tenant { current_user.tenants.exists? }
+    @parts.first == listener.to_gid_param && ActsAsTenant.without_tenant { listener.tenants.exists? }
   end
 end
