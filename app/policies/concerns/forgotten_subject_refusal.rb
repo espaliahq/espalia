@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
 # A forgotten person's development record is closed to everyone, admins
-# included. The read predicates of AssessmentPolicy, EvidencePolicy and
-# PersonDevelopmentCommentPolicy call this before their own rules; writes rely
-# on the aggregate's refusal. The record exposes `person_id`, whether it is an
-# assignment, an evidence item or a comment.
+# included. The view checks of AssessmentPolicy, EvidencePolicy and
+# PersonDevelopmentCommentPolicy call this before their own rules, so every
+# predicate built on them refuses too, posting a comment among them. Other
+# writes rely on the aggregate's refusal. The record exposes `person_id`,
+# whether it is an assignment, an evidence item or a comment.
 module ForgottenSubjectRefusal
   private
 
