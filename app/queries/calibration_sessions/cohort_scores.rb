@@ -44,7 +44,8 @@ class CalibrationSessions::CohortScores
   #   — cohorts sorted by ordinal; dots sorted lowest score first (gated
   #   last), each `{ person_id:, rater_id:, ordinal:, pct:, rated:, total:,
   #   unlock_target:, unlocked:, carried_count:, carried_majority: }`.
-  #   `pct` is nil while gated. `median_pct` is over unlocked dots only.
+  #   `pct` is nil while gated. `median_pct` is over unlocked dots only,
+  #   a forgotten person's included, though their own dot is left out.
   def call
     @call ||= {
       cohorts: dots.group_by { |dot| dot[:ordinal] }.sort.map do |ordinal, people|
@@ -52,7 +53,8 @@ class CalibrationSessions::CohortScores
         {
           ordinal: ordinal,
           median_pct: median(unlocked),
-          people: people.sort_by { |dot| [ dot[:unlocked] ? 0 : 1, dot[:pct] || 0 ] }
+          people: people.reject { |dot| forgotten_ids.include?(dot[:person_id]) }
+            .sort_by { |dot| [ dot[:unlocked] ? 0 : 1, dot[:pct] || 0 ] }
         }
       end
     }
@@ -83,7 +85,7 @@ class CalibrationSessions::CohortScores
   #   or gated person
   def why_for(person_id)
     dot = dots.find { |d| d[:person_id] == person_id }
-    return nil unless dot && dot[:unlocked]
+    return nil unless dot && dot[:unlocked] && !forgotten_ids.include?(person_id)
 
     engine = engine_for(person_id)
     scores = engine.capability_scores_at(dot[:ordinal])
@@ -170,6 +172,10 @@ class CalibrationSessions::CohortScores
 
   def calibrant_ids
     @calibrant_ids ||= @session.calibrants.pluck(:person_id)
+  end
+
+  def forgotten_ids
+    @forgotten_ids ||= Person.forgotten.where(id: calibrant_ids).pluck(:id).to_set
   end
 
   # The canonical attribution the strip, board, and drill-in all read.

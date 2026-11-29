@@ -64,6 +64,18 @@ class CalibrationSessionsControllerTest < ActionDispatch::IntegrationTest
       assert_includes response.body, "Not enrolled"
     end
 
+    should "keep a forgotten person in the population count as a former member, with no readiness" do
+      session_record = define_session
+      @report.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      get calibration_session_path(session_record)
+
+      assert_response :success
+      assert_includes response.body, "Population (1)"
+      row = Nokogiri::HTML5(response.body).at_xpath("//li[.//span[normalize-space()='#{Person::FORMER_MEMBER}']]")
+      assert row, "no former member row"
+      assert_no_match(/Not enrolled|Unrated|In progress/, row.text)
+    end
+
     should "badge an entirely-carried manager side as To confirm, not In progress" do
       session_record = define_session
       ActsAsTenant.with_tenant(@tenant) do

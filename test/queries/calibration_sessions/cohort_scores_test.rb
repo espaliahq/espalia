@@ -105,6 +105,22 @@ class CalibrationSessions::CohortScoresTest < ActiveSupport::TestCase
     assert_equal ((dot_for(@r2)[:pct] + 100) / 2.0).round, l3[:median_pct]
   end
 
+  should "leave a forgotten person's dot and why out, and keep them in the cohort's median" do
+    rate(@r1, @cap_a, "consistent")
+    rate(@r1, @cap_b, "consistent")
+    rate(@r2, @cap_a, "some")
+    rate(@r2, @cap_b, "consistent")
+    median_before = scores[:cohorts].first[:median_pct]
+    @r2.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+    cohort_scores = CalibrationSessions::CohortScores.new(session: @session)
+    l3 = cohort_scores.call[:cohorts].first
+    assert_equal [ @r1.id ], l3[:people].map { |d| d[:person_id] }
+    assert_equal median_before, l3[:median_pct]
+    assert_nil cohort_scores.why_for(@r2.id)
+    assert cohort_scores.why_for(@r1.id)
+  end
+
   should "compare only manager judgments — self ratings never move the number" do
     # The trap is the :effective fallback chain (aligned → manager → self):
     # it only shows on a cell the manager HASN'T rated. Ivy self-rates that

@@ -110,6 +110,15 @@ class CalibrationSessions::DrillInStatsTest < ActiveSupport::TestCase
     assert_equal [ @em_1.id, @em_2.id ], result[:rater_ids], "participants, in session order"
   end
 
+  should "leave a forgotten member off the grid" do
+    @r2.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+    result = stats
+    assert_nil dot(result, @r2)
+    assert_not_includes result[:levels].values.flatten.map { |d| d[:name] }, Person::FORMER_MEMBER
+    assert dot(result, @r1)
+  end
+
   should "group each level's members by name, levels in order" do
     result = stats
 

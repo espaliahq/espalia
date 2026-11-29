@@ -342,7 +342,7 @@ class Views::CalibrationSessions::ShowView < Views::Base
     li(class: "flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-hover") do
       div(class: "flex flex-wrap items-center gap-2") do
         span(class: "text-sm text-default") { person_name(person_id) }
-        readiness_badges(person_id)
+        readiness_badges(person_id) unless @people[person_id]&.forgotten?
       end
       if @can_curate
         remove_button(
