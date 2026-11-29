@@ -336,6 +336,33 @@ class FrameworksControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "live streams" do
+    should "join no framework stream in view mode, even for an editor" do
+      make_collaborator("editor")
+      sign_in @user
+      get framework_path(@framework.framework_id)
+
+      assert_empty stream_channels
+    end
+
+    should "join the editors' stream in edit mode, but not the publishers', for a collaborator" do
+      make_collaborator("collaborator")
+      sign_in @user
+      get edit_framework_path(@framework.framework_id)
+
+      assert_equal [ Live::FrameworkActivityChannel.name, Live::FrameworkEditorsChannel.name ], stream_channels
+    end
+
+    should "join all three streams in edit mode for an editor" do
+      make_collaborator("editor")
+      sign_in @user
+      get edit_framework_path(@framework.framework_id)
+
+      assert_equal [ Live::FrameworkActivityChannel, Live::FrameworkEditorsChannel, Live::FrameworkPublishersChannel ].map(&:name),
+        stream_channels
+    end
+  end
+
   private
 
   # Gives @user a Person + a suggest-rights collaborator record, which is what
@@ -353,5 +380,18 @@ class FrameworksControllerTest < ActionDispatch::IntegrationTest
 
   def sign_in(user)
     post user_session_path, params: { user: { email: user.email, password: "password123" } }
+  end
+
+  def make_collaborator(role)
+    ActsAsTenant.with_tenant(@tenant) do
+      person = create(:person, tenant: @tenant, email: @user.email)
+      TenantUser.find_by(user: @user).update!(person:)
+      create(:framework_collaborator, tenant: @tenant, framework_id: @framework.framework_id, person_id: person.id, role:)
+    end
+  end
+
+  def stream_channels
+    Nokogiri::HTML(response.body).css("turbo-cable-stream-source").map { |source| source["channel"] } -
+      [ Live::NotificationsChannel.name ]
   end
 end

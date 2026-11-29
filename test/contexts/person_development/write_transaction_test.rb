@@ -65,7 +65,7 @@ class PersonDevelopment::WriteTransactionTest < ActiveSupport::TestCase
 
     should "wait for the commit in every projection that sends it" do
       event = PersonDevelopment::Events::ManagerRatingDelegated.new(
-        data: {}, metadata: { framework_id: @framework_id, person_id: @person.id }
+        data: {}, metadata: { tenant_id: @tenant.id, framework_id: @framework_id, person_id: @person.id }
       )
 
       PINGING.each do |projection|

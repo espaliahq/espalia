@@ -141,16 +141,25 @@ def broadcast_assessment_sync(event)
   return if Projections::Replayer.replay_mode?
 
   ActiveRecord.after_all_transactions_commit do
-    Turbo::StreamsChannel.broadcast_replace_to(...)
+    Live::AssessmentChannel.broadcast_replace(event.metadata[:tenant_id], ..., target:, html:)
+  rescue Live::Channel::UnnamedStream
+    raise
   rescue => e
-    Rails.logger.warn("[MyProjection] Broadcast failed: #{e.message}")
+    Rails.logger.warn("[MyProjection] Broadcast failed: #{e.class}")
   end
 end
 ```
 
-A synchronous handler can run inside the write's transaction, so send a broadcast only once it commits. Otherwise a page can refetch before the rows land, or after a rollback for rows that never will. Outside a transaction the block runs at once.
+A synchronous handler can run inside the write's transaction, so send a broadcast only once it commits. Otherwise a page can refetch before the rows land, or after a rollback for rows that never will. Outside a transaction the block runs at once. Re-raise `UnnamedStream`, a bug that should fail loudly, and log only the class of any other error, since a message can carry record data.
 
 `Projections::Replayer.replay_mode?` is a thread-local flag set by [lib/projections/replayer.rb](../../lib/projections/replayer.rb) around the replay loop. Currently used by `CurrentAssessment` and `EvidenceCollection`. Any new side-effect-emitting projection handler must add the same guard.
+
+## Live updates
+
+A page subscribes with `live_stream_from Live::SomeChannel, *parts`; a projection broadcasts with `Live::SomeChannel.broadcast_replace(*parts, target:, html:)`. Each channel under `app/channels/live/` checks the viewer's rights when they subscribe and again before every message, so a viewer who loses the right stops receiving. Pick the channel whose rule matches who may see the content, or add one with its own rule and tests (`test/channels/live/`).
+
+- **Take the tenant from the event's metadata or the record**, never `ActsAsTenant.current_tenant`: projections run outside requests. A blank part raises `Live::Channel::UnnamedStream` in development and test.
+- **Never use Turbo's `turbo_stream_from` or `Turbo::StreamsChannel` names.** Turbo's channel accepts any name it signed and checks no rights. `test/integration/live_stream_sources_test.rb` fails on one.
 
 ## `CODE_VERSION` bump rules
 
@@ -269,7 +278,7 @@ command_handler.create_framework(name: "X")
 
 # Bad — broadcast in projection without replay guard
 def broadcast_assessment_sync(event)
-  Turbo::StreamsChannel.broadcast_replace_to(...)  # fires during rebuilds — spams users
+  Live::AssessmentChannel.broadcast_replace(...)  # fires during rebuilds — spams users
 end
 
 # Bad — reset! that's not idempotent

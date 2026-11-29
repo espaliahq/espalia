@@ -15,8 +15,8 @@
 | `test/performance/explorer_payload_test.rb` | Byte + structural ceilings on the matrix frame and one expanded row — runs in the default suite |
 | `app/views/frameworks/explorer/write_status.rb` | The persistent `role="status"` toast region (updated, never replaced, so it stays announceable) |
 | `app/views/frameworks/explorer/write_status_message.rb` | One transient toast — applied (`:ok`) vs refused (`:error`), auto-dismissed by the shared `flash` controller |
-| `app/views/frameworks/explorer/draft_status.rb` | The `vN draft` pill and the Publish button as two addressable slots — broadcast by the projection when a draft opens or closes, and streamed to the actor by every shape-changing write |
-| `app/views/frameworks/explorer/pending_count_badge.rb` | The header's "N pending" badge — replaced from the `framework_activity` broadcast so it can't lag the pane |
+| `app/views/frameworks/explorer/draft_status.rb` | The `vN draft` pill and the Publish button as two addressable slots — broadcast by the projection when a draft opens or closes (the pill on `Live::FrameworkEditorsChannel`, the button on `Live::FrameworkPublishersChannel`), and streamed to the actor by every shape-changing write |
+| `app/views/frameworks/explorer/pending_count_badge.rb` | The header's "N pending" badge — replaced from the `Live::FrameworkActivityChannel` broadcast so it can't lag the pane |
 | `app/views/frameworks/explorer/archive_illustration_modal.rb` | Shared archive-example modal (confirm + optional reason) — replaced the menu's native `confirm()` |
 | `app/javascript/controllers/archive_illustration_form_controller.js` | Prefills that modal from the illustration kebab's trigger dataset |
 | `app/views/frameworks/matrix_frame_view.rb` | Turbo Frame wrapper for matrix endpoint |
@@ -127,7 +127,7 @@
 | `app/controllers/frameworks_controller.rb` | show / matrix / edit / edit_matrix actions (mode-aware) + `expanded_row` / `edit_expanded_row` (one capability's lazily fetched expanded row) |
 | `app/controllers/frameworks/activity_controller.rb` | `GET /frameworks/:id/activity` — renders the activity-feed panel (focus-narrowed); at suggestion focus renders the card instead (`#render_suggestion_card` + `#sibling_discussions` + `#discussion_permalink`, §8/§12a/§13); Turbo Stream branch serves the load-older batches |
 | `app/contexts/frameworks/projections/published_state.rb` | `broadcast_framework_activity` nudges the per-framework activity stream (replay-guarded) |
-| `app/contexts/frameworks/projections/broadcasts_framework_activity.rb` | The shared nudge — the pane's sync signal AND the header's pending badge, so the two agree within one broadcast; plus the draft pill and Publish button when a draft opens or closes |
+| `app/contexts/frameworks/projections/broadcasts_framework_activity.rb` | The shared nudge — the pane's sync signal AND the header's pending badge, so the two agree within one broadcast; plus the draft pill and Publish button when a draft opens or closes, each on the stream of the viewers allowed to see it |
 | `app/operations/operations/frameworks/recent_activity.rb` | MCP read-parity tool over `ActivityFeedQuery` |
 | `app/controllers/frameworks/suggestions_controller.rb` | Standalone suggestion list + detail; create/approve/reject/amend/withdraw all dispatch `Operations::Frameworks::*` (create → `SuggestCreate`/`SuggestDelete`, always pending). approve/reject are inline-aware — `inline=1` (feed/grid) → surgical Turbo Stream, else 204; non-inline → redirect (§12) |
 | `app/controllers/frameworks/illustrations_controller.rb` | Inline edit/create on illustrations (PATCH → `SuggestEdit`, POST → `SuggestCreate` with the edit/suggest toggle) |
