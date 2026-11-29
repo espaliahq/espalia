@@ -242,6 +242,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
   should "answer a real id and a made-up one alike, on every route with an id, in each tenant" do
     before = fingerprints
     differ = []
+    pages = 0
     demo_tenants.each do |tenant|
       crawl(tenant).each do |verb, path, template|
         made_up = made_up(template, tenant)
@@ -251,6 +252,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
         asked = (path.split("/") - made_up.split("/")) + (made_up.split("/") - path.split("/"))
         page_requests(verb, template, path, tenant).zip(page_requests(verb, template, made_up, tenant)) do |(real_path, headers), (fake_path, _)|
           real, fake = [ real_path, fake_path ].map { answer(verb, it, params, headers, asked) }
+          pages += 1 if real.last.present?
           differ << "#{tenant.slug}: #{verb.upcase} #{template}: #{real.inspect} for a real id, #{fake.inspect} for a made-up one" unless real == fake
         end
       end
@@ -258,6 +260,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
 
     assert_empty errors, "a tenantless request raised"
     assert_empty differ, "a tenantless account could tell a real id from a made-up one"
+    assert pages.positive?, "no answer had a body, so comparing bodies proved nothing"
     assert_equal before, fingerprints, "a tenantless request changed a table"
   end
 
