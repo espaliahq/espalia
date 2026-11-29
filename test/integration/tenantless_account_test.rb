@@ -585,7 +585,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
   def answer(verb, path, params, headers, asked)
     get root_path if session["flash"]
     status, body = visit(verb, path, params:, headers:)
-    [ status, response.location, flash.to_h, comparable(body, asked) ]
+    [ status, comparable(response.location.to_s, asked), flash.to_h.transform_values { comparable(it.to_s, asked) }, comparable(body, asked) ]
   end
 
   # The body with only the ids asked for masked, so any other row's id still tells the two apart.
