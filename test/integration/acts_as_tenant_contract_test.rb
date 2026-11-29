@@ -50,10 +50,10 @@ class ActsAsTenantContractTest < ActiveSupport::TestCase
       assert_equal @a.id, person.reload.tenant_id
     end
 
-    should "refuse to move a saved record to another tenant" do
+    should "raise when a saved record's tenant is set to another tenant" do
       ActsAsTenant.with_tenant(@a) do
         assert_raises(ActsAsTenant::Errors::TenantIsImmutable) { @alice.tenant_id = @b.id }
-        assert_raises(ActsAsTenant::Errors::TenantIsImmutable) { @alice.tenant = @b }
+        assert_raises(ActsAsTenant::Errors::TenantIsImmutable) { @alice.reload.tenant = @b }
       end
     end
 
@@ -62,7 +62,12 @@ class ActsAsTenantContractTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@a) { create(:tenant_user, tenant: @a, user:) }
 
       ActsAsTenant.with_tenant(@b) { assert build(:tenant_user, tenant: @b, user:).valid? }
-      ActsAsTenant.with_tenant(@a) { assert_not build(:tenant_user, tenant: @a, user:).valid? }
+      ActsAsTenant.with_tenant(@a) do
+        duplicate = build(:tenant_user, tenant: @a, user:)
+
+        assert_not duplicate.valid?
+        assert_includes duplicate.errors.details[:user_id].pluck(:error), :taken
+      end
     end
   end
 
@@ -93,6 +98,15 @@ class ActsAsTenantContractTest < ActiveSupport::TestCase
         assert_equal [ @alice.id ], Person.where(id: [ @alice.id, @bob.id ]).pluck(:id)
       end
     end
+
+    should "restore the tenant and the unscoped flag on raise" do
+      ActsAsTenant.with_tenant(@a) do
+        assert_raises(RuntimeError) { ActsAsTenant.without_tenant { raise "boom" } }
+
+        assert_equal @a, ActsAsTenant.current_tenant
+        assert_not ActsAsTenant.unscoped?
+      end
+    end
   end
 
   context "unscoped" do
@@ -114,8 +128,14 @@ class ActsAsTenantContractTest < ActiveSupport::TestCase
       assert_nil ActsAsTenant.current_tenant
       ActiveJob::Base.deserialize(data)
       assert_equal @a, ActsAsTenant.current_tenant
-    ensure
-      ActsAsTenant.current_tenant = nil
+    end
+
+    should "run with no tenant when it was enqueued with none" do
+      data = ProbeJob.new.serialize
+
+      ActsAsTenant.current_tenant = @b
+      ActiveJob::Base.deserialize(data)
+      assert_nil ActsAsTenant.current_tenant
     end
   end
 end
