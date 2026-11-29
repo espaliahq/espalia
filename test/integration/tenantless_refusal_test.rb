@@ -260,7 +260,7 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
 
   def answer_to
     yield
-    [ response.status, response.location, flash.to_h ]
+    [ response.status, response.location, fresh_flashes ]
   end
 
   def sign_in_as(user)
@@ -299,13 +299,11 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
   end
 
   def refused?
-    return response.status == 403 unless request.format.html?
-
-    response.status == 303 && response.location == root_url && fresh_alert == ApplicationController::NO_TENANT_MESSAGE
+    response.status == 303 && response.location == root_url && fresh_flashes["alert"] == ApplicationController::NO_TENANT_MESSAGE
   end
 
-  # The crawl never follows a redirect, so the last refusal's alert is still readable; only a kept flash came from this request.
-  def fresh_alert = flash.to_session_value&.dig("flashes", "alert")
+  # No redirect is followed, so the last response's flash is still readable here; only a kept flash came from this one.
+  def fresh_flashes = flash.to_session_value&.dig("flashes") || {}
 
   # False for a route the refusal doesn't answer: an opt-out, or a controller outside ApplicationController.
   def refused_action?(controller, action)
