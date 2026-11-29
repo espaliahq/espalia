@@ -45,7 +45,16 @@ class ForgottenPersonSuggestionsTest < ActionDispatch::IntegrationTest
     assert @alex.reload.forgotten?
   end
 
-  def statuses = ActsAsTenant.with_tenant(@tenant) { [ @accepted, @dismissed, @pending ].map { it.reload.status } }
+  def list_suggestions_over_mcp(person, assignment_id)
+    payload = { "jsonrpc" => "2.0", "id" => 1, "method" => "tools/call",
+                "params" => { "name" => "assessments_evidence_suggestions_list",
+                              "arguments" => { "assignment_id" => assignment_id } } }
+    ActsAsTenant.with_tenant(@tenant) do
+      Mcp::RequestHandler.new(context: context_for(person), scopes: [ "read" ]).call(payload)[:error]
+    end
+  end
+
+  def statuses =ActsAsTenant.with_tenant(@tenant) { [ @accepted, @dismissed, @pending ].map { it.reload.status } }
 
   should "close only the pending suggestion, and keep the decisions made before the erase" do
     decide_then_forget
@@ -62,6 +71,17 @@ class ForgottenPersonSuggestionsTest < ActionDispatch::IntegrationTest
                                                               params: { assignment_id: @assignment.id })
       end
     end
+  end
+
+  should "refuse a forgotten person's suggestions over MCP exactly as it refuses an assignment the caller may not see" do
+    not_visible = list_suggestions_over_mcp(@stranger, @assignment.id)
+    decide_then_forget
+    forgotten = list_suggestions_over_mcp(@morgan, @assignment.id)
+    nonexistent = list_suggestions_over_mcp(@morgan, SecureRandom.uuid_v7)
+
+    assert_equal not_visible, forgotten
+    assert_no_match(/forgot|former/i, forgotten.to_json)
+    assert_equal({ code: -32602, message: "not found: PersonFrameworkAssignment" }, nonexistent)
   end
 
   should "store no new suggestions once the person is forgotten" do
