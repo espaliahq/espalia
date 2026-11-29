@@ -10,8 +10,9 @@
 # Unlike that report this carries names and content, which is why only the
 # tenant-admin export reads it. That is also why feedback about a forgotten
 # person is left out, while feedback a forgotten person gave stays, under
-# "Former member". Every value is a plain String (or nil) so the
-# rows serialise to JSON for MCP and to CSV for the web without translation.
+# "Former member", with no email or role. Every value is a plain String (or
+# nil) so the rows serialise to JSON for MCP and to CSV for the web without
+# translation.
 class Reporting::FeedbackExport
   DIRECTION_LABELS = {
     "manager_to_report" => "Manager → report",
@@ -51,7 +52,7 @@ class Reporting::FeedbackExport
     recipient = @people[item.person_id]
     provider = @people[item.author_id]
     recipient_role, recipient_level = role_and_level(item.person_id)
-    provider_role, = role_and_level(item.author_id)
+    provider_role, = role_and_level(item.author_id) unless provider&.forgotten?
 
     {
       cycle: @cycle.name,

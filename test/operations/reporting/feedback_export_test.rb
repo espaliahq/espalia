@@ -96,6 +96,7 @@ class Operations::Reporting::FeedbackExportTest < ActiveSupport::TestCase
       assert_equal [ "About Sam.", "By Pat, later." ], rows.pluck(:feedback)
       assert_equal [ Person::FORMER_MEMBER ], rows.pluck(:provider).uniq
       assert_equal [ nil ], rows.pluck(:provider_email).uniq
+      assert_equal [ nil ], rows.pluck(:provider_role).uniq, "a role can name the one person who held it"
       coverage = Reporting::EvidenceCoverage.new(cycle: @cycle).call.metrics
       assert_equal 2, coverage.feedback_provided, "the coverage report leaves out the feedback about Fran"
       assert_equal 1, coverage.former_member_count
