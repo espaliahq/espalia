@@ -66,6 +66,7 @@ class Operations::Reporting::CycleCohortTest < ActiveSupport::TestCase
     assert_nil participant[:person_id]
     assert_nil participant[:status]
     assert_nil participant[:self_done]
+    assert participant[:former_member]
   end
 
   context "lifecycle timestamps" do

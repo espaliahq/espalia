@@ -27,7 +27,8 @@ class Operations::Reporting::CycleCohort < Operations::Base
               "change they can disagree with self_done / manager_done until the next rating. " \
               "aligned_from / aligned_to (full mode only, UTC dates, inclusive) narrow the " \
               "participant list to those with an alignment, against any role, completed in that " \
-              "window. Returns no rating values."
+              "window. A forgotten participant is counted but shows no detail: a row with " \
+              "former_member: true and every other field null. Returns no rating values."
   category :read
   approval :none
 
@@ -175,6 +176,7 @@ class Operations::Reporting::CycleCohort < Operations::Base
       manager_done: participant.manager_done,
       aligned: participant.aligned,
       at_risk: participant.at_risk,
+      former_member: participant.former_member,
       **lifecycle_payload(participant.lifecycle, actors),
       last_activity_at: lifecycle_time(participant.last_activity_at),
       role_alignments: participant.role_alignments.map { |row| role_alignment_payload(row, roles, actors) }
