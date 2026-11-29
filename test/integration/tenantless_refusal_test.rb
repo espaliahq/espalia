@@ -58,6 +58,7 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
 
   should "look nothing up for a route it refuses, whatever the ids" do
     looked_up = []
+    unanswered = []
     refused_routes.each do |verb, path|
       ids = path.scan(/[0-9a-f-]{36}/)
       queries = []
@@ -67,6 +68,7 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
         queries << [ payload[:sql], *Array(payload[:type_casted_binds]).map(&:to_s) ].join(" ")
       end
       ActiveSupport::Notifications.subscribed(record, "sql.active_record") { send(verb, path) }
+      unanswered << "#{verb.upcase} #{path}: #{response.status}" unless refused?
 
       tables = queries.flat_map { it.scan(/(?:FROM|JOIN|INTO|UPDATE)\s+"(\w+)"/).flatten }.uniq - LOOKUP_TABLES
       by_id = queries.select { |sql| ids.any? { sql.include?(it) } }
@@ -74,6 +76,7 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
     end
 
     assert_operator refused_routes.size, :>, 200, "the crawl should reach most of the route table"
+    assert_empty unanswered, "these routes were not refused for want of a tenant"
     assert_empty looked_up, "a request with no tenant looked these up before it was refused"
   end
 
@@ -282,8 +285,21 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
       next if path.include?("*")
 
       verb = route.verb.to_s.downcase.split("|").first.presence || "get"
-      [ verb.to_sym, path.gsub(/:\w+/) { SecureRandom.uuid } ]
+      [ verb.to_sym, path.gsub(/:(\w+)/) { segment_value(route, Regexp.last_match(1)) } ]
     end.uniq
+  end
+
+  # A made-up id, or for a constrained segment the first value its constraint allows.
+  def segment_value(route, name)
+    constraint = route.requirements[name.to_sym]
+    return SecureRandom.uuid unless constraint
+
+    allowed = constraint.source.split("|").find { it.match?(/\A[\w-]+\z/) && constraint.match?(it) }
+    allowed || raise("no value satisfies :#{name} on #{route.path.spec}; teach segment_value one")
+  end
+
+  def refused?
+    (response.status == 303 && response.location == root_url && flash[:alert].present?) || response.status == 403
   end
 
   # False for a route the refusal doesn't answer: an opt-out, or a controller outside ApplicationController.
