@@ -117,6 +117,22 @@ class AssessmentCycles::CohortsControllerTest < ActionDispatch::IntegrationTest
       assert_includes response.body, "Report One"
       assert_not_includes response.body, path
     end
+
+    should "show a forgotten participant as a former member, with no link and no progress, to the manager and an admin" do
+      @report.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      [ @manager_user, @admin_user ].each do |user|
+        sign_in user
+        get cohort_assessment_cycle_path(@cycle)
+
+        assert_response :success
+        assert_not_includes response.body, assessment_path(@report_assignment)
+        row = Nokogiri::HTML5(response.body).at_xpath("//span[normalize-space()='#{Person::FORMER_MEMBER}']/..")
+        assert row, "no former member row"
+        assert_no_match(/Self|Mgr|Started/, row.text)
+        reset!
+      end
+    end
   end
 
   context "viewer scope" do

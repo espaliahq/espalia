@@ -85,6 +85,37 @@ class Reporting::CycleCohortTest < ActiveSupport::TestCase
     end
   end
 
+  context "a forgotten participant" do
+    setup do
+      @kept = create(:person, tenant: @tenant, name: "Ada")
+      enroll(@kept)
+      progress(@kept, status: "started")
+
+      @gone = create(:person, tenant: @tenant, name: "Bo")
+      enroll(@gone, enrolled_at: 20.days.ago)
+      create(:assessment_cycle_progress, :aligned, tenant: @tenant, cycle: @cycle, person_id: @gone.id)
+      @gone.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+    end
+
+    should "stay in every count" do
+      assert_equal 2, result.total
+      assert_equal 1, result.funnel.aligned
+      assert_equal({ "started" => 1, "aligned" => 1 }, result.status_counts)
+    end
+
+    should "show as a former member, with no id and no progress" do
+      row = result.participants.find(&:former_member)
+
+      assert_equal Person::FORMER_MEMBER, row.name
+      assert_nil row.person_id
+      assert_nil row.status
+      assert_nil row.aligned
+      assert_nil row.lifecycle.aligned_at
+      assert_empty row.role_alignments
+      assert_equal [ @kept.id, nil ].sort_by(&:to_s), result.participants.map(&:person_id).sort_by(&:to_s)
+    end
+  end
+
   context "completion semantics" do
     should "not count carried (seeded) sides in the funnel — vetted only" do
       person = create(:person, tenant: @tenant, name: "Carried")

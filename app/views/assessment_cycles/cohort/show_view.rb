@@ -229,6 +229,8 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
   end
 
   def participant_row(participant)
+    return former_member_row(participant) if participant.former_member
+
     div(class: "flex flex-wrap items-center justify-between gap-2 px-6 py-3") do
       div do
         span(class: "text-sm font-medium text-default") { participant_name(participant) }
@@ -242,6 +244,14 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
         status_badge(participant)
         render(Components::Kit::Badge.new("At risk", variant: :warning)) if participant.at_risk
       end
+    end
+  end
+
+  # A forgotten participant still counts toward the cohort, so the row stays,
+  # but nothing about their progress does.
+  def former_member_row(participant)
+    div(class: "px-6 py-3") do
+      span(class: "text-sm font-medium text-muted") { participant.name }
     end
   end
 

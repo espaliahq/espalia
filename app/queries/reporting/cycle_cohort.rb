@@ -42,8 +42,19 @@ class Reporting::CycleCohort
     :person_id, :name, :manager_id, :role_id, :role_name, :level_ordinal,
     :status, :expected_count, :self_count, :manager_count,
     :self_done, :manager_done, :aligned, :at_risk, :last_activity_at,
-    :lifecycle, :role_alignments
-  )
+    :lifecycle, :role_alignments, :former_member
+  ) do
+    # A forgotten participant stays in every count, but the row says only
+    # that they took part: no id to link, and nothing about their progress.
+    #
+    # @return [Participant]
+    def as_former_member
+      with(person_id: nil, name: Person::FORMER_MEMBER, manager_id: nil, role_id: nil, role_name: nil,
+           level_ordinal: nil, status: nil, expected_count: nil, self_count: nil, manager_count: nil,
+           self_done: nil, manager_done: nil, aligned: nil, at_risk: nil, last_activity_at: nil,
+           lifecycle: Assessments::Lifecycle.blank, role_alignments: [])
+    end
+  end
 
   # A grouping bucket (by manager / role / level) with its own funnel.
   Group = Data.define(:key, :label, :total, :funnel, :at_risk_count)
@@ -81,7 +92,7 @@ class Reporting::CycleCohort
       funnel: build_funnel(participants),
       status_counts: participants.group_by(&:status).transform_values(&:size),
       at_risk_count: participants.count(&:at_risk),
-      participants: @mode == :full ? participants : [],
+      participants: @mode == :full ? participants.map { it.former_member ? it.as_former_member : it } : [],
       groups: @mode == :full ? full_groups(participants, manager_groups) : {},
       top_lagging_group: top_lagging(manager_groups),
       median_days_to_align: median_days_to_align(participants)
@@ -143,7 +154,8 @@ class Reporting::CycleCohort
       at_risk: at_risk?(status, last_activity),
       last_activity_at: last_activity,
       lifecycle: Assessments::Lifecycle.from(enrollment: enrollment, progress: prog),
-      role_alignments: alignments.fetch(enrollment.person_id, [])
+      role_alignments: alignments.fetch(enrollment.person_id, []),
+      former_member: person&.forgotten? || false
     )
   end
 
