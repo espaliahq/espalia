@@ -181,20 +181,38 @@ class TeamPlanning::Baseline
     end
 
     # A placeholder hire fills the first position it is placed in, so it
-    # starts when that seat does; one in no position starts with the step.
+    # starts when that seat does, and never before a leaver it backfills has
+    # gone ({TeamPlanning::SeatStart::Seats#placeholder}); one in no
+    # position starts with the step.
     #
     # @param member [Member]
+    # @param seats [TeamPlanning::SeatStart::Seats] this map's, built once
     # @return [Boolean] whether the person is in post by the step's last day
-    def started?(member)
+    def started?(member, seats)
       return true unless step && member.placeholder?
 
-      position = member.memberships.lazy.filter_map { positions_by_id[it.position_id] if it.position_id }.first
-      position.nil? || TeamPlanning::SeatStart.new(position).started_in?(step)
+      position = member.memberships.lazy.filter_map { seats.positions_by_id[it.position_id] if it.position_id }.first
+      position.nil? || seats.placeholder(position, member).started_in?(step)
     end
 
-    # @param position [Position]
-    # @return [Boolean] whether the position's open seat has started by the step's last day
-    def seat_started?(position) = step.nil? || TeamPlanning::SeatStart.new(position).started_in?(step)
+    # @return [Array<Member>] the people in post by the step's last day ({#started?})
+    def started_people
+      seats = TeamPlanning::SeatStart::Seats.new(self)
+      people.select { started?(it, seats) }
+    end
+
+    # A leaver is still in post on their last day, so one leaving on or after
+    # the step's last day counts in its end state; one with no date goes with
+    # the step, as cost has it.
+    #
+    # @param member [Member]
+    # @return [Boolean] whether the person has left by the step's last day
+    def gone_by_end?(member)
+      return false unless member.leaving?
+
+      leaves_on = TeamPlanning::Events::DepartureSet.leaving_date(member.departure[:leaves_on])
+      step.nil? || leaves_on.nil? || leaves_on < step.end
+    end
 
     # The people whose line points at a person or a position. For a vacant
     # manager position, this is the span the open seat carries.
