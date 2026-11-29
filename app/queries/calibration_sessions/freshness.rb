@@ -5,10 +5,11 @@
 # (docs/architecture/calibration-sessions.md, "Freshness and live refresh").
 #
 # The stamp is the latest write the readiness card and the overview read:
-# the population's ratings this cycle, their evidence, and their enrollments
-# (a level or role change moves the denominator). The page renders it; the
+# the population's ratings this cycle, their evidence, their enrollments
+# (a level or role change moves the denominator), and when any of them was
+# forgotten. The page renders it; the
 # poll asks for it again and, only when it has moved, pays for the summary
-# of what moved — so a quiet session costs four `MAX` queries a minute per
+# of what moved — so a quiet session costs five `MAX` queries a minute per
 # open tab.
 #
 # Known blind spot: a bulk `update_all` that skips `updated_at` (a framework
@@ -40,7 +41,9 @@ class CalibrationSessions::Freshness
       # A withdrawal changes the item, not its links.
       EvidenceItem.where(framework_id: @session.framework_id, person_id: remembered_ids).maximum(:updated_at),
       # Everyone: a former member's enrollment moves the not-enrolled head count.
-      AssessmentCycleEnrollment.where(cycle_id: @session.cycle_id, person_id: calibrant_ids).maximum(:updated_at)
+      AssessmentCycleEnrollment.where(cycle_id: @session.cycle_id, person_id: calibrant_ids).maximum(:updated_at),
+      # Forgetting a calibrant takes them out of every figure built from their ratings.
+      Person.where(id: calibrant_ids).maximum(:forgotten_at)
     ].compact.max
   end
 

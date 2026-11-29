@@ -66,10 +66,10 @@ class CalibrationSessions::FreshnessTest < ActiveSupport::TestCase
     create(:calibration_session_member, tenant: @tenant, session: @session, person_id: former.id)
     item, since = travel_to(1.minute.ago) do
       create(:evidence_item, tenant: @tenant, person_id: @report.id, framework_id: @framework_id)
-      [ create(:evidence_item, tenant: @tenant, person_id: former.id, framework_id: @framework_id),
-        freshness.stamp_token ]
+      former_item = create(:evidence_item, tenant: @tenant, person_id: former.id, framework_id: @framework_id)
+      former.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      [ former_item, freshness.stamp_token ]
     end
-    former.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
 
     item.update!(link_status: "withdrawn", withdrawn_by_id: @em.id)
 
@@ -77,6 +77,20 @@ class CalibrationSessions::FreshnessTest < ActiveSupport::TestCase
     assert_equal since, result[:stamp]
     assert_not result[:changed]
     assert_equal 0, result[:evidence_changed]
+  end
+
+  should "move the stamp when a calibrant is forgotten, though nothing about them was written" do
+    leaver = create(:person, tenant: @tenant, name: "Rae", manager: @em)
+    create(:calibration_session_member, tenant: @tenant, session: @session, person_id: leaver.id)
+    since = travel_to(1.minute.ago) do
+      create(:evidence_item, tenant: @tenant, person_id: @report.id, framework_id: @framework_id)
+      freshness.stamp_token
+    end
+    leaver.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+    result = freshness.call(since: since)
+    assert result[:changed]
+    assert_not_equal since, result[:stamp]
   end
 
   should "ignore writes about people outside the population" do
