@@ -247,17 +247,21 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
     before = fingerprints
     differ = []
     pages = 0
-    demo_tenants.each do |tenant|
-      crawl(tenant).each do |verb, path, template|
-        made_up = made_up(template, tenant)
-        next if path == made_up || path == destroy_user_session_path
+    assert_no_enqueued_jobs do
+      assert_no_emails do
+        demo_tenants.each do |tenant|
+          crawl(tenant).each do |verb, path, template|
+            made_up = made_up(template, tenant)
+            next if path == made_up || path == destroy_user_session_path
 
-        params = body_for(template, path, tenant)
-        asked = (path.split("/") - made_up.split("/")) + (made_up.split("/") - path.split("/"))
-        page_requests(verb, template, path, tenant).zip(page_requests(verb, template, made_up, tenant)) do |(real_path, headers), (fake_path, _)|
-          real, fake = [ real_path, fake_path ].map { answer(verb, it, params, headers, asked) }
-          pages += 1 if real.last.present?
-          differ << "#{tenant.slug}: #{verb.upcase} #{template}: #{real.inspect} for a real id, #{fake.inspect} for a made-up one" unless real == fake
+            params = body_for(template, path, tenant)
+            asked = (path.split("/") - made_up.split("/")) + (made_up.split("/") - path.split("/"))
+            page_requests(verb, template, path, tenant).zip(page_requests(verb, template, made_up, tenant)) do |(real_path, headers), (fake_path, _)|
+              real, fake = [ real_path, fake_path ].map { answer(verb, it, params, headers, asked) }
+              pages += 1 if real.last.present?
+              differ << "#{tenant.slug}: #{verb.upcase} #{template}: #{real.inspect} for a real id, #{fake.inspect} for a made-up one" unless real == fake
+            end
+          end
         end
       end
     end
