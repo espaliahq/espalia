@@ -284,6 +284,11 @@ placeholder hire is planned, not in post, so a seat only placeholders hold takes
 its start too. Once a person is in post in a seat, even beside a placeholder, it holds its head
 from the start of the step.
 
+A seat someone is leaving opens, for their part of it, the day after their leaving date. In
+the step where they leave with no leaving date, that day is unknown, so the part waits; in the
+next step it is open from that step's start at the latest. Once the seat has a target start,
+each part counts from the later of the target start and the day it opens.
+
 Nobody wires each position to a budget line by hand. The plan works out a default in two steps, and
 shows its reason beside the position.
 
