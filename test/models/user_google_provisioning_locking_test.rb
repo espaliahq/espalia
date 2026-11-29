@@ -31,6 +31,7 @@ class UserGoogleProvisioningLockingTest < ActiveSupport::TestCase
     TenantUser.unscoped.where(tenant_id: tenant_ids).delete_all
     User.where(id: users).delete_all
     Person.unscoped.where(tenant_id: tenant_ids).delete_all
+    TenantSettingChange.unscoped.where(tenant_id: tenant_ids).delete_all
     tenants.each(&:delete)
   end
 
