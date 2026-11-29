@@ -156,12 +156,6 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
               end
             end
           end
-          former = count - named.size
-          if former.positive?
-            p(class: "mt-2 text-sm text-muted") do
-              "#{former} #{former == 1 ? "is a former member" : "are former members"}, not named here."
-            end
-          end
         end
       end
     end

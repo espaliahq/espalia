@@ -143,7 +143,10 @@ class AssessmentCycles::CohortsControllerTest < ActionDispatch::IntegrationTest
 
       assert_response :success
       assert_includes response.body, "1 participant is at risk"
-      assert_includes response.body, "1 is a former member, not named here."
+      card = Nokogiri::HTML5(response.body).at_xpath("//*[normalize-space()='Needs attention']/ancestor::*[.//p[contains(., 'at risk')]][1]")
+      assert card, "no Needs attention card"
+      assert_nil card.at_css("ul"), "an empty list of names"
+      assert_no_match(/former member/i, card.text)
     end
   end
 
