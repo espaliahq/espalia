@@ -3,7 +3,7 @@
 # Synchronous projection that materialises {EvidenceRequest} rows from the
 # PersonDevelopment stream. Sole writer of the `evidence_requests` table.
 #
-# Broadcasts the same `assessment_updates` sync signal as the other PD
+# Sends the same {Live::AssessmentChannel} signal as the other PD
 # projections, so an open assessment / evidence view reloads when a request
 # changes.
 class PersonDevelopment::Projections::EvidenceRequests
@@ -120,19 +120,7 @@ class PersonDevelopment::Projections::EvidenceRequests
     request.update_columns(updates)
   end
 
-  def broadcast_assessment_sync(event)
-    return if Projections::Replayer.replay_mode?
-
-    ActiveRecord.after_all_transactions_commit do
-      Turbo::StreamsChannel.broadcast_replace_to(
-        "assessment_updates", event.metadata[:framework_id], event.metadata[:person_id],
-        target: "assessment-sync-signal",
-        html: "<div id=\"assessment-sync-signal\" class=\"hidden\" data-assessment-sync-target=\"signal\" data-updated-at=\"#{Time.current.to_f}\"></div>"
-      )
-    rescue => e
-      Rails.logger.warn("[EvidenceRequests] Broadcast failed: #{e.message}")
-    end
-  end
+  def broadcast_assessment_sync(event) = Live::AssessmentChannel.broadcast_sync(event)
 
   def with_tenant(event, &)
     ActsAsTenant.with_tenant(Tenant.find(event.metadata[:tenant_id]), &)

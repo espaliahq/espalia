@@ -130,7 +130,7 @@ class Components::Shell::Navbar < Components::Base
   # reloads the lazy bell frame in response. See Views::Notifications::Bell.
   def notification_bell
     div(data: { controller: "notifications-sync" }) do
-      turbo_stream_from(@user, :notifications)
+      live_stream_from Live::NotificationsChannel, @user
       div(id: "notifications-sync-signal", data: { notifications_sync_target: "signal" }, hidden: true)
       turbo_frame_tag("notification-bell", src: bell_notifications_path, loading: "lazy") do
         # Placeholder shown until the lazy frame resolves — keeps layout stable.

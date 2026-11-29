@@ -253,6 +253,6 @@ class PersonDevelopment::Projections::EvidenceSuggestionsTest < ActiveSupport::T
       dismiss(rows.sole.id)
     end
 
-    assert_equal [ [ "assessment_updates", @framework_id, @alex.id ] ], broadcasts
+    assert_equal [ [ Live::AssessmentChannel.stream_name([ @tenant.id, @framework_id, @alex.id ]) ] ], broadcasts
   end
 end
