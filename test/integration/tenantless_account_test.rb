@@ -283,8 +283,8 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
     post user_session_path, params: { user: { email: "marisol@nullisland.example", password: ExampleSeed::PASSWORD } }
 
     seen = %w[/frameworks /assessments /calibration_sessions /tenant/users].select do |path|
-      _status, body = visit(:get, path)
-      markers_in(body).any?
+      _status, text = answer_text(:get, path)
+      markers_in(text).any?
     end
 
     assert_not_empty seen
