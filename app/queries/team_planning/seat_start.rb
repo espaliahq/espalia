@@ -124,7 +124,7 @@ class TeamPlanning::SeatStart
 
       from = start.planned or return []
       parts.filter_map do |position, fte, part|
-        [ position, fte, TeamPlanning::SeatStart.new(position, opens_on: part.opens_on, ends_on: from - 1) ] if part.planned.nil? || part.planned < from
+        [ position, fte, TeamPlanning::SeatStart.new(position, opens_on: part.opens_on, ends_on: from - 1, known: part.known?) ] if part.planned.nil? || part.planned < from
       end
     end
   end
@@ -167,6 +167,9 @@ class TeamPlanning::SeatStart
   #   or the day after the leaver it replaces goes
   #   ([#475](https://github.com/espaliahq/espalia/issues/475))
   def dated? = @known || !@position.target_start.nil?
+
+  # @return [Boolean] a leaver's date sets the day this part opens
+  def known? = @known
 
   # @return [Boolean] recruiting is paused, so the seat stays empty
   def on_hold? = @position.hiring_status == "on_hold"

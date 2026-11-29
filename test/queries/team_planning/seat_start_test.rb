@@ -81,4 +81,31 @@ class TeamPlanning::SeatStartTest < ActiveSupport::TestCase
     assert_equal Date.new(2026, 8, 1), start.forecast(time_to_hire: 90, today: Date.new(2026, 8, 1))
     assert_equal Date.new(2026, 5, 31), start.forecast(time_to_hire: 90, today: Date.new(2026, 5, 31))
   end
+
+  should "date a part by its leaver without moving any day it opens, starts, holds or ends" do
+    figures = lambda do |known|
+      seat = TeamPlanning::SeatStart.new(position(opened_on: Date.new(2026, 5, 16)), ends_on: Date.new(2026, 6, 10), known:)
+      [ seat.planned, seat.counts_from, seat.started_in?(STEP), seat.held_in(STEP), seat.ended_by?(STEP),
+        seat.forecast(time_to_hire: 30, today: STEP.begin), seat.on_hold? ]
+    end
+
+    assert_equal figures.(false), figures.(true)
+    assert_not TeamPlanning::SeatStart.new(position).dated?
+    assert_predicate TeamPlanning::SeatStart.new(position, known: true), :dated?
+  end
+
+  should "carry a leaver's date onto the part a placeholder bridges, and onto no other" do
+    placed = %w[p q].map { TeamPlanning::Baseline::Membership.new(unit_id: "u", allocation: 0.5, role: nil, position_id: it) }
+    hire = TeamPlanning::Baseline::Member.new(id: "hire", title: nil, level: nil, manager_id: nil, cost_centre: nil, site: nil, country: nil, fte: 1r,
+                                              employment_type: nil, memberships: placed, departure: nil, placeholder: "Engineer")
+    later = position.with(id: "q", target_start: Date.new(2026, 6, 1))
+    bridged = lambda do |vacated|
+      map = TeamPlanning::Baseline::Map.new(base_on: nil, known_on: nil, units: [], people: [ hire ], unassigned_ids: [],
+                                            positions: [ position(vacated:), later ], names: {}, rules: nil)
+      TeamPlanning::SeatStart::Seats.new(map).bridges.map { |seat, _, part| [ seat.id, part.opens_on, part.known? ] }
+    end
+
+    assert_equal [ [ "p", Date.new(2026, 4, 16), true ] ], bridged.([ TeamPlanning::Baseline::Vacated.new(fte: 1r, opens_on: Date.new(2026, 4, 16)) ])
+    assert_equal [ [ "p", Date.new(2026, 3, 2), false ] ], bridged.([])
+  end
 end
