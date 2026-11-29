@@ -125,9 +125,11 @@ class Operations::TeamPlanning::EditPositionTest < ActiveSupport::TestCase
     assert_equal [ "new", nil ], position.values_at(:basis, :target_start)
   end
 
-  def undated_items = call(Operations::TeamPlanning::Attention, plan_id: @plan_id, scenario_id: @q1)[:items].select { it[:check] == "undated_seats" }
+  def undated_items(scenario_id = @q1)
+    call(Operations::TeamPlanning::Attention, plan_id: @plan_id, scenario_id:)[:items].select { it[:check] == "undated_seats" }
+  end
 
-  def undated_reasons(position_id = @position) = undated_items.select { it[:subject_id] == position_id }.map { it[:reason] }
+  def undated_reasons(position_id = @position, scenario_id = @q1) = undated_items(scenario_id).select { it[:subject_id] == position_id }.map { it[:reason] }
 
   def leave(person = @bo, position_id: @position, **leaves_on)
     call(Operations::TeamPlanning::SetDeparture, plan_id: @plan_id, scenario_id: @q1, person_id: person.id, position_id:, **leaves_on)
@@ -173,18 +175,34 @@ class Operations::TeamPlanning::EditPositionTest < ActiveSupport::TestCase
     assert_equal [ "No target start", "Waiting for a leaving date" ], undated_reasons(seat).sort
   end
 
+  def q2 = @q2 ||= call(Operations::TeamPlanning::ForkScenario, plan_id: @plan_id, parent_id: @q1, relation: "then", name: "Q2",
+                                                                 ends_on: "2026-09-30")[:scenario_id]
+
+  should "stop exempting a seat once its leaver has gone, so raising it in the next step needs a date" do
+    part_time(@bo, 0.5)
+    seat = call(UndatedSeat, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id, level_id: @e2.level_id,
+                             unit_id: @growth, fte: 0.5, basis: "new")[:position_id]
+    leave(position_id: seat)
+    raise_seat = ->(**params) { call(Operations::TeamPlanning::EditPosition, plan_id: @plan_id, scenario_id: q2, position_id: seat, fte: 1, **params) }
+
+    assert_equal Operations::TeamPlanning::SetPosition::UNDATED, assert_raises(Operations::Base::ParameterError) { raise_seat.call }.message
+    raise_seat.call(target_start: "2026-08-01")
+    assert_empty undated_reasons(seat, q2)
+  end
+
   should "never refuse a seat the check calls waiting, and list every seat it refuses for a date as having no target start" do
     refused = []
-    [ 1, 0.5 ].product(%w[new backfill], [ nil, :dateless, :dated ], [ nil, "2026-05-01" ]).each do |leaver_fte, basis, leaver, target_start|
+    [ 1, 0.5 ].product(%w[new backfill], [ nil, :dateless, :dated, :gone ], [ nil, "2026-05-01" ]).each do |leaver_fte, basis, leaver, target_start|
       part_time(@bo, leaver_fte)
       seat = call(UndatedSeat, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id, level_id: @e2.level_id,
                                unit_id: @growth, fte: 1, basis:, target_start:)[:position_id]
       leave(position_id: seat, **(leaver == :dated ? { leaves_on: "2026-04-30" } : {})) if leaver
-      reasons = undated_reasons(seat)
+      step = leaver == :gone ? q2 : @q1
+      reasons = undated_reasons(seat, step)
       label = [ leaver_fte, basis, leaver, target_start ].inspect
 
       begin
-        call(Operations::TeamPlanning::EditPosition, plan_id: @plan_id, scenario_id: @q1, position_id: seat, fte: 0.9)
+        call(Operations::TeamPlanning::EditPosition, plan_id: @plan_id, scenario_id: step, position_id: seat, fte: 0.9)
       rescue Operations::Base::ParameterError => e
         assert_equal Operations::TeamPlanning::SetPosition::UNDATED, e.message, label
         refused << label
@@ -194,7 +212,7 @@ class Operations::TeamPlanning::EditPositionTest < ActiveSupport::TestCase
       call(Operations::TeamPlanning::ClearChange, plan_id: @plan_id, scenario_id: @q1, subject_id: @bo.id, facet: TeamPlanning::Events::DepartureSet.facet) if leaver
     end
 
-    assert_equal [ [ 1, "new", nil, nil ].inspect, [ 0.5, "new", nil, nil ].inspect ], refused
+    assert_equal [ [ 1, "new", nil, nil ], [ 0.5, "new", nil, nil ], [ 0.5, "new", :gone, nil ] ].map(&:inspect), refused
   end
 
   should "change only the fields it is given, so two edits in turn both stay" do

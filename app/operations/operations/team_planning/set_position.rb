@@ -66,7 +66,8 @@ class Operations::TeamPlanning::SetPosition < Operations::Base
   end
 
   # A backfill may wait for its leaver's date, as a leaver is linked to a
-  # seat that already exists, and so may any seat a leaver is linked to.
+  # seat that already exists, and so may any seat someone leaving in this
+  # step is linked to. A leaver who went in an earlier step exempts nothing.
   # Every seat this lets through undated that no leaver dates is still on the
   # Undated seats check. Seats already undated stay so until someone
   # writes them ([#475](https://github.com/espaliahq/espalia/issues/475)), which is why

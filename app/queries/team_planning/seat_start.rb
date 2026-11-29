@@ -136,8 +136,9 @@ class TeamPlanning::SeatStart
 
   # @param map [TeamPlanning::Baseline::Map]
   # @param position [TeamPlanning::Baseline::Position]
-  # @return [Boolean] a leaver is linked to it, gone or still leaving
-  def self.replacing?(map, position) = position.vacated.any? || map.people.any? { it.leaving? && it.backfill_id == position.id }
+  # @return [Boolean] someone leaving in this step is linked to it; a leaver
+  #   who went in an earlier step no longer counts
+  def self.replacing?(map, position) = map.people.any? { it.leaving? && it.backfill_id == position.id }
 
   # @param map [TeamPlanning::Baseline::Map]
   # @return [Array<TeamPlanning::Baseline::Position>] the open positions some
