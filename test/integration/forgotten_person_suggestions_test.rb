@@ -79,6 +79,8 @@ class ForgottenPersonSuggestionsTest < ActionDispatch::IntegrationTest
     forgotten = list_suggestions_over_mcp(@morgan, @assignment.id)
     nonexistent = list_suggestions_over_mcp(@morgan, SecureRandom.uuid_v7)
 
+    assert_equal -32603, not_visible[:code]
+    assert_match(/\Anot authorized:/, not_visible[:message])
     assert_equal not_visible, forgotten
     assert_no_match(/forgot|former/i, forgotten.to_json)
     assert_equal({ code: -32602, message: "not found: PersonFrameworkAssignment" }, nonexistent)
