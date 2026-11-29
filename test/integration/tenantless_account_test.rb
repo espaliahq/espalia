@@ -218,11 +218,14 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
   should "be refused by every route that writes, in each tenant, and change nothing" do
     before = fingerprints(own_settings_may_change: true)
     answered = []
+    leaks = []
     assert_no_enqueued_jobs do
       assert_no_emails do
         demo_tenants.each do |tenant|
           write_routes(tenant).each do |verb, path, template|
-            status, = visit(verb, path, params: body_for(template, path, tenant))
+            status, body = visit(verb, path, params: body_for(template, path, tenant))
+            found = markers_in(body)
+            leaks << "#{verb.upcase} #{path} (#{status}): #{found.first(3).join(', ')}" if found.any?
             next if refused?(status, template) || NOT_REFUSED.key?(template)
 
             answered << "#{tenant.slug}: #{verb.upcase} #{template} (#{status}#{" #{redirect_path}" if redirect_path && status.is_a?(Integer)})"
@@ -233,6 +236,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
 
     assert_empty errors, "a tenantless request raised"
     assert_empty answered, "a write answered a tenantless account other than with a refusal"
+    assert_empty leaks, "a tenantless write's answer showed tenant data:\n#{leaks.join("\n")}"
     assert_empty (NOT_REFUSED.keys + REFUSED_ELSEWHERE.keys) - write_routes(demo_tenants.first).map(&:last), "an entry names no crawled write: remove it"
     assert_equal before, fingerprints(own_settings_may_change: true), "a tenantless write changed a table"
     get root_path
