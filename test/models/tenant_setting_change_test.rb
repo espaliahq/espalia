@@ -122,6 +122,7 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
     end
 
     should "see a change made since the tenant was read, once it reloads" do
+      travel_to Time.utc(2026, 4, 1, 13)
       Tenant.find(@tenant.id).update!(time_zone: "Europe/Paris")
 
       assert_equal Time.find_zone("Europe/Paris").local(2026, 4, 15).end_of_day, @tenant.reload.end_of_day_then(Date.new(2026, 4, 15))
