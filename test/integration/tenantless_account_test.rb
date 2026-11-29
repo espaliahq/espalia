@@ -165,6 +165,8 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
   UNTOUCHED_TABLES = %w[schema_migrations ar_internal_metadata].freeze
   # The account's own display and notification settings, which it may change without a tenant.
   OWN_SETTINGS = %w[color_scheme notification_preferences updated_at].freeze
+  # Tokens, nonces and the test-only error page's object ids change on every request.
+  VOLATILE = /(name="authenticity_token" value=|name="csrf-token" content=|nonce=|data-exception-object-id=)"[^"]*"/
 
   setup { seed }
 
@@ -245,8 +247,8 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
         next if path == made_up || path == destroy_user_session_path
 
         params = body_for(template, path, tenant)
-        real = answer(verb, path, params)
-        fake = answer(verb, made_up, params)
+        asked = (path.split("/") - made_up.split("/")) + (made_up.split("/") - path.split("/"))
+        real, fake = [ path, made_up ].map { answer(verb, it, params, asked) }
         differ << "#{tenant.slug}: #{verb.upcase} #{template}: #{real.inspect} for a real id, #{fake.inspect} for a made-up one" unless real == fake
       end
     end
@@ -560,10 +562,16 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
   end
 
   # No redirect is followed, so a response's flash would still be readable on the next request; a visit home spends it.
-  def answer(verb, path, params)
+  def answer(verb, path, params, asked)
     get root_path if session["flash"]
-    status, = visit(verb, path, params:)
-    [ status, response.location, flash.to_h ]
+    status, body = visit(verb, path, params:)
+    [ status, response.location, flash.to_h, comparable(body, asked) ]
+  end
+
+  # The body with only the ids asked for masked, so any other row's id still tells the two apart.
+  def comparable(body, asked)
+    ids = asked.flat_map { [ it, CGI.escape(it), ERB::Util.html_escape(it) ] }.uniq
+    ids.reduce(body.gsub(VOLATILE, "~")) { |text, id| text.gsub(id, "~") }
   end
 
   def special(param, tenant)
