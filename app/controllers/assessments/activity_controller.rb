@@ -3,8 +3,8 @@
 # Renders the activity feed Turbo Frame for an assessment.
 #
 # Lives at GET /assessments/:id/activity. The frame is reloaded by the
-# `assessment_sync_controller` whenever the `assessment_updates`
-# ActionCable channel fires (rating change, evidence added/withdrawn,
+# `assessment_sync_controller` whenever {Live::AssessmentChannel}
+# signals (rating change, evidence added/withdrawn,
 # alignment milestone) so the right-hand sidebar stays in sync without
 # a page refresh.
 #

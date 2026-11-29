@@ -34,6 +34,8 @@ class TenantUser < ApplicationRecord
   validates :role, presence: true
   validates :user, presence: true, unless: -> { forgotten_at.present? }
 
+  after_destroy_commit { ApplicationCable::Connection.disconnect_nonmembers([ user_id ]) if user_id }
+
   # Ensures this TenantUser has a linked Person — the invariant that lets
   # domain-authored columns (e.g. framework_suggested_edits.author_id) be
   # foreign keys to people(id). Returns the linked Person.

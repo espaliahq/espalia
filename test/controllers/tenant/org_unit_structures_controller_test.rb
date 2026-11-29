@@ -50,7 +50,7 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
 
     post tenant_org_unit_structure_declaration_path(@org[:checkout]), params: { start: "copy", conversion: { @org[:squad] => @org[:squad] } }
 
-    assert_redirected_to tenant_org_graph_settings_path(anchor: "org-graph-levels-#{@org[:checkout]}")
+    assert_redirected_to edit_tenant_org_structure_path(@org[:checkout])
     assert_equal %w[Department Team Squad], own_types(:checkout)
     assert_equal "Squad", type_of(:payments)
     assert_not_equal @org[:squad], overview.unit(@org[:payments]).level_id
@@ -65,14 +65,14 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
 
     post tenant_org_unit_structure_declaration_path(@org[:checkout]), params: { start: "copy", conversion: { @org[:squad] => @org[:squad] } }
 
-    assert_redirected_to tenant_org_graph_settings_path(anchor: "org-graph-levels-#{@org[:checkout]}")
+    assert_redirected_to edit_tenant_org_structure_path(@org[:checkout])
     assert_equal %w[Department Team Squad], own_types(:checkout)
     assert_equal "Squad", type_of(:payments)
   end
 
   should "give a unit new types, each able to sit anywhere in it, and then say so in its drawer" do
     get new_tenant_org_unit_structure_declaration_path(@org[:checkout], fresh: 1)
-    assert_equal "Every type can sit anywhere in it for now. Tighten that in Settings.",
+    assert_equal "Every type can sit anywhere in it for now. Narrow that on the next page.",
                  drawer.at_css("#org-unit-structure-permissive").text
 
     declare_fresh(:checkout, { @org[:squad] => "Group" })
@@ -91,7 +91,7 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
   should "come back to the step with the reason when the declaration is refused" do
     declare_fresh(:checkout, { @org[:squad] => "" })
 
-    assert_redirected_to new_tenant_org_unit_structure_declaration_path(@org[:checkout], fresh: 1)
+    assert_redirected_to new_tenant_org_unit_structure_declaration_path(@org[:checkout], fresh: 1, names: { @org[:squad] => "" })
     assert_predicate flash[:drawer_alert], :present?
     assert_empty own_types(:checkout)
   end
@@ -211,6 +211,93 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     assert_equal "Moved Checkout into Platform's structure. Its type is now Tribe.", flash[:notice]
     assert_equal "Tribe", type_of(:checkout)
     assert_equal "Group", type_of(:payments)
+  end
+
+  def refused(operation, &)
+    operation.stub(:call, ->(**) { raise OrgGraph::Authorization::Refused, "Refused for the test" }, &)
+  end
+
+  def selected(name) = drawer.at_css("select[name='#{name}'] option[selected]")&.text
+
+  should "tell an admin a unit the move step can't find isn't in the Org Graph" do
+    get new_tenant_org_unit_structure_move_path(SecureRandom.uuid_v7, parent_id: @org[:checkout])
+
+    assert_redirected_to tenant_org_graph_path
+    assert_equal "That unit isn't in the Org Graph.", flash[:alert]
+  end
+
+  should "keep each type chosen when a move is refused (#526)" do
+    declare_fresh(:checkout, { @org[:squad] => "Group" })
+    pod = SecureRandom.uuid_v7
+    ActsAsTenant.with_tenant(@tenant) do
+      admin = TenantUser.find_by!(user: @admin_user)
+      OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin_user, tenant_user: admin, person: nil))
+                                       .add_level(pod, "Pod", structure_unit_id: @org[:checkout], effective_on: Date.current)
+    end
+
+    refused(Operations::OrgGraph::MoveUnit) do
+      post tenant_org_unit_structure_move_path(@org[:platform]), params: { parent_id: @org[:checkout], conversion: { @org[:team] => pod } }
+    end
+    follow_redirect!
+
+    assert_equal "Refused for the test", drawer.at_css("#org-unit-alert").text.strip
+    assert_equal "Pod", selected("conversion[#{@org[:team]}]")
+  end
+
+  should "keep each type chosen when a copied structure is refused (#526)" do
+    refused(Operations::OrgGraph::DeclareStructure) do
+      post tenant_org_unit_structure_declaration_path(@org[:checkout]), params: { start: "copy", conversion: { @org[:squad] => @org[:team] } }
+    end
+    follow_redirect!
+
+    assert_equal "Team", selected("conversion[#{@org[:squad]}]")
+  end
+
+  should "keep each name given when a fresh structure is refused (#526)" do
+    refused(Operations::OrgGraph::DeclareStructure) { declare_fresh(:checkout, { @org[:squad] => "Guild" }) }
+    follow_redirect!
+
+    assert_equal "Guild", drawer.at_css("input[name='names[#{@org[:squad]}]']")["value"]
+  end
+
+  should "open the ordinary step from a link carrying nested junk where a choice belongs" do
+    junk = { "nested" => { "deeper" => "x" } }
+
+    get new_tenant_org_unit_structure_declaration_path(@org[:checkout], conversion: { @org[:squad] => junk })
+    assert_response :success
+    assert_equal "Squad", selected("conversion[#{@org[:squad]}]")
+
+    get new_tenant_org_unit_structure_declaration_path(@org[:checkout], fresh: 1, names: { @org[:squad] => junk })
+    assert_response :success
+    assert_equal "Squad", drawer.at_css("input[name='names[#{@org[:squad]}]']")["value"]
+
+    get new_tenant_org_unit_structure_declaration_path(@org[:checkout], fresh: 1, names: { @org[:squad] => [ "a", "b" ] })
+    assert_response :success
+    assert_equal "Squad", drawer.at_css("input[name='names[#{@org[:squad]}]']")["value"]
+  end
+
+  context "as Checkout's owner" do
+    setup do
+      owner_user = create(:user)
+      ActsAsTenant.with_tenant(@tenant) do
+        create(:tenant_user, tenant: @tenant, user: owner_user, person: @org[:ada], role: :member)
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                         .add_unit_owner(@org[:checkout], @org[:ada].id, effective_on: "2026-01-01")
+      end
+      sign_out @admin_user
+      sign_in owner_user
+    end
+
+    should "open the structure steps for a unit they own, and for none elsewhere" do
+      get new_tenant_org_unit_structure_declaration_path(@org[:payments])
+      assert_response :success
+
+      [ new_tenant_org_unit_structure_declaration_path(@org[:platform]),
+        new_tenant_org_unit_structure_withdrawal_path(@org[:platform]) ].each do |path|
+        get path
+        assert_redirected_to root_path, path
+      end
+    end
   end
 
   context "as a tenant member" do

@@ -95,7 +95,7 @@ class Views::Assessments::ShowView < Views::Base
     div(class: "assessment-scroll-root",
         data: { controller: "assessment-sync modal evidence-modal request-evidence",
                 action: "keydown.esc@window->modal#escape" }) do
-      turbo_stream_from "assessment_updates", @assignment.framework_id, @assignment.person_id
+      live_stream_from Live::AssessmentChannel, @assignment.tenant_id, @assignment.framework_id, @assignment.person_id
       div(id: "assessment-sync-signal", class: "hidden",
           data: { assessment_sync_target: "signal" }) { }
       # Pre-existing polite live region for the acting user's own rating
