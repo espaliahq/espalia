@@ -3,7 +3,7 @@
 # Body of the activity feed sidebar — header + entries (or empty state).
 # Used inline by ShowView/ManagerShowView (inside their turbo_frame_tag
 # wrapper for the activity pane) AND inside FeedFrameView for standalone
-# renders triggered by the assessment_updates ActionCable channel.
+# renders triggered by the {Live::AssessmentChannel} signal.
 #
 class Views::Assessments::Activity::Feed < Views::Base
   # @param entries [Array<Assessments::ActivityFeedQuery::Entry>]

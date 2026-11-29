@@ -767,12 +767,13 @@ slots from there, mirroring the clear on `FrameworkVersionPublished`.
 
 The Publish button is per-viewer, and a broadcast isn't. It goes out on its own
 `framework_publishers` stream, which `ShowView` subscribes to only when
-`can_publish`; Turbo signs stream names server-side, so nobody else can join
-it. Two details matter:
+`can_publish`; `Live::FrameworkPublishersChannel` checks publish rights at
+subscribe and before every message, so nobody else receives it. Two details
+matter:
 
-- **Opens and clears go on the same stream.** ActionCable orders messages
-  within a subscription, not across two, so a clear sent on the activity
-  stream could land after the next draft's button and erase it.
+- **Opens and clears go on the same stream**, so a clear can only ever meet
+  the button it belongs with. ActionCable doesn't promise order, even within
+  one stream: it hands each message to its worker pool.
 - **Each message renders the current state, not "opened" or "cleared".**
   Messages from separate writes still race each other, so a clear from a
   publish could land after the next draft opened. Rendered from the
@@ -782,10 +783,10 @@ it. Two details matter:
   broadcast from inside a write that then rolls back would offer a Publish
   button for a draft that doesn't exist.
 
-The subscription is decided at page load, so rights that change mid-session
-take effect on the next load: someone who loses them keeps receiving the
-button (the review page's policy still refuses them), and someone who gains
-them sees the pill without it. The button shows "Publishing…" only for a
+Rights are checked again before every message, so someone who loses them
+stops receiving the button at the next one. The subscription is decided at
+page load, though, so someone who gains them sees the pill without it until
+they reload. The button shows "Publishing…" only for a
 request against the open draft's own version (`FrameworkPublication.publishing?`);
 the framework-wide `in_flight_for?` is the lock, and a previous version's
 request that hasn't recorded its finish must not disable the next draft's

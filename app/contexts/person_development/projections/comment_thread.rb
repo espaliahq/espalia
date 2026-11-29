@@ -4,7 +4,7 @@
 # development stream into the {PersonDevelopmentComment} read model.
 #
 # Subscribes to the three comment events and upserts/edits/soft-deletes
-# rows. Broadcasts to the same `assessment_updates` Turbo channel as the
+# rows. Sends the same {Live::AssessmentChannel} signal as the
 # other PD projections so the open assessment view reloads the activity
 # feed (and the focused-cell comment thread) whenever a comment changes.
 #
@@ -119,19 +119,7 @@ class PersonDevelopment::Projections::CommentThread
   end
 
   # Suppressed during replay (see `Projections::Replayer.replay_mode?`).
-  def broadcast_assessment_sync(event)
-    return if Projections::Replayer.replay_mode?
-
-    ActiveRecord.after_all_transactions_commit do
-      Turbo::StreamsChannel.broadcast_replace_to(
-        "assessment_updates", event.metadata[:framework_id], event.metadata[:person_id],
-        target: "assessment-sync-signal",
-        html: "<div id=\"assessment-sync-signal\" class=\"hidden\" data-assessment-sync-target=\"signal\" data-updated-at=\"#{Time.current.to_f}\"></div>"
-      )
-    rescue => e
-      Rails.logger.warn("[CommentThread] Broadcast failed: #{e.message}")
-    end
-  end
+  def broadcast_assessment_sync(event) = Live::AssessmentChannel.broadcast_sync(event)
 
   def with_tenant(event, &block)
     tenant = Tenant.find(event.metadata[:tenant_id])

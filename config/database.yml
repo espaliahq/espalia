@@ -21,6 +21,8 @@ production:
   primary:
     <<: *default
     database: growth_os_production
+    # Room for ActionCable's 4 worker threads, which check rights before each live update.
+    pool: <%= Integer(ENV.fetch("RAILS_MAX_THREADS", 5)) + 4 %>
   cache:
     <<: *default
     database: growth_os_production_cache

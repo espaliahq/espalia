@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Shared nudge for the per-framework `framework_activity` Turbo stream —
+# Shared nudge for the per-framework {Live::FrameworkActivityChannel} stream —
 # replaces the hidden sync-signal element that `context_pane_controller`
 # observes to reload the context pane (feed or suggestion card), AND the
 # header's "N pending" badge, which sits outside the pane's frame.
@@ -14,21 +14,24 @@
 module Frameworks::Projections::BroadcastsFrameworkActivity
   private
 
+  # @param tenant_id [String] from the event's metadata
   # @param framework_id [String, nil] no-op when nil (unresolvable target)
-  def broadcast_framework_activity_signal(framework_id)
+  def broadcast_framework_activity_signal(tenant_id, framework_id)
     return if Projections::Replayer.replay_mode?
     return unless framework_id
 
-    Turbo::StreamsChannel.broadcast_replace_to(
-      "framework_activity", framework_id,
+    Live::FrameworkActivityChannel.broadcast_replace(
+      tenant_id, framework_id,
       target: "framework-activity-sync-signal",
       html: '<div id="framework-activity-sync-signal" class="hidden" ' \
             "data-context-pane-target=\"signal\" data-updated-at=\"#{Time.current.to_f}\"></div>"
     )
-    broadcast_pending_count_badge(framework_id)
+    broadcast_pending_count_badge(tenant_id, framework_id)
+  rescue Live::Channel::UnnamedStream
+    raise
   rescue => e
     # A broadcast failure must never break the projection's write path.
-    Rails.logger.warn("[#{self.class.name}] Activity broadcast failed: #{e.message}")
+    Rails.logger.warn("[#{self.class.name}] Activity broadcast failed: #{e.class}")
   end
 
   # The `vN draft` pill and the Publish button sit outside every Turbo Frame,
@@ -41,36 +44,37 @@ module Frameworks::Projections::BroadcastsFrameworkActivity
   # or "cleared": messages from separate writes can arrive out of order, and
   # a stale clear landing after the next draft opened would otherwise blank
   # it. Sent only after commit, so a write that rolls back announces nothing.
-  # The badge rides the activity stream every edit-mode viewer holds; the
-  # Publish slot rides the publishers stream every time, because ActionCable
-  # orders messages within a subscription, not across two.
+  # Each slot rides the stream of the edit-mode audience whose page renders it:
+  # the pill to editors, the button to publishers.
   #
+  # @param tenant_id [String] from the event's metadata
   # @param framework_id [String, nil] no-op when nil
-  def broadcast_draft_status(framework_id)
+  def broadcast_draft_status(tenant_id, framework_id)
     return if Projections::Replayer.replay_mode?
     return unless framework_id
+    return unless Live::FrameworkEditorsChannel.nameable?(tenant_id, framework_id)
 
-    # The block runs at commit, outside the projection's tenant scope.
-    tenant = ActsAsTenant.current_tenant
     ActiveRecord.after_all_transactions_commit do
-      ActsAsTenant.with_tenant(tenant) do
+      ActsAsTenant.with_tenant(Tenant.find(tenant_id)) do
         framework = FrameworkState::Framework.find_by(framework_id: framework_id)
         next unless framework
 
-        broadcast_draft_slot(framework, :badge, Views::Frameworks::Explorer::DraftStatus::BADGE_ID,
-                             "framework_activity")
-        broadcast_draft_slot(framework, :publish, Views::Frameworks::Explorer::DraftStatus::PUBLISH_ID,
-                             Views::Frameworks::Explorer::DraftStatus::PUBLISHERS_STREAM,
+        broadcast_draft_slot(Live::FrameworkEditorsChannel, framework, :badge,
+                             Views::Frameworks::Explorer::DraftStatus::BADGE_ID)
+        broadcast_draft_slot(Live::FrameworkPublishersChannel, framework, :publish,
+                             Views::Frameworks::Explorer::DraftStatus::PUBLISH_ID,
                              publishing: FrameworkPublication.publishing?(framework))
       end
+    rescue Live::Channel::UnnamedStream
+      raise
     rescue => e
-      Rails.logger.warn("[#{self.class.name}] Draft status broadcast failed: #{e.message}")
+      Rails.logger.warn("[#{self.class.name}] Draft status broadcast failed: #{e.class}")
     end
   end
 
-  def broadcast_draft_slot(framework, slot, target, stream, publishing: false)
-    Turbo::StreamsChannel.broadcast_replace_to(
-      stream, framework.framework_id,
+  def broadcast_draft_slot(channel, framework, slot, target, publishing: false)
+    channel.broadcast_replace(
+      framework.tenant_id, framework.framework_id,
       target: target,
       html: ApplicationController.render(
         Views::Frameworks::Explorer::DraftStatus.new(
@@ -89,12 +93,12 @@ module Frameworks::Projections::BroadcastsFrameworkActivity
   #
   # Counts pending *proposals* only: an open clarification is a discussion, not
   # a pending change, matching FrameworksController's page-load count.
-  def broadcast_pending_count_badge(framework_id)
+  def broadcast_pending_count_badge(tenant_id, framework_id)
     count = FrameworkState::SuggestedEdit
       .where(framework_id: framework_id).pending.proposals.count
 
-    Turbo::StreamsChannel.broadcast_replace_to(
-      "framework_activity", framework_id,
+    Live::FrameworkActivityChannel.broadcast_replace(
+      tenant_id, framework_id,
       target: Views::Frameworks::Explorer::PendingCountBadge::BADGE_ID,
       html: ApplicationController.render(
         Views::Frameworks::Explorer::PendingCountBadge.new(count: count), layout: false
