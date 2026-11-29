@@ -56,7 +56,8 @@ class Assessments::RecentActivityQuery
                      alignment_started alignment_completed].freeze
   KINDS = (DEFAULT_KINDS + %w[alignment_reopened]).freeze
 
-  # @param person_ids [Array<String>] assessees whose activity to include
+  # @param person_ids [Array<String>] assessees whose activity to include;
+  #   a forgotten one is dropped, since their record is closed to everyone
   # @param limit [Integer] max items returned
   # @param since [Time, nil] keep activity at or after this
   # @param until_time [Time, nil] keep activity at or before this
@@ -69,7 +70,7 @@ class Assessments::RecentActivityQuery
   #   frameworks only — a viewer authorised per assessment; nil keeps all
   def initialize(person_ids:, limit: DEFAULT_LIMIT, since: nil, until_time: nil, cycle_id: nil,
                  kinds: DEFAULT_KINDS, lens_alignments: false, alignment_history: false, framework_ids: nil)
-    @person_ids = Array(person_ids).compact.uniq
+    @person_ids = Person.remembered.where(id: Array(person_ids).compact.uniq).pluck(:id)
     @limit = limit
     @window = since || until_time ? (since..until_time) : nil
     @cycle_id = cycle_id
