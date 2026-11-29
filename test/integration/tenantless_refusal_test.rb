@@ -68,7 +68,7 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
 
         queries << [ payload[:sql], *Array(payload[:type_casted_binds]).map(&:to_s) ].join(" ")
       end
-      spend_flash
+      unanswered << "before #{verb.upcase} #{path}: the visit home left a flash" unless spend_flash
       ActiveSupport::Notifications.subscribed(record, "sql.active_record") { send(verb, path) }
       unanswered << "#{verb.upcase} #{path}: #{response.status}" unless refused?
 
@@ -260,7 +260,7 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
   private
 
   def answer_to
-    spend_flash
+    assert spend_flash, "the visit home should answer and spend the last response's flash"
     yield
     [ response.status, response.location, flash.to_h ]
   end
@@ -306,10 +306,10 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
 
   # No redirect is followed, so a response's flash would still be readable on the next request; a visit home spends it.
   def spend_flash
-    return unless session["flash"]
+    return true unless session["flash"]
 
     get root_path
-    assert_nil session["flash"], "the visit home should spend the last response's flash"
+    response.successful? && session["flash"].nil?
   end
 
   # False for a route the refusal doesn't answer: an opt-out, or a controller outside ApplicationController.
