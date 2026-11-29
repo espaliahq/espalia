@@ -14,7 +14,7 @@ class Plans::PositionsController < ApplicationController
   include Plans::MapEditing
 
   TODAY = "Today can't be edited. Fork a scenario and edit that."
-  PERMITTED = %i[scenario_id unit_id level_id fte basis cost_centre].freeze
+  PERMITTED = %i[scenario_id unit_id level_id fte basis target_start cost_centre].freeze
   NOTICES = { open: "Position opened.", edit: "Position saved." }.freeze
 
   # POST /planning/:plan_id/positions
@@ -105,6 +105,7 @@ class Plans::PositionsController < ApplicationController
       given = given.merge(role_id: level.role_id)
     end
     given = given.merge(fte: fte!(given[:fte])) if given.key?(:fte)
+    given = given.merge(target_start: given[:target_start].presence) if given.key?(:target_start)
     given
   end
 

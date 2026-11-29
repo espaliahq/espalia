@@ -449,7 +449,8 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
     scenario_id = plan_call(Operations::TeamPlanning::ForkScenario, planner, plan_id:, relation: "then", name: "#{label(tenant)} spring",
                                                                              ends_on: (Date.current + 120).iso8601)[:scenario_id]
     ids[:position] = plan_call(Operations::TeamPlanning::SetPosition, planner, plan_id:, scenario_id:, role_id: level.role_id,
-                                                                               level_id: level.level_id, unit_id: ids[:lighthouse], fte: 1, basis: "new")[:position_id]
+                                                                               level_id: level.level_id, unit_id: ids[:lighthouse], fte: 1, basis: "new",
+                                                                               target_start: (Date.current + 30).iso8601)[:position_id]
     plan_call(Operations::TeamPlanning::SetPositionFunding, planner, plan_id:, scenario_id:, position_id: ids[:position],
                                                                      draws: [ { budget_line_id: BudgetLine.sole.id } ])
     plan_call(Operations::TeamPlanning::SetActualPay, planner, plan_id:, scenario_id:, person_id: ids[:placed_person],

@@ -55,7 +55,7 @@ class TeamPlanning::Attention
     def initialize(unchecked: [], **) = super
   end
 
-  CHECKS = %i[placements positions late_hires units misfits unresolved uncovered successions capacity_overrides allocations leavers managers overloaded
+  CHECKS = %i[placements positions late_hires undated_seats units misfits unresolved uncovered successions capacity_overrides allocations leavers managers overloaded
               unclassified budget_lines fundings unfunded ambiguous_funding unplaced cost_centre_mismatches budget_variance unused_budget_lines].freeze
   ASSIGNMENT = TeamPlanning::Events::AssignmentSet.facet
   POSITION = TeamPlanning::Events::PositionSet.facet
@@ -211,6 +211,17 @@ class TeamPlanning::Attention
 
       item(position.id, POSITION, "Its target start, #{position.target_start.strftime('%-d %b %Y')}, has passed with #{fte(late)} FTE still open")
     end
+  end
+
+  # An open seat the plan doesn't date, part by part: one a leaver with no
+  # leaving date is waiting on, and any other part with no target start, a
+  # backfill nobody is linked to yet included
+  # ([#475](https://github.com/espaliahq/espalia/issues/475)). A waiting part
+  # counts from the start of its leaver's step, any other from the day the
+  # seat opened; nothing refuses either.
+  def undated_seats
+    TeamPlanning::SeatStart.undated(@map).map { item(it.id, POSITION, "No target start") } +
+      TeamPlanning::SeatStart.waiting(@map).map { item(it.id, POSITION, "Waiting for a leaving date") }
   end
 
   # A root of a scoped plan sits under a unit the plan doesn't cover, so that

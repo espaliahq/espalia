@@ -372,7 +372,8 @@ class Views::Plans::ScenarioMap < Views::Base
   def position_menu_template
     render Components::Kit::DelegatedMenu.new(kind: MENU) do |menu|
       path = "#{plan_positions_path(@map[:plan_id])}/{id}"
-      values = { unit_id: "{unit}", level_id: "{level}", fte: "{fte}", basis: "{basis}", cost_centre: "{cost-centre}" }
+      values = { unit_id: "{unit}", level_id: "{level}", fte: "{fte}", basis: "{basis}", target_start: "{target-start}",
+                 cost_centre: "{cost-centre}" }
       menu.item(data: Views::Plans::PositionDialog.trigger(mode: :edit, url: path, name: "{name}", values:)) { "Edit…" }
       menu.item(data: Views::Plans::MovePositionDialog.trigger(url: "#{path}/move", name: "{name}", from: "{unit}")) { "Move…" }
       menu.item(tone: :danger, data: Views::Plans::ClosePositionDialog.trigger(url: path, name: "{name}", occupants: [ "{occupants}" ])) { "Close…" }
@@ -384,7 +385,7 @@ class Views::Plans::ScenarioMap < Views::Base
     render Components::Kit::DelegatedMenu::Trigger.new(
       label: "Actions for #{label} in #{units_by_id.dig(position[:unit_id], :name) || "no unit"}", kind: MENU,
       values: { id: position[:position_id], name: label,
-                unit: position[:unit_id], level: position[:level_id], fte: position[:fte], basis: position[:basis],
+                unit: position[:unit_id], level: position[:level_id], fte: position[:fte], basis: position[:basis], target_start: position[:target_start],
                 cost_centre: position[:cost_centre], occupants: position.fetch(:occupants, []).map { name(it[:person_id]) }.sort.to_sentence }
     )
   end

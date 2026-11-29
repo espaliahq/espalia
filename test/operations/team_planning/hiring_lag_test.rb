@@ -38,7 +38,7 @@ class Operations::TeamPlanning::HiringLagTest < ActiveSupport::TestCase
   def fork(**params) = call(Operations::TeamPlanning::ForkScenario, plan_id: @plan_id, **params)[:scenario_id]
 
   def open_position(**hiring)
-    call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @q2, role_id: @engineer.role_id,
+    call(UndatedSeat, plan_id: @plan_id, scenario_id: @q2, role_id: @engineer.role_id,
                                                 level_id: @e5.level_id, unit_id: @unit_id, fte: 1, basis: "new", **hiring)[:position_id]
   end
 
@@ -165,7 +165,7 @@ class Operations::TeamPlanning::HiringLagTest < ActiveSupport::TestCase
   context "a backfill whose leavers went in an earlier step" do
     setup do
       @leavers = Array.new(2) { |n| hire(fte: 0.5, name: "Leaver #{n}") }
-      @seat = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @plan_id, role_id: @engineer.role_id,
+      @seat = call(UndatedSeat, plan_id: @plan_id, scenario_id: @plan_id, role_id: @engineer.role_id,
                                                           level_id: @e5.level_id, unit_id: @unit_id, fte: 1, basis: "backfill")[:position_id]
     end
 

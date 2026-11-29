@@ -63,10 +63,10 @@ class TeamPlanningFrozenPricesTest < ActiveSupport::TestCase
     end
     @year = operation(Operations::TeamPlanning::ForkScenario, scenario_id: nil, relation: "then", name: "2026", ends_on: "2026-12-31")[:scenario_id]
     [ @e5, @e6 ].each do |level|
-      operation(Operations::TeamPlanning::SetPosition, role_id: @engineer.role_id, level_id: level.level_id, unit_id: @engineering, fte: 1,
+      operation(UndatedSeat, role_id: @engineer.role_id, level_id: level.level_id, unit_id: @engineering, fte: 1,
                                                        basis: "new", cost_centre: "Platform")
     end
-    operation(Operations::TeamPlanning::SetPosition, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @engineering, fte: 1, basis: "new")
+    operation(UndatedSeat, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @engineering, fte: 1, basis: "new")
     @open = operation(Operations::TeamPlanning::ForkScenario, scenario_id: nil, parent_id: @year, relation: "then", name: "After")[:scenario_id]
     operation(Operations::TeamPlanning::ArchivePlan, scenario_id: nil)
   end

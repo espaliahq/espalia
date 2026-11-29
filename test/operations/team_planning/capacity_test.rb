@@ -45,7 +45,7 @@ class Operations::TeamPlanning::CapacityTest < ActiveSupport::TestCase
                                                  end_state: { rule: "capacity_model", value: { families: { @family.role_family_id => { model: "per_fte" } } } }
       )
     end
-    call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @plan_id, role_id: @engineer.role_id,
+    call(UndatedSeat, plan_id: @plan_id, scenario_id: @plan_id, role_id: @engineer.role_id,
                                                 level_id: @e5.level_id, unit_id: @unit_id, fte: 0.5, basis: "new")
     result = capacity
 
@@ -104,7 +104,7 @@ class Operations::TeamPlanning::CapacityTest < ActiveSupport::TestCase
                                                  end_state: { rule: "capacity_model", value: { families: { @family.role_family_id => { model: "units" } } } }
       )
     end
-    position_id = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @plan_id, role_id: @engineer.role_id,
+    position_id = call(UndatedSeat, plan_id: @plan_id, scenario_id: @plan_id, role_id: @engineer.role_id,
                                                               level_id: @e5.level_id, unit_id: @unit_id, fte: 1, basis: "new")[:position_id]
     open_seat = capacity[:seats].find { it[:seat_id] == position_id }[:places].first
 
@@ -180,7 +180,7 @@ class Operations::TeamPlanning::CapacityTest < ActiveSupport::TestCase
                                                  end_state: { rule: "capacity_model", value: { families: { @family.role_family_id => { model: "per_fte" } } } }
       )
     end
-    position_id = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @plan_id, role_id: @engineer.role_id,
+    position_id = call(UndatedSeat, plan_id: @plan_id, scenario_id: @plan_id, role_id: @engineer.role_id,
                                                               level_id: @e5.level_id, unit_id: @unit_id, fte: 1, basis: "new")[:position_id]
     hire_id = call(Operations::TeamPlanning::SetPlaceholderHire, plan_id: @plan_id, scenario_id: @plan_id,
                                                                  label: "Payments engineer", level: "5", fte: 1)[:placeholder_id]

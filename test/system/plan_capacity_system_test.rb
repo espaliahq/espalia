@@ -46,7 +46,7 @@ class PlanCapacitySystemTest < ApplicationSystemTestCase
     call(Operations::TeamPlanning::SetRule, @planner, plan_id: @plan_id, scenario_id: @plan_id, rule: "capacity_model",
                                                       value: { roles: { @engineer.role_id => { model: "per_fte" },
                                                                         @designer.role_id => { model: "units" } } })
-    @position = call(Operations::TeamPlanning::SetPosition, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id,
+    @position = call(UndatedSeat, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id,
                                                                       level_id: @e5.level_id, unit_id: @growth, fte: 1, basis: "new")[:position_id]
   end
 

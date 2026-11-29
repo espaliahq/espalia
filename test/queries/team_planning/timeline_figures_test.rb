@@ -42,7 +42,7 @@ class TeamPlanning::TimelineFiguresTest < ActiveSupport::TestCase
     operation(Operations::TeamPlanning::AddPlanMember, scenario_id: nil, person_id: @viewer.person_id, role: "viewer")
     @h1 = operation(Operations::TeamPlanning::ForkScenario, scenario_id: nil, relation: "then", name: "H1", ends_on: "2026-06-30")[:scenario_id]
     @h2 = operation(Operations::TeamPlanning::ForkScenario, scenario_id: nil, parent_id: @h1, relation: "then", name: "H2")[:scenario_id]
-    operation(Operations::TeamPlanning::SetPosition, scenario_id: @h2, role_id: @e5.role_id, level_id: @e5.level_id, unit_id: @payments,
+    operation(UndatedSeat, scenario_id: @h2, role_id: @e5.role_id, level_id: @e5.level_id, unit_id: @payments,
                                                      fte: 1, basis: "new", cost_centre: "Platform")
   end
 
