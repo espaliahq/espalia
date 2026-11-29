@@ -59,7 +59,8 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
   should "look nothing up for a route it refuses, whatever the ids" do
     looked_up = []
     unanswered = []
-    refused_routes.each do |verb, path|
+    routes = refused_routes
+    routes.each do |verb, path|
       ids = path.scan(/[0-9a-f-]{36}/)
       queries = []
       record = lambda do |*, payload|
@@ -75,7 +76,7 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
       looked_up << "#{verb.upcase} #{path}: #{(tables + by_id).first(3).join('; ')}" if tables.any? || by_id.any?
     end
 
-    assert_operator refused_routes.size, :>, 200, "the crawl should reach most of the route table"
+    assert_operator routes.size, :>, 200, "the crawl should reach most of the route table"
     assert_empty unanswered, "these routes were not refused for want of a tenant"
     assert_empty looked_up, "a request with no tenant looked these up before it was refused"
   end
@@ -298,8 +299,13 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
   end
 
   def refused?
-    response.status == 303 && response.location == root_url && flash[:alert] == ApplicationController::NO_TENANT_MESSAGE
+    return response.status == 403 unless request.format.html?
+
+    response.status == 303 && response.location == root_url && fresh_alert == ApplicationController::NO_TENANT_MESSAGE
   end
+
+  # The crawl never follows a redirect, so the last refusal's alert is still readable; only a kept flash came from this request.
+  def fresh_alert = flash.to_session_value&.dig("flashes", "alert")
 
   # False for a route the refusal doesn't answer: an opt-out, or a controller outside ApplicationController.
   def refused_action?(controller, action)
