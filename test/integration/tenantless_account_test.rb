@@ -570,8 +570,8 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
 
   # The body with only the ids asked for masked, so any other row's id still tells the two apart.
   def comparable(body, asked)
-    ids = asked.flat_map { [ it, CGI.escape(it), ERB::Util.html_escape(it) ] }.uniq
-    ids.reduce(body.gsub(VOLATILE, "~")) { |text, id| text.gsub(id, "~") }
+    ids = asked.flat_map { [ it, CGI.escape(it), ERB::Util.html_escape(it) ] }.uniq.sort_by { -it.length }
+    ids.reduce(body.gsub(VOLATILE, "~")) { |text, id| text.gsub(/(?<![\w-])#{Regexp.escape(id)}(?![\w-])/, "~") }
   end
 
   def special(param, tenant)
