@@ -266,6 +266,8 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
     assert_empty differ, "a tenantless account could tell a real id from a made-up one"
     assert pages.positive?, "no answer had a body, so comparing bodies proved nothing"
     assert_equal before, fingerprints, "a tenantless request changed a table"
+    get root_path
+    assert_response :success, "the crawl should run signed in throughout"
   end
 
   should "find tenant names on the same pages for a member, so the check above can fail" do
