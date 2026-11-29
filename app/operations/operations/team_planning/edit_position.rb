@@ -25,9 +25,8 @@ class Operations::TeamPlanning::EditPosition < Operations::Base
 
   description "Change some fields of a position in a scenario of a Team Planning plan and keep the rest. Give " \
               "position_id and only the fields to change: an omitted field keeps its value, and null clears an optional one, such as " \
-              "cost_centre or target_start; clearing target_start is refused unless the seat is a backfill. Written as one PositionSet, " \
-              "with the same checks as " \
-              "team_planning_set_position. Refused unless the caller is one of the plan's editors."
+              "cost_centre or target_start. An edit that leaves an open seat with no target_start is refused, unless the seat is a " \
+              "backfill or the edit only moves it. Written as one PositionSet, with the same checks as team_planning_set_position. Refused unless the caller is one of the plan's editors."
   category :write
   approval :mcp_client
 
