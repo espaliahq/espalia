@@ -31,11 +31,14 @@ class TeamPlanning::SeatStart
   # occupants take parts from the end of that list, people first, then
   # placeholders by id, and the parts left are its {#openings}.
   #
-  # A placeholder is one hire, so it starts when the last part it takes in
-  # its first position opens. A part it takes that opens sooner stays an
-  # open seat until then ({#bridges}), so each day the seat holds what it
-  # has, and never a leaver and their replacement both. Build it once per
-  # map: a timeline asks about every placeholder on every step.
+  # A placeholder is one hire, so it starts once every seat it is placed in
+  # has opened and reached its target start, and every part it takes has
+  # opened, whatever order its placements run in. A part it takes that opens
+  # sooner stays an open seat until then ({#bridges}), so each day a seat
+  # holds what it has, and never a leaver and their replacement both. While
+  # any of its seats is on hold it never starts, and every part it takes
+  # stays open, counting as its own seat does. Build it once per map: a
+  # timeline asks about every placeholder on every step.
   class Seats
     # @return [Array<Array(TeamPlanning::Baseline::Position, Rational, SeatStart)>] the parts no occupant takes
     attr_reader :openings
@@ -70,7 +73,7 @@ class TeamPlanning::SeatStart
       @bridges = taken.flat_map { |hire, parts| bridged(parts, @starts[hire.id]) }
     end
 
-    # @param position [TeamPlanning::Baseline::Position] the first seat the placeholder fills
+    # @param position [TeamPlanning::Baseline::Position] a seat the placeholder fills, for one placed in none on this map
     # @param member [TeamPlanning::Baseline::Member] the placeholder
     # @return [SeatStart]
     def placeholder(position, member) = @starts.fetch(member.id) { TeamPlanning::SeatStart.new(position) }
@@ -111,12 +114,14 @@ class TeamPlanning::SeatStart
     end
 
     def hire_start(hire, parts, by_id)
-      first = hire.memberships.lazy.filter_map { by_id[it.position_id] if it.position_id }.first
-      opens = parts.filter_map { |position, _, start| start.opens_on if position == first }
-      TeamPlanning::SeatStart.new(first, opens_on: [ first.opened_on, *opens ].compact.max)
+      seats = hire.memberships.filter_map { by_id[it.position_id] if it.position_id }.uniq
+      opens = [ *seats.flat_map { [ it.opened_on, it.target_start ] }, *parts.map { it.last.opens_on } ].compact.max
+      TeamPlanning::SeatStart.new(seats.find { it.hiring_status == "on_hold" } || seats.min_by(&:id), opens_on: opens)
     end
 
     def bridged(parts, start)
+      return parts if start.on_hold?
+
       from = start.planned or return []
       parts.filter_map do |position, fte, part|
         [ position, fte, TeamPlanning::SeatStart.new(position, opens_on: part.opens_on, ends_on: from - 1) ] if part.planned.nil? || part.planned < from

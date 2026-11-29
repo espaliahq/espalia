@@ -178,7 +178,7 @@ class TeamPlanning::BackfillSeatTest < ActiveSupport::TestCase
     result = figures
 
     assert_holds_exactly(result, seat, "a bridge after the step")
-    assert_equal [ nil, nil ], result[:cost].lines.select { it.seat_id == hire }.map(&:held), "the placeholder starts with its first seat, in 2028"
+    assert_equal [ nil, nil ], result[:cost].lines.select { it.seat_id == hire }.map(&:held), "the placeholder starts once its later seat does, in 2028"
     bridge = result[:cost].lines.select { it.seat_id == seat[:seat] }
     assert_equal [ [ nil, 0r ] ], bridge.map { [ it.held, it.base ] }, "the bridge from 1 Jan 2028 holds no day of the step"
     assert_empty result[:cost].lines.select { it.seat_id == later }, "the placeholder takes all of its first seat"
@@ -200,6 +200,57 @@ class TeamPlanning::BackfillSeatTest < ActiveSupport::TestCase
     positions = figures[:capacity].seats.select { it.seat.kind == "position" }.map { it.seat.id }
 
     assert_equal [ seat[:seat], open ], positions, "open seats run by position id, the bridge's among them"
+  end
+
+  def open_seat(fte, hiring_status: nil)
+    operation(Operations::TeamPlanning::SetPosition, scenario_id: @first, role_id: @e5.role_id, level_id: @e5.level_id,
+                                                     unit_id: @engineering, fte:, basis: "new", hiring_status:)[:position_id]
+  end
+
+  def seat_of(id, fte) = { seat: id, fte: Rational(fte.to_s), leavers: [], gone: [], people: [], placeholders: [] }
+
+  def place(hire, shares) = operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: shares.map { |seat, allocation| { position_id: seat, allocation: } })
+
+  def snapshot
+    result = figures
+    { lines: result[:cost].lines.map { [ it.seat_id, it.position_id, it.fte, it.fraction, it.held, it.base ] }.sort_by(&:to_s),
+      capacity: result[:capacity].seats.map { |row| [ row.seat.id, row.seat.fte, row.places.map { [ it.place.position_id, it.place.allocation, it.reason ] }.sort_by(&:to_s) ] }.sort_by(&:to_s),
+      walk: timeline[:walk] }
+  end
+
+  should "give the same figures for a placeholder in two seats whichever it is placed in first, starting once both have opened" do
+    open = seat_of(open_seat(0.5), 0.5)
+    backfill = build(seat_fte: 0.5, leavers: [ [ 0.5, :leaving, "2027-06-30" ] ])
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+    [ open, backfill ].each { it[:placeholders] << hire }
+
+    place(hire, [ [ open[:seat], 0.5 ], [ backfill[:seat], 0.5 ] ])
+    open_first = snapshot
+    result = figures
+    place(hire, [ [ backfill[:seat], 0.5 ], [ open[:seat], 0.5 ] ])
+
+    assert_equal open_first, snapshot, "the order of its placements changes nothing"
+    [ open, backfill ].each { assert_holds_exactly(result, it, "seat #{it[:seat]}") }
+    assert_equal [ Date.new(2027, 7, 1)..STEP.end ] * 2, result[:cost].lines.select { it.seat_id == hire }.map(&:held),
+                 "the hire starts the day after the leaver goes, in both seats"
+    assert_equal [ STEP.begin..Date.new(2027, 6, 30) ], result[:cost].lines.select { it.seat_id == open[:seat] }.map(&:held),
+                 "the open seat's share is open until the hire arrives"
+  end
+
+  [ [ :held, :recruiting ], [ :recruiting, :held ] ].each do |order|
+    should "leave a placeholder half in a seat on hold unstarted, and its share of the other seat open all step, placed #{order.join(' then ')}" do
+      seats = { held: seat_of(open_seat(0.5, hiring_status: "on_hold"), 0.5), recruiting: seat_of(open_seat(0.5, hiring_status: "recruiting"), 0.5) }
+      hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+      place(hire, order.map { [ seats[it][:seat], 0.5 ] })
+      result = figures
+      held = ->(id) { result[:cost].lines.select { it.seat_id == id }.sum(0r, &:base) }
+
+      assert_equal 0r, held.(hire), "the hire is never priced"
+      assert_equal 0r, held.(seats[:held][:seat]), "the held seat counts nothing"
+      assert_equal [ STEP ], result[:cost].lines.select { it.seat_id == seats[:recruiting][:seat] }.map(&:held), "the recruiting seat's share is open all step"
+      assert_holds_exactly(result, seats[:recruiting], "the recruiting seat")
+      assert_equal [ 0, 0 ], timeline[:walk].drop(1).pluck(:hires), "the placeholder is hired in neither step"
+    end
   end
 
   # Seats drawn at random whose occupants fit: their leavers and people
@@ -238,9 +289,11 @@ class TeamPlanning::BackfillSeatTest < ActiveSupport::TestCase
     random = Random.new(476)
     specs = Array.new(SEATS) { self.class.draw(random, [ 1r, 4/5r, 1/2r ].sample(random:)) }
     seats = specs.map { build(**it) }
+    pairs = seats.zip(specs).each_slice(2).filter_map { |pair| two_seat_hire(random, pair, fit: true) }
     result = figures
 
     seats.zip(specs).each { |seat, spec| assert_holds_exactly(result, seat, spec.inspect) }
+    assert_operator pairs.size, :>=, SEATS / 12, "enough seats share a placeholder"
   end
 
   should "price every occupant once and match capacity, in #{SEATS / 2} seats drawn at random with placeholders beyond their FTE" do
@@ -250,8 +303,41 @@ class TeamPlanning::BackfillSeatTest < ActiveSupport::TestCase
       spec.merge(placeholders: spec[:placeholders] + Array.new(random.rand(1..2)) { FTES.sample(random:).to_f })
     end
     seats = specs.map { build(**it) }
+    seats.zip(specs).each_slice(2).each { two_seat_hire(random, it, fit: false) }
     result = figures
 
     seats.zip(specs).each { |seat, spec| assert_consistent(result, seat, spec.inspect) }
+  end
+
+  should "hold exactly its FTE on every day, in #{SEATS / 4} seats drawn at random sharing a placeholder with a seat on hold" do
+    random = Random.new(4760)
+    specs = Array.new(SEATS / 4) { self.class.draw(random, [ 1r, 4/5r, 1/2r ].sample(random:)) }
+    seats = specs.map { build(**it) }
+    held = seats.map { seat_of(open_seat(1, hiring_status: "on_hold"), 1) }
+    hires = seats.zip(specs, held).map { |seat, spec, on_hold| two_seat_hire(random, [ [ seat, spec ], [ on_hold, { seat_fte: 1, people: [], placeholders: [] } ] ], fit: true) }
+    result = figures
+
+    seats.zip(specs).each { |seat, spec| assert_holds_exactly(result, seat, spec.inspect) }
+    assert(held.none? { |seat| result[:cost].lines.any? { it.position_id == seat[:seat] && it.base.positive? } }, "no seat on hold is priced")
+    assert_operator hires.compact.size, :>=, SEATS / 16, "enough seats share a placeholder with a seat on hold"
+  end
+
+  # One placeholder in both seats of a pair, for a share of its FTE in each,
+  # listed in either order. Fitting, it takes no more than each seat has open.
+  def two_seat_hire(random, pair, fit:)
+    fte, share = FTES.sample(random:), [ 1/2r, 4/5r ].sample(random:)
+    shares = pair.map(&:first).zip([ share, 1 - share ])
+    return if fit && pair.zip(shares).any? { |(_, spec), (_, part)| fte * part > room(spec) }
+
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: fte.to_f)[:placeholder_id]
+    place(hire, shares.map { |seat, part| [ seat[:seat], part.to_f ] }.shuffle(random:))
+    pair.each do |seat, spec|
+      seat[:placeholders] << hire
+      spec[:placeholders] += [ "#{fte} for #{shares.to_h[seat]}" ]
+    end
+  end
+
+  def room(spec)
+    Rational(spec[:seat_fte].to_s) - spec[:people].sum(0r) { |fte, share| Rational(fte.to_s) * Rational(share.to_s) } - spec[:placeholders].sum(0r) { Rational(it.to_s) }
   end
 end

@@ -2139,8 +2139,15 @@ two dates, and the placeholder starts the day after the second goes. From the da
 starts under the hiring dates above, cost and capacity count exactly its FTE every day, as
 long as its occupants fit in it; a part that hasn't started yet counts nothing
 ([#476](https://github.com/espaliahq/espalia/issues/476)). A seat placed beyond its FTE has
-nothing open, and its extra placeholders hold it from their own start. A placeholder placed
-in several seats starts by its first one only.
+nothing open, and its extra placeholders hold it from their own start.
+
+A placeholder placed in several seats is still one hire with one start: the latest day any
+of its seats opens or reaches its target start, or any part it takes opens. The order of
+its placements changes nothing. Half in an open seat and half in a seat whose leaver goes on
+30 June, it starts on 1 July, and its share of the open seat is priced as an open seat until
+then. While any of its seats is on hold it doesn't start, so each part it took stays open
+all step: a seat that is recruiting counts its share, and the seat on hold counts nothing, as
+a held seat does.
 
 One edge stays as it is. Budget head counts take a position's FTE whatever its start, and
 the budget treats forecast rows as unfunded.
