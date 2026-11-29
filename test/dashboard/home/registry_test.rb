@@ -137,6 +137,14 @@ class Home::RegistryTest < ActiveSupport::TestCase
 
       assert_not Home::EvidenceRequestsCard.audience?(@context)
     end
+
+    should "ignore a request about a forgotten person, which nobody can answer" do
+      asker = create(:person, tenant: @tenant, name: "Asker")
+      pending_request!(requestee: @person, requester: asker, assessee: asker)
+      asker.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      assert_not Home::EvidenceRequestsCard.audience?(@context)
+    end
   end
 
   context "recent-activity card" do
