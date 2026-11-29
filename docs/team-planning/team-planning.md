@@ -279,7 +279,10 @@ below zero. A position never draws more than its cost, across all the lines it d
 
 A position takes a funded head from its start: its target start, or the day it opened when
 it has none. A seat dated after a step is not one of that step's heads. A seat on hold
-keeps its head, as the budget stays committed, but costs nothing until recruiting resumes.
+keeps its head, as the budget stays committed, but costs nothing until recruiting resumes. A
+placeholder hire is planned, not in post, so a seat only placeholders hold takes its head from
+its start too. Once a person is in post in a seat, even beside a placeholder, it holds its head
+from the start of the step.
 
 Nobody wires each position to a budget line by hand. The plan works out a default in two steps, and
 shows its reason beside the position.

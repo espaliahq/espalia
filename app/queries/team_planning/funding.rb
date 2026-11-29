@@ -32,7 +32,9 @@
 # their FTE. An open seat takes its head from its target start, or the day it
 # opens when undated, and keeps it while recruiting is on hold, though
 # {TeamPlanning::Cost} prices nothing for it then
-# ([#475](https://github.com/espaliahq/espalia/issues/475)).
+# ([#475](https://github.com/espaliahq/espalia/issues/475)). A seat only
+# placeholders hold counts as open; one with a person in post holds the
+# whole period.
 #
 # @example
 #   TeamPlanning::Funding.new(context:, plan:, scenario_id:).call.totals
@@ -230,16 +232,22 @@ class TeamPlanning::Funding
 
   # The first day any open part of it takes a head, by
   # {TeamPlanning::SeatStart#counts_from}: a seat dated later than the period
-  # takes none in it. A filled one, or a part counted from before any step,
-  # holds the whole period.
+  # takes none in it. One with a person in post, or a part counted from before
+  # any step, holds the whole period.
   def first_held(position)
-    return @period.begin if occupants.key?(position.id)
+    return @period.begin if in_post?(position)
 
     parts = openings.fetch(position.id, [])
     parts.map { |_, _, start| start.counts_from || @period.begin }.min || @period.begin
   end
 
-  def openings = @openings ||= TeamPlanning::SeatStart.openings(@map).group_by { |position, _, _| position.id }
+  def in_post?(position) = occupants.fetch(position.id, []).any? { |person, _| !person.placeholder? }
+
+  # A placeholder is a planned hire, so a seat it holds takes its head as the
+  # open seat it is until then.
+  def openings
+    @openings ||= TeamPlanning::SeatStart.openings(@map.with(people: @map.people.reject(&:placeholder?))).group_by { |position, _, _| position.id }
+  end
 
   def location_of(position)
     held = occupants.fetch(position.id, []).sort_by { |person, place| [ -place.allocation.to_f, person.id ] }.map(&:first)

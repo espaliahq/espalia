@@ -381,6 +381,51 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
     assert_equal({}, budget.lines.find { it.line.id == budget_line }.funded, "so it draws no money")
   end
 
+  def hire(position_id, fte: 1)
+    operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte:)[:placeholder_id].tap do
+      operation(Operations::TeamPlanning::SetAssignment, person_id: it, placements: [ { position_id:, allocation: 1 } ])
+    end
+  end
+
+  should "take a seat's head from the period's start once a person is in post, whatever its target start" do
+    line
+    seat = open_position(target_start: "2026-07-01")
+    fill(seat, @cy)
+
+    assert_equal Date.new(2026, 1, 1), of(funding, seat).starts_on
+  end
+
+  should "take the head of a seat only a placeholder holds from its target start, as an open seat's" do
+    line
+    july = open_position(target_start: "2026-07-01")
+    next_year = open_position(target_start: "2027-02-01")
+    [ july, next_year ].each { hire(it) }
+
+    report = funding
+    assert_equal Date.new(2026, 7, 1), of(report, july).starts_on, "the head counts from the target start, not 1 Jan"
+    assert_nil of(report, next_year), "it takes no head in 2026"
+  end
+
+  should "take a seat's head from the period's start when a person shares it with a placeholder" do
+    line
+    seat = open_position(target_start: "2026-07-01")
+    fill(seat, @brook)
+    hire(seat, fte: 0.2)
+
+    assert_equal Date.new(2026, 1, 1), of(funding, seat).starts_on, "Brook's 0.8 is in use from the start"
+  end
+
+  should "keep the head of a seat on hold from its target start, though the placeholder in it never starts" do
+    line
+    held = open_position(hiring_status: "on_hold", target_start: "2026-03-01")
+    hire(held)
+
+    report = funding
+    assert_equal Date.new(2026, 3, 1), of(report, held).starts_on
+    assert_predicate of(report, held), :funded?
+    assert_equal [ [ nil, false ] ], priced(held).uniq, "on hold, neither the seat nor the hire is priced"
+  end
+
   should "take a backfill's head from its target start when that falls after its leaver goes" do
     seat = open_position(basis: "backfill", target_start: "2026-09-01")
     operation(Operations::TeamPlanning::SetDeparture, person_id: @cy.id, position_id: seat, leaves_on: "2026-06-30")
