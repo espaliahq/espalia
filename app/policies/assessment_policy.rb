@@ -12,11 +12,15 @@
 # manager rating only).
 #
 class AssessmentPolicy < ApplicationPolicy
+  include ForgottenSubjectRefusal
+
   # @return [Boolean]
   def index? = person.present?
 
   # @return [Boolean]
   def show?
+    return false if subject_forgotten?
+
     tenant_admin? || owns_assessment? || manages_assessee? ||
       in_assessee_manager_chain? || active_rating_delegate?
   end

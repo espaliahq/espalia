@@ -67,7 +67,7 @@ class CalibrationSessions::DrillInStats
   end
 
   def calibrant_ids
-    @calibrant_ids ||= @session.calibrants.pluck(:person_id)
+    @calibrant_ids ||= @session.calibrants.remembered.pluck(:person_id)
   end
 
   # population person_id => participant person_id (nil when their rater

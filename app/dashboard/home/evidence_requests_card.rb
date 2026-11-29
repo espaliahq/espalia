@@ -27,11 +27,11 @@ class Home::EvidenceRequestsCard < Home::Card
     [ build_instance(priority: PRIORITY, title: "Feedback / Evidence requested of you") ]
   end
 
-  # Pending evidence requests addressed to this person — the only actionable
+  # Open evidence requests addressed to this person — the only actionable
   # (by them) subset. Tenant scoping is implicit via acts_as_tenant.
   # @return [ActiveRecord::Relation<EvidenceRequest>]
   def self.pending_incoming(person)
-    EvidenceRequest.incoming_for(person.id).pending
+    EvidenceRequest.incoming_for(person.id).open
   end
   private_class_method :pending_incoming
 

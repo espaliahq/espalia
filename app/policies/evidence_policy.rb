@@ -24,6 +24,8 @@
 # of `participant.status`.
 #
 class EvidencePolicy < ApplicationPolicy
+  include ForgottenSubjectRefusal
+
   # @return [Boolean]
   def index? = view_assessment?
 
@@ -107,6 +109,7 @@ class EvidencePolicy < ApplicationPolicy
   # delegates see the assessee's evidence like a manager would.
   def view_assessment?
     return false unless person.present?
+    return false if subject_forgotten?
     return true if tenant_admin?
     return true if record.person_id == person.id
     return true if active_rating_delegate?

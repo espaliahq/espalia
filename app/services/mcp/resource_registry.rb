@@ -80,7 +80,7 @@ class Mcp::ResourceRegistry
 
     def own_and_reports(context)
       own = PersonFrameworkAssignment.for_person(context.person.id).includes(:framework).to_a
-      report_ids = context.person.direct_reports.pluck(:id)
+      report_ids = context.person.direct_reports.remembered.pluck(:id)
       reports = report_ids.empty? ? [] : PersonFrameworkAssignment.where(person_id: report_ids).includes(:framework).to_a
       own + reports
     end

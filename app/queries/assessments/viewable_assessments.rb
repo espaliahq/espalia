@@ -5,7 +5,8 @@
 # Mirrors {AssessmentPolicy#show?} — tenant/global admin, the person
 # themselves, the live manager chain ({Person#all_reports} is the downward
 # walk of the same chart {Person#managed_by?} walks upward), the recorded
-# reporting manager, and active rating delegates — but answers it for a whole
+# reporting manager, and active rating delegates, and no one for a forgotten
+# person (ForgottenSubjectRefusal) — but answers it for a whole
 # participant list in a fixed number of queries instead of one policy walk per
 # row. Used by list surfaces (cycle participants, cohort drill-down) to decide
 # which names link to `assessment_path`.
@@ -19,7 +20,7 @@ class Assessments::ViewableAssessments
   def initialize(viewer:, framework_id:, person_ids:)
     @viewer = viewer
     @framework_id = framework_id
-    @person_ids = person_ids.uniq
+    @person_ids = person_ids.compact.uniq
   end
 
   # @return [Hash{String => PersonFrameworkAssignment}] person_id → assignment,
@@ -30,6 +31,7 @@ class Assessments::ViewableAssessments
 
     assignments = PersonFrameworkAssignment
       .where(framework_id: @framework_id, person_id: @person_ids)
+      .where.not(person_id: Person.forgotten.select(:id))
       .index_by(&:person_id)
     assignments.slice(*viewable_person_ids(assignments.keys))
   end

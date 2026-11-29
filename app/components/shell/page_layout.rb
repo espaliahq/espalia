@@ -229,7 +229,7 @@ class Components::Shell::PageLayout < Components::Base
              "AND assessment_cycle_enrollments.person_id = person_framework_assignments.person_id " \
              "AND assessment_cycle_enrollments.status <> 'withdrawn'")
       .distinct
-    has_report_assignments = person.direct_reports
+    has_report_assignments = person.direct_reports.remembered
       .where(id: PersonFrameworkAssignment.select(:person_id))
       .exists?
 

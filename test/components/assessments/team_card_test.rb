@@ -118,4 +118,22 @@ class Views::Assessments::TeamCardTest < ActiveSupport::TestCase
     assert_empty card.css("[data-blade]")
     assert card.at_css("[data-team-blank]")
   end
+
+  should "count a former member in the team's size and not among those who could have a score" do
+    card = render_card(payload(in_view: 2, former_members: 1, scored: 1))
+
+    assert_includes card.text.squish, "1 of 1 has one so far. Former members count in the team's size, and never get one."
+  end
+
+  should "count nothing out of nobody when everyone in view is a former member" do
+    card = render_card(payload(in_view: 1, former_members: 1, scored: 0))
+
+    assert_includes card.text.squish,
+                    "Shows once at least two of your reports have a score. Former members count in the team's size, and never get one."
+    assert_not_includes card.text, "0 of 0"
+  end
+
+  should "say nothing of former members when there are none" do
+    assert_not_includes render_card(payload(scored: 1)).text, "Former members"
+  end
 end

@@ -26,7 +26,8 @@ class Reporting::CycleCohort
   AT_RISK_IDLE_DAYS = 14
 
   # The Self → Manager → Aligned funnel as head counts (people at 100% coverage,
-  # plus the explicit aligned milestone).
+  # plus the explicit aligned milestone). `enrolled` counts remembered people
+  # only, so it can be smaller than the head count beside it.
   Funnel = Data.define(:enrolled, :self_done, :manager_done, :aligned) do
     def pct(count) = enrolled.zero? ? 0 : (count.to_f / enrolled * 100).round
     def self_pct = pct(self_done)
@@ -42,10 +43,22 @@ class Reporting::CycleCohort
     :person_id, :name, :manager_id, :role_id, :role_name, :level_ordinal,
     :status, :expected_count, :self_count, :manager_count,
     :self_done, :manager_done, :aligned, :at_risk, :last_activity_at,
-    :lifecycle, :role_alignments
-  )
+    :lifecycle, :role_alignments, :former_member
+  ) do
+    # A forgotten participant stays in every count, but the row says only
+    # that they took part: no id to link, and nothing about their progress.
+    #
+    # @return [Participant]
+    def as_former_member
+      with(person_id: nil, name: Person::FORMER_MEMBER, manager_id: nil, role_id: nil, role_name: nil,
+           level_ordinal: nil, status: nil, expected_count: nil, self_count: nil, manager_count: nil,
+           self_done: nil, manager_done: nil, aligned: nil, at_risk: nil, last_activity_at: nil,
+           lifecycle: Assessments::Lifecycle.blank, role_alignments: [])
+    end
+  end
 
-  # A grouping bucket (by manager / role / level) with its own funnel.
+  # A grouping bucket (by manager / role / level) with its own funnel. `total`
+  # is the head count; the funnel and at-risk count leave out former members.
   Group = Data.define(:key, :label, :total, :funnel, :at_risk_count)
 
   Result = Data.define(
@@ -73,18 +86,19 @@ class Reporting::CycleCohort
   # @return [Reporting::CycleCohort::Result]
   def call
     participants = build_participants
+    remembered = participants.reject(&:former_member)
     manager_groups = build_manager_groups(participants)
 
     Result.new(
       cycle: @cycle,
       total: participants.size,
-      funnel: build_funnel(participants),
-      status_counts: participants.group_by(&:status).transform_values(&:size),
-      at_risk_count: participants.count(&:at_risk),
-      participants: @mode == :full ? participants : [],
+      funnel: build_funnel(remembered),
+      status_counts: remembered.group_by(&:status).transform_values(&:size),
+      at_risk_count: remembered.count(&:at_risk),
+      participants: @mode == :full ? participants.map { it.former_member ? it.as_former_member : it } : [],
       groups: @mode == :full ? full_groups(participants, manager_groups) : {},
       top_lagging_group: top_lagging(manager_groups),
-      median_days_to_align: median_days_to_align(participants)
+      median_days_to_align: median_days_to_align(remembered)
     )
   end
 
@@ -143,7 +157,8 @@ class Reporting::CycleCohort
       at_risk: at_risk?(status, last_activity),
       last_activity_at: last_activity,
       lifecycle: Assessments::Lifecycle.from(enrollment: enrollment, progress: prog),
-      role_alignments: alignments.fetch(enrollment.person_id, [])
+      role_alignments: alignments.fetch(enrollment.person_id, []),
+      former_member: person&.forgotten? || false
     )
   end
 
@@ -258,21 +273,23 @@ class Reporting::CycleCohort
 
   def grouped(participants, attribute)
     participants.group_by(&attribute).map do |key, members|
+      remembered = members.reject(&:former_member)
       Group.new(
         key: key,
         label: yield(members.first),
         total: members.size,
-        funnel: build_funnel(members),
-        at_risk_count: members.count(&:at_risk)
+        funnel: build_funnel(remembered),
+        at_risk_count: remembered.count(&:at_risk)
       )
     end.sort_by { |group| -group.total }
   end
 
   # The manager subtree lagging most on alignment (tie-break: most at-risk).
-  # Nil when there are no participants.
+  # Nil when no group has a remembered participant.
   def top_lagging(manager_groups)
-    return nil if manager_groups.empty?
+    rated = manager_groups.select { it.funnel.enrolled.positive? }
+    return nil if rated.empty?
 
-    manager_groups.min_by { |group| [ group.funnel.aligned_pct, -group.at_risk_count ] }
+    rated.min_by { |group| [ group.funnel.aligned_pct, -group.at_risk_count ] }
   end
 end

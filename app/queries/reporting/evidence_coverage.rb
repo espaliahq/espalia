@@ -19,6 +19,14 @@
 # with another system's counts every item where it was given. Imported items
 # stay in `feedback_provided`; `by_origin` shows them apart.
 #
+# == Former members
+#
+# A forgotten participant counts in `participant_count` and apart in
+# `former_member_count`, and in no other figure: feedback and requests
+# about them leave every count and percentage. The subject decides, as in
+# {EvidenceRequest.about_remembered}: a request a former member was asked, or
+# feedback they wrote, about a remembered participant still counts.
+#
 # Privacy: this query returns workflow counts only. It never exposes evidence
 # content, contributor identity, or individual request details.
 class Reporting::EvidenceCoverage
@@ -46,14 +54,17 @@ class Reporting::EvidenceCoverage
 
   # Aggregate counts for a cohort or group.
   Metrics = Data.define(
-    :participant_count, :participants_with_feedback,
+    :participant_count, :former_member_count, :participants_with_feedback,
     :feedback_provided, :provided_by_request, :provided_unsolicited,
     :feedback_withdrawn, :directionality, :by_origin, :requests_sent, :requests_fulfilled,
     :requests_pending, :requests_declined, :requests_cancelled
   ) do
-    # @return [Integer] percent of participants with active cycle feedback
+    # @return [Integer] participants other than former members
+    def remembered_participant_count = participant_count - former_member_count
+
+    # @return [Integer] percent of remembered participants with active cycle feedback
     def participant_coverage_pct
-      percentage(participants_with_feedback, participant_count)
+      percentage(participants_with_feedback, remembered_participant_count)
     end
 
     # @return [Integer] percent of non-cancelled requests fulfilled
@@ -84,7 +95,7 @@ class Reporting::EvidenceCoverage
   end
 
   Participant = Data.define(
-    :person_id, :manager_id, :role_id, :role_name, :level_ordinal,
+    :person_id, :former, :manager_id, :role_id, :role_name, :level_ordinal,
     :provided_ids, :requested_provided_ids, :withdrawn_ids,
     :feedback_directions, :provided_origins, :request_statuses
   )
@@ -173,6 +184,7 @@ class Reporting::EvidenceCoverage
 
       Participant.new(
         person_id: enrollment.person_id,
+        former: person&.forgotten? || false,
         manager_id: person&.manager_id,
         role_id: enrollment.role_id,
         role_name: roles[enrollment.role_id]&.name,
@@ -189,7 +201,8 @@ class Reporting::EvidenceCoverage
     end
   end
 
-  def build_metrics(participants)
+  def build_metrics(everyone)
+    participants = everyone.reject(&:former)
     statuses = participants.flat_map(&:request_statuses)
     provided = participants.sum { |participant| participant.provided_ids.size }
     requested = participants.sum { |participant| participant.requested_provided_ids.size }
@@ -197,7 +210,8 @@ class Reporting::EvidenceCoverage
     origins = participants.map(&:provided_origins).reduce({}) { |sum, tally| sum.merge(tally) { |_, a, b| a + b } }
 
     Metrics.new(
-      participant_count: participants.size,
+      participant_count: everyone.size,
+      former_member_count: everyone.size - participants.size,
       participants_with_feedback: participants.count { |participant| participant.provided_ids.any? },
       feedback_provided: provided,
       provided_by_request: requested,

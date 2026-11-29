@@ -18,6 +18,10 @@
 # absentia). Readiness covers the whole population, reference people
 # included: their ratings are still something the room reads.
 #
+# A forgotten calibrant stays in the head counts (`report_count`,
+# `person_count`) and out of every figure built from ratings: their cells
+# feed no mean, distribution, divergence or coverage.
+#
 # Readiness is cell coverage, not people coverage. Every percentage on the
 # card shares one denominator — a person's at-level cells, the role scope
 # at their assessed level — so rating coverage, the carried share and
@@ -142,6 +146,10 @@ class CalibrationSessions::OverviewStats
     @calibrant_ids ||= @session.calibrants.pluck(:person_id)
   end
 
+  def forgotten_ids
+    @forgotten_ids ||= Person.forgotten.where(id: calibrant_ids).pluck(:id).to_set
+  end
+
   # population person_id => participant (rater) person_id, for members
   # attributed to a rater in the room.
   def rater_for
@@ -216,6 +224,7 @@ class CalibrationSessions::OverviewStats
         # The level filter above is population-wide; keep only each person's
         # OWN assessed level.
         next unless assessed_ordinals[person_id] == level_ordinal
+        next if forgotten_ids.include?(person_id)
 
         {
           person_id: person_id,
@@ -261,6 +270,7 @@ class CalibrationSessions::OverviewStats
     reference_ids = calibrant_ids.reject { |person_id| attributed.include?(person_id) }
 
     coverage_for(calibrant_ids).merge(
+      former_member_count: forgotten_ids.size,
       reference: reference_ids.group_by { |person_id| reference_rater_ids[person_id] }
         .map { |rater_id, ids| { rater_id: rater_id, person_count: ids.size }.merge(coverage_for(ids)) }
     )
@@ -269,6 +279,7 @@ class CalibrationSessions::OverviewStats
   # Coverage over a set of people's at-level cells, every share on that one
   # denominator so the bar segments add up.
   def coverage_for(person_ids)
+    person_ids = person_ids.reject { forgotten_ids.include?(it) }
     total = person_ids.sum { |person_id| at_level_cells.fetch(person_id, Set.new).size }
     cells = person_ids.flat_map { |person_id| rated_by_person.fetch(person_id, []) }
     rated = cells.size

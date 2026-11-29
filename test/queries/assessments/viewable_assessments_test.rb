@@ -99,39 +99,59 @@ class Assessments::ViewableAssessmentsTest < ActiveSupport::TestCase
   # If the policy gains or loses a clause, this fails until the query follows.
   context "parity with AssessmentPolicy#show?" do
     should "match the per-record policy for every viewer role" do
-      create(:manager_assessment_delegation, tenant: @tenant,
-             person_id: @report.id, framework_id: @framework_id,
-             delegate_person_id: @outsider.id, granted_by_id: @manager.id)
-      create(:recorded_reporting_manager, tenant: @tenant,
-             person_id: @peer.id, framework_id: @framework_id,
-             manager_id: @outsider.id)
+      assert_parity_with_policy
+    end
 
-      assignments = PersonFrameworkAssignment
-        .where(framework_id: @framework_id).index_by(&:person_id)
+    should "match the per-record policy once a report is forgotten" do
+      @report.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
 
-      viewers = {
-        "admin" => context_for(@outsider, admin: true),
-        "global admin" => global_admin_context_for(@outsider),
-        "grand manager" => context_for(@grand_manager),
-        "manager" => context_for(@manager),
-        "report" => context_for(@report),
-        "outsider (delegate + recorded mgr)" => context_for(@outsider)
-      }
+      assert_parity_with_policy
+      assert_not call_for(context_for(@outsider, admin: true)).key?(@report.id)
+    end
+  end
 
-      viewers.each do |label, ctx|
-        bulk = Assessments::ViewableAssessments.new(
-          viewer: ctx, framework_id: @framework_id, person_ids: @all_ids
-        ).call
-        @all_ids.each do |person_id|
-          expected = AssessmentPolicy.new(ctx, assignments.fetch(person_id)).show?
-          assert_equal expected, bulk.key?(person_id),
-            "#{label} viewing #{Person.find(person_id).name}: bulk=#{bulk.key?(person_id)} policy=#{expected}"
-        end
-      end
+  context "with a nil person id among the participants" do
+    should "ignore it" do
+      result = Assessments::ViewableAssessments.new(
+        viewer: context_for(@report), framework_id: @framework_id, person_ids: [ @report.id, nil ]
+      ).call
+      assert_equal [ @report.id ], result.keys
     end
   end
 
   private
+
+  def assert_parity_with_policy
+    create(:manager_assessment_delegation, tenant: @tenant,
+           person_id: @report.id, framework_id: @framework_id,
+           delegate_person_id: @outsider.id, granted_by_id: @manager.id)
+    create(:recorded_reporting_manager, tenant: @tenant,
+           person_id: @peer.id, framework_id: @framework_id,
+           manager_id: @outsider.id)
+
+    assignments = PersonFrameworkAssignment
+      .where(framework_id: @framework_id).index_by(&:person_id)
+
+    viewers = {
+      "admin" => context_for(@outsider, admin: true),
+      "global admin" => global_admin_context_for(@outsider),
+      "grand manager" => context_for(@grand_manager),
+      "manager" => context_for(@manager),
+      "report" => context_for(@report),
+      "outsider (delegate + recorded mgr)" => context_for(@outsider)
+    }
+
+    viewers.each do |label, ctx|
+      bulk = Assessments::ViewableAssessments.new(
+        viewer: ctx, framework_id: @framework_id, person_ids: @all_ids
+      ).call
+      @all_ids.each do |person_id|
+        expected = AssessmentPolicy.new(ctx, assignments.fetch(person_id)).show?
+        assert_equal expected, bulk.key?(person_id),
+          "#{label} viewing #{Person.find(person_id).name}: bulk=#{bulk.key?(person_id)} policy=#{expected}"
+      end
+    end
+  end
 
   def call_for(ctx)
     Assessments::ViewableAssessments.new(

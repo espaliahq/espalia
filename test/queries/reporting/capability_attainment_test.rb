@@ -296,6 +296,51 @@ class Reporting::CapabilityAttainmentTest < ActiveSupport::TestCase
     end
   end
 
+  context "a former member" do
+    setup do
+      @kept = enroll(create(:person, tenant: @tenant, name: "Kept"), @engineer)
+      rate(@kept, @cap1, ordinal: 2, self_rated_frequency: "none")
+      rate(@kept, @cap2, ordinal: 2, self_rated_frequency: "none")
+      @former = enroll(create(:person, tenant: @tenant, name: "Gone"), @engineer)
+      rate(@former, @cap1, ordinal: 2, self_rated_frequency: "consistent")
+      rate(@former, @cap2, ordinal: 2, self_rated_frequency: "consistent")
+      forget!(@former)
+    end
+
+    should "leave them out of both sides of at_or_above_pct and its counts" do
+      cell = engineer_group.cells[@cap1.stable_id]
+      assert_equal 0, cell.at_or_above_pct
+      assert_equal 0, cell.at + cell.above
+      assert_equal 1, cell.n_in_group
+      assert_equal 1, cell.n_assessed
+    end
+
+    should "leave them out of both sides of pass_pct" do
+      cell = engineer_group.category_cells[@thinking.category_id]
+      assert_equal 0, cell.pass_pct
+      assert_equal 0, cell.pass_count
+      assert_equal 1, cell.n_in_group
+    end
+
+    should "keep them in the head counts, and count them apart" do
+      res = result
+      assert_equal 2, res.total_people
+      assert_equal 2, engineer_group.n_people
+      assert_equal 1, res.former_member_count
+      assert_equal 0, Reporting::CapabilityAttainment.new(cycle: @cycle, scope_person_ids: [ @kept.id ]).call.former_member_count
+    end
+
+    should "hide a group that falls under the floor once they are left out" do
+      @tenant.update!(comparison_config: ComparisonConfig.new(min_group_size: 4))
+      2.times { |i| enroll(create(:person, tenant: @tenant, name: "Eng #{i}"), @engineer) }
+
+      group = engineer_group(suppress: true)
+      assert_equal 4, group.n_people
+      assert group.cells[@cap1.stable_id].suppressed
+      assert group.category_cells[@thinking.category_id].suppressed
+    end
+  end
+
   context "scoping and edge cases" do
     should "restrict to scope_person_ids" do
       ada = create(:person, tenant: @tenant, name: "Ada")
@@ -339,6 +384,10 @@ class Reporting::CapabilityAttainmentTest < ActiveSupport::TestCase
 
   def family_group(family_key)
     result.families.find { |group| group.key == family_key }
+  end
+
+  def forget!(person)
+    person.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
   end
 
   def bind(capability, role)

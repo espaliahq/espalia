@@ -27,7 +27,14 @@ class Operations::Reporting::CycleCohort < Operations::Base
               "change they can disagree with self_done / manager_done until the next rating. " \
               "aligned_from / aligned_to (full mode only, UTC dates, inclusive) narrow the " \
               "participant list to those with an alignment, against any role, completed in that " \
-              "window. Returns no rating values."
+              "window. A forgotten participant counts in `total` and each group's `total` only: " \
+              "the funnel (its `enrolled` included), status counts, at-risk counts, percentages " \
+              "and median leave them out, so `total` can exceed `funnel.enrolled`. Each group " \
+              "gives its own `enrolled`, and a group of only former members has null aligned_pct " \
+              "and at_risk_count. Divide a count from the funnel, status or at-risk figures by " \
+              "`enrolled`, never by `total`: `total` is the head count to report alongside. " \
+              "Their row has former_member: true, name \"Former member\", empty role_alignments and every " \
+              "other field null. Returns no rating values."
   category :read
   approval :none
 
@@ -152,8 +159,9 @@ class Operations::Reporting::CycleCohort < Operations::Base
     {
       label: group.label,
       total: group.total,
-      aligned_pct: group.funnel.aligned_pct,
-      at_risk_count: group.at_risk_count
+      enrolled: group.funnel.enrolled,
+      aligned_pct: (group.funnel.aligned_pct if group.funnel.enrolled.positive?),
+      at_risk_count: (group.at_risk_count if group.funnel.enrolled.positive?)
     }
   end
 
@@ -175,6 +183,7 @@ class Operations::Reporting::CycleCohort < Operations::Base
       manager_done: participant.manager_done,
       aligned: participant.aligned,
       at_risk: participant.at_risk,
+      former_member: participant.former_member,
       **lifecycle_payload(participant.lifecycle, actors),
       last_activity_at: lifecycle_time(participant.last_activity_at),
       role_alignments: participant.role_alignments.map { |row| role_alignment_payload(row, roles, actors) }
