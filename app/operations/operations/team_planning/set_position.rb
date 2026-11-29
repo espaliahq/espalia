@@ -66,7 +66,9 @@ class Operations::TeamPlanning::SetPosition < Operations::Base
   end
 
   # A backfill may wait for its leaver's date, as a leaver is linked to a
-  # seat that already exists. Seats already undated stay so until someone
+  # seat that already exists, and so may any seat a leaver is linked to.
+  # Every seat this lets through undated that no leaver dates is still on the
+  # Undated seats check. Seats already undated stay so until someone
   # writes them ([#475](https://github.com/espaliahq/espalia/issues/475)), which is why
   # this lives here and not in {TeamPlanning::Events::PositionSet}: replaying
   # them must never refuse.
@@ -77,7 +79,7 @@ class Operations::TeamPlanning::SetPosition < Operations::Base
 
     map = ::TeamPlanning::Resolution.new(context:, plan: TeamPlanningPlan.find(plan_id!), scenario_id: scenario_id!(:scenario_id)).structure(plan)
     position = map.positions.find { it.id == position_id }
-    return if position && !undated?(map, position.with(fte: stored[:fte], target_start: nil))
+    return if position && (::TeamPlanning::SeatStart.replacing?(map, position) || !undated?(map, position.with(fte: stored[:fte], target_start: nil)))
 
     raise Operations::Base::ParameterError, UNDATED
   end

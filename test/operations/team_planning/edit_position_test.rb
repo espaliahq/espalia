@@ -125,6 +125,78 @@ class Operations::TeamPlanning::EditPositionTest < ActiveSupport::TestCase
     assert_equal [ "new", nil ], position.values_at(:basis, :target_start)
   end
 
+  def undated_items = call(Operations::TeamPlanning::Attention, plan_id: @plan_id, scenario_id: @q1)[:items].select { it[:check] == "undated_seats" }
+
+  def undated_reasons(position_id = @position) = undated_items.select { it[:subject_id] == position_id }.map { it[:reason] }
+
+  def leave(person = @bo, position_id: @position, **leaves_on)
+    call(Operations::TeamPlanning::SetDeparture, plan_id: @plan_id, scenario_id: @q1, person_id: person.id, position_id:, **leaves_on)
+  end
+
+  should "let a new seat wait for a linked leaver with no leaving date, so an edit without a date goes through" do
+    leave
+
+    edit(basis: "new")
+    assert_equal [ "new", nil ], position.values_at(:basis, :target_start)
+    assert_equal [ "Waiting for a leaving date" ], undated_reasons
+  end
+
+  should "let a backfill wait for a linked leaver with no leaving date too" do
+    leave
+
+    edit(fte: 0.8)
+    assert_nil position[:target_start]
+    assert_equal [ "Waiting for a leaving date" ], undated_reasons
+  end
+
+  should "accept an undated edit to a backfill nobody is linked to yet, and list it as having no target start" do
+    edit(fte: 0.8)
+
+    assert_nil position[:target_start]
+    assert_equal [ "No target start" ], undated_reasons
+  end
+
+  def part_time(person, fte)
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .change_employment(person.id, fte:, employment_type: "permanent", **ESPALIA, effective_on: "2026-01-02")
+    end
+  end
+
+  should "let a seat a part-time leaver is linked to wait, the leaver's part waiting and the rest with no target start" do
+    part_time(@bo, 0.5)
+    seat = call(UndatedSeat, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id, level_id: @e2.level_id,
+                             unit_id: @growth, fte: 1, basis: "new")[:position_id]
+    leave(position_id: seat)
+
+    call(Operations::TeamPlanning::EditPosition, plan_id: @plan_id, scenario_id: @q1, position_id: seat, fte: 0.9)
+    assert_equal [ "No target start", "Waiting for a leaving date" ], undated_reasons(seat).sort
+  end
+
+  should "never refuse a seat the check calls waiting, and list every seat it refuses for a date as having no target start" do
+    refused = []
+    [ 1, 0.5 ].product(%w[new backfill], [ nil, :dateless, :dated ], [ nil, "2026-05-01" ]).each do |leaver_fte, basis, leaver, target_start|
+      part_time(@bo, leaver_fte)
+      seat = call(UndatedSeat, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id, level_id: @e2.level_id,
+                               unit_id: @growth, fte: 1, basis:, target_start:)[:position_id]
+      leave(position_id: seat, **(leaver == :dated ? { leaves_on: "2026-04-30" } : {})) if leaver
+      reasons = undated_reasons(seat)
+      label = [ leaver_fte, basis, leaver, target_start ].inspect
+
+      begin
+        call(Operations::TeamPlanning::EditPosition, plan_id: @plan_id, scenario_id: @q1, position_id: seat, fte: 0.9)
+      rescue Operations::Base::ParameterError => e
+        assert_equal Operations::TeamPlanning::SetPosition::UNDATED, e.message, label
+        refused << label
+        assert_includes reasons, "No target start", "#{label} is refused, so the check must list it"
+      end
+      assert_not_includes refused, label, "#{label} waits, so the write must let it through" if reasons.include?("Waiting for a leaving date")
+      call(Operations::TeamPlanning::ClearChange, plan_id: @plan_id, scenario_id: @q1, subject_id: @bo.id, facet: TeamPlanning::Events::DepartureSet.facet) if leaver
+    end
+
+    assert_equal [ [ 1, "new", nil, nil ].inspect, [ 0.5, "new", nil, nil ].inspect ], refused
+  end
+
   should "change only the fields it is given, so two edits in turn both stay" do
     edit(fte: 0.8)
     edit(role_id: @designer.role_id, level_id: @d1.level_id)

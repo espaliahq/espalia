@@ -40,25 +40,33 @@ class TeamPlanning::AttentionTest < ActiveSupport::TestCase
                                         .select { it.check == :late_hires }, "a start today has not passed"
   end
 
-  should "flag an open seat with no target start, naming a backfill as waiting for a leaving date, but not a dated or full one" do
+  should "flag an open seat with no target start, a backfill nobody is linked to included, but not a dated or full one" do
     seat = ->(id, basis: "new", **hiring) { B::Position.new(id:, role_id: nil, level_id: nil, unit_id: LIVE, fte: 1, basis:, role_name: "Engineer", level_name: nil, **hiring) }
     positions = [ seat.("undated"), seat.("backfill", basis: "backfill"), seat.("dated", target_start: Date.new(2027, 4, 1)),
                   seat.("held", hiring_status: "on_hold"), seat.("full") ]
     placed = member.with(memberships: [ B::Membership.new(unit_id: LIVE, position_id: "full", allocation: 1, role: nil) ])
     items = TeamPlanning::Attention.new(map(positions:, people: [ placed ]), {}).call.select { it.check == :undated_seats }
 
-    assert_equal [ [ "backfill", "position", "A backfill waiting for a leaving date" ], [ "held", "position", "No target start" ],
+    assert_equal [ [ "backfill", "position", "No target start" ], [ "held", "position", "No target start" ],
                    [ "undated", "position", "No target start" ] ],
                  items.map { [ it.subject_id, it.facet, it.reason ] }.sort
   end
 
-  should "name a seat replacing a leaver with no leaving date as a backfill waiting for one, and not flag one whose leaver is dated" do
+  should "name a seat a leaver with no leaving date is linked to as waiting for one, and not flag one whose leaver is dated" do
     seat = ->(id) { B::Position.new(id:, role_id: nil, level_id: nil, unit_id: LIVE, fte: 1, basis: "new", role_name: "Engineer", level_name: nil) }
     leaver = ->(id, position_id, **leaves_on) { member(id).with(departure: { leaves_in_id: ROOT, position_id:, **leaves_on }) }
     people = [ leaver.(SecureRandom.uuid_v7, "waiting"), leaver.(SecureRandom.uuid_v7, "dated", leaves_on: "2027-02-28") ]
     items = TeamPlanning::Attention.new(map(positions: [ seat.("waiting"), seat.("dated") ], people:), {}).call.select { it.check == :undated_seats }
 
-    assert_equal [ [ "waiting", "position", "A backfill waiting for a leaving date" ] ], items.map { [ it.subject_id, it.facet, it.reason ] }
+    assert_equal [ [ "waiting", "position", "Waiting for a leaving date" ] ], items.map { [ it.subject_id, it.facet, it.reason ] }
+  end
+
+  should "flag a mixed seat part by part: the leaver's part waits, and the rest has no target start" do
+    seat = B::Position.new(id: "mixed", role_id: nil, level_id: nil, unit_id: LIVE, fte: 1.5, basis: "new", role_name: "Engineer", level_name: nil)
+    leaver = member(SecureRandom.uuid_v7).with(departure: { leaves_in_id: ROOT, position_id: "mixed" })
+    items = TeamPlanning::Attention.new(map(positions: [ seat ], people: [ leaver ]), {}).call.select { it.check == :undated_seats }
+
+    assert_equal [ [ "mixed", "No target start" ], [ "mixed", "Waiting for a leaving date" ] ], items.map { [ it.subject_id, it.reason ] }.sort
   end
 
   should "mark a place that counts for no capacity, but not a leaver's, a forgotten override's or a closed position's" do
