@@ -62,6 +62,7 @@ class CalibrationSessionsControllerTest < ActionDispatch::IntegrationTest
       assert_includes response.body, "Engineering calibration"
       assert_includes response.body, "Ivy IC"
       assert_includes response.body, "Not enrolled"
+      assert_not_includes response.body, "Former members count"
     end
 
     should "keep a forgotten person in the population count as a former member, with no readiness" do
@@ -74,6 +75,7 @@ class CalibrationSessionsControllerTest < ActionDispatch::IntegrationTest
       row = Nokogiri::HTML5(response.body).at_xpath("//li[.//span[normalize-space()='#{Person::FORMER_MEMBER}']]")
       assert row, "no former member row"
       assert_no_match(/Not enrolled|Unrated|In progress/, row.text)
+      assert_includes response.body, "Former members count in Reports, and their ratings in no figure here."
     end
 
     should "remove a forgotten calibrant without naming them, writing only to the session's stream" do

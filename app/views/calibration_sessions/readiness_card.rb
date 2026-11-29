@@ -57,10 +57,17 @@ class Views::CalibrationSessions::ReadinessCard < Views::Base
         legend
         rater_table if @raters.any? || @readiness[:reference].any?
       end
+      former_members_note
     end
   end
 
   private
+
+  def former_members_note
+    return unless @readiness&.dig(:former_member_count).to_i.positive?
+
+    p(class: "mt-2 text-xs text-muted") { "Former members count in Reports, and their ratings in no figure here." }
+  end
 
   def summary_line
     div(class: "flex flex-wrap items-center gap-x-4 gap-y-1 text-sm") do
