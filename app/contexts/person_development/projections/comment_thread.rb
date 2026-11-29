@@ -4,7 +4,7 @@
 # development stream into the {PersonDevelopmentComment} read model.
 #
 # Subscribes to the three comment events and upserts/edits/soft-deletes
-# rows. Broadcasts to the same `assessment_updates` Turbo channel as the
+# rows. Sends the same {Live::AssessmentChannel} signal as the
 # other PD projections so the open assessment view reloads the activity
 # feed (and the focused-cell comment thread) whenever a comment changes.
 #

@@ -7,7 +7,7 @@
 # the write's transaction (PersonDevelopment::Repository), so a successful
 # command leaves both the event and the read row durable together.
 #
-# Broadcasts to the same `assessment_updates` Turbo channel as
+# Sends the same {Live::AssessmentChannel} signal as
 # {CurrentAssessment} so the open assessment view reloads the activity
 # feed (and the evidence list inside the expanded cell) whenever
 # evidence changes.

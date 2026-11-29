@@ -3,7 +3,7 @@
 # Synchronous projection that materialises {EvidenceRequest} rows from the
 # PersonDevelopment stream. Sole writer of the `evidence_requests` table.
 #
-# Broadcasts the same `assessment_updates` sync signal as the other PD
+# Sends the same {Live::AssessmentChannel} signal as the other PD
 # projections, so an open assessment / evidence view reloads when a request
 # changes.
 class PersonDevelopment::Projections::EvidenceRequests
