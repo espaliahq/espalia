@@ -81,6 +81,7 @@ class Views::AssessmentCycles::EvidenceReport::ShowView < Views::Base
           participant_label(metrics[:participant_count])
         end
       end
+      former_member_note
       p(class: "mt-2 max-w-3xl text-sm text-muted") do
         if period
           "Feedback recorded and requests sent in #{period[:label]}, whether requested or proactive, " \
@@ -308,7 +309,7 @@ class Views::AssessmentCycles::EvidenceReport::ShowView < Views::Base
       card.body do
         metric_value("#{metrics[:participant_coverage_pct]}%")
         p(class: "mt-1 text-sm text-muted") do
-          "#{metrics[:participants_with_feedback]} of #{metrics[:participant_count]} participants have feedback"
+          "#{metrics[:participants_with_feedback]} of #{remembered_participant_count} participants have feedback"
         end
         progress_bar(
           metrics[:participant_coverage_pct],
@@ -450,6 +451,16 @@ class Views::AssessmentCycles::EvidenceReport::ShowView < Views::Base
           "There are no participants in your reporting scope for this cycle."
         end
       end
+    end
+  end
+
+  def remembered_participant_count = metrics[:participant_count] - metrics[:former_member_count]
+
+  def former_member_note
+    return unless metrics[:former_member_count].positive?
+
+    p(class: "mt-1 text-xs text-muted") do
+      "Former members count in the #{participant_label(metrics[:participant_count])}, and in no other figure."
     end
   end
 

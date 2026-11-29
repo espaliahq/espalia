@@ -103,6 +103,19 @@ class Operations::Reporting::EvidenceCoverageTest < ActiveSupport::TestCase
     assert_equal 0, mine.dig(:metrics, :participant_count)
   end
 
+  should "count a former member apart, in participant_count and in no other figure" do
+    @report.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+    result = call_op(context: @manager_ctx, params: { cycle_id: @cycle.cycle_id, mode: "full" })
+
+    assert_equal 1, result.dig(:metrics, :participant_count)
+    assert_equal 1, result.dig(:metrics, :former_member_count)
+    assert_equal 0, result.dig(:metrics, :participants_with_feedback)
+    assert_equal 0, result.dig(:metrics, :participant_coverage_pct)
+    assert_equal 0, result.dig(:metrics, :feedback_provided)
+    assert_equal 1, result.dig(:groups, :role, 0, :metrics, :former_member_count)
+  end
+
   context "month filter" do
     setup do
       @this_month = Time.current.beginning_of_month
