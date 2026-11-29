@@ -241,7 +241,7 @@ class EvidenceHubSystemTest < ApplicationSystemTestCase
     assert_text "Shipped the migration"
   end
 
-  should "offer no Edit links on feedback about a forgotten report" do
+  should "show a manager no feedback about a forgotten report, and so no Edit links" do
     manager_user = create(:user, password: "password123")
     ActsAsTenant.with_tenant(@tenant) do
       manager = create(:person, tenant: @tenant, email: manager_user.email, name: "Morgan Manager")
@@ -256,7 +256,8 @@ class EvidenceHubSystemTest < ApplicationSystemTestCase
     sign_in_as(manager_user)
     visit evidence_conversation_path(@peer.id, view: "person")
     within("[data-testid='conversation-thread']") do
-      assert_text "Paired well on the migration."
+      assert_text "No feedback with Peer yet"
+      assert_no_text "Paired well on the migration."
       assert_no_button "Edit links"
     end
   end
