@@ -37,6 +37,8 @@ class Views::Home::Cards::CycleProgress < Views::Base
   end
 
   def mini_funnel
+    return if @result.funnel.enrolled.zero?
+
     div(class: "mt-3 flex items-center gap-2 text-xs font-medium") do
       stage("Self", @result.funnel.self_pct, "text-info")
       arrow

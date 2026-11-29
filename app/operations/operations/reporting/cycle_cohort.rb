@@ -27,7 +27,9 @@ class Operations::Reporting::CycleCohort < Operations::Base
               "change they can disagree with self_done / manager_done until the next rating. " \
               "aligned_from / aligned_to (full mode only, UTC dates, inclusive) narrow the " \
               "participant list to those with an alignment, against any role, completed in that " \
-              "window. A forgotten participant is counted but shows no detail: a row with " \
+              "window. A forgotten participant counts in `total` and each group's `total` only: " \
+              "the funnel (its `enrolled` included), status counts, at-risk counts, percentages " \
+              "and median leave them out, so `total` can exceed `funnel.enrolled`. Their row has " \
               "former_member: true and every other field null. Returns no rating values."
   category :read
   approval :none

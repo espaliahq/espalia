@@ -238,6 +238,25 @@ class HomeControllerTest < ActionDispatch::IntegrationTest
       assert_includes response.body, 'data-turbo-frame="_top"'
     end
 
+    should "count a forgotten report on the cycle-progress card and show no figure built from them" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @cycle.update_columns(planned_end_at: 1.day.ago)
+        report = create(:person, tenant: @tenant, name: Person::FORMER_MEMBER, email: nil,
+          forgotten_at: Time.current, manager: @person)
+        create(:assessment_cycle_enrollment,
+          tenant: @tenant, cycle: @cycle, person_id: report.id, status: "enrolled")
+        create(:assessment_cycle_progress,
+          tenant: @tenant, cycle: @cycle, person_id: report.id, status: "started")
+      end
+
+      sign_in @user
+      get home_card_path(card: "cycle_progress", key: @cycle.cycle_id)
+
+      assert_response :success
+      assert_includes response.body, "1 enrolled"
+      assert_no_match(/Self \d+%|need attention/, response.body)
+    end
+
     should "deny a cycle-progress instance the manager has no reports in (per-instance guard)" do
       other_cycle = nil
       ActsAsTenant.with_tenant(@tenant) do

@@ -112,6 +112,7 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
           funnel_bar("Manager-assessed", @result.funnel.manager_done, @result.funnel.manager_pct, "bg-progress-manager")
           funnel_bar("Aligned", @result.funnel.aligned, @result.funnel.aligned_pct, "bg-progress-aligned")
         end
+        former_members_note
       end
     end
   end
@@ -120,18 +121,27 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
     div do
       div(class: "mb-1 flex items-baseline justify-between text-sm") do
         span(class: "font-medium text-muted") { label }
-        span(class: "text-muted") { "#{count} of #{@result.total} · #{pct}%" }
+        span(class: "text-muted") { "#{count} of #{@result.funnel.enrolled} · #{pct}%" }
       end
       div(
         class: "h-2 w-full overflow-hidden rounded-full bg-neutral-subtle",
         role: "progressbar",
         aria: {
-          label: "#{label}: #{count} of #{@result.total} (#{pct}%)",
+          label: "#{label}: #{count} of #{@result.funnel.enrolled} (#{pct}%)",
           valuenow: pct, valuemin: 0, valuemax: 100
         }
       ) do
         div(class: "h-2 rounded-full #{color}", style: "width: #{pct}%")
       end
+    end
+  end
+
+  def former_members_note
+    left_out = @result.total - @result.funnel.enrolled
+    return unless left_out.positive?
+
+    p(class: "mt-3 text-xs text-muted") do
+      "Former members count toward the #{@result.total} enrolled, and not toward these figures."
     end
   end
 
@@ -210,12 +220,17 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
         span(class: "ml-2 text-xs text-muted") { "#{group.total} #{group.total == 1 ? "person" : "people"}" }
       end
       div(class: "flex items-center gap-3 text-xs text-muted") do
-        span { "Aligned #{group.funnel.aligned_pct}%" }
+        span { group_aligned(group) } if group.funnel.enrolled.positive?
         if group.at_risk_count.positive?
           render Components::Kit::Badge.new("#{group.at_risk_count} at risk", variant: :warning)
         end
       end
     end
+  end
+
+  def group_aligned(group)
+    label = "Aligned #{group.funnel.aligned_pct}%"
+    group.funnel.enrolled < group.total ? "#{label} of #{group.funnel.enrolled}" : label
   end
 
   def participants_card

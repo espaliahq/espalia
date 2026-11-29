@@ -93,14 +93,43 @@ class Reporting::CycleCohortTest < ActiveSupport::TestCase
 
       @gone = create(:person, tenant: @tenant, name: "Bo")
       enroll(@gone, enrolled_at: 20.days.ago)
-      create(:assessment_cycle_progress, :aligned, tenant: @tenant, cycle: @cycle, person_id: @gone.id)
-      @gone.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      progress(@gone, status: "started", started_at: 20.days.ago)
+      @gone_aligned = create(:person, tenant: @tenant, name: "Cy")
+      enroll(@gone_aligned, enrolled_at: 5.days.ago)
+      create(:assessment_cycle_progress, :aligned, tenant: @tenant, cycle: @cycle, person_id: @gone_aligned.id)
+      [ @gone, @gone_aligned ].each { it.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current) }
     end
 
-    should "stay in every count" do
-      assert_equal 2, result.total
-      assert_equal 1, result.funnel.aligned
-      assert_equal({ "started" => 1, "aligned" => 1 }, result.status_counts)
+    should "stay in the head counts" do
+      assert_equal 3, result.total
+      assert_equal [ 3 ], result.groups[:role].map(&:total)
+      assert_equal [ 3 ], result.groups[:level].map(&:total)
+    end
+
+    should "give a mixed group the derived figures of its remembered members alone" do
+      remembered_only = Reporting::CycleCohort.new(cycle: @cycle, scope_person_ids: [ @kept.id ]).call
+
+      assert_equal derived(remembered_only), derived(result)
+      assert_equal 1, result.funnel.enrolled
+      assert_equal 0, result.at_risk_count
+    end
+
+    should "give a group of only former members its head count and no derived figure" do
+      gone_only = Reporting::CycleCohort.new(cycle: @cycle, scope_person_ids: [ @gone.id, @gone_aligned.id ]).call
+
+      assert_equal 2, gone_only.total
+      assert_equal [ 0, 0, 0, 0 ], gone_only.funnel.to_h.values
+      assert_empty gone_only.status_counts
+      assert_equal 0, gone_only.at_risk_count
+      assert_nil gone_only.median_days_to_align
+      assert_nil gone_only.top_lagging_group
+      group = gone_only.groups[:role].sole
+      assert_equal [ 2, 0, 0 ], [ group.total, group.funnel.enrolled, group.at_risk_count ]
+    end
+
+    should "keep the totals adding up across every grouping" do
+      result.groups.each_value { |groups| assert_equal result.total, groups.sum(&:total) }
+      result.groups.each_value { |groups| assert_equal result.funnel.enrolled, groups.sum { it.funnel.enrolled } }
     end
 
     should "show as a former member, with no id and no progress" do
@@ -112,7 +141,7 @@ class Reporting::CycleCohortTest < ActiveSupport::TestCase
       assert_nil row.aligned
       assert_nil row.lifecycle.aligned_at
       assert_empty row.role_alignments
-      assert_equal [ @kept.id, nil ].sort_by(&:to_s), result.participants.map(&:person_id).sort_by(&:to_s)
+      assert_equal [ @kept.id, nil, nil ].sort_by(&:to_s), result.participants.map(&:person_id).sort_by(&:to_s)
     end
   end
 
@@ -293,6 +322,12 @@ class Reporting::CycleCohortTest < ActiveSupport::TestCase
   end
 
   private
+
+  def derived(result)
+    [ result.funnel, result.status_counts, result.at_risk_count, result.median_days_to_align,
+      result.groups.transform_values { |groups| groups.map(&:funnel) },
+      result.groups.transform_values { |groups| groups.map(&:at_risk_count) } ]
+  end
 
   def result
     @result ||= Reporting::CycleCohort.new(cycle: @cycle).call
