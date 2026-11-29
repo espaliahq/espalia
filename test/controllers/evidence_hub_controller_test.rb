@@ -61,7 +61,8 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
     should "refuse the page" do
       sign_in create(:user)
       get evidence_hub_path
-      assert_response :forbidden
+      assert_redirected_to root_path
+      assert_equal ApplicationController::NO_TENANT_MESSAGE, flash[:alert]
     end
   end
 

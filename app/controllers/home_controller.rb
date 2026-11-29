@@ -13,7 +13,7 @@ class HomeController < ApplicationController
     @page_title = "Home"
 
     render Views::Home::DashboardView.new(
-      card_instances: Home::Registry.instances_for(pundit_user),
+      card_instances: ActsAsTenant.current_tenant ? Home::Registry.instances_for(pundit_user) : [],
       user: current_user,
       current_tenant: ActsAsTenant.current_tenant,
       tenants: current_user_tenants
