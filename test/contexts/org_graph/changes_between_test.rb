@@ -195,16 +195,24 @@ class OrgGraph::ChangesBetweenTest < ActiveSupport::TestCase
     as_tenant { @handler.change_title(@ada.id, "Senior Engineer", **ESPALIA, effective_on: "2026-03-03") }
     travel_to Time.utc(2026, 4, 18, 3)
     @tenant.update!(time_zone: "America/Los_Angeles")
-    learned_today = -> { kinds(changes((@tenant.today - 1).iso8601, @tenant.today.iso8601, by: :learned)) }
+    travel_to Time.utc(2026, 4, 18, 4)
+    as_tenant { @handler.change_title(@grace.id, "Staff Engineer", **ESPALIA, effective_on: "2026-03-03") }
+    learned_today = -> { changes((@tenant.today - 1).iso8601, @tenant.today.iso8601, by: :learned).changes.map(&:person_id) }
+    titles_known_today = lambda do
+      people = as_tenant { OrgGraph::AsOf.new(context: @context, date: @tenant.today, known_on: @tenant.today).call }.people
+      people.select { it.id.in?([ @ada.id, @grace.id ]) }.map(&:title)
+    end
 
     assert_equal Date.new(2026, 4, 17), @tenant.today
     assert_empty learned_today.()
+    assert_equal %w[Engineer Engineer], titles_known_today.()
     travel_to Time.utc(2026, 4, 18, 6, 59, 59)
     assert_empty learned_today.()
 
     travel_to Time.utc(2026, 4, 18, 7)
     assert_equal Date.new(2026, 4, 18), @tenant.today
-    assert_equal %i[fact_changed], learned_today.()
+    assert_equal [ @ada.id, @grace.id ].sort, learned_today.().sort
+    assert_equal [ "Senior Engineer", "Staff Engineer" ], titles_known_today.().sort
   end
 
   should "include the changes already recorded for a later day" do
