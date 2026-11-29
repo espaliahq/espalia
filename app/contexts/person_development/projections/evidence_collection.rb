@@ -7,7 +7,7 @@
 # the write's transaction (PersonDevelopment::Repository), so a successful
 # command leaves both the event and the read row durable together.
 #
-# Broadcasts to the same `assessment_updates` Turbo channel as
+# Sends the same {Live::AssessmentChannel} signal as
 # {CurrentAssessment} so the open assessment view reloads the activity
 # feed (and the evidence list inside the expanded cell) whenever
 # evidence changes.
@@ -392,19 +392,7 @@ class PersonDevelopment::Projections::EvidenceCollection
   #
   # Suppressed during replay (see `Projections::Replayer.replay_mode?`) to
   # avoid spamming live Turbo channels during a rebuild.
-  def broadcast_assessment_sync(event)
-    return if Projections::Replayer.replay_mode?
-
-    ActiveRecord.after_all_transactions_commit do
-      Turbo::StreamsChannel.broadcast_replace_to(
-        "assessment_updates", event.metadata[:framework_id], event.metadata[:person_id],
-        target: "assessment-sync-signal",
-        html: "<div id=\"assessment-sync-signal\" class=\"hidden\" data-assessment-sync-target=\"signal\" data-updated-at=\"#{Time.current.to_f}\"></div>"
-      )
-    rescue => e
-      Rails.logger.warn("[EvidenceCollection] Broadcast failed: #{e.message}")
-    end
-  end
+  def broadcast_assessment_sync(event) = Live::AssessmentChannel.broadcast_sync(event)
 
   def with_tenant(event, &block)
     tenant = Tenant.find(event.metadata[:tenant_id])

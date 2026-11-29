@@ -105,7 +105,7 @@ class PersonDevelopment::Projections::AssessmentAuthorityTest < ActiveSupport::T
       end
 
       assert_equal 1, broadcasts.size
-      assert_equal [ "assessment_updates", @framework_id, @person_id ], broadcasts.first
+      assert_equal [ Live::AssessmentChannel.stream_name([ @tenant.id, @framework_id, @person_id ]) ], broadcasts.first
     end
   end
 

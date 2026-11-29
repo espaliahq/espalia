@@ -1042,7 +1042,7 @@ class Frameworks::Projections::PublishedStateTest < ActiveSupport::TestCase
       # header's pending badge, which lives outside the pane's frame and would
       # otherwise stay stale until a full reload (#381).
       broadcasts = capture_activity_broadcasts { @projection.send(:broadcast_framework_activity, event) }
-      assert_equal [ [ "framework_activity", @framework_id ] ] * 2, broadcasts
+      assert_equal [ [ live_stream(Live::FrameworkActivityChannel) ] ] * 2, broadcasts
       assert_equal [ "framework-activity-sync-signal", "framework-pending-badge" ],
                    capture_activity_broadcast_targets { @projection.send(:broadcast_framework_activity, event) }
     end
@@ -1072,7 +1072,7 @@ class Frameworks::Projections::PublishedStateTest < ActiveSupport::TestCase
       broadcasts = within_tenant do
         capture_activity_broadcasts { @projection.send(:broadcast_framework_activity, event) }
       end
-      assert_equal [ [ "framework_activity", @framework_id ] ] * 2, broadcasts
+      assert_equal [ [ live_stream(Live::FrameworkActivityChannel) ] ] * 2, broadcasts
     end
 
     context "when a draft opens" do
@@ -1083,7 +1083,7 @@ class Frameworks::Projections::PublishedStateTest < ActiveSupport::TestCase
           metadata: { tenant_id: @tenant.id })
       end
 
-      should "show the draft pill to edit-mode viewers and the Publish button to publishers only" do
+      should "show the draft pill to editors only and the Publish button to publishers only" do
         sent = []
         Turbo::StreamsChannel.stub(:broadcast_replace_to, ->(*args, **kw) { sent << [ args.first, kw[:target], kw[:html] ] }) do
           within_tenant { @projection.call(@event) }
@@ -1091,10 +1091,10 @@ class Frameworks::Projections::PublishedStateTest < ActiveSupport::TestCase
 
         badges = sent.select { |_, target, _| target == "framework-draft-badge" }
         publishes = sent.select { |_, target, _| target == "framework-publish-action" }
-        assert_equal [ "framework_activity" ], badges.map(&:first)
+        assert_equal [ live_stream(Live::FrameworkEditorsChannel) ], badges.map(&:first)
         assert_includes badges.first.last, "v5 draft"
-        # Exactly once, and never on the activity stream every collaborator holds.
-        assert_equal [ "framework_publishers" ], publishes.map(&:first)
+        # Exactly once, and never on the activity stream every viewer holds.
+        assert_equal [ live_stream(Live::FrameworkPublishersChannel) ], publishes.map(&:first)
         assert_includes publishes.first.last, "Publish v5"
       end
 
@@ -1120,7 +1120,7 @@ class Frameworks::Projections::PublishedStateTest < ActiveSupport::TestCase
 
         sent = broadcasts_for_publish
         publishes = sent.select { |_, target, _| target == "framework-publish-action" }
-        assert_equal [ "framework_publishers" ], publishes.map(&:first)
+        assert_equal [ live_stream(Live::FrameworkPublishersChannel) ], publishes.map(&:first)
         assert_not_includes publishes.first.last, "Publish"
         assert_not_includes sent.find { |_, target, _| target == "framework-draft-badge" }.last, "v5 draft"
       end
@@ -1171,6 +1171,8 @@ class Frameworks::Projections::PublishedStateTest < ActiveSupport::TestCase
   end
 
   private
+
+  def live_stream(channel) = channel.stream_name([ @tenant.id, @framework_id ])
 
   # Captures the positional args of every Turbo broadcast emitted in the block.
   def capture_activity_broadcasts
