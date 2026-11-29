@@ -240,7 +240,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
   end
 
   should "answer a real id and a made-up one alike, on every route with an id, in each tenant" do
-    before = fingerprints(own_settings_may_change: true)
+    before = fingerprints
     differ = []
     demo_tenants.each do |tenant|
       crawl(tenant).each do |verb, path, template|
@@ -258,7 +258,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
 
     assert_empty errors, "a tenantless request raised"
     assert_empty differ, "a tenantless account could tell a real id from a made-up one"
-    assert_equal before, fingerprints(own_settings_may_change: true), "a tenantless request changed a table"
+    assert_equal before, fingerprints, "a tenantless request changed a table"
   end
 
   should "find tenant names on the same pages for a member, so the check above can fail" do
