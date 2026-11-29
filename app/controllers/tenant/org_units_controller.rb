@@ -14,6 +14,7 @@ class Tenant::OrgUnitsController < ApplicationController
       overview:,
       user: current_user,
       current_tenant: ActsAsTenant.current_tenant,
+      viewer: OrgGraphPolicy::Viewer.new(policy(:org_graph)),
       tenants: ActsAsTenant.without_tenant { current_user.tenants.to_a },
       confirmations:,
       drawer: Views::Tenant::OrgGraph::UnitDrawer.new(
@@ -32,12 +33,12 @@ class Tenant::OrgUnitsController < ApplicationController
   # GET /tenant/org_graph/units/:id/candidates?q=
   #
   # The person picker's typeahead for owners and members: active people in
-  # the tenant.
+  # the tenant. Job titles are for admins and editors.
   def candidates
     authorize :org_graph, :show_units?
     render Views::Shared::PersonPickerCandidatesFrame.new(
       frame_id: params[:frame].presence_in(%w[owner-candidates member-candidates]) || "member-candidates",
-      entries: OrgGraph::PersonCandidates.new.search(params[:q]),
+      entries: OrgGraph::PersonCandidates.new.search(params[:q], titles: policy(:org_graph).edit_structure?),
       query: params[:q].presence
     ), layout: false
   end
@@ -45,7 +46,9 @@ class Tenant::OrgUnitsController < ApplicationController
   # PATCH /tenant/org_graph/units/:id
   #
   # One form renames the unit, one changes its type and another moves it, so
-  # a request carries a name, a level_id or a parent_id.
+  # a request carries a name, a level_id or a parent_id. A move into another
+  # structure goes to its own step, unless MoveUnit would refuse the caller
+  # the unit anyway (#510).
   def update
     authorize :org_graph, :show_units?
     attrs = params.expect(org_unit: [ :name, :level_id, :parent_id ])
@@ -57,8 +60,8 @@ class Tenant::OrgUnitsController < ApplicationController
       write(notice: "Renamed.") do
         Operations::OrgGraph::RenameUnit.call(context: pundit_user, params: with_date(unit_id: @unit.id, name: attrs[:name]))
       end
-    elsif into_another_structure?(attrs[:parent_id])
-      redirect_to new_tenant_org_unit_structure_move_path(@unit, parent_id: attrs[:parent_id], on: drawer_on, **comparison_params),
+    elsif policy(:org_graph).edit_unit?(@unit) && OrgGraph::StructureCrossing.new(@unit, attrs[:parent_id]).crosses?
+      redirect_to new_tenant_org_unit_structure_move_path(@unit, parent_id: attrs[:parent_id]&.downcase, on: drawer_on, **comparison_params),
                   status: :see_other
     else
       write(notice: "Moved.") do
@@ -66,15 +69,5 @@ class Tenant::OrgUnitsController < ApplicationController
                                             params: with_date(unit_id: @unit.id, parent_id: attrs[:parent_id].presence))
       end
     end
-  end
-
-  private
-
-  # A parent in another structure needs each type converted, which
-  # the move step asks for ([#494](https://github.com/espaliahq/espalia/issues/494)).
-  def into_another_structure?(parent_id)
-    overview = OrgGraph::UnitsOverview.new(selected_unit_id: @unit.id)
-    rights = OrgGraphPolicy::UnitRights.new(policy(:org_graph), @unit, overview)
-    parent_id.blank? ? rights.root_conversion_choice? : rights.conversion_parent_choices.any? { it.id == parent_id }
   end
 end
