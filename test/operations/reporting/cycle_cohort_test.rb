@@ -66,7 +66,8 @@ class Operations::Reporting::CycleCohortTest < ActiveSupport::TestCase
     assert_equal 0, result[:at_risk_count]
     assert_empty result[:status_counts]
     assert_nil result[:top_lagging_group]
-    assert_equal [ [ 1, 0 ] ], result.dig(:groups, :manager).map { [ it[:total], it[:at_risk_count] ] }
+    assert_equal [ [ 1, 0, nil, nil ] ],
+                 result.dig(:groups, :manager).map { it.values_at(:total, :enrolled, :aligned_pct, :at_risk_count) }
     participant = result[:participants].sole
     assert_equal Person::FORMER_MEMBER, participant[:name]
     assert_nil participant[:person_id]

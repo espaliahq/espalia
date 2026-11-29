@@ -29,7 +29,9 @@ class Operations::Reporting::CycleCohort < Operations::Base
               "participant list to those with an alignment, against any role, completed in that " \
               "window. A forgotten participant counts in `total` and each group's `total` only: " \
               "the funnel (its `enrolled` included), status counts, at-risk counts, percentages " \
-              "and median leave them out, so `total` can exceed `funnel.enrolled`. Their row has " \
+              "and median leave them out, so `total` can exceed `funnel.enrolled`. Each group " \
+              "gives its own `enrolled`, and a group of only former members has null aligned_pct " \
+              "and at_risk_count. Their row has " \
               "former_member: true and every other field null. Returns no rating values."
   category :read
   approval :none
@@ -155,8 +157,9 @@ class Operations::Reporting::CycleCohort < Operations::Base
     {
       label: group.label,
       total: group.total,
-      aligned_pct: group.funnel.aligned_pct,
-      at_risk_count: group.at_risk_count
+      enrolled: group.funnel.enrolled,
+      aligned_pct: (group.funnel.aligned_pct if group.funnel.enrolled.positive?),
+      at_risk_count: (group.at_risk_count if group.funnel.enrolled.positive?)
     }
   end
 
