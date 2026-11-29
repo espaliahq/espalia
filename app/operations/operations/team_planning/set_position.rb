@@ -84,7 +84,9 @@ class Operations::TeamPlanning::SetPosition < Operations::Base
 
   # A move keeps every other field, and the ruling leaves moves alone.
   def moved_only?(plan, position_id, stored)
-    current = winning_change(plan, position_id, POSITION.facet) or return false
+    current = winning_change(plan, position_id, POSITION.facet)
+    return false unless current.is_a?(POSITION)
+
     POSITION.end_state(current.data).except(:unit_id) == stored.except(:unit_id)
   end
 

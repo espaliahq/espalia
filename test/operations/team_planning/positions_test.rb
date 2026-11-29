@@ -111,6 +111,17 @@ class Operations::TeamPlanning::PositionsTest < ActiveSupport::TestCase
     assert_equal [ [ position_id, "committed" ] ], positions(@q2).map { it.values_at(:position_id, :budget) }
   end
 
+  should "ask a closed seat reopened without a target start for one, as it would a new seat" do
+    position_id = open_position(@q1)[:position_id]
+    close(@q2, position_id)
+
+    assert_equal Operations::TeamPlanning::SetPosition::UNDATED,
+                 refusal(Operations::TeamPlanning::SetPosition, scenario_id: @q2, position_id:, role_id: @engineer.role_id,
+                                                                level_id: @e2.level_id, unit_id: @unit_id, fte: 1, basis: "new")
+    open_position(@q2, position_id:, target_start: "2027-04-01")
+    assert_equal [ "2027-04-01" ], positions(@q2).pluck(:target_start)
+  end
+
   should "refuse a role or level the framework lacks, a level of another role, and a position the scenario lacks" do
     assert_equal "No such role", refusal(Operations::TeamPlanning::SetPosition, scenario_id: @q1, role_id: SecureRandom.uuid_v7,
                                                                                 level_id: @e2.level_id, unit_id: @unit_id, fte: 1, basis: "new")
