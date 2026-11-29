@@ -6,21 +6,33 @@ class Live::FrameworkActivityChannelTest < ActionCable::Channel::TestCase
   include LiveChannelHelpers
   include LiveTenantChannelFailures
 
-  QUERIES_PER_MESSAGE = 4
+  QUERIES_PER_MESSAGE = 5
 
   setup do
     @tenant = create(:tenant)
     @framework = ActsAsTenant.with_tenant(@tenant) { create(:framework_state, tenant: @tenant) }
     @parts = [ @tenant.id, @framework.framework_id ]
-    @member = account_in(@tenant)
+    @member = collaborator_in(@tenant, @framework.framework_id, "collaborator")
   end
 
-  should "stream to any member of the tenant" do
+  should "stream to a collaborator who may suggest" do
     subscribe_as(@member, Live::FrameworkActivityChannel.signed_name(*@parts))
 
     assert subscription.confirmed?
     assert_has_stream Live::FrameworkActivityChannel.stream_name(@parts)
     assert_relayed
+  end
+
+  should "stream to a tenant admin" do
+    subscribe_as(account_in(@tenant, role: :admin), Live::FrameworkActivityChannel.signed_name(*@parts))
+
+    assert_relayed
+  end
+
+  should "refuse a member who may only view the framework" do
+    assert_refuses(account_in(@tenant), Live::FrameworkActivityChannel.signed_name(*@parts))
+    assert_refuses(collaborator_in(@tenant, @framework.framework_id, "viewer"),
+      Live::FrameworkActivityChannel.signed_name(*@parts))
   end
 
   should "refuse an admin of another tenant holding a valid name" do
@@ -41,6 +53,15 @@ class Live::FrameworkActivityChannelTest < ActionCable::Channel::TestCase
   should "stop streaming once the membership is removed" do
     subscribe_as(@member, Live::FrameworkActivityChannel.signed_name(*@parts))
     ActsAsTenant.without_tenant { @member.tenant_users.find_by!(tenant: @tenant).destroy! }
+
+    assert_cut_off
+  end
+
+  should "stop streaming once the collaborator is removed from the framework" do
+    subscribe_as(@member, Live::FrameworkActivityChannel.signed_name(*@parts))
+    ActsAsTenant.with_tenant(@tenant) do
+      FrameworkState::Collaborator.find_by!(person_id: person_of(@member, @tenant).id).destroy!
+    end
 
     assert_cut_off
   end
@@ -73,7 +94,6 @@ class Live::FrameworkActivityChannelTest < ActionCable::Channel::TestCase
 
   def entitled_user = @member
   def parts = @parts
-  def rights_check = [ FrameworkPolicy, :show? ]
+  def rights_check = [ FrameworkPolicy, :view_suggestions? ]
   def remove_record! = ActsAsTenant.with_tenant(@tenant) { @framework.destroy! }
-  def person_less_member_entitled? = true
 end
