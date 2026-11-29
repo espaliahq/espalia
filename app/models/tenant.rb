@@ -544,7 +544,7 @@ class Tenant < ApplicationRecord
   end
 
   # The zone in force at the end of a day. A change counts only if made before
-  # the day ended in the zone it replaced, so a day already over never moves.
+  # the day ended in the zone it replaced, so a day over in that zone never moves.
   def zone_then(date)
     first, *later = setting_history.fetch("time_zone", [])
     later.reduce(known_zone(first&.value || time_zone)) do |zone, row|

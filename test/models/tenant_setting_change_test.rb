@@ -143,7 +143,7 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
 
     should "count a change made at the day's last instant, and not one made just after" do
       at_close = tenant_in("UTC")
-      change_zone(at_close, "America/Los_Angeles", at: Time.utc(2026, 11, 17).end_of_day)
+      change_zone(at_close, "America/Los_Angeles", at: Time.utc(2026, 11, 17, 23, 59, 59.999999r))
       after_close = tenant_in("UTC")
       change_zone(after_close, "America/Los_Angeles", at: Time.utc(2026, 11, 18))
 
