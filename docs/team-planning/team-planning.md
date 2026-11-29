@@ -229,9 +229,10 @@ organisation or for one unit.
 - **Hiring.** An open position has a hiring status (not started, hiring, offer made, on
   hold) and a target start date. Both are planned. Opening or editing a seat asks for
   its target start. A backfill, or a seat someone is leaving, can wait: the leaver's
-  leaving date sets the day. Where no date is set, on a seat waiting or a seat opened before
-  dates were asked for, the tenant's usual time to hire gives a forecast one, never before
-  today. An archived plan reads the
+  leaving date sets the day. Where no date is set, on a backfill nobody is linked to or a seat
+  opened before dates were asked for, the tenant's usual time to hire gives a forecast one,
+  never before today. A part waiting for its leaver's date gets no forecast until the date is
+  set. An archived plan reads the
   day it was archived as today, so its forecast holds still. Cost starts on that date.
   Where a hiring system is connected it supplies the status.
 - **Ramp.** A new hire delivers less at first. The capacity model states how long a hire
@@ -285,9 +286,10 @@ its start too. Once a person is in post in a seat, even beside a placeholder, it
 from the start of the step.
 
 A seat someone is leaving opens, for their part of it, the day after their leaving date. In
-the step where they leave with no leaving date, that day is unknown, so the part waits; in the
-next step it is open from that step's start at the latest. Once the seat has a target start,
-each part counts from the later of the target start and the day it opens.
+the step where they leave with no leaving date, that day is unknown, so the part counts from
+the step's start while it waits for a date; in the next step it is open from that step's start
+at the latest. Once the seat has a target start, each part counts from the later of the target
+start and the day it opens.
 
 Nobody wires each position to a budget line by hand. The plan works out a default in two steps, and
 shows its reason beside the position.
@@ -503,9 +505,10 @@ inconsistencies from the organisation's rules.
 - A role nobody has classified for capacity.
 - A person the plan places who has since left; a placeholder whose hire has arrived.
 - A planned change the Org Graph now contradicts, and one carried over from a passed step.
-- An open seat with no target start, which counts from the day it opened, part by part: the
-  part a leaver with no leaving date is linked to is waiting for that date, and any other part,
-  a backfill nobody is linked to yet among them, has no target start.
+- An open seat with no target start, part by part: the part a leaver with no leaving date is
+  linked to is waiting for that date and counts from the start of their step, and any other
+  part, a backfill nobody is linked to yet among them, has no target start and counts from the
+  day the seat opened.
 
 ### Share and discuss
 

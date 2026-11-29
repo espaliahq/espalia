@@ -216,8 +216,9 @@ class TeamPlanning::Attention
   # An open seat the plan doesn't date, part by part: one a leaver with no
   # leaving date is waiting on, and any other part with no target start, a
   # backfill nobody is linked to yet included
-  # ([#475](https://github.com/espaliahq/espalia/issues/475)). Each counts
-  # from the day it opened; nothing refuses it.
+  # ([#475](https://github.com/espaliahq/espalia/issues/475)). A waiting part
+  # counts from the start of its leaver's step, any other from the day the
+  # seat opened; nothing refuses either.
   def undated_seats
     TeamPlanning::SeatStart.undated(@map).map { item(it.id, POSITION, "No target start") } +
       TeamPlanning::SeatStart.waiting(@map).map { item(it.id, POSITION, "Waiting for a leaving date") }
