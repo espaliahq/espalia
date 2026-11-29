@@ -203,8 +203,8 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
         demo_tenants.each do |tenant|
           get_routes(tenant).each do |template, route|
             page_requests(:get, template, route, tenant).each do |path, headers|
-              status, body = visit(:get, path, headers:)
-              found = markers_in(answer_text(body))
+              status, text = answer_text(:get, path, headers:)
+              found = markers_in(text)
               leaks << "#{path} (#{status}): #{found.first(3).join(', ')}" if found.any?
             end
           end
@@ -227,8 +227,8 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
       assert_no_emails do
         demo_tenants.each do |tenant|
           write_routes(tenant).each do |verb, path, template|
-            status, body = visit(verb, path, params: body_for(template, path, tenant))
-            found = markers_in(answer_text(body))
+            status, text = answer_text(verb, path, params: body_for(template, path, tenant))
+            found = markers_in(text)
             leaks << "#{tenant.slug}: #{verb.upcase} #{path} (#{status}): #{found.first(3).join(', ')}" if found.any?
             next if refused?(status, template) || NOT_REFUSED.key?(template)
 
@@ -699,8 +699,15 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
 
   def markers_in(body) = names_in(body, leak_names) + pay_in(body)
 
-  # No redirect is followed, so a refusal's flash and Location are read here or never.
-  def answer_text(body) = [ body, response.location, *flash.to_h.values ].join("\n")
+  # No redirect is followed, so a refusal's flash and Location are read here or never. The flash is
+  # spent first, so only this request's own answer is read.
+  def answer_text(verb, path, params: nil, headers: nil)
+    get root_path if session["flash"]
+    status, body = visit(verb, path, params:, headers:)
+    return [ status, body ] unless status.is_a?(Integer)
+
+    [ status, [ body, CGI.unescape(response.location.to_s), *flash.to_h.values ].join("\n") ]
+  end
 
   def names_in(body, names) = names.select { body.include?(it) || body.include?(ERB::Util.html_escape(it)) }
 
