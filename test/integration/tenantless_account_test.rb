@@ -313,7 +313,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
 
   should "authorise no MCP client" do
     app = Mcp::Application.create!(name: "Client", redirect_uri: "https://client.example/cb", scopes: "read", confidential: false)
-    tenant = ActsAsTenant.without_tenant { Tenant.first }
+    tenant = demo_tenants.first
     params = { client_id: app.uid, redirect_uri: app.redirect_uri, response_type: "code", scope: "read",
                code_challenge: "x" * 43, code_challenge_method: "S256", state: "s", tenant_id: tenant.id }
 
@@ -326,7 +326,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
   end
 
   should "not switch into a tenant it doesn't belong to" do
-    tenant = ActsAsTenant.without_tenant { Tenant.first }
+    tenant = demo_tenants.first
 
     post users_tenant_switch_path, params: { tenant_id: tenant.id }
     get root_path
