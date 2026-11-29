@@ -15,7 +15,7 @@
 module NotificationInbox
   extend ActiveSupport::Concern
 
-  # Stream name + signal target shared with the navbar/bell view.
+  # Signal target shared with the navbar/bell view.
   SIGNAL_DOM_ID = "notifications-sync-signal"
 
   included do
@@ -44,18 +44,13 @@ module NotificationInbox
     recipient.notifies_via?(key, :in_app)
   end
 
-  # @return [String] the in-app stream name for a recipient
-  def self.stream_for(recipient)
-    [ recipient, :notifications ]
-  end
-
   private
 
   def broadcast_inbox_signal
     return unless surfaced_in_app?
 
-    Turbo::StreamsChannel.broadcast_replace_to(
-      NotificationInbox.stream_for(recipient),
+    Live::NotificationsChannel.broadcast_replace(
+      recipient,
       target: SIGNAL_DOM_ID,
       html: %(<div id="#{SIGNAL_DOM_ID}" data-notifications-sync-target="signal" hidden data-ts="#{Time.current.to_f}"></div>)
     )

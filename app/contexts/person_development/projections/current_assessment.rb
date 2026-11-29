@@ -897,19 +897,7 @@ class PersonDevelopment::Projections::CurrentAssessment
   # avoid spamming live Turbo channels during a rebuild.
   #
   # @param event [RubyEventStore::Event]
-  def broadcast_assessment_sync(event)
-    return if Projections::Replayer.replay_mode?
-
-    ActiveRecord.after_all_transactions_commit do
-      Turbo::StreamsChannel.broadcast_replace_to(
-        "assessment_updates", event.metadata[:framework_id], event.metadata[:person_id],
-        target: "assessment-sync-signal",
-        html: "<div id=\"assessment-sync-signal\" class=\"hidden\" data-assessment-sync-target=\"signal\" data-updated-at=\"#{Time.current.to_f}\"></div>"
-      )
-    rescue => e
-      Rails.logger.warn("[CurrentAssessment] Broadcast failed: #{e.message}")
-    end
-  end
+  def broadcast_assessment_sync(event) = Live::AssessmentChannel.broadcast_sync(event)
 
   # Sets tenant context from event metadata for projection writes.
   #

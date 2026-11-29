@@ -7,7 +7,7 @@
 //
 // Usage (in the navbar, signed-in only):
 //   <div data-controller="notifications-sync">
-//     <%= turbo_stream_from current_user, :notifications %>
+//     live_stream_from Live::NotificationsChannel, user
 //     <div id="notifications-sync-signal" data-notifications-sync-target="signal" hidden></div>
 //     <turbo-frame id="notification-bell" src="/notifications/bell" loading="lazy"></turbo-frame>
 //   </div>
