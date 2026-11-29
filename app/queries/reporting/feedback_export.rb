@@ -5,10 +5,12 @@
 # its feedback & evidence report counts: the same participants (active
 # enrollments) and the same {Reporting::EvidenceAttribution} rules, so with
 # withdrawn items left out the row count equals the report's
-# `feedback_provided`.
+# `feedback_provided`, less any feedback about a forgotten person.
 #
 # Unlike that report this carries names and content, which is why only the
-# tenant-admin export reads it. Every value is a plain String (or nil) so the
+# tenant-admin export reads it. That is also why feedback about a forgotten
+# person is left out, while feedback a forgotten person gave stays, under
+# "Former member". Every value is a plain String (or nil) so the
 # rows serialise to JSON for MCP and to CSV for the web without translation.
 class Reporting::FeedbackExport
   DIRECTION_LABELS = {
@@ -36,6 +38,7 @@ class Reporting::FeedbackExport
     attribution = Reporting::EvidenceAttribution.new(cycle: @cycle, person_ids: @enrollments.keys)
     scope = attribution.evidence_scope(period: @period)
     scope = scope.active unless @include_withdrawn
+    scope = scope.where.not(person_id: Person.forgotten.select(:id))
     attributed = attribution.attribute_evidence(scope.order(:recorded_at, :id).to_a)
     load_lookups(attributed)
 

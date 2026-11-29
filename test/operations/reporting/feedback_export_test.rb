@@ -85,6 +85,21 @@ class Operations::Reporting::FeedbackExportTest < ActiveSupport::TestCase
       assert_equal "https://notion.so/doc", row[:reference_link]
     end
 
+    should "leave out feedback about a forgotten person, and keep a forgotten author's as a former member's" do
+      feedback(person: @second, author: @peer, content: "About Sam.")
+      forget!(@first)
+      forget!(@peer)
+      feedback(person: @second, author: @peer, content: "By Pat, later.")
+
+      rows = call_op[:rows]
+
+      assert_equal [ "About Sam.", "By Pat, later." ], rows.pluck(:feedback)
+      assert_equal [ Person::FORMER_MEMBER ], rows.pluck(:provider).uniq
+      assert_equal [ nil ], rows.pluck(:provider_email).uniq
+      assert_equal 3, Reporting::EvidenceCoverage.new(cycle: @cycle).call.metrics.feedback_provided,
+                   "the coverage report still counts the feedback about Fran"
+    end
+
     should "fall back to the legacy direction and mark proactive feedback" do
       feedback(person: @second, source: "peer", feedback_direction: nil, content: "Legacy note.")
       row = call_op[:rows].find { |candidate| candidate[:feedback] == "Legacy note." }
@@ -297,6 +312,10 @@ class Operations::Reporting::FeedbackExportTest < ActiveSupport::TestCase
   end
 
   private
+
+  def forget!(person)
+    person.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+  end
 
   def call_op(**params)
     Operations::Reporting::FeedbackExport.call(
