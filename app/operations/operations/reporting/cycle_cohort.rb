@@ -33,7 +33,8 @@ class Operations::Reporting::CycleCohort < Operations::Base
               "gives its own `enrolled`, and a group of only former members has null aligned_pct " \
               "and at_risk_count. Divide a count from the funnel, status or at-risk figures by " \
               "`enrolled`, never by `total`: `total` is the head count to report alongside. " \
-              "Their row has former_member: true and every other field null. Returns no rating values."
+              "Their row has former_member: true, name \"Former member\", empty role_alignments and every " \
+              "other field null. Returns no rating values."
   category :read
   approval :none
 
