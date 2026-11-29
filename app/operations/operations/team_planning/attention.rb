@@ -28,7 +28,7 @@ class Operations::TeamPlanning::Attention < Operations::Base
               "A position whose target start is before today while some of its FTE is still open is listed under its position facet, with that FTE. " \
               "An open position with no target start is listed under its position facet, part by part: the part a leaver with no " \
               "leaving date is linked to as \"Waiting for a leaving date\", and any other part as \"No target start\". It counts from " \
-              "the day it opened. A backfill, or a seat someone is leaving, can wait; any other needs a date at its next edit. " \
+              "the day it opened. A backfill, or a seat someone is leaving, can wait. Give any other a target start so its head counts from a real date. " \
               "In a scenario with budget lines it also checks the budget: a held position no line matches, or two lines tie for, " \
               "with no funding set; a seat held in the period with no cost centre, once a line or seat in the plan has one; " \
               "a person costed in one cost centre while the cost centre entries that match them, their position, or a budget line it draws on names another; a line, " \

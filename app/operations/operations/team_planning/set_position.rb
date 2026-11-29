@@ -20,7 +20,7 @@ class Operations::TeamPlanning::SetPosition < Operations::Base
               "target_start. target_start is the date the seat is filled from. An open seat needs one, though a backfill, or a seat " \
               "someone is leaving, can wait, as the leaver's leaving date sets the day. A seat " \
               "left undated from before this rule counts from the day it opened, is forecast to start the unit's " \
-              "time_to_hire rule after that, and needs a target_start at its next edit. Give every field each time: the scenario's position becomes exactly this. Steps after " \
+              "time_to_hire rule after that, and, unless it is a backfill or a seat someone is leaving, needs a target_start at its next edit. Give every field each time: the scenario's position becomes exactly this. Steps after " \
               "the scenario, and its alternatives, inherit it unless they change it. Refused unless the caller " \
               "is one of the plan's editors."
   category :write
