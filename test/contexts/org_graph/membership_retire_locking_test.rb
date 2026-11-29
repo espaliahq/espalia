@@ -61,7 +61,13 @@ class OrgGraph::MembershipRetireLockingTest < ActiveSupport::TestCase
     release << true
     [ holder, waiter ].map { |thread| thread.join(15) ? thread.value : flunk("a write never finished") }
   ensure
+    # Neither may still be writing when teardown purges.
     release << true
+    [ holder, waiter ].compact.each do |thread|
+      thread.join(15)
+    rescue StandardError
+      nil
+    end
   end
 
   def in_thread
