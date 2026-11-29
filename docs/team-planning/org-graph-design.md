@@ -6,9 +6,10 @@
 > [the first-sync runbook](../runbooks/org-graph-first-sync.md)), the structure stream
 > ([#52](https://github.com/espaliahq/espalia/issues/52)) and membership
 > ([#54](https://github.com/espaliahq/espalia/issues/54)), which nothing writes to yet. The
-> units view ([#80](https://github.com/espaliahq/espalia/issues/80)) shows them, read-only, to
-> tenant admins at `/tenant/org_graph` until the Org Graph screens are finished; MCP clients
-> read the same tree through `org_graph_units`.
+> units view ([#80](https://github.com/espaliahq/espalia/issues/80)) shows them at
+> `/tenant/org_graph` to admins, Org Graph editors, unit owners and the people above them
+> ([#537](https://github.com/espaliahq/espalia/issues/537)); MCP clients read the same tree
+> through `org_graph_units`.
 > [The index](README.md) lists the companion designs, the mockups and the plan.
 
 The Org Graph is Espalia's best-known view of the organisation: who is in it, what they
@@ -581,7 +582,9 @@ Graph could no longer say what it knew before. From it:
   (#469), so for a tenant in Sydney a fact learned that afternoon counts as known that day.
   People come back as
   ids, and callers join names, so a forgotten person reads as a former member. MCP clients
-  read it through `org_graph_as_of`. Beside the live units, the class gives the units
+  read it through `org_graph_as_of`, whose summary names no one; its full mode, with each
+  unit's owners, each person's facts and every membership, is open to tenant admins and
+  Org Graph editors. Beside the live units, the class gives the units
   retired by that day, as each last stood, and the successions recorded, each held apart,
   and the ids of the people who had left by then, whom the roster drops. Team Planning's
   status read uses them; `org_graph_as_of` leaves them out, and
@@ -601,7 +604,8 @@ Graph could no longer say what it knew before. From it:
   its own day or a value a correction replaced, comes back `withdrawn`, and the summary
   counts it apart. A correction to an earlier value leaves a later change standing unless
   it turns that change into another kind or into no change at all. MCP clients read it
-  through `org_graph_changes_between`.
+  through `org_graph_changes_between`, whose summary counts changes by kind; its full
+  mode lists each change and is open to tenant admins and Org Graph editors.
 - The Units view's "Compare with a date" (5.7) reads through `ChangesBetween`, in either
   mode. `OrgGraph::DateComparison` marks units new, renamed, moved, given a new type or succeeded in today's
   tree, lists who joined, left or moved on each unit's card, counts each kind and lists the

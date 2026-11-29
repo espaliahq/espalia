@@ -148,7 +148,7 @@ MatrixCategoryGroup → MatrixRow`. `#publish?` is narrower still (owner / edito
   stays a full navigation. Both are `DraftStatus` slots with stable ids. A
   shape-changing write streams them to the actor (§11b), and the projection
   broadcasts them whenever a draft opens or closes (`broadcast_draft_status`, on
-  `DraftVersionStarted` and `FrameworkVersionPublished`): the pill over `framework_activity`, the button over
+  `DraftVersionStarted` and `FrameworkVersionPublished`): the pill over `framework_editors`, the button over
   `framework_publishers`, which the page subscribes to only for a viewer with
   publish rights (Lesson 40). Both broadcasts wait for the write to commit. (Draft lifecycle: see ADR-16/17.)
   - **Publishing runs in the background.** `Operations::Frameworks::PublishVersion`

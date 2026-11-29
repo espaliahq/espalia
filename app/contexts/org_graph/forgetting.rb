@@ -372,7 +372,9 @@ class OrgGraph::Forgetting
     person.update_columns(name: Person::FORMER_MEMBER, email: nil, external_id: nil, hris_raw_data: nil,
                           forgotten_external_id_digest: digest, forgotten_at: now, updated_at: now)
     accounts = AuditMetadata.wrap_event_store { AccountGrants::CommandHandler.new.unlink_forgotten(person.id) }
+    logins = TenantUser.where(id: accounts).where.not(user_id: nil).pluck(:user_id)
     TenantUser.where(id: accounts).update_all(user_id: nil, slack_user_id: nil, forgotten_at: now, updated_at: now)
+    ActiveRecord.after_all_transactions_commit { ApplicationCable::Connection.disconnect_nonmembers(logins) }
   rescue AccountGrants::Aggregate::LastAdmin
     # Raised inside erase's transaction, so it rolls back everything before
     # it: the scrubs, the events, the plan keys and the role reconcile.

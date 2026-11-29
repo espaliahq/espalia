@@ -869,9 +869,9 @@ class Frameworks::Projections::PublishedState
     return unless Frameworks::ActivityFeedQuery::KINDS.key?(event.class)
 
     framework_id = framework_id_for_broadcast(event)
-    broadcast_framework_activity_signal(framework_id)
+    broadcast_framework_activity_signal(event.metadata[:tenant_id], framework_id)
     if event.is_a?(Frameworks::Events::FrameworkVersionPublished) || event.is_a?(Frameworks::Events::DraftVersionStarted)
-      broadcast_draft_status(framework_id)
+      broadcast_draft_status(event.metadata[:tenant_id], framework_id)
     end
   end
 
