@@ -202,7 +202,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
       get_routes(tenant).each do |template, route|
         page_requests(:get, template, route, tenant).each do |path, headers|
           status, body = visit(:get, path, headers:)
-          found = markers_in(body)
+          found = markers_in(answer_text(body))
           leaks << "#{path} (#{status}): #{found.first(3).join(', ')}" if found.any?
         end
       end
@@ -224,8 +224,8 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
         demo_tenants.each do |tenant|
           write_routes(tenant).each do |verb, path, template|
             status, body = visit(verb, path, params: body_for(template, path, tenant))
-            found = markers_in(body)
-            leaks << "#{verb.upcase} #{path} (#{status}): #{found.first(3).join(', ')}" if found.any?
+            found = markers_in(answer_text(body))
+            leaks << "#{tenant.slug}: #{verb.upcase} #{path} (#{status}): #{found.first(3).join(', ')}" if found.any?
             next if refused?(status, template) || NOT_REFUSED.key?(template)
 
             answered << "#{tenant.slug}: #{verb.upcase} #{template} (#{status}#{" #{redirect_path}" if redirect_path && status.is_a?(Integer)})"
@@ -692,6 +692,9 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
   end
 
   def markers_in(body) = names_in(body, leak_names) + pay_in(body)
+
+  # No redirect is followed, so a refusal's flash and Location are read here or never.
+  def answer_text(body) = [ body, response.location, *flash.to_h.values ].join("\n")
 
   def names_in(body, names) = names.select { body.include?(it) || body.include?(ERB::Util.html_escape(it)) }
 
