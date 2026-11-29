@@ -237,6 +237,21 @@ class TeamPlanning::BackfillSeatTest < ActiveSupport::TestCase
                  "the open seat's share is open until the hire arrives"
   end
 
+  should "start a placeholder by every seat it is placed in, even one that has no part left for it" do
+    full = build(seat_fte: 1, people: [ [ 1, 1 ] ])
+    later = seat_of(operation(Operations::TeamPlanning::SetPosition, scenario_id: @first, role_id: @e5.role_id, level_id: @e5.level_id,
+                                                                     unit_id: @engineering, fte: 0.5, basis: "new", target_start: "2027-07-01")[:position_id], 0.5)
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+    place(hire, [ [ full[:seat], 0.5 ], [ later[:seat], 0.5 ] ])
+    result = figures
+
+    assert_equal [ Date.new(2027, 7, 1)..STEP.end ] * 2, result[:cost].lines.select { it.seat_id == hire }.map(&:held),
+                 "the full seat gives no part, and the hire starts with the later seat in both"
+    assert_empty result[:cost].lines.select { it.seat_id == full[:seat] }, "the full seat has nothing open"
+    assert_consistent(result, later, "the later seat")
+    assert_equal [ 0, 1 ], timeline[:walk].drop(1).pluck(:hires), "hired in the step the later seat starts"
+  end
+
   [ [ :held, :recruiting ], [ :recruiting, :held ] ].each do |order|
     should "leave a placeholder half in a seat on hold unstarted, and its share of the other seat open all step, placed #{order.join(' then ')}" do
       seats = { held: seat_of(open_seat(0.5, hiring_status: "on_hold"), 0.5), recruiting: seat_of(open_seat(0.5, hiring_status: "recruiting"), 0.5) }
