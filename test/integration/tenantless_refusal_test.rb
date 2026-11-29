@@ -289,9 +289,8 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
     end.uniq
   end
 
-  # A made-up id, or for a constrained segment the first value its constraint allows.
   def segment_value(route, name)
-    constraint = route.requirements[name.to_sym]
+    constraint = route.path.requirements[name.to_sym]
     return SecureRandom.uuid unless constraint
 
     allowed = constraint.source.split("|").find { it.match?(/\A[\w-]+\z/) && constraint.match?(it) }
@@ -299,7 +298,7 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
   end
 
   def refused?
-    (response.status == 303 && response.location == root_url && flash[:alert].present?) || response.status == 403
+    response.status == 303 && response.location == root_url && flash[:alert] == ApplicationController::NO_TENANT_MESSAGE
   end
 
   # False for a route the refusal doesn't answer: an opt-out, or a controller outside ApplicationController.
