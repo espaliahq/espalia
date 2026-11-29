@@ -141,7 +141,7 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
     return unless left_out.positive?
 
     p(class: "mt-3 text-xs text-muted") do
-      "Former members count toward the #{@result.total} enrolled, and not toward these figures."
+      "Former members count in the cohort's #{@result.total}, and not in these figures."
     end
   end
 

@@ -35,7 +35,8 @@ module Views::CalibrationSessions::Glossary
       label: "Reports",
       definition: "How many of this rater's reports are in the session, and how " \
                   "many at-level cells they hold between them. Those cells are " \
-                  "the denominator for every percentage on this card."
+                  "the denominator for every percentage on this card. A former " \
+                  "member counts in Reports and holds no cells."
     },
     rated_cells: {
       label: "n",

@@ -146,7 +146,7 @@ class AssessmentCycles::CohortsControllerTest < ActionDispatch::IntegrationTest
       assert_includes response.body, "1 enrolled"
       assert_includes response.body, "Nobody is flagged"
       assert_not_includes response.body, "at risk"
-      assert_includes response.body, "Former members count toward the 1 enrolled, and not toward these figures."
+      assert_includes page.text, "Former members count in the cohort's 1, and not in these figures."
       assert_equal [ "0 of 0 · 0%" ] * 3, page.css("[role='progressbar']").map { it.previous_element.css("span").last.text }
       group = page.at_xpath("//span[normalize-space()='1 person']/ancestor::div[2]")
       assert group, "no Breakdown row"
