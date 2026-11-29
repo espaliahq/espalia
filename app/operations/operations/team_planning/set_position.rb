@@ -18,9 +18,9 @@ class Operations::TeamPlanning::SetPosition < Operations::Base
               "the position to the rules, which clears any label it had. hiring_status is not_started (the default), recruiting, " \
               "on_hold (recruiting paused: the seat is empty and gets no forecast start) or offer_accepted, which needs a " \
               "target_start. target_start is the date the seat is filled from. An open seat needs one, though a backfill, or a seat " \
-              "someone is leaving, can wait, as the leaver's leaving date sets the day. A seat " \
+              "someone leaves in this step, can wait, as the leaver's leaving date sets the day. A seat " \
               "left undated from before this rule counts from the day it opened, is forecast to start the unit's " \
-              "time_to_hire rule after that, and, unless it is a backfill or a seat someone is leaving, needs a target_start at its next edit. Give every field each time: the scenario's position becomes exactly this. Steps after " \
+              "time_to_hire rule after that, and, unless it is a backfill or a seat someone leaves in this step, needs a target_start at its next edit. Give every field each time: the scenario's position becomes exactly this. Steps after " \
               "the scenario, and its alternatives, inherit it unless they change it. Refused unless the caller " \
               "is one of the plan's editors."
   category :write
@@ -39,7 +39,7 @@ class Operations::TeamPlanning::SetPosition < Operations::Base
   parameter :target_start, String, allow_blank: false, schema: Operations::OrgGraph::DateParameter::DATE_SCHEMA
 
   UNDATED = "Give the seat a target start, the day it is filled from. An open seat needs one, though a backfill, " \
-            "or a seat someone is leaving, can wait."
+            "or a seat someone leaves in this step, can wait."
 
   # @return [Hash] `{ plan_id, scenario_id, position_id, role_id, level_id, unit_id, fte, basis, cost_centre, hiring_status, target_start, budget }`
   def perform

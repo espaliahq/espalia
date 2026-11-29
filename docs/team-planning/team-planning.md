@@ -228,11 +228,10 @@ organisation or for one unit.
   result is shown as a total for the unit.
 - **Hiring.** An open position has a hiring status (not started, hiring, offer made, on
   hold) and a target start date. Both are planned. Opening or editing a seat asks for
-  its target start. A backfill, or a seat someone is leaving, can wait: the leaver's
-  leaving date sets the day. Where no date is set, on a backfill nobody is linked to or a seat
-  opened before dates were asked for, the tenant's usual time to hire gives a forecast one,
-  never before today. A part waiting for its leaver's date gets no forecast until the date is
-  set. An archived plan reads the
+  its target start. A backfill, or a seat someone leaves in this step, can wait: the leaver's
+  leaving date sets the day. Any open part with no target start gets a forecast one from
+  the tenant's usual time to hire, never before today, once the day it opens is known. A part
+  waiting for its leaver's date gets no forecast until the date is set. An archived plan reads the
   day it was archived as today, so its forecast holds still. Cost starts on that date.
   Where a hiring system is connected it supplies the status.
 - **Ramp.** A new hire delivers less at first. The capacity model states how long a hire

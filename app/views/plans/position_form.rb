@@ -128,10 +128,10 @@ class Views::Plans::PositionForm < Views::Base
     end
   end
 
-  # Not `required`: a backfill, or a seat someone is leaving, may wait, and
+  # Not `required`: a backfill, or a seat someone leaves in this step, may wait, and
   # SetPosition gives the refusal that says so.
   def target_start_field
-    field(:target_start, "Target start", hint: "The day the seat is filled from. A backfill, or a seat someone is leaving, can leave it blank.") do
+    field(:target_start, "Target start", hint: "The day the seat is filled from. A backfill, or a seat someone leaves in this step, can leave it blank.") do
       input(id: id(:target_start), name: "position[target_start]", type: "date", value: @values[:target_start],
             class: Components::Kit::Field::INPUT, aria: { describedby: "#{id(:target_start)}-hint" },
             data: { position_form_target: "target_start" })
