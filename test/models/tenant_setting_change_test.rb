@@ -52,15 +52,18 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
       assert_equal({ "time_zone" => %w[UTC Europe/Paris], "min_group_size" => %w[5 7] }, history(tenant))
     end
 
-    should "record nothing when the save rolls back" do
-      tenant = create(:tenant)
+    should "record nothing when the save rolls back, and read the committed zone afterwards" do
+      tenant = tenant_in("UTC")
+      day = Date.new(2026, 11, 2)
 
       Tenant.transaction do
         tenant.update!(time_zone: "Europe/Paris")
+        assert_equal Time.find_zone("Europe/Paris").local(2026, 11, 2).end_of_day, tenant.end_of_day_then(day)
         raise ActiveRecord::Rollback
       end
 
       assert_equal({ "time_zone" => %w[UTC], "min_group_size" => %w[5] }, history(tenant))
+      assert_equal Time.utc(2026, 11, 2).end_of_day, tenant.end_of_day_then(day)
     end
   end
 

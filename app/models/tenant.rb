@@ -51,6 +51,7 @@ class Tenant < ApplicationRecord
 
   # `update_column`, `update_all` and raw SQL skip this; see docs/architecture/domain-models.md.
   after_save :record_setting_changes
+  after_rollback { @setting_history = nil }
 
   # Slack bot credentials for this workspace, set when a tenant admin installs
   # the Espalia Slack app. Encrypted JSON: { bot_token:, team_name:, installed_by: }.
