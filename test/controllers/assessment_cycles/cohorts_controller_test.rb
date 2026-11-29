@@ -133,6 +133,17 @@ class AssessmentCycles::CohortsControllerTest < ActionDispatch::IntegrationTest
         reset!
       end
     end
+
+    should "count a forgotten participant at risk without naming them" do
+      @cycle.update_columns(planned_end_at: 1.day.ago)
+      @report.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      sign_in @admin_user
+      get cohort_assessment_cycle_path(@cycle)
+
+      assert_response :success
+      assert_includes response.body, "1 participant is at risk"
+    end
   end
 
   context "viewer scope" do

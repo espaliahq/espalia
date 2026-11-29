@@ -136,17 +136,18 @@ class Views::AssessmentCycles::Cohort::ShowView < Views::Base
   end
 
   def needs_attention_card
-    at_risk = @result.participants.select(&:at_risk)
+    count = @result.at_risk_count
+    named = @result.participants.select(&:at_risk)
     render Components::Kit::Card.new(title: "Needs attention") do |card|
       card.body do
-        if at_risk.empty?
+        if count.zero?
           p(class: "text-sm text-muted") { "Nobody is flagged — the cohort is on track." }
         else
           p(class: "text-sm text-muted") do
-            "#{at_risk.size} #{at_risk.size == 1 ? "participant is" : "participants are"} at risk (past the deadline or idle)."
+            "#{count} #{count == 1 ? "participant is" : "participants are"} at risk (past the deadline or idle)."
           end
           ul(class: "mt-2 space-y-1") do
-            at_risk.first(8).each do |participant|
+            named.first(8).each do |participant|
               li(class: "text-sm text-muted") do
                 participant_name(participant)
                 span(class: "text-muted") { " · #{participant.role_name || "—"}" }
