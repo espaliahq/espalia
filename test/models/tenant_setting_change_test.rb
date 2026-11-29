@@ -152,11 +152,34 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
     end
   end
 
-  should "end a day still open in the old zone in the new one" do
-    tenant = tenant_in("America/Los_Angeles")
-    change_zone(tenant, "UTC", at: Time.utc(2026, 11, 18, 1))
+  context "a zone change made while a day is still open" do
+    should "end that day no earlier than the change" do
+      tenant = tenant_in("America/Los_Angeles")
+      change_zone(tenant, "UTC", at: Time.utc(2026, 11, 18, 1))
 
-    assert_equal Time.utc(2026, 11, 17).end_of_day, tenant.end_of_day_then(Date.new(2026, 11, 17))
+      assert_equal Time.utc(2026, 11, 18, 1), tenant.end_of_day_then(Date.new(2026, 11, 17))
+      ends = (Date.new(2026, 11, 15)..Date.new(2026, 11, 20)).map { tenant.end_of_day_then(it) }
+      assert_equal ends.sort, ends
+    end
+
+    should "give that day a length, when the zone jumps ahead by a day" do
+      tenant = tenant_in("Pacific/Pago_Pago")
+      change_zone(tenant, "Pacific/Kiritimati", at: Time.utc(2026, 11, 11, 5))
+
+      assert_operator tenant.end_of_day_then(Date.new(2026, 11, 9)), :<, tenant.end_of_day_then(Date.new(2026, 11, 10))
+      assert_equal Time.utc(2026, 11, 11, 5), tenant.end_of_day_then(Date.new(2026, 11, 10))
+    end
+
+    should "still hold everything learned before the change" do
+      tenant = tenant_in("America/Los_Angeles")
+      travel_to Time.utc(2026, 11, 18, 0, 59, 59)
+      learned = Time.current
+      before = tenant.end_of_day_then(Date.new(2026, 11, 17))
+      change_zone(tenant, "UTC", at: Time.utc(2026, 11, 18, 1))
+
+      assert_operator learned, :<=, before
+      assert_operator learned, :<=, tenant.end_of_day_then(Date.new(2026, 11, 17))
+    end
   end
 
   should "never end a day before the day ahead of it, when the zone moves by more than a day" do

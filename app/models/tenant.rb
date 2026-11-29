@@ -543,17 +543,17 @@ class Tenant < ApplicationRecord
     @setting_history ||= ActsAsTenant.with_tenant(self) { setting_changes.order(:changed_at, :id).to_a }.group_by(&:setting)
   end
 
-  # The zone in force at the end of a day. A change counts only if made before
-  # the day ended in the zone it replaced, so a day over in that zone never moves.
-  def zone_then(date)
+  # The end of a day in the zone in force at its end. A change counts only if
+  # made before the day ended in the zone it replaced, so a day over in that zone
+  # never moves, and a day still open then ends no earlier than the change.
+  def end_in_zone_then(date)
     first, *later = setting_history.fetch("time_zone", [])
-    later.reduce(known_zone(first&.value || time_zone)) do |zone, row|
-      break zone if row.changed_at > date.in_time_zone(zone).end_of_day
-      known_zone(row.value)
+    zone, changed_at = later.reduce([ known_zone(first&.value || time_zone), nil ]) do |(zone, changed_at), row|
+      break [ zone, changed_at ] if row.changed_at > date.in_time_zone(zone).end_of_day
+      [ known_zone(row.value), row.changed_at ]
     end
+    [ date.in_time_zone(zone).end_of_day, changed_at ].compact.max
   end
-
-  def end_in_zone_then(date) = date.in_time_zone(zone_then(date)).end_of_day
 
   def known_zone(name) = self.class.time_zone_known?(name) ? name : "UTC"
 
