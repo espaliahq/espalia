@@ -31,8 +31,9 @@ class Operations::Reporting::CycleCohort < Operations::Base
               "the funnel (its `enrolled` included), status counts, at-risk counts, percentages " \
               "and median leave them out, so `total` can exceed `funnel.enrolled`. Each group " \
               "gives its own `enrolled`, and a group of only former members has null aligned_pct " \
-              "and at_risk_count. Their row has " \
-              "former_member: true and every other field null. Returns no rating values."
+              "and at_risk_count. Divide a count from the funnel, status or at-risk figures by " \
+              "`enrolled`, never by `total`: `total` is the head count to report alongside. " \
+              "Their row has former_member: true and every other field null. Returns no rating values."
   category :read
   approval :none
 
