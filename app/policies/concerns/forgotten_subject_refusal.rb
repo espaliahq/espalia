@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
 # A forgotten person's development record is closed to everyone, admins
-# included. Each policy over that record asks this before its own rules, so
-# the three can't drift apart on it. The record exposes `person_id`, whether
-# it is an assignment, an evidence item or a comment.
+# included. The read predicates of AssessmentPolicy, EvidencePolicy and
+# PersonDevelopmentCommentPolicy call this before their own rules; writes rely
+# on the aggregate's refusal. The record exposes `person_id`, whether it is an
+# assignment, an evidence item or a comment.
 module ForgottenSubjectRefusal
   private
 
