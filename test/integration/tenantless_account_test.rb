@@ -234,6 +234,26 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
     assert_response :success, "the crawl should run signed in throughout"
   end
 
+  should "answer a real id and a made-up one alike, on every route with an id, in each tenant" do
+    before = fingerprints
+    differ = []
+    demo_tenants.each do |tenant|
+      crawl(tenant).each do |verb, path, template|
+        made_up = made_up(template, tenant)
+        next if path == made_up || path == destroy_user_session_path
+
+        params = body_for(template, path, tenant)
+        real = answer(verb, path, params)
+        fake = answer(verb, made_up, params)
+        differ << "#{tenant.slug}: #{verb.upcase} #{template}: #{real.inspect} for a real id, #{fake.inspect} for a made-up one" unless real == fake
+      end
+    end
+
+    assert_empty errors, "a tenantless request raised"
+    assert_empty differ, "a tenantless account could tell a real id from a made-up one"
+    assert_equal before, fingerprints, "a tenantless request changed a table"
+  end
+
   should "find tenant names on the same pages for a member, so the check above can fail" do
     delete destroy_user_session_path
     post user_session_path, params: { user: { email: "marisol@nullisland.example", password: ExampleSeed::PASSWORD } }
@@ -521,6 +541,21 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
       parent = [ collection, value, *(source.first(2) if source.is_a?(Array)) ]
       "#{collection}/#{value || SecureRandom.uuid_v7}"
     end
+  end
+
+  # The route with a new UUID in place of each id, so no seeded row matches it.
+  def made_up(template, tenant)
+    template.gsub(%r{(\w+)/:(\w+)}) do
+      collection, param = Regexp.last_match.captures
+      "#{collection}/#{special(param, tenant) || SecureRandom.uuid_v7}"
+    end
+  end
+
+  # No redirect is followed, so a response's flash would still be readable on the next request; a visit home spends it.
+  def answer(verb, path, params)
+    get root_path if session["flash"]
+    status, = visit(verb, path, params:)
+    [ status, response.location, flash.to_h ]
   end
 
   def special(param, tenant)
