@@ -155,7 +155,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
     "/planning/:id/budget/lines/:budget_line_id/edit" => "a line is changed in the scenario the Budget tab shows"
   }.freeze
 
-  # Seeded pay figures, each also looked for with a thousands separator.
+  # Seeded pay figures, each also looked for with a thousands separator and in the cost marks' short form.
   PAY = %w[92417 84211].freeze
 
   # The routes a tenant's own planner should reach, and the planner's password.
@@ -478,7 +478,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
       .map { "#{label(tenant)} #{it}" }
   end
 
-  def pay_figures = PAY + PAY.map { it.to_i.to_fs(:delimited) }
+  def pay_figures = PAY + PAY.map { it.to_i.to_fs(:delimited) } + PAY.map { "#{(it.to_i / 1000.0).round(1)}k" }
 
   def errors = @errors ||= []
 
