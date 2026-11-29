@@ -52,7 +52,7 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
       assert_equal({ "time_zone" => %w[UTC Europe/Paris], "min_group_size" => %w[5 7] }, history(tenant))
     end
 
-    should "record nothing when the save rolls back, and read the committed zone afterwards" do
+    should "record nothing when the save rolls back, and end a day in the committed zone afterwards" do
       tenant = tenant_in("UTC")
       day = Date.new(2026, 11, 2)
 
