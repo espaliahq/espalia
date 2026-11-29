@@ -8,5 +8,9 @@ module ForgottenSubjectRefusal
   private
 
   # @return [Boolean] whether the person the record is about has been forgotten
-  def subject_forgotten? = Person.forgotten.exists?(id: record.person_id)
+  def subject_forgotten?
+    return @subject_forgotten unless @subject_forgotten.nil?
+
+    @subject_forgotten = Person.forgotten.exists?(id: record.person_id)
+  end
 end
