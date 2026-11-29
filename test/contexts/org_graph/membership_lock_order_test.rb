@@ -77,13 +77,11 @@ class OrgGraph::MembershipLockOrderTest < ActiveSupport::TestCase
   # raised to an exclusive one, can deadlock against a retire.
   def assert_structure_first(taken, write)
     held = nil
-    person_seen = false
     taken.each do |stream, mode|
       if stream == :person
-        person_seen = true
+        flunk "#{write}: a person's lock before the structure's in #{taken.inspect}" if held.nil?
         next
       end
-      flunk "#{write}: a person's lock before the structure's in #{taken.inspect}" if person_seen && held.nil?
       flunk "#{write}: the structure's shared lock raised to exclusive in #{taken.inspect}" if held == :shared && mode == :exclusive
       held = :exclusive if mode == :exclusive
       held ||= :shared
