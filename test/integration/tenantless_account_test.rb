@@ -197,8 +197,9 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
     before = fingerprints
     leaks = []
     demo_tenants.each do |tenant|
-      get_routes(tenant).each do |path|
-        status, body = visit(:get, path)
+      get_routes(tenant).each do |template, path|
+        path, headers = page_request(template, path, tenant)
+        status, body = visit(:get, path, headers:)
         found = markers_in(body)
         leaks << "#{path} (#{status}): #{found.first(3).join(', ')}" if found.any?
       end
@@ -274,8 +275,8 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
       seen = Set.new
       pay_seen = false
       failed = planning_and_org_routes(tenant).filter_map do |template, path|
-        path = "#{path}?scenario=#{seeded_id(":scenario_id", "scenarios", nil, tenant)}" if SCENARIO_PAGES.key?(template)
-        status, body = visit(:get, path, headers: (FRAMES[template] && { "Turbo-Frame" => FRAMES[template] }))
+        path, headers = page_request(template, path, tenant)
+        status, body = visit(:get, path, headers:)
         seen.merge(names_in(body, planning_names(tenant)))
         pay_seen ||= pay_in(body).any?
         next if status == 200 || (MEMBER_REDIRECTS.key?(template) && [ 302, 303 ].include?(status))
@@ -513,8 +514,14 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
     end
   end
 
-  def get_routes(tenant) = crawl(tenant).filter_map { |verb, path| path if verb == :get }
+  def get_routes(tenant) = crawl(tenant).filter_map { |verb, path, template| [ template, path ] if verb == :get }
   def write_routes(tenant) = crawl(tenant).reject { |verb, path| verb == :get || path == destroy_user_session_path }
+
+  # A page's path and headers as its own planner asks for it, with the scenario and the frame.
+  def page_request(template, path, tenant)
+    path = "#{path}?scenario=#{seeded_id(":scenario_id", "scenarios", nil, tenant)}" if SCENARIO_PAGES.key?(template)
+    [ path, (FRAMES[template] && { "Turbo-Frame" => FRAMES[template] }) ]
+  end
 
   def planning_and_org_routes(tenant)
     crawl(tenant).filter_map { |verb, path, template| [ template, path ] if verb == :get && template.match?(PLANNING_AND_ORG) }
