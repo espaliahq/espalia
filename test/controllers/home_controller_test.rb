@@ -180,6 +180,23 @@ class HomeControllerTest < ActionDispatch::IntegrationTest
       assert_includes response.body, 'data-turbo-frame="_top"'
     end
 
+    should "not count a forgotten report as awaiting the manager" do
+      ActsAsTenant.with_tenant(@tenant) do
+        report = create(:person, tenant: @tenant, name: Person::FORMER_MEMBER, email: nil,
+          forgotten_at: Time.current, manager: @person)
+        create(:assessment_cycle_enrollment,
+          tenant: @tenant, cycle: @cycle, person_id: report.id, status: "enrolled")
+        create(:assessment_cycle_progress,
+          tenant: @tenant, cycle: @cycle, person_id: report.id, status: "started")
+      end
+
+      sign_in @user
+      get home_card_path(card: "awaiting_you", key: "default")
+
+      assert_not_includes response.body, Person::FORMER_MEMBER
+      assert_not_includes response.body, "Review team"
+    end
+
     should "render the evidence-requests card frame for a viewer with a pending incoming request" do
       ActsAsTenant.with_tenant(@tenant) do
         asker = create(:person, tenant: @tenant, name: "Asker One")
