@@ -267,12 +267,16 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
       assert_select "#{item} button", text: "Withdraw", count: 0
     end
 
-    should "keep feedback about a forgotten person on its author's hub" do
+    should "keep feedback about a forgotten person on its author's hub, with no Edit and no name" do
       forget!(@assessee)
       sign_in @peer_user
 
       get evidence_conversation_path(@assessee.id)
-      assert_select "##{EvidenceItem.dom_id(@unplaced_id)}", text: /Ran the incident call calmly\./
+      item = "##{EvidenceItem.dom_id(@unplaced_id)}"
+      assert_select item, text: /Ran the incident call calmly\./
+      assert_select "#{item} button", text: "Edit", count: 0
+      assert_select "[data-testid='conversation-thread'] h2", text: Person::FORMER_MEMBER
+      assert_no_match(/Alex/, response.body)
     end
 
     should "show feedback a forgotten person wrote to its living subject and their manager, under Former member" do
