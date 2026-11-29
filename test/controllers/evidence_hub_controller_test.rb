@@ -279,6 +279,26 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
       assert_no_match(/Alex/, response.body)
     end
 
+    should "let the author withdraw feedback about a forgotten person from the hub's button, and land back on the thread" do
+      forget!(@assessee)
+      sign_in @peer_user
+      thread = evidence_conversation_path(@assessee.id)
+      item = "##{EvidenceItem.dom_id(@unplaced_id)}"
+
+      get thread
+      assert_select "#{item} form[action='#{evidence_item_path(@unplaced_id)}'] button", text: "Withdraw"
+
+      delete evidence_item_path(@unplaced_id), headers: { "Referer" => "http://www.example.com#{thread}" }
+      assert_redirected_to thread
+      follow_redirect!
+
+      assert_response :ok
+      assert_includes Nokogiri::HTML5(response.body).text, "Feedback withdrawn."
+      assert_select item, count: 0
+      assert_no_match(/Alex/, response.body)
+      ActsAsTenant.with_tenant(@tenant) { assert EvidenceItem.find(@unplaced_id).withdrawn? }
+    end
+
     should "show feedback a forgotten person wrote to its living subject and their manager, under Former member" do
       forget!(@peer)
 
