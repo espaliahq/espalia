@@ -9,6 +9,16 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
     rows.group_by(&:first).transform_values { it.map(&:last) }
   end
 
+  def tenant_in(zone)
+    travel_to Time.utc(2026, 11, 1, 12)
+    create(:tenant, time_zone: zone)
+  end
+
+  def change_zone(tenant, zone, at:)
+    travel_to at, with_usec: true
+    tenant.update!(time_zone: zone)
+  end
+
   def smallest_group(tenant, size)
     config = tenant.comparison_config.dup
     config.min_group_size = size
@@ -106,6 +116,47 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
 
       assert_equal Time.find_zone("Europe/Paris").local(2026, 4, 15).end_of_day, @tenant.reload.end_of_day_then(Date.new(2026, 4, 15))
     end
+  end
+
+  context "a zone change made once a day is over" do
+    should "leave that day's end where it was" do
+      tenant = tenant_in("UTC")
+      change_zone(tenant, "America/Los_Angeles", at: Time.utc(2026, 11, 18, 1))
+
+      assert_equal Time.utc(2026, 11, 17).end_of_day, tenant.end_of_day_then(Date.new(2026, 11, 17))
+    end
+
+    should "leave a day alone that no change reached, however far the new zone runs behind" do
+      tenant = tenant_in("Pacific/Kiritimati")
+      change_zone(tenant, "America/Los_Angeles", at: Time.utc(2026, 11, 17, 20))
+
+      assert_equal Time.find_zone("Pacific/Kiritimati").local(2026, 11, 17).end_of_day, tenant.end_of_day_then(Date.new(2026, 11, 17))
+    end
+
+    should "judge a second change by the zone the first one set" do
+      tenant = tenant_in("UTC")
+      change_zone(tenant, "Pacific/Kiritimati", at: Time.utc(2026, 11, 10, 12))
+      change_zone(tenant, "America/Los_Angeles", at: Time.utc(2026, 11, 17, 12))
+
+      assert_equal Time.find_zone("Pacific/Kiritimati").local(2026, 11, 17).end_of_day, tenant.end_of_day_then(Date.new(2026, 11, 17))
+    end
+
+    should "count a change made at the day's last instant, and not one made just after" do
+      at_close = tenant_in("UTC")
+      change_zone(at_close, "America/Los_Angeles", at: Time.utc(2026, 11, 17).end_of_day)
+      after_close = tenant_in("UTC")
+      change_zone(after_close, "America/Los_Angeles", at: Time.utc(2026, 11, 18))
+
+      assert_equal Time.find_zone("America/Los_Angeles").local(2026, 11, 17).end_of_day, at_close.end_of_day_then(Date.new(2026, 11, 17))
+      assert_equal Time.utc(2026, 11, 17).end_of_day, after_close.end_of_day_then(Date.new(2026, 11, 17))
+    end
+  end
+
+  should "end a day still open in the old zone in the new one" do
+    tenant = tenant_in("America/Los_Angeles")
+    change_zone(tenant, "UTC", at: Time.utc(2026, 11, 18, 1))
+
+    assert_equal Time.utc(2026, 11, 17).end_of_day, tenant.end_of_day_then(Date.new(2026, 11, 17))
   end
 
   should "never end a day before the day ahead of it, when the zone moves by more than a day" do

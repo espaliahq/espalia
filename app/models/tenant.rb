@@ -543,11 +543,14 @@ class Tenant < ApplicationRecord
     @setting_history ||= ActsAsTenant.with_tenant(self) { setting_changes.order(:changed_at, :id).to_a }.group_by(&:setting)
   end
 
-  # The zone in force at the end of a day, judged by each zone's own end of it.
+  # The zone in force at the end of a day. A change counts only if made before
+  # the day ended in the zone it replaced, so a day already over never moves.
   def zone_then(date)
-    rows = setting_history.fetch("time_zone", [])
-    zone = rows.reverse.find { |row| row.changed_at <= date.in_time_zone(known_zone(row.value)).end_of_day }&.value
-    known_zone(zone || rows.first&.value || time_zone)
+    first, *later = setting_history.fetch("time_zone", [])
+    later.reduce(known_zone(first&.value || time_zone)) do |zone, row|
+      break zone if row.changed_at > date.in_time_zone(zone).end_of_day
+      known_zone(row.value)
+    end
   end
 
   def end_in_zone_then(date) = date.in_time_zone(zone_then(date)).end_of_day
