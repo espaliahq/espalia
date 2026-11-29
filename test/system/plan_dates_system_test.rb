@@ -23,7 +23,7 @@ class PlanDatesSystemTest < ApplicationSystemTestCase
       @q2 = call(Operations::TeamPlanning::ForkScenario, plan_id: @plan_id, parent_id: @q1, relation: "then", name: "Q2 settle",
                                                          ends_on: "2027-06-30")[:scenario_id]
       @position = ->(fte) do
-        call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @q1, role_id: engineer.role_id,
+        call(UndatedSeat, plan_id: @plan_id, scenario_id: @q1, role_id: engineer.role_id,
                                                     level_id: senior.level_id, unit_id: payments, fte:, basis: "new")
         call(Operations::TeamPlanning::History, plan_id: @plan_id, scenario_id: @q1)[:entries].last[:event_id]
       end

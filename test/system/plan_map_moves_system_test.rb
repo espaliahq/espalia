@@ -31,7 +31,7 @@ class PlanMapMovesSystemTest < ApplicationSystemTestCase
     @plan_id = call(Operations::TeamPlanning::CreatePlan, @planner, name: "Pay review 2027", base_on: (Date.current + 1).iso8601)[:plan_id]
     @q1 = call(Operations::TeamPlanning::ForkScenario, @planner, plan_id: @plan_id, relation: "then", name: "Q1 hires",
                                                                  ends_on: (Date.current + 120).iso8601)[:scenario_id]
-    @position = call(Operations::TeamPlanning::SetPosition, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id,
+    @position = call(UndatedSeat, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id,
                                                                       level_id: @e2.level_id, unit_id: @payments, fte: 1, basis: "backfill")[:position_id]
     sign_in_as(@planner.user)
   end
@@ -101,7 +101,8 @@ class PlanMapMovesSystemTest < ApplicationSystemTestCase
         assert_no_sideways_overflow
       end
 
-      should "open a position in a unit" do
+      should "open a position in a unit from its target start, asking for one first" do
+        starts = Date.current + 30
         visit_q1
         wait_for_stimulus "position-form"
         click_selector_with_js_fallback("button[aria-label='Open a position in Growth']", expect_text: "Opening a position in Growth")
@@ -110,6 +111,10 @@ class PlanMapMovesSystemTest < ApplicationSystemTestCase
           js_fill_in "FTE", with: "0.5"
           choose "New: planned budget"
         end
+        click_button_with_js_fallback("Open position", expect_text: "Give the seat a target start")
+        assert_no_sideways_overflow
+
+        within("#open-position-modal") { js_fill_in "Target start", with: starts.iso8601 }
         click_button_with_js_fallback("Open position", expect_text: "Position opened.")
 
         within(unit("Growth")) { assert_text "New position: Software Engineer" }
@@ -167,7 +172,7 @@ class PlanMapMovesSystemTest < ApplicationSystemTestCase
       end
 
       should "name positions that read alike the same way on the map and in Move…" do
-        twin = call(Operations::TeamPlanning::SetPosition, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id,
+        twin = call(UndatedSeat, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id,
                                                                      level_id: @e2.level_id, unit_id: @payments, fte: 1, basis: "backfill")[:position_id]
         open_move("Cy Loose")
         within("#move-person-modal") do

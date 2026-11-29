@@ -53,9 +53,16 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
     as_tenant { operation.call(context: context_for(@planner), params: { plan_id: @plan_id, scenario_id:, **params }.compact) }
   end
 
-  def open_position(level: @e5, unit_id: @payments, fte: 1, basis: "new", cost_centre: nil)
-    operation(Operations::TeamPlanning::SetPosition, role_id: level.role_id, level_id: level.level_id, unit_id:, fte:, basis:, cost_centre:)[:position_id]
+  def open_position(level: @e5, unit_id: @payments, fte: 1, basis: "new", cost_centre: nil, **hiring)
+    operation(UndatedSeat, role_id: level.role_id, level_id: level.level_id, unit_id:, fte:, basis:, cost_centre:,
+                                                     **hiring)[:position_id]
   end
+
+  def budget(scenario_id = @year)
+    as_tenant { TeamPlanning::Budget.new(context: context_for(@planner), plan: TeamPlanningPlan.find(@plan_id), scenario_id:).call }
+  end
+
+  def priced(position_id) = cost.lines.select { it.position_id == position_id }.map { [ it.held, it.amount.positive? ] }
 
   def line(**attributes) = as_tenant { BudgetLine.create!(**YEAR, **attributes).id }
 
@@ -347,6 +354,83 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
     report = funding
     assert_equal Date.new(2026, 1, 1), of(report, undated).starts_on, "Cy, with no date, opens it all step"
     assert_equal Date.new(2026, 1, 1), of(report, part_open).starts_on, "Brook opens 0.8 of it; the rest is held all step"
+  end
+
+  should "take an open seat's head from its target start, and none in a period it starts after, as the cost read prices it" do
+    line
+    april = open_position(target_start: "2026-04-01")
+    next_year = open_position(target_start: "2027-02-01")
+
+    report = funding
+    assert_equal Date.new(2026, 4, 1), of(report, april).starts_on
+    assert_nil of(report, next_year), "it takes no head in 2026"
+    assert_equal [ 1, 1 ], [ budget.totals.funded_heads.positions, budget.totals.funded_heads.fte ]
+    assert_equal [ [ Date.new(2026, 4, 1)..Date.new(2026, 12, 31), true ] ], priced(april)
+    assert_equal [ [ nil, false ] ], priced(next_year)
+  end
+
+  should "keep the head of a seat on hold, though the cost read prices nothing for it" do
+    budget_line = line
+    held = open_position(hiring_status: "on_hold", target_start: "2026-03-01")
+
+    report = funding
+    assert_equal Date.new(2026, 3, 1), of(report, held).starts_on
+    assert_predicate of(report, held), :funded?
+    assert_equal [ 1, 1 ], [ budget.totals.funded_heads.positions, budget.totals.funded_heads.fte ]
+    assert_equal [ [ nil, false ] ], priced(held), "on hold, it is never priced"
+    assert_equal({}, budget.lines.find { it.line.id == budget_line }.funded, "so it draws no money")
+  end
+
+  def hire(position_id, fte: 1)
+    operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte:)[:placeholder_id].tap do
+      operation(Operations::TeamPlanning::SetAssignment, person_id: it, placements: [ { position_id:, allocation: 1 } ])
+    end
+  end
+
+  should "take a seat's head from the period's start once a person is in post, whatever its target start" do
+    line
+    seat = open_position(target_start: "2026-07-01")
+    fill(seat, @cy)
+
+    assert_equal Date.new(2026, 1, 1), of(funding, seat).starts_on
+  end
+
+  should "take the head of a seat only a placeholder holds from its target start, as an open seat's" do
+    line
+    july = open_position(target_start: "2026-07-01")
+    next_year = open_position(target_start: "2027-02-01")
+    [ july, next_year ].each { hire(it) }
+
+    report = funding
+    assert_equal Date.new(2026, 7, 1), of(report, july).starts_on, "the head counts from the target start, not 1 Jan"
+    assert_nil of(report, next_year), "it takes no head in 2026"
+  end
+
+  should "take a seat's head from the period's start when a person shares it with a placeholder" do
+    line
+    seat = open_position(target_start: "2026-07-01")
+    fill(seat, @brook)
+    hire(seat, fte: 0.2)
+
+    assert_equal Date.new(2026, 1, 1), of(funding, seat).starts_on, "Brook's 0.8 is in use from the start"
+  end
+
+  should "keep the head of a seat on hold from its target start, though the placeholder in it never starts" do
+    line
+    held = open_position(hiring_status: "on_hold", target_start: "2026-03-01")
+    hire(held)
+
+    report = funding
+    assert_equal Date.new(2026, 3, 1), of(report, held).starts_on
+    assert_predicate of(report, held), :funded?
+    assert_equal [ [ nil, false ] ], priced(held).uniq, "on hold, neither the seat nor the hire is priced"
+  end
+
+  should "take a backfill's head from its target start when that falls after its leaver goes" do
+    seat = open_position(basis: "backfill", target_start: "2026-09-01")
+    operation(Operations::TeamPlanning::SetDeparture, person_id: @cy.id, position_id: seat, leaves_on: "2026-06-30")
+
+    assert_equal Date.new(2026, 9, 1), of(funding, seat).starts_on
   end
 
   should "list a line's positions filled first, then backfills, then other open ones, each by the day it is first held" do

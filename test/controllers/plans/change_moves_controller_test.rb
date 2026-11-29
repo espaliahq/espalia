@@ -71,8 +71,8 @@ class Plans::ChangeMovesControllerTest < ActionDispatch::IntegrationTest
         role = create(:framework_role, tenant: @tenant, name: "Software Engineer")
         two, three = [ 2, 3 ].map { create(:framework_level, tenant: @tenant, role_id: role.role_id, ordinal: it, title: "Engineer #{it}").level_id }
         opened = { plan_id: @plan_id, role_id: role.role_id, unit_id: payments, fte: 1, basis: "new" }
-        position = call(Operations::TeamPlanning::SetPosition, **opened, scenario_id: @q1, level_id: two)[:position_id]
-        call(Operations::TeamPlanning::SetPosition, **opened, scenario_id: @q2, position_id: position, level_id: three)
+        position = call(UndatedSeat, **opened, scenario_id: @q1, level_id: two)[:position_id]
+        call(UndatedSeat, **opened, scenario_id: @q2, position_id: position, level_id: three)
       end
 
       get timeline_plan_path(@plan_id, scenario: @q2)

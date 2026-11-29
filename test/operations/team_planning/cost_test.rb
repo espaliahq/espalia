@@ -60,7 +60,8 @@ class Operations::TeamPlanning::CostTest < ActiveSupport::TestCase
 
   should "give totals, units and cost centres as decimal strings beside the baseline, without any seat's working" do
     position_id = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @year, role_id: @engineer.role_id,
-                                                               level_id: @e5.level_id, unit_id: @payments, fte: 0.5, basis: "new")[:position_id]
+                                                               level_id: @e5.level_id, unit_id: @payments, fte: 0.5, basis: "new",
+                                                               target_start: "2026-01-01")[:position_id]
     result = cost
 
     assert_equal({ starts_on: "2026-01-01", ends_on: "2026-12-31", open_ended: false, horizon_months: nil }, result[:period])
@@ -306,7 +307,7 @@ class Operations::TeamPlanning::CostTest < ActiveSupport::TestCase
 
   should "give the run rate on the scenario's last day, with its units and cost centres adding up to it" do
     call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @year, role_id: @engineer.role_id,
-                                                 level_id: @e5.level_id, unit_id: @payments, fte: 0.5, basis: "new")
+                                                 level_id: @e5.level_id, unit_id: @payments, fte: 0.5, basis: "new", target_start: "2026-01-01")
     at_end = cost[:run_rate_at_end]
 
     assert_equal "2026-12-31", at_end[:on]

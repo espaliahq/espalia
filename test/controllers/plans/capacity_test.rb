@@ -49,7 +49,7 @@ class Plans::CapacityTest < ActionDispatch::IntegrationTest
   end
 
   def hire_into_growth
-    call(Operations::TeamPlanning::SetPosition, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id,
+    call(UndatedSeat, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @engineer.role_id,
                                                           level_id: @e5.level_id, unit_id: @growth, fte: 1, basis: "new")
   end
 

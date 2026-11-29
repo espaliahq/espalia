@@ -617,7 +617,8 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     should "refuse to change, cut, add or draw on a line outside the plan's cost centres, without naming it" do
       line = { plan_id: @plan_id, scenario_id: @h1, starts_on: "2026-01-01", ends_on: "2026-12-31", origin: "new", amount: "5", currency: "EUR", period: "year" }
       seat = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @h1, role_id: @engineer.role_id,
-                                                         level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "new")[:position_id]
+                                                         level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "new",
+                                                         target_start: BASE_ON.iso8601)[:position_id]
       unknown = [
         -> { call(Operations::TeamPlanning::SetBudgetLine, **line, budget_line_id: @lines["Field Sales"], cost_centre: "Field Sales") },
         -> { call(Operations::TeamPlanning::SetBudgetLine, **line, budget_line_id: @lines["Field Sales"], cost_centre: "Platform") },
@@ -641,7 +642,8 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     should "refuse a write on a line outside the plan exactly as on an id no line has, so a write can't confirm it exists" do
       line = { plan_id: @plan_id, scenario_id: @h1, starts_on: "2026-01-01", ends_on: "2026-12-31", origin: "new", amount: "5", currency: "EUR", period: "year" }
       seat = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @h1, role_id: @engineer.role_id,
-                                                         level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "new")[:position_id]
+                                                         level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "new",
+                                                         target_start: BASE_ON.iso8601)[:position_id]
       as_tenant { handler.set_change(@plan_id, TeamPlanning::Events::BudgetLineCut, scenario_id: @h1, subject_id: @lines["Revenue"], end_state: { tenant_line: true }) }
       gone_level = SecureRandom.uuid_v7
       as_tenant { BudgetLine.where(id: @lines.values_at("Field Sales", "Revenue")).update_all(level_id: gone_level) }
@@ -688,7 +690,8 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
       assert_includes resolve(@plan_id, @h1).budget_lines.map(&:id), @lines["Platform"]
 
       seat = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @h1, role_id: @engineer.role_id,
-                                                         level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "new")[:position_id]
+                                                         level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "new",
+                                                         target_start: BASE_ON.iso8601)[:position_id]
       call(Operations::TeamPlanning::SetPositionFunding, plan_id: @plan_id, scenario_id: @h1, position_id: seat, draws: [ { budget_line_id: @lines["Platform"] } ])
       call(Operations::TeamPlanning::SetBudgetLine, **line, budget_line_id: @lines["Platform"], cost_centre: "Platform", amount: "6")
       call(Operations::TeamPlanning::CutBudgetLine, plan_id: @plan_id, scenario_id: @h1, budget_line_id: @lines["Platform"])
@@ -734,7 +737,8 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
 
     should "leave no funding naming a line outside the plan, though an older change funded a seat from it or cut it" do
       seat = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @h1, role_id: @engineer.role_id,
-                                                         level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "new")[:position_id]
+                                                         level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "new",
+                                                         target_start: BASE_ON.iso8601)[:position_id]
       fund = -> { handler.set_change(@plan_id, TeamPlanning::Events::PositionFundingSet, scenario_id: @h1, subject_id: seat,
                                                                                           end_state: { draws: [ { budget_line_id: @lines["Revenue"] } ] }) }
       reads = lambda do
@@ -840,7 +844,8 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
   should "refuse to place a unit or position outside the scope, or to change one the plan doesn't cover" do
     teams = resolve(@plan_id, @h1).units.find { it.id == @payments }.level_id
     assert_equal POSITION_OUTSIDE, refusal { call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @h1, role_id: @engineer.role_id,
-                                                                                         level_id: @e5.level_id, unit_id: @sales, fte: 1, basis: "new") }
+                                                                                         level_id: @e5.level_id, unit_id: @sales, fte: 1, basis: "new",
+                                                                                         target_start: "2026-07-01") }
     assert_equal UNIT_OUTSIDE, refusal { call(Operations::TeamPlanning::SetUnit, plan_id: @plan_id, scenario_id: @h1, name: "Labs", top_level: true, level_id: @departments) }
     assert_equal UNIT_OUTSIDE, refusal { call(Operations::TeamPlanning::SetUnit, plan_id: @plan_id, scenario_id: @h1, unit_id: @payments, top_level: true) }
 
@@ -866,7 +871,8 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     set_scope(@plan_id, [ @engineering, @sales ])
     line_id = SecureRandom.uuid_v7
     seat = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @h1, role_id: @engineer.role_id,
-                                                       level_id: @e5.level_id, unit_id: @sales, fte: 1, basis: "new")[:position_id]
+                                                       level_id: @e5.level_id, unit_id: @sales, fte: 1, basis: "new",
+                                                       target_start: BASE_ON.iso8601)[:position_id]
     as_tenant do
       handler.set_change(@plan_id, TeamPlanning::Events::PositionFundingSet, scenario_id: @h1, subject_id: seat,
                                                                              end_state: { draws: [ { budget_line_id: line_id, share: "1" } ] })
@@ -892,7 +898,8 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
   should "refuse to undo a clear that would bring back a position a narrower plan no longer covers" do
     set_scope(@plan_id, [ @engineering, @sales ])
     seat = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @h1, role_id: @engineer.role_id,
-                                                       level_id: @e5.level_id, unit_id: @sales, fte: 1, basis: "new")[:position_id]
+                                                       level_id: @e5.level_id, unit_id: @sales, fte: 1, basis: "new",
+                                                       target_start: BASE_ON.iso8601)[:position_id]
     call(Operations::TeamPlanning::ClearChange, plan_id: @plan_id, scenario_id: @h1, subject_id: seat, facet: "position")
     set_scope(@plan_id, [ @engineering ])
 
@@ -992,7 +999,8 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     outside_seat = sales_seat(@h1)
     [ @plan_id, @whole_id ].zip([ @h1, @whole_h1 ]).each do |plan_id, scenario_id|
       seat = plan_id == @plan_id ? outside_seat : call(Operations::TeamPlanning::SetPosition, plan_id:, scenario_id:, role_id: @engineer.role_id,
-                                                                                         level_id: @e5.level_id, unit_id: @sales, fte: 1, basis: "new")[:position_id]
+                                                                                         level_id: @e5.level_id, unit_id: @sales, fte: 1, basis: "new",
+                                                                                         target_start: BASE_ON.iso8601)[:position_id]
       call(Operations::TeamPlanning::SetReportingLine, plan_id:, scenario_id:, person_id: @ada.id, manager_position_id: seat)
     end
 

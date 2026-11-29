@@ -27,9 +27,14 @@
 # open ones replacing a leaver, as that budget is already committed, then
 # other open ones, each group by the day it is first held, then by id.
 #
-# Positions are the resolved map's held in the period, the same ones
-# {TeamPlanning::Cost} prices, each at its whole FTE, so funded and unfunded always add up to its
-# positions and their FTE.
+# Positions are the resolved map's that take a head in the period, each at
+# its whole FTE, so funded and unfunded always add up to its positions and
+# their FTE. An open seat takes its head from its target start, or the day it
+# opens when undated, and keeps it while recruiting is on hold, though
+# {TeamPlanning::Cost} prices nothing for it then
+# ([#475](https://github.com/espaliahq/espalia/issues/475)). A seat only
+# placeholders hold counts as open; one with a person in post holds the
+# whole period.
 #
 # @example
 #   TeamPlanning::Funding.new(context:, plan:, scenario_id:).call.totals
@@ -225,29 +230,23 @@ class TeamPlanning::Funding
     position.basis == "backfill" || backfills.key?(position.id) ? "backfill" : "open"
   end
 
-  # The first day any part of it is held, as {TeamPlanning::Cost} opens it:
-  # each leaver it replaces opens their FTE the day after they go, or all
-  # step without a date, and FTE no leaver here opens is held all step.
+  # The first day any open part of it takes a head, by
+  # {TeamPlanning::SeatStart#counts_from}: a seat dated later than the period
+  # takes none in it. One with a person in post, or a part counted from before
+  # any step, holds the whole period.
   def first_held(position)
-    return @period.begin if occupants.key?(position.id)
+    return @period.begin if in_post?(position)
 
-    open = Rational(position.fte.to_s)
-    leavers = @map.people.select { it.leaving? && it.backfill_id == position.id }
-                  .map { [ fte_of(it), TeamPlanning::Events::DepartureSet.leaving_date(it.departure[:leaves_on]) ] }
-    starts = leavers.sort_by { |_, last| last || Date.new(0) }.filter_map do |fte, last|
-      fte = [ fte, open ].min
-      next unless fte.positive?
-
-      open -= fte
-      last ? last + 1 : @period.begin
-    end
-    starts << @period.begin if open.positive?
-    starts.min
+    parts = openings.fetch(position.id, [])
+    parts.map { |_, _, start| start.counts_from || @period.begin }.min || @period.begin
   end
 
-  def fte_of(member)
-    fte = member.planned_or_own(:fte)
-    fte == TeamPlanning::Baseline::UNKNOWN || fte.nil? ? 1r : Rational(fte.to_s)
+  def in_post?(position) = occupants.fetch(position.id, []).any? { |person, _| !person.placeholder? }
+
+  # A placeholder is a planned hire, so a seat it holds takes its head as the
+  # open seat it is until then.
+  def openings
+    @openings ||= TeamPlanning::SeatStart.openings(@map.with(people: @map.people.reject(&:placeholder?))).group_by { |position, _, _| position.id }
   end
 
   def location_of(position)

@@ -60,7 +60,7 @@ class Operations::TeamPlanning::AssignmentsTest < ActiveSupport::TestCase
   def units_of(scenario_id, person) = places(scenario_id, person).pluck(:unit_id)
 
   def open_position(scenario_id, unit_id: @payments, **params)
-    call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id:, role_id: @engineer.role_id,
+    call(UndatedSeat, plan_id: @plan_id, scenario_id:, role_id: @engineer.role_id,
                                                 level_id: @e2.level_id, unit_id:, fte: 1, basis: "new", **params)[:position_id]
   end
 

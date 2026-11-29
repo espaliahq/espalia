@@ -10,7 +10,7 @@
 # so the controller sends only the fields the editor changed, and an edit
 # made meanwhile to another field survives.
 class Views::Plans::PositionForm < Views::Base
-  FIELDS = %i[unit_id level_id fte basis cost_centre].freeze
+  FIELDS = %i[unit_id level_id fte basis target_start cost_centre].freeze
   BASES = { "backfill" => "Backfill: committed budget", "new" => "New: planned budget" }.freeze
 
   # @param mode [Symbol] :open or :edit
@@ -52,6 +52,7 @@ class Views::Plans::PositionForm < Views::Base
       level_select
       fte_field
       basis_field
+      target_start_field
       cost_centre_field
       originals if edit?
       actions
@@ -124,6 +125,16 @@ class Views::Plans::PositionForm < Views::Base
           end
         end
       end
+    end
+  end
+
+  # Not `required`: a backfill, or a seat someone leaves in this step, may wait, and
+  # SetPosition gives the refusal that says so.
+  def target_start_field
+    field(:target_start, "Target start", hint: "The day the seat is filled from. A backfill, or a seat someone leaves in this step, can leave it blank.") do
+      input(id: id(:target_start), name: "position[target_start]", type: "date", value: @values[:target_start],
+            class: Components::Kit::Field::INPUT, aria: { describedby: "#{id(:target_start)}-hint" },
+            data: { position_form_target: "target_start" })
     end
   end
 

@@ -39,7 +39,7 @@ class Operations::TeamPlanning::SeatStartTest < ActiveSupport::TestCase
   def fork(**params) = call(Operations::TeamPlanning::ForkScenario, plan_id: @plan_id, **params)[:scenario_id]
 
   def open_position(**hiring)
-    call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @q2, role_id: @engineer.role_id,
+    call(UndatedSeat, plan_id: @plan_id, scenario_id: @q2, role_id: @engineer.role_id,
                                                 level_id: @e5.level_id, unit_id: @unit_id, fte: 1, basis: "new", **hiring)[:position_id]
   end
 
