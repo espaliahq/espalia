@@ -454,7 +454,8 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
       end
       hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: hire_fte)[:placeholder_id]
       operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: seat, allocation: 1 } ])
-      held = [ seat, hire, *leavers ].flat_map { lines(cost.scenario, it) }
+      report = cost.scenario
+      held = [ seat, hire, *leavers ].flat_map { lines(report, it) }
       counted = ->(day) { held.select { it.held&.cover?(day) }.sum(0r) { it.fte * it.fraction } }
       year = BASE_ON..Date.new(2026, 12, 31)
 
