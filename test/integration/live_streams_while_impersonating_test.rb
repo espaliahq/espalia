@@ -10,7 +10,7 @@ class LiveStreamsWhileImpersonatingTest < ActionDispatch::IntegrationTest
   setup do
     @tenant = create(:tenant)
     @admin = create(:user, password: "password123")
-    @member = create(:user, password: "password123")
+    @member = create(:user, email: "jamie.rivera@example.com", password: "password123")
     ActsAsTenant.with_tenant(@tenant) do
       create(:tenant_user, tenant: @tenant, user: @admin, role: :admin)
       @member_membership = create(:tenant_user, tenant: @tenant, user: @member)
@@ -21,6 +21,9 @@ class LiveStreamsWhileImpersonatingTest < ActionDispatch::IntegrationTest
     sign_in @admin
     post impersonation_path, params: { tenant_user_id: @member_membership.id }
     get root_path
+
+    assert_response :success
+    assert_select "[role=status]", { text: /Viewing as\s+Jamie Rivera/ }, "impersonation did not start"
 
     assert_equal [ [ "notifications", @admin.to_gid_param ] ], signed_parts(Live::NotificationsChannel)
   end
