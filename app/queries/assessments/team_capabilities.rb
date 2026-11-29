@@ -104,9 +104,11 @@ class Assessments::TeamCapabilities
     @roles ||= begin
       names = FrameworkState::Role.where(role_id: enrollments.map(&:role_id).uniq).pluck(:role_id, :name).to_h
       enrollments.group_by(&:role_id).map { |role_id, list| Role.new(role_id:, name: names[role_id], people: list.size) }
-        .sort_by { |r| [ -r.people, r.name.to_s ] }
+        .sort_by { |r| [ -remembered_on(r.role_id), -r.people, r.name.to_s ] }
     end
   end
+
+  def remembered_on(role_id) = enrollments.count { |m| m.role_id == role_id && !forgotten_ids.include?(m.person_id) }
 
   def role = @role ||= roles.find { |r| r.role_id == @role_id } || roles.first
 

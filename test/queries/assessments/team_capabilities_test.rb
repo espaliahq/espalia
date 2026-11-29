@@ -136,6 +136,15 @@ class Assessments::TeamCapabilitiesTest < ActiveSupport::TestCase
       assert_equal [ 0, [] ], [ narrowed.met, narrowed.gaps ]
     end
 
+    should "start on the role most remembered members hold, still counting everyone on each" do
+      designers = %w[Di Ed Flo Gus].each_with_index.map { |name, i| enroll(name, @designer, (i % 3) + 1) }
+      designers.each { it.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current) }
+      team = result(person_ids: [ @ada, @bo, @cy, *designers ].map(&:id))
+
+      assert_equal @engineer.role_id, team.role.role_id
+      assert_equal [ [ "Software Engineer", 3 ], [ "Product Designer", 4 ] ], team.roles.map { [ it.name, it.people ] }
+    end
+
     should "keep the level head counts adding up to the team" do
       assert_equal result.people, result.levels.sum(&:people)
       assert_equal result.people, [ 1, 2, 3 ].sum { |ordinal| result(level_ordinal: ordinal).people }
