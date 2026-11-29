@@ -488,7 +488,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
       .map { "#{label(tenant)} #{it}" }
   end
 
-  def pay_figures = PAY + PAY.map { it.to_i.to_fs(:delimited) } + PAY.map { "#{(it.to_i / 1000.0).round(1)}k" }
+  def pay_figures = PAY + PAY.map { it.to_i.to_fs(:delimited) } + PAY.map { Views::Plans::CostMarks::Format.short(BigDecimal(it)) }
 
   def errors = @errors ||= []
 
