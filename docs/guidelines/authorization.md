@@ -114,6 +114,21 @@ Access to person development streams is based on the person/manager relationship
 | Read the free-text reasons on lifecycle events (`view_lifecycle_reasons?`): why someone was unenrolled, unassigned or moved, why a delegation was granted | The manager chain and tenant admins — not the assessee, and not a rating delegate outside the chain, though `show?` admits both |
 | Report on a cycle (`AssessmentCyclePolicy#cohort?`, `attainment?`, `evidence_report?`) and list the cycles to report on (`report_index?` + `AssessmentCyclePolicy::Scope`) | Tenant admins see every cycle; anyone else the cycles with a non-withdrawn participant in their subtree. The scope and `cohort?` must agree, and a policy test holds them together |
 
+**A forgotten person's record is closed to everyone, admins included.**
+`AssessmentPolicy#show?`, `EvidencePolicy#view_assessment?` and
+`PersonDevelopmentCommentPolicy#view_assessment?` ask `ForgottenSubjectRefusal`
+before their own rules. The author of feedback about them can still withdraw it
+(`EvidencePolicy#withdraw?`). The lists follow the policy:
+
+- **Dropped:** a manager's assessment lists and hub (`ReviewableAssignments`),
+  recent activity, evidence requests, the feedback export, and calibration's
+  dots, cards and evidence wall. `ViewableAssessments` never links to them,
+  and its parity test covers a forgotten report.
+- **Counted, with no detail:** cycle, cohort, attainment and coverage figures,
+  the team map, and calibration's aggregates and population count. The cohort
+  shows them as a "Former member" row with no link, id or progress, and the
+  population as a bare "Former member" row a curator can still remove.
+
 **Recorded-authoritative manager.** `manages_assessee?` reads the reporting
 manager captured on the PersonDevelopment stream
 (`RecordedReportingManager.manager_id_for(person, framework)`) and falls back to

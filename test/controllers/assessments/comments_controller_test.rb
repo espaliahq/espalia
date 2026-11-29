@@ -493,12 +493,12 @@ class Assessments::CommentsControllerTest < ActionDispatch::IntegrationTest
       @params = { comment: { capability_stable_id: @cap.stable_id, level_ordinal: 2, body: "Following up." } }
     end
 
-    should "refuse the manager's comment with a message, not a 500" do
+    should "refuse the manager's comment as it refuses anyone, since the record is closed to everyone" do
       sign_in @manager_user
       post assessment_comments_path(@assignment), params: @params
 
       assert_response :redirect
-      assert_equal "Could not post comment: this person has been forgotten", flash[:alert]
+      assert_equal "You are not authorized to perform this action.", flash[:alert]
       assert_not ActsAsTenant.with_tenant(@tenant) { PersonDevelopmentComment.exists?(person_id: @assessee.id) }
     end
 

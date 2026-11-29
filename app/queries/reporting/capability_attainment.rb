@@ -38,6 +38,12 @@
 # pass `false` (see AssessmentCyclePolicy#attainment_unsuppressed?). The
 # machinery is retained for future audiences whose individual-level visibility
 # does not cover their aggregate scope (e.g. org-wide member transparency).
+#
+# == Former members
+#
+# A forgotten participant counts in `total_people` and `n_people` only, and
+# apart in `former_member_count`. Every cell leaves them out of both sides,
+# and the floor applies to the remembered people a cell is built from.
 class Reporting::CapabilityAttainment
   # One (group × capability) cell. Buckets are nil when suppressed; the
   # coverage counts (`n_assessed` / `n_in_group`) always survive.
@@ -61,7 +67,7 @@ class Reporting::CapabilityAttainment
   CategoryRow = Data.define(:category_id, :name)
 
   Result = Data.define(
-    :cycle, :perspective, :total_people,
+    :cycle, :perspective, :total_people, :former_member_count,
     :categories, :capabilities, :roles, :families, :suppression_floor
   ) do
     def any? = total_people.positive?
@@ -95,7 +101,10 @@ class Reporting::CapabilityAttainment
     return empty_result if enrollments.empty?
 
     load_structure(enrollments)
-    outcomes = enrollments.map { |enrollment| build_outcome(enrollment) }
+    forgotten = Person.forgotten.where(id: enrollments.map(&:person_id)).pluck(:id).to_set
+    outcomes = enrollments.map do |enrollment|
+      forgotten.include?(enrollment.person_id) ? former_member_outcome(enrollment) : build_outcome(enrollment)
+    end
 
     role_groups = build_role_groups(outcomes)
     family_groups = build_family_groups(outcomes, role_groups)
@@ -104,6 +113,7 @@ class Reporting::CapabilityAttainment
       cycle: @cycle,
       perspective: @perspective,
       total_people: outcomes.size,
+      former_member_count: forgotten.size,
       categories: category_rows,
       capabilities: capability_rows,
       roles: role_groups,
@@ -174,6 +184,16 @@ class Reporting::CapabilityAttainment
       buckets: buckets,
       assessed: assessed_ids,
       category_pass: scoring.category_results.transform_values { |r| r[:pass] }
+    )
+  end
+
+  # No buckets and no category results, so every cell passes them by.
+  def former_member_outcome(enrollment)
+    PersonOutcome.new(
+      person_id: enrollment.person_id,
+      role_id: enrollment.role_id,
+      family_key: @roles[enrollment.role_id]&.role_family_id,
+      buckets: {}, assessed: Set.new, category_pass: {}
     )
   end
 
@@ -341,7 +361,7 @@ class Reporting::CapabilityAttainment
 
   def empty_result
     Result.new(
-      cycle: @cycle, perspective: @perspective, total_people: 0,
+      cycle: @cycle, perspective: @perspective, total_people: 0, former_member_count: 0,
       categories: [], capabilities: [], roles: [], families: [],
       suppression_floor: @suppress ? floor : nil
     )

@@ -62,6 +62,60 @@ class CalibrationSessionsControllerTest < ActionDispatch::IntegrationTest
       assert_includes response.body, "Engineering calibration"
       assert_includes response.body, "Ivy IC"
       assert_includes response.body, "Not enrolled"
+      assert_not_includes response.body, "Former members count"
+    end
+
+    should "keep a forgotten person in the population count as a former member, with no readiness" do
+      session_record = define_session
+      @report.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      get calibration_session_path(session_record)
+
+      assert_response :success
+      assert_includes response.body, "Population (1)"
+      row = Nokogiri::HTML5(response.body).at_xpath("//li[.//span[normalize-space()='#{Person::FORMER_MEMBER}']]")
+      assert row, "no former member row"
+      assert_no_match(/Not enrolled|Unrated|In progress/, row.text)
+      assert_includes response.body, "Former members count in Reports, and their ratings in no figure here."
+    end
+
+    should "leave a forgotten calibrant out of the fully rated count, whose manager review is complete" do
+      done, open = ActsAsTenant.with_tenant(@tenant) do
+        [ "Ola Other", "Pat Pending" ].map { |name| create(:person, tenant: @tenant, name: name, manager: @em) }
+      end
+      session_record = define_session(calibrant_person_ids: [ @report.id, done.id, open.id ])
+      ActsAsTenant.with_tenant(@tenant) do
+        [ @report, done ].each do |person|
+          create(:assessment_cycle_progress, tenant: @tenant, cycle: @cycle, person_id: person.id,
+            status: "manager_complete", manager_completed_at: Time.current)
+        end
+      end
+      @report.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      get calibration_session_path(session_record)
+
+      assert_response :success
+      assert_includes response.body, "Population (3)"
+      assert_includes response.body, "1 of 2 people fully rated"
+    end
+
+    should "remove a forgotten calibrant without naming them, writing only to the session's stream" do
+      session_record = define_session
+      @report.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      get calibration_session_path(session_record)
+      assert_select "button[aria-label='Remove #{Person::FORMER_MEMBER} from the population']"
+      assert_no_match(/Ivy/, response.body)
+
+      store = Rails.configuration.event_store
+      before = store.read.count
+      delete calibration_session_calibrant_path(session_record, @report.id)
+
+      written = store.read.backward.limit(store.read.count - before).to_a
+      assert_equal [ "AssessmentCycles::Events::CalibrationCalibrantRemoved" ], written.map(&:event_type)
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal [ EventStreamNaming.calibration_session_stream(session_record.id) ],
+                     store.streams_of(written.first.event_id).map(&:name)
+        assert_empty session_record.calibrants.reload.pluck(:person_id)
+      end
     end
 
     should "badge an entirely-carried manager side as To confirm, not In progress" do

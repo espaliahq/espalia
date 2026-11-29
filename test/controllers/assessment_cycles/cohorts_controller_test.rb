@@ -117,6 +117,62 @@ class AssessmentCycles::CohortsControllerTest < ActionDispatch::IntegrationTest
       assert_includes response.body, "Report One"
       assert_not_includes response.body, path
     end
+
+    should "show a forgotten participant as a former member, with no link and no progress, to the manager and an admin" do
+      @report.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      [ @manager_user, @admin_user ].each do |user|
+        sign_in user
+        get cohort_assessment_cycle_path(@cycle)
+
+        assert_response :success
+        assert_not_includes response.body, assessment_path(@report_assignment)
+        row = Nokogiri::HTML5(response.body).at_xpath("//span[normalize-space()='#{Person::FORMER_MEMBER}']/..")
+        assert row, "no former member row"
+        assert_no_match(/Self|Mgr|Started/, row.text)
+        reset!
+      end
+    end
+
+    should "keep a forgotten participant in the head count and out of every figure built from their progress" do
+      @cycle.update_columns(planned_end_at: 1.day.ago)
+      @report.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      sign_in @admin_user
+      get cohort_assessment_cycle_path(@cycle)
+
+      assert_response :success
+      page = Nokogiri::HTML5(response.body)
+      assert_includes response.body, "1 enrolled"
+      assert_includes response.body, "Nobody is flagged"
+      assert_not_includes response.body, "at risk"
+      assert_includes page.text, "Former members count in the cohort's 1, and not in these figures."
+      assert_equal [ "0 of 0 · 0%" ] * 3, page.css("[role='progressbar']").map { it.previous_element.css("span").last.text }
+      group = page.at_xpath("//span[normalize-space()='1 person']/ancestor::div[2]")
+      assert group, "no Breakdown row"
+      assert_no_match(/Aligned|at risk/, group.text)
+    end
+
+    should "give a mixed group's figures over its remembered members only, and say over how many" do
+      @cycle.update_columns(planned_end_at: 1.day.ago)
+      gone = create(:person, tenant: @tenant, name: "Gone Report", manager: @manager)
+      create(:assessment_cycle_enrollment, tenant: @tenant, cycle: @cycle,
+        person_id: gone.id, role_id: @role.role_id, level_ordinal: 2, status: "enrolled")
+      create(:assessment_cycle_progress, :aligned, tenant: @tenant, cycle: @cycle, person_id: gone.id)
+      gone.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      sign_in @admin_user
+      get cohort_assessment_cycle_path(@cycle)
+
+      assert_response :success
+      page = Nokogiri::HTML5(response.body)
+      assert_includes response.body, "2 enrolled"
+      assert_includes response.body, "1 participant is at risk"
+      assert_includes page.at_css("[aria-label^='Aligned:']")["aria-label"], "Aligned: 0 of 1 (0%)"
+      group = page.at_xpath("//span[normalize-space()='2 people']/ancestor::div[2]")
+      assert_includes group.text, "Aligned 0% of 1"
+      assert_includes group.text, "1 at risk"
+    end
   end
 
   context "viewer scope" do

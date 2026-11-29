@@ -5,10 +5,11 @@
 # (docs/architecture/calibration-sessions.md, "Freshness and live refresh").
 #
 # The stamp is the latest write the readiness card and the overview read:
-# the population's ratings this cycle, their evidence, and their enrollments
-# (a level or role change moves the denominator). The page renders it; the
+# the population's ratings this cycle, their evidence, their enrollments
+# (a level or role change moves the denominator), and when any of them was
+# forgotten. The page renders it; the
 # poll asks for it again and, only when it has moved, pays for the summary
-# of what moved — so a quiet session costs four `MAX` queries a minute per
+# of what moved — so a quiet session costs five `MAX` queries a minute per
 # open tab.
 #
 # Known blind spot: a bulk `update_all` that skips `updated_at` (a framework
@@ -34,12 +35,15 @@ class CalibrationSessions::Freshness
     @stamp ||= [
       # Any rating on a population member this cycle: the poll's job is to
       # notice a write, and the summary below re-reads through the role scope.
-      AssessmentLevelRating.for_cycle(@session.cycle_id).where(person_id: calibrant_ids)
+      AssessmentLevelRating.for_cycle(@session.cycle_id).where(person_id: remembered_ids)
         .across_all_roles.maximum(:updated_at),
-      EvidenceLink.where(framework_id: @session.framework_id, person_id: calibrant_ids).maximum(:updated_at),
+      EvidenceLink.where(framework_id: @session.framework_id, person_id: remembered_ids).maximum(:updated_at),
       # A withdrawal changes the item, not its links.
-      EvidenceItem.where(framework_id: @session.framework_id, person_id: calibrant_ids).maximum(:updated_at),
-      AssessmentCycleEnrollment.where(cycle_id: @session.cycle_id, person_id: calibrant_ids).maximum(:updated_at)
+      EvidenceItem.where(framework_id: @session.framework_id, person_id: remembered_ids).maximum(:updated_at),
+      # Everyone: a former member's enrollment moves the not-enrolled head count.
+      AssessmentCycleEnrollment.where(cycle_id: @session.cycle_id, person_id: calibrant_ids).maximum(:updated_at),
+      # Forgetting a calibrant takes them out of every figure built from their ratings.
+      Person.where(id: calibrant_ids).maximum(:forgotten_at)
     ].compact.max
   end
 
@@ -80,6 +84,11 @@ class CalibrationSessions::Freshness
     @calibrant_ids ||= @session.calibrants.pluck(:person_id)
   end
 
+  # A former member's ratings and evidence feed no figure on the page.
+  def remembered_ids
+    @remembered_ids ||= Person.remembered.where(id: calibrant_ids).pluck(:id)
+  end
+
   # One entry per at-level rating whose `side` was written after `since`, as
   # its person_id — the same cells the readiness card counts.
   def changed_rating_person_ids(since_time, side:)
@@ -92,14 +101,14 @@ class CalibrationSessions::Freshness
 
   # Items whose links or whose own record (a withdrawal) moved.
   def changed_evidence_count(since_time)
-    scope = { framework_id: @session.framework_id, person_id: calibrant_ids }
+    scope = { framework_id: @session.framework_id, person_id: remembered_ids }
     (EvidenceLink.where(scope).where(EvidenceLink.arel_table[:updated_at].gt(since_time)).pluck(:evidence_id) +
       EvidenceItem.where(scope).where(EvidenceItem.arel_table[:updated_at].gt(since_time)).pluck(:id)).uniq.size
   end
 
   def assessed_ordinals
     @assessed_ordinals ||= AssessmentCycleEnrollment.active
-      .where(cycle_id: @session.cycle_id, person_id: calibrant_ids)
+      .where(cycle_id: @session.cycle_id, person_id: remembered_ids)
       .pluck(:person_id, :level_ordinal).to_h
   end
 

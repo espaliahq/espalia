@@ -113,7 +113,7 @@ class CalibrationSessions::EvidenceWall
   end
 
   def calibrant_ids
-    @calibrant_ids ||= @person_ids || @session.calibrants.pluck(:person_id)
+    @calibrant_ids ||= @person_ids || @session.calibrants.remembered.pluck(:person_id)
   end
 
   # The population narrowed to what the viewer is entitled to read.

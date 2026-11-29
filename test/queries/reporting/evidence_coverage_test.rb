@@ -87,6 +87,67 @@ class Reporting::EvidenceCoverageTest < ActiveSupport::TestCase
     end
   end
 
+  context "a former member" do
+    setup do
+      @gone = create(:person, tenant: @tenant, name: "Gone")
+      feedback(person: @first)
+      feedback(person: @first, author: @gone)
+      request(person: @first, status: "pending", requestee: @gone)
+
+      requested = feedback(person: @second)
+      request(person: @second, status: "responded", evidence_id: requested.id)
+      feedback(person: @second, status: "withdrawn")
+      request(person: @second, status: "declined")
+
+      [ @second, @gone ].each do |person|
+        person.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      end
+    end
+
+    should "count them in participant_count and apart, and in no coverage figure" do
+      metrics = result.metrics
+      assert_equal 2, metrics.participant_count
+      assert_equal 1, metrics.former_member_count
+      assert_equal 1, metrics.participants_with_feedback
+      assert_equal 100, metrics.participant_coverage_pct
+    end
+
+    should "leave feedback about them out of every feedback count" do
+      metrics = result.metrics
+      assert_equal 2, metrics.feedback_provided
+      assert_equal 0, metrics.provided_by_request
+      assert_equal 2, metrics.provided_unsolicited
+      assert_equal 0, metrics.feedback_withdrawn
+      assert_equal 2, metrics.directionality.self_provided + metrics.directionality.interpersonal_total
+      assert_equal 2, metrics.by_origin.values.sum
+    end
+
+    should "leave requests about them out, and keep a request a former member was asked" do
+      metrics = result.metrics
+      assert_equal 1, metrics.requests_sent
+      assert_equal 1, metrics.requests_pending
+      assert_equal 0, metrics.requests_fulfilled
+      assert_equal 0, metrics.requests_declined
+      assert_equal 0, metrics.request_fulfillment_pct
+    end
+
+    should "keep their group's head count and leave its other figures at zero" do
+      group = result.groups[:manager].find { |row| row.key == @other_manager.id }
+      assert_equal 1, group.metrics.participant_count
+      assert_equal 1, group.metrics.former_member_count
+      assert_equal 0, group.metrics.participant_coverage_pct
+      assert_equal 0, group.metrics.feedback_provided
+      assert_equal 0, group.metrics.requests_sent
+    end
+
+    should "still report a cohort of former members only" do
+      report = Reporting::EvidenceCoverage.new(cycle: @cycle, scope_person_ids: [ @second.id ]).call
+      assert report.any?
+      assert_equal 1, report.metrics.former_member_count
+      assert_equal 0, report.metrics.participant_coverage_pct
+    end
+  end
+
   context "feedback directionality" do
     setup do
       feedback(person: @first, source: "manager", feedback_direction: "manager_to_report")
@@ -323,9 +384,9 @@ class Reporting::EvidenceCoverageTest < ActiveSupport::TestCase
   end
 
   def request(person:, cycle_id: @cycle.cycle_id, framework_id: @framework_id,
-              status:, requested_at: Time.current, evidence_id: nil)
+              status:, requested_at: Time.current, evidence_id: nil, requestee: @peer)
     create(:evidence_request,
-      tenant: @tenant, requester: @manager, requestee: @peer,
+      tenant: @tenant, requester: @manager, requestee: requestee,
       person_id: person.id, framework_id: framework_id, cycle_id: cycle_id,
       status: status, requested_at: requested_at, evidence_id: evidence_id)
   end

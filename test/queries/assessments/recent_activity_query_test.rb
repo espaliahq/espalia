@@ -81,6 +81,13 @@ class Assessments::RecentActivityQueryTest < ActiveSupport::TestCase
     should "return nothing for an empty scope" do
       assert_empty items(person_ids: [])
     end
+
+    should "return nothing about a forgotten person" do
+      @assessee.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      assert_empty items
+      assert_not Assessments::RecentActivityQuery.new(person_ids: [ @assessee.id ]).any?
+    end
   end
 
   context "#any?" do

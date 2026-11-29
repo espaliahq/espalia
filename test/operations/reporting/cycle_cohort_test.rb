@@ -53,6 +53,29 @@ class Operations::Reporting::CycleCohortTest < ActiveSupport::TestCase
     assert_includes participant.keys, :self_done
   end
 
+  should "count a forgotten report in the head counts only, and show them only as a former member" do
+    ActsAsTenant.with_tenant(@tenant) do
+      @cycle.update_columns(planned_end_at: 1.day.ago)
+      @report.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+    end
+
+    result = call_op(context: @manager_ctx, params: { cycle_id: @cycle.cycle_id, mode: "full" })
+
+    assert_equal 1, result[:total]
+    assert_equal 0, result.dig(:funnel, :enrolled)
+    assert_equal 0, result[:at_risk_count]
+    assert_empty result[:status_counts]
+    assert_nil result[:top_lagging_group]
+    assert_equal [ [ 1, 0, nil, nil ] ],
+                 result.dig(:groups, :manager).map { it.values_at(:total, :enrolled, :aligned_pct, :at_risk_count) }
+    participant = result[:participants].sole
+    assert_equal Person::FORMER_MEMBER, participant[:name]
+    assert_nil participant[:person_id]
+    assert_nil participant[:status]
+    assert_nil participant[:self_done]
+    assert participant[:former_member]
+  end
+
   context "lifecycle timestamps" do
     setup do
       ActsAsTenant.with_tenant(@tenant) do

@@ -52,7 +52,8 @@ class EvidenceRequest < ApplicationRecord
   # Pending and still answerable: a request about a forgotten person stays
   # pending until https://github.com/espaliahq/espalia/issues/627 cancels it,
   # but nobody can answer it.
-  scope :open, -> { pending.where.not(person_id: Person.forgotten.select(:id)) }
+  scope :open, -> { pending.about_remembered }
+  scope :about_remembered, -> { where.not(person_id: Person.forgotten.select(:id)) }
   # A forgotten requestee gets no reminder, so none is recorded for them.
   scope :reminder_candidates, -> {
     pending.where.not(requestee_person_id: Person.forgotten.select(:id))

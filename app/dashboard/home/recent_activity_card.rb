@@ -34,7 +34,7 @@ class Home::RecentActivityCard < Home::Card
     person = context.person
     return [] unless person
 
-    person.direct_reports.pluck(:id).presence || [ person.id ]
+    person.direct_reports.remembered.pluck(:id).presence || [ person.id ]
   end
 
   def render_content(_instance_key)

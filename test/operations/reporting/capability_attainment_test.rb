@@ -62,6 +62,23 @@ class Operations::Reporting::CapabilityAttainmentTest < ActiveSupport::TestCase
     assert_equal "Engineering", result[:families].first[:label]
   end
 
+  should "count a former member apart, in total_people and in no percentage" do
+    ActsAsTenant.with_tenant(@tenant) do
+      former = create(:person, tenant: @tenant, name: "Gone", manager: @manager)
+      create(:assessment_cycle_enrollment, tenant: @tenant, cycle: @cycle,
+        person_id: former.id, role_id: @role.role_id, level_ordinal: 2, status: "enrolled")
+      former.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+    end
+
+    result = call_op(context: admin_ctx, params: { cycle_id: @cycle.cycle_id })
+
+    assert_equal 2, result[:total_people]
+    assert_equal 1, result[:former_member_count]
+    cell = result[:roles].first[:cells][@cap.stable_id]
+    assert_equal 100, cell[:at_or_above_pct]
+    assert_equal 1, cell[:n_in_group]
+  end
+
   should "return unsuppressed values for a subtree-scoped manager" do
     result = call_op(context: @manager_ctx, params: { cycle_id: @cycle.cycle_id })
 

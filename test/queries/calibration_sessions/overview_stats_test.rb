@@ -53,6 +53,8 @@ class CalibrationSessions::OverviewStatsTest < ActiveSupport::TestCase
            manager_rating_source: source, aligned_frequency: aligned)
   end
 
+  def row_for(result, rater) = result[:raters].find { it[:participant_id] == rater.id }
+
   def stats
     CalibrationSessions::OverviewStats.new(session: @session).call
   end
@@ -291,6 +293,55 @@ class CalibrationSessions::OverviewStatsTest < ActiveSupport::TestCase
       assert_equal 3.0, row[:spread]
       assert_equal 3, row[:cell_count], "both low raters are in the comparison"
       assert_equal 1, row[:carried_count]
+    end
+  end
+
+  context "a forgotten calibrant" do
+    setup do
+      rate(@r1, @cap_a, manager: "consistent", self_freq: "some")
+      rate(@r2, @cap_a, manager: "some")
+      @r2.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      @baseline = stats
+      @r3 = create(:person, tenant: @tenant, name: "Pax", manager: @em_1)
+      other_manager = create(:person, tenant: @tenant, name: "Kim Elsewhere")
+      @outsider = create(:person, tenant: @tenant, name: "Ref Point", manager: other_manager)
+      [ @r3, @outsider ].each do |person|
+        create(:person_framework_assignment, tenant: @tenant, person_id: person.id, framework_id: @framework_id)
+        create(:assessment_cycle_enrollment, tenant: @tenant, cycle: @cycle,
+               person_id: person.id, level_ordinal: 3, role_id: @role.role_id)
+        create(:calibration_session_member, tenant: @tenant, session: @session, person_id: person.id)
+        rate(person, @cap_a, manager: "none", self_freq: "consistent")
+        rate(person, @cap_b, manager: "none")
+      end
+      [ @r3, @outsider ].each { it.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current) }
+    end
+
+    should "give a mixed rater the figures of their remembered reports alone, and count them all" do
+      after = stats
+
+      assert_equal row_for(@baseline, @em_1).except(:report_count), row_for(after, @em_1).except(:report_count)
+      assert_equal 2, row_for(after, @em_1)[:report_count]
+      assert_equal @baseline[:org_mean], after[:org_mean]
+      assert_equal @baseline[:capabilities], after[:capabilities]
+      assert_equal [ 1, 2 ], [ after[:readiness][:cell_count], after[:readiness][:cell_total] ]
+    end
+
+    should "give a rater, or a reference group, of only former members its head count and no figure" do
+      after = stats
+      raj = row_for(after, @em_2)
+      reference = after[:readiness][:reference].sole
+
+      assert_equal [ 1, 0, nil, nil, 0, "no_cells" ],
+                   raj.values_at(:report_count, :rated_count, :mean, :self_gap, :cell_total, :ready_state)
+      assert raj[:distribution].values.all?(&:zero?)
+      assert_equal [ 1, 0, 0, nil ], reference.values_at(:person_count, :cell_total, :cell_count, :coverage_pct)
+      assert after[:capabilities].none? { it[:capability_stable_id] == @cap_b.stable_id }
+    end
+
+    should "keep the head counts adding up to the population" do
+      after = stats
+
+      assert_equal 4, after[:raters].sum { it[:report_count] } + after[:readiness][:reference].sum { it[:person_count] }
     end
   end
 

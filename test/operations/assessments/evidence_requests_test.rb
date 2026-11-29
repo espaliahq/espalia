@@ -207,6 +207,16 @@ class Operations::Assessments::EvidenceRequestsTest < ActiveSupport::TestCase
       assert_empty outgoing[:incoming]
     end
 
+    should "leave out a request about a forgotten person, for the requestee and the requester" do
+      request!(ctx: @manager_ctx)
+      ActsAsTenant.with_tenant(@tenant) do
+        @report.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+        assert_empty Operations::Assessments::EvidenceRequestsList.call(context: @peer_ctx, params: {})[:incoming]
+        assert_empty Operations::Assessments::EvidenceRequestsList.call(context: @manager_ctx, params: {})[:outgoing]
+      end
+    end
+
     should "surface due date and reminder state" do
       due = 5.days.from_now
       result = request!(due_at: due.iso8601)

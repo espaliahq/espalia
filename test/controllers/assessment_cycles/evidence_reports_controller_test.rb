@@ -80,6 +80,20 @@ class AssessmentCycles::EvidenceReportsControllerTest < ActionDispatch::Integrat
       assert_includes response.body, "Other Manager"
     end
 
+    should "leave a former member out of every figure but the head count, and say so" do
+      ActsAsTenant.with_tenant(@tenant) do
+        Person.find_by!(name: "Other").update_columns(
+          name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      end
+      sign_in @admin_user
+      get evidence_assessment_cycle_path(@cycle)
+
+      assert_response :success
+      assert_includes response.body, "2 participants"
+      assert_includes response.body, "1 of 1 participants have feedback"
+      assert_includes response.body, "Former members count in the 2 participants, and in no other figure."
+    end
+
     should "honour the role grouping" do
       sign_in @admin_user
       get evidence_assessment_cycle_path(@cycle, group: "role")

@@ -2,7 +2,8 @@
 
 # Lists evidence requests addressed to the caller (incoming) and ones the
 # caller made (outgoing). Read — :none. Scoped to the caller's own person, so
-# no per-record authorization beyond "is a person" is needed.
+# no per-record authorization beyond "is a person" is needed. A request about
+# a forgotten person is left out, as their record is closed to everyone.
 class Operations::Assessments::EvidenceRequestsList < Operations::Base
   description "List feedback / evidence requests addressed to you (incoming) and ones you've made (outgoing), " \
               "each with when it was requested, due, last reminded, and responded to, declined (with the " \
@@ -30,6 +31,7 @@ class Operations::Assessments::EvidenceRequestsList < Operations::Base
   private
 
   def serialize(scope)
+    scope = scope.about_remembered
     scope = scope.where(status: params[:status]) if params[:status].present?
     scope.recent_first.includes(:requester, :requestee).map do |req|
       {

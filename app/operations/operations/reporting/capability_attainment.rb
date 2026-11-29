@@ -15,8 +15,10 @@ class Operations::Reporting::CapabilityAttainment < Operations::Base
   description "Aggregate capability attainment for an assessment cycle across the caller's " \
               "org subtree (admins see the whole cycle): per role and role family, the share " \
               "of people at or above their assessed level on each capability with assessed " \
-              "coverage, plus the share passing each category gate. Returns aggregates only " \
-              "— never individual ratings."
+              "coverage, plus the share passing each category gate. A former member counts in " \
+              "total_people and n_people only, and apart in former_member_count: no percentage, " \
+              "bucket or n_in_group includes them, and the small-group floor applies to the " \
+              "remembered people a cell is built from. Returns aggregates only — never individual ratings."
   category :read
   approval :none
 
@@ -76,6 +78,7 @@ class Operations::Reporting::CapabilityAttainment < Operations::Base
       cycle: { id: result.cycle.cycle_id, name: result.cycle.name },
       perspective: result.perspective.to_s,
       total_people: result.total_people,
+      former_member_count: result.former_member_count,
       suppression_floor: result.suppression_floor,
       categories: result.categories.map { |category| { id: category.category_id, name: category.name } },
       capabilities: result.capabilities.map do |capability|

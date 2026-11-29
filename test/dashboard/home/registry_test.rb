@@ -137,6 +137,14 @@ class Home::RegistryTest < ActiveSupport::TestCase
 
       assert_not Home::EvidenceRequestsCard.audience?(@context)
     end
+
+    should "ignore a request about a forgotten person, which nobody can answer" do
+      asker = create(:person, tenant: @tenant, name: "Asker")
+      pending_request!(requestee: @person, requester: asker, assessee: asker)
+      asker.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      assert_not Home::EvidenceRequestsCard.audience?(@context)
+    end
   end
 
   context "recent-activity card" do
@@ -164,6 +172,14 @@ class Home::RegistryTest < ActiveSupport::TestCase
 
       assert_equal [ report.id ], Home::RecentActivityCard.scope_person_ids(@context)
       assert Home::RecentActivityCard.audience?(@context)
+    end
+
+    should "leave a forgotten report out of the manager's scope" do
+      live = create(:person, tenant: @tenant, manager: @person)
+      create(:person, tenant: @tenant, manager: @person, name: Person::FORMER_MEMBER, email: nil,
+        forgotten_at: Time.current)
+
+      assert_equal [ live.id ], Home::RecentActivityCard.scope_person_ids(@context)
     end
   end
 end

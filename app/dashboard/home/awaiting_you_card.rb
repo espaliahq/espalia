@@ -35,7 +35,7 @@ class Home::AwaitingYouCard < Home::Card
   # reports (whose progress row is retained) don't show up.
   # @return [ActiveRecord::Relation<AssessmentCycleProgress>]
   def self.pending_reports(person)
-    report_ids = person.direct_reports.select(:id)
+    report_ids = person.direct_reports.remembered.select(:id)
     active_enrollment = AssessmentCycleEnrollment
       .active
       .where("assessment_cycle_enrollments.cycle_id = assessment_cycle_progress.cycle_id")
