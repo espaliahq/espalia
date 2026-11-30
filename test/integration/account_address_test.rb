@@ -109,6 +109,17 @@ class AccountAddressTest < ActionDispatch::IntegrationTest
       assert_redirected_to new_user_session_path
     end
 
+    should "still be given to a person in another tenant where its address is its own" do
+      other = create(:tenant)
+      elsewhere = ActsAsTenant.with_tenant(other) do
+        create(:person, tenant: other, email: "first@example.com").tap do
+          create(:tenant_user, tenant: other, user: @account, person: it)
+        end
+      end
+
+      assert_equal @account, elsewhere.reload.ensure_user!
+    end
+
     should "be refused MCP calls" do
       client = Mcp::Application.create!(name: "Client", redirect_uri: "https://client.example/cb", scopes: "read", confidential: false)
       token = Mcp::AccessToken.create!(application: client, resource_owner_id: @account.id, tenant_id: @tenant.id, scopes: "read", expires_in: 3600)
