@@ -32,8 +32,8 @@ WRITE=1 bin/rails accounts:settle_addresses
 | Outcome | When | What changes |
 |---|---|---|
 | `followed` | Every person it is linked to holds one address no other login has | It moves there with fresh credentials |
-| `unlinked` | Otherwise | Each link to a person holding another address is undone, and its MCP access in that tenant ends. Role and grants stay |
-| `cleared` | As `unlinked`, and another person holds the login's own address | Also cleared as a forget clears one, so nothing finds it by that address |
+| `unlinked` | Otherwise, while a person it is linked to still holds its address | Each link to a person holding another address is undone, and its MCP access in that tenant ends. Role and grants stay |
+| `cleared` | Otherwise, when no person it is linked to holds its address any more | As `unlinked`, and also cleared as a forget clears one, so nothing finds it by that address |
 | `last_admin` | Clearing it would leave a tenant with no admin able to sign in | Nothing. Make another admin first, then run again |
 | `still_linked` | Another person holds its address while it is still linked somewhere that address is its person's | Nothing. Decide by hand which person keeps the login |
 

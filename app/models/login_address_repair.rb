@@ -8,12 +8,12 @@
 # takes them:
 # - +followed+: every person it is linked to holds one address that no other
 #   login has, so it moves there with fresh credentials.
-# - +unlinked+: otherwise each link to a person holding another address is
-#   undone, and the login's MCP access in that tenant ends. Roles and grants
-#   stay.
-# - +cleared+: as +unlinked+, and another person holds the login's own
-#   address, so it is cleared as a forget clears one: nothing finds it by
-#   that address again.
+# - +unlinked+: otherwise, while a person it is linked to still holds its
+#   address, each link to a person holding another address is undone, and
+#   the login's MCP access in that tenant ends. Roles and grants stay.
+# - +cleared+: as +unlinked+, when no person it is linked to holds its
+#   address any more, so it is cleared as a forget clears one: nothing finds
+#   it by that address again.
 # - +last_admin+: clearing it would leave a tenant with no admin able to
 #   sign in. Nothing changes.
 # - +still_linked+: another person holds its address while it is still
@@ -29,7 +29,7 @@ class LoginAddressRepair
   def self.disputed_ids
     ActsAsTenant.without_tenant do
       TenantUser.joins(:person, :user).where(people: { forgotten_at: nil })
-        .where("people.email IS DISTINCT FROM users.email").distinct.order(:user_id).pluck(:user_id)
+        .where("lower(people.email) IS DISTINCT FROM users.email").distinct.order(:user_id).pluck(:user_id)
     end
   end
 
@@ -54,9 +54,11 @@ class LoginAddressRepair
 
   def decide_and_apply(user_id)
     Person.unscoped.lock.where(id: TenantUser.where(user_id:).select(:person_id)).order(:id).pluck(:id)
-    login = User.lock(User::CREDENTIALS_LOCK).find(user_id)
+    login = User.lock(User::CREDENTIALS_LOCK).find_by(id: user_id)
+    return unless login
+
     live = TenantUser.where(user_id:).joins(:person).where(people: { forgotten_at: nil }).includes(:person, :tenant).order(:id).to_a
-    differing, agreeing = live.partition { it.person.email != login.email }
+    differing, agreeing = live.partition { it.person.email.to_s.downcase != login.email }
     return if differing.empty?
 
     outcome = outcome_for(login, differing, agreeing)
@@ -65,18 +67,19 @@ class LoginAddressRepair
   end
 
   def outcome_for(login, differing, agreeing)
-    addresses = differing.map { it.person.email }.uniq
+    addresses = differing.map { it.person.email.downcase }.uniq
     return :followed if agreeing.empty? && addresses.one? && !User.where(email: addresses.first).exists?
 
-    return :unlinked unless held_by_another?(login, linked: differing + agreeing)
-    return :still_linked if agreeing.any?
+    if agreeing.any?
+      return held_by_another?(login, linked: differing + agreeing) ? :still_linked : :unlinked
+    end
 
     leaves_no_admin?(login) ? :last_admin : :cleared
   end
 
   def apply(login, outcome, differing)
     if outcome == :followed
-      login.replace_credentials!(email: differing.first.person.email)
+      login.replace_credentials!(email: differing.first.person.email.downcase)
     else
       differing.each do |link|
         ActsAsTenant.with_tenant(link.tenant) { AccountGrants::CommandHandler.new.unlink_account(link) }
@@ -88,7 +91,7 @@ class LoginAddressRepair
   end
 
   def held_by_another?(login, linked:)
-    Person.unscoped.where(forgotten_at: nil, email: login.email).where.not(id: linked.map(&:person_id)).exists?
+    Person.unscoped.where(forgotten_at: nil).where("lower(email) = ?", login.email).where.not(id: linked.map(&:person_id)).exists?
   end
 
   def leaves_no_admin?(login)

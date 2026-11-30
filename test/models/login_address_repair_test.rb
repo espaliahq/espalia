@@ -53,18 +53,31 @@ class LoginAddressRepairTest < ActiveSupport::TestCase
   context "a login whose person's new address another login holds" do
     setup { create(:user, email: "renamed@example.com") }
 
-    should "unlink it and end its MCP access there, keeping its role, address and password" do
+    should "clear it and end its MCP access there, keeping its membership and role" do
       token = create_mcp_token
 
-      assert_equal [ :unlinked ], repair.map(&:outcome)
+      assert_equal [ :cleared ], repair.map(&:outcome)
 
       assert_nil @membership.reload.person_id
       assert @membership.admin?
       assert token.reload.revoked?
-      assert_equal "first@example.com", @account.reload.email
-      assert @account.valid_password?("old-password-1")
-      assert_not @account.address_disputed?
+      assert @account.reload.email.end_with?("@#{User::CLEARED_EMAIL_DOMAIN}")
+      assert_not @account.valid_password?("old-password-1")
     end
+  end
+
+  should "skip a login deleted before it is settled" do
+    ids = LoginAddressRepair.disputed_ids
+    TenantUser.where(user_id: @account.id).delete_all
+    @account.delete
+
+    assert_empty LoginAddressRepair.new(write: true).call(ids)
+  end
+
+  should "not list a login whose person's address differs only in case" do
+    @person.update_columns(email: "First@Example.com")
+
+    assert_empty LoginAddressRepair.disputed_ids
   end
 
   context "a login whose own address another person now holds" do

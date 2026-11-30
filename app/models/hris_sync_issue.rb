@@ -49,7 +49,7 @@ class HrisSyncIssue < ApplicationRecord
              "AND tenant_users.user_id = hris_sync_issues.user_id AND tenant_users.person_id = hris_sync_issues.person_id")
       .joins("JOIN users ON users.id = hris_sync_issues.user_id")
       .joins("JOIN people ON people.id = hris_sync_issues.person_id AND people.forgotten_at IS NULL")
-      .where("people.email IS DISTINCT FROM users.email")
+      .where("lower(people.email) IS DISTINCT FROM users.email")
       .order(:first_seen_on, :person_id).to_a
     people = Person.where(id: issues.map(&:person_id)).index_by(&:id)
     issues.map { LoginRow.new(issue: it, person: people[it.person_id]) }
