@@ -217,7 +217,8 @@ class User < ApplicationRecord
     end
   end
 
-  # Devise asks this when a session is opened and on every request after.
+  # Devise asks this when a session is opened and on every request after. A
+  # session isn't held to one tenant, so a clash in any tenant refuses it.
   #
   # @return [Boolean]
   def active_for_authentication?

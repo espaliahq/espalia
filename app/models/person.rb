@@ -79,8 +79,9 @@ class Person < ApplicationRecord
   # with no membership gets fresh credentials ({User#replace_credentials!})
   # before it is linked. Idempotent and safe under concurrent provisioning.
   #
-  # @return [User, nil] nil for a forgotten person, who has no address, and when
-  #   the account for this person's address is another person's here or its
+  # @return [User, nil] nil for a forgotten person, who has no address; when
+  #   another person here holds the linked account's address; and when the
+  #   account for this person's address is another person's here or its
   #   address is disputed ({User#address_disputed?})
   # @raise [ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique] when a save
   #   fails. Inside a caller's transaction it raises at once. Outside one, for an
@@ -91,7 +92,7 @@ class Person < ApplicationRecord
     return nil if forgotten?
 
     existing = user
-    return (existing unless existing.address_held_by_another?) if existing
+    return (existing unless existing.address_held_by_another?(tenant:)) if existing
 
     ActsAsTenant.with_tenant(tenant) do
       User.transaction do
@@ -129,7 +130,8 @@ class Person < ApplicationRecord
     reload
     return nil if forgotten?
 
-    user || raise
+    linked = user || raise
+    linked unless linked.address_held_by_another?(tenant:)
   end
 
   # The transitive closure of `manager_id` upward — direct manager,
