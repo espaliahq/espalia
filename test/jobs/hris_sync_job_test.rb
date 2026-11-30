@@ -44,7 +44,7 @@ class HrisSyncJobTest < ActiveSupport::TestCase
         with_logger(Logger.new(log)) { HrisSyncJob.new.perform(tenant) }
       end
 
-      assert_match(/Assignments skipped for tenant #{tenant.id}: unmapped_titles=\["Analytics Lead"\] missing_levels=\[\{code: "EM", ordinal: 9\}\]$/, log.string)
+      assert_match(/Titles that cannot be assigned for tenant #{tenant.id}: unmapped_titles=\["Analytics Lead"\] missing_levels=\[\{code: "EM", ordinal: 9\}\]$/, log.string)
       assert_no_match(/Grace|Alan|@example\.com/, log.string)
     end
 
@@ -59,6 +59,23 @@ class HrisSyncJobTest < ActiveSupport::TestCase
         tenant.update!(person_development_fed_at: Time.current)
         assert_enqueued_with(job: OrgGraph::PersonDevelopmentSweepJob) { HrisSyncJob.new.perform(tenant) }
       end
+    end
+
+    should "still sweep, and say so, when it cannot list the unassignable titles" do
+      tenant = create(:tenant, :with_hibob_config, person_development_fed_at: Time.current)
+      log = StringIO.new
+      refusing = Object.new.tap { it.define_singleton_method(:skipped_assignments) { raise ActiveRecord::StatementInvalid, "secret detail" } }
+
+      Hris::Hibob::Adapter.stub(:new, Struct.new(:sync_people).new({ created: 0, updated: 0, deactivated: 0, errors: [] })) do
+        Integrations::HrisTitleResolution.stub(:new, refusing) do
+          assert_enqueued_with(job: OrgGraph::PersonDevelopmentSweepJob) do
+            with_logger(Logger.new(log)) { HrisSyncJob.new.perform(tenant) }
+          end
+        end
+      end
+
+      assert_match(/Could not list unassignable titles for tenant #{tenant.id}: ActiveRecord::StatementInvalid$/, log.string)
+      assert_no_match(/secret detail/, log.string)
     end
   end
 
