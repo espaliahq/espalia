@@ -20,6 +20,8 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
     as_tenant do
       @member, @owners_manager, @manager, @editor, @admin = create_list(:person, 5, tenant: @tenant)
       @owner = create(:person, tenant: @tenant, manager: @owners_manager)
+      @former_owners_manager = create(:person, tenant: @tenant)
+      @former_owner = create(:person, tenant: @tenant, manager: @former_owners_manager, status: "inactive")
       @ada = create(:person, tenant: @tenant, manager: @manager)
       structure.define_taxonomy([ { level_id: squads, name: "Squad" } ], effective_on: "2026-01-01")
       structure.create_unit(@payments, "Payments", level_id: squads, effective_on: "2026-01-01")
@@ -27,6 +29,9 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
       handler.record_person(@owner.id, **ESPALIA, effective_on: "2026-02-01", employment_status: "employed",
                                        title: "Lead", manager_id: @owners_manager.id)
       structure.add_unit_owner(@payments, @owner.id, effective_on: "2026-02-01")
+      handler.record_person(@former_owner.id, **ESPALIA, effective_on: "2026-02-01", employment_status: "employed",
+                                              title: "Lead", manager_id: @former_owners_manager.id)
+      structure.add_unit_owner(@lending, @former_owner.id, effective_on: "2026-02-01")
       handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-02-01", employment_status: "employed",
                                      title: "Engineer", manager_id: @manager.id)
       handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
@@ -50,6 +55,8 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
   def readers
     { "a plain member" => { context: context_for(@member), summary: false, full: false },
       "a member's manager who owns no unit" => { context: context_for(@manager), summary: false, full: false },
+      "a unit's owner who is no longer active" => { context: context_for(@former_owner), summary: false, full: false },
+      "the manager of an owner who is no longer active" => { context: context_for(@former_owners_manager), summary: false, full: false },
       "a unit's owner" => { context: context_for(@owner), summary: true, full: false },
       "the manager of a unit's owner" => { context: context_for(@owners_manager), summary: true, full: false },
       "an Org Graph editor" => { context: context_for(@editor, org_graph_editor: true), summary: true, full: true },
@@ -124,7 +131,7 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
   end
 
   should "give an owner's summary no person id, on both tools" do
-    person_ids = [ @member, @owner, @owners_manager, @manager, @editor, @admin, @ada ].map(&:id)
+    person_ids = [ @member, @owner, @owners_manager, @manager, @editor, @admin, @ada, @former_owner, @former_owners_manager ].map(&:id)
     context = context_for(@owner)
 
     TOOLS.each do |tool, (operation, params)|

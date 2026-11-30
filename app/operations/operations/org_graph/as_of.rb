@@ -4,7 +4,7 @@
 # live units, who was employed and who belonged where. People come back as
 # ids only; callers join names.
 #
-# For those who may open the Units view. Incremental disclosure: defaults to
+# For tenant members who may open the Units view. Incremental disclosure: defaults to
 # `summary` (units with member counts, naming no one). Pass `mode: "full"` for
 # each unit's owners, each person's facts and every membership; only tenant
 # admins and Org Graph editors may.
@@ -27,7 +27,7 @@ class Operations::OrgGraph::AsOf < Operations::Base
               "tenant admins and Org Graph editors may ask for it. " \
               "unit_id narrows to that unit and the units under it, counting only the people " \
               "placed there. People are named by id only. " \
-              "The summary is for a tenant admin, an Org Graph editor, a person who owns a live unit, and " \
+              "The summary is for a tenant admin, an Org Graph editor, a current owner of a live unit, and " \
               "anyone above that owner in the reporting line. It is not limited to the caller's own units."
   category :read
   approval :none

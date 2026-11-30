@@ -1,11 +1,11 @@
 # frozen_string_literal: true
 
 # Who may read the Org Graph's history reads. A summary names no one, so it is
-# open to those who may open the Units view. Full mode names each person's
+# open to tenant members who may open the Units view. Full mode names each person's
 # facts and memberships, so only those who may change the structure read it.
 module Operations::OrgGraph::HistoryAccess
   REFUSAL = "Org Graph history is open to members who are tenant admins, Org Graph editors or " \
-            "owners of a live unit, and to the people above those owners in the reporting line."
+            "current owners of a live unit, and to the people above those owners in the reporting line."
   FULL_MODE_REFUSAL = "Full mode is open to tenant admins and Org Graph editors."
 
   private

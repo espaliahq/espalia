@@ -4,7 +4,7 @@
 # {OrgGraph::ChangesBetween}. People and units come back as ids only;
 # callers join names.
 #
-# For those who may open the Units view. Incremental disclosure: defaults to
+# For tenant members who may open the Units view. Incremental disclosure: defaults to
 # `summary` (a count per kind). Pass `mode: "full"` for every change; only
 # tenant admins and Org Graph editors may.
 #
@@ -27,7 +27,7 @@ class Operations::OrgGraph::ChangesBetween < Operations::Base
               "with withdrawn changes counted apart; mode \"full\" lists every change, and only tenant " \
               "admins and Org Graph editors may ask for it. People are " \
               "named by id only. " \
-              "The summary is for a tenant admin, an Org Graph editor, a person who owns a live unit, and " \
+              "The summary is for a tenant admin, an Org Graph editor, a current owner of a live unit, and " \
               "anyone above that owner in the reporting line. It is not limited to the caller's own units."
   category :read
   approval :none
