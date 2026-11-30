@@ -21,6 +21,7 @@ class Components::Shell::PageLayout < Components::Base
   # (`@user`), who owns the session, tenant switcher, and sign-out.
   register_value_helper :current_tenant_user
   register_value_helper :request
+  register_value_helper :show_org_units?
 
   # @param user [User, nil] the currently signed-in user
   # @param current_tenant [Tenant, nil] the active tenant
@@ -121,16 +122,15 @@ class Components::Shell::PageLayout < Components::Base
   end
 
   # Whether to show the Units view to someone who holds a right in the Org
-  # Graph but isn't an admin, who reaches it from Admin instead. Asks
-  # {OrgGraphPolicy}, so the link and the view agree.
+  # Graph but isn't an admin, who reaches it from Admin instead. Asks the
+  # controller's {ApplicationController#show_org_units?}, so the link and the
+  # view agree.
   #
   # @return [Boolean]
   def show_organisation_link?
-    tenant_user = resolve_tenant_user
-    return false if !@current_tenant || !tenant_user || viewer_is_admin?
+    return false if !@current_tenant || viewer_is_admin?
 
-    context = AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: tenant_user.person)
-    OrgGraphPolicy.new(context, :org_graph).show_units?
+    show_org_units?
   end
 
   # Whether the current viewer can manage assessment cycles.
