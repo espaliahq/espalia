@@ -145,6 +145,17 @@ class LoginFollowsAddressTest < ActionDispatch::IntegrationTest
       assert_equal @person.id, ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.login_rows.sole.person.id }
       assert_nil newcomer.ensure_user!
     end
+
+    should "close its live connections once another person here takes its address" do
+      rename
+      closed = nil
+
+      ApplicationCable::Connection.stub(:disconnect, ->(ids) { closed = ids }) do
+        ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: "first@example.com") }
+      end
+
+      assert_equal [ @account.id ], closed
+    end
   end
 
   should "keep the credentials of a login linked elsewhere to the person who holds its address" do
