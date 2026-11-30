@@ -91,7 +91,7 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
     assert_empty reached
   end
 
-  should "count a manager recorded after a period with none, once there was one before" do
+  should "count a manager removed, and one recorded after the period with none" do
     manage(:brook, nil, "2026-02-01")
     manage(:brook, :ada, "2026-03-01")
 

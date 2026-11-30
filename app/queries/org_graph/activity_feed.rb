@@ -2,8 +2,11 @@
 
 # One unit's activity as the sidebar and its MCP read show it: a page of
 # groups, newest first, each with its parts in words and the reason, if any,
-# it can't be changed back by the person reading it. With no unit it reads
-# the organisation's own activity, such as who was made an Org Graph editor.
+# it can't be changed back by the person reading it. A unit's page also holds
+# the reporting-line changes that changed who may change its structure, read
+# from the Org Graph's history, which have no activity row and never change
+# back. With no unit it reads the organisation's own activity, such as who was
+# made an Org Graph editor.
 #
 # People are read through {Person}, so a forgotten person reads as
 # {Person::FORMER_MEMBER}.
@@ -31,7 +34,7 @@ class OrgGraph::ActivityFeed
   # anything is loaded to show it.
   CauseKey = Data.define(:cause_id, :learned_at)
   LineKey = Data.define(:cause_id, :learned_at, :changes)
-  private_constant :FORMER_OWNER, :CauseKey, :LineKey
+  private_constant :LINE_REFUSAL, :LINE_CAUSE, :FORMER_OWNER, :CauseKey, :LineKey
 
   # A group of entries under one cause, as the person reading it may act on it.
   #
