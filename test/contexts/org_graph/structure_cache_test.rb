@@ -235,8 +235,9 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
     end
   end
 
-  should "read the switch from the environment at boot" do
-    assert_equal ENV["ORG_GRAPH_STRUCTURE_CACHE"] != "off", Rails.configuration.x.org_graph_structure_cache[:enabled]
+  should "be on by default and off when the environment says so at boot" do
+    assert_equal "true", booted_with(nil)
+    assert_equal "false", booted_with("off")
   end
 
   private
@@ -258,6 +259,14 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
     assert_equal expected.version, loaded.version
     assert_empty loaded.unpublished_events.to_a
     assert_equal state(expected), state(loaded)
+  end
+
+  def booted_with(switch)
+    env = { "RAILS_ENV" => "test", "ORG_GRAPH_STRUCTURE_CACHE" => switch }
+    script = "print Rails.configuration.x.org_graph_structure_cache[:enabled]"
+    output = IO.popen(env, [ Rails.root.join("bin/rails").to_s, "runner", script ], chdir: Rails.root, err: File::NULL, &:read)
+    assert_predicate $CHILD_STATUS, :success?
+    output
   end
 
   def assert_no_reports(&)
