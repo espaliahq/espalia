@@ -134,6 +134,17 @@ class UserTest < ActiveSupport::TestCase
       assert_equal user.id, result.id
     end
 
+    should "provision from a Person for a mixed-case, padded address" do
+      tenant = create(:tenant)
+      person = ActsAsTenant.with_tenant(tenant) { create(:person, tenant:, email: "dana@example.com") }
+
+      result, reason = User.from_google_omniauth(build_auth(email: "  Dana@Example.COM ", uid: "uid-9"))
+
+      assert_nil reason
+      assert_equal "dana@example.com", result.email
+      assert_equal person.id, TenantUser.unscoped.find_by!(user_id: result.id).person_id
+    end
+
     should "return the existing User unchanged when matched by provider+uid" do
       user = create(:user, email: "bob@example.com", provider: "google_oauth2", uid: "uid-7")
       result, reason = User.from_google_omniauth(build_auth(email: "bob+changed@example.com", uid: "uid-7"))
@@ -266,6 +277,12 @@ class UserTest < ActiveSupport::TestCase
       account = create(:user, email: "held@example.com")
 
       assert_equal account, User.transaction { User.lock_by_email("  Held@Example.COM ") }
+    end
+
+    should "refuse to run outside a transaction, where its lock would end at once" do
+      create(:user, email: "held@example.com")
+
+      assert_raises(User::NoTransaction) { User.lock_by_email("held@example.com") }
     end
 
     should "return nil when the account is deleted while its lock is awaited" do

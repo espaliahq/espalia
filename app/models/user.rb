@@ -241,7 +241,7 @@ class User < ApplicationRecord
     return [ nil, :invalid_payload ] if auth.blank? || auth.uid.blank? || auth.info&.email.blank?
     return [ nil, :email_unverified ] unless google_email_verified?(auth)
 
-    email = auth.info.email.to_s.downcase
+    email = normalised_email(auth.info.email)
 
     by_provider = find_by(provider: auth.provider, uid: auth.uid)
     return [ by_provider, nil ] if by_provider
@@ -274,16 +274,25 @@ class User < ApplicationRecord
 
   # Finds the account for an address and takes its credentials lock. Nil when
   # there is none, or when it was deleted or a forget cleared its address while
-  # the lock was awaited. Call it inside a transaction.
+  # the lock was awaited.
   #
   # @param address [String] an email, normalised here as Devise stores it
   # @return [User, nil]
+  # @raise [NoTransaction] outside a transaction, where its lock would end at once
   def self.lock_by_email(address)
-    address = devise_parameter_filter.filter(email: address)[:email]
+    raise NoTransaction, "lock_by_email must run inside a transaction" unless connection.current_transaction.joinable?
+
+    address = normalised_email(address)
     account = find_by(email: address)
     account if account&.lock!(CREDENTIALS_LOCK)&.email == address
   rescue ActiveRecord::RecordNotFound
     nil
+  end
+
+  # @param address [String, nil]
+  # @return [String, nil] the address as Devise stores it
+  def self.normalised_email(address)
+    devise_parameter_filter.filter(email: address)[:email]
   end
 
   def self.google_email_verified?(auth)
