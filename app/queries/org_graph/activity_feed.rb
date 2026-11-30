@@ -45,7 +45,12 @@ class OrgGraph::ActivityFeed
   # What a reader who may not change structures learns of a reporting-line change.
   LINE_SHORT = "Who may change this structure changed"
 
-  LINE_REFUSAL = "A reporting line comes from %s. Change it there."
+  # Why a reporting-line change can't be changed back, by who supplied it.
+  def self.line_refusal(by) =
+    by == HrisConfig.provider_label(OrgGraph::StructureAggregate::ESPALIA) ? LINE_SET_HERE : format(LINE_REFUSAL, by)
+
+  LINE_REFUSAL = "%s supplies reporting lines. Change it there."
+  LINE_SET_HERE = "This follows a reporting line. Change the reporting line itself."
 
   # Keeps a derived cause apart from every activity cause, so nothing changes it back.
   LINE_CAUSE = "reporting-line-"
@@ -173,7 +178,7 @@ class OrgGraph::ActivityFeed
     entry.after ? "Moved #{person} in from #{other}" : "Moved #{person} out to #{other}"
   end
 
-  # ── Reporting-line changes (#537) ──
+  # ── Reporting-line changes ([#537](https://github.com/espaliahq/espalia/issues/537)) ──
   #
   # Derived from the Org Graph's history when the feed is read, so they have
   # no activity row and nothing changes them back. A reader who may change
@@ -203,14 +208,14 @@ class OrgGraph::ActivityFeed
         owner = owners[change.owner_id]
         owner = nil if owner&.forgotten?
         by = HrisConfig.provider_label(change.provider || OrgGraph::StructureAggregate::ESPALIA)
-        line_part(change, full_description(change, owner), owner:, by:, refusal: LINE_REFUSAL % by)
+        line_part(change, full_description(change, owner), owner:, by:, refusal: self.class.line_refusal(by))
       end
       line_item(parts, parts.first.refusal)
     end
   end
 
   def short_line_items(changes)
-    changes.group_by(&:effective_on).map do |_, same_day|
+    changes.group_by { [ it.effective_on, it.learned_at ] }.map do |_, same_day|
       line_item([ line_part(same_day.first, LINE_SHORT, owner: nil, by: nil, refusal: READER_REFUSAL) ], READER_REFUSAL)
     end
   end
@@ -223,10 +228,13 @@ class OrgGraph::ActivityFeed
   end
 
   def line_part(change, description, owner:, by:, refusal:)
-    entry = LineEntry.new(id: change.id, cause_id: "#{LINE_CAUSE}#{change.event_id}", person_id: owner&.id, person: owner,
+    entry = LineEntry.new(id: owner_part_id(change, owner), cause_id: "#{LINE_CAUSE}#{change.event_id}", person_id: owner&.id, person: owner,
                           effective_on: change.effective_on, learned_at: change.learned_at)
     Part.new(entry:, description:, by:, refusal:)
   end
+
+  # A change that reached several owners has a part for each.
+  def owner_part_id(change, owner) = owner ? "#{change.id}-#{owner.id}" : change.id
 
   def line_item(parts, refusal) = Item.new(group: LineGroup.new(parts.map(&:entry)), parts:, refusal:, unit_count: 1)
 
@@ -239,7 +247,7 @@ class OrgGraph::ActivityFeed
     end
   end
 
-  def kind_name(level_id) =(@kind_names ||= OrgFactPeriod.kind_names).fetch(level_id, "a type since removed")
+  def kind_name(level_id) = (@kind_names ||= OrgFactPeriod.kind_names).fetch(level_id, "a type since removed")
 
   def parent_phrase(parent_id)
     parent = parent_id && OrgUnit.find_by(id: parent_id)

@@ -39,6 +39,29 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
     assert_empty reached(:platform)
   end
 
+  should "keep a change at the moment it was first learned when a later one ends it" do
+    manage(:brook, :ada, "2026-03-01")
+    first = changes.sole
+    travel 1.hour
+    manage(:brook, :cyril, "2026-05-01")
+
+    found = changes.sort_by(&:effective_on)
+    assert_equal [ "2026-03-01", "2026-05-01" ], found.map { it.effective_on.iso8601 }
+    assert_equal [ first.id, first.learned_at ], [ found.first.id, found.first.learned_at ]
+    assert_operator found.last.learned_at, :>, first.learned_at
+    assert_empty changes(after: first.learned_at, through: found.last.learned_at - 1.second)
+  end
+
+  should "not count the same manager from another provider as a change" do
+    tenant do
+      @org[:brook].update_columns(external_id: "hibob-brook", hris_source: "hibob")
+      @structure.set_fact_provider("manager", "hibob", effective_on: "2026-03-01")
+    end
+    tenant { @handler.apply_facts(@org[:brook].id, provider: "hibob", effective_on: "2026-03-01", manager_id: @org[:ezra].id) }
+
+    assert_empty reached
+  end
+
   should "find a change above an owner, and say whose line it reached" do
     manage(:ezra, :dot, "2026-02-01")
     manage(:ezra, :ada, "2026-03-01")
@@ -72,7 +95,8 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
     manage(:ezra, :ada, "2026-03-01")
     manage(:brook, :cyril, "2026-04-01")
 
-    assert_includes reached, [ "Ezra Pell", "Brook Tamsin", "2026-03-01" ]
+    assert_equal [ [ "Brook Tamsin", "Brook Tamsin", "2026-04-01" ], [ "Ezra Pell", "Brook Tamsin", "2026-03-01" ] ],
+      reached.sort_by(&:last).reverse
   end
 
   should "give no entry for a change below the owner" do

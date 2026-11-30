@@ -93,7 +93,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       visit tenant_org_graph_path(unit: @org[:payments])
 
       within(SIDEBAR) do
-        assert_selector "li", text: /#{LINE}.*Espalia · took effect.*Can't change back: A reporting line comes from Espalia/m
+        assert_selector "li", text: /#{LINE}.*Espalia · took effect.*Can't change back: This follows a reporting line/m
       end
       screenshot("reporting_line_full")
 

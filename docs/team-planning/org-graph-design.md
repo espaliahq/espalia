@@ -455,14 +455,17 @@ finds the manager changes, for an owner of the unit or of a unit above it, or fo
 above such an owner, read from `org_fact_periods` as the history held it on the day each
 took effect. An owner appointed after that day, an owner whose ownership had ended, an owner
 who had left and a retired unit give no entry; someone above an owner then, though not now,
-still does. A person's first recorded manager is not a change. It is one statement: before
-the dated walk, it narrows the changes to people ever above anyone who ever owned the unit
-or a unit ever above it, and both walks stop at a cycle and at 64 steps.
+still does. A change is a new manager: a person's first recorded manager is not one, nor is
+the same manager from another provider. Each counts from when the Org Graph first learned it,
+though History re-learns a period whenever a later change ends it. It is one statement:
+before the dated walk, it narrows the changes to people ever above anyone who ever owned the
+unit or a unit ever above it, visiting each once. The dated walks stop at a cycle and at 64
+steps.
 
 The entry has no activity row. The feed derives it when it is read and places it among the
 groups by when the Org Graph learned it, on the page whose span holds that moment. It can't
 be changed back: its cause never matches an activity cause, and the entry says to change the
-reporting line in its provider. An admin or Org Graph editor reads whose line changed and who
+reporting line itself, in its provider when that isn't Espalia. An admin or Org Graph editor reads whose line changed and who
 supplied it. Anyone else who may read the unit learns only that who may change this structure
 changed, and when, with no person or provider; over MCP that entry carries no `person_id`,
 `person_name` or `by`. A forgotten owner is named only as a former member, in the full entry,

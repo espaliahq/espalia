@@ -9,17 +9,19 @@
 #
 # Everything is read from {OrgFactPeriod} in one statement. Before the dated
 # walk, it narrows the manager changes to people who were ever above anyone who
-# ever owned the unit or a unit ever above it, so a bulk change elsewhere in the
-# organisation costs only that index scan. Both walks stop at a cycle and at
-# {MAX_DEPTH} steps.
+# ever owned the unit or a unit ever above it. That walk visits each unit and
+# person once, so a bulk change elsewhere in the organisation costs only an
+# index scan. The dated walks stop at a cycle and at {MAX_DEPTH} steps.
 #
-# A person's first recorded manager is not a change. History holds only ids,
-# so a forgotten person's periods stay and their changes still count; the feed
-# never names a forgotten owner.
+# A change is a new manager: a person's first recorded manager, or the same
+# manager from another provider, is not one. It counts from when the Org Graph
+# first learned it, since History re-learns a period whenever a later change
+# ends it. History holds only ids, so a forgotten person's periods stay and
+# their changes still count; the feed never names a forgotten owner.
 class OrgGraph::ReportingLineChanges
   MAX_DEPTH = 64
 
-  # @!attribute id [String] the manager period's id
+  # @!attribute id [String] the manager period as first learned
   # @!attribute event_id [String] the event that recorded it
   # @!attribute person_id [String] whose manager changed
   # @!attribute owner_id [String] the owner whose line it changed
@@ -61,41 +63,44 @@ class OrgGraph::ReportingLineChanges
 
   STATEMENT = <<~SQL.freeze
     WITH RECURSIVE
-    ever_above(unit_id, path) AS (
-      SELECT CAST(:unit AS uuid), ARRAY[CAST(:unit AS uuid)]
+    ever_above(unit_id) AS (
+      SELECT CAST(:unit AS uuid)
       UNION
-      SELECT CAST(p.value ->> 'parent_id' AS uuid), a.path || CAST(p.value ->> 'parent_id' AS uuid)
+      SELECT CAST(p.value ->> 'parent_id' AS uuid)
       FROM ever_above a
       JOIN org_fact_periods p ON p.tenant_id = :tenant AND p.superseded_at IS NULL
         AND p.subject_type = 'unit' AND p.subject_id = a.unit_id AND p.fact = 'parent'
       WHERE p.value ->> 'parent_id' IS NOT NULL
-        AND NOT CAST(p.value ->> 'parent_id' AS uuid) = ANY(a.path) AND cardinality(a.path) < :depth
     ),
-    ever_line(person_id, path) AS (
-      SELECT DISTINCT CAST(o.key AS uuid), ARRAY[CAST(o.key AS uuid)]
+    ever_line(person_id) AS (
+      SELECT CAST(o.key AS uuid)
       FROM org_fact_periods o
       WHERE o.tenant_id = :tenant AND o.superseded_at IS NULL AND o.subject_type = 'unit' AND o.fact = 'owner'
         AND o.value ->> 'owner' = 'true' AND o.subject_id IN (SELECT unit_id FROM ever_above)
       UNION
-      SELECT CAST(m.value ->> 'manager_id' AS uuid), l.path || CAST(m.value ->> 'manager_id' AS uuid)
+      SELECT CAST(m.value ->> 'manager_id' AS uuid)
       FROM ever_line l
       JOIN org_fact_periods m ON m.tenant_id = :tenant AND m.superseded_at IS NULL
         AND m.subject_type = 'person' AND m.subject_id = l.person_id AND m.fact = 'manager'
       WHERE m.value ->> 'manager_id' IS NOT NULL
-        AND NOT CAST(m.value ->> 'manager_id' AS uuid) = ANY(l.path) AND cardinality(l.path) < :depth
     ),
     changes AS (
-      SELECT c.id, c.event_id, c.subject_id, c.effective_from, c.learned_at, c.provider
+      SELECT first.id, c.event_id, c.subject_id, c.effective_from, first.learned_at, c.provider
       FROM org_fact_periods c
+      JOIN org_fact_periods first ON first.tenant_id = :tenant AND first.learned_by_event_id = c.event_id
+        AND first.event_id = c.event_id AND first.subject_type = 'person' AND first.subject_id = c.subject_id
+        AND first.fact = 'manager' AND first.effective_from = c.effective_from
+      CROSS JOIN LATERAL (
+        SELECT b.value FROM org_fact_periods b
+        WHERE b.tenant_id = :tenant AND b.superseded_at IS NULL AND b.subject_type = 'person'
+          AND b.subject_id = c.subject_id AND b.fact = 'manager' AND b.effective_from < c.effective_from
+        ORDER BY b.effective_from DESC LIMIT 1
+      ) before
       WHERE c.tenant_id = :tenant AND c.superseded_at IS NULL AND c.subject_type = 'person' AND c.fact = 'manager'
         AND c.subject_id IN (SELECT person_id FROM ever_line)
-        AND (CAST(:after AS timestamp) IS NULL OR c.learned_at > :after)
-        AND (CAST(:through AS timestamp) IS NULL OR c.learned_at <= :through)
-        AND EXISTS (
-          SELECT 1 FROM org_fact_periods b
-          WHERE b.tenant_id = :tenant AND b.superseded_at IS NULL AND b.subject_type = 'person'
-            AND b.subject_id = c.subject_id AND b.fact = 'manager' AND b.effective_from < c.effective_from
-        )
+        AND before.value ->> 'manager_id' IS DISTINCT FROM c.value ->> 'manager_id'
+        AND (CAST(:after AS timestamp) IS NULL OR first.learned_at > :after)
+        AND (CAST(:through AS timestamp) IS NULL OR first.learned_at <= :through)
     ),
     above(day, unit_id, path) AS (
       SELECT DISTINCT effective_from, CAST(:unit AS uuid), ARRAY[CAST(:unit AS uuid)] FROM changes

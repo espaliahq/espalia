@@ -165,7 +165,7 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
       assert_equal "Brook Tamsin's reporting line changed, so who may change this structure changed", row.at_css("p").text
       assert_match(/\AEspalia · took effect 1 Mar, learned/, row.css("p")[1].text)
       assert_nil row.at_css("form")
-      assert_includes row.text, "Can't change back: A reporting line comes from Espalia. Change it there"
+      assert_includes row.text, "Can't change back: This follows a reporting line. Change the reporting line itself"
     end
 
     should "say only that who may change it changed, for an owner who isn't an editor" do

@@ -135,7 +135,7 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
         group.values_at(:summary, :by, :effective_on)
       assert_equal [ @org[:brook].id, "Brook Tamsin", "Espalia" ], part.values_at(:person_id, :person_name, :by)
       assert_not part[:can_change_back]
-      assert_equal "A reporting line comes from Espalia. Change it there.", part[:cannot_change_back_because]
+      assert_equal OrgGraph::ActivityFeed::LINE_SET_HERE, part[:cannot_change_back_because]
     end
 
     should "say only that who may change it changed, for an owner who isn't an editor" do
@@ -168,6 +168,33 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
       assert_nil forgotten[:person_name]
       assert_not_includes (full + short).to_s, @org[:dot].id
       assert short.none? { it[:description].include?("former member") }
+    end
+
+    should "give a change that reached two owners a part for each, with its own id" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @structure.add_unit_owner(@org[:payments], @org[:dot].id, effective_on: "2026-01-05")
+        manage(:dot, :ada, "2026-01-05")
+        manage(:ada, :ezra, "2026-01-05")
+        manage(:ada, :cyril, "2026-04-01")
+      end
+      group = line_groups(call({ unit_id: @org[:payments] })).find { it[:effective_on] == "2026-04-01" }
+      ids = group[:parts].map { it[:id] }
+
+      assert_equal [ "Brook Tamsin", "Dot Fennick" ], group[:parts].map { it[:person_name] }.sort
+      assert_equal ids.uniq, ids
+    end
+
+    should "show the owner each same-day change in its own place when the Org Graph learned them apart" do
+      travel 1.hour
+      ActsAsTenant.with_tenant(@tenant) do
+        manage(:ada, :dot, "2026-01-05")
+        manage(:ada, :ezra, "2026-03-01")
+      end
+
+      short = line_groups(call({ unit_id: @org[:payments] }, tenant_user: @owner))
+
+      assert_equal 2, short.size
+      assert_equal [ "2026-03-01" ], short.map { it[:effective_on] }.uniq
     end
 
     should "refuse to change a derived entry back, by its id or by its cause" do
