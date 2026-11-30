@@ -204,10 +204,16 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
       end
       User.set_callback(:validate, :before, taken)
 
-      User.stub(:lock_by_email, nil) do
+      lookups = 0
+      look_up = lambda do |*|
+        lookups += 1
+        nil
+      end
+
+      User.stub(:lock_by_email, look_up) do
         assert_raises(ActiveRecord::RecordInvalid) { @here.ensure_user! }
       end
-      assert_equal 2, attempts
+      assert_equal [ 2, 2 ], [ lookups, attempts ]
     ensure
       User.skip_callback(:validate, :before, taken)
     end
