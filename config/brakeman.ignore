@@ -1,0 +1,28 @@
+{
+  "ignored_warnings": [
+    {
+      "warning_type": "Remote Code Execution",
+      "warning_code": 25,
+      "fingerprint": "aaca653ff5e5970ce5693ded62a4d71bc8834d7320b871f376fb838f11789a4e",
+      "check_name": "Deserialize",
+      "message": "Use of `Marshal.load` may be dangerous",
+      "file": "app/contexts/org_graph/structure_cache.rb",
+      "line": 69,
+      "link": "https://brakemanscanner.org/docs/warning_types/unsafe_deserialization",
+      "code": "Marshal.load(entry.bytes)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "OrgGraph::StructureCache",
+        "method": "from_entry"
+      },
+      "user_input": null,
+      "confidence": "Weak",
+      "cwe_id": [
+        502
+      ],
+      "note": "The bytes come only from Marshal.dump in the same object, in this process's memory (OrgGraph::StructureCache#keep). No request, file, cache store or database supplies them."
+    }
+  ],
+  "brakeman_version": "8.1.1"
+}
