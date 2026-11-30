@@ -118,9 +118,11 @@ class Hris::LevelHandover
       ActiveRecord::Base.transaction do
         OrgGraph::StructureCommandHandler.new(actor:, cause_id:).hand_back_level(@level.id, effective_on: @today)
         people = OrgGraph::CommandHandler.new(actor:, cause_id:)
-        OrgMembership.where(unit_id: units.map(&:id), provider: handback.provider).find_each do |membership|
-          people.set_membership(membership.person_id, membership.unit_id, provider: OrgGraph::StructureAggregate::ESPALIA,
-                                allocation: membership.allocation, role: membership.role, effective_on: @today)
+        people.checking_once do
+          OrgMembership.where(unit_id: units.map(&:id), provider: handback.provider).find_each do |membership|
+            people.set_membership(membership.person_id, membership.unit_id, provider: OrgGraph::StructureAggregate::ESPALIA,
+                                  allocation: membership.allocation, role: membership.role, effective_on: @today)
+          end
         end
         Hris::LevelMirror.forget_parent_readings([ @level ])
         HrisSyncIssue.where(kind: "in_structure", unit_id: OrgUnit.where(level_id: @level.id).select(:id)).destroy_all
@@ -191,10 +193,12 @@ class Hris::LevelHandover
   def take_memberships(comparison, actor, cause_id)
     known = comparison.preview[:readings].reject { |_, value| value.withheld? || value.unreadable? }.keys.to_set(&:id)
     people = OrgGraph::CommandHandler.new(actor:, cause_id:)
-    OrgMembership.in_live_units.where(unit_id: OrgUnit.where(level_id: @level.id), person_id: known.to_a)
-      .where(provider: OrgGraph::StructureAggregate::ESPALIA).find_each do |membership|
-      people.set_membership(membership.person_id, membership.unit_id, provider:, allocation: membership.allocation,
-                            role: membership.role, effective_on: @today)
+    people.checking_once do
+      OrgMembership.in_live_units.where(unit_id: OrgUnit.where(level_id: @level.id), person_id: known.to_a)
+        .where(provider: OrgGraph::StructureAggregate::ESPALIA).find_each do |membership|
+        people.set_membership(membership.person_id, membership.unit_id, provider:, allocation: membership.allocation,
+                              role: membership.role, effective_on: @today)
+      end
     end
   end
 

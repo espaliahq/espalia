@@ -158,6 +158,14 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
       assert_equal [ @payments, "espalia" ], [ membership(@staff[0]).unit_id, membership(@staff[0]).provider ]
     end
 
+    should "read a person's rights again once for every member it takes, not once each" do
+      @actor = admin_actor
+      placed = counting_placements { @rereads = counting_rereads(@actor) { hand_over! } }
+
+      assert_operator placed, :>, 1
+      assert_equal 3, @rereads, "one for the retirement, one for the level's handover, one for its members"
+    end
+
     should "succeed an unmatched unit into the one it names" do
       hand_over!(resolutions: { @legacy => @search })
 
@@ -244,6 +252,30 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
       assert_equal [ @payments, "espalia" ], [ membership(@joiner).unit_id, membership(@joiner).provider ]
     end
 
+    should "read a person's rights again once for every member it places, not once each" do
+      actor = admin_actor
+      placed = counting_placements do
+        @rereads = counting_rereads(actor) { handover.hand_back!(fingerprint: handover.compare_handback.fingerprint, actor:) }
+      end
+
+      assert_operator placed, :>, 1
+      assert_equal 2, @rereads, "one for the level's hand-back, one for its members"
+    end
+
+    should "refuse a caller whose admin role was taken away after the level was handed back, placing no member" do
+      actor = admin_actor
+      fingerprint = handover.compare_handback.fingerprint
+      error = nil
+
+      placed = counting_placements do
+        after_hand_back_level(-> { TenantUser.where(id: actor.tenant_user.id).update_all(role: "member") }) do
+          error = assert_raises(OrgGraph::Authorization::Refused) { handover.hand_back!(fingerprint:, actor:) }
+        end
+      end
+      assert_match "can change this membership", error.message
+      assert_equal 0, placed
+    end
+
     should "forget the parents the HRIS was reading for its units" do
       HrisUnitParentProposal.create!(unit_id: @payments, parent_id: SecureRandom.uuid_v7, first_seen_on: TODAY)
 
@@ -289,6 +321,47 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
   def compare(matches: {}, resolutions: {}) = handover.compare(field_id: TEAM.id, matches:, resolutions:)
 
   def retire_legacy = { @legacy => Hris::LevelHandover::RETIRE }
+
+  def admin_actor
+    admin = create(:tenant_user, tenant: @tenant, role: :admin)
+    AuthorizationContext.new(user: admin.user, tenant_user: admin, person: nil)
+  end
+
+  # @return [Integer] how often the block reread the actor
+  def counting_rereads(actor)
+    rereads = 0
+    reread = actor.method(:reread)
+    actor.stub(:reread, -> { rereads += 1; reread.call }) { yield }
+    rereads
+  end
+
+  # Runs the change once the structure's hand-back has passed its own check,
+  # so only the members' check can catch it.
+  def after_hand_back_level(change)
+    original = OrgGraph::StructureCommandHandler.instance_method(:hand_back_level)
+    OrgGraph::StructureCommandHandler.define_method(:hand_back_level) do |*args, **options|
+      original.bind_call(self, *args, **options).tap { change.call }
+    end
+    yield
+  ensure
+    OrgGraph::StructureCommandHandler.define_method(:hand_back_level, original)
+  end
+
+  # Counted as each returns, since the test's transaction rolls a refused
+  # hand-back's writes away.
+  #
+  # @return [Integer] how many memberships the block placed through a person's handler
+  def counting_placements
+    placed = 0
+    original = OrgGraph::CommandHandler.instance_method(:set_membership)
+    OrgGraph::CommandHandler.define_method(:set_membership) do |*args, **options|
+      original.bind_call(self, *args, **options).tap { placed += 1 unless system? }
+    end
+    yield
+    placed
+  ensure
+    OrgGraph::CommandHandler.define_method(:set_membership, original)
+  end
 
   def hand_over!(resolutions: retire_legacy, confirm: {}, fingerprint: nil)
     fingerprint ||= compare(matches: @matches, resolutions:).fingerprint

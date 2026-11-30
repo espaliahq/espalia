@@ -7,8 +7,10 @@
 #
 # Built once per policy. A request reads it once; a command handler builds a
 # policy for each check, so a check under the structure's lock, or of a unit
-# the command just created, reads the line as it stands. Both queries name the
-# person's tenant, so neither leans on a current tenant being set.
+# the command just created, reads the line as it stands. Checks inside
+# {OrgGraph::Authorization#reading} or {OrgGraph::Authorization#checking_once}
+# share one. Both queries name the person's tenant, so neither leans on a
+# current tenant being set.
 #
 # @example
 #   OrgGraphPolicy::Reach.new(person).covers?(unit)
