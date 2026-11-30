@@ -25,7 +25,7 @@ module TwoConnectionRace
     # Teardown purges only once both are known to have stopped, so a raise
     # in here leaves the tenant's rows behind instead.
     release << true
-    if [ holder, waiter ].compact.all? { stopped?(it) }
+    if [ holder, waiter ].compact.map { stopped?(it) }.all?
       @writers_unconfirmed = false
     else
       flunk "a writer could not be confirmed stopped" unless $!
