@@ -89,6 +89,26 @@ class Integrations::HrisTitleResolution
     @titles ||= group_titles(rows(active_people.order(:name)))
   end
 
+  # What active HRIS people's titles fail to resolve to, as the sync once
+  # tallied it: titles, role codes and ordinals, never a person.
+  #
+  # @return [Hash{Symbol => Set}] :unmapped_titles, :missing_roles, :missing_levels and :missing_ordinals
+  def skipped_assignments
+    skipped = { unmapped_titles: Set.new, missing_roles: Set.new, missing_levels: Set.new, missing_ordinals: Set.new }
+    return skipped if @tenant.hris_config.role_mappings.blank? || framework.nil?
+
+    rows(active_people).each do |row|
+      title = row.person.job_title
+      case row.status
+      when Integrations::HrisPersonRow::STATUS_UNMAPPED then skipped[:unmapped_titles] << title
+      when Integrations::HrisPersonRow::STATUS_MISSING_ROLE then skipped[:missing_roles] << row.mapping.framework_role_code
+      when Integrations::HrisPersonRow::STATUS_MISSING_ORDINAL then skipped[:missing_ordinals] << { title:, code: row.mapping.framework_role_code }
+      when Integrations::HrisPersonRow::STATUS_MISSING_LEVEL then skipped[:missing_levels] << { code: row.mapping.framework_role_code, ordinal: row.resolved_ordinal }
+      end
+    end
+    skipped
+  end
+
   # The active HRIS people holding one title, resolved — without resolving
   # everyone else.
   #
