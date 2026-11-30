@@ -1781,6 +1781,27 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.exists?(person_id: @alice.id) }
     end
 
+    # The one difference: Pass 5 skips a held-back leaver, whom HiBob reports
+    # gone while the Org Graph still has them employed, and the resolution
+    # can name their title until the next sync records them leaving.
+    should "name the same titles the sync could not assign as the title resolution does" do
+      @tenant.hris_config.role_mappings += [ HrisRoleMapping.new(hris_titles: [ "Ghost Writer" ], framework_role_code: "GW") ]
+      @tenant.save!
+      ghost, unlevelled = synthetic_employees(2)
+      ghost["work"]["title"] = ghost["humanReadable"]["work"]["title"] = "Ghost Writer"
+      unlevelled["work"]["title"] = unlevelled["humanReadable"]["work"]["title"] = "Software Engineer"
+      unlevelled["humanReadable"]["work"]["customColumns"].delete("column_test_id")
+      employees = with_employee("bob-001") { |e| e["work"]["title"] = e["humanReadable"]["work"]["title"] = "Chief Vibes Officer" }
+      employees.find { it["id"] == "bob-002" }["humanReadable"]["work"]["customColumns"]["column_test_id"] = "9"
+
+      result = build_adapter(employees + [ ghost, unlevelled ]).sync_people
+      resolved = ActsAsTenant.with_tenant(@tenant) { Integrations::HrisTitleResolution.new(@tenant.reload).skipped_assignments }
+
+      assert_equal [ Set["Chief Vibes Officer"], Set["GW"], Set[{ code: "EM", ordinal: 9 }], Set[{ title: "Software Engineer", code: "E" }] ],
+                   result.values_at(*HrisSyncJob::SKIP_KEYS)
+      assert_equal result.slice(*HrisSyncJob::SKIP_KEYS), resolved
+    end
+
     should "still offboard an inactive person Espalia holds" do
       ActsAsTenant.with_tenant(@tenant) do
         @carol = create(:person, tenant: @tenant, status: "inactive", hris_source: nil)

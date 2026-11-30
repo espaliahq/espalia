@@ -9,7 +9,7 @@
 #   HrisSyncJob.perform_later(tenant)
 #
 class HrisSyncJob < ApplicationJob
-  # The Pass 5 result sets naming people the sync could not assign.
+  # The sets naming titles the sync could not assign, in the order logged.
   SKIP_KEYS = %i[unmapped_titles missing_roles missing_levels missing_ordinals].freeze
 
   queue_as :default
@@ -40,18 +40,19 @@ class HrisSyncJob < ApplicationJob
       "people_skipped_while_rebuilding=#{result[:people_skipped_while_rebuilding]} " \
       "errors=#{result[:errors].size}"
     )
-    log_skipped_assignments(tenant, result)
+    log_skipped_assignments(tenant)
     OrgGraph::PersonDevelopmentSweepJob.perform_later(tenant, correlation_id: job_id) if tenant.reload.person_development_fed?
   end
 
   private
 
-  # The people Pass 5 could not place — previously computed and dropped, so a
-  # renamed HRIS title left its holders on their old assignment unnoticed
-  # (#436). The integrations page lists the same gaps.
-  def log_skipped_assignments(tenant, result)
+  # The titles the sync could not place, so a renamed HRIS title doesn't
+  # leave its holders on their old assignment unnoticed (#436). Read from the
+  # resolution the integrations page lists, so it names the same gaps.
+  def log_skipped_assignments(tenant)
+    sets = ActsAsTenant.with_tenant(tenant) { Integrations::HrisTitleResolution.new(tenant).skipped_assignments }
     skipped = SKIP_KEYS.filter_map do |key|
-      values = Array(result[key])
+      values = sets[key]
       "#{key}=#{values.to_a.inspect}" if values.any?
     end
     return if skipped.empty?
