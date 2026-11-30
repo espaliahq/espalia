@@ -104,8 +104,8 @@ class OrgGraph::StructureCache
 
   # Dumped before the caller sees the aggregate, so nothing it does reaches the entry.
   def keep(stream, aggregate, last_id)
-    bytes = Marshal.dump(aggregate)
-    return if bytes.bytesize > @max_entry_bytes
+    bytes = dump(aggregate)
+    return if bytes.nil? || bytes.bytesize > @max_entry_bytes
 
     entry = Entry.new(bytes:, version: aggregate.version, event_id: last_id)
     @mutex.synchronize do
@@ -116,6 +116,13 @@ class OrgGraph::StructureCache
       @entries[stream] = entry
       @entries.shift while @entries.size > @max_tenants
     end
+  end
+
+  def dump(aggregate)
+    Marshal.dump(aggregate)
+  rescue TypeError => e
+    Rails.error.report(e, handled: true)
+    nil
   end
 
   # Drops the entry only if the slot still holds it, so a newer one another

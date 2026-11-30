@@ -186,6 +186,19 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
       end
     end
 
+    should "be every load, reported, when the aggregate can't be dumped" do
+      as_tenant do
+        reported = []
+        loaded = Rails.error.stub(:report, ->(error, **) { reported << error }) do
+          Marshal.stub(:dump, ->(*) { raise TypeError, "no _dump_data is defined for class Proc" }) { @cache.load(@event_store, stream) }
+        end
+
+        assert_equal state(full_replay), state(loaded)
+        assert_nil @cache.version_for(stream)
+        assert_equal [ TypeError ], reported.map(&:class)
+      end
+    end
+
     should "be every load when the aggregate is over the size limit" do
       cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 8, max_entry_bytes: 1.kilobyte)
       as_tenant do
