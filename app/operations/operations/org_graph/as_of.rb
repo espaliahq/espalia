@@ -4,15 +4,16 @@
 # live units, who was employed and who belonged where. People come back as
 # ids only; callers join names.
 #
-# Incremental disclosure: defaults to `summary` (units with member counts,
-# naming no one). Pass `mode: "full"` for each unit's owners, each person's
-# facts and every membership; only tenant admins and Org Graph editors may.
+# For tenant members who may open the Units view. Incremental disclosure: defaults to
+# `summary` (units with member counts, naming no one). Pass `mode: "full"` for
+# each unit's owners, each person's facts and every membership; only tenant
+# admins and Org Graph editors may.
 # `unit_id` narrows either mode to one unit and the units under it.
 #
 # The read behind [#123](https://github.com/espaliahq/espalia/issues/123).
 class Operations::OrgGraph::AsOf < Operations::Base
   include Operations::OrgGraph::DateParameter
-  include Operations::OrgGraph::FullMode
+  include Operations::OrgGraph::HistoryAccess
 
   description "Read the Org Graph as it stood on one date: the live units with their parent, " \
               "level and direct member count, the organisation's unit types with the type ids each " \
@@ -25,7 +26,9 @@ class Operations::OrgGraph::AsOf < Operations::Base
               "person's facts (title, level, manager, site, employment) and every membership, and only " \
               "tenant admins and Org Graph editors may ask for it. " \
               "unit_id narrows to that unit and the units under it, counting only the people " \
-              "placed there. People are named by id only."
+              "placed there. People are named by id only. " \
+              "The summary is for a tenant admin, an Org Graph editor, a current owner of a live unit, and " \
+              "anyone above that owner in the reporting line. It is not limited to the caller's own units."
   category :read
   approval :none
 
@@ -36,12 +39,9 @@ class Operations::OrgGraph::AsOf < Operations::Base
   parameter :mode, String, required: false, allowed: %w[summary full]
   parameter :unit_id, String, required: false, allow_blank: false, schema: { format: "uuid" }
 
-  # @raise [Pundit::NotAuthorizedError] when the caller isn't a member of
-  #   the tenant, or asks for full mode without the right to change the structure
-  def policy_check
-    authorize :org_graph, :show?
-    authorize_full_mode
-  end
+  # @raise [Pundit::NotAuthorizedError] when the caller may not open the
+  #   Units view, or asks for full mode without the right to change the structure
+  def policy_check = authorize_history
 
   # @return [Hash] `:date`, `:known_on`, `:kinds` (the top structure's unit
   #   types on that date, top first, with their rules), `:structures` (each

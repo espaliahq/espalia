@@ -15,10 +15,10 @@ class OrganisationLinkTest < ActionDispatch::IntegrationTest
     ActsAsTenant.with_tenant(@tenant) do
       create(:tenant_user, tenant: @tenant, user: @admin_user, role: :admin)
       owner = create(:person, tenant: @tenant, name: "Gale Orrin")
-      create(:tenant_user, tenant: @tenant, user: @owner_user, person: owner, role: :member)
+      @owner_membership = create(:tenant_user, tenant: @tenant, user: @owner_user, person: owner, role: :member)
       OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
                                        .add_unit_owner(@org[:payments], owner.id, effective_on: "2026-01-01")
-      create(:tenant_user, tenant: @tenant, user: @member_user, person: create(:person, tenant: @tenant), role: :member)
+      @member_membership = create(:tenant_user, tenant: @tenant, user: @member_user, person: create(:person, tenant: @tenant), role: :member)
     end
   end
 
@@ -42,6 +42,18 @@ class OrganisationLinkTest < ActionDispatch::IntegrationTest
         assert_equal shown, organisation_links.any?, "#{user == @owner_user ? 'owner' : user == @admin_user ? 'admin' : 'member'} on #{path}"
       end
       sign_out user
+    end
+  end
+
+  should "show the link for the person an admin views as, not for the admin" do
+    sign_in @admin_user
+    [ [ @owner_membership, true ], [ @member_membership, false ] ].each do |membership, shown|
+      post impersonation_path, params: { tenant_user_id: membership.id }
+      get root_path
+
+      assert_response :success
+      assert_equal shown, organisation_links.any?, membership == @owner_membership ? "as the owner" : "as the member"
+      delete impersonation_path
     end
   end
 
