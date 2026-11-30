@@ -150,6 +150,22 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
     assert_equal [ @payments ], call(Operations::OrgGraph::AsOf, context, date: "2026-02-15")[:structures].map { it[:unit_id] }
   end
 
+  should "give Units-view readers the editor's exact summary counts, with no minimum" do
+    as_tenant { OrgGraph::CommandHandler.new(actor: SYSTEM).change_title(@ada.id, "Senior Engineer", **ESPALIA, effective_on: "2026-02-10") }
+    editor = context_for(@editor, org_graph_editor: true)
+    one_day = { from: "2026-02-09", to: "2026-02-10" }
+    as_of = call(Operations::OrgGraph::AsOf, editor, date: "2026-02-15")
+    changes = call(Operations::OrgGraph::ChangesBetween, editor, **one_day)
+
+    assert_equal 1, as_of[:units].find { it[:id] == @payments }[:member_count]
+    assert_equal({ fact_changed: 1 }, changes[:counts].reject { |_, count| count.zero? })
+    assert_equal({ "title" => 1 }, changes[:fact_counts])
+    [ context_for(@owner), context_for(@owners_manager) ].each do |context|
+      assert_equal as_of, call(Operations::OrgGraph::AsOf, context, date: "2026-02-15")
+      assert_equal changes, call(Operations::OrgGraph::ChangesBetween, context, **one_day)
+    end
+  end
+
   should "keep a unit's owners for full mode" do
     context = context_for(@admin, role: :admin)
 
