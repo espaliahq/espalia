@@ -166,6 +166,12 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_text "What changed"
       assert_no_selector SIDEBAR, visible: true
       assert_includes current_url, "from="
+
+      page.go_back
+      assert_no_text "What changed"
+      wait_for_stimulus "activity-pane"
+      assert_selector "#{TOGGLE}[aria-expanded='false']"
+      assert_no_selector SIDEBAR, visible: true
     end
 
     should "open the panel when the window widens, if the viewer never chose" do

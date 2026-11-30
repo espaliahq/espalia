@@ -69,7 +69,7 @@ class Components::Kit::SidePanel < Components::Base
   # @param fit_viewport [Boolean] cap a sticky panel's height at the room left below its top,
   #   for a page whose header grows, shrinks and scrolls away
   # @param closed_when_narrow [Boolean] below lg, start closed until the viewer chooses, and close
-  #   when they follow a link outside the overlay, so a panel open by default never covers the page
+  #   when they tap a link or submit outside the overlay, so a panel open by default never covers the page
   def initialize(id:, title:, open:, cookie:, url_key:, narrow: :overlay, heading: true, sticky: false, fit_viewport: false,
                  closed_when_narrow: false)
     @id = id
