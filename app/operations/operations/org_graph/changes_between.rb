@@ -4,13 +4,14 @@
 # {OrgGraph::ChangesBetween}. People and units come back as ids only;
 # callers join names.
 #
-# Incremental disclosure: defaults to `summary` (a count per kind). Pass
-# `mode: "full"` for every change; only tenant admins and Org Graph editors may.
+# For tenant members who may open the Units view. Incremental disclosure: defaults to
+# `summary` (a count per kind). Pass `mode: "full"` for every change; only
+# tenant admins and Org Graph editors may.
 #
 # The read behind [#130](https://github.com/espaliahq/espalia/issues/130).
 class Operations::OrgGraph::ChangesBetween < Operations::Base
   include Operations::OrgGraph::DateParameter
-  include Operations::OrgGraph::FullMode
+  include Operations::OrgGraph::HistoryAccess
 
   description "What changed in the Org Graph between two dates: joiners (with every fact and " \
               "membership and the units they own on their first day), leavers, person " \
@@ -25,7 +26,9 @@ class Operations::OrgGraph::ChangesBetween < Operations::Base
               "it holds, so a leaving dated 30 April shows on 1 May. Defaults to a count per kind, " \
               "with withdrawn changes counted apart; mode \"full\" lists every change, and only tenant " \
               "admins and Org Graph editors may ask for it. People are " \
-              "named by id only."
+              "named by id only. " \
+              "The summary is for a tenant admin, an Org Graph editor, a current owner of a live unit, and " \
+              "anyone above that owner in the reporting line. It is not limited to the caller's own units."
   category :read
   approval :none
 
@@ -39,12 +42,9 @@ class Operations::OrgGraph::ChangesBetween < Operations::Base
   parameter :mode, String, required: false, allowed: %w[summary full]
   forbids_when :known_on, if: :by, equals: "learned"
 
-  # @raise [Pundit::NotAuthorizedError] when the caller isn't a member of
-  #   the tenant, or asks for full mode without the right to change the structure
-  def policy_check
-    authorize :org_graph, :show?
-    authorize_full_mode
-  end
+  # @raise [Pundit::NotAuthorizedError] when the caller may not open the
+  #   Units view, or asks for full mode without the right to change the structure
+  def policy_check = authorize_history
 
   # @return [Hash] `:from`, `:to`, `:by`, `:known_on`, `:counts` (changes
   #   per kind, every kind listed), `:withdrawn_counts` (the same for
