@@ -152,20 +152,22 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
 
   should "give Units-view readers the editor's exact summary counts, with no minimum" do
     travel_to Time.zone.parse("2026-02-10 09:00")
-    as_tenant { OrgGraph::CommandHandler.new(actor: SYSTEM).change_title(@ada.id, "Senior Engineer", **ESPALIA, effective_on: "2026-02-10") }
+    as_tenant do
+      handler = OrgGraph::CommandHandler.new(actor: SYSTEM)
+      handler.change_title(@ada.id, "Senior Engineer", **ESPALIA, effective_on: "2026-02-10")
+      handler.change_manager(@ada.id, @owner.id, **ESPALIA, effective_on: "2026-02-05")
+    end
     editor = context_for(@editor, org_graph_editor: true)
+    one_day = { from: "2026-02-09", to: "2026-02-10" }
     asks = { Operations::OrgGraph::AsOf => [ { date: "2026-02-15" }, { date: "2026-02-15", unit_id: @payments } ],
-             Operations::OrgGraph::ChangesBetween => [ { from: "2026-02-09", to: "2026-02-10" },
-                                                       { from: "2026-02-09", to: "2026-02-10", by: "learned" } ] }
+             Operations::OrgGraph::ChangesBetween => [ one_day, { **one_day, by: "learned" } ] }
 
     whole, payments = asks[Operations::OrgGraph::AsOf].map { call(Operations::OrgGraph::AsOf, editor, **it) }
-    assert_equal [ 4, 1 ], [ whole[:people_count], whole[:units].index_by { it[:id] }.fetch(@payments)[:member_count] ]
-    assert_equal [ 1, [ 1 ] ], [ payments[:people_count], payments[:units].map { it[:member_count] } ]
-    asks[Operations::OrgGraph::ChangesBetween].each do |params|
-      changes = call(Operations::OrgGraph::ChangesBetween, editor, **params)
-      assert_equal [ { fact_changed: 1 }, { "title" => 1 } ],
-                   [ changes[:counts].reject { |_, count| count.zero? }, changes[:fact_counts] ], params.to_s
-    end
+    by_effective, by_learned = asks[Operations::OrgGraph::ChangesBetween].map { call(Operations::OrgGraph::ChangesBetween, editor, **it) }
+    assert_equal({ @payments => 1, @lending => 0 }, whole[:units].to_h { [ it[:id], it[:member_count] ] })
+    assert_equal({ @payments => 1 }, payments[:units].to_h { [ it[:id], it[:member_count] ] })
+    assert_equal [ { fact_changed: 1 }, { "title" => 1 } ], [ by_effective[:counts].reject { |_, count| count.zero? }, by_effective[:fact_counts] ]
+    assert_equal [ { fact_changed: 2 }, { "title" => 1, "manager" => 1 } ], [ by_learned[:counts].reject { |_, count| count.zero? }, by_learned[:fact_counts] ]
     [ context_for(@owner), context_for(@owners_manager) ].each do |context|
       asks.each do |operation, params_list|
         params_list.each { assert_equal call(operation, editor, **it), call(operation, context, **it), "#{operation} #{it}" }
