@@ -56,6 +56,17 @@ class OrgGraph::StructureLockTest < ActiveSupport::TestCase
     ActiveRecord::Base.connection.stub(:select_value, nil) { assert_not @repository.holds_structure_lock? }
   end
 
+  should "not answer from the query cache once the lock is taken" do
+    ActsAsTenant.current_tenant = create(:tenant)
+
+    ActiveRecord::Base.cache do
+      assert_not @repository.holds_structure_lock?
+      ActiveRecord::Base.connection.raw_connection.exec("SELECT pg_advisory_xact_lock(#{@repository.send(:stream_lock_key, EventStreamNaming.org_structure_stream)})")
+
+      assert @repository.holds_structure_lock?
+    end
+  end
+
   should "be asked only by checking_once's guard, never to decide whether to take a lock" do
     askers = Dir[Rails.root.join("{app,lib}/**/*.rb")].select { File.read(it).include?("holds_structure_lock?") }
 

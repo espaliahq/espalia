@@ -105,7 +105,7 @@ class OrgGraph::Repository
           AND classid::bigint = (stream.key >> 32) & 4294967295 AND objid::bigint = stream.key & 4294967295
       )
     SQL
-    ActiveRecord::Base.connection.select_value(sql) == true
+    ActiveRecord::Base.uncached { ActiveRecord::Base.connection.select_value(sql) } == true
   rescue ActiveRecord::ActiveRecordError
     false
   end
