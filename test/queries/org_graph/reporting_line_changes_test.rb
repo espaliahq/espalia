@@ -91,6 +91,14 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
     assert_empty reached
   end
 
+  should "count a manager recorded after a period with none, once there was one before" do
+    manage(:brook, nil, "2026-02-01")
+    manage(:brook, :ada, "2026-03-01")
+
+    assert_equal [ [ "Brook Tamsin", "Brook Tamsin", "2026-02-01" ], [ "Brook Tamsin", "Brook Tamsin", "2026-03-01" ] ],
+                 reached.sort_by(&:last)
+  end
+
   should "give no entry for an owner appointed after their manager changed" do
     manage(:dot, :ezra, "2026-01-05")
     manage(:dot, :ada, "2026-03-01")

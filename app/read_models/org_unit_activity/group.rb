@@ -3,7 +3,7 @@
 # The entries of one unit's activity written under one cause, such as the
 # moves, endings and succession of one approved split, read as one change.
 #
-# Built by {OrgUnitActivity.feed}. An entry alone in its cause is a group of one.
+# Built by {OrgUnitActivity.groups}. An entry alone in its cause is a group of one.
 # It holds one unit's parts only; {OrgGraph::ChangeBackHandler#change_back_group}
 # reverses the cause in every unit.
 #

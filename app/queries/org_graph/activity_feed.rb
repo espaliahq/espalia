@@ -13,6 +13,26 @@ class OrgGraph::ActivityFeed
   # Why nothing changes back for a reader who is neither an admin nor an editor.
   READER_REFUSAL = "Only a tenant admin or an Org Graph editor can change the Org Graph back."
 
+  # An account given a grant before it was linked to a person.
+  NO_PERSON = "an account with no person"
+
+  # What a reader who may not change structures learns of a reporting-line change.
+  LINE_SHORT = "Who may change this structure changed"
+
+  LINE_REFUSAL = "%s supplies reporting lines. Change it there."
+  LINE_SET_HERE = "This follows a reporting line. Change the reporting line itself."
+
+  # Keeps a derived cause apart from every activity cause, so nothing changes it back.
+  LINE_CAUSE = "reporting-line-"
+
+  FORMER_OWNER = "a #{Person::FORMER_MEMBER.downcase}".freeze
+
+  # Where a group or a reporting-line change sits in the merged list, before
+  # anything is loaded to show it.
+  CauseKey = Data.define(:cause_id, :learned_at)
+  LineKey = Data.define(:cause_id, :learned_at, :changes)
+  private_constant :FORMER_OWNER, :CauseKey, :LineKey
+
   # A group of entries under one cause, as the person reading it may act on it.
   #
   # @!attribute group [OrgUnitActivity::Group]
@@ -42,9 +62,6 @@ class OrgGraph::ActivityFeed
     def changeable? = refusal.nil?
   end
 
-  # What a reader who may not change structures learns of a reporting-line change.
-  LINE_SHORT = "Who may change this structure changed"
-
   # Why a reporting-line change can't be changed back.
   #
   # @param provider [String] who supplies reporting lines now
@@ -54,12 +71,6 @@ class OrgGraph::ActivityFeed
 
     format(LINE_REFUSAL, HrisConfig.provider_label(provider))
   end
-
-  LINE_REFUSAL = "%s supplies reporting lines. Change it there."
-  LINE_SET_HERE = "This follows a reporting line. Change the reporting line itself."
-
-  # Keeps a derived cause apart from every activity cause, so nothing changes it back.
-  LINE_CAUSE = "reporting-line-"
 
   # A reporting-line change in a part's place. It has no activity row, so its
   # id names the event that recorded the change and the owner it reached.
@@ -109,16 +120,15 @@ class OrgGraph::ActivityFeed
   def items
     @items ||= begin
       lines = line_items(slice.grep(LineKey)).index_by { it.group.cause_id }
-      loaded = groups(slice.grep(CauseKey)).index_by(&:cause_id)
-      slice.map { it.is_a?(LineKey) ? lines.fetch(it.cause_id) : item(loaded.fetch(it.cause_id)) }
+      loaded = groups(slice.grep(CauseKey))
+      counts = unit_counts(loaded)
+      loaded = loaded.index_by(&:cause_id)
+      slice.map { it.is_a?(LineKey) ? lines.fetch(it.cause_id) : item(loaded.fetch(it.cause_id), counts) }
     end
   end
 
   # @return [Boolean]
   def next_page? = merged.size > page * PER_PAGE
-
-  # An account given a grant before it was linked to a person.
-  NO_PERSON = "an account with no person"
 
   # @return [Boolean] whether this is the organisation's own activity
   def organisation? = unit.nil?
@@ -132,12 +142,6 @@ class OrgGraph::ActivityFeed
   end
 
   private
-
-  # Where a group or a reporting-line change sits in the merged list, before
-  # anything is loaded to show it.
-  CauseKey = Data.define(:cause_id, :learned_at)
-  LineKey = Data.define(:cause_id, :learned_at, :changes)
-  private_constant :CauseKey, :LineKey
 
   # Every key down to the end of this page, and one more to tell whether a
   # next page follows.
@@ -167,22 +171,24 @@ class OrgGraph::ActivityFeed
   end
 
   def groups(keys)
-    OrgUnitActivity.groups(unit&.id, keys.map(&:cause_id)).tap { preload(it) }.tap { @groups = it }
+    OrgUnitActivity.groups(unit&.id, keys.map(&:cause_id)).tap { preload(it) }
   end
 
-  def unit_counts
-    @unit_counts ||= OrgUnitActivity.where(cause_id: @groups.map(&:cause_id)).group(:cause_id).distinct.count(:unit_id)
+  def unit_counts(groups)
+    return {} if organisation? || groups.empty?
+
+    OrgUnitActivity.where(cause_id: groups.map(&:cause_id)).group(:cause_id).distinct.count(:unit_id)
   end
 
   def preload(groups)
     ActiveRecord::Associations::Preloader.new(records: groups.flat_map(&:parts), associations: %i[person actor other_unit]).call
   end
 
-  def item(group)
+  def item(group, unit_counts)
     parts = group.parts.map do |entry|
       Part.new(entry:, description: describe(entry), by: self.class.by(entry), refusal: refusal(entry))
     end
-    unit_count = organisation? ? 1 : unit_counts.fetch(group.cause_id, 1)
+    unit_count = unit_counts.fetch(group.cause_id, 1)
     refusal = Item.whole_cause?(parts, unit_count) ? group_refusal(group.cause_id) : parts.first.refusal
     Item.new(group:, parts:, refusal:, unit_count:)
   end
@@ -230,13 +236,6 @@ class OrgGraph::ActivityFeed
     entry.after ? "Moved #{person} in from #{other}" : "Moved #{person} out to #{other}"
   end
 
-  # ── Reporting-line changes ([#537](https://github.com/espaliahq/espalia/issues/537)) ──
-  #
-  # Derived from the Org Graph's history when the feed is read, so they have
-  # no activity row and nothing changes them back. A reader who may change
-  # structures sees whose line changed and who supplied it; any other reader
-  # learns only that who may change this structure changed, and when.
-
   # A full reader sees a part per change; any other reader sees one entry
   # for the changes learned together with the same date, so those merge
   # before the page is cut and a page holds what the reader sees.
@@ -279,9 +278,6 @@ class OrgGraph::ActivityFeed
   def short_line_item(key)
     line_item([ line_part(key.changes.first, LINE_SHORT, part: "short", owner: nil, by: nil, refusal: READER_REFUSAL) ], READER_REFUSAL)
   end
-
-  FORMER_OWNER = "a #{Person::FORMER_MEMBER.downcase}".freeze
-  private_constant :FORMER_OWNER
 
   # A forgotten owner is named only as a former member, never by id.
   def full_description(change, owner, owner_id)

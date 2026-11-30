@@ -19,9 +19,9 @@ class Operations::OrgGraph::Activity < Operations::Base
               "the organisation's is for admins and Org Graph editors. A unit's feed also shows when a " \
               "reporting line changed who may change its structure (event_type ReportingLineChanged), " \
               "read from the Org Graph's history as it stood that day and counted toward the page with " \
-              "the groups; these never change back here. An admin or Org Graph editor sees whose line " \
-              "changed and who supplied it; anyone else sees only that who may change this structure " \
-              "changed, and when, with no person or provider."
+              "the groups; these never change back here. An admin or Org Graph editor sees which owner's " \
+              "reporting line the change reached and who supplied it; anyone else sees only that who " \
+              "may change this structure changed, and when, with no person or provider."
   category :read
   approval :none
 

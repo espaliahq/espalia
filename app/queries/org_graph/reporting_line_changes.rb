@@ -14,9 +14,7 @@
 # index scan. One pass over those people's manager periods finds each change,
 # the manager before it and when it was first learned. The candidates are
 # sorted newest first and walked in that order, by the dates in effect, until
-# the limit is met; a walk stops at a cycle and at {MAX_DEPTH} steps. So a long
-# history costs one sort of ids and dates, and walks only down to the limit:
-# about 34 ms for the newest 26 of 3,000 changes.
+# the limit is met; a walk stops at a cycle and at {MAX_DEPTH} steps.
 #
 # A change is a new manager: a person's first recorded manager, or the same
 # manager from another provider, is not one. It counts from when the Org Graph
@@ -27,38 +25,6 @@
 # forgotten owner.
 class OrgGraph::ReportingLineChanges
   MAX_DEPTH = 64
-
-  # @!attribute event_id [String] the event that first recorded it, which
-  #   names the change across History rebuilds
-  # @!attribute person_id [String] whose manager changed
-  # @!attribute owner_ids [Array<String>] the owners whose line it changed
-  # @!attribute effective_on [Date]
-  # @!attribute learned_at [ActiveSupport::TimeWithZone]
-  # @!attribute provider [String, nil]
-  Change = Data.define(:event_id, :person_id, :owner_ids, :effective_on, :learned_at, :provider)
-
-  # @param unit [OrgUnit]
-  # @param limit [Integer] the newest changes to read
-  def initialize(unit:, limit:)
-    @unit = unit
-    @limit = limit
-  end
-
-  # @return [Array<Change>] newest learned first, then latest in effect, then by event
-  def to_a
-    @to_a ||= OrgFactPeriod.connection.select_all(sql).map do |row|
-      Change.new(event_id: row["event_id"], person_id: row["person_id"],
-                 owner_ids: row["owner_ids"].split(","),
-                 effective_on: row["effective_on"].to_date, learned_at: row["learned_at"].in_time_zone,
-                 provider: row["provider"])
-    end
-  end
-
-  private
-
-  def sql
-    ActiveRecord::Base.sanitize_sql_array([ STATEMENT, { tenant: @unit.tenant_id, unit: @unit.id, limit: @limit, depth: MAX_DEPTH } ])
-  end
 
   # A period of a fact current now and in effect on `day`.
   IN_EFFECT = lambda do |alias_name, day|
@@ -161,4 +127,36 @@ class OrgGraph::ReportingLineChanges
     LIMIT :limit
   SQL
   private_constant :STATEMENT
+
+  # @!attribute event_id [String] the event that first recorded it, which
+  #   names the change across History rebuilds
+  # @!attribute person_id [String] whose manager changed
+  # @!attribute owner_ids [Array<String>] the owners whose line it changed
+  # @!attribute effective_on [Date]
+  # @!attribute learned_at [ActiveSupport::TimeWithZone]
+  # @!attribute provider [String, nil]
+  Change = Data.define(:event_id, :person_id, :owner_ids, :effective_on, :learned_at, :provider)
+
+  # @param unit [OrgUnit]
+  # @param limit [Integer] the newest changes to read
+  def initialize(unit:, limit:)
+    @unit = unit
+    @limit = limit
+  end
+
+  # @return [Array<Change>] newest learned first, then latest in effect, then by event
+  def to_a
+    @to_a ||= OrgFactPeriod.connection.select_all(sql).map do |row|
+      Change.new(event_id: row["event_id"], person_id: row["person_id"],
+                 owner_ids: row["owner_ids"].split(","),
+                 effective_on: row["effective_on"].to_date, learned_at: row["learned_at"].in_time_zone,
+                 provider: row["provider"])
+    end
+  end
+
+  private
+
+  def sql
+    ActiveRecord::Base.sanitize_sql_array([ STATEMENT, { tenant: @unit.tenant_id, unit: @unit.id, limit: @limit, depth: MAX_DEPTH } ])
+  end
 end
