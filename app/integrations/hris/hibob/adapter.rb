@@ -170,10 +170,10 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     # A sweep or an erasure holding off cut-overs would make the cut-over refuse as if a sync were running.
     raise Hris::SyncDeferred, "Another job is holding off this tenant's cut-over; the first sync runs once it ends" unless cut_over_lock
 
-    people = OrgGraph::PeopleCutover.new(tenant).run(apply: true)
+    people = OrgGraph::PeopleCutover.new(tenant, correlation_id: @sync_correlation_id).run(apply: true)
     raise Hris::SyncRefused.first_sync(people_cutover_refusal(people)) unless people.applied
 
-    development = OrgGraph::PersonDevelopmentCutover.new(tenant).run(apply: true)
+    development = OrgGraph::PersonDevelopmentCutover.new(tenant, correlation_id: @sync_correlation_id).run(apply: true)
     raise Hris::SyncRefused.first_sync(development.refusal) unless development.applied
   end
 

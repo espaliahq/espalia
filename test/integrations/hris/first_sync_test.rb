@@ -57,7 +57,7 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     end
 
     should "adopt those HiBob holds by email and keep the rest as Espalia's" do
-      sync
+      sync(correlation_id: "first-sync-job")
 
       assert @tenant.reload.person_development_fed?
       as_tenant do
@@ -68,6 +68,7 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
         assert_equal @bob.id, @dora.manager_id
         assert_equal [ "espalia" ], OrgFactPeriod.where(subject_type: "person", subject_id: @dora.id).distinct.pluck(:provider)
         assert PersonFrameworkAssignment.exists?(person_id: @alice.id)
+        assert_equal [ "first-sync-job" ], [ *stream_of(@dora), *stream_of(@alice) ].map { it.metadata[:correlation_id] }.uniq
       end
     end
 
@@ -152,8 +153,8 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
 
   private
 
-  def sync(employees = @employees)
-    adapter = Hris::Hibob::Adapter.new(@tenant)
+  def sync(employees = @employees, correlation_id: nil)
+    adapter = Hris::Hibob::Adapter.new(@tenant, correlation_id:)
     client = Minitest::Mock.new
     client.expect(:search_people, employees.deep_dup, show_inactive: true)
     adapter.instance_variable_set(:@client, client)
