@@ -115,6 +115,56 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
     end
   end
 
+  context "a forget and a change of address for the same person" do
+    setup do
+      @leaver.update_columns(email: EMAIL)
+      @login = login(EMAIL)
+      member(@tenant, @login, person: @leaver)
+    end
+
+    should "refuse the change once the forget has erased the address" do
+      _, changed = in_order(forget, as_tenant { @leaver.update(email: "renamed@example.com") })
+
+      assert_not changed
+      assert @leaver.reload.forgotten?
+      assert @login.reload.email.end_with?("@forgotten.invalid")
+    end
+
+    should "move the login, then let the forget clear it" do
+      changed, = in_order(as_tenant { @leaver.update(email: "renamed@example.com") }, forget)
+
+      assert changed
+      assert @leaver.reload.forgotten?
+      assert @login.reload.email.end_with?("@forgotten.invalid")
+    end
+  end
+
+  context "a change of address and provisioning the old address into another tenant" do
+    setup do
+      @person = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: EMAIL) }
+      @login = login(EMAIL)
+      member(@tenant, @login, person: @person)
+      @other = tenant
+      @newcomer = ActsAsTenant.with_tenant(@other) { create(:person, tenant: @other, email: EMAIL) }
+    end
+
+    should "give the newcomer a fresh account once the login has moved" do
+      _, account = in_order(as_tenant { @person.update!(email: "renamed@example.com") }, -> { @newcomer.ensure_user! })
+      @users << account
+
+      assert_not_equal @login.id, account.id
+      assert_equal "renamed@example.com", @login.reload.email
+      assert_equal EMAIL, account.email
+    end
+
+    should "leave the login at the address the newcomer now shares" do
+      in_order(-> { @newcomer.ensure_user! }, as_tenant { @person.update!(email: "renamed@example.com") })
+
+      assert_equal EMAIL, @login.reload.email
+      assert_equal "renamed@example.com", @person.reload.email
+    end
+  end
+
   context "two forgets of one login in two tenants" do
     setup do
       @login = login(EMAIL)

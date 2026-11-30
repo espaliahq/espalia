@@ -306,6 +306,31 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_equal "bob-001", Person.find_by(email: "alice@example.com").external_id }
     end
 
+    context "a person whose address HiBob changes" do
+      setup do
+        @account = create(:user, email: "alice@example.com", provider: "google_oauth2", uid: "google-uid-1")
+        ActsAsTenant.with_tenant(@tenant) do
+          person = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "bob-001", email: "alice@example.com")
+          create(:tenant_user, tenant: @tenant, user: @account, person:)
+        end
+        @employees = @fixture["employees"].map { it["id"] == "bob-001" ? it.merge("email" => "alice.smith@example.com") : it }
+      end
+
+      should "take their login to the new address" do
+        build_adapter(@employees).sync_people
+
+        assert_equal "alice.smith@example.com", @account.reload.email
+        assert_nil @account.uid
+      end
+
+      should "leave their login alone in a dry run" do
+        first_pass_rows(@employees, write: false)
+
+        assert_equal "alice@example.com", @account.reload.email
+        assert_equal "google-uid-1", @account.uid
+      end
+    end
+
     should "auto-link TenantUsers to Person records by email" do
       user = create(:user, email: "alice@example.com")
       ActsAsTenant.with_tenant(@tenant) do

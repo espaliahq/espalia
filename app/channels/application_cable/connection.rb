@@ -16,9 +16,20 @@ class ApplicationCable::Connection < ActionCable::Connection::Base
   def self.disconnect_nonmembers(user_ids)
     ids = user_ids.compact.uniq
     members = ActsAsTenant.without_tenant { TenantUser.where(user_id: ids).distinct.pluck(:user_id) }
-    (ids - members).each do |id|
-      ActionCable.server.remote_connections.where(current_user: User.new(id:)).disconnect
-    end
+    disconnect(ids - members)
+  rescue => e
+    Rails.logger.warn("[#{name}] Disconnect failed: #{e.class}")
+  end
+
+  # Closes the open connections of every listed account; the rule in
+  # {#connect} decides whether each may reconnect. Call it after the commit
+  # that changed the account. A failure is logged and swallowed, since the
+  # change it follows has already happened.
+  #
+  # @param user_ids [Array<String>]
+  # @return [void]
+  def self.disconnect(user_ids)
+    user_ids.each { ActionCable.server.remote_connections.where(current_user: User.new(id: it)).disconnect }
   rescue => e
     Rails.logger.warn("[#{name}] Disconnect failed: #{e.class}")
   end

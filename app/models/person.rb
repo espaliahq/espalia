@@ -15,6 +15,7 @@ class Person < ApplicationRecord
 
   include HasTypeId
   has_typeid :per
+  include LoginFollowsAddress
 
   belongs_to :tenant
   belongs_to :manager, class_name: "Person", optional: true
