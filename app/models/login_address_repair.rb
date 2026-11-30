@@ -1,0 +1,104 @@
+# frozen_string_literal: true
+
+# Settles, for an operator, logins whose address no longer matches a person
+# they are linked to. {LoginFollowsAddress} settles each change as it lands;
+# this settles what it couldn't, and what came before it.
+#
+# Each login is taken under its people's rows, then its own, as the follow
+# takes them:
+# - +followed+: every person it is linked to holds one address that no other
+#   login has, so it moves there with fresh credentials.
+# - +unlinked+: otherwise each link to a person holding another address is
+#   undone, and the login's MCP access in that tenant ends. Roles and grants
+#   stay.
+# - +cleared+: as +unlinked+, and another person holds the login's own
+#   address, so it is cleared as a forget clears one: nothing finds it by
+#   that address again.
+# - +last_admin+: clearing it would leave a tenant with no admin able to
+#   sign in. Nothing changes.
+# - +still_linked+: another person holds its address while it is still
+#   linked to someone who holds it too. Nothing changes; an operator decides.
+#
+# Dry by default. Reports ids and counts only, never an address.
+class LoginAddressRepair
+  REFUSED = %i[last_admin still_linked].freeze
+
+  Result = Data.define(:user_id, :outcome)
+
+  # @return [Array<String>] ids of logins linked to a person holding another address
+  def self.disputed_ids
+    ActsAsTenant.without_tenant do
+      TenantUser.joins(:person, :user).where(people: { forgotten_at: nil })
+        .where("people.email IS DISTINCT FROM users.email").distinct.order(:user_id).pluck(:user_id)
+    end
+  end
+
+  # @param write [Boolean] false reports what it would do and changes nothing
+  def initialize(write: false)
+    @write = write
+  end
+
+  # @param user_ids [Array<String>]
+  # @return [Array<Result>]
+  def call(user_ids = self.class.disputed_ids)
+    user_ids.filter_map { settle(it) }
+  end
+
+  private
+
+  def settle(user_id)
+    result = ActsAsTenant.without_tenant { User.transaction { decide_and_apply(user_id) } }
+    ApplicationCable::Connection.disconnect([ user_id ]) if @write && result && REFUSED.exclude?(result.outcome)
+    result
+  end
+
+  def decide_and_apply(user_id)
+    Person.unscoped.lock.where(id: TenantUser.where(user_id:).select(:person_id)).order(:id).pluck(:id)
+    login = User.lock(User::CREDENTIALS_LOCK).find(user_id)
+    live = TenantUser.where(user_id:).joins(:person).where(people: { forgotten_at: nil }).includes(:person, :tenant).order(:id).to_a
+    differing, agreeing = live.partition { it.person.email != login.email }
+    return if differing.empty?
+
+    outcome = outcome_for(login, differing, agreeing)
+    apply(login, outcome, differing) if @write && REFUSED.exclude?(outcome)
+    Result.new(user_id:, outcome:)
+  end
+
+  def outcome_for(login, differing, agreeing)
+    addresses = differing.map { it.person.email }.uniq
+    return :followed if agreeing.empty? && addresses.one? && !User.where(email: addresses.first).exists?
+
+    return :unlinked unless held_by_another?(login, linked: differing + agreeing)
+    return :still_linked if agreeing.any?
+
+    leaves_no_admin?(login) ? :last_admin : :cleared
+  end
+
+  def apply(login, outcome, differing)
+    if outcome == :followed
+      login.replace_credentials!(email: differing.first.person.email)
+    else
+      differing.each do |link|
+        ActsAsTenant.with_tenant(link.tenant) { AccountGrants::CommandHandler.new.unlink_account(link) }
+        login.end_mcp_access!(tenant: link.tenant)
+      end
+      login.clear_identity! if outcome == :cleared
+    end
+    HrisSyncIssue.unscoped.where(kind: "login_address", user_id: login.id).delete_all
+  end
+
+  def held_by_another?(login, linked:)
+    Person.unscoped.where(forgotten_at: nil, email: login.email).where.not(id: linked.map(&:person_id)).exists?
+  end
+
+  def leaves_no_admin?(login)
+    TenantUser.where(user_id: login.id, role: :admin).pluck(:tenant_id).any? do |tenant_id|
+      TenantUser.where(tenant_id:, role: :admin).where.not(user_id: login.id).includes(:user)
+        .none? { usable?(it.user) }
+    end
+  end
+
+  def usable?(user)
+    !user.email.end_with?("@#{User::CLEARED_EMAIL_DOMAIN}") && !user.address_disputed?
+  end
+end
