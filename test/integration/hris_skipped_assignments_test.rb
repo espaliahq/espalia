@@ -21,8 +21,7 @@ class HrisSkippedAssignmentsTest < ActionDispatch::IntegrationTest
       @admin = create(:tenant_user, tenant: @tenant, role: :admin)
     end
     sync(@employees)
-    assert OrgGraph::PeopleCutover.new(@tenant).run(apply: true).applied
-    @tenant.update!(person_development_fed_at: Time.current)
+    assert @tenant.reload.person_development_fed?, "the first sync cuts the tenant over"
   end
 
   teardown { ActsAsTenant.current_tenant = nil }

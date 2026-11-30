@@ -74,6 +74,17 @@ class Tenant < ApplicationRecord
     person_development_fed_at.present?
   end
 
+  # Whether the next HRIS sync is this tenant's first: none has finished, no
+  # one came from an HRIS, and nothing is cut over to the Org Graph. That
+  # sync cuts the tenant over before it writes anyone, so no sync runs unfed.
+  # A tenant whose people the Org Graph already writes is never offered it.
+  #
+  # @return [Boolean]
+  def hris_first_sync?
+    hris_config.last_synced_at.nil? && !org_graph_people_projected? && !person_development_fed? &&
+      !Person.unscoped.where(tenant_id: id).hris_managed.exists?
+  end
+
   # Whether feedback recorded here is sent to the model for placement
   # suggestions. Off until the data-handling decision (plan D2) is made, and
   # never switched on by seeds. The switch lives in {#ai_config}; a tenant

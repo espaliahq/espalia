@@ -451,4 +451,42 @@ class TenantTest < ActiveSupport::TestCase
       assert_equal Time.utc(2026, 11, 16).end_of_day, tenant.end_of_day_then(Date.new(2026, 11, 16))
     end
   end
+
+  context "#hris_first_sync?" do
+    setup { @tenant = create(:tenant, :with_hibob_config) }
+
+    should "hold for a tenant that has never synced, whichever tenant is current" do
+      ActsAsTenant.with_tenant(create(:tenant)) { assert @tenant.hris_first_sync? }
+    end
+
+    should "hold while only people added by hand exist" do
+      create(:person, tenant: @tenant)
+
+      assert @tenant.hris_first_sync?
+    end
+
+    should "not hold once a sync has finished" do
+      @tenant.hris_config.last_synced_at = Time.current
+
+      assert_not @tenant.hris_first_sync?
+    end
+
+    should "not hold once anyone came from the HRIS, even if they are forgotten" do
+      create(:person, tenant: @tenant, hris_source: "hibob").update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      ActsAsTenant.with_tenant(create(:tenant)) { assert_not @tenant.hris_first_sync? }
+    end
+
+    should "not hold for a tenant whose people the Org Graph already writes" do
+      @tenant.org_graph_people_projected_at = Time.current
+
+      assert_not @tenant.hris_first_sync?
+    end
+
+    should "not hold for a tenant already fed" do
+      @tenant.person_development_fed_at = Time.current
+
+      assert_not @tenant.hris_first_sync?
+    end
+  end
 end

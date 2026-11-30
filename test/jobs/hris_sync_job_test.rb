@@ -77,6 +77,18 @@ class HrisSyncJobTest < ActiveSupport::TestCase
       assert_match(/Could not list unassignable titles for tenant #{tenant.id}: ActiveRecord::StatementInvalid$/, log.string)
       assert_no_match(/secret detail/, log.string)
     end
+
+    should "log a refused first sync and drop it, so the next scheduled sync tries again" do
+      tenant = create(:tenant, :with_hibob_config)
+      refusing = Object.new.tap { it.define_singleton_method(:sync_people) { raise Hris::SyncRefused.first_sync("the Org Graph would change manager_id for 1 people") } }
+      log = StringIO.new
+
+      Hris::Hibob::Adapter.stub(:new, refusing) do
+        with_logger(Logger.new(log)) { assert_nothing_raised { HrisSyncJob.perform_now(tenant) } }
+      end
+
+      assert_match(/Sync refused for tenant #{tenant.id}: The first HRIS sync wrote nothing.*manager_id for 1 people.*#{Regexp.escape(Hris::SyncRefused::FIRST_SYNC_RUNBOOK)}/, log.string)
+    end
   end
 
   private

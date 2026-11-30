@@ -51,6 +51,9 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # only Espalia-held people, and Pass 5 only tallies the titles that resolve
   # to nothing.
   #
+  # A tenant's first sync ({Tenant#hris_first_sync?}) cuts it over to both
+  # first, in one transaction with the passes.
+  #
   # @return [Hash] summary with :created, :updated, :deactivated, :offboarded, :org_graph_events,
   #   :person_development,
   #   :skipped_inactive, :assigned,
@@ -60,6 +63,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   #   :people_skipped_while_rebuilding,
   #   :split_units (mirrored units whose people sit under different parents),
   #   :units_in_structures (mirrored units whose parent lies inside a unit's own structure)
+  # @raise [Hris::SyncRefused] when a first sync's cut-over refuses
   def sync_people
     @sync_correlation_id = correlation_id.presence || SecureRandom.uuid_v7
     unless_structure_rebuilding do |writable|
@@ -139,68 +143,100 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
     # The flags are read once, so a cut-over waits for this sync to finish.
     OrgGraph::PeopleCutover.hold_off(tenant) do
-      fed = tenant.person_development_fed?
-      result[:person_development] = OrgGraph::SyncHandlers::PersonDevelopmentFeed.tally do
-        ActsAsTenant.with_tenant(tenant) do
-          external_id_map = {}
-          managers = Hash.new { |found, ext_id| found[ext_id] = external_id_map[ext_id] || Person.find_by(external_id: ext_id) }
-          manager_links = {}
-          touched_person_ids = []
-          org_graph_facts = {}
-          mirror_readings = {}
-          projected = tenant.org_graph_people_projected?
-          ensure_forgotten_recognisable!
+      next sync_passes(employees, result) unless tenant.hris_first_sync?
+      # A first sync that wrote no Org Graph facts would leave HRIS people behind, and never be first again.
+      raise ProjectionVersion::Rebuilding, "The Org Graph structure is rebuilding; the first sync runs once it ends" unless org_graph_writable?
 
-          # Pass 1: Upsert all employees
-          first_pass(employees, result, projected:) do |mapper, attrs, person|
-            manager_ext_id = mapper.manager_external_id
-            external_id_map[attrs[:external_id]] = person
-            manager_links[person] = manager_ext_id if manager_ext_id.present?
-            touched_person_ids << person.id
-            org_graph_facts[person] = { title: attrs[:job_title], level: mapper.level_label, manager_external_id: manager_ext_id,
-                                        manager_supplied: mapper.manager_supplied?,
-                                        status: attrs[:status] }.compact.merge(mapper.org_graph_facts)
-            mirror_readings[person] = mapper unless attrs[:status] == "inactive"
-          end
-
-          # Pass 2: Resolve manager relationships, unless the Org Graph writes them (Pass 2b)
-          manager_links.each do |person, manager_ext_id|
-            manager = managers[manager_ext_id]
-            person.update!(manager: manager) if manager && person.manager_id != manager.id
-          end unless projected
-
-          # Pass 2b: Record new people in the Org Graph, then write each fact that differs.
-          # A fed tenant's Person Development follows from these writes.
-          record_org_graph_differences(org_graph_facts, managers, result)
-
-          # Pass 2d: Mirror the structure levels HiBob provides, from each person's field
-          mirror_structure_levels(mirror_readings, result)
-
-          absent = absent_people(employees.filter_map { it["id"] }, result)
-          leaving = Person.where(id: absent.where(status: "active").pluck(:id))
-
-          # Pass 2c: Leave, in the Org Graph, everyone the response no longer holds
-          record_org_graph_absences(absent, result)
-
-          # Pass 3: Deactivate people no longer in HRIS
-          deactivate_removed(leaving, result)
-
-          # Pass 3b: Offboard every inactive person still participating —
-          # withdraw from open cycles, remove framework assignments
-          offboard_inactive(result, espalia_held_only: fed)
-
-          # Pass 4: Auto-link TenantUsers to Person records by email
-          auto_link_tenant_users
-
-          # Pass 5: Assign (or reassign) to framework roles/levels
-          assign_to_framework(result, touched_person_ids, dispatch: !fed)
-
-          stamp_last_synced
-        end
+      ActiveRecord::Base.transaction do
+        cut_over_for_first_sync
+        sync_passes(employees, result)
       end
     end
 
     result
+  end
+
+  # A tenant's first sync cuts it over to the Org Graph before Pass 1, all in
+  # this one transaction. Its hand-added people are recorded as Espalia's, and
+  # Pass 1 adopts those HiBob holds by email. A cut-over that refuses rolls
+  # back in a transaction this one swallows, so the refusal raises to undo its
+  # work and the sync's.
+  #
+  # @raise [Hris::SyncRefused] when either cut-over refuses
+  def cut_over_for_first_sync
+    people = OrgGraph::PeopleCutover.new(tenant).run(apply: true)
+    raise Hris::SyncRefused.first_sync(people_cutover_refusal(people)) unless people.applied
+
+    development = OrgGraph::PersonDevelopmentCutover.new(tenant).run(apply: true)
+    raise Hris::SyncRefused.first_sync(development.refusal) unless development.applied
+  end
+
+  def people_cutover_refusal(report)
+    return "#{report.failed.size} people could not be recorded" if report.failed.any?
+
+    "the Org Graph would change #{report.differences.keys.join(', ')} for #{report.differences.values.flatten.uniq.size} people"
+  end
+
+  def sync_passes(employees, result)
+    fed = tenant.person_development_fed?
+    result[:person_development] = OrgGraph::SyncHandlers::PersonDevelopmentFeed.tally do
+      ActsAsTenant.with_tenant(tenant) do
+        external_id_map = {}
+        managers = Hash.new { |found, ext_id| found[ext_id] = external_id_map[ext_id] || Person.find_by(external_id: ext_id) }
+        manager_links = {}
+        touched_person_ids = []
+        org_graph_facts = {}
+        mirror_readings = {}
+        projected = tenant.org_graph_people_projected?
+        ensure_forgotten_recognisable!
+
+        # Pass 1: Upsert all employees
+        first_pass(employees, result, projected:) do |mapper, attrs, person|
+          manager_ext_id = mapper.manager_external_id
+          external_id_map[attrs[:external_id]] = person
+          manager_links[person] = manager_ext_id if manager_ext_id.present?
+          touched_person_ids << person.id
+          org_graph_facts[person] = { title: attrs[:job_title], level: mapper.level_label, manager_external_id: manager_ext_id,
+                                      manager_supplied: mapper.manager_supplied?,
+                                      status: attrs[:status] }.compact.merge(mapper.org_graph_facts)
+          mirror_readings[person] = mapper unless attrs[:status] == "inactive"
+        end
+
+        # Pass 2: Resolve manager relationships, unless the Org Graph writes them (Pass 2b)
+        manager_links.each do |person, manager_ext_id|
+          manager = managers[manager_ext_id]
+          person.update!(manager: manager) if manager && person.manager_id != manager.id
+        end unless projected
+
+        # Pass 2b: Record new people in the Org Graph, then write each fact that differs.
+        # A fed tenant's Person Development follows from these writes.
+        record_org_graph_differences(org_graph_facts, managers, result)
+
+        # Pass 2d: Mirror the structure levels HiBob provides, from each person's field
+        mirror_structure_levels(mirror_readings, result)
+
+        absent = absent_people(employees.filter_map { it["id"] }, result)
+        leaving = Person.where(id: absent.where(status: "active").pluck(:id))
+
+        # Pass 2c: Leave, in the Org Graph, everyone the response no longer holds
+        record_org_graph_absences(absent, result)
+
+        # Pass 3: Deactivate people no longer in HRIS
+        deactivate_removed(leaving, result)
+
+        # Pass 3b: Offboard every inactive person still participating —
+        # withdraw from open cycles, remove framework assignments
+        offboard_inactive(result, espalia_held_only: fed)
+
+        # Pass 4: Auto-link TenantUsers to Person records by email
+        auto_link_tenant_users
+
+        # Pass 5: Assign (or reassign) to framework roles/levels
+        assign_to_framework(result, touched_person_ids, dispatch: !fed)
+
+        stamp_last_synced
+      end
+    end
   end
 
   # What {#read_field} asks for to tell whom the sync keeps: Pass 1 refuses a newcomer with no name.
