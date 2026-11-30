@@ -40,7 +40,8 @@ class PlansControllerTest < ActionDispatch::IntegrationTest
     should "keep the side panel's choice to the person who made it" do
       cookies[Views::Plans::ShowView.panel_cookie(@editor.user)] = "closed"
       get plan_path(@plan_id)
-      assert_select "aside#plan-side-panel[data-pane-state='open']"
+      assert_select "aside#plan-side-panel[data-pane-state='open']:not(.max-lg\\:hidden)"
+      assert_select "[data-activity-pane-closed-when-narrow-value]", count: 0
 
       cookies[Views::Plans::ShowView.panel_cookie(@viewer.user)] = "closed"
       get plan_path(@plan_id)

@@ -5,7 +5,8 @@ require "application_system_test_case"
 class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
   include OrgGraphFixture
 
-  SIDEBAR = "##{Views::Tenant::OrgGraph::Sidebar::ID}".freeze
+  SIDEBAR = "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}".freeze
+  TOGGLE = "button[aria-controls='#{Views::Tenant::OrgGraph::ActivitySidebar::ID}']".freeze
 
   setup do
     @tenant = FactoryBot.create(:tenant)
@@ -107,31 +108,145 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       end
       screenshot("reporting_line_short")
     end
+
+    should "close the panel to give the unit the width, and keep it closed on the next visit" do
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+      assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
+      open_width = find("section[aria-labelledby='org-graph-unit']").rect.width
+
+      toggle_activity_panel
+      assert_no_selector SIDEBAR, visible: true
+      assert_selector "#{TOGGLE}[aria-expanded='false']"
+      assert_includes current_url, "sidebar=closed"
+      assert_operator find("section[aria-labelledby='org-graph-unit']").rect.width, :>, open_width
+
+      visit tenant_org_graph_path(unit: @org[:platform])
+      assert_selector "#org-graph-unit", text: "Platform"
+      assert_selector "#{TOGGLE}[aria-expanded='false']"
+      assert_no_selector SIDEBAR, visible: true
+    end
   end
 
   context "at phone width" do
     setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
 
-    should "show a reporting-line change below the unit with no sideways scroll" do
+    should "show a reporting-line change in the panel with no sideways scroll" do
       change_brooks_line
       sign_in_as(@admin_user)
       visit tenant_org_graph_path(unit: @org[:payments])
+      assert_selector "#org-graph-unit", text: "Payments"
+      toggle_activity_panel
 
-      assert_selector SIDEBAR, text: LINE
+      assert_selector SIDEBAR, visible: true, text: LINE
       screenshot("reporting_line_phone")
       assert_no_sideways_overflow
     end
 
-    should "put the activity below the unit with no sideways scroll" do
+    should "start closed, open over the unit, close on Back, and change an entry back from it" do
       sign_in_as(@admin_user)
       visit tenant_org_graph_path(unit: @org[:platform])
-      assert_selector SIDEBAR, text: "Moved 2 people in"
-      screenshot("activity_sidebar_phone")
-
-      unit = find("#org-graph-unit")
-      assert_operator unit.rect.y, :<, find(SIDEBAR).rect.y
+      assert_selector "#org-graph-unit", text: "Platform"
+      wait_for_stimulus "activity-pane"
+      assert_no_selector SIDEBAR, visible: true
+      assert_selector "#{TOGGLE}[aria-expanded='false']"
       assert_no_sideways_overflow
       assert_no_stolen_taps
+
+      toggle_activity_panel
+      assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
+      screenshot("activity_sidebar_phone")
+      assert_no_sideways_overflow
+      assert_no_stolen_taps
+
+      page.go_back
+      assert_no_selector SIDEBAR, visible: true
+      assert_selector "#{TOGGLE}[aria-expanded='false']"
+      assert_selector "#org-graph-unit", text: "Platform"
+
+      toggle_activity_panel
+      assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
+      click_selector_with_js_fallback(change_back_button("entry_id", brook_added.id), expect_text: "Changed back.")
+      within(SIDEBAR) { assert_text "Removed Brook Tamsin" }
     end
+
+    should "close the panel once a unit is chosen from the page" do
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform], sidebar: "open")
+      assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
+
+      page.execute_script(<<~JS, "a[href*='unit=#{@org[:payments]}']")
+        document.querySelector(arguments[0]).dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true, view: window })
+        )
+      JS
+      assert_selector "#org-graph-unit", text: "Payments"
+      assert_selector "#{TOGGLE}[aria-expanded='false']"
+      assert_no_selector SIDEBAR, visible: true
+
+      page.go_back
+      assert_selector "#org-graph-unit", text: "Platform"
+      wait_for_stimulus "activity-pane"
+      assert_selector "#{TOGGLE}[aria-expanded='false']"
+      assert_no_selector SIDEBAR, visible: true
+    end
+
+    should "close the panel on a tap of the jump to the people in no team, staying on the unit" do
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+      assert_selector "#org-graph-unit", text: "Platform"
+      toggle_activity_panel
+      assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
+
+      tap_outside_panel("nav[aria-labelledby='org-graph-tree-label'] a[href^='#']")
+      assert_no_selector SIDEBAR, visible: true
+      assert_selector "#{TOGGLE}[aria-expanded='false']"
+      assert_selector "#org-graph-unit", text: "Platform"
+      assert_includes current_url, "sidebar=closed"
+    end
+
+    should "keep the comparison a tap on Compare starts while the panel is open" do
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+      assert_selector "#org-graph-unit", text: "Platform"
+      click_selector_with_js_fallback("#org-graph-comparison summary", expect_selector: "#comparison-from")
+      js_fill_in "#comparison-from", with: (Date.current - 30).iso8601
+      toggle_activity_panel
+      assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
+
+      tap_outside_panel("#org-graph-comparison button[type='submit']")
+      assert_text "What changed"
+      assert_no_selector SIDEBAR, visible: true
+      assert_includes current_url, "from="
+
+      page.go_back
+      assert_no_text "What changed"
+      wait_for_stimulus "activity-pane"
+      assert_selector "#{TOGGLE}[aria-expanded='false']"
+      assert_no_selector SIDEBAR, visible: true
+    end
+
+    should "open the panel when the window widens, if the viewer never chose" do
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+      assert_selector "#org-graph-unit", text: "Platform"
+      wait_for_stimulus "activity-pane"
+      assert_no_selector SIDEBAR, visible: true
+
+      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
+      assert_selector "#{TOGGLE}[aria-expanded='true']"
+    end
+  end
+
+  private
+
+  def toggle_activity_panel
+    wait_for_stimulus "activity-pane"
+    page.execute_script("document.querySelector(arguments[0]).click()", TOGGLE)
+  end
+
+  def tap_outside_panel(selector)
+    page.execute_script("document.querySelector(arguments[0]).click()", selector)
   end
 end

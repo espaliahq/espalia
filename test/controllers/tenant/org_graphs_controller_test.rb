@@ -120,9 +120,26 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
 
       get tenant_org_graph_path(unit: org[:platform])
 
-      sidebar = Nokogiri::HTML5(response.body).at_css("##{Views::Tenant::OrgGraph::Sidebar::ID}")
+      sidebar = Nokogiri::HTML5(response.body).at_css("##{Views::Tenant::OrgGraph::ActivitySidebar::ID}")
       assert_equal "Activity", sidebar.at_css("h2").text
       assert_includes sidebar.text, "Added Ada Quill"
+    end
+
+    should "open the activity panel on a first visit, and keep the viewer's choice from the URL or the cookie" do
+      build_org_graph(@tenant)
+      id = Views::Tenant::OrgGraph::ActivitySidebar::ID
+
+      get tenant_org_graph_path
+      assert_select "aside##{id}:not(.hidden)[data-pane-state='open']"
+      assert_select "button[aria-controls='#{id}'][aria-expanded='true']"
+
+      cookies[Views::Tenant::OrgGraph::ShowView.sidebar_cookie(@admin_user)] = "closed"
+      get tenant_org_graph_path
+      assert_select "aside##{id}.hidden[data-pane-state='closed']"
+      assert_select "button[aria-controls='#{id}'][aria-expanded='false']"
+
+      get tenant_org_graph_path(sidebar: "open")
+      assert_select "aside##{id}:not(.hidden)[data-pane-state='open']"
     end
 
     should "change an entry back, and return to the unit with a notice" do
@@ -172,7 +189,7 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
 
       get tenant_org_graph_path
 
-      sidebar = Nokogiri::HTML5(response.body).at_css("##{Views::Tenant::OrgGraph::Sidebar::ID}")
+      sidebar = Nokogiri::HTML5(response.body).at_css("##{Views::Tenant::OrgGraph::ActivitySidebar::ID}")
       assert_equal "Organisation activity", sidebar.at_css("h2").text
       assert_includes sidebar.text, "Made Brook Tamsin an Org Graph editor"
       assert_includes sidebar.text, "Can't change back: #{OrgGraph::ChangeBackHandler::GRANT}"
@@ -187,7 +204,7 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
 
       get tenant_org_graph_path
 
-      sidebar = Nokogiri::HTML5(response.body).at_css("##{Views::Tenant::OrgGraph::Sidebar::ID}")
+      sidebar = Nokogiri::HTML5(response.body).at_css("##{Views::Tenant::OrgGraph::ActivitySidebar::ID}")
       assert_includes sidebar.text, "Made an account with no person an Org Graph editor"
       assert_includes sidebar.text, "An account with no person is no longer an Org Graph editor"
     end
@@ -196,12 +213,12 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       org = build_org_graph(@tenant)
 
       get tenant_org_graph_path(unit: org[:platform])
-      sidebar = Nokogiri::HTML5(response.body).at_css("##{Views::Tenant::OrgGraph::Sidebar::ID}")
+      sidebar = Nokogiri::HTML5(response.body).at_css("##{Views::Tenant::OrgGraph::ActivitySidebar::ID}")
       assert_equal tenant_org_graph_path(unit: org[:platform], activity: "organisation"),
                    sidebar.at_css("a[href*='activity=organisation']")["href"]
 
       get tenant_org_graph_path(unit: org[:platform], activity: "organisation")
-      sidebar = Nokogiri::HTML5(response.body).at_css("##{Views::Tenant::OrgGraph::Sidebar::ID}")
+      sidebar = Nokogiri::HTML5(response.body).at_css("##{Views::Tenant::OrgGraph::ActivitySidebar::ID}")
       assert_equal "Organisation activity", sidebar.at_css("h2").text
       assert_includes sidebar.text, "No activity yet"
       assert_includes sidebar.text, "Back to Platform's activity"
@@ -375,9 +392,9 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
 
       assert_response :success
       assert_select "form[action='#{change_back_tenant_org_graph_path}']", count: 0
-      assert_select "##{Views::Tenant::OrgGraph::Sidebar::ID}", text: /Can't change back/, count: 0
-      assert_select "##{Views::Tenant::OrgGraph::Sidebar::ID}", text: /Rowan Grant/, count: 0
-      assert_select "##{Views::Tenant::OrgGraph::Sidebar::ID}", text: /Added Dot Fennick/
+      assert_select "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}", text: /Can't change back/, count: 0
+      assert_select "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}", text: /Rowan Grant/, count: 0
+      assert_select "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}", text: /Added Dot Fennick/
     end
 
     should "offer an admin a change back in the payments feed the owner is shown, so the owner is really refused one" do
@@ -385,8 +402,8 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       get tenant_org_graph_path(unit: @org[:payments])
 
       assert_response :success
-      assert_select "##{Views::Tenant::OrgGraph::Sidebar::ID}", text: /Added Dot Fennick/
-      assert_select "##{Views::Tenant::OrgGraph::Sidebar::ID}", text: /Rowan Grant/, count: 0
+      assert_select "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}", text: /Added Dot Fennick/
+      assert_select "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}", text: /Rowan Grant/, count: 0
       assert_select "form[action='#{change_back_tenant_org_graph_path}']", minimum: 1
     end
 
