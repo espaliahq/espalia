@@ -399,13 +399,13 @@ class OrgGraph::Forgetting
   end
 
   # A login that is still a member of another tenant, or a global admin,
-  # keeps its password and sessions and loses only this tenant's MCP access.
-  # Any other login gets new credentials, which end everything it opened.
+  # keeps its password, address and sessions and loses only this tenant's MCP
+  # access. Any other login gets new credentials and a cleared address.
   def close_login(account)
     if account.global_admin? || member_elsewhere?(account)
       account.end_mcp_access!(tenant: @tenant)
     else
-      account.replace_credentials!
+      account.clear_identity!
     end
   end
 

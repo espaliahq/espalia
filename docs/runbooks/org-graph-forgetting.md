@@ -6,9 +6,9 @@ Forgetting erases a leaver's email, external id and raw HRIS payload from their 
 
 ## What happens to their login
 
-A login no other tenant holds gets new credentials. Its password, sessions, remember-me cookie, Google link, reset token and every MCP token, grant and call awaiting approval stop working. Signing in again needs a new membership and a password reset.
+A login no other tenant holds gets new credentials, and its address is replaced with one on the reserved `forgotten.invalid` domain, so nothing on the row identifies the person. Its password, sessions, remember-me cookie, Google link, reset token and every MCP token, grant and call awaiting approval stop working. The person's address no longer finds the row, so a rehire with the same address gets a fresh account.
 
-A login still a member of another tenant, or a global admin, keeps its password and sessions. It loses only this tenant's MCP tokens, grants and calls awaiting approval; its tokens for other tenants still work.
+A login still a member of another tenant, or a global admin, keeps its address, password and sessions. It loses only this tenant's MCP tokens, grants and calls awaiting approval; its tokens for other tenants still work.
 
 ## How a former member reads
 

@@ -87,16 +87,29 @@ class User < ApplicationRecord
   # MCP access tokens and grants, and MCP calls awaiting approval.
   #
   # @param password [String] random unless an operator supplies one
+  # @param email [String, nil] a new address, or nil to keep this one
   # @return [void]
-  def replace_credentials!(password = SecureRandom.hex(24))
+  def replace_credentials!(password = SecureRandom.hex(24), email: nil)
     transaction do
       lock!(CREDENTIALS_LOCK)
       end_mcp_access!
       # The account row last, as clearing a unique column would block a code
       # exchange's foreign key check.
       update!(password:, password_confirmation: password, remember_created_at: nil,
-              reset_password_token: nil, reset_password_sent_at: nil, provider: nil, uid: nil)
+              reset_password_token: nil, reset_password_sent_at: nil, provider: nil, uid: nil, **{ email: }.compact)
     end
+  end
+
+  # A domain reserved never to resolve, so a cleared address can't receive mail.
+  CLEARED_EMAIL_DOMAIN = "forgotten.invalid"
+
+  # Replaces the credentials and the address of a login no tenant still holds,
+  # so nothing left on the row identifies the person, and their address can
+  # find nothing here.
+  #
+  # @return [void]
+  def clear_identity!
+    replace_credentials!(email: "#{SecureRandom.uuid}@#{CLEARED_EMAIL_DOMAIN}")
   end
 
   # Raised by {#end_mcp_access!} outside a transaction, where its lock would end at once.

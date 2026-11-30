@@ -46,6 +46,24 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
       assert_redirected_to new_user_session_path
     end
 
+    should "clear its address, so the leaver's address finds nothing" do
+      forget_due
+
+      assert_match(/\A[0-9a-f-]{36}@forgotten\.invalid\z/, @account.reload.email)
+      assert_not User.exists?(email: "colleague@example.com")
+      assert_equal [ nil, :no_matching_account ], User.from_google_omniauth(google_auth("colleague@example.com"))
+    end
+
+    should "give a rehire with the same address a fresh account" do
+      forget_due
+      rehire = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: "colleague@example.com") }
+
+      account = rehire.ensure_user!
+
+      assert_not_equal @account.id, account.id
+      assert_equal "colleague@example.com", account.email
+    end
+
     should "lose its remember-me cookie" do
       @account.update!(remember_created_at: Time.current)
       sign_in("colleague@example.com", remember: true)
@@ -83,6 +101,7 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
       forget_due
 
       assert @account.reload.valid_password?("old-password-1")
+      assert_equal "colleague@example.com", @account.email
       assert_equal [ false, false, false ], live_states(here)
       assert_equal [ true, true, true ], live_states(there)
       call_mcp(here.first)
@@ -100,6 +119,7 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     forget_due
 
     assert @account.reload.valid_password?("old-password-1")
+    assert_equal "colleague@example.com", @account.email
     assert_equal [ false, false, false ], live_states(credentials)
   end
 
@@ -114,7 +134,9 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     forget_due
 
     assert elsewhere.reload.valid_password?("old-password-1")
+    assert_equal "elsewhere@example.com", elsewhere.email
     assert_not @account.reload.valid_password?("old-password-1")
+    assert_not_equal "colleague@example.com", @account.email
     assert_equal [ false, false, false ], live_states(kept)
     assert_equal [ false, false, false ], live_states(replaced)
   end
@@ -128,6 +150,7 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
 
     assert_equal 1, report.held_back
     assert @account.reload.valid_password?("old-password-1")
+    assert_equal "colleague@example.com", @account.email
     assert_equal [ true, true, true ], live_states(credentials)
   end
 
@@ -143,6 +166,7 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
 
     assert_not @leaver.reload.forgotten?
     assert @account.reload.valid_password?("old-password-1")
+    assert_equal "colleague@example.com", @account.email
     assert_equal [ true, true, true ], live_states(credentials)
   end
 
@@ -182,6 +206,11 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
                                    operation_class: "Operations::System::Whoami", arguments: {}, expires_at: 1.hour.from_now)
     end
     [ token, grant, approval ]
+  end
+
+  def google_auth(email)
+    OmniAuth::AuthHash.new(provider: "google_oauth2", uid: "google-uid-2",
+                           info: { email:, email_verified: true }, extra: { raw_info: { email_verified: true } })
   end
 
   def call_mcp(token)

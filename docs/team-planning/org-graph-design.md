@@ -1016,9 +1016,10 @@ result for each kind of id separately.
     its synchronous projections. A run that
     dies partway leaves each person forgotten or untouched, so no checkpoint is needed.
   - The tenant membership is kept, deactivated and unlinked from its login. A login no other
-    tenant holds gets new credentials, which end its password, sessions, Google link, reset
-    token and MCP access. A login still a member elsewhere, or a global admin, keeps signing
-    in and loses only this tenant's MCP tokens, grants and calls awaiting approval.
+    tenant holds gets new credentials and a cleared address, which end its password, sessions,
+    Google link, reset token and MCP access, and leave nothing on the row that identifies the
+    person. A login still a member elsewhere, or a global admin, keeps its address and keeps
+    signing in, and loses only this tenant's MCP tokens, grants and calls awaiting approval.
   - The erase locks the person's logins after their row and before the grants lock, as
     provisioning does, and checks that the grants lock unlinked no login it hadn't locked.
 - The schedule ships off. A tenant admin turns it on with the count a dry run gives, and
