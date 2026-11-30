@@ -75,8 +75,8 @@ class OrgGraph::ActivityFeed
     format(LINE_REFUSAL, HrisConfig.provider_label(provider))
   end
 
-  # A reporting-line change in a part's place, with no activity row. The ids
-  # are keyed, so a reader shown the short entry can't match one to an event.
+  # A reporting-line change in a part's place, with no activity row. A full
+  # reader's id names the event; anyone else's is keyed and names none.
   #
   # @!attribute person [Person, nil] the owner whose line changed, nil when
   #   forgotten or for a reader shown the short entry
