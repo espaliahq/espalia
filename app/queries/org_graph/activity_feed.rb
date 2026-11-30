@@ -131,7 +131,7 @@ class OrgGraph::ActivityFeed
   end
 
   # @return [Boolean]
-  def next_page? = merged.size > page * PER_PAGE
+  def next_page? = organisation? ? organisation_keys.size > PER_PAGE : merged.size > page * PER_PAGE
 
   # @return [Boolean] whether this is the organisation's own activity
   def organisation? = unit.nil?
@@ -150,7 +150,13 @@ class OrgGraph::ActivityFeed
   # next page follows.
   def depth = (page * PER_PAGE) + 1
 
-  def slice = merged[(page - 1) * PER_PAGE, PER_PAGE] || []
+  def slice = organisation? ? organisation_keys.first(PER_PAGE) : merged[(page - 1) * PER_PAGE, PER_PAGE] || []
+
+  # The organisation has no reporting-line changes to merge, so it reads
+  # only its page and one more key to tell whether a next page follows.
+  def organisation_keys
+    @organisation_keys ||= keys(OrgUnitActivity.latest_causes(nil).offset((page - 1) * PER_PAGE).limit(PER_PAGE + 1))
+  end
 
   # The two lists, each newest first, merged by when each was learned. On a
   # tie the group comes first, so a unit with no reporting-line changes pages
@@ -167,10 +173,11 @@ class OrgGraph::ActivityFeed
     end
   end
 
-  def cause_keys
-    OrgUnitActivity.latest_causes(unit&.id).limit(depth)
-                   .pluck(:cause_id, Arel.sql("(ARRAY_AGG(learned_at ORDER BY position DESC))[1]"))
-                   .map { |cause_id, learned_at| CauseKey.new(cause_id:, learned_at:) }
+  def cause_keys = keys(OrgUnitActivity.latest_causes(unit.id).limit(depth))
+
+  def keys(causes)
+    causes.pluck(:cause_id, Arel.sql("(ARRAY_AGG(learned_at ORDER BY position DESC))[1]"))
+          .map { |cause_id, learned_at| CauseKey.new(cause_id:, learned_at:) }
   end
 
   def groups(keys)

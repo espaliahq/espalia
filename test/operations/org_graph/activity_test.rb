@@ -95,6 +95,15 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     assert_equal [ true, false ], pages.map { it[:next_page] }
   end
 
+  should "read only the organisation's page and one more cause, however deep the page" do
+    reads = []
+    collect = ->(event) { reads << event.payload if event.payload[:sql].match?(/GROUP BY .*cause_id/) }
+    ActiveSupport::Notifications.subscribed(collect, "sql.active_record") { call({ page: 3 }) }
+
+    assert_match(/LIMIT .* OFFSET /, reads.sole[:sql])
+    assert_equal [ 26, 50 ], reads.sole[:type_casted_binds].last(2)
+  end
+
   should "refuse a unit the Org Graph doesn't hold" do
     assert_raises(Operations::Base::ParameterError) { call({ unit_id: SecureRandom.uuid_v7 }) }
   end
