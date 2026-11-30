@@ -165,6 +165,22 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, tenant.name
   end
 
+  should "treat a global admin whose only membership was forgotten as having no tenant" do
+    @account.update!(global_admin: true, global_admin_source: "admin_task")
+    tenant = create(:tenant, name: "Forgotten Workspace")
+    membership = ActsAsTenant.with_tenant(tenant) { create(:tenant_user, tenant:, user: @account) }
+    post users_tenant_switch_path, params: { tenant_id: tenant.id }
+    forget_membership!(membership)
+
+    get "/frameworks"
+
+    assert_redirected_to root_path
+    assert_equal ApplicationController::NO_TENANT_MESSAGE, flash[:alert]
+    assert_equal tenant.id, session[:current_tenant_id], "the session should still name the forgotten tenant"
+    follow_redirect!
+    assert_not_includes response.body, tenant.name
+  end
+
   should "give the same answer for someone else's MCP approval as for a made-up one" do
     tenant = create(:tenant)
     owner = ActsAsTenant.with_tenant(tenant) { create(:tenant_user, tenant:) }.user
