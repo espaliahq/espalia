@@ -5,7 +5,8 @@
 #
 # A drawer and a sidebar each have a slot. The controller hands in whichever
 # a request opens: a drawer already wrapped in Drawer chrome, and the activity,
-# which renders in a Kit::SidePanel the viewer can close (#529). Compare
+# which renders in a Kit::SidePanel the viewer can close
+# ([#529](https://github.com/espaliahq/espalia/issues/529)). Compare
 # with a date (#139) hands in a bar for under the heading, and a comparison
 # the tree and the cards mark.
 class Views::Tenant::OrgGraph::ShowView < Views::Base
