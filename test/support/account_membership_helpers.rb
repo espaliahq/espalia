@@ -17,4 +17,13 @@ module AccountMembershipHelpers
     end
     User.stub(:find_by, user, &)
   end
+
+  # The lookup finds the account; by the time the lock is taken a forget has cleared its address.
+  def cleared_once_locked(user, &)
+    user.define_singleton_method(:lock!) do |*args|
+      User.where(id: id).update_all(email: "#{SecureRandom.uuid}@#{User::CLEARED_EMAIL_DOMAIN}")
+      super(*args)
+    end
+    User.stub(:find_by, user, &)
+  end
 end

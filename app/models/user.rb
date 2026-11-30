@@ -246,18 +246,13 @@ class User < ApplicationRecord
     by_provider = find_by(provider: auth.provider, uid: auth.uid)
     return [ by_provider, nil ] if by_provider
 
-    by_email = find_by(email: email)
-    if by_email
-      claimed = transaction do
-        # A forget holding the row may clear its address before the lock is ours.
-        next false unless by_email.lock!(CREDENTIALS_LOCK).email == email
-
-        by_email.replace_credentials! if by_email.unvouched?
-        by_email.update!(provider: auth.provider, uid: auth.uid) if by_email.provider.blank?
-        true
+    by_email = transaction do
+      lock_by_email(email)&.tap do |account|
+        account.replace_credentials! if account.unvouched?
+        account.update!(provider: auth.provider, uid: auth.uid) if account.provider.blank?
       end
-      return claimed ? [ by_email, nil ] : from_google_omniauth(auth, refused:)
     end
+    return [ by_email, nil ] if by_email
 
     person = ActsAsTenant.without_tenant do
       Person.where("LOWER(email) = ?", email).where.not(id: refused).order(:created_at).first
@@ -275,6 +270,17 @@ class User < ApplicationRecord
       # makes each pass try a different one, so the lookup ends.
       from_google_omniauth(auth, refused: [ *refused, person.id ])
     end
+  end
+
+  # Finds the account for an address and takes its credentials lock. Nil when
+  # there is none, or when a forget cleared the address while the lock was awaited.
+  # Call it inside a transaction.
+  #
+  # @param address [String] a downcased email
+  # @return [User, nil]
+  def self.lock_by_email(address)
+    account = find_by(email: address)
+    account if account&.lock!(CREDENTIALS_LOCK)&.email == address
   end
 
   def self.google_email_verified?(auth)

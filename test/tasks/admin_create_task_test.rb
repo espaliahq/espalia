@@ -158,6 +158,19 @@ class AdminCreateTaskTest < ActiveSupport::TestCase
     end
   end
 
+  should "create a fresh admin, not promote an account whose address was cleared after the lookup" do
+    cleared = member(create(:user, email: "held@example.com", password: "old-password-1", password_confirmation: "old-password-1"))
+
+    output = cleared_once_locked(cleared) { run_task("EMAIL" => "held@example.com", "PASSWORD" => "new-password-2") }
+
+    admin = User.find_by!(email: "held@example.com")
+    assert_not_equal cleared.id, admin.id
+    assert admin.global_admin?
+    assert_not cleared.reload.global_admin?
+    assert cleared.valid_password?("old-password-1")
+    assert_includes output, "Created global admin held@example.com."
+  end
+
   should "refuse to create a user without a password" do
     assert_raises(SystemExit) { run_task("EMAIL" => "new-admin@example.com", "PASSWORD" => nil) }
 
