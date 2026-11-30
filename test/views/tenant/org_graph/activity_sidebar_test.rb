@@ -157,6 +157,7 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
         handler.apply_facts(@org[:brook].id, provider: "espalia", effective_on: "2026-01-05", manager_id: @org[:ezra].id)
         handler.apply_facts(@org[:brook].id, provider: "espalia", effective_on: "2026-03-01", manager_id: @org[:ada].id)
       end
+      travel_to Time.zone.parse("2026-11-01 09:00")
     end
 
     should "name whose line changed and who supplied it, with the reason it can't change back here" do
