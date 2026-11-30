@@ -14,13 +14,14 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
     @tenant = create(:tenant)
     handler = OrgGraph::CommandHandler.new(actor: SYSTEM)
     structure = OrgGraph::StructureCommandHandler.new(actor: SYSTEM)
-    squads, @payments, @lending = SecureRandom.uuid_v7, SecureRandom.uuid_v7, SecureRandom.uuid_v7
+    squads, @payments, @lending, archive = Array.new(4) { SecureRandom.uuid_v7 }
 
     travel_to Time.zone.parse("2026-02-01 09:00")
     as_tenant do
       @member, @owners_manager, @manager, @editor, @admin = create_list(:person, 5, tenant: @tenant)
       @owner = create(:person, tenant: @tenant, manager: @owners_manager)
-      @former_owners_manager = create(:person, tenant: @tenant)
+      @former_owners_manager, @retired_units_manager = create_list(:person, 2, tenant: @tenant)
+      @retired_units_owner = create(:person, tenant: @tenant, manager: @retired_units_manager)
       @former_owner = create(:person, tenant: @tenant, manager: @former_owners_manager, status: "inactive")
       @ada = create(:person, tenant: @tenant, manager: @manager)
       structure.define_taxonomy([ { level_id: squads, name: "Squad" } ], effective_on: "2026-01-01")
@@ -32,6 +33,11 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
       handler.record_person(@former_owner.id, **ESPALIA, effective_on: "2026-02-01", employment_status: "employed",
                                               title: "Lead", manager_id: @former_owners_manager.id)
       structure.add_unit_owner(@lending, @former_owner.id, effective_on: "2026-02-01")
+      structure.create_unit(archive, "Archive", level_id: squads, effective_on: "2026-01-01")
+      handler.record_person(@retired_units_owner.id, **ESPALIA, effective_on: "2026-01-01", employment_status: "employed",
+                                                    title: "Lead", manager_id: @retired_units_manager.id)
+      structure.add_unit_owner(archive, @retired_units_owner.id, effective_on: "2026-01-01")
+      structure.retire_unit(archive, effective_on: "2026-01-15")
       handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-02-01", employment_status: "employed",
                                      title: "Engineer", manager_id: @manager.id)
       handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
@@ -57,6 +63,8 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
       "a member's manager who owns no unit" => { context: context_for(@manager), summary: false, full: false },
       "a unit's owner who is no longer active" => { context: context_for(@former_owner), summary: false, full: false },
       "the manager of an owner who is no longer active" => { context: context_for(@former_owners_manager), summary: false, full: false },
+      "the owner of a retired unit only" => { context: context_for(@retired_units_owner), summary: false, full: false },
+      "the manager of a retired unit's owner" => { context: context_for(@retired_units_manager), summary: false, full: false },
       "a unit's owner" => { context: context_for(@owner), summary: true, full: false },
       "the manager of a unit's owner" => { context: context_for(@owners_manager), summary: true, full: false },
       "an Org Graph editor" => { context: context_for(@editor, org_graph_editor: true), summary: true, full: true },
@@ -131,7 +139,8 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
   end
 
   should "give an owner's summary no person id, on both tools" do
-    person_ids = [ @member, @owner, @owners_manager, @manager, @editor, @admin, @ada, @former_owner, @former_owners_manager ].map(&:id)
+    person_ids = [ @member, @owner, @owners_manager, @manager, @editor, @admin, @ada, @former_owner, @former_owners_manager,
+                   @retired_units_owner, @retired_units_manager ].map(&:id)
     context = context_for(@owner)
 
     TOOLS.each do |tool, (operation, params)|
