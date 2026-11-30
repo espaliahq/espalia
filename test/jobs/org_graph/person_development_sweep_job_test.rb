@@ -80,7 +80,8 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
         designer = create(:framework_level, role_id: role.role_id, ordinal: 1, code: "D1", title: "Designer")
         @carol = create(:person, tenant: @tenant, hris_source: nil)
         @dan = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-dan")
-        [ @carol, @dan ].each do |person|
+        @erin = create(:person, tenant: @tenant, hris_source: nil)
+        [ @carol, @dan, @erin ].each do |person|
           development.assign_to_framework(person.id, @framework.framework_id, @e5.role_id, @e5.level_id)
           development.assign_to_framework(person.id, @other.framework_id, role.role_id, designer.level_id)
         end
@@ -88,7 +89,7 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
         cycles.enroll(closed, @carol.id)
         cycles.close_cycle(closed)
         @open_cycles = [ cycle(@framework), cycle(@other) ]
-        @open_cycles.each { |id| [ @carol, @dan ].each { |person| cycles.enroll(id, person.id) } }
+        @open_cycles.each { |id| [ @carol, @dan, @erin ].each { |person| cycles.enroll(id, person.id) } }
         Person.where(id: [ @carol.id, @dan.id ]).update_all(status: "inactive")
       end
     end
@@ -117,6 +118,15 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
       as_tenant do
         assert_equal untouched, AssessmentCycleEnrollment.where(person_id: @dan.id, cycle_id: @open_cycles).pluck(:status)
         assert_equal 2, PersonFrameworkAssignment.where(person_id: @dan.id).count
+      end
+    end
+
+    should "leave someone Espalia holds who is still active" do
+      sweep
+
+      as_tenant do
+        assert_equal %w[enrolled] * 2, AssessmentCycleEnrollment.where(person_id: @erin.id, cycle_id: @open_cycles).pluck(:status)
+        assert_equal 2, PersonFrameworkAssignment.where(person_id: @erin.id).count
       end
     end
 
