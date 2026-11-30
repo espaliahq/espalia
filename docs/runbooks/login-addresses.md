@@ -4,7 +4,8 @@ A login belongs to the people it is linked to. When an HRIS sync changes a
 person's address, their login moves with it (see
 [hris-integration.md](../guidelines/hris-integration.md)). When it can't, the
 login keeps its link and role, and the tenant's HRIS page lists the person
-under *Sign-ins to settle*. Until it is settled, the login can't sign in or
+under *Sign-ins to settle*. Its credentials are replaced too, unless another
+person it is linked to still holds its address. Until it is settled, the login can't sign in or
 reset its password by address, and provisioning leaves it alone. The person
 sees "contact your administrator".
 
