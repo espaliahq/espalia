@@ -243,4 +243,22 @@ class UserTest < ActiveSupport::TestCase
     assert user.reset_password("new-password-1", "new-password-1")
     assert user.reload.valid_password?("new-password-1")
   end
+
+  context ".lock_by_email" do
+    should "lock and return the account holding the address" do
+      account = create(:user, email: "held@example.com")
+
+      assert_equal account, User.transaction { User.lock_by_email("held@example.com") }
+    end
+
+    should "return nil when the account is deleted while its lock is awaited" do
+      account = create(:user, email: "held@example.com")
+      account.define_singleton_method(:lock!) do |*args|
+        User.where(id: id).delete_all
+        super(*args)
+      end
+
+      assert_nil User.stub(:find_by, account) { User.transaction { User.lock_by_email("held@example.com") } }
+    end
+  end
 end

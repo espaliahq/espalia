@@ -273,14 +273,16 @@ class User < ApplicationRecord
   end
 
   # Finds the account for an address and takes its credentials lock. Nil when
-  # there is none, or when a forget cleared the address while the lock was awaited.
-  # Call it inside a transaction.
+  # there is none, or when it was deleted or a forget cleared its address while
+  # the lock was awaited. Call it inside a transaction.
   #
   # @param address [String] a downcased email
   # @return [User, nil]
   def self.lock_by_email(address)
     account = find_by(email: address)
     account if account&.lock!(CREDENTIALS_LOCK)&.email == address
+  rescue ActiveRecord::RecordNotFound
+    nil
   end
 
   def self.google_email_verified?(auth)
