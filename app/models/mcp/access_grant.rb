@@ -20,8 +20,7 @@ class Mcp::AccessGrant < ApplicationRecord
   # must still be the one the consenting session holds. With no salt set it
   # refuses, so any new path that stores a grant must set
   # Mcp::RequestCredentials first, as Oauth::AuthorizationsController does today.
-  # Forgetting ends access to one tenant under the same lock and may keep the
-  # salt, so the account must also still be admitted to the grant's tenant.
+  # The account must also still be admitted to the grant's tenant.
   def refuse_a_grant_after_replaced_credentials
     account = User.lock(User::CREDENTIALS_LOCK).find_by(id: resource_owner_id)
     session_salt = Mcp::RequestCredentials.session_salt
