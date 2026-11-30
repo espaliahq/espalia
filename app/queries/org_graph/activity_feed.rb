@@ -75,8 +75,8 @@ class OrgGraph::ActivityFeed
     format(LINE_REFUSAL, HrisConfig.provider_label(provider))
   end
 
-  # A reporting-line change in a part's place. It has no activity row, so its
-  # id names the event that recorded the change and the owner it reached.
+  # A reporting-line change in a part's place, with no activity row. The ids
+  # are keyed, so a reader shown the short entry can't match one to an event.
   #
   # @!attribute person [Person, nil] the owner whose line changed, nil when
   #   forgotten or for a reader shown the short entry
@@ -271,9 +271,9 @@ class OrgGraph::ActivityFeed
   # handle: a backdated correction that drops that change gives a new one.
   def short_cause(changes) = "#{LINE_CAUSE}#{line_digest("#{unit.id}/#{changes.first.effective_on}/#{changes.last.event_id}")}"
 
-  def line_digest(text) = OpenSSL::HMAC.hexdigest("SHA256", self.class.line_key_secret, text)[0, 16]
-
-  def self.line_key_secret = @line_key_secret ||= Rails.application.key_generator.generate_key("org-graph-reporting-line")
+  def line_digest(text)
+    OpenSSL::HMAC.hexdigest("SHA256", Rails.application.key_generator.generate_key("org-graph-reporting-line"), text)[0, 16]
+  end
 
   def line_items(keys) = change_back? ? full_line_items(keys) : keys.map { short_line_item(it) }
 
