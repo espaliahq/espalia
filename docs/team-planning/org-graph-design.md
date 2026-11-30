@@ -336,8 +336,9 @@ it sits, even what the levels are named. That is tracked like any other fact.
 
 ### Who may change it
 
-The whole tenant can see the Org Graph, as it can an org chart. Editing the facts Espalia
-holds is open to:
+Every member passes the Org Graph's `show?`. The Units view and the history reads need
+`show_units?`, as the access table in [authorization.md](../guidelines/authorization.md)
+sets out. Editing the facts Espalia holds is open to:
 
 - **A tenant admin**, always.
 - **An Org Graph editor.** A tenant-level role for the people team. An admin gives it,
@@ -613,7 +614,8 @@ Graph could no longer say what it knew before. From it:
   (#469), so for a tenant in Sydney a fact learned that afternoon counts as known that day.
   People come back as
   ids, and callers join names, so a forgotten person reads as a former member. MCP clients
-  read it through `org_graph_as_of`, whose summary names no one; its full mode, with each
+  read it through `org_graph_as_of`. Its summary names no one and is open to tenant members
+  who may open the Units view; its full mode, with each
   unit's owners, each person's facts and every membership, is open to tenant admins and
   Org Graph editors. Beside the live units, the class gives the units
   retired by that day, as each last stood, and the successions recorded, each held apart,
@@ -635,7 +637,8 @@ Graph could no longer say what it knew before. From it:
   its own day or a value a correction replaced, comes back `withdrawn`, and the summary
   counts it apart. A correction to an earlier value leaves a later change standing unless
   it turns that change into another kind or into no change at all. MCP clients read it
-  through `org_graph_changes_between`, whose summary counts changes by kind; its full
+  through `org_graph_changes_between`. Its summary counts changes by kind and is open to
+  tenant members who may open the Units view; its full
   mode lists each change and is open to tenant admins and Org Graph editors.
 - The Units view's "Compare with a date" (5.7) reads through `ChangesBetween`, in either
   mode. `OrgGraph::DateComparison` marks units new, renamed, moved, given a new type or succeeded in today's
