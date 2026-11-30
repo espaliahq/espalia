@@ -1,14 +1,15 @@
 # frozen_string_literal: true
 
-# The Org Graph's Units view (#80): the unit tree beside the unit it opens,
-# its sub-units as cards of members, and the people in no team below.
+# The Org Graph's Units view ([#80](https://github.com/espaliahq/espalia/issues/80)):
+# the unit tree beside the unit it opens, its sub-units as cards of members,
+# and the people in no team below.
 #
 # A drawer and a sidebar each have a slot. The controller hands in whichever
 # a request opens: a drawer already wrapped in Drawer chrome, and the activity,
 # which renders in a Kit::SidePanel the viewer can close
-# ([#529](https://github.com/espaliahq/espalia/issues/529)). Compare
-# with a date (#139) hands in a bar for under the heading, and a comparison
-# the tree and the cards mark.
+# ([#529](https://github.com/espaliahq/espalia/issues/529)). Compare with a date
+# ([#139](https://github.com/espaliahq/espalia/issues/139)) hands in a bar for
+# under the heading, and a comparison the tree and the cards mark.
 class Views::Tenant::OrgGraph::ShowView < Views::Base
   SIDEBAR_URL_KEY = "sidebar"
 
