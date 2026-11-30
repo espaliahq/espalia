@@ -35,6 +35,16 @@ class AdminCreateTaskTest < ActiveSupport::TestCase
     assert_includes output, "existing password stands"
   end
 
+  should "promote the existing account for a mixed-case, padded address, creating none" do
+    user = member(create(:user, email: "member@example.com", global_admin: false))
+
+    assert_no_difference -> { User.count } do
+      run_task("EMAIL" => "  MEMBER@Example.com ", "PASSWORD" => nil)
+    end
+
+    assert user.reload.global_admin?
+  end
+
   should "promote an existing user and change their password" do
     user = member(create(:user, email: "member@example.com", password: "old-password-1", password_confirmation: "old-password-1", global_admin: false))
 
@@ -156,6 +166,19 @@ class AdminCreateTaskTest < ActiveSupport::TestCase
       assert_not @user.valid_password?("old-password-1")
       assert token.reload.revoked?
     end
+  end
+
+  should "create a fresh admin, not promote an account whose address was cleared after the lookup" do
+    cleared = member(create(:user, email: "held@example.com", password: "old-password-1", password_confirmation: "old-password-1"))
+
+    output = cleared_once_locked(cleared) { run_task("EMAIL" => "held@example.com", "PASSWORD" => "new-password-2") }
+
+    admin = User.find_by!(email: "held@example.com")
+    assert_not_equal cleared.id, admin.id
+    assert admin.global_admin?
+    assert_not cleared.reload.global_admin?
+    assert cleared.valid_password?("old-password-1")
+    assert_includes output, "Created global admin held@example.com."
   end
 
   should "refuse to create a user without a password" do

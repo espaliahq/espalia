@@ -54,6 +54,8 @@ class Person < ApplicationRecord
   # constraint holds every forgotten row to it, so a pluck reads it too.
   FORMER_MEMBER = "Former member"
 
+  USER_EMAIL_INDEX = "index_users_on_email"
+
   # The stand-in stays whole, so a greeting never reads "Former".
   #
   # @param name [String, nil]
@@ -76,6 +78,11 @@ class Person < ApplicationRecord
   # before it is linked. Idempotent and safe under concurrent provisioning.
   #
   # @return [User, nil] nil for a forgotten person, who has no address
+  # @raise [ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique] when a save
+  #   fails. Inside a caller's transaction it raises at once. Outside one, for an
+  #   address another provision took it looks once more; after any other
+  #   collision it returns the account a concurrent provision linked, or nil for
+  #   a person forgotten meanwhile, and raises only when neither holds.
   def ensure_user!
     return nil if forgotten?
 
@@ -89,8 +96,9 @@ class Person < ApplicationRecord
         lock!
         next if forgotten?
 
-        account = User.find_or_create_by!(email: email.to_s.downcase) { |u| u.password = SecureRandom.hex(24) }
-        account.replace_credentials! if !account.previously_new_record? && account.lock!(User::CREDENTIALS_LOCK).unvouched?
+        address = email.to_s.downcase
+        account = User.lock_by_email(address)&.tap { it.replace_credentials! if it.unvouched? } ||
+                  User.create!(email: address, password: SecureRandom.hex(24))
         membership = TenantUser.find_or_initialize_by(tenant: tenant, user: account)
         membership.role ||= :member
         membership.save!
@@ -99,7 +107,15 @@ class Person < ApplicationRecord
         account
       end
     end
-  rescue ActiveRecord::RecordNotUnique
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => error
+    # Another person's provision created the account for this address after the
+    # lookup; looking again finds it. Inside a caller's transaction the failed
+    # insert may have aborted it, so only the caller can start again.
+    attempts = (attempts || 0) + 1
+    in_callers_transaction = User.connection.transaction_open?
+    retry if attempts == 1 && address_taken?(error) && !in_callers_transaction
+    raise if error.is_a?(ActiveRecord::RecordInvalid) || address_taken?(error) || in_callers_transaction
+
     # A concurrent provision won the race; re-resolve the now-linked user.
     reload
     return nil if forgotten?
@@ -176,5 +192,19 @@ class Person < ApplicationRecord
   # @return [Boolean]
   def manages_managers?
     self.class.where(manager_id: all_reports.select(:id)).exists?
+  end
+
+  private
+
+  # Only the account's own address taken: by Devise's uniqueness validation, or
+  # by the unique index when the other account committed after that check.
+  def address_taken?(error)
+    case error
+    when ActiveRecord::RecordInvalid
+      account = error.record
+      account.is_a?(User) && account.errors.details == { email: [ { error: :taken, value: account.email } ] }
+    when ActiveRecord::RecordNotUnique
+      error.cause.respond_to?(:result) && error.cause.result&.error_field(PG::PG_DIAG_CONSTRAINT_NAME) == USER_EMAIL_INDEX
+    end
   end
 end
