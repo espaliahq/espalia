@@ -387,6 +387,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   def stamp_last_synced
     tenant.with_lock do
       tenant.hris_config.last_synced_at = Time.current
+      tenant.hris_config.first_sync_stopped = nil
+      tenant.hris_config.first_sync_stopped_at = nil
       tenant.save!
     end
   end

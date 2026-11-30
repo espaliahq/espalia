@@ -85,6 +85,26 @@ class Tenant < ApplicationRecord
       !Person.unscoped.where(tenant_id: id).hris_managed.exists?
   end
 
+  # Why this tenant's first HRIS sync last stopped, while it is still to come.
+  #
+  # @return [String, nil] one of {HrisConfig::FIRST_SYNC_STOPS}
+  def hris_first_sync_stopped
+    hris_config.first_sync_stopped if hris_first_sync?
+  end
+
+  # Records that a first HRIS sync stopped without writing anyone, on a
+  # freshly locked row so mappings an admin saved meanwhile are kept.
+  #
+  # @param reason [String] one of {HrisConfig::FIRST_SYNC_STOPS}
+  # @return [void]
+  def note_hris_first_sync_stopped!(reason)
+    with_lock do
+      hris_config.first_sync_stopped = reason
+      hris_config.first_sync_stopped_at = Time.current
+      save!
+    end
+  end
+
   # Whether feedback recorded here is sent to the model for placement
   # suggestions. Off until the data-handling decision (plan D2) is made, and
   # never switched on by seeds. The switch lives in {#ai_config}; a tenant

@@ -69,11 +69,14 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
       assert_not_includes error.message, @dora.id
       assert_nothing_written(before)
 
+      @tenant.note_hris_first_sync_stopped!("refused")
       follow_the_runbook
       sync
 
       @tenant.reload
       assert @tenant.person_development_fed?
+      assert_nil @tenant.hris_config.first_sync_stopped, "a sync that finishes clears the note"
+      assert_nil @tenant.hris_first_sync_stopped
       as_tenant { assert_equal "bob-001", @alice.reload.external_id }
     end
     should "finish a first sync that stopped after the cut-over as a fed tenant's sync, ending as an unbroken one does" do
