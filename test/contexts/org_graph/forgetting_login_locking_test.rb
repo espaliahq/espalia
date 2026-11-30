@@ -140,6 +140,39 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
     end
   end
 
+  context "two people with one address provisioned at once" do
+    setup do
+      @other = tenant
+      @here = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: EMAIL) }
+      @there = ActsAsTenant.with_tenant(@other) { create(:person, tenant: @other, email: EMAIL) }
+    end
+
+    should "link both to one account when the other commits it after this one's lookup" do
+      elsewhere = nil
+      fired = false
+      # Callbacks run on the record, so the test's own methods are captured here.
+      provision_there = -> { Thread.new { on_another_connection { @there.ensure_user! } }.value }
+      hook = lambda do |_account|
+        next if fired
+
+        fired = true
+        elsewhere = provision_there.call
+      end
+      User.set_callback(:validation, :before, hook, prepend: true)
+
+      account = begin
+        @here.ensure_user!
+      ensure
+        User.skip_callback(:validation, :before, hook)
+      end
+
+      assert fired
+      assert_equal elsewhere.id, account.id
+      assert_equal 1, User.where(email: EMAIL).count
+      assert_equal [ account.id ], TenantUser.unscoped.where(tenant_id: [ @tenant.id, @other.id ], person_id: [ @here.id, @there.id ]).distinct.pluck(:user_id)
+    end
+  end
+
   context "a forget and an MCP consent for the same tenant" do
     setup do
       @login = login(EMAIL)

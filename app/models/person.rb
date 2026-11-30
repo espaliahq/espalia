@@ -100,6 +100,13 @@ class Person < ApplicationRecord
         account
       end
     end
+  rescue ActiveRecord::RecordInvalid => error
+    # Another person's provision created the account for this address after the
+    # lookup; looking again finds it.
+    attempts = (attempts || 0) + 1
+    raise unless attempts == 1 && address_taken?(error)
+
+    retry
   rescue ActiveRecord::RecordNotUnique
     # A concurrent provision won the race; re-resolve the now-linked user.
     reload
@@ -177,5 +184,13 @@ class Person < ApplicationRecord
   # @return [Boolean]
   def manages_managers?
     self.class.where(manager_id: all_reports.select(:id)).exists?
+  end
+
+  private
+
+  # Only the account's own address taken, by Devise's uniqueness validation.
+  def address_taken?(error)
+    account = error.record
+    account.is_a?(User) && account.errors.details == { email: [ { error: :taken, value: account.email } ] }
   end
 end
