@@ -23,6 +23,10 @@ class HrisSyncJob < ApplicationJob
     Rails.logger.error("[HrisSyncJob] Auth failed for tenant #{job.arguments.first.id}: #{error.message}")
   end
 
+  discard_on Hris::SyncRefused do |job, error|
+    Rails.logger.warn("[HrisSyncJob] Sync refused for tenant #{job.arguments.first.id}: follow #{error.runbooks.join(', then ')}")
+  end
+
   # @param tenant [Tenant] the tenant to sync
   def perform(tenant)
     return unless tenant.hris_config.configured?(tenant)

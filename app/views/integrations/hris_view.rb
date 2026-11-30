@@ -114,6 +114,7 @@ class Views::Integrations::HrisView < Views::Base
         subtitle: "What this workspace uses today"
       )
 
+      sync_refused_notice
       render Components::Kit::Card.new do |card|
         card.body do
           render Components::Kit::DescriptionList.new(items: configuration_items, columns: 3)
@@ -143,7 +144,7 @@ class Views::Integrations::HrisView < Views::Base
       ) do
         input(type: "hidden", name: "authenticity_token", value: view_context.form_authenticity_token)
 
-        render Components::Kit::Button.new(tone: :brand, type: :submit, touch: true, disabled: !sync_ready?) { "Sync now" }
+        render Components::Kit::Button.new(tone: :brand, type: :submit, touch: true, disabled: !sync_ready? || sync_refusal.present?) { "Sync now" }
 
         unless sync_ready?
           p(class: "text-xs text-muted") do
@@ -587,5 +588,19 @@ class Views::Integrations::HrisView < Views::Base
 
   def sync_ready?
     @hris_config.configured?(@current_tenant)
+  end
+
+  def sync_refusal
+    return @sync_refusal if defined?(@sync_refusal)
+
+    @sync_refusal = (Hris::SyncRefused.for(@current_tenant) if @current_tenant && sync_ready?)
+  end
+
+  def sync_refused_notice
+    return unless sync_refusal
+
+    render Components::Kit::Alert.new(tone: :warning, title: "The HRIS sync is off", class: "mb-4", data: { sync_refused: true }) do
+      plain sync_refusal.message
+    end
   end
 end

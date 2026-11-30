@@ -15,6 +15,21 @@ class HrisSyncJobTest < ActiveSupport::TestCase
       end
     end
 
+    should "discard a refused sync with a line naming the tenant and the runbook, and nothing else" do
+      tenant = create(:tenant, :with_hibob_config, org_graph_people_projected_at: Time.current)
+      log = StringIO.new
+      adapter = Object.new
+      adapter.define_singleton_method(:sync_people) { raise Hris::SyncRefused.new(tenant) }
+
+      Hris::Hibob::Adapter.stub(:new, adapter) do
+        with_logger(Logger.new(log)) { HrisSyncJob.perform_now(tenant) }
+      end
+
+      assert_match(/ -- : \[HrisSyncJob\] Sync refused for tenant #{tenant.id}: follow #{Regexp.escape(Hris::SyncRefused::PERSON_DEVELOPMENT_RUNBOOK)}$/,
+                   log.string)
+      assert_no_enqueued_jobs only: OrgGraph::PersonDevelopmentSweepJob
+    end
+
     should "call sync_people on the HiBob adapter for configured tenants" do
       tenant = create(:tenant, :with_hibob_config)
 

@@ -139,6 +139,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
     # The flags are read once, so a cut-over waits for this sync to finish.
     OrgGraph::PeopleCutover.hold_off(tenant) do
+      Hris::SyncRefused.check!(tenant)
       fed = tenant.person_development_fed?
       result[:person_development] = OrgGraph::SyncHandlers::PersonDevelopmentFeed.tally do
         ActsAsTenant.with_tenant(tenant) do

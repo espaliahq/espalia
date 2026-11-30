@@ -71,12 +71,14 @@ class Tenant::IntegrationsController < ApplicationController
   private
 
   def enqueue_hris_sync
-    if current_tenant.hris_config.configured?(current_tenant)
-      HrisSyncJob.perform_later(current_tenant)
-      redirect_to tenant_integration_path("hris"), notice: "HRIS sync queued. Refresh shortly to see updated results."
-    else
+    if !current_tenant.hris_config.configured?(current_tenant)
       redirect_to tenant_integration_path("hris"),
                   alert: "HRIS integration is not fully configured — set provider, credentials, and enable sync."
+    elsif (refusal = Hris::SyncRefused.for(current_tenant))
+      redirect_to tenant_integration_path("hris"), alert: refusal.message
+    else
+      HrisSyncJob.perform_later(current_tenant)
+      redirect_to tenant_integration_path("hris"), notice: "HRIS sync queued. Refresh shortly to see updated results."
     end
   end
 
