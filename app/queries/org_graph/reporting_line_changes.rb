@@ -17,12 +17,12 @@
 # the limit is met; a walk stops at a cycle and at {MAX_DEPTH} steps.
 #
 # A change is a new manager, or none where there was one: a person's first
-# recorded manager, or the same manager from another provider, is not one. It counts from when the Org Graph
-# first learned that manager from that date, by whichever event. History
-# re-learns a period whenever a later change ends it, and a provider that
-# takes over restates it. History holds only ids, so a forgotten person's
-# periods stay and their changes still count; the feed never names a
-# forgotten owner.
+# recorded manager, or the same manager from another provider, is not one. It
+# counts from when the Org Graph first learned that manager from that date, by
+# whichever event. History re-learns a period whenever a later change ends
+# it, and a provider that takes over restates it. History holds only ids, so a
+# forgotten person's periods stay and their changes still count; the feed
+# never names a forgotten owner.
 class OrgGraph::ReportingLineChanges
   MAX_DEPTH = 64
 

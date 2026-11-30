@@ -455,8 +455,8 @@ finds the manager changes, for an owner of the unit or of a unit above it, or fo
 above such an owner, read from `org_fact_periods` as the history held it on the day each
 took effect. An owner appointed after that day, an owner whose ownership had ended, an owner
 who had left and a retired unit give no entry; someone above an owner then, though not now,
-still does. A change is a new manager: a person's first recorded manager is not one, nor is
-the same manager from another provider. Each counts from when the Org Graph first learned that
+still does. A change is a new manager, or none where there was one: a person's first recorded
+manager is not one, nor is the same manager from another provider. Each counts from when the Org Graph first learned that
 manager from that date, by whichever event: History re-learns a period whenever a later change
 ends it, and a provider that takes over restates it. It is one statement: before the dated
 walk, it narrows the changes to people ever above anyone who ever owned the unit or a unit
