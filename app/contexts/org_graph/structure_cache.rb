@@ -66,6 +66,8 @@ class OrgGraph::StructureCache
   def from_entry(event_store, stream, entry)
     return drop(stream, entry) unless event_store.position_in_stream(entry.event_id, stream) == entry.version
 
+    # These bytes are only ever this process's own dump of an aggregate it
+    # loaded (#keep). Never let them come from a store, a request or the database.
     aggregate = Marshal.load(entry.bytes) # rubocop:disable Security/MarshalLoad -- bytes this process dumped
     aggregate.version = entry.version
     last_id = entry.event_id

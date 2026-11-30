@@ -1,0 +1,17 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# Each ignored Brakeman warning is a decision someone signed off. Pinning the
+# list makes the next one a deliberate change to this test, not a quiet append.
+class BrakemanIgnoreTest < ActiveSupport::TestCase
+  STRUCTURE_CACHE_LOAD = "aaca653ff5e5970ce5693ded62a4d71bc8834d7320b871f376fb838f11789a4e"
+
+  should "ignore only the structure cache's Marshal.load, with its reason" do
+    ignored = JSON.parse(Rails.root.join("config/brakeman.ignore").read).fetch("ignored_warnings")
+
+    assert_equal [ STRUCTURE_CACHE_LOAD ], ignored.map { it["fingerprint"] }
+    assert_equal "app/contexts/org_graph/structure_cache.rb", ignored.first["file"]
+    assert_predicate ignored.first["note"], :present?
+  end
+end
