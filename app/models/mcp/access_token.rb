@@ -10,6 +10,9 @@ class Mcp::AccessToken < ApplicationRecord
 
   include ::Doorkeeper::Orm::ActiveRecord::Mixins::AccessToken
 
+  # A code exchange takes no account lock: it already holds its grant, and the
+  # account comes before grants in the lock order, so taking it there could
+  # deadlock with a credential change. Those revoke grants before tokens instead.
   before_create :refuse_a_refresh_revoked_meanwhile, if: -> { previous_refresh_token.present? }
 
   private
