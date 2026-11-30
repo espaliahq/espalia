@@ -87,6 +87,18 @@ class SeedAdminTest < ActiveSupport::TestCase
     assert_not held.reload.global_admin?
   end
 
+  should "create a fresh admin, not promote an account whose address was cleared after the lookup" do
+    cleared = member(create(:user, email: SeedAdmin::DEV_EMAIL, global_admin: false))
+
+    user, output = cleared_once_locked(cleared) { bootstrap(env: DEV) }
+
+    assert_not_equal cleared.id, user.id
+    assert_equal SeedAdmin::DEV_EMAIL, user.email
+    assert user.global_admin?
+    assert_not cleared.reload.global_admin?
+    assert_includes output, "Creating admin user"
+  end
+
   should "stay idempotent under a mixed-case padded override" do
     first, = bootstrap(env: PROD, "SEED_ADMIN_EMAIL" => " Ops@Example.org ", "SEED_ADMIN_PASSWORD" => "s3eded-secret")
     second, output = bootstrap(env: PROD, "SEED_ADMIN_EMAIL" => " Ops@Example.org ", "SEED_ADMIN_PASSWORD" => "s3eded-secret")

@@ -87,42 +87,66 @@ class User < ApplicationRecord
   # MCP access tokens and grants, and MCP calls awaiting approval.
   #
   # @param password [String] random unless an operator supplies one
+  # @param email [String, nil] a new address, or nil to keep this one
   # @return [void]
-  def replace_credentials!(password = SecureRandom.hex(24))
+  def replace_credentials!(password = SecureRandom.hex(24), email: nil)
     transaction do
       lock!(CREDENTIALS_LOCK)
       end_mcp_access!
       # The account row last, as clearing a unique column would block a code
       # exchange's foreign key check.
       update!(password:, password_confirmation: password, remember_created_at: nil,
-              reset_password_token: nil, reset_password_sent_at: nil, provider: nil, uid: nil)
+              reset_password_token: nil, reset_password_sent_at: nil, provider: nil, uid: nil, **{ email: }.compact)
     end
+  end
+
+  # A domain reserved never to resolve, so a cleared address can't receive mail.
+  CLEARED_EMAIL_DOMAIN = "forgotten.invalid"
+
+  # Replaces the credentials and the address of a login no tenant still holds,
+  # so nothing left on the row identifies the person, and their address can
+  # find nothing here.
+  #
+  # @return [void]
+  def clear_identity!
+    replace_credentials!(email: "#{SecureRandom.uuid}@#{CLEARED_EMAIL_DOMAIN}")
+  end
+
+  # Whether the account may act in a tenant: MCP consent offers only these
+  # tenants and MCP calls answer only for them. A global admin is no exception.
+  #
+  # @param tenant [Tenant, String] a tenant or its id
+  # @return [Boolean]
+  def admitted_to?(tenant)
+    ActiveRecord::Base.uncached { ActsAsTenant.without_tenant { tenants.exists?(id: tenant) } }
   end
 
   # Raised by {#end_mcp_access!} outside a transaction, where its lock would end at once.
   class NoTransaction < StandardError; end
 
   # Revokes the account's MCP grants and tokens and rejects its calls awaiting
-  # approval. Takes {CREDENTIALS_LOCK} on the account first, so the revocation
-  # queues behind a grant or token insert, and must run inside the transaction
-  # that changes the account.
+  # approval, in every tenant or in one. Takes {CREDENTIALS_LOCK} on the account
+  # first, so the revocation queues behind a grant or token insert, and must run
+  # inside the transaction that changes the account.
   #
+  # @param tenant [Tenant, nil] only this tenant's grants, tokens and approvals
   # @return [void]
   # @raise [NoTransaction] outside a transaction
-  def end_mcp_access!
+  def end_mcp_access!(tenant: nil)
     raise NoTransaction, "end_mcp_access! must run inside a transaction" unless self.class.connection.current_transaction.joinable?
 
     # A fresh query, as lock! refuses a record with unsaved changes.
     self.class.lock(CREDENTIALS_LOCK).where(id:).pick(:id)
     now = Time.current
+    within = ->(scope) { tenant ? scope.where(tenant_id: tenant.id) : scope }
     # A stamp ahead of this clock counts as live until it passes, so it is moved to now.
-    live = ->(model) { model.where(resource_owner_id: id).where("revoked_at IS NULL OR revoked_at > ?", now) }
+    live = ->(model) { within.(model.where(resource_owner_id: id).where("revoked_at IS NULL OR revoked_at > ?", now)) }
     # Grants before tokens, so a code exchange holding its grant commits its
     # token before the tokens are revoked.
     live.(Mcp::AccessGrant).update_all(revoked_at: now)
     live.(Mcp::AccessToken).update_all(revoked_at: now)
     ActsAsTenant.without_tenant do
-      Mcp::PendingApproval.pending.where(user_id: id).update_all(status: :rejected, updated_at: now)
+      within.(Mcp::PendingApproval.pending.where(user_id: id)).update_all(status: :rejected, updated_at: now)
     end
   end
 
@@ -226,19 +250,18 @@ class User < ApplicationRecord
     return [ nil, :invalid_payload ] if auth.blank? || auth.uid.blank? || auth.info&.email.blank?
     return [ nil, :email_unverified ] unless google_email_verified?(auth)
 
-    email = auth.info.email.to_s.downcase
+    email = normalised_email(auth.info.email)
 
     by_provider = find_by(provider: auth.provider, uid: auth.uid)
     return [ by_provider, nil ] if by_provider
 
-    by_email = find_by(email: email)
-    if by_email
-      transaction do
-        by_email.replace_credentials! if by_email.lock!(CREDENTIALS_LOCK).unvouched?
-        by_email.update!(provider: auth.provider, uid: auth.uid) if by_email.provider.blank?
+    by_email = transaction do
+      lock_by_email(email)&.tap do |account|
+        account.replace_credentials! if account.unvouched?
+        account.update!(provider: auth.provider, uid: auth.uid) if account.provider.blank?
       end
-      return [ by_email, nil ]
     end
+    return [ by_email, nil ] if by_email
 
     person = ActsAsTenant.without_tenant do
       Person.where("LOWER(email) = ?", email).where.not(id: refused).order(:created_at).first
@@ -256,6 +279,29 @@ class User < ApplicationRecord
       # makes each pass try a different one, so the lookup ends.
       from_google_omniauth(auth, refused: [ *refused, person.id ])
     end
+  end
+
+  # Finds the account for an address and takes its credentials lock. Nil when
+  # there is none, or when it was deleted or a forget cleared its address while
+  # the lock was awaited.
+  #
+  # @param address [String] an email, normalised here as Devise stores it
+  # @return [User, nil]
+  # @raise [NoTransaction] outside a transaction, where its lock would end at once
+  def self.lock_by_email(address)
+    raise NoTransaction, "lock_by_email must run inside a transaction" unless connection.current_transaction.joinable?
+
+    address = normalised_email(address)
+    account = find_by(email: address)
+    account if account&.lock!(CREDENTIALS_LOCK)&.email == address
+  rescue ActiveRecord::RecordNotFound
+    nil
+  end
+
+  # @param address [String, nil]
+  # @return [String, nil] the address as Devise stores it
+  def self.normalised_email(address)
+    devise_parameter_filter.filter(email: address)[:email]
   end
 
   def self.google_email_verified?(auth)
