@@ -149,7 +149,10 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
   end
 
   should "stop at a cycle in the reporting lines" do
-    manage(:ezra, :brook, "2026-01-05")
+    own(:payments, :dot, "2026-01-05")
+    manage(:dot, :cyril, "2026-01-05")
+    manage(:cyril, :dot, "2026-01-05")
+    manage(:ezra, :dot, "2026-01-05")
     manage(:ezra, :ada, "2026-03-01")
 
     assert_equal [ [ "Ezra Pell", "Brook Tamsin", "2026-03-01" ] ], reached
