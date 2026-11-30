@@ -70,7 +70,98 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
     end
   end
 
+  context "for an inactive person Espalia holds" do
+    setup do
+      @tenant.update!(person_development_fed_at: Time.current)
+      sweep
+      as_tenant do
+        @other = create(:framework_state)
+        role = create(:framework_role, code: "D", name: "Designer")
+        designer = create(:framework_level, role_id: role.role_id, ordinal: 1, code: "D1", title: "Designer")
+        @carol = create(:person, tenant: @tenant, hris_source: nil)
+        @dan = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-dan")
+        [ @carol, @dan ].each do |person|
+          development.assign_to_framework(person.id, @framework.framework_id, @e5.role_id, @e5.level_id)
+          development.assign_to_framework(person.id, @other.framework_id, role.role_id, designer.level_id)
+        end
+        closed = cycle(@framework)
+        cycles.enroll(closed, @carol.id)
+        cycles.close_cycle(closed)
+        @open_cycles = [ cycle(@framework), cycle(@other) ]
+        @open_cycles.each { |id| [ @carol, @dan ].each { |person| cycles.enroll(id, person.id) } }
+        Person.where(id: [ @carol.id, @dan.id ]).update_all(status: "inactive")
+      end
+    end
+
+    should "withdraw and unassign them, then find nothing more to do" do
+      assert_equal({ withdraw: 2, unassign: 2 }, sweep)
+      assert_empty sweep
+      as_tenant do
+        assert_equal %w[withdrawn withdrawn], AssessmentCycleEnrollment.where(person_id: @carol.id, cycle_id: @open_cycles).pluck(:status)
+        assert_not PersonFrameworkAssignment.exists?(person_id: @carol.id)
+      end
+    end
+
+    should "write exactly what the sync's offboarding writes, with the same provenance" do
+      by_sync = written { Hris::Hibob::Adapter.new(@tenant, correlation_id: "sync-run").send(:offboard_inactive, { offboarded: 0, errors: [] }, espalia_held_only: true) }
+      by_sweep = written { OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant.reload, correlation_id: "sync-run") }
+
+      assert_equal 6, by_sync.values.sum(&:size), "two withdrawals and two unassignments, each with its cycle or stream event"
+      assert_equal by_sync, by_sweep
+    end
+
+    should "leave someone the HRIS holds to the feed" do
+      untouched = %w[enrolled] * 2
+      sweep
+
+      as_tenant do
+        assert_equal untouched, AssessmentCycleEnrollment.where(person_id: @dan.id, cycle_id: @open_cycles).pluck(:status)
+        assert_equal 2, PersonFrameworkAssignment.where(person_id: @dan.id).count
+      end
+    end
+
+    should "withdraw them only once the tenant is fed" do
+      @tenant.update!(person_development_fed_at: nil)
+
+      assert_empty sweep
+      assert as_tenant { PersonFrameworkAssignment.exists?(person_id: @carol.id) }
+    end
+
+    should "skip them while the enrollments rebuild, then withdraw them" do
+      skipped = while_rebuilding(@tenant, AssessmentCycles::Projections::CurrentState) { sweep }
+
+      assert_equal({ skipped_while_rebuilding: 3 }, skipped, "both loops wait: Ada and Dan for the HRIS, Carol for Espalia")
+      replay(@tenant, AssessmentCycles::Projections::CurrentState)
+      assert_equal({ withdraw: 2, unassign: 2 }, sweep)
+    end
+  end
+
   private
+
+  def development = PersonDevelopment::CommandHandler.new
+
+  def cycles = AssessmentCycles::CommandHandler.new
+
+  def cycle(framework)
+    SecureRandom.uuid_v7.tap { cycles.define_cycle(it, framework.framework_id, "Q1", "regular", 1) }
+  end
+
+  # Each stream the block writes to, with its events as readers see them, in
+  # order. A causation id names the event before it, so it differs each run.
+  def written
+    store = Rails.configuration.event_store
+    last = store.read.backward.limit(1).first
+    written = nil
+    ActiveRecord::Base.transaction(requires_new: true) do
+      as_tenant { yield }
+      events = (last ? store.read.from(last.event_id) : store.read).to_a
+      written = events.group_by { store.streams_of(it.event_id).map(&:name).sort }.transform_values do |in_stream|
+        in_stream.map { [ it.event_type, it.data, it.metadata.to_h.except(:timestamp, :valid_at, :causation_id) ] }
+      end
+      raise ActiveRecord::Rollback
+    end
+    written
+  end
 
   def sweep = OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant.reload)
 
