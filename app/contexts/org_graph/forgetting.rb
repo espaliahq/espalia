@@ -39,6 +39,10 @@ class OrgGraph::Forgetting
   # The tenant turned scheduled forgetting off while a scheduled run was going.
   class ScheduleTurnedOff < StandardError; end
 
+  # The grants lock found an account linked to the person that the erase had
+  # not locked. The erase rolls back rather than lock it out of order.
+  class AccountsChanged < StandardError; end
+
   # The digest key is missing, so nobody can be forgotten, and a sync can't
   # recognise anyone already forgotten.
   class KeyMissing < StandardError
@@ -277,11 +281,13 @@ class OrgGraph::Forgetting
   # locked though only the settings are read.
   #
   # Lock order: the sync lock, the settings (shared), the tenant row
-  # (shared), the person's row, the Org Graph stream, the plan keys, then the
-  # grants lock and only after it the person's tenant_users rows. A link, a
-  # role change and a sign-in take the grants lock before any tenant_users
-  # row, so none waits on an erase in a cycle. The grants lock comes last, so
-  # an erase holds it only for the unlink and the commit.
+  # (shared), the person's row, their accounts' rows, the Org Graph stream,
+  # the plan keys, then the grants lock and only after it the person's
+  # tenant_users rows. A link, a role change and a sign-in take the grants
+  # lock before any tenant_users row, so none waits on an erase in a cycle.
+  # Provisioning takes the person's row, then the account, then the grants
+  # lock, so the accounts come before the grants lock here too. The grants
+  # lock comes last, so an erase holds it only for the unlink and the commit.
   # A suggestion write holds the person's row key-share before its own locks
   # (PersonDevelopment::SuggestionWrites). The erase's PersonForgotten event
   # closes the person's pending suggestion rows after the Org Graph stream,
@@ -304,6 +310,7 @@ class OrgGraph::Forgetting
         end
         raise LastAdmin if holds_every_admin?(TenantUser.where(person_id:).pluck(:id), TenantUser.where(role: "admin").pluck(:id))
 
+        logins = lock_logins(person_id)
         scrub_notifications(person.id, person.name)
         drop_notifications_to(person)
         scrub_exchange_ledger(person.email)
@@ -315,7 +322,7 @@ class OrgGraph::Forgetting
                                       requested_by_id:)
         end
         PlanKeyStore.new.destroy_person(person.id)
-        erase_identifiers(person)
+        erase_identifiers(person, logins)
         true
       end
     end
@@ -366,14 +373,24 @@ class OrgGraph::Forgetting
     Tenant.lock("FOR SHARE").find(@tenant.id)
   end
 
-  def erase_identifiers(person)
+  # A person's link can't change while their row is held, so these are the
+  # logins the grants lock will unlink.
+  def lock_logins(person_id)
+    User.where(id: TenantUser.where(person_id:).where.not(user_id: nil).select(:user_id))
+      .order(:id).lock(User::CREDENTIALS_LOCK).to_a
+  end
+
+  def erase_identifiers(person, locked)
     now = Time.current
     digest = self.class.digest(@tenant, person.hris_source, person.external_id) if person.external_id.present?
     person.update_columns(name: Person::FORMER_MEMBER, email: nil, external_id: nil, hris_raw_data: nil,
                           forgotten_external_id_digest: digest, forgotten_at: now, updated_at: now)
     accounts = AuditMetadata.wrap_event_store { AccountGrants::CommandHandler.new.unlink_forgotten(person.id) }
     logins = TenantUser.where(id: accounts).where.not(user_id: nil).pluck(:user_id)
+    raise AccountsChanged unless (logins - locked.map(&:id)).empty?
+
     TenantUser.where(id: accounts).update_all(user_id: nil, slack_user_id: nil, forgotten_at: now, updated_at: now)
+    locked.select { logins.include?(it.id) }.each { close_login(it) }
     ActiveRecord.after_all_transactions_commit { ApplicationCable::Connection.disconnect_nonmembers(logins) }
   rescue AccountGrants::Aggregate::LastAdmin
     # Raised inside erase's transaction, so it rolls back everything before
@@ -381,8 +398,23 @@ class OrgGraph::Forgetting
     raise LastAdmin
   end
 
-  # Their own inbox in this tenant. The login is global and stays, so
-  # notifications would otherwise tie it to the former member.
+  # A login that is still a member of another tenant, or a global admin,
+  # keeps its password and sessions and loses only this tenant's MCP access.
+  # Any other login gets new credentials, which end everything it opened.
+  def close_login(account)
+    if account.global_admin? || member_elsewhere?(account)
+      account.end_mcp_access!(tenant: @tenant)
+    else
+      account.replace_credentials!
+    end
+  end
+
+  def member_elsewhere?(account)
+    TenantUser.unscoped.where(user_id: account.id, forgotten_at: nil).where.not(tenant_id: @tenant.id).exists?
+  end
+
+  # Their own inbox in this tenant. A login still a member elsewhere keeps
+  # working, so notifications would otherwise tie it to the former member.
   def drop_notifications_to(person)
     user_ids = TenantUser.where(person_id: person.id).where.not(user_id: nil).select(:user_id)
     Noticed::Notification.where(recipient_type: "User", recipient_id: user_ids)
