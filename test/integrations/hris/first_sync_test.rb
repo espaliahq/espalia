@@ -132,11 +132,12 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     release(sweeping) if sweeping
   end
 
-  should "write nothing while the Org Graph structure rebuilds, and cut over once it ends" do
+  should "write nothing and call HiBob for nothing while the Org Graph structure rebuilds, and cut over once it ends" do
     before = Rails.configuration.event_store.read.backward.limit(1).first.event_id
+    adapter = Hris::Hibob::Adapter.new(@tenant).tap { it.instance_variable_set(:@client, Minitest::Mock.new) }
 
     while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
-      assert_raises(ProjectionVersion::Rebuilding) { sync }
+      assert_raises(Hris::SyncDeferred) { ActsAsTenant.with_tenant(@tenant) { adapter.sync_people } }
       assert_nothing_written(before)
       replay(@tenant, OrgGraph::Projections::Structure)
     end

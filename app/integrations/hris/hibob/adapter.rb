@@ -140,9 +140,13 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # The passes of {#sync_people}; Passes 2b to 2d and the Org Graph half of
   # Pass 3 run only while {#org_graph_writable?}.
   def sync_people_with_org_graph
+    first_sync = tenant.hris_first_sync?
+    # A first sync that wrote no Org Graph facts would leave HRIS people behind, and never be first again.
+    raise Hris::SyncDeferred, "The Org Graph structure is rebuilding; the first sync runs once it ends" if first_sync && !org_graph_writable?
+
     employees = fetch_employees
     result = build_initial_result
-    cut_over_for_first_sync if tenant.hris_first_sync?
+    cut_over_for_first_sync if first_sync
 
     # The flags are read once, so a cut-over waits for this sync to finish.
     OrgGraph::PeopleCutover.hold_off(tenant) { sync_passes(employees, result) }
@@ -158,12 +162,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # undo both.
   #
   # @raise [Hris::SyncRefused] when either cut-over refuses
-  # @raise [Hris::SyncDeferred] when another job holds off the cut-over
-  # @raise [ProjectionVersion::Rebuilding] when the Org Graph structure is rebuilding
+  # @raise [Hris::SyncDeferred] when another job holds off the cut-over, or a projection it writes is rebuilding
   def cut_over_for_first_sync
-    # A first sync that wrote no Org Graph facts would leave HRIS people behind, and never be first again.
-    raise ProjectionVersion::Rebuilding, "The Org Graph structure is rebuilding; the first sync runs once it ends" unless org_graph_writable?
-
     ActiveRecord::Base.transaction do
       tenant.lock!
       next unless tenant.hris_first_sync?
@@ -176,6 +176,12 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       development = OrgGraph::PersonDevelopmentCutover.new(tenant, correlation_id: @sync_correlation_id).run(apply: true)
       raise Hris::SyncRefused.first_sync(development.refusal) unless development.applied
     end
+  rescue StandardError => e
+    # A rollback leaves the cut-over's stamps unsaved on this tenant, and the job locks it to note the stop.
+    tenant.reload
+    raise Hris::SyncDeferred, e.message if e.is_a?(ProjectionVersion::Rebuilding)
+
+    raise
   end
 
   def cut_over_lock

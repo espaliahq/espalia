@@ -93,21 +93,28 @@ class HrisSyncJobTest < ActiveSupport::TestCase
 
     should "try a first sync that must wait again later" do
       tenant = create(:tenant, :with_hibob_config)
+      waiting = Object.new.tap { it.define_singleton_method(:sync_people) { raise Hris::SyncDeferred } }
 
-      [ ProjectionVersion::Rebuilding, Hris::SyncDeferred ].each do |error|
-        waiting = Object.new.tap { it.define_singleton_method(:sync_people) { raise error } }
-        Hris::Hibob::Adapter.stub(:new, waiting) do
-          assert_enqueued_with(job: HrisSyncJob, args: [ tenant ]) { HrisSyncJob.perform_now(tenant) }
-        end
+      Hris::Hibob::Adapter.stub(:new, waiting) do
+        assert_enqueued_with(job: HrisSyncJob, args: [ tenant ]) { HrisSyncJob.perform_now(tenant) }
       end
       assert_nil tenant.reload.hris_config.first_sync_stopped
+    end
+
+    should "fail where it can be seen when a later sync meets a rebuild" do
+      tenant = create(:tenant, :with_hibob_config)
+      rebuilding = Object.new.tap { it.define_singleton_method(:sync_people) { raise ProjectionVersion::Rebuilding } }
+
+      Hris::Hibob::Adapter.stub(:new, rebuilding) do
+        assert_no_enqueued_jobs { assert_raises(ProjectionVersion::Rebuilding) { HrisSyncJob.perform_now(tenant) } }
+      end
     end
 
     should "note for the HRIS page a first sync that waited out its tries" do
       tenant = create(:tenant, :with_hibob_config)
       waiting = Object.new.tap { it.define_singleton_method(:sync_people) { raise Hris::SyncDeferred } }
       job = HrisSyncJob.new(tenant)
-      job.exception_executions = { [ ProjectionVersion::Rebuilding, Hris::SyncDeferred ].to_s => 5 }
+      job.exception_executions = { [ Hris::SyncDeferred ].to_s => 5 }
 
       Hris::Hibob::Adapter.stub(:new, waiting) do
         with_logger(Logger.new(StringIO.new)) { assert_no_enqueued_jobs { job.perform_now } }
