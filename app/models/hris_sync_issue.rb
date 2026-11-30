@@ -1,11 +1,11 @@
 # frozen_string_literal: true
 
-# Something the last HRIS sync read and would not write, kept until a sync
-# no longer reads it, so an admin sees it between syncs.
+# Something an admin should settle that Espalia would not write itself, kept
+# until it no longer stands.
 #
 # Two kinds:
 # - +in_structure+: the HRIS places a unit inside a unit's own structure
-#   (#494), whose types aren't the HRIS's to use, so {Hris::LevelMirror}
+#   ([#494](https://github.com/espaliahq/espalia/issues/494)), whose types aren't the HRIS's to use, so {Hris::LevelMirror}
 #   leaves the unit where it was and records why. The sync owns these rows.
 # - +login_address+: a person's address changed and their login couldn't
 #   move with it ({LoginFollowsAddress}). It names the login and the person by
