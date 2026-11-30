@@ -196,7 +196,23 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
       assert_equal [ account.id ], TenantUser.unscoped.where(tenant_id: [ @tenant.id, @other.id ], person_id: [ @here.id, @there.id ]).distinct.pluck(:user_id)
     end
 
-    should "raise any other validation failure of the account it creates, trying once" do
+    should "look again only once when the address is taken on every try" do
+      attempts = 0
+      taken = lambda do |account|
+        attempts += 1
+        account.errors.add(:email, :taken, value: account.email)
+      end
+      User.set_callback(:validate, :before, taken)
+
+      User.stub(:lock_by_email, nil) do
+        assert_raises(ActiveRecord::RecordInvalid) { @here.ensure_user! }
+      end
+      assert_equal 2, attempts
+    ensure
+      User.skip_callback(:validate, :before, taken)
+    end
+
+    should "raise any other validation failure of the account it creates without looking again" do
       attempts = 0
       refuse = lambda do |account|
         attempts += 1
@@ -208,6 +224,28 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
       assert_equal 1, attempts
     ensure
       User.skip_callback(:validate, :before, refuse)
+    end
+
+    should "raise a membership collision to a caller whose own transaction it runs in" do
+      account = login(EMAIL)
+      member(@other, account)
+      here = Thread.current
+      fired = false
+      join_there = -> { Thread.new { on_another_connection { member(@tenant, account) } }.value }
+      hook = lambda do |_membership|
+        next if fired || Thread.current != here
+
+        fired = true
+        join_there.call
+      end
+      TenantUser.set_callback(:create, :before, hook)
+
+      assert_raises(ActiveRecord::RecordNotUnique) do
+        User.transaction { @here.ensure_user! }
+      ensure
+        TenantUser.skip_callback(:create, :before, hook)
+      end
+      assert fired
     end
 
     should "leave the retry to a caller whose own transaction it runs in" do

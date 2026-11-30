@@ -90,15 +90,10 @@ class PersonTest < ActiveSupport::TestCase
 
     should "raise any other validation failure of the account it creates" do
       person = create(:person, tenant: @tenant, email: "newbie@example.com")
-      attempts = 0
-      refuse = lambda do |account|
-        attempts += 1
-        account.errors.add(:password, :too_short)
-      end
+      refuse = ->(account) { account.errors.add(:password, :too_short) }
       User.set_callback(:validate, :before, refuse)
 
       assert_raises(ActiveRecord::RecordInvalid) { person.ensure_user! }
-      assert_equal 1, attempts
     ensure
       User.skip_callback(:validate, :before, refuse)
     end
