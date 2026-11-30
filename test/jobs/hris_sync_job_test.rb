@@ -89,6 +89,17 @@ class HrisSyncJobTest < ActiveSupport::TestCase
 
       assert_match(/Sync refused for tenant #{tenant.id}: The first HRIS sync wrote nothing.*manager_id for 1 people.*#{Regexp.escape(Hris::SyncRefused::FIRST_SYNC_RUNBOOK)}/, log.string)
     end
+
+    should "try a first sync that must wait again later" do
+      tenant = create(:tenant, :with_hibob_config)
+
+      [ ProjectionVersion::Rebuilding, Hris::SyncDeferred ].each do |error|
+        waiting = Object.new.tap { it.define_singleton_method(:sync_people) { raise error } }
+        Hris::Hibob::Adapter.stub(:new, waiting) do
+          assert_enqueued_with(job: HrisSyncJob, args: [ tenant ]) { HrisSyncJob.perform_now(tenant) }
+        end
+      end
+    end
   end
 
   private

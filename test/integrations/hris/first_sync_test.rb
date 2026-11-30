@@ -126,16 +126,15 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     end
   end
 
-  should "write nothing while a sync elsewhere holds the tenant" do
+  should "write nothing, and wait, while another job holds off the cut-over" do
     before = Rails.configuration.event_store.read.backward.limit(1).first.event_id
-    syncing = held_off_on_another_connection
+    sweeping = held_off_on_another_connection
 
-    error = assert_raises(RuntimeError) { sync }
+    assert_raises(Hris::SyncDeferred) { sync }
 
-    assert_match(/sync is running/, error.message)
     assert_nothing_written(before)
   ensure
-    release(syncing) if syncing
+    release(sweeping) if sweeping
   end
 
   should "write nothing while the Org Graph structure rebuilds, and cut over once it ends" do
@@ -181,7 +180,7 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     assert_empty Rails.configuration.event_store.read.from(before).to_a
   end
 
-  # The lock a sync holds, from a session outside the test's transaction.
+  # The lock a sweep holds, from a session outside the test's transaction.
   def held_off_on_another_connection
     config = ActiveRecord::Base.connection_db_config.configuration_hash
     connection = PG.connect(**config.slice(:host, :port, :password).compact, user: config[:username], dbname: config[:database])

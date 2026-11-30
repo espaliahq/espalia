@@ -64,6 +64,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   #   :split_units (mirrored units whose people sit under different parents),
   #   :units_in_structures (mirrored units whose parent lies inside a unit's own structure)
   # @raise [Hris::SyncRefused] when a first sync's cut-over refuses
+  # @raise [ProjectionVersion::Rebuilding] when a first sync meets a rebuild it plans from
+  # @raise [Hris::SyncDeferred] when a first sync meets another job holding off the cut-over
   def sync_people
     @sync_correlation_id = correlation_id.presence || SecureRandom.uuid_v7
     unless_structure_rebuilding do |writable|
@@ -163,12 +165,21 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # work and the sync's.
   #
   # @raise [Hris::SyncRefused] when either cut-over refuses
+  # @raise [Hris::SyncDeferred] when another job holds off the cut-over
   def cut_over_for_first_sync
+    # A sweep or an erasure holding off cut-overs would make the cut-over refuse as if a sync were running.
+    raise Hris::SyncDeferred, "Another job is holding off this tenant's cut-over; the first sync runs once it ends" unless cut_over_lock
+
     people = OrgGraph::PeopleCutover.new(tenant).run(apply: true)
     raise Hris::SyncRefused.first_sync(people_cutover_refusal(people)) unless people.applied
 
     development = OrgGraph::PersonDevelopmentCutover.new(tenant).run(apply: true)
     raise Hris::SyncRefused.first_sync(development.refusal) unless development.applied
+  end
+
+  def cut_over_lock
+    sql = ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_try_advisory_xact_lock(?)", OrgGraph::PeopleCutover.lock_key(tenant) ])
+    ActiveRecord::Base.connection.select_value(sql)
   end
 
   def people_cutover_refusal(report)

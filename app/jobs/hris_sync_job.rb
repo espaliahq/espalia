@@ -18,6 +18,8 @@ class HrisSyncJob < ApplicationJob
 
   retry_on Hris::Hibob::Errors::RateLimitError, wait: :polynomially_longer, attempts: 5
   retry_on Hris::Hibob::Errors::ApiError, wait: :polynomially_longer, attempts: 3
+  # A first sync waits out a rebuild or another job holding off its cut-over.
+  retry_on ProjectionVersion::Rebuilding, Hris::SyncDeferred, wait: 10.minutes, attempts: 6
 
   discard_on Hris::Hibob::Errors::AuthenticationError do |job, error|
     Rails.logger.error("[HrisSyncJob] Auth failed for tenant #{job.arguments.first.id}: #{error.message}")
