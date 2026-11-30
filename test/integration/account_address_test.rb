@@ -118,6 +118,20 @@ class AccountAddressTest < ActionDispatch::IntegrationTest
 
       assert_response :unauthorized
     end
+
+    should "still answer MCP calls in another tenant where its address is its own person's" do
+      other = create(:tenant)
+      ActsAsTenant.with_tenant(other) do
+        create(:tenant_user, tenant: other, user: @account, person: create(:person, tenant: other, email: "first@example.com"))
+      end
+      client = Mcp::Application.create!(name: "Client", redirect_uri: "https://client.example/cb", scopes: "read", confidential: false)
+      token = Mcp::AccessToken.create!(application: client, resource_owner_id: @account.id, tenant_id: other.id, scopes: "read", expires_in: 3600)
+
+      post mcp_server_path, params: { jsonrpc: "2.0", id: 1, method: "initialize" }.to_json,
+                            headers: { "Content-Type" => "application/json", "Authorization" => "Bearer #{token.token}" }
+
+      assert_response :success
+    end
   end
 
   should "give nothing for a person whose address's account is linked here to someone else" do

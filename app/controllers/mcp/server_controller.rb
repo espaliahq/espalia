@@ -118,7 +118,7 @@ class Mcp::ServerController < ActionController::Base
 
     account = User.find_by(id: doorkeeper_token.resource_owner_id)
     return render_token_error(:membership_revoked) unless account&.admitted_to?(tenant)
-    return render_token_error(:account_needs_attention) if account.address_held_by_another?
+    return render_token_error(:account_needs_attention) if account.address_held_by_another?(tenant:)
 
     ActsAsTenant.current_tenant = tenant
   end

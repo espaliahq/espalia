@@ -194,15 +194,13 @@ class User < ApplicationRecord
   # address, in a tenant the login is linked into. Asked on every request, so
   # it is one query, held for the life of this object while its address stays.
   #
+  # @param tenant [Tenant, nil] only that tenant; nil for every tenant
   # @return [Boolean]
-  def address_held_by_another?
+  def address_held_by_another?(tenant: nil)
+    return holder_of_address_in(tenant).exists? if tenant
     return @address_held_by_another.last if @address_held_by_another&.first == email
 
-    held = ActsAsTenant.without_tenant do
-      TenantUser.where(user_id: id).where.not(person_id: nil)
-        .joins("JOIN people others ON others.tenant_id = tenant_users.tenant_id AND others.id <> tenant_users.person_id")
-        .where(others: { forgotten_at: nil }).where("lower(others.email) = ?", email).exists?
-    end
+    held = holder_of_address_in(nil).exists?
     @address_held_by_another = [ email, held ]
     held
   end
@@ -439,5 +437,14 @@ class User < ApplicationRecord
   ensure
     @global_admin_stored = nil
     self.global_admin_source = nil
+  end
+
+  def holder_of_address_in(tenant)
+    ActsAsTenant.without_tenant do
+      links = TenantUser.where(user_id: id).where.not(person_id: nil)
+      links = links.where(tenant_id: tenant.id) if tenant
+      links.joins("JOIN people others ON others.tenant_id = tenant_users.tenant_id AND others.id <> tenant_users.person_id")
+        .where(others: { forgotten_at: nil }).where("lower(others.email) = ?", email)
+    end
   end
 end
