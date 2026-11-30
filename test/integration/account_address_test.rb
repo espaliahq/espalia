@@ -128,6 +128,7 @@ class AccountAddressTest < ActionDispatch::IntegrationTest
                             headers: { "Content-Type" => "application/json", "Authorization" => "Bearer #{token.token}" }
 
       assert_response :unauthorized
+      assert_equal "token error: account_needs_attention", response.parsed_body.dig("error", "message")
     end
 
     should "still answer MCP calls in another tenant where its address is its own person's" do
