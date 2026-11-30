@@ -174,6 +174,18 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
       end
     end
 
+    should "not follow a database error, which reaches the caller" do
+      as_tenant do
+        @cache.load(@event_store, stream)
+
+        @event_store.stub(:position_in_stream, ->(*) { raise ActiveRecord::QueryCanceled, "canceling statement" }) do
+          @cache.stub(:replay, ->(*) { flunk "replayed over a database error" }) do
+            assert_raises(ActiveRecord::QueryCanceled) { @cache.load(@event_store, stream) }
+          end
+        end
+      end
+    end
+
     should "be every load when the aggregate is over the size limit" do
       cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 8, max_entry_bytes: 1.kilobyte)
       as_tenant do

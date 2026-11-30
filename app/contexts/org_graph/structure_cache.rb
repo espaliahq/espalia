@@ -77,6 +77,8 @@ class OrgGraph::StructureCache
     aggregate.version = entry.version + tail
     keep(stream, aggregate, last_id) if tail.positive?
     aggregate
+  rescue ActiveRecord::ActiveRecordError
+    raise # A replay in a transaction the database has failed would hide it behind InFailedSqlTransaction.
   rescue StandardError => e
     Rails.error.report(e, handled: true) unless GONE.any? { e.is_a?(it) }
     drop(stream, entry)
