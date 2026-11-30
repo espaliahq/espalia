@@ -77,7 +77,9 @@ class Person < ApplicationRecord
   # with no membership gets fresh credentials ({User#replace_credentials!})
   # before it is linked. Idempotent and safe under concurrent provisioning.
   #
-  # @return [User, nil] nil for a forgotten person, who has no address
+  # @return [User, nil] nil for a forgotten person, who has no address, and when
+  #   the account for this person's address is another person's here or its
+  #   address is disputed ({User#address_disputed?})
   # @raise [ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique] when a save
   #   fails. Inside a caller's transaction it raises at once. Outside one, for an
   #   address another provision took it looks once more; after any other
@@ -97,9 +99,14 @@ class Person < ApplicationRecord
         next if forgotten?
 
         address = email.to_s.downcase
-        account = User.lock_by_email(address)&.tap { it.replace_credentials! if it.unvouched? } ||
+        found = User.lock_by_email(address)
+        next if found&.address_disputed?
+
+        account = found&.tap { it.replace_credentials! if it.unvouched? } ||
                   User.create!(email: address, password: SecureRandom.hex(24))
         membership = TenantUser.find_or_initialize_by(tenant: tenant, user: account)
+        next if membership.person_id.present? && membership.person_id != id
+
         membership.role ||= :member
         membership.save!
         membership.link_to!(self, match: :provisioned) if membership.person_id.nil?

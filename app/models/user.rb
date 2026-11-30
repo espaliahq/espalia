@@ -170,6 +170,11 @@ class User < ApplicationRecord
         raise ActiveRecord::Rollback
       end
 
+      if address_disputed?
+        errors.add(:base, :needs_attention)
+        raise ActiveRecord::Rollback
+      end
+
       end_mcp_access!
       saved = super
       raise ActiveRecord::Rollback unless saved
@@ -181,7 +186,57 @@ class User < ApplicationRecord
   #
   # @return [User]
   def reload(*)
+    remove_instance_variable(:@address_held_by_another) if defined?(@address_held_by_another)
     super.tap { self.global_admin_source = nil }
+  end
+
+  # Whether a person other than the one this login is linked to holds its
+  # address, in a tenant the login is linked into. Asked on every request, so
+  # it is one indexed query, held for the life of this object.
+  #
+  # @return [Boolean]
+  def address_held_by_another?
+    return @address_held_by_another if defined?(@address_held_by_another)
+
+    @address_held_by_another = ActsAsTenant.without_tenant do
+      TenantUser.where(user_id: id).where.not(person_id: nil)
+        .joins("JOIN people others ON others.tenant_id = tenant_users.tenant_id AND others.id <> tenant_users.person_id")
+        .where(others: { email:, forgotten_at: nil }).exists?
+    end
+  end
+
+  # Whether this login's address no longer matches a person it is linked to,
+  # or another person holds it. Sign-in and reset by address refuse such a
+  # login, and provisioning leaves it alone, until its address is settled.
+  #
+  # @return [Boolean]
+  def address_disputed?
+    address_held_by_another? || ActsAsTenant.without_tenant do
+      TenantUser.where(user_id: id).joins(:person).where(people: { forgotten_at: nil })
+        .where("lower(people.email) IS DISTINCT FROM ?", email).exists?
+    end
+  end
+
+  # Devise asks this when a session is opened and on every request after.
+  #
+  # @return [Boolean]
+  def active_for_authentication?
+    super && !address_held_by_another?
+  end
+
+  # @return [Symbol]
+  def inactive_message
+    address_held_by_another? ? :account_needs_attention : super
+  end
+
+  # Sends nothing, and says so, while the address is disputed.
+  #
+  # @return [String, nil] the raw token, nil when nothing was sent
+  def send_reset_password_instructions
+    return super unless address_disputed?
+
+    errors.add(:base, :needs_attention)
+    nil
   end
 
   # The value for `<html data-scheme>`: the explicit choice, or nil for Auto
@@ -237,7 +292,8 @@ class User < ApplicationRecord
   # - Refuse unless Google reports the email as verified.
   # - Existing User by `provider/uid` → return as-is.
   # - Existing User by email → backfill `provider`/`uid`; one with no membership
-  #   first gets fresh credentials ({#replace_credentials!}).
+  #   first gets fresh credentials ({#replace_credentials!}). One whose address
+  #   is disputed ({#address_disputed?}) is refused.
   # - No User but a Person matches across any tenant → create both User and
   #   the linking TenantUser so the new identity lands in a usable tenant. A
   #   forgotten person rolls both back, and the lookup runs again without them.
@@ -255,12 +311,16 @@ class User < ApplicationRecord
     by_provider = find_by(provider: auth.provider, uid: auth.uid)
     return [ by_provider, nil ] if by_provider
 
+    disputed = false
     by_email = transaction do
       lock_by_email(email)&.tap do |account|
+        next disputed = true if account.address_disputed?
+
         account.replace_credentials! if account.unvouched?
         account.update!(provider: auth.provider, uid: auth.uid) if account.provider.blank?
       end
     end
+    return [ nil, :account_needs_attention ] if disputed
     return [ by_email, nil ] if by_email
 
     person = ActsAsTenant.without_tenant do
