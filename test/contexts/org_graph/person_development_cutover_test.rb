@@ -106,13 +106,6 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
     end
   end
 
-  should "hand the tenant back to the HRIS sync on revert" do
-    @cutover.run(apply: true)
-    @cutover.revert!
-
-    assert_not @tenant.reload.person_development_fed?
-  end
-
   private
 
   def role_id_of(person) = held(person).role_id

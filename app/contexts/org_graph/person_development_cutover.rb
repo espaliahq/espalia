@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
 # Moves one tenant's Person Development assignments, moves, offboarding and
-# reporting managers from the HRIS sync to {OrgGraph::PersonDevelopmentFeed},
-# or back.
+# reporting managers from the HRIS sync to {OrgGraph::PersonDevelopmentFeed}.
+# It is one-way: the sync no longer assigns anyone, so the way back is a
+# revert of the code that removed that.
 #
 # A run reconciles every HRIS-held person without issuing anything and
 # reports what the feed would change. The old sync never cleared a lost
@@ -15,7 +16,6 @@
 #   cutover = OrgGraph::PersonDevelopmentCutover.new(tenant)
 #   report = cutover.run(apply: false)
 #   cutover.run(apply: true, confirmation: report.confirmation)
-#   cutover.revert!
 class OrgGraph::PersonDevelopmentCutover
   # The changes a clean cut-over may carry.
   EXPECTED = %i[clear_manager].freeze
@@ -52,16 +52,6 @@ class OrgGraph::PersonDevelopmentCutover
   # @raise [ProjectionVersion::Rebuilding] while a projection the feed plans from rebuilds
   def run(apply:, confirmation: nil)
     unless_rebuilding { run_unguarded(apply:, confirmation:) }
-  end
-
-  # Hands assignments, moves, offboarding and managers back to the HRIS
-  # sync. The next sync applies the title mapping as it did before.
-  def revert!
-    ActiveRecord::Base.transaction do
-      raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
-
-      @tenant.update!(person_development_fed_at: nil)
-    end
   end
 
   private

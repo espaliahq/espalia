@@ -38,14 +38,13 @@ namespace :org_graph do
   end
 end
 
-# Feeds one tenant's Person Development from the Org Graph (story 9.1), or
-# hands it back to the HRIS sync. Prints counts and person ids only. See
+# Feeds one tenant's Person Development from the Org Graph (story 9.1), for
+# good. Prints counts and person ids only. See
 # docs/runbooks/org-graph-person-development-cutover.md.
 #
 # Usage:
 #   bin/rails "org_graph:person_development:cut_over[<tenant id>]"                   # dry run
 #   bin/rails "org_graph:person_development:cut_over[<tenant id>,<confirmation>]"    # apply
-#   bin/rails "org_graph:person_development:revert[<tenant id>]"
 namespace :org_graph do
   namespace :person_development do
     desc "Feed a tenant's Person Development from the Org Graph (dry run unless the dry run's confirmation is given)"
@@ -64,13 +63,6 @@ namespace :org_graph do
       puts "confirmation: #{report.confirmation}" unless apply
       puts "refused: #{report.refusal}" if report.refusal
       puts report.applied ? "fed from the Org Graph: yes" : "fed from the Org Graph: no, nothing was kept"
-    end
-
-    desc "Hand a tenant's Person Development back to the HRIS sync"
-    task :revert, [ :tenant_id ] => :environment do |_, args|
-      tenant = Tenant.find(args.fetch(:tenant_id) { abort "Usage: org_graph:person_development:revert[<tenant id>]" })
-      OrgGraph::PersonDevelopmentCutover.new(tenant).revert!
-      puts "reverted: the next sync assigns, moves and offboards people"
     end
   end
 end
