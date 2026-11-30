@@ -160,10 +160,10 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
 
     should "read a person's rights again once for every member it takes, not once each" do
       @actor = admin_actor
-      rereads = counting_rereads(@actor) { hand_over! }
+      placed = counting_placements { @rereads = counting_rereads(@actor) { hand_over! } }
 
-      assert_operator OrgMembership.where(unit_id: [ @payments, @search ], provider: "hibob").count, :>, 1
-      assert_equal 3, rereads, "one for the retirement, one for the level's handover, one for its members"
+      assert_operator placed, :>, 1
+      assert_equal 3, @rereads, "one for the retirement, one for the level's handover, one for its members"
     end
 
     should "succeed an unmatched unit into the one it names" do
@@ -254,10 +254,22 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
 
     should "read a person's rights again once for every member it places, not once each" do
       actor = admin_actor
-      rereads = counting_rereads(actor) { handover.hand_back!(fingerprint: handover.compare_handback.fingerprint, actor:) }
+      placed = counting_placements do
+        @rereads = counting_rereads(actor) { handover.hand_back!(fingerprint: handover.compare_handback.fingerprint, actor:) }
+      end
 
-      assert_operator OrgMembership.where(unit_id: [ @payments, @search ]).count, :>, 1
-      assert_equal 2, rereads, "one for the level's hand-back, one for its members"
+      assert_operator placed, :>, 1
+      assert_equal 2, @rereads, "one for the level's hand-back, one for its members"
+    end
+
+    should "refuse a caller whose admin role was taken away after their account was read, writing nothing" do
+      actor = admin_actor
+      fingerprint = handover.compare_handback.fingerprint
+      TenantUser.where(id: actor.tenant_user.id).update_all(role: "member")
+      before = Rails.configuration.event_store.read.backward.limit(1).first.event_id
+
+      assert_raises(OrgGraph::Authorization::Refused) { handover.hand_back!(fingerprint:, actor:) }
+      assert_empty written_since(before)
     end
 
     should "forget the parents the HRIS was reading for its units" do
@@ -317,6 +329,20 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
     reread = actor.method(:reread)
     actor.stub(:reread, -> { rereads += 1; reread.call }) { yield }
     rereads
+  end
+
+  # @return [Integer] how many memberships the block placed through a person's handler
+  def counting_placements
+    placed = 0
+    original = OrgGraph::CommandHandler.instance_method(:set_membership)
+    OrgGraph::CommandHandler.define_method(:set_membership) do |*args, **options|
+      placed += 1 unless system?
+      original.bind_call(self, *args, **options)
+    end
+    yield
+    placed
+  ensure
+    OrgGraph::CommandHandler.define_method(:set_membership, original)
   end
 
   def hand_over!(resolutions: retire_legacy, confirm: {}, fingerprint: nil)
