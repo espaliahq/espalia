@@ -365,7 +365,9 @@ Ownership is always stated. It is never derived from reporting lines or from a r
 the unit, because a cross-functional team has no single line to derive it from. When a
 unit's last owner leaves, the unit is flagged and inherits its parent's owners until
 someone is named. The rights an owner holds follow the reporting line above them; the
-ownership itself does not.
+ownership itself does not. So a manager change can change who may change a unit without
+any change to the unit, and the unit's activity says so
+([What changed in a unit](#what-changed-in-a-unit)).
 
 `UnitOwnerAdded` and `UnitOwnerRemoved` live in the structure stream, and any live unit
 takes owners, one an HRIS supplies included. An owner leaves when they are removed, or
@@ -446,6 +448,25 @@ Who was made an Org Graph editor, and who stopped being one, belongs to no unit.
 in the organisation's own activity: the sidebar shows it when the tenant has no units yet,
 and a link beside a unit's feed opens it. Over MCP it is `org_graph_activity` with no
 `unit_id`. A grant can't be changed back from there; the entry says to use the settings.
+
+**A reporting-line change shows where it changed who may change a unit**
+([#537](https://github.com/espaliahq/espalia/issues/537)). `OrgGraph::ReportingLineChanges`
+finds the manager changes, for an owner of the unit or of a unit above it, or for anyone
+above such an owner, read from `org_fact_periods` as the history held it on the day each
+took effect. An owner appointed after that day, an owner whose ownership had ended, an owner
+who had left and a retired unit give no entry; someone above an owner then, though not now,
+still does. A person's first recorded manager is not a change. It is one statement: before
+the dated walk, it narrows the changes to people ever above anyone who ever owned the unit
+or a unit ever above it, and both walks stop at a cycle and at 64 steps.
+
+The entry has no activity row. The feed derives it when it is read and places it among the
+groups by when the Org Graph learned it, on the page whose span holds that moment. It can't
+be changed back: its cause never matches an activity cause, and the entry says to change the
+reporting line in its provider. An admin or Org Graph editor reads whose line changed and who
+supplied it. Anyone else who may read the unit learns only that who may change this structure
+changed, and when, with no person or provider; over MCP that entry carries no `person_id`,
+`person_name` or `by`. A forgotten owner is named only as a former member, in the full entry,
+and never by id.
 
 ### Keeping a fact current
 
