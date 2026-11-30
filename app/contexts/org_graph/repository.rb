@@ -6,6 +6,9 @@
 # Injects tenant_id into event metadata automatically.
 #
 class OrgGraph::Repository
+  STREAM_LOCK_KEY = "hashtextextended(?, 0)"
+  private_constant :STREAM_LOCK_KEY
+
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
   def initialize(event_store: Rails.configuration.event_store)
     @event_store = event_store
@@ -138,10 +141,10 @@ class OrgGraph::Repository
 
   def lock_stream(stream, shared: false)
     lock = shared ? "pg_advisory_xact_lock_shared" : "pg_advisory_xact_lock"
-    ActiveRecord::Base.connection.execute("SELECT #{lock}(#{stream_lock_key(stream)})")
+    ActiveRecord::Base.connection.execute(ActiveRecord::Base.sanitize_sql_array([ "SELECT #{lock}(#{STREAM_LOCK_KEY})", stream ]))
   end
 
-  def stream_lock_key(stream) = ActiveRecord::Base.sanitize_sql_array([ "hashtextextended(?, 0)", stream ])
+  def stream_lock_key(stream) = ActiveRecord::Base.sanitize_sql_array([ STREAM_LOCK_KEY, stream ])
 
   # A cause replaces the request's correlation id, so every event one plan
   # approval writes, a sync handler's included, reads as one change.
