@@ -187,11 +187,14 @@ class ProvisioningCredentialsTest < ActionDispatch::IntegrationTest
 
   def mcp_credentials
     app = Mcp::Application.create!(name: "Client", redirect_uri: "https://client.example/cb", scopes: "read", confidential: false)
+    # Issued while the account still held a membership here, which has since ended.
+    former = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: @account) }
     token = Mcp::AccessToken.create!(application: app, resource_owner_id: @account.id, tenant_id: @tenant.id, scopes: "read", expires_in: 3600)
     grant = as_consent_by(@account) { Mcp::AccessGrant.create!(application: app, resource_owner_id: @account.id, tenant_id: @tenant.id, scopes: "read",
                                      expires_in: 600, redirect_uri: app.redirect_uri) }
     approval = as_mcp_call_with(token) { Mcp::PendingApproval.create!(user: @account, tenant: @tenant, client_application: app,
                                             operation_class: "Operations::System::Whoami", arguments: {}, expires_at: 1.hour.from_now) }
+    TenantUser.unscoped.where(id: former.id).delete_all
     [ token, grant, approval ]
   end
 

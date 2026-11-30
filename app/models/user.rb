@@ -112,6 +112,15 @@ class User < ApplicationRecord
     replace_credentials!(email: "#{SecureRandom.uuid}@#{CLEARED_EMAIL_DOMAIN}")
   end
 
+  # Whether the account may act in a tenant: MCP consent offers only these
+  # tenants and MCP calls answer only for them. A global admin is no exception.
+  #
+  # @param tenant [Tenant, String] a tenant or its id
+  # @return [Boolean]
+  def admitted_to?(tenant)
+    ActiveRecord::Base.uncached { ActsAsTenant.without_tenant { tenants.exists?(id: tenant) } }
+  end
+
   # Raised by {#end_mcp_access!} outside a transaction, where its lock would end at once.
   class NoTransaction < StandardError; end
 

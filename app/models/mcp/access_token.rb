@@ -22,9 +22,9 @@ class Mcp::AccessToken < ApplicationRecord
   # refuses a refresh whose token a sibling refresh's first use revoked meanwhile;
   # that client signs in again.
   def refuse_a_refresh_revoked_meanwhile
-    User.lock(User::CREDENTIALS_LOCK).find_by(id: resource_owner_id)
+    account = User.lock(User::CREDENTIALS_LOCK).find_by(id: resource_owner_id)
     # Uncached, so a read earlier in the request can't answer for the row after the lock.
     revoked = ActiveRecord::Base.uncached { self.class.where(refresh_token: previous_refresh_token).where.not(revoked_at: nil).exists? }
-    raise Doorkeeper::Errors::InvalidGrantReuse if revoked
+    raise Doorkeeper::Errors::InvalidGrantReuse if revoked || !account&.admitted_to?(tenant_id)
   end
 end

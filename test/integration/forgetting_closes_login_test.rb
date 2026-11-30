@@ -119,6 +119,33 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
       call_mcp(there.first)
       assert_response :success
     end
+
+    should "refuse a grant, refresh or approval for this tenant from credentials issued before the forget" do
+      token, = mcp_credentials(@account, @tenant)
+      salt = @account.authenticatable_salt
+
+      forget_due
+
+      assert_raises(Mcp::RequestCredentials::Replaced) { Mcp::RequestCredentials.set(session_salt: salt) { grant_for(@tenant) } }
+      assert_raises(Doorkeeper::Errors::InvalidGrantReuse) { refresh(token) }
+      assert_raises(Mcp::RequestCredentials::Replaced) { as_mcp_call_with(token) { approval_for(@tenant) } }
+      assert Mcp::RequestCredentials.set(session_salt: salt) { grant_for(@other) }.persisted?
+    end
+
+    should "give a rehire's relinked login no MCP access from before the forget" do
+      before = mcp_credentials(@account, @tenant)
+      salt = @account.authenticatable_salt
+      forget_due
+      rehire = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: "colleague@example.com") }
+
+      assert_equal @account.id, rehire.ensure_user!.id
+      assert_empty live_mcp_rows(@tenant)
+      assert_equal [ false, false, false ], live_states(before)
+      call_mcp(before.first)
+      assert_response :unauthorized
+      assert_raises(Doorkeeper::Errors::InvalidGrantReuse) { refresh(before.first) }
+      assert Mcp::RequestCredentials.set(session_salt: salt) { grant_for(@tenant) }.persisted?, "the rehire may consent again"
+    end
   end
 
   should "clear a login whose only other membership was forgotten" do
@@ -229,7 +256,7 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
   end
 
   def mcp_credentials(account, tenant)
-    token = Mcp::AccessToken.create!(application: @client, resource_owner_id: account.id, tenant_id: tenant.id, scopes: "read", expires_in: 3600)
+    token = Mcp::AccessToken.create!(application: @client, resource_owner_id: account.id, tenant_id: tenant.id, scopes: "read", expires_in: 3600, use_refresh_token: true)
     grant = as_consent_by(account) do
       Mcp::AccessGrant.create!(application: @client, resource_owner_id: account.id, tenant_id: tenant.id, scopes: "read",
                                expires_in: 600, redirect_uri: @client.redirect_uri)
@@ -239,6 +266,28 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
                                    operation_class: "Operations::System::Whoami", arguments: {}, expires_at: 1.hour.from_now)
     end
     [ token, grant, approval ]
+  end
+
+  def grant_for(tenant)
+    Mcp::AccessGrant.create!(application: @client, resource_owner_id: @account.id, tenant_id: tenant.id, scopes: "read",
+                             expires_in: 600, redirect_uri: @client.redirect_uri)
+  end
+
+  def approval_for(tenant)
+    Mcp::PendingApproval.create!(user: @account, tenant:, client_application: @client,
+                                 operation_class: "Operations::System::Whoami", arguments: {}, expires_at: 1.hour.from_now)
+  end
+
+  # The insert a Doorkeeper refresh makes.
+  def refresh(issued)
+    Mcp::AccessToken.create!(application: @client, resource_owner_id: issued.resource_owner_id, tenant_id: issued.tenant_id,
+                             scopes: "read", expires_in: 3600, previous_refresh_token: issued.refresh_token)
+  end
+
+  def live_mcp_rows(tenant)
+    live = ->(model) { model.where(resource_owner_id: @account.id, tenant_id: tenant.id).where("revoked_at IS NULL OR revoked_at > ?", Time.current) }
+    live.(Mcp::AccessToken).to_a + live.(Mcp::AccessGrant).to_a +
+      ActsAsTenant.without_tenant { Mcp::PendingApproval.pending.where(user_id: @account.id, tenant_id: tenant.id).to_a }
   end
 
   def google_auth(email)

@@ -140,6 +140,35 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
     end
   end
 
+  context "a forget and an MCP consent for the same tenant" do
+    setup do
+      @login = login(EMAIL)
+      @other = tenant
+      member(@other, @login)
+      member(@tenant, @login, person: @leaver)
+      @salt = @login.authenticatable_salt
+    end
+
+    should "refuse a consent that waited on the forget" do
+      _, refused = in_order(forget, lambda do
+        consent(@login, @salt)
+      rescue Mcp::RequestCredentials::Replaced => error
+        error
+      end)
+
+      assert_instance_of Mcp::RequestCredentials::Replaced, refused
+      assert_empty Mcp::AccessGrant.where(tenant_id: @tenant.id)
+    end
+
+    should "revoke a grant consented before the forget" do
+      in_order(-> { consent(@login, @salt) }, forget)
+
+      assert_equal 1, Mcp::AccessGrant.where(tenant_id: @tenant.id).count
+      assert_empty Mcp::AccessGrant.where(tenant_id: @tenant.id, revoked_at: nil)
+      assert @login.reload.valid_password?("old-password-1")
+    end
+  end
+
   context "a forget and an MCP token refresh" do
     setup do
       @login = login(EMAIL)
@@ -254,6 +283,14 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
   def refresh(issued)
     Mcp::AccessToken.create!(application: @client, resource_owner_id: issued.resource_owner_id, tenant_id: issued.tenant_id,
                              scopes: "read", expires_in: 3600, use_refresh_token: true, previous_refresh_token: issued.refresh_token)
+  end
+
+  # The insert a consent makes, with the salt its session held when it began.
+  def consent(account, salt)
+    Mcp::RequestCredentials.set(session_salt: salt) do
+      Mcp::AccessGrant.create!(application: @client, resource_owner_id: account.id, tenant_id: @tenant.id, scopes: "read",
+                               expires_in: 600, redirect_uri: @client.redirect_uri)
+    end
   end
 
   def live_tokens(tenant)
