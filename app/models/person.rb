@@ -78,6 +78,8 @@ class Person < ApplicationRecord
   # before it is linked. Idempotent and safe under concurrent provisioning.
   #
   # @return [User, nil] nil for a forgotten person, who has no address
+  # @raise [ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique] when a
+  #   concurrent provision takes the address and the caller holds a transaction
   def ensure_user!
     return nil if forgotten?
 
@@ -107,8 +109,9 @@ class Person < ApplicationRecord
     # lookup; looking again finds it. Inside a caller's transaction the failed
     # insert may have aborted it, so only the caller can start again.
     attempts = (attempts || 0) + 1
-    retry if attempts == 1 && address_taken?(error) && !User.connection.transaction_open?
-    raise if error.is_a?(ActiveRecord::RecordInvalid) || address_taken?(error)
+    in_callers_transaction = User.connection.transaction_open?
+    retry if attempts == 1 && address_taken?(error) && !in_callers_transaction
+    raise if error.is_a?(ActiveRecord::RecordInvalid) || address_taken?(error) || in_callers_transaction
 
     # A concurrent provision won the race; re-resolve the now-linked user.
     reload
