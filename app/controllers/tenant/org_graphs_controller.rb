@@ -21,6 +21,10 @@ class Tenant::OrgGraphsController < ApplicationController
       viewer: OrgGraphPolicy::Viewer.new(policy(:org_graph)),
       tenants: tenants_for_user,
       sidebar: activity_sidebar(overview),
+      sidebar_open: Components::Kit::SidePanel.open?(
+        url: params[Views::Tenant::OrgGraph::ShowView::SIDEBAR_URL_KEY],
+        cookie: cookies[Views::Tenant::OrgGraph::ShowView.sidebar_cookie(current_user)], default: true
+      ),
       confirmations: OrgGraphPolicy::Confirmations.for_cards(policy(:org_graph), overview),
       **comparison_slots(unit_id: params[:unit].presence)
     )
