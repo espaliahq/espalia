@@ -7,7 +7,7 @@
       "check_name": "Deserialize",
       "message": "Use of `Marshal.load` may be dangerous",
       "file": "app/contexts/org_graph/structure_cache.rb",
-      "line": 71,
+      "line": 72,
       "link": "https://brakemanscanner.org/docs/warning_types/unsafe_deserialization",
       "code": "Marshal.load(entry.bytes)",
       "render_path": null,
