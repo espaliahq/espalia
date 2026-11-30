@@ -149,7 +149,7 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
     assert_empty differing
   end
 
-  should "treat an account whose only membership was forgotten as having no tenant" do
+  should "sign out an account whose only membership was forgotten" do
     tenant = create(:tenant, name: "Forgotten Workspace")
     membership = ActsAsTenant.with_tenant(tenant) { create(:tenant_user, tenant:, user: @account) }
     post users_tenant_switch_path, params: { tenant_id: tenant.id }
@@ -160,9 +160,7 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
 
     get "/frameworks"
 
-    assert_redirected_to root_path
-    assert_equal ApplicationController::NO_TENANT_MESSAGE, flash[:alert]
-    assert_equal tenant.id, session[:current_tenant_id], "the session should still name the forgotten tenant"
+    assert_redirected_to new_user_session_path
     follow_redirect!
     assert_not_includes response.body, tenant.name
   end
