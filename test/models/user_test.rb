@@ -266,6 +266,24 @@ class UserTest < ActiveSupport::TestCase
     assert user.reload.valid_password?("new-password-1")
   end
 
+  context "#admitted_to?" do
+    setup do
+      @account = create(:user)
+      @tenant = create(:tenant)
+      ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: @account) }
+    end
+
+    should "answer for a tenant given as a record or an id" do
+      assert @account.admitted_to?(@tenant)
+      assert @account.admitted_to?(@tenant.id)
+    end
+
+    should "answer false for no tenant, or one the account is not a member of" do
+      assert_not @account.admitted_to?(nil)
+      assert_not @account.admitted_to?(create(:tenant))
+    end
+  end
+
   context ".lock_by_email" do
     should "lock and return the account holding the address" do
       account = create(:user, email: "held@example.com")
