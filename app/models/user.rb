@@ -186,23 +186,25 @@ class User < ApplicationRecord
   #
   # @return [User]
   def reload(*)
-    remove_instance_variable(:@address_held_by_another) if defined?(@address_held_by_another)
+    @address_held_by_another = nil
     super.tap { self.global_admin_source = nil }
   end
 
   # Whether a person other than the one this login is linked to holds its
   # address, in a tenant the login is linked into. Asked on every request, so
-  # it is one indexed query, held for the life of this object.
+  # it is one query, held for the life of this object while its address stays.
   #
   # @return [Boolean]
   def address_held_by_another?
-    return @address_held_by_another if defined?(@address_held_by_another)
+    return @address_held_by_another.last if @address_held_by_another&.first == email
 
-    @address_held_by_another = ActsAsTenant.without_tenant do
+    held = ActsAsTenant.without_tenant do
       TenantUser.where(user_id: id).where.not(person_id: nil)
         .joins("JOIN people others ON others.tenant_id = tenant_users.tenant_id AND others.id <> tenant_users.person_id")
-        .where(others: { email:, forgotten_at: nil }).exists?
+        .where(others: { forgotten_at: nil }).where("lower(others.email) = ?", email).exists?
     end
+    @address_held_by_another = [ email, held ]
+    held
   end
 
   # Whether this login's address no longer matches a person it is linked to,
@@ -286,7 +288,8 @@ class User < ApplicationRecord
   # Resolve a Google OmniAuth payload into a signed-in-able User.
   #
   # Returns either `[user, nil]` on success or `[nil, reason]` on refusal.
-  # Reasons: `:email_unverified`, `:no_matching_account`, `:invalid_payload`.
+  # Reasons: `:email_unverified`, `:no_matching_account`, `:invalid_payload`,
+  # `:account_needs_attention`.
   #
   # Provisioning rules (see docs/guidelines/authorization.md and the plan):
   # - Refuse unless Google reports the email as verified.

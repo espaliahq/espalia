@@ -92,6 +92,16 @@ class AccountAddressTest < ActionDispatch::IntegrationTest
       assert_includes response.body, "sign you in right now. Please contact your administrator."
     end
 
+    should "count a person holding its address in other case" do
+      @second.update_columns(email: "First@Example.com")
+
+      assert @account.reload.address_held_by_another?
+    end
+
+    should "give nothing to the person it is still linked to" do
+      assert_nil @first.reload.ensure_user!
+    end
+
     should "be refused a password sign-in" do
       sign_in("first@example.com")
       get root_path
@@ -115,6 +125,15 @@ class AccountAddressTest < ActionDispatch::IntegrationTest
 
     assert_nil newcomer.ensure_user!
     assert_equal @first, @account.tenant_users.first.person
+  end
+
+  should "answer again once its own address changes" do
+    other = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: "elsewhere@example.com") }
+    assert_not @account.address_held_by_another?
+
+    @account.email = other.email
+
+    assert @account.address_held_by_another?
   end
 
   should "leave a login alone while its address is its own person's" do

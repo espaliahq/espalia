@@ -89,7 +89,7 @@ class Person < ApplicationRecord
     return nil if forgotten?
 
     existing = user
-    return existing if existing
+    return (existing unless existing.address_held_by_another?) if existing
 
     ActsAsTenant.with_tenant(tenant) do
       User.transaction do
