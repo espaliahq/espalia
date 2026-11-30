@@ -1,14 +1,17 @@
 # frozen_string_literal: true
 
 # What the last HRIS sync read and would not write, the HRIS page's Sync
-# issues card (#494). Units only, never people.
+# issues card (#494), and the people whose sign-in waits to be settled, its
+# Sign-ins to settle card. People by id and name only, never an address.
 class Operations::Integrations::HrisSyncIssues < Operations::Base
   description "List what the HRIS sync read and would not write, oldest first. The one kind so far is " \
               "in_structure: the HRIS places a unit under a parent inside a unit's own structure, whose " \
               "types aren't the HRIS's to use, so the sync left the unit where it was. Each issue names " \
               "the unit, the parent the HRIS gave it and the unit whose structure that is, by id and " \
               "name, with the days a sync first and last read it. An issue clears once a sync no longer " \
-              "reads it. Admins only."
+              "reads it. Also lists, under sign_ins, each person whose address changed when their login " \
+              "couldn't change with it, by id and name, with the days it was first and last seen. That login " \
+              "can't sign in by its address until an operator settles it. Admins only."
   category :read
   approval :none
 
@@ -18,10 +21,22 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
 
   # @return [Hash] the issues
   def perform
-    { issues: HrisSyncIssue.rows.map { |row| issue_payload(row) } }
+    {
+      issues: HrisSyncIssue.rows.map { |row| issue_payload(row) },
+      sign_ins: HrisSyncIssue.login_rows.map { |row| sign_in_payload(row) }
+    }
   end
 
   private
+
+  def sign_in_payload(row)
+    {
+      person_id: row.person.id,
+      person_name: row.person.name,
+      first_seen_on: row.issue.first_seen_on.iso8601,
+      last_seen_on: row.issue.last_seen_on.iso8601
+    }
+  end
 
   def issue_payload(row)
     issue = row.issue

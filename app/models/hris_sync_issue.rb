@@ -3,32 +3,70 @@
 # Something the last HRIS sync read and would not write, kept until a sync
 # no longer reads it, so an admin sees it between syncs.
 #
-# The one kind so far is +in_structure+: the HRIS places a unit inside a
-# unit's own structure (#494), whose types aren't the HRIS's to use, so
-# {Hris::LevelMirror} leaves the unit where it was and records why. The sync
-# owns these rows; nothing projects them.
+# Two kinds:
+# - +in_structure+: the HRIS places a unit inside a unit's own structure
+#   (#494), whose types aren't the HRIS's to use, so {Hris::LevelMirror}
+#   leaves the unit where it was and records why. The sync owns these rows.
+# - +login_address+: a person's address changed and their login couldn't
+#   move with it ({LoginFollowsAddress}). It names the login and the person by
+#   id only, and stands until the login's address is its person's again.
+# Nothing projects these rows.
 #
 class HrisSyncIssue < ApplicationRecord
   acts_as_tenant :tenant
 
   belongs_to :tenant
 
-  KINDS = %w[in_structure].freeze
+  KINDS = %w[in_structure login_address].freeze
 
   # An issue with the units it names, loaded for display.
   Row = Data.define(:issue, :unit, :parent, :structure_unit)
 
-  # @param scope [ActiveRecord::Relation] the issues to show
+  # A login_address issue with the person it names.
+  LoginRow = Data.define(:issue, :person)
+
+  # @param scope [ActiveRecord::Relation] the in_structure issues to show
   # @return [Array<Row>] oldest first, each with its units, any of which may
   #   be nil once the unit is gone
-  def self.rows(scope = all)
+  def self.rows(scope = where(kind: "in_structure"))
     issues = scope.order(:first_seen_on, :unit_id).to_a
     units = OrgUnit.where(id: issues.flat_map { [ it.unit_id, it.parent_id, it.structure_unit_id ] }.compact.uniq).index_by(&:id)
     issues.map { Row.new(issue: it, unit: units[it.unit_id], parent: units[it.parent_id], structure_unit: units[it.structure_unit_id]) }
   end
 
-  validates :provider, :unit_id, :first_seen_on, :last_seen_on, presence: true
+  validates :provider, :first_seen_on, :last_seen_on, presence: true
   validates :kind, inclusion: { in: KINDS }
+  validates :unit_id, presence: true, if: -> { kind == "in_structure" }
+  validates :user_id, :person_id, presence: true, if: -> { kind == "login_address" }
+
+  # The login_address issues still standing: the login is still linked here to
+  # the person the issue names, and its address isn't that person's.
+  #
+  # @return [Array<LoginRow>] oldest first
+  def self.login_rows
+    issues = where(kind: "login_address")
+      .joins("JOIN tenant_users ON tenant_users.tenant_id = hris_sync_issues.tenant_id " \
+             "AND tenant_users.user_id = hris_sync_issues.user_id AND tenant_users.person_id = hris_sync_issues.person_id")
+      .joins("JOIN users ON users.id = hris_sync_issues.user_id")
+      .joins("JOIN people ON people.id = hris_sync_issues.person_id AND people.forgotten_at IS NULL")
+      .where("people.email IS DISTINCT FROM users.email")
+      .order(:first_seen_on, :person_id).to_a
+    people = Person.where(id: issues.map(&:person_id)).index_by(&:id)
+    issues.map { LoginRow.new(issue: it, person: people[it.person_id]) }
+  end
+
+  # Records, or sees again, a login whose address isn't its person's here.
+  #
+  # @param user_id [String]
+  # @param person_id [String] the person the login is linked to here
+  # @param provider [String]
+  # @param today [Date]
+  # @return [void]
+  def self.record_login_address(user_id:, person_id:, provider:, today: ActsAsTenant.current_tenant.today)
+    issue = find_or_initialize_by(kind: "login_address", user_id:)
+    issue.first_seen_on = today if issue.new_record? || issue.person_id != person_id
+    issue.update!(person_id:, provider:, last_seen_on: today)
+  end
 
   # Replaces the in-structure issues for the units a sync read: the ones it
   # reported stay or start, keeping the day each was first seen, and the

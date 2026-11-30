@@ -99,6 +99,68 @@ class LoginFollowsAddressTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "a login that can't move with its person" do
+    setup { @holder = create(:user, email: "renamed@example.com") }
+
+    should "be shown to admins by id, and keep its membership and role" do
+      @account.tenant_users.first.update!(role: :admin)
+
+      rename
+
+      row = ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.login_rows.sole }
+      assert_equal [ @account.id, @person.id ], [ row.issue.user_id, row.person.id ]
+      assert_equal "admin", TenantUser.find_by!(user_id: @account.id).role
+      assert_equal @person.id, TenantUser.find_by!(user_id: @account.id).person_id
+    end
+
+    should "be shown only in the tenant whose person changed" do
+      other = create(:tenant)
+      ActsAsTenant.with_tenant(other) do
+        create(:tenant_user, tenant: other, user: @account, person: create(:person, tenant: other, email: "first@example.com"))
+      end
+
+      rename
+
+      assert_equal [ @tenant.id ], HrisSyncIssue.unscoped.where(kind: "login_address").pluck(:tenant_id)
+    end
+
+    should "no longer be shown once its address is its person's again" do
+      rename
+      @holder.destroy!
+
+      ActsAsTenant.with_tenant(@tenant) { @person.update!(email: "first@example.com") }
+
+      assert_empty ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.login_rows }
+      assert_empty HrisSyncIssue.unscoped.where(kind: "login_address")
+    end
+
+    should "lose its credentials, and be shown, once another person here takes its address" do
+      rename
+      newcomer = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: "first@example.com") }
+
+      @account.reload
+      assert_equal "first@example.com", @account.email
+      assert_not @account.valid_password?("old-password-1")
+      assert_nil @account.uid
+      assert_equal @person.id, ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.login_rows.sole.person.id }
+      assert_nil newcomer.ensure_user!
+    end
+  end
+
+  should "keep the credentials of a login linked elsewhere to the person who holds its address" do
+    other = create(:tenant)
+    ActsAsTenant.with_tenant(other) do
+      create(:tenant_user, tenant: other, user: @account, person: create(:person, tenant: other, email: "first@example.com"))
+    end
+    TenantUser.where(tenant: @tenant, user: @account).delete_all
+    rename
+
+    ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: "first@example.com") }
+
+    assert @account.reload.valid_password?("old-password-1")
+    assert_empty HrisSyncIssue.unscoped.where(kind: "login_address")
+  end
+
   should "leave the login alone when the person changes but their address doesn't" do
     ActsAsTenant.with_tenant(@tenant) { @person.update!(name: "Renamed Person") }
 
