@@ -6,7 +6,7 @@
 # editors. People are named through {Person}, so a forgotten person reads as
 # a former member.
 class Operations::OrgGraph::Activity < Operations::Base
-  description "Read one Org Graph unit's activity, newest first, 25 groups a page. Leave out unit_id to " \
+  description "Read one Org Graph unit's activity, newest first, 25 entries a page. Leave out unit_id to " \
               "read the organisation's own activity instead: who was made an Org Graph editor, and who " \
               "stopped being one. These can't be changed back here. A group is every " \
               "change made under one cause, such as one request or one approved plan change. Each " \
@@ -18,9 +18,10 @@ class Operations::OrgGraph::Activity < Operations::Base
               "anything back. A unit's activity is for anyone org_graph_units admits, whichever unit it is; " \
               "the organisation's is for admins and Org Graph editors. A unit's feed also shows when a " \
               "reporting line changed who may change its structure (event_type ReportingLineChanged), " \
-              "read from the Org Graph's history as it stood that day; these never change back here. An " \
-              "admin or Org Graph editor sees whose line changed and who supplied it; anyone else sees only " \
-              "that who may change this structure changed, and when, with no person or provider."
+              "read from the Org Graph's history as it stood that day and counted toward the page with " \
+              "the groups; these never change back here. An admin or Org Graph editor sees whose line " \
+              "changed and who supplied it; anyone else sees only that who may change this structure " \
+              "changed, and when, with no person or provider."
   category :read
   approval :none
 

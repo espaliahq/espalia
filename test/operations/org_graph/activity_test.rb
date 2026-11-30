@@ -67,6 +67,21 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     assert_empty first[:groups].map { it[:cause_id] } & second[:groups].map { it[:cause_id] }
   end
 
+  should "page a unit with no reporting-line changes exactly as its groups alone page" do
+    ActsAsTenant.with_tenant(@tenant) do
+      structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      freeze_time
+      30.times { |i| structure.rename_unit(@org[:platform], "Platform #{i}", effective_on: "2026-02-01") }
+    end
+
+    pages = [ 1, 2, 3 ].map { call({ unit_id: @org[:platform], page: it }) }
+    alone = ActsAsTenant.with_tenant(@tenant) { [ 1, 2, 3 ].map { OrgUnitActivity.feed(@org[:platform], page: it).map(&:cause_id) } }
+    causes = ActsAsTenant.with_tenant(@tenant) { OrgUnitActivity.for_unit(@org[:platform]).distinct.count(:cause_id) }
+
+    assert_equal alone, pages.map { |page| page[:groups].map { it[:cause_id] } }
+    assert_equal [ 1, 2, 3 ].map { causes > it * 25 }, pages.map { it[:next_page] }
+  end
+
   should "refuse a unit the Org Graph doesn't hold" do
     assert_raises(Operations::Base::ParameterError) { call({ unit_id: SecureRandom.uuid_v7 }) }
   end
@@ -214,6 +229,95 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
       assert_equal 1, line_groups(call({ unit_id: @org[:payments] })).size
     end
 
+    should "count changes toward the page, and page through them" do
+      28.times do |i|
+        travel 1.minute
+        manage(:brook, i.even? ? :cyril : :ada, "2026-04-#{format('%02d', i + 1)}")
+      end
+
+      first, second = [ 1, 2 ].map { call({ unit_id: @org[:payments], page: it }) }
+      everything = ActsAsTenant.with_tenant(@tenant) { OrgUnitActivity.for_unit(@org[:payments]).distinct.count(:cause_id) } + 29
+
+      assert_equal [ 25, 25, true ], [ first[:groups].size, line_groups(first).size, first[:next_page] ]
+      assert_equal [ everything - 25, false ], [ second[:groups].size, second[:next_page] ]
+      ids = (first[:groups] + second[:groups]).map { it[:cause_id] }
+      assert_equal ids.uniq, ids
+    end
+
+    should "put a group before a change learned at the same moment, and show each once across a page break" do
+      travel 1.hour
+      freeze_time
+      manage(:brook, :cyril, "2026-04-01")
+      ActsAsTenant.with_tenant(@tenant) do
+        25.times { |i| @structure.rename_unit(@org[:payments], "Payments #{i}", effective_on: "2026-04-01") }
+      end
+
+      first, second = [ 1, 2 ].map { call({ unit_id: @org[:payments], page: it }) }
+
+      assert_empty line_groups(first)
+      assert_equal [ "2026-04-01", "2026-03-01" ], line_groups(second).map { it[:effective_on] }
+      assert_equal "2026-04-01", second[:groups].first[:effective_on]
+      ids = (first[:groups] + second[:groups]).map { it[:cause_id] }
+      assert_equal ids.uniq, ids
+    end
+
+    should "merge an owner's same-date changes learned together before cutting the page" do
+      travel 1.hour
+      freeze_time
+      ActsAsTenant.with_tenant(@tenant) { @structure.add_unit_owner(@org[:payments], @org[:dot].id, effective_on: "2026-01-05") }
+      manage(:dot, :ezra, "2026-01-05")
+      travel 1.minute
+      manage(:brook, :cyril, "2026-04-01")
+      manage(:dot, :ada, "2026-04-01")
+      travel 1.minute
+      ActsAsTenant.with_tenant(@tenant) do
+        24.times { |i| @structure.rename_unit(@org[:payments], "Payments #{i}", effective_on: "2026-04-01") }
+      end
+
+      first = call({ unit_id: @org[:payments] }, tenant_user: @owner)
+
+      assert_equal [ 25, true ], [ first[:groups].size, first[:next_page] ]
+      assert_equal [ "Who may change this structure changed" ], line_groups(first).map { it[:summary] }
+      full = [ 1, 2 ].flat_map { line_groups(call({ unit_id: @org[:payments], page: it })) }
+      assert_equal 2, full.count { it[:effective_on] == "2026-04-01" }, "a full reader sees each change"
+    end
+
+    should "fold the forgotten owners one change reached into one part" do
+      ActsAsTenant.with_tenant(@tenant) do
+        handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        manage(:ezra, :cyril, "2026-01-05")
+        %i[dot faye].each do |owner|
+          @structure.add_unit_owner(@org[:payments], @org[owner].id, effective_on: "2026-01-05")
+          manage(owner, :ezra, "2026-01-05")
+        end
+        manage(:ezra, :ada, "2026-04-01")
+        %i[dot faye].each do |owner|
+          handler.leave(@org[owner].id, provider: "espalia", effective_on: "2026-06-01")
+          OrgGraph::Forgetting.new(@tenant, hris: ForgottenMembershipHelpers::HrisShowingNobody.new([]))
+                              .forget(@org[owner].id, requested_by: context_for(@admin), before_due: true)
+        end
+      end
+
+      parts = line_groups(call({ unit_id: @org[:payments] })).find { it[:effective_on] == "2026-04-01" }[:parts]
+      ids = parts.map { it[:id] }
+
+      assert_equal [ [ nil, "The reporting line above a former member changed, so who may change this structure changed" ] ],
+        parts.map { it.values_at(:person_name, :description) }
+      assert_not_includes ids.join, @org[:dot].id
+      assert_not_includes ids.join, @org[:faye].id
+    end
+
+    should "name who supplies reporting lines now in the reason it can't change back" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @org[:brook].update_columns(external_id: "hibob-brook", hris_source: "hibob")
+        @structure.set_fact_provider("manager", "hibob", effective_on: "2026-04-01")
+      end
+
+      part = line_groups(call({ unit_id: @org[:payments] })).sole[:parts].sole
+
+      assert_equal [ "Espalia", "HiBob supplies reporting lines. Change it there." ], part.values_at(:by, :cannot_change_back_because)
+    end
+
     should "show each change once, on the page whose span learned it" do
       ActsAsTenant.with_tenant(@tenant) do
         26.times { |i| @structure.rename_unit(@org[:payments], "Payments #{i}", effective_on: "2026-04-01") }
@@ -238,6 +342,22 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
 
       assert_equal before, count_queries { result = call({ unit_id: @org[:payments] }) }
       assert_equal 3, line_groups(result).size
+    end
+
+    should "read a later page in a fixed number of queries, however many changes it holds" do
+      ActsAsTenant.with_tenant(@tenant) do
+        26.times { |i| @structure.rename_unit(@org[:payments], "Payments #{i}", effective_on: "2026-04-01") }
+      end
+      before = count_queries { call({ unit_id: @org[:payments], page: 2 }) }
+      travel_to(1.year.ago) do
+        manage(:ezra, :dot, "2026-01-05")
+        manage(:ezra, :faye, "2026-02-01")
+        manage(:ezra, :cyril, "2026-02-15")
+      end
+      result = nil
+
+      assert_equal before, count_queries { result = call({ unit_id: @org[:payments], page: 2 }) }
+      assert_equal 3, line_groups(result).size, "the changes learned earliest land on the last page"
     end
   end
 

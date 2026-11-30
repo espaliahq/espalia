@@ -67,10 +67,23 @@ class OrgUnitActivity < ApplicationRecord
   # @param per_page [Integer] groups per page
   # @return [Array<OrgUnitActivity::Group>]
   def self.feed(unit_id, page: 1, per_page: 25)
-    entries = unit_id ? for_unit(unit_id) : for_organisation
-    causes = entries.reorder(Arel.sql("MAX(position) DESC")).group(:cause_id)
-                    .offset((page.to_i.clamp(1..) - 1) * per_page).limit(per_page).pluck(:cause_id)
-    parts = entries.where(cause_id: causes).group_by(&:cause_id)
+    causes = latest_causes(unit_id).offset((page.to_i.clamp(1..) - 1) * per_page).limit(per_page).pluck(:cause_id)
+    groups(unit_id, causes)
+  end
+
+  # A unit's causes, newest first by each one's latest entry, to pluck from.
+  #
+  # @param unit_id [String, nil] nil for the organisation's own activity
+  # @return [ActiveRecord::Relation<OrgUnitActivity>] grouped by cause_id
+  def self.latest_causes(unit_id)
+    (unit_id ? for_unit(unit_id) : for_organisation).reorder(Arel.sql("MAX(position) DESC")).group(:cause_id)
+  end
+
+  # @param unit_id [String, nil] nil for the organisation's own activity
+  # @param causes [Array<String>] in the order to give them
+  # @return [Array<OrgUnitActivity::Group>]
+  def self.groups(unit_id, causes)
+    parts = (unit_id ? for_unit(unit_id) : for_organisation).where(cause_id: causes).group_by(&:cause_id)
     causes.map { |cause| OrgUnitActivity::Group.new(parts.fetch(cause)) }
   end
 

@@ -456,14 +456,19 @@ above such an owner, read from `org_fact_periods` as the history held it on the 
 took effect. An owner appointed after that day, an owner whose ownership had ended, an owner
 who had left and a retired unit give no entry; someone above an owner then, though not now,
 still does. A change is a new manager: a person's first recorded manager is not one, nor is
-the same manager from another provider. Each counts from when the Org Graph first learned it,
-though History re-learns a period whenever a later change ends it. It is one statement:
-before the dated walk, it narrows the changes to people ever above anyone who ever owned the
-unit or a unit ever above it, visiting each once. The dated walks stop at a cycle and at 64
-steps.
+the same manager from another provider. Each counts from when the Org Graph first learned that
+manager from that date, by whichever event: History re-learns a period whenever a later change
+ends it, and a provider that takes over restates it. It is one statement: before the dated
+walk, it narrows the changes to people ever above anyone who ever owned the unit or a unit
+ever above it, visiting each once. It sorts those newest first and walks them in turn until it
+has enough for the page. The dated walks stop at a cycle and at 64 steps.
 
-The entry has no activity row. The feed derives it when it is read and places it among the
-groups by when the Org Graph learned it, on the page whose span holds that moment. It can't
+The entry has no activity row. The feed derives it when it is read and merges it with the
+groups by when the Org Graph learned it, newest first, then cuts the page: 25 entries a page,
+groups and changes together. A group learned at the same moment as a change goes first. For
+a reader who sees only that who may change it changed, changes that took effect and were
+learned together merge into one entry before the cut. A unit with no reporting-line changes
+pages exactly as its groups alone do. It can't
 be changed back: its cause never matches an activity cause, and the entry says to change the
 reporting line itself, in its provider when that isn't Espalia. An admin or Org Graph editor reads whose line changed and who
 supplied it. Anyone else who may read the unit learns only that who may change this structure

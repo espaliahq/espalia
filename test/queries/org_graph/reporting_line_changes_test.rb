@@ -25,9 +25,11 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
 
   def tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
 
-  def changes(unit = :payments, **window) = tenant { OrgGraph::ReportingLineChanges.new(unit: OrgUnit.find(@org[unit]), **window).to_a }
+  def changes(unit = :payments, limit: 100) = tenant { OrgGraph::ReportingLineChanges.new(unit: OrgUnit.find(@org[unit]), limit:).to_a }
 
-  def reached(unit = :payments) = changes(unit).map { [ name_of(it.person_id), name_of(it.owner_id), it.effective_on.iso8601 ] }
+  def reached(unit = :payments)
+    changes(unit).flat_map { |change| change.owner_ids.map { [ name_of(change.person_id), name_of(it), change.effective_on.iso8601 ] } }
+  end
 
   def name_of(id) = tenant { Person.find(id).name }
 
@@ -47,9 +49,23 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
 
     found = changes.sort_by(&:effective_on)
     assert_equal [ "2026-03-01", "2026-05-01" ], found.map { it.effective_on.iso8601 }
-    assert_equal [ first.id, first.learned_at ], [ found.first.id, found.first.learned_at ]
+    assert_equal [ first.event_id, first.learned_at ], [ found.first.event_id, found.first.learned_at ]
     assert_operator found.last.learned_at, :>, first.learned_at
-    assert_empty changes(after: first.learned_at, through: found.last.learned_at - 1.second)
+  end
+
+  should "keep a change at the moment it was first learned when another provider restates it" do
+    manage(:brook, :ada, "2026-03-01")
+    first = changes.sole
+    travel 1.hour
+    tenant do
+      @org[:brook].update_columns(external_id: "hibob-brook", hris_source: "hibob")
+      @structure.set_fact_provider("manager", "hibob", effective_on: "2026-03-01")
+      @handler.apply_facts(@org[:brook].id, provider: "hibob", effective_on: "2026-03-01", manager_id: @org[:ada].id)
+    end
+
+    restated = changes.sole
+    assert_equal [ first.event_id, first.learned_at ], [ restated.event_id, restated.learned_at ]
+    assert_equal "hibob", restated.provider
   end
 
   should "not count the same manager from another provider as a change" do
@@ -121,13 +137,29 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
     assert_equal [ [ "Ezra Pell", "Brook Tamsin", "2026-03-01" ] ], reached
   end
 
-  should "read only the changes learned in the window" do
+  should "read the newest changes down to the limit, newest learned first" do
     manage(:brook, :ada, "2026-03-01")
-    learned = changes.first.learned_at
+    travel 1.hour
+    manage(:brook, :cyril, "2026-05-01")
+    travel 1.hour
+    manage(:brook, :dot, "2026-06-01")
 
-    assert_empty changes(after: learned)
-    assert_empty changes(through: learned - 1.second)
-    assert_equal 1, changes(after: learned - 1.second, through: learned).size
+    assert_equal %w[2026-06-01 2026-05-01 2026-03-01], changes.map { it.effective_on.iso8601 }
+    assert_equal %w[2026-06-01 2026-05-01], changes(limit: 2).map { it.effective_on.iso8601 }
+  end
+
+  should "order changes learned together by date, then by event" do
+    manage(:dot, :ezra, "2026-01-05")
+    own(:payments, :dot, "2026-01-05")
+    travel 1.hour
+    freeze_time
+    manage(:brook, :ada, "2026-03-01")
+    manage(:brook, :cyril, "2026-05-01")
+    manage(:dot, :ada, "2026-05-01")
+
+    found = changes
+    assert_equal [ "2026-05-01", "2026-05-01", "2026-03-01" ], found.map { it.effective_on.iso8601 }
+    assert_equal found.first(2).map(&:event_id).sort, found.first(2).map(&:event_id)
   end
 
   should "read many irrelevant manager changes in one statement" do
@@ -141,7 +173,7 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
     manage(:brook, :ada, "2026-03-01")
     unit = tenant { OrgUnit.find(@org[:payments]) }
 
-    found = tenant { assert_queries_count(1) { OrgGraph::ReportingLineChanges.new(unit:).to_a } }
+    found = tenant { assert_queries_count(1) { OrgGraph::ReportingLineChanges.new(unit:, limit: 26).to_a } }
 
     assert_equal [ @org[:brook].id ], found.map(&:person_id)
   end
