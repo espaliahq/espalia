@@ -78,7 +78,7 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
 
       error = assert_raises(Hris::SyncRefused) { sync }
 
-      assert_match(/would change manager_id for 1 people/, error.message)
+      assert_match(/would change manager_id for 1 person/, error.message)
       assert_match(Hris::SyncRefused::FIRST_SYNC_RUNBOOK, error.message)
       assert_not_includes error.message, @dora.id
       assert_nothing_written(before)

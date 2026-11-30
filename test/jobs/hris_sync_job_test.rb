@@ -80,14 +80,14 @@ class HrisSyncJobTest < ActiveSupport::TestCase
 
     should "log a refused first sync and drop it, so the next scheduled sync tries again" do
       tenant = create(:tenant, :with_hibob_config)
-      refusing = Object.new.tap { it.define_singleton_method(:sync_people) { raise Hris::SyncRefused.first_sync("the Org Graph would change manager_id for 1 people") } }
+      refusing = Object.new.tap { it.define_singleton_method(:sync_people) { raise Hris::SyncRefused.first_sync("the Org Graph would change manager_id for 1 person") } }
       log = StringIO.new
 
       Hris::Hibob::Adapter.stub(:new, refusing) do
         with_logger(Logger.new(log)) { assert_nothing_raised { HrisSyncJob.perform_now(tenant) } }
       end
 
-      assert_match(/Sync refused for tenant #{tenant.id}: The first HRIS sync wrote nothing.*manager_id for 1 people.*#{Regexp.escape(Hris::SyncRefused::FIRST_SYNC_RUNBOOK)}/, log.string)
+      assert_match(/Sync refused for tenant #{tenant.id}: The first HRIS sync wrote nothing.*manager_id for 1 person.*#{Regexp.escape(Hris::SyncRefused::FIRST_SYNC_RUNBOOK)}/, log.string)
     end
 
     should "try a first sync that must wait again later" do

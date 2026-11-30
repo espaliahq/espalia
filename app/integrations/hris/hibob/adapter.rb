@@ -183,10 +183,12 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   end
 
   def people_cutover_refusal(report)
-    return "#{report.failed.size} people could not be recorded" if report.failed.any?
+    return "#{people_count(report.failed.size)} could not be recorded" if report.failed.any?
 
-    "the Org Graph would change #{report.differences.keys.join(', ')} for #{report.differences.values.flatten.uniq.size} people"
+    "the Org Graph would change #{report.differences.keys.join(', ')} for #{people_count(report.differences.values.flatten.uniq.size)}"
   end
+
+  def people_count(count) = "#{count} #{count == 1 ? 'person' : 'people'}"
 
   def sync_passes(employees, result)
     fed = tenant.person_development_fed?
