@@ -109,6 +109,11 @@ export default class extends BaseController {
     window.addEventListener("popstate", this.onPopState)
     this.onBeforeVisit = () => this.#stampOwnEntry()
     document.addEventListener("turbo:before-visit", this.onBeforeVisit)
+    if (this.closedWhenNarrowValue) {
+      this.onTurboLeave = (event) => this.#closeForVisit(event.target)
+      document.addEventListener("turbo:click", this.onTurboLeave)
+      document.addEventListener("turbo:submit-start", this.onTurboLeave)
+    }
 
     this.narrowQuery = window.matchMedia(`(width < ${MOBILE_BREAKPOINT}px)`)
     this.onNarrowChange = () => this.#followBreakpoint()
@@ -125,6 +130,10 @@ export default class extends BaseController {
   disconnect() {
     window.removeEventListener("popstate", this.onPopState)
     document.removeEventListener("turbo:before-visit", this.onBeforeVisit)
+    if (this.onTurboLeave) {
+      document.removeEventListener("turbo:click", this.onTurboLeave)
+      document.removeEventListener("turbo:submit-start", this.onTurboLeave)
+    }
     this.narrowQuery.removeEventListener("change", this.onNarrowChange)
     this.#unobserveViewport()
     this.#wanted = null
@@ -168,9 +177,14 @@ export default class extends BaseController {
     if (this.#visualState() !== "open") return
     if (somethingElseIsOpen()) return
     if (event.target.closest("[data-action*='activity-pane#toggle']")) return
-    if (this.closedWhenNarrowValue && this.#startsVisit(event.target)) {
-      this.#closeForVisit()
-      return
+    if (this.closedWhenNarrowValue) {
+      // A jump within the page pushes an entry of its own, which a step back would race.
+      if (this.#jumpsWithinPage(event.target)) {
+        if (event.type === "click") this.#closeForVisit(event.target)
+        return
+      }
+      // Turbo's own events close the pane for these, once it knows they lead somewhere.
+      if (this.#mayNavigate(event.target)) return
     }
     this.#commit("closed")
   }
@@ -191,25 +205,23 @@ export default class extends BaseController {
     return [ fromUrl, this.#readCookie() ].find((state) => state === "open" || state === "closed")
   }
 
-  // A link to another page, or a form's submit button. A link to an anchor
-  // on this page only scrolls.
-  #startsVisit(target) {
-    const link = target.closest("a[href]")
-    if (link) {
-      if (link.target && link.target !== "_self") return false
-      const here = new URL(window.location.href)
-      const to = new URL(link.href, here)
-      return !(to.hash && to.origin === here.origin && to.pathname === here.pathname && to.search === here.search)
-    }
+  #jumpsWithinPage(target) {
+    return Boolean(target.closest("a[href]")?.getAttribute("href").startsWith("#"))
+  }
+
+  #mayNavigate(target) {
+    if (target.closest("a[href]")) return true
     const submitter = target.closest("button, input[type='submit'], input[type='image']")
-    return Boolean(submitter?.form) && submitter.type !== "button" && submitter.type !== "reset"
+    return Boolean(submitter?.form) && (submitter.type === "submit" || submitter.type === "image")
   }
 
   // Closing the usual way steps back off the overlay's entry, which would race
-  // the visit starting. So close in place and turn the entry into a closed one
-  // Turbo can restore, so Back from the next page finds the page as left.
-  // This runs in the capture phase, before Turbo pushes the next page's entry.
-  #closeForVisit() {
+  // the navigation Turbo is starting. So close in place and turn the entry into
+  // a closed one Turbo can restore, so Back finds the page as the viewer left
+  // it. That leaves two closed entries for this page; taking one off would need
+  // the same racing step back. Turbo fires these before it pushes an entry.
+  #closeForVisit(target) {
+    if (!this.#actsAsScreen() || this.#visualState() !== "open" || this.paneTarget.contains(target)) return
     this.#animate("closed")
     this.#applyMetadata("closed")
     this.#writeCookie("closed")

@@ -150,6 +150,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_no_selector SIDEBAR, visible: true
       assert_selector "#{TOGGLE}[aria-expanded='false']"
       assert_selector "#org-graph-unit", text: "Platform"
+      assert_includes current_url, "sidebar=closed"
     end
 
     should "keep the comparison a tap on Compare starts while the panel is open" do
