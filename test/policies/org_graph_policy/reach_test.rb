@@ -595,18 +595,25 @@ class OrgGraphPolicy::ReachTest < ActiveSupport::TestCase
   # A command that runs in its own transaction rolls the revocation back with
   # it, so the check is that no event appeared beyond those the revocation wrote.
   def assert_refused_under_the_lock(change, command, context, handler: OrgGraph::StructureCommandHandler)
-    events_after_revoke = nil
+    after_revoke = nil
     revoke = lambda do
       yield
-      events_after_revoke = event_ids
+      after_revoke = event_position
     end
     handler = handler.new(actor: context, repository: RevokingRepository.new(OrgGraph::Repository.new, revoke))
 
     assert_raises(OrgGraph::Authorization::Refused, change) { StructureHandler.new(@tenant, handler).then { command.call(it) } }
-    assert_empty event_ids - events_after_revoke, change
+    assert after_revoke, "#{change}: the right was never taken away"
+    assert_empty written_after(after_revoke), change
   end
 
-  def event_ids = Rails.configuration.event_store.read.map(&:event_id)
+  # Positions, not event ids: a rolled-back revocation takes its events with
+  # it, but never hands their positions out again.
+  def event_position = ActiveRecord::Base.connection.select_value("SELECT COALESCE(MAX(id), 0) FROM event_store_events")
+
+  def written_after(position)
+    ActiveRecord::Base.connection.select_values(ActiveRecord::Base.sanitize_sql_array([ "SELECT event_id FROM event_store_events WHERE id > ?", position ]))
+  end
 
   def assert_membership_changes_refused_under_the_lock(manager, revocation, revoke:, restore:)
     membership_changes.each do |change, command|
@@ -666,12 +673,12 @@ class OrgGraphPolicy::ReachTest < ActiveSupport::TestCase
   def raw_sql(sql, *binds) = ActiveRecord::Base.connection.raw_connection.exec_params(sql, binds)
 
   def assert_refused_with_the_cache_warm(change, command, context, handler)
-    events_before = event_ids
+    before = event_position
     ActiveRecord::Base.cache do
       yield if block_given?
       assert_raises(OrgGraph::Authorization::Refused, change) { StructureHandler.new(@tenant, handler).then { command.call(it) } }
     end
-    assert_empty event_ids - events_before, change
+    assert_empty written_after(before), change
   end
 
   def unit(id) = as_tenant { OrgUnit.find(id) }
