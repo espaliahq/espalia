@@ -294,6 +294,18 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert result[:errors].any? { |e| e[:external_id] == "bob-bad" }
     end
 
+    should "adopt a pre-existing Person whose email HiBob sends in other case" do
+      ActsAsTenant.with_tenant(@tenant) do
+        create(:person, tenant: @tenant, external_id: nil, hris_source: nil, email: "alice@example.com", name: "Old Alice")
+      end
+      employees = @fixture["employees"].map { it["email"] == "alice@example.com" ? it.merge("email" => "Alice@Example.com") : it }
+
+      result = build_adapter(employees).sync_people
+
+      assert_equal 1, result[:updated]
+      ActsAsTenant.with_tenant(@tenant) { assert_equal "bob-001", Person.find_by(email: "alice@example.com").external_id }
+    end
+
     should "auto-link TenantUsers to Person records by email" do
       user = create(:user, email: "alice@example.com")
       ActsAsTenant.with_tenant(@tenant) do
@@ -750,6 +762,14 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
                     { "id" => "2718", "email" => "new@example.com" } ]
 
       assert_equal %w[1618 3141], read_department(employees).keys
+    end
+
+    should "count an email another row holds, in any case, as held" do
+      create(:person, tenant: @tenant, hris_source: "hibob", external_id: "1618", email: "old@example.com")
+      create(:person, tenant: @tenant, email: "new@example.com")
+      employees = [ { "id" => "1618", "email" => "New@Example.com" } ]
+
+      assert_empty read_department(employees)
     end
 
     should "keep a held person's email when HiBob leaves it out" do

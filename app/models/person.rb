@@ -47,6 +47,7 @@ class Person < ApplicationRecord
     find_by("LOWER(email) = ?", email.to_s.strip.downcase)
   end
 
+  normalizes :email, with: ->(email) { email.strip.downcase }
   validates :email, presence: true, format: { with: URI::MailTo::EMAIL_REGEXP }, unless: :forgotten?
   validates :name, presence: true
 

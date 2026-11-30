@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_27_082422) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_30_203438) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1057,6 +1057,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_082422) do
     t.datetime "updated_at", null: false
     t.datetime "forgotten_at"
     t.string "forgotten_external_id_digest"
+    t.index "tenant_id, lower((email)::text)", name: "index_people_on_tenant_id_and_lower_email", unique: true
     t.index ["manager_id"], name: "index_people_on_manager_id"
     t.index ["tenant_id", "email"], name: "index_people_on_tenant_id_and_email", unique: true
     t.index ["tenant_id", "external_id"], name: "index_people_on_tenant_id_and_external_id", unique: true, where: "(external_id IS NOT NULL)"

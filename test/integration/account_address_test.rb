@@ -134,7 +134,8 @@ class AccountAddressTest < ActionDispatch::IntegrationTest
     end
   end
 
-  should "give nothing for a person whose address's account is linked here to someone else" do
+  should "give nothing for a person whose address, in any case, is an account linked here to someone else" do
+    @first.update_columns(email: "renamed@example.com")
     newcomer = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: "First@example.com") }
 
     assert_nil newcomer.ensure_user!
