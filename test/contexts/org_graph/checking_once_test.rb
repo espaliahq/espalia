@@ -35,7 +35,8 @@ class OrgGraph::CheckingOnceTest < ActiveSupport::TestCase
 
   should "check the next command again once a block has raised" do
     hold_structure_lock
-    assert_raises(RuntimeError) { @people.checking_once { raise "stopped partway" } }
+    error = assert_raises(RuntimeError) { @people.checking_once { raise "stopped partway" } }
+    assert_equal "stopped partway", error.message
     demote_admin
 
     assert_raises(OrgGraph::Authorization::Refused) { add_ezra }
@@ -62,7 +63,8 @@ class OrgGraph::CheckingOnceTest < ActiveSupport::TestCase
     ActsAsTenant.current_tenant = create(:tenant)
     OrgGraph::Repository.new.lock_person(@org[:ezra].id)
 
-    assert_raises(RuntimeError) { @people.checking_once { flunk "the block ran" } }
+    error = assert_raises(RuntimeError) { @people.checking_once { flunk "the block ran" } }
+    assert_match "holds the structure's lock", error.message
   end
 
   should "keep the reread caller's policy for a reading inside it" do
