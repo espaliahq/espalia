@@ -168,9 +168,8 @@ export default class extends BaseController {
     if (this.#visualState() !== "open") return
     if (somethingElseIsOpen()) return
     if (event.target.closest("[data-action*='activity-pane#toggle']")) return
-    // Stepping back in history here would race the visit the link starts.
-    if (this.closedWhenNarrowValue && event.target.closest("a[href]")) {
-      this.#writeCookie("closed")
+    if (this.closedWhenNarrowValue && this.#startsVisit(event.target)) {
+      this.#closeForVisit()
       return
     }
     this.#commit("closed")
@@ -180,15 +179,47 @@ export default class extends BaseController {
 
   // Reads URL → cookie → default. Used on connect AND on popstate.
   #computeInitialState() {
-    const url = new URL(window.location.href)
-    const fromUrl = url.searchParams.get(this.urlKeyValue)
-    if (fromUrl === "open" || fromUrl === "closed") return fromUrl
-
-    const cookie = this.#readCookie()
-    if (cookie === "open" || cookie === "closed") return cookie
+    const choice = this.#viewerChoice()
+    if (choice) return choice
 
     if (this.closedWhenNarrowValue && window.innerWidth < MOBILE_BREAKPOINT) return "closed"
     return this.defaultStateValue === "open" ? "open" : "closed"
+  }
+
+  #viewerChoice() {
+    const fromUrl = new URL(window.location.href).searchParams.get(this.urlKeyValue)
+    return [ fromUrl, this.#readCookie() ].find((state) => state === "open" || state === "closed")
+  }
+
+  // A link to another page, or a form's submit button. A link to an anchor
+  // on this page only scrolls.
+  #startsVisit(target) {
+    const link = target.closest("a[href]")
+    if (link) {
+      if (link.target && link.target !== "_self") return false
+      const here = new URL(window.location.href)
+      const to = new URL(link.href, here)
+      return !(to.hash && to.origin === here.origin && to.pathname === here.pathname && to.search === here.search)
+    }
+    const submitter = target.closest("button, input[type='submit'], input[type='image']")
+    return Boolean(submitter?.form) && submitter.type !== "button" && submitter.type !== "reset"
+  }
+
+  // Closing the usual way steps back off the overlay's entry, which would race
+  // the visit starting. So close in place and turn the entry into a closed one
+  // Turbo can restore, so Back from the next page finds the page as left.
+  // This runs in the capture phase, before Turbo pushes the next page's entry.
+  #closeForVisit() {
+    this.#animate("closed")
+    this.#applyMetadata("closed")
+    this.#writeCookie("closed")
+    const closed = this.#urlWith("closed")
+    if (this.#onOwnEntry() && window.Turbo?.session?.history) {
+      window.Turbo.session.history.replace(closed)
+    } else {
+      const { [HISTORY_KEY]: _ownEntry, ...state } = window.history.state ?? {}
+      window.history.replaceState(state, "", closed)
+    }
   }
 
   // The server can't see the width, so it renders an open pane hidden below
@@ -253,6 +284,14 @@ export default class extends BaseController {
   // into the overlay, which needs the entry Back closes it with; widening sets
   // it beside the page, where that entry no longer belongs.
   #followBreakpoint() {
+    if (this.closedWhenNarrowValue && !this.#viewerChoice()) {
+      const state = this.#computeInitialState()
+      if (state !== this.#visualState()) {
+        this.#animate(state)
+        this.#applyMetadata(state)
+      }
+      return
+    }
     if (this.#visualState() !== "open") return
     if (this.#actsAsScreen()) {
       this.#recordInHistory("open", true)

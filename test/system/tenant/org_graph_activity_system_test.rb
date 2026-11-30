@@ -131,6 +131,52 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_selector "#org-graph-unit", text: "Payments"
       assert_selector "#{TOGGLE}[aria-expanded='false']"
       assert_no_selector SIDEBAR, visible: true
+
+      page.go_back
+      assert_selector "#org-graph-unit", text: "Platform"
+      wait_for_stimulus "activity-pane"
+      assert_selector "#{TOGGLE}[aria-expanded='false']"
+      assert_no_selector SIDEBAR, visible: true
+    end
+
+    should "close the panel on a tap of the jump to the people in no team, staying on the unit" do
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+      assert_selector "#org-graph-unit", text: "Platform"
+      toggle_panel
+      assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
+
+      tap_outside_panel("nav[aria-labelledby='org-graph-tree-label'] a[href^='#']")
+      assert_no_selector SIDEBAR, visible: true
+      assert_selector "#{TOGGLE}[aria-expanded='false']"
+      assert_selector "#org-graph-unit", text: "Platform"
+    end
+
+    should "keep the comparison a tap on Compare starts while the panel is open" do
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+      assert_selector "#org-graph-unit", text: "Platform"
+      click_selector_with_js_fallback("#org-graph-comparison summary", expect_selector: "#comparison-from")
+      js_fill_in "#comparison-from", with: (Date.current - 30).iso8601
+      toggle_panel
+      assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
+
+      tap_outside_panel("#org-graph-comparison button[type='submit']")
+      assert_text "What changed"
+      assert_no_selector SIDEBAR, visible: true
+      assert_includes current_url, "from="
+    end
+
+    should "open the panel when the window widens, if the viewer never chose" do
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+      assert_selector "#org-graph-unit", text: "Platform"
+      wait_for_stimulus "activity-pane"
+      assert_no_selector SIDEBAR, visible: true
+
+      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
+      assert_selector "#{TOGGLE}[aria-expanded='true']"
     end
   end
 
@@ -139,5 +185,9 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
   def toggle_panel
     wait_for_stimulus "activity-pane"
     page.execute_script("document.querySelector(arguments[0]).click()", TOGGLE)
+  end
+
+  def tap_outside_panel(selector)
+    page.execute_script("document.querySelector(arguments[0]).click()", selector)
   end
 end
