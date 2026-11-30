@@ -42,10 +42,14 @@ module TwoConnectionRace
   end
 
   # A dead thread can leave its backend holding the transaction, so a failed
-  # terminate leaves the writer unconfirmed even once the kill ends it.
+  # terminate leaves the writer unconfirmed even once the kill ends it. The
+  # timeout makes true mean the backend has gone, its locks with it; a backend
+  # already gone has no row.
   def terminate(pid)
-    ActiveRecord::Base.connection.select_value(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_terminate_backend(?)", pid ])) if pid
-    true
+    return true unless pid
+
+    sql = ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE pid = ?", pid ])
+    ActiveRecord::Base.connection.select_value(sql) != false
   rescue StandardError
     false
   end
