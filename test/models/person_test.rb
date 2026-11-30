@@ -88,7 +88,7 @@ class PersonTest < ActiveSupport::TestCase
       assert_equal user, person.ensure_user!
     end
 
-    should "raise any other validation failure of the account it creates, trying once" do
+    should "raise any other validation failure of the account it creates" do
       person = create(:person, tenant: @tenant, email: "newbie@example.com")
       attempts = 0
       refuse = lambda do |account|

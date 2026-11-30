@@ -196,6 +196,20 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
       assert_equal [ account.id ], TenantUser.unscoped.where(tenant_id: [ @tenant.id, @other.id ], person_id: [ @here.id, @there.id ]).distinct.pluck(:user_id)
     end
 
+    should "raise any other validation failure of the account it creates, trying once" do
+      attempts = 0
+      refuse = lambda do |account|
+        attempts += 1
+        account.errors.add(:password, :too_short)
+      end
+      User.set_callback(:validate, :before, refuse)
+
+      assert_raises(ActiveRecord::RecordInvalid) { @here.ensure_user! }
+      assert_equal 1, attempts
+    ensure
+      User.skip_callback(:validate, :before, refuse)
+    end
+
     should "leave the retry to a caller whose own transaction it runs in" do
       attempts = 0
       here = Thread.current
