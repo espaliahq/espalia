@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
-# The layout around an Org Graph page: the admin shell, with Settings, for an
-# admin, and the app's own for anyone else the Units view admits.
+# The admin shell for an admin, the app's own for anyone else.
 class Views::Tenant::OrgGraph::Shell < Views::Base
   # @param viewer [OrgGraphPolicy::Viewer]
   # @param user [User]

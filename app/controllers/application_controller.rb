@@ -96,10 +96,7 @@ class ApplicationController < ActionController::Base
 
   helper_method :current_tenant_user, :current_person
 
-  # Whether the viewer may open the Units view. The app shell asks on every
-  # page, so the answer is kept for the request, and it reads Pundit's cached
-  # policy, so a Units page that has authorized the same check reads the
-  # viewer's {OrgGraphPolicy::Reach} once.
+  # Asked on every page; shares Pundit's cached policy with a Units page's authorize.
   #
   # @return [Boolean]
   def show_org_units?

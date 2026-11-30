@@ -128,7 +128,7 @@ class Components::Shell::PageLayout < Components::Base
   #
   # @return [Boolean]
   def show_organisation_link?
-    return false if !@current_tenant || !resolve_tenant_user || viewer_is_admin?
+    return false if !@current_tenant || viewer_is_admin?
 
     show_org_units?
   end
