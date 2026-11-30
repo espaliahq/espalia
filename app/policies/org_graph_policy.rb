@@ -13,7 +13,7 @@
 # - A person's manager chain may change that person's memberships, in units
 #   they have no rights over.
 #
-# The whole tenant can see the Org Graph.
+# Every member passes `show?`; the Units view and its reads need `show_units?`.
 #
 # @example
 #   authorize :org_graph, :show?
