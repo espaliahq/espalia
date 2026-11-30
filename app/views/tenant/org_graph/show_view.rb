@@ -81,12 +81,7 @@ class Views::Tenant::OrgGraph::ShowView < Views::Base
   private
 
   def shell(&)
-    if @viewer.admin?
-      render(Components::Shell::TenantAdminLayout.new(active_section: :org_graph, user: @user, current_tenant: @current_tenant,
-                                                      tenants: @tenants), &)
-    else
-      render(Components::Shell::PageLayout.new(user: @user, current_tenant: @current_tenant, tenants: @tenants), &)
-    end
+    render(Views::Tenant::OrgGraph::Shell.new(viewer: @viewer, user: @user, current_tenant: @current_tenant, tenants: @tenants), &)
   end
 
   def tray

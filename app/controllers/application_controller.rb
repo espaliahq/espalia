@@ -96,6 +96,16 @@ class ApplicationController < ActionController::Base
 
   helper_method :current_tenant_user, :current_person
 
+  # Asked on every page; shares Pundit's cached policy with a Units page's authorize.
+  #
+  # @return [Boolean]
+  def show_org_units?
+    return @show_org_units if defined?(@show_org_units)
+
+    @show_org_units = current_tenant_user.present? && policy(:org_graph).show_units?
+  end
+  helper_method :show_org_units?
+
   # Builds the Pundit authorization context carrying the full identity chain.
   #
   # @return [AuthorizationContext]
