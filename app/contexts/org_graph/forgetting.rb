@@ -41,7 +41,13 @@ class OrgGraph::Forgetting
 
   # The grants lock found an account linked to the person that the erase had
   # not locked. The erase rolls back rather than lock it out of order.
-  class AccountsChanged < StandardError; end
+  class AccountsChanged < Refused
+    # @param msg [String] what to tell the operator who ran it
+    def initialize(msg = "This person's accounts changed while they were being forgotten. " \
+                         "Nothing was erased; run it again.")
+      super
+    end
+  end
 
   # The digest key is missing, so nobody can be forgotten, and a sync can't
   # recognise anyone already forgotten.
@@ -223,6 +229,7 @@ class OrgGraph::Forgetting
   # @raise [Refused] for anyone not due without `before_due`, or whom the HRIS
   #   still employs, and for a requester with no tenant membership to record
   # @raise [LastAdmin] when they hold the tenant's only admin account
+  # @raise [AccountsChanged] when an account was linked to them during the erase
   # @raise [KeyMissing]
   def forget(person_id, requested_by:, before_due: false, on: Date.current)
     self.class.key!

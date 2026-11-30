@@ -160,9 +160,12 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     forgetting = OrgGraph::Forgetting.new(@tenant, hris: nil)
     forgetting.define_singleton_method(:lock_logins) { |*| [] }
 
-    assert_raises(OrgGraph::Forgetting::AccountsChanged) do
+    refusal = assert_raises(OrgGraph::Forgetting::Refused) do
       forgetting.forget(@leaver.id, requested_by: @admin, on: TODAY)
     end
+
+    assert_instance_of OrgGraph::Forgetting::AccountsChanged, refusal
+    assert_match(/run it again/, refusal.message)
 
     assert_not @leaver.reload.forgotten?
     assert @account.reload.valid_password?("old-password-1")
