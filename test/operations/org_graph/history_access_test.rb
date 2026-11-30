@@ -14,7 +14,7 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
     @tenant = create(:tenant)
     handler = OrgGraph::CommandHandler.new(actor: SYSTEM)
     structure = OrgGraph::StructureCommandHandler.new(actor: SYSTEM)
-    squads, @payments = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+    squads, @payments, @lending = SecureRandom.uuid_v7, SecureRandom.uuid_v7, SecureRandom.uuid_v7
 
     travel_to Time.zone.parse("2026-02-01 09:00")
     as_tenant do
@@ -23,6 +23,7 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
       @ada = create(:person, tenant: @tenant, manager: @manager)
       structure.define_taxonomy([ { level_id: squads, name: "Squad" } ], effective_on: "2026-01-01")
       structure.create_unit(@payments, "Payments", level_id: squads, effective_on: "2026-01-01")
+      structure.create_unit(@lending, "Lending", level_id: squads, effective_on: "2026-01-01")
       handler.record_person(@owner.id, **ESPALIA, effective_on: "2026-02-01", employment_status: "employed",
                                        title: "Lead", manager_id: @owners_manager.id)
       structure.add_unit_owner(@payments, @owner.id, effective_on: "2026-02-01")
@@ -46,39 +47,40 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
     end
   end
 
-  # Each reader with whether they may read a summary, then full mode.
   def readers
-    { "a plain member" => [ context_for(@member), false, false ],
-      "a member's manager who owns no unit" => [ context_for(@manager), false, false ],
-      "a unit's owner" => [ context_for(@owner), true, false ],
-      "the manager of a unit's owner" => [ context_for(@owners_manager), true, false ],
-      "an Org Graph editor" => [ context_for(@editor, org_graph_editor: true), true, true ],
-      "an admin" => [ context_for(@admin, role: :admin), true, true ] }
+    { "a plain member" => { context: context_for(@member), summary: false, full: false },
+      "a member's manager who owns no unit" => { context: context_for(@manager), summary: false, full: false },
+      "a unit's owner" => { context: context_for(@owner), summary: true, full: false },
+      "the manager of a unit's owner" => { context: context_for(@owners_manager), summary: true, full: false },
+      "an Org Graph editor" => { context: context_for(@editor, org_graph_editor: true), summary: true, full: true },
+      "an admin" => { context: context_for(@admin, role: :admin), summary: true, full: true } }
   end
 
   def call(operation, context, **params) = as_tenant { operation.call(context:, params:) }
 
-  def units_view_refusal(context)
-    error = assert_raises(Pundit::NotAuthorizedError) { call(Operations::OrgGraph::Units, context) }
+  def refused(message, operation, context, **params)
+    error = assert_raises(Pundit::NotAuthorizedError, message) { call(operation, context, **params) }
     error.message
   end
 
   should "open summaries to those who may open the Units view, and full mode to admins and editors" do
-    readers.each do |reader, (context, summary, full)|
+    readers.each do |reader, access|
+      access => { context:, summary:, full: }
+      refused("Units: #{reader}", Operations::OrgGraph::Units, context) unless summary
+
       TOOLS.each do |tool, (operation, params)|
         if summary
           assert_not call(operation, context, **params).key?(:people), "#{tool}: #{reader}'s summary"
         else
-          error = assert_raises(Pundit::NotAuthorizedError, "#{tool}: #{reader}'s summary") { call(operation, context, **params) }
-          assert_equal units_view_refusal(context), error.message, "#{tool}: #{reader}'s summary"
+          assert_equal Operations::OrgGraph::HistoryAccess::REFUSAL,
+                       refused("#{tool}: #{reader}'s summary", operation, context, **params)
         end
 
         if full
           assert call(operation, context, **params, mode: "full").key?(tool == "org_graph_as_of" ? :people : :changes), "#{tool}: #{reader}"
         else
-          error = assert_raises(Pundit::NotAuthorizedError, "#{tool}: #{reader}") { call(operation, context, **params, mode: "full") }
-          expected = summary ? Operations::OrgGraph::FullMode::REFUSAL : units_view_refusal(context)
-          assert_equal expected, error.message, "#{tool}: #{reader}'s full mode"
+          expected = summary ? Operations::OrgGraph::HistoryAccess::FULL_MODE_REFUSAL : Operations::OrgGraph::HistoryAccess::REFUSAL
+          assert_equal expected, refused("#{tool}: #{reader}'s full mode", operation, context, **params, mode: "full")
         end
       end
     end
@@ -86,7 +88,6 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
 
   should "refuse a plain member the same way whatever the dates or unit" do
     context = context_for(@member)
-    expected = units_view_refusal(context)
     asks = { "org_graph_as_of" => [ { date: "1999-01-01" }, { date: "2026-02-15", unit_id: @payments },
                                     { date: "2026-02-15", unit_id: SecureRandom.uuid_v7 } ],
              "org_graph_changes_between" => [ { from: "1999-01-01", to: "1999-01-02" }, { from: "2026-01-31", to: "2026-02-15" } ] }
@@ -94,8 +95,7 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
     asks.each do |tool, params_list|
       operation = TOOLS.fetch(tool).first
       params_list.each do |params|
-        error = assert_raises(Pundit::NotAuthorizedError, "#{tool} #{params}") { call(operation, context, **params) }
-        assert_equal expected, error.message, "#{tool} #{params}"
+        assert_equal Operations::OrgGraph::HistoryAccess::REFUSAL, refused("#{tool} #{params}", operation, context, **params)
       end
     end
   end
@@ -104,6 +104,7 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
     [ context_for(@owner), context_for(@owners_manager) ].each do |context|
       listed = call(Operations::OrgGraph::Units, context)[:units].map { it[:id] }
 
+      assert_includes listed, @lending
       assert_equal listed.sort, call(Operations::OrgGraph::AsOf, context, date: Date.current.iso8601)[:units].map { it[:id] }.sort
     end
   end

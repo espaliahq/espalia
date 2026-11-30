@@ -11,7 +11,7 @@
 # The read behind [#130](https://github.com/espaliahq/espalia/issues/130).
 class Operations::OrgGraph::ChangesBetween < Operations::Base
   include Operations::OrgGraph::DateParameter
-  include Operations::OrgGraph::FullMode
+  include Operations::OrgGraph::HistoryAccess
 
   description "What changed in the Org Graph between two dates: joiners (with every fact and " \
               "membership and the units they own on their first day), leavers, person " \
@@ -27,8 +27,8 @@ class Operations::OrgGraph::ChangesBetween < Operations::Base
               "with withdrawn changes counted apart; mode \"full\" lists every change, and only tenant " \
               "admins and Org Graph editors may ask for it. People are " \
               "named by id only. " \
-              "For a tenant admin, an Org Graph editor, and a person who owns a unit or anyone above them in " \
-              "the reporting line."
+              "The summary is for a tenant admin, an Org Graph editor, and a person who owns a unit or anyone " \
+              "above them in the reporting line, and covers the whole organisation."
   category :read
   approval :none
 
@@ -44,10 +44,7 @@ class Operations::OrgGraph::ChangesBetween < Operations::Base
 
   # @raise [Pundit::NotAuthorizedError] when the caller may not open the
   #   Units view, or asks for full mode without the right to change the structure
-  def policy_check
-    authorize :org_graph, :show_units?
-    authorize_full_mode
-  end
+  def policy_check = authorize_history
 
   # @return [Hash] `:from`, `:to`, `:by`, `:known_on`, `:counts` (changes
   #   per kind, every kind listed), `:withdrawn_counts` (the same for

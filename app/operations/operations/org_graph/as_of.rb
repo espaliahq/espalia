@@ -13,7 +13,7 @@
 # The read behind [#123](https://github.com/espaliahq/espalia/issues/123).
 class Operations::OrgGraph::AsOf < Operations::Base
   include Operations::OrgGraph::DateParameter
-  include Operations::OrgGraph::FullMode
+  include Operations::OrgGraph::HistoryAccess
 
   description "Read the Org Graph as it stood on one date: the live units with their parent, " \
               "level and direct member count, the organisation's unit types with the type ids each " \
@@ -27,8 +27,8 @@ class Operations::OrgGraph::AsOf < Operations::Base
               "tenant admins and Org Graph editors may ask for it. " \
               "unit_id narrows to that unit and the units under it, counting only the people " \
               "placed there. People are named by id only. " \
-              "For a tenant admin, an Org Graph editor, and a person who owns a unit or anyone above them in " \
-              "the reporting line."
+              "The summary is for a tenant admin, an Org Graph editor, and a person who owns a unit or anyone " \
+              "above them in the reporting line, and covers the whole organisation."
   category :read
   approval :none
 
@@ -41,10 +41,7 @@ class Operations::OrgGraph::AsOf < Operations::Base
 
   # @raise [Pundit::NotAuthorizedError] when the caller may not open the
   #   Units view, or asks for full mode without the right to change the structure
-  def policy_check
-    authorize :org_graph, :show_units?
-    authorize_full_mode
-  end
+  def policy_check = authorize_history
 
   # @return [Hash] `:date`, `:known_on`, `:kinds` (the top structure's unit
   #   types on that date, top first, with their rules), `:structures` (each
