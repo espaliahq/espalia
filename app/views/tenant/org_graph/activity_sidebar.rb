@@ -75,9 +75,9 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
   def when_line(part, css: "mt-0.5")
     entry = part.entry
     p(class: "#{css} text-xs text-muted") do
-      plain "#{part.by} · "
+      plain "#{part.by} · " if part.by
       if entry.effective_on
-        plain "took effect "
+        plain(part.by ? "took effect " : "Took effect ")
         time(datetime: entry.effective_on.iso8601) { day(entry.effective_on) }
         plain ", "
       end

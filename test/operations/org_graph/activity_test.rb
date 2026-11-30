@@ -115,4 +115,118 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
       assert_equal OrgGraph::ChangeBackHandler::GRANT, error.message
     end
   end
+
+  context "with a reporting-line change above an owner" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        @owner = create(:tenant_user, tenant: @tenant, person: @org[:brook])
+        @structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        @structure.add_unit_owner(@org[:checkout], @org[:brook].id, effective_on: "2026-01-05")
+        manage(:brook, :ezra, "2026-01-05")
+        manage(:brook, :ada, "2026-03-01")
+      end
+    end
+
+    should "name whose line changed and who supplied it, for an admin, with nothing to change back" do
+      group = line_groups(call({ unit_id: @org[:payments] })).sole
+      part = group[:parts].sole
+
+      assert_equal [ "Brook Tamsin's reporting line changed, so who may change this structure changed", "Espalia", "2026-03-01" ],
+        group.values_at(:summary, :by, :effective_on)
+      assert_equal [ @org[:brook].id, "Brook Tamsin", "Espalia" ], part.values_at(:person_id, :person_name, :by)
+      assert_not part[:can_change_back]
+      assert_equal "A reporting line comes from Espalia. Change it there.", part[:cannot_change_back_because]
+    end
+
+    should "say only that who may change it changed, for an owner who isn't an editor" do
+      group = line_groups(call({ unit_id: @org[:payments] }, tenant_user: @owner)).sole
+      part = group[:parts].sole
+
+      assert_equal [ "Who may change this structure changed", nil, "2026-03-01" ], group.values_at(:summary, :by, :effective_on)
+      assert_equal [ nil, nil, nil ], part.values_at(:person_id, :person_name, :by)
+      assert_not_includes group.to_s, "Brook"
+      assert_not_includes group.to_s, "Espalia"
+    end
+
+    should "never name or give the id of a forgotten owner, in either tier" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @structure.add_unit_owner(@org[:payments], @org[:dot].id, effective_on: "2026-01-05")
+        manage(:ezra, :cyril, "2026-01-05")
+        manage(:dot, :ezra, "2026-01-05")
+        manage(:ezra, :faye, "2026-04-01")
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).leave(@org[:dot].id, provider: "espalia", effective_on: "2026-06-01")
+        OrgGraph::Forgetting.new(@tenant, hris: ForgottenMembershipHelpers::HrisShowingNobody.new([]))
+                            .forget(@org[:dot].id, requested_by: context_for(@admin), before_due: true)
+      end
+
+      full = line_groups(call({ unit_id: @org[:payments] })).map { it[:parts] }.flatten
+      short = line_groups(call({ unit_id: @org[:payments] }, tenant_user: @owner)).map { it[:parts] }.flatten
+
+      forgotten = full.find { it[:description].include?("former member") }
+      assert_equal "The reporting line above a former member changed, so who may change this structure changed", forgotten[:description]
+      assert_nil forgotten[:person_id]
+      assert_nil forgotten[:person_name]
+      assert_not_includes (full + short).to_s, @org[:dot].id
+      assert short.none? { it[:description].include?("former member") }
+    end
+
+    should "refuse to change a derived entry back, by its id or by its cause" do
+      group = line_groups(call({ unit_id: @org[:payments] })).sole
+      ActsAsTenant.with_tenant(@tenant) do
+        error = assert_raises(Operations::Base::ParameterError) do
+          Operations::OrgGraph::ChangeBack.call(context: context_for(@admin), params: { entry_id: group[:parts].sole[:id] })
+        end
+        assert_equal "entry_id names no activity entry", error.message
+        assert_no_difference -> { OrgUnitActivity.count } do
+          error = assert_raises(Operations::Base::ParameterError) do
+            Operations::OrgGraph::ChangeBackGroup.call(context: context_for(@admin), params: { cause_id: group[:cause_id] })
+          end
+          assert_equal "Nothing to change back", error.message
+        end
+      end
+      assert_equal 1, line_groups(call({ unit_id: @org[:payments] })).size
+    end
+
+    should "show each change once, on the page whose span learned it" do
+      ActsAsTenant.with_tenant(@tenant) do
+        26.times { |i| @structure.rename_unit(@org[:payments], "Payments #{i}", effective_on: "2026-04-01") }
+      end
+
+      first = call({ unit_id: @org[:payments] })
+      second = call({ unit_id: @org[:payments], page: 2 })
+
+      assert_empty line_groups(first)
+      assert_equal 1, line_groups(second).size
+      older = second[:groups].index(line_groups(second).sole)
+      assert_equal "Added Dot Fennick", second[:groups][older + 1][:summary], "it sits among the groups by when it was learned"
+    end
+
+    should "read the changes in a fixed number of queries, however many there are" do
+      before = count_queries { call({ unit_id: @org[:payments] }) }
+      manage(:brook, :cyril, "2026-04-01")
+      manage(:ezra, :dot, "2026-01-05")
+      manage(:cyril, :ezra, "2026-01-05")
+      manage(:cyril, :faye, "2026-05-01")
+      result = nil
+
+      assert_equal before, count_queries { result = call({ unit_id: @org[:payments] }) }
+      assert_equal 3, line_groups(result).size
+    end
+  end
+
+  def manage(person, manager, on)
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .apply_facts(@org[person].id, provider: "espalia", effective_on: on, manager_id: @org[manager].id)
+    end
+  end
+
+  def line_groups(result) = result[:groups].select { it[:parts].first[:event_type] == "ReportingLineChanged" }
+
+  def count_queries(&)
+    count = 0
+    counter = ->(event) { count += 1 unless event.payload[:name] == "SCHEMA" || event.payload[:cached] }
+    ActiveRecord::Base.uncached { ActiveSupport::Notifications.subscribed(counter, "sql.active_record", &) }
+    count
+  end
 end

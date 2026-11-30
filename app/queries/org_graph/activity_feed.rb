@@ -42,6 +42,33 @@ class OrgGraph::ActivityFeed
     def changeable? = refusal.nil?
   end
 
+  # What a reader who may not change structures learns of a reporting-line change.
+  LINE_SHORT = "Who may change this structure changed"
+
+  LINE_REFUSAL = "A reporting line comes from %s. Change it there."
+
+  # Keeps a derived cause apart from every activity cause, so nothing changes it back.
+  LINE_CAUSE = "reporting-line-"
+
+  # A reporting-line change in a part's place. It has no activity row, so its
+  # id names the history period it was read from.
+  LineEntry = Data.define(:id, :cause_id, :person_id, :person, :effective_on, :learned_at) do
+    def event_type = "ReportingLineChanged"
+
+    def subject = nil
+
+    def changed_back? = false
+
+    def plan_id = nil
+
+    def plan_change_id = nil
+  end
+
+  # A reporting-line change in a group's place.
+  class LineGroup < OrgUnitActivity::Group
+    def summary = "a reporting line changed"
+  end
+
   attr_reader :unit, :page
 
   # @param unit [OrgUnit, nil] nil for the organisation's own activity
@@ -57,8 +84,9 @@ class OrgGraph::ActivityFeed
   # @return [Boolean] whether the reader may change anything back at all
   def change_back? = @change_back_allowed
 
-  # @return [Array<Item>]
-  def items = @items ||= groups.map { |group| item(group) }
+  # @return [Array<Item>] the page's groups, with the reporting-line changes
+  #   learned in the same span merged in by when they were learned
+  def items = @items ||= merge(groups.map { |group| item(group) }, line_items)
 
   # @return [Boolean]
   def next_page? = entries.distinct.count(:cause_id) > page * PER_PAGE
@@ -145,7 +173,73 @@ class OrgGraph::ActivityFeed
     entry.after ? "Moved #{person} in from #{other}" : "Moved #{person} out to #{other}"
   end
 
-  def kind_name(level_id) = (@kind_names ||= OrgFactPeriod.kind_names).fetch(level_id, "a type since removed")
+  # ── Reporting-line changes (#537) ──
+  #
+  # Derived from the Org Graph's history when the feed is read, so they have
+  # no activity row and nothing changes them back. A reader who may change
+  # structures sees whose line changed and who supplied it; any other reader
+  # learns only that who may change this structure changed, and when.
+
+  def line_items
+    return [] if organisation? || (page > 1 && groups.empty?)
+
+    changes = OrgGraph::ReportingLineChanges.new(unit:, after: (oldest(groups) if next_page?), through: newer_page_floor).to_a
+    change_back? ? full_line_items(changes) : short_line_items(changes)
+  end
+
+  # The oldest group the newer page shows, which bounds this page's span.
+  def newer_page_floor
+    return if page == 1
+
+    oldest(OrgUnitActivity.feed(unit.id, page: page - 1, per_page: PER_PAGE))
+  end
+
+  def oldest(groups) = groups.map(&:learned_at).min
+
+  def full_line_items(changes)
+    owners = Person.where(id: changes.map(&:owner_id)).index_by(&:id)
+    changes.group_by(&:id).map do |_, reached|
+      parts = reached.map do |change|
+        owner = owners[change.owner_id]
+        owner = nil if owner&.forgotten?
+        by = HrisConfig.provider_label(change.provider || OrgGraph::StructureAggregate::ESPALIA)
+        line_part(change, full_description(change, owner), owner:, by:, refusal: LINE_REFUSAL % by)
+      end
+      line_item(parts, parts.first.refusal)
+    end
+  end
+
+  def short_line_items(changes)
+    changes.group_by(&:effective_on).map do |_, same_day|
+      line_item([ line_part(same_day.first, LINE_SHORT, owner: nil, by: nil, refusal: READER_REFUSAL) ], READER_REFUSAL)
+    end
+  end
+
+  # A forgotten owner is named only as a former member, never by id.
+  def full_description(change, owner)
+    whose = owner ? "#{owner.name}'s" : "a former member's"
+    line = change.person_id == change.owner_id ? "#{whose} reporting line" : "the reporting line above #{owner&.name || 'a former member'}"
+    "#{line.upcase_first} changed, so who may change this structure changed"
+  end
+
+  def line_part(change, description, owner:, by:, refusal:)
+    entry = LineEntry.new(id: change.id, cause_id: "#{LINE_CAUSE}#{change.event_id}", person_id: owner&.id, person: owner,
+                          effective_on: change.effective_on, learned_at: change.learned_at)
+    Part.new(entry:, description:, by:, refusal:)
+  end
+
+  def line_item(parts, refusal) = Item.new(group: LineGroup.new(parts.map(&:entry)), parts:, refusal:, unit_count: 1)
+
+  # Keeps the groups' own order and places each change before the first
+  # group learned earlier than it.
+  def merge(items, line_items)
+    line_items.sort_by { -it.group.learned_at.to_f }.each_with_object(items.dup) do |line, merged|
+      at = merged.index { !it.group.is_a?(LineGroup) && it.group.learned_at < line.group.learned_at } || merged.size
+      merged.insert(at, line)
+    end
+  end
+
+  def kind_name(level_id) =(@kind_names ||= OrgFactPeriod.kind_names).fetch(level_id, "a type since removed")
 
   def parent_phrase(parent_id)
     parent = parent_id && OrgUnit.find_by(id: parent_id)

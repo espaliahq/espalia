@@ -16,7 +16,11 @@ class Operations::OrgGraph::Activity < Operations::Base
               "id, description and change-back answer. Changing a group back reverses it in every unit " \
               "it touched, and units_touched counts them. Only an admin or an Org Graph editor can change " \
               "anything back. A unit's activity is for anyone org_graph_units admits, whichever unit it is; " \
-              "the organisation's is for admins and Org Graph editors."
+              "the organisation's is for admins and Org Graph editors. A unit's feed also shows when a " \
+              "reporting line changed who may change its structure (event_type ReportingLineChanged), " \
+              "read from the Org Graph's history as it stood that day; these never change back here. An " \
+              "admin or Org Graph editor sees whose line changed and who supplied it; anyone else sees only " \
+              "that who may change this structure changed, and when, with no person or provider."
   category :read
   approval :none
 
