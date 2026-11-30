@@ -102,8 +102,6 @@ class Oauth::AuthorizationsController < Doorkeeper::AuthorizationsController
     tenant_id = params[:tenant_id]
     return false if tenant_id.blank?
 
-    ActsAsTenant.without_tenant do
-      current_resource_owner.tenants.exists?(id: tenant_id)
-    end
+    current_resource_owner.admitted_to?(tenant_id)
   end
 end

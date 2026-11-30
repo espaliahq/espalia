@@ -138,8 +138,8 @@ class OrgGraph::ForgettingTest < ActiveSupport::TestCase
       PlanKeyStore.new.create(plan_key)
       run = forgetting
       erase_identifiers = run.method(:erase_identifiers)
-      failing = lambda do |person|
-        erase_identifiers.call(person)
+      failing = lambda do |*args|
+        erase_identifiers.call(*args)
         raise ActiveRecord::StatementInvalid, "boom"
       end
 

@@ -8,6 +8,7 @@ class Mcp::PruneStaleClientsJobTest < ActiveSupport::TestCase
   setup do
     @user   = create(:user)
     @tenant = create(:tenant)
+    ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: @user) }
   end
 
   # Factory shorthand — we want to control dynamically_registered_at
