@@ -38,7 +38,7 @@ module OrgGraph::Authorization
   # owner takes that lock, so it waits for the block. Changing the admin role
   # or the editor grant takes the account grants' lock, and a manager change
   # the member's lock or none, so neither waits. A checking_once inside
-  # another just yields.
+  # another, or a {#reading} inside one, just yields.
   #
   # @yield the commands, run on this handler
   # @return [Object] the block's value
@@ -225,10 +225,14 @@ module OrgGraph::Authorization
   # Answers the block's checks from one policy kept for the handler's life,
   # for a screen that asks about many changes and writes nothing.
   def reading
-    outer, @reading_policy = @reading_policy, (@read_policy ||= OrgGraphPolicy.new(@actor, :org_graph))
-    yield
-  ensure
-    @reading_policy = outer
+    return yield if @checking_once
+
+    begin
+      outer, @reading_policy = @reading_policy, (@read_policy ||= OrgGraphPolicy.new(@actor, :org_graph))
+      yield
+    ensure
+      @reading_policy = outer
+    end
   end
 
   def unit_for(unit_id)

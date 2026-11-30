@@ -75,6 +75,15 @@ class OrgGraph::CheckingOnceTest < ActiveSupport::TestCase
     end
   end
 
+  should "keep the reread caller's policy for a reading inside it" do
+    hold_structure_lock
+    @people.send(:reading) { nil }
+    demote_admin
+
+    assert_raises(OrgGraph::Authorization::Refused) { @people.checking_once { @people.send(:reading) { add_ezra } } }
+    assert_not ezra_in_platform?
+  end
+
   private
 
   # Held until the test's transaction rolls back.
