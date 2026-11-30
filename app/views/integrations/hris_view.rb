@@ -139,7 +139,12 @@ class Views::Integrations::HrisView < Views::Base
       "workspace's people, or the Org Graph was being rebuilt. Press Sync now to try again."
   end
 
-  def first_sync_stopped_on = @hris_config.first_sync_stopped_at&.strftime("%-d %b %Y") || "its last run"
+  def first_sync_stopped_on
+    stopped_at = @hris_config.first_sync_stopped_at
+    return "its last run" unless stopped_at
+
+    (@current_tenant ? @current_tenant.today(at: stopped_at) : stopped_at.to_date).strftime("%-d %b %Y")
+  end
 
   # ── Configuration ──
 

@@ -45,6 +45,16 @@ class HrisFirstSyncSystemTest < ApplicationSystemTestCase
     end
   end
 
+  should "date the stop in the tenant's time zone" do
+    @tenant.update!(time_zone: "Pacific/Auckland")
+    travel_to(Time.utc(2026, 12, 2, 20)) { @tenant.note_hris_first_sync_stopped!("refused") }
+    sign_in_as(@admin_user)
+
+    visit tenant_integration_path("hris")
+
+    assert_selector "#first-sync-stopped", text: "On 3 Dec 2026"
+  end
+
   should "say nothing once the tenant has synced" do
     @tenant.note_hris_first_sync_stopped!("refused")
     @tenant.hris_config.last_synced_at = Time.current
