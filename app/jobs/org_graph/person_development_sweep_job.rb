@@ -11,7 +11,9 @@
 # for one person, not the whole sweep. Running it twice changes nothing the
 # second time. A projection rebuild refuses the sweep, or a person's
 # reconcile, and those it skips are counted under `skipped_while_rebuilding`;
-# the next sync's sweep takes them up. The log holds counts and person ids only.
+# the next sync's sweep takes them up. Refused whole, it cannot tell who takes
+# part, so it counts everyone it might have taken: every person the HRIS
+# holds, and every inactive person Espalia holds. The log holds counts and person ids only.
 #
 # @example
 #   OrgGraph::PersonDevelopmentSweepJob.perform_later(tenant)

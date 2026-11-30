@@ -132,7 +132,7 @@ Skipped by Pass 5, and **the person keeps whatever assignment an earlier title g
 Three places now surface it:
 
 - The integrations page's "Unmapped titles" card, which calls out each holder still on an assignment from an earlier title (`Integrations::HrisPersonRow#stale_assignment?`).
-- `HrisSyncJob` logs `unmapped_titles`, `missing_roles`, `missing_levels` and `missing_ordinals` as a warning after every sync that had any. It reads them from `Integrations::HrisTitleResolution#skipped_assignments`, not from Pass 5, so the line holds titles, codes and levels only, and still appears once the tenant is fed.
+- `HrisSyncJob` logs `unmapped_titles`, `missing_roles`, `missing_levels` and `missing_ordinals` as a warning after every sync that had any. It reads them from `Integrations::HrisTitleResolution#skipped_assignments`, the resolution the page lists, so the line names the page's gaps for the current people, holds titles, codes and levels only, and does not depend on Pass 5.
 - `integrations_hris_titles` over MCP.
 
 `Integrations::HrisTitleResolution` is the one resolution of title → role and level. The adapter's Pass 5 dispatches on its rows (`Integrations::HrisPersonRow#status`), and the integrations page, the MCP tools and a mapping's preview read the same rows — so a change to the rules lands in one place, and nothing can describe a sync that does something else. It resolves assignments within the framework the sync assigns into (`FrameworkState::Framework.first`).
