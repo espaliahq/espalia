@@ -15,6 +15,7 @@ class OrgGraph::StructureCacheVisibilityTest < ActiveSupport::TestCase
     @tenant = create(:tenant)
     @org = build_org_graph(@tenant)
     @cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 8, max_entry_bytes: 16.megabytes)
+    ActsAsTenant.with_tenant(@tenant) { repository.load_structure }
   end
 
   teardown do
