@@ -9,7 +9,8 @@
 # reports the same changes without issuing them.
 #
 # Only HRIS-held people are fed: someone Espalia holds keeps the assignment
-# people gave them. A forgotten person gets nothing. An unmapped title keeps
+# people gave them until they are inactive, when {#offboard_espalia_held}
+# withdraws them. A forgotten person gets nothing. An unmapped title keeps
 # the assignment they have. A manager is cleared only when the HRIS itself
 # recorded that they have none.
 #
@@ -52,6 +53,24 @@ class OrgGraph::PersonDevelopmentFeed
     ProjectionVersion.unless_rebuilding(*PLANNED_FROM) { reconcile_unguarded(person_id) }
   end
 
+  # Withdraws and unassigns an inactive person Espalia holds, with the
+  # commands the sync's own offboarding issues, so someone forgotten
+  # offboards the same way. Anyone else is left to {#reconcile}.
+  #
+  # @param person_id [String]
+  # @return [Array<Symbol>] a :withdraw or :unassign for each change made, or that would be made
+  # @raise [ProjectionVersion::Rebuilding] while a projection in {PLANNED_FROM} rebuilds
+  def offboard_espalia_held(person_id)
+    ProjectionVersion.unless_rebuilding(*PLANNED_FROM) do
+      next [] unless Person.inactive.exists?(id: person_id, hris_source: nil)
+
+      cycle_ids, framework_ids = participation(person_id)
+      cycle_ids.each { |cycle_id| issue { @cycles.unenroll(cycle_id, person_id, OFFBOARD_REASON) } }
+      framework_ids.each { |id| issue { @person_development.offboard_from_framework(person_id, id) } }
+      ([ :withdraw ] * cycle_ids.size) + ([ :unassign ] * framework_ids.size)
+    end
+  end
+
   private
 
   def reconcile_unguarded(person_id)
@@ -73,15 +92,18 @@ class OrgGraph::PersonDevelopmentFeed
   # Every open cycle and every framework, as the sync's own sweep did, not
   # only the framework the title mapping assigns into.
   def offboard(person_id)
-    cycle_ids = AssessmentCycleEnrollment.active.where(person_id:)
-      .joins(:cycle).where(assessment_cycles: { status: "open" }).pluck(:cycle_id)
-    framework_ids = PersonFrameworkAssignment.where(person_id:).pluck(:framework_id)
-
+    cycle_ids, framework_ids = participation(person_id)
     cycle_ids.each { |cycle_id| issue { @cycles.unenroll(cycle_id, person_id, OFFBOARD_REASON) } }
     framework_ids.each do |id|
       issue { @person_development.unassign_from_framework(person_id, id, reason: OFFBOARD_REASON) }
     end
     ([ :withdraw ] * cycle_ids.size) + ([ :unassign ] * framework_ids.size)
+  end
+
+  # @return [Array(Array<String>, Array<String>)] the open cycles they are enrolled in, and their frameworks
+  def participation(person_id)
+    [ AssessmentCycleEnrollment.active.where(person_id:).joins(:cycle).where(assessment_cycles: { status: "open" }).pluck(:cycle_id),
+      PersonFrameworkAssignment.where(person_id:).pluck(:framework_id) ]
   end
 
   def place(person_id, stream, held)
