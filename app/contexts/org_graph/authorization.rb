@@ -34,18 +34,19 @@ module OrgGraph::Authorization
   # here, and one policy built from that reread answers every check. A right
   # taken away while the block runs isn't seen until it ends. Only a level
   # handover uses it: its caller must be an admin or an Org Graph editor, and
-  # it already holds the structure's lock. Removing an owner takes that lock,
-  # so it waits for the block. Changing the admin role or the editor grant
-  # takes the account grants' lock, and a manager change the member's lock or
-  # none, so neither waits. A checking_once inside another just yields.
+  # it must already hold the structure's lock, in either mode. Removing an
+  # owner takes that lock, so it waits for the block. Changing the admin role
+  # or the editor grant takes the account grants' lock, and a manager change
+  # the member's lock or none, so neither waits. A checking_once inside
+  # another just yields.
   #
   # @yield the commands, run on this handler
   # @return [Object] the block's value
-  # @raise [RuntimeError] outside a transaction, which holds no lock
+  # @raise [RuntimeError] unless this transaction holds the structure's lock
   def checking_once
     return yield if system? || @checking_once
     raise "checking_once runs only inside the transaction that holds the structure's lock" unless
-      ActiveRecord::Base.connection.transaction_open?
+      ActiveRecord::Base.connection.transaction_open? && @repository.holds_structure_lock?
 
     outer = @reading_policy
     with_actor_reread do

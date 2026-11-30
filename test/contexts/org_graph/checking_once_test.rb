@@ -19,6 +19,7 @@ class OrgGraph::CheckingOnceTest < ActiveSupport::TestCase
   teardown { ActsAsTenant.current_tenant = nil }
 
   should "build its one policy from the caller as the database holds them, not as the handler was given them" do
+    hold_structure_lock
     demote_admin
 
     assert_raises(OrgGraph::Authorization::Refused) { @people.checking_once { add_ezra } }
@@ -33,6 +34,7 @@ class OrgGraph::CheckingOnceTest < ActiveSupport::TestCase
   end
 
   should "check the next command again once a block has raised" do
+    hold_structure_lock
     assert_raises(RuntimeError) { @people.checking_once { raise "stopped partway" } }
     demote_admin
 
@@ -40,13 +42,43 @@ class OrgGraph::CheckingOnceTest < ActiveSupport::TestCase
   end
 
   should "read the caller once however deeply it nests" do
+    hold_structure_lock
     rereads = counting_rereads { @people.checking_once { @people.checking_once { add_ezra } } }
 
     assert_equal 1, rereads
     assert ezra_in_platform?
   end
 
+  # Building the graph took this tenant's structure lock for the test's whole
+  # transaction, so these turn to a tenant whose structure it never touched.
+  should "refuse inside a transaction that holds no lock on the structure" do
+    ActsAsTenant.current_tenant = create(:tenant)
+
+    error = assert_raises(RuntimeError) { @people.checking_once { flunk "the block ran" } }
+    assert_match "holds the structure's lock", error.message
+  end
+
+  should "refuse a transaction that holds only a person's lock" do
+    ActsAsTenant.current_tenant = create(:tenant)
+    OrgGraph::Repository.new.lock_person(@org[:ezra].id)
+
+    assert_raises(RuntimeError) { @people.checking_once { flunk "the block ran" } }
+  end
+
+  [ true, false ].each do |shared|
+    should "run under the structure's lock held #{shared ? 'shared' : 'exclusively'}" do
+      hold_structure_lock(shared:)
+
+      @people.checking_once { add_ezra }
+
+      assert ezra_in_platform?
+    end
+  end
+
   private
+
+  # Held until the test's transaction rolls back.
+  def hold_structure_lock(shared: true) = OrgGraph::Repository.new.lock_structure(shared:)
 
   def add_ezra = @people.set_membership(@org[:ezra].id, @org[:platform], **ESPALIA)
 

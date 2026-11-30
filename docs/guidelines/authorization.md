@@ -222,8 +222,9 @@ units it names, so a command's check under the lock builds at most three (a
 move between structures checks the move and each structure), and
 a screen asking which changes it may change back shares one across them all.
 A level handover, already holding the structure's lock, reads its caller
-again once and shares one policy across every member it places. An admin role
-or editor grant taken away while it places them isn't seen until it ends. A unit or person the Org Graph
+again once and shares one policy across every member it places. That one check
+refuses to run unless the lock is held. An admin role or editor grant taken
+away while it places them isn't seen until it ends. A unit or person the Org Graph
 doesn't hold is left to admins and editors, except that the manager chain can
 still end a membership of a unit that is gone.
 
