@@ -194,9 +194,9 @@ Pundit's `authorize` passes none.
 
 A caller's **reach** (`OrgGraphPolicy::Reach`) is every live unit owned by an
 active person in their subtree, themselves included, and every unit beneath
-those. A retired unit keeps its owners but gives them nothing, though a retired
-unit beneath one in reach stays in reach, so its last memberships can be ended
-and it can be named as a predecessor. So an owner's manager, and their manager's manager, hold the owner's
+those. A retired unit keeps its owners but gives them nothing. A retired unit
+beneath one in reach stays in reach, though, so its last memberships can be
+ended and it can be named as a predecessor. So an owner's manager, and their manager's manager, hold the owner's
 rights. Ownership is always stated on a unit, never derived from the
 reporting line; only the rights follow the line. Rights inherit downward:
 owning Payments gives rights over every squad beneath it, even one with owners
@@ -213,14 +213,16 @@ removed while the command waited is refused. For a tenant cut over to the
 Org Graph, the member's manager is written under the member's lock, so a
 manager taken off the member while the command waited is refused too. For a
 tenant not yet cut over, the HRIS sync writes the manager to the row outside
-any person lock, so the change is read again but can still land between the
+any person lock. The change is read again, but can still land between the
 check and the write. The managers further up the line sit on other people's
 streams. They are read again, but one can change between the check and the
 write. Closing that would mean locking every stream up the chain, so
 structure and membership commands both accept it. A check builds one however many
 units it names, so a command's check under the lock builds at most three (a
 move between structures checks the move and each structure), and
-a screen asking which changes it may change back shares one across them all. A unit or person the Org Graph
+a screen asking which changes it may change back shares one across them all.
+A level handover, already holding the structure's lock, reads its caller
+again once and shares one policy across every member it places. A unit or person the Org Graph
 doesn't hold is left to admins and editors, except that the manager chain can
 still end a membership of a unit that is gone.
 
