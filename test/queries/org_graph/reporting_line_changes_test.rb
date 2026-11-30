@@ -53,7 +53,7 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
     assert_operator found.last.learned_at, :>, first.learned_at
   end
 
-  should "keep a change at the moment it was first learned when another provider restates it" do
+  should "keep a change at the moment, and from the provider, that first recorded it when another restates it" do
     manage(:brook, :ada, "2026-03-01")
     first = changes.sole
     travel 1.hour
@@ -64,8 +64,7 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
     end
 
     restated = changes.sole
-    assert_equal [ first.event_id, first.learned_at ], [ restated.event_id, restated.learned_at ]
-    assert_equal "hibob", restated.provider
+    assert_equal [ first.event_id, first.learned_at, "espalia" ], [ restated.event_id, restated.learned_at, restated.provider ]
   end
 
   should "not count the same manager from another provider as a change" do

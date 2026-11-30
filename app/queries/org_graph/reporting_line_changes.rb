@@ -63,19 +63,19 @@ class OrgGraph::ReportingLineChanges
     ),
     first_learned AS (
       SELECT DISTINCT ON (subject_id, effective_from, value ->> 'manager_id')
-        subject_id, effective_from, value ->> 'manager_id' AS manager_id, event_id, learned_at
+        subject_id, effective_from, value ->> 'manager_id' AS manager_id, event_id, learned_at, provider
       FROM manager_periods
       ORDER BY subject_id, effective_from, value ->> 'manager_id', learned_at, id
     ),
     held AS (
-      SELECT subject_id, effective_from, provider, value ->> 'manager_id' AS manager_id,
+      SELECT subject_id, effective_from, value ->> 'manager_id' AS manager_id,
         LAG(value ->> 'manager_id') OVER by_date AS manager_before, ROW_NUMBER() OVER by_date AS nth
       FROM manager_periods
       WHERE superseded_at IS NULL
       WINDOW by_date AS (PARTITION BY subject_id ORDER BY effective_from)
     ),
     changes AS (
-      SELECT f.event_id, h.subject_id, h.effective_from, f.learned_at, h.provider
+      SELECT f.event_id, h.subject_id, h.effective_from, f.learned_at, f.provider
       FROM held h
       JOIN first_learned f ON f.subject_id = h.subject_id AND f.effective_from = h.effective_from
         AND f.manager_id IS NOT DISTINCT FROM h.manager_id
@@ -134,7 +134,7 @@ class OrgGraph::ReportingLineChanges
   # @!attribute owner_ids [Array<String>] the owners whose line it changed
   # @!attribute effective_on [Date]
   # @!attribute learned_at [ActiveSupport::TimeWithZone]
-  # @!attribute provider [String, nil]
+  # @!attribute provider [String, nil] who supplied the event that first recorded it
   Change = Data.define(:event_id, :person_id, :owner_ids, :effective_on, :learned_at, :provider)
 
   # @param unit [OrgUnit]
