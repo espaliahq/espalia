@@ -259,11 +259,13 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     claims = Hris::Hibob::EmailClaims.new.preload([ *emails, *rows.values.map(&:email) ])
     adoptable = Person.where(forgotten_at: nil, external_id: nil, email: emails).index_by(&:id)
     employees.each do |raw_employee|
-      mapper = Hris::Hibob::ResponseMapper.new(raw_employee, level_field_id: config.level_field_id, mapped_fields:)
-      # Dev-only PII guard — pass-through outside development.
-      attrs = Hris::DevNameWhimsifier.call(mapper.call)
-      person = upsert_person(attrs, result, claims:, rows:, adoptable:, write:, projected:, started_on: mapper.org_graph_facts[:started_on])
-      yield mapper, attrs, person if person
+      Hris::OneRecord.write do
+        mapper = Hris::Hibob::ResponseMapper.new(raw_employee, level_field_id: config.level_field_id, mapped_fields:)
+        # Dev-only PII guard — pass-through outside development.
+        attrs = Hris::DevNameWhimsifier.call(mapper.call)
+        person = upsert_person(attrs, result, claims:, rows:, adoptable:, write:, projected:, started_on: mapper.org_graph_facts[:started_on])
+        yield mapper, attrs, person if person
+      end
     rescue OrgGraph::Forgetting::KeyMissing
       raise
     rescue => e
@@ -538,7 +540,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
   # A person back at work takes the forgotten row's digest in the same transaction.
   def save_person(person, forgotten)
-    Person.transaction do
+    Person.transaction(requires_new: true) do
       forgotten&.update_columns(forgotten_external_id_digest: nil)
       person.save || raise(ActiveRecord::Rollback)
     end
@@ -570,9 +572,11 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         facts = row.slice(:title, :level, :cost_centre, :site, :country, :fte, :employment_type)
         facts.merge!(manager_fact(row, person, managers))
 
-        result[:org_graph_events] += handler.sync_person(person.id, provider: provider_name, effective_on: today,
-          employment_status: org_graph_status(row[:status], row[:started_on], today),
-          started_on: row[:started_on], left_on: row[:terminated_on], **facts)
+        result[:org_graph_events] += Hris::OneRecord.write do
+          handler.sync_person(person.id, provider: provider_name, effective_on: today,
+            employment_status: org_graph_status(row[:status], row[:started_on], today),
+            started_on: row[:started_on], left_on: row[:terminated_on], **facts)
+        end
       rescue => e
         result[:errors] << { person_id: person.id, error: e.message }
       end
@@ -638,7 +642,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       today = Date.current
 
       absent.find_each do |person|
-        result[:org_graph_events] += handler.record_absence(person.id, provider: provider_name, effective_on: today)
+        result[:org_graph_events] += Hris::OneRecord.write { handler.record_absence(person.id, provider: provider_name, effective_on: today) }
       rescue => e
         result[:errors] << { person_id: person.id, error: e.message }
       end
@@ -729,7 +733,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
       recorded = OrgGraph::Projections::PeopleColumns.recorded_person_ids(tenant).to_set
       stale_people.find_each do |person|
-        result[:org_graph_events] += record_as_left(handler, person) unless recorded.include?(person.id)
+        result[:org_graph_events] += Hris::OneRecord.write { record_as_left(handler, person) } unless recorded.include?(person.id)
         result[:deactivated] += 1 if person.reload.status == "inactive"
       rescue => e
         result[:errors] << { person_id: person.id, error: e.message }
@@ -802,11 +806,13 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       pd_handler = PersonDevelopment::CommandHandler.new
 
       (open_enrollments.keys | assignments.keys).each do |person_id|
-        Array(open_enrollments[person_id]).each do |enrollment|
-          cycles_handler.unenroll(enrollment.cycle_id, person_id, OFFBOARD_REASON)
-        end
-        Array(assignments[person_id]).each do |assignment|
-          pd_handler.offboard_from_framework(person_id, assignment.framework_id)
+        Hris::OneRecord.write do
+          Array(open_enrollments[person_id]).each do |enrollment|
+            cycles_handler.unenroll(enrollment.cycle_id, person_id, OFFBOARD_REASON)
+          end
+          Array(assignments[person_id]).each do |assignment|
+            pd_handler.offboard_from_framework(person_id, assignment.framework_id)
+          end
         end
         result[:offboarded] += 1
       rescue => e

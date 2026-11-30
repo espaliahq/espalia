@@ -91,6 +91,23 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     end
   end
 
+  should "keep going past one person's failure, and keep none of that person's writes" do
+    real = OrgGraph::CommandHandler.method(:new)
+    failing = ->(*args, **kwargs) { FailsAfterWriting.new(real.call(*args, **kwargs), "bob-002") }
+
+    result = OrgGraph::CommandHandler.stub(:new, failing) { sync }
+
+    bob = as_tenant { Person.find_by!(external_id: "bob-002") }
+    assert_equal [ bob.id ], result[:errors].pluck(:person_id)
+    assert @tenant.reload.person_development_fed?
+    assert @tenant.hris_config.last_synced_at
+    assert_empty stream_of(bob)
+    assert_not_empty stream_of(as_tenant { Person.find_by!(external_id: "bob-003") })
+
+    assert_empty sync[:errors]
+    assert_not_empty stream_of(bob)
+  end
+
   should "write nothing when the Person Development cut-over refuses" do
     before = Rails.configuration.event_store.read.backward.limit(1).first.event_id
     refusal = OrgGraph::PersonDevelopmentCutover::Report.new(changes: {}, failed: {}, refusal: "1 people could not be read", applied: false)
@@ -176,6 +193,26 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
   def release(connection)
     connection.exec_params("SELECT pg_advisory_unlock_shared($1)", [ OrgGraph::PeopleCutover.lock_key(@tenant) ])
     connection.close
+  end
+
+  def stream_of(person)
+    as_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person.id)).to_a }
+  end
+
+  # Writes a person's facts, then meets a database error, which aborts the
+  # transaction it runs in.
+  class FailsAfterWriting < SimpleDelegator
+    def initialize(handler, external_id)
+      super(handler)
+      @external_id = external_id
+    end
+
+    def sync_person(person_id, **)
+      events = __getobj__.sync_person(person_id, **)
+      return events unless Person.find(person_id).external_id == @external_id
+
+      ActiveRecord::Base.connection.execute("SELECT 1 / 0")
+    end
   end
 
   def as_tenant(&)
