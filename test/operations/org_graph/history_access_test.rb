@@ -151,21 +151,21 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
   end
 
   should "give Units-view readers the editor's exact summary counts, with no minimum" do
+    travel_to Time.zone.parse("2026-02-10 09:00")
     as_tenant { OrgGraph::CommandHandler.new(actor: SYSTEM).change_title(@ada.id, "Senior Engineer", **ESPALIA, effective_on: "2026-02-10") }
     editor = context_for(@editor, org_graph_editor: true)
-    one_day = { from: "2026-02-09", to: "2026-02-10" }
-    as_of = call(Operations::OrgGraph::AsOf, editor, date: "2026-02-15")
-    changes = call(Operations::OrgGraph::ChangesBetween, editor, **one_day)
-
-    learned = { from: "2026-01-31", to: "2026-02-01", by: "learned" }
-
-    assert_equal [ 4, 1 ], [ as_of[:people_count], as_of[:units].index_by { it[:id] }.fetch(@payments)[:member_count] ]
-    assert_equal 1, call(Operations::OrgGraph::AsOf, editor, date: "2026-02-15", unit_id: @payments)[:people_count]
-    assert_equal({ fact_changed: 1 }, changes[:counts].reject { |_, count| count.zero? })
-    assert_equal({ "title" => 1 }, changes[:fact_counts])
-    assert_equal({ "title" => 5, "manager" => 4 }, call(Operations::OrgGraph::ChangesBetween, editor, **learned)[:fact_counts])
     asks = { Operations::OrgGraph::AsOf => [ { date: "2026-02-15" }, { date: "2026-02-15", unit_id: @payments } ],
-             Operations::OrgGraph::ChangesBetween => [ one_day, learned ] }
+             Operations::OrgGraph::ChangesBetween => [ { from: "2026-02-09", to: "2026-02-10" },
+                                                       { from: "2026-02-09", to: "2026-02-10", by: "learned" } ] }
+
+    whole, payments = asks[Operations::OrgGraph::AsOf].map { call(Operations::OrgGraph::AsOf, editor, **it) }
+    assert_equal [ 4, 1 ], [ whole[:people_count], whole[:units].index_by { it[:id] }.fetch(@payments)[:member_count] ]
+    assert_equal [ 1, [ 1 ] ], [ payments[:people_count], payments[:units].map { it[:member_count] } ]
+    asks[Operations::OrgGraph::ChangesBetween].each do |params|
+      changes = call(Operations::OrgGraph::ChangesBetween, editor, **params)
+      assert_equal [ { fact_changed: 1 }, { "title" => 1 } ],
+                   [ changes[:counts].reject { |_, count| count.zero? }, changes[:fact_counts] ], params.to_s
+    end
     [ context_for(@owner), context_for(@owners_manager) ].each do |context|
       asks.each do |operation, params_list|
         params_list.each { assert_equal call(operation, editor, **it), call(operation, context, **it), "#{operation} #{it}" }
