@@ -99,6 +99,28 @@ class PasswordResetMcpAccessTest < ActionDispatch::IntegrationTest
       revoke = queries.index { it.start_with?('UPDATE "oauth_access_grants"') }
       assert lock && revoke && lock < revoke, "it should lock the account row before revoking"
     end
+
+    should "end only the given tenant's tokens, grants and approvals" do
+      other = create(:tenant)
+      ActsAsTenant.with_tenant(other) { create(:tenant_user, tenant: other, user: @account) }
+      here = mcp_credentials(@tenant)
+      there = mcp_credentials(other)
+
+      @account.transaction { @account.end_mcp_access!(tenant: @tenant) }
+
+      assert_equal [ false, false, false ], live_states(here)
+      assert_equal [ true, true, true ], live_states(there)
+    end
+
+    should "end every tenant's tokens, grants and approvals without a tenant" do
+      other = create(:tenant)
+      ActsAsTenant.with_tenant(other) { create(:tenant_user, tenant: other, user: @account) }
+      credentials = [ mcp_credentials(@tenant), mcp_credentials(other) ]
+
+      @account.transaction { @account.end_mcp_access! }
+
+      credentials.each { assert_equal [ false, false, false ], live_states(it) }
+    end
   end
 
   should "lock and revoke for a reset on a record loaded without a reset token" do
@@ -114,6 +136,11 @@ class PasswordResetMcpAccessTest < ActionDispatch::IntegrationTest
 
   def reset_password(token, confirmation: "new-password-1")
     put "/users/password", params: { user: { reset_password_token: token, password: "new-password-1", password_confirmation: confirmation } }
+  end
+
+  def live_states(credentials)
+    token, grant, approval = credentials.map(&:reload)
+    [ !token.revoked?, !grant.revoked?, approval.pending? ]
   end
 
   def mcp_credentials(tenant)

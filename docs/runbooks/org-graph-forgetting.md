@@ -2,7 +2,13 @@
 
 Use this to turn on a tenant's scheduled forgetting, to forget one leaver on request, and to know what a database restore does to people already forgotten (story 8.2). The design is in [org-graph-design.md → Forgetting a person](../team-planning/org-graph-design.md#forgetting-a-person-r7).
 
-Forgetting erases a leaver's email, external id and raw HRIS payload from their `people` row, replaces their name with "Former member", unlinks their tenant membership from its login and Slack id, deletes their own notifications in the tenant, removes their name from the notifications others received, drops them from their reports' stored HRIS payloads and from skipped feedback-exchange records, destroys their key in every Team Planning plan, and writes `PersonForgotten` to their person stream. It cannot be undone from inside the app. Every command and log line names people by id and gives counts, never a name or an email.
+Forgetting erases a leaver's email, external id and raw HRIS payload from their `people` row, replaces their name with "Former member", unlinks their tenant membership from its login and Slack id, closes that login (below), deletes their own notifications in the tenant, removes their name from the notifications others received, drops them from their reports' stored HRIS payloads and from skipped feedback-exchange records, destroys their key in every Team Planning plan, and writes `PersonForgotten` to their person stream. It cannot be undone from inside the app. Every command and log line names people by id and gives counts, never a name or an email.
+
+## What happens to their login
+
+A login no other tenant holds gets new credentials, and its address is replaced with one on the reserved `forgotten.invalid` domain, so nothing on the row identifies the person. Its password, sessions, remember-me cookie, Google link, reset token and every MCP token, grant and call awaiting approval stop working. The person's address no longer finds the row, so a rehire with the same address gets a fresh account.
+
+A login still a member of another tenant, or a global admin, keeps its address, password and sessions. It loses only this tenant's MCP tokens, grants and calls awaiting approval; its tokens for other tenants still work.
 
 ## How a former member reads
 

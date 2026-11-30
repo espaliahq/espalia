@@ -116,13 +116,8 @@ class Mcp::ServerController < ActionController::Base
     tenant = Tenant.find_by(id: doorkeeper_token.tenant_id)
     return render_token_error(:tenant_missing) if tenant.nil?
 
-    membership = ActsAsTenant.without_tenant do
-      TenantUser.exists?(
-        user_id: doorkeeper_token.resource_owner_id,
-        tenant_id: tenant.id
-      )
-    end
-    return render_token_error(:membership_revoked) unless membership
+    admitted = User.find_by(id: doorkeeper_token.resource_owner_id)&.admitted_to?(tenant)
+    return render_token_error(:membership_revoked) unless admitted
 
     ActsAsTenant.current_tenant = tenant
   end

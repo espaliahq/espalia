@@ -1015,8 +1015,13 @@ result for each kind of id separately.
     stored notifications copied, their key in every Team Planning plan, and the event with
     its synchronous projections. A run that
     dies partway leaves each person forgotten or untouched, so no checkpoint is needed.
-  - The tenant membership is kept, deactivated and unlinked from its login. The global login
-    is untouched, since it can belong to other tenants.
+  - The tenant membership is kept, deactivated and unlinked from its login. A login no other
+    tenant holds gets new credentials and a cleared address, which end its password, sessions,
+    Google link, reset token and MCP access, and leave nothing on the row that identifies the
+    person. A login still a member elsewhere, or a global admin, keeps its address and keeps
+    signing in, and loses only this tenant's MCP tokens, grants and calls awaiting approval.
+  - The erase locks the person's logins after their row and before the grants lock, as
+    provisioning does, and checks that the grants lock unlinked no login it hadn't locked.
 - The schedule ships off. A tenant admin turns it on with the count a dry run gives, and
   forgetting one person on request stays off MCP. Operating it, the key and what a restore
   undoes: [org-graph-forgetting.md](../runbooks/org-graph-forgetting.md).
