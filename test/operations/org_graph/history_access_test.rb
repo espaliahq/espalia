@@ -66,11 +66,15 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
   should "open summaries to those who may open the Units view, and full mode to admins and editors" do
     readers.each do |reader, access|
       access => { context:, summary:, full: }
-      refused("Units: #{reader}", Operations::OrgGraph::Units, context) unless summary
+      if summary
+        assert call(Operations::OrgGraph::Units, context).key?(:units), "Units: #{reader}"
+      else
+        refused("Units: #{reader}", Operations::OrgGraph::Units, context)
+      end
 
       TOOLS.each do |tool, (operation, params)|
         if summary
-          assert_not call(operation, context, **params).key?(:people), "#{tool}: #{reader}'s summary"
+          assert_not call(operation, context, **params).key?(tool == "org_graph_as_of" ? :people : :changes), "#{tool}: #{reader}'s summary"
         else
           assert_equal Operations::OrgGraph::HistoryAccess::REFUSAL,
                        refused("#{tool}: #{reader}'s summary", operation, context, **params)
@@ -82,6 +86,16 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
           expected = summary ? Operations::OrgGraph::HistoryAccess::FULL_MODE_REFUSAL : Operations::OrgGraph::HistoryAccess::REFUSAL
           assert_equal expected, refused("#{tool}: #{reader}'s full mode", operation, context, **params, mode: "full")
         end
+      end
+    end
+  end
+
+  should "refuse a global admin who is no member of the tenant, in either mode" do
+    context = AuthorizationContext.new(user: create(:user, global_admin: true), tenant_user: nil, person: nil)
+
+    TOOLS.each do |tool, (operation, params)|
+      [ {}, { mode: "full" } ].each do |mode|
+        assert_equal Operations::OrgGraph::HistoryAccess::REFUSAL, refused("#{tool} #{mode}", operation, context, **params, **mode)
       end
     end
   end

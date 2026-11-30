@@ -10,11 +10,11 @@ module Operations::OrgGraph::HistoryAccess
 
   private
 
-  # @raise [Pundit::NotAuthorizedError] when the caller may not open the
-  #   Units view, or asks for full mode without the right to change the structure
+  # @raise [Pundit::NotAuthorizedError] when the caller is not a member who may
+  #   open the Units view, or asks for full mode without the right to change the structure
   def authorize_history
     policy = Pundit.policy!(context, :org_graph)
-    raise Pundit::NotAuthorizedError, REFUSAL unless policy.show_units?
+    raise Pundit::NotAuthorizedError, REFUSAL unless policy.show? && policy.show_units?
     raise Pundit::NotAuthorizedError, FULL_MODE_REFUSAL if params[:mode] == "full" && !policy.edit_structure?
   end
 end
