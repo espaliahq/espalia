@@ -276,9 +276,10 @@ class User < ApplicationRecord
   # there is none, or when it was deleted or a forget cleared its address while
   # the lock was awaited. Call it inside a transaction.
   #
-  # @param address [String] a downcased email
+  # @param address [String] an email, normalised here as Devise stores it
   # @return [User, nil]
   def self.lock_by_email(address)
+    address = devise_parameter_filter.filter(email: address)[:email]
     account = find_by(email: address)
     account if account&.lock!(CREDENTIALS_LOCK)&.email == address
   rescue ActiveRecord::RecordNotFound

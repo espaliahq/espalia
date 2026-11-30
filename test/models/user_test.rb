@@ -123,6 +123,17 @@ class UserTest < ActiveSupport::TestCase
       assert_equal "uid-42", result.uid
     end
 
+    should "find the existing User for a mixed-case, padded address, creating none" do
+      user = create(:user, email: "alice@example.com")
+
+      result, reason = assert_no_difference(-> { User.count }) do
+        User.from_google_omniauth(build_auth(email: "  Alice@Example.COM ", uid: "uid-42"))
+      end
+
+      assert_nil reason
+      assert_equal user.id, result.id
+    end
+
     should "return the existing User unchanged when matched by provider+uid" do
       user = create(:user, email: "bob@example.com", provider: "google_oauth2", uid: "uid-7")
       result, reason = User.from_google_omniauth(build_auth(email: "bob+changed@example.com", uid: "uid-7"))
@@ -249,6 +260,12 @@ class UserTest < ActiveSupport::TestCase
       account = create(:user, email: "held@example.com")
 
       assert_equal account, User.transaction { User.lock_by_email("held@example.com") }
+    end
+
+    should "normalise the address as Devise stores it, for the lookup and the check after the lock" do
+      account = create(:user, email: "held@example.com")
+
+      assert_equal account, User.transaction { User.lock_by_email("  Held@Example.COM ") }
     end
 
     should "return nil when the account is deleted while its lock is awaited" do

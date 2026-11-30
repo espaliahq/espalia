@@ -35,6 +35,16 @@ class AdminCreateTaskTest < ActiveSupport::TestCase
     assert_includes output, "existing password stands"
   end
 
+  should "promote the existing account for a mixed-case, padded address, creating none" do
+    user = member(create(:user, email: "member@example.com", global_admin: false))
+
+    assert_no_difference -> { User.count } do
+      run_task("EMAIL" => "  MEMBER@Example.com ", "PASSWORD" => nil)
+    end
+
+    assert user.reload.global_admin?
+  end
+
   should "promote an existing user and change their password" do
     user = member(create(:user, email: "member@example.com", password: "old-password-1", password_confirmation: "old-password-1", global_admin: false))
 
