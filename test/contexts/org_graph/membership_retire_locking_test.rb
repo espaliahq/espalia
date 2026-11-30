@@ -77,10 +77,11 @@ class OrgGraph::MembershipRetireLockingTest < ActiveSupport::TestCase
     # Teardown purges only once both are known to have stopped, so a raise
     # in here leaves the tenant's rows behind instead.
     release << true
-    survivors = [ holder, waiter ].compact.reject { stopped?(it) }
-    flunk "writer survived kill" if survivors.any?
-
-    @writers_unconfirmed = false
+    if [ holder, waiter ].compact.all? { stopped?(it) }
+      @writers_unconfirmed = false
+    else
+      flunk "a writer could not be confirmed stopped" unless $!
+    end
   end
 
   # A kill alone may not end a writer stuck in a statement, so its backend
