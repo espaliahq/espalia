@@ -236,7 +236,7 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
   end
 
   should "read the switch from the environment at boot" do
-    assert Rails.configuration.x.org_graph_structure_cache[:enabled]
+    assert_equal ENV["ORG_GRAPH_STRUCTURE_CACHE"] != "off", Rails.configuration.x.org_graph_structure_cache[:enabled]
   end
 
   private

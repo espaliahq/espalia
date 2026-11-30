@@ -14,6 +14,7 @@ class OrgGraph::StructureCacheVisibilityTest < ActiveSupport::TestCase
   setup do
     @tenant = create(:tenant)
     @org = build_org_graph(@tenant)
+    @cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 8, max_entry_bytes: 16.megabytes)
   end
 
   teardown do
@@ -28,7 +29,7 @@ class OrgGraph::StructureCacheVisibilityTest < ActiveSupport::TestCase
         ActsAsTenant.with_tenant(@tenant) do
           ActiveRecord::Base.transaction do
             rename_platform
-            written << OrgGraph::Repository.new.load_structure.unit(@org[:platform]).name
+            written << repository.load_structure.unit(@org[:platform]).name
             rolled_back.pop(timeout: 15)
             raise ActiveRecord::Rollback
           end
@@ -66,7 +67,9 @@ class OrgGraph::StructureCacheVisibilityTest < ActiveSupport::TestCase
                                      .rename_unit(@org[:platform], "Platform Core", effective_on: "2026-02-01")
   end
 
-  def platform_name = OrgGraph::Repository.new.load_structure.unit(@org[:platform]).name
+  def repository = OrgGraph::Repository.new(structure_cache: @cache)
+
+  def platform_name = repository.load_structure.unit(@org[:platform]).name
 
   def in_another_thread(&block)
     Thread.new do
@@ -79,13 +82,13 @@ class OrgGraph::StructureCacheVisibilityTest < ActiveSupport::TestCase
   end
 
   def cached_version
-    ActsAsTenant.with_tenant(@tenant) { OrgGraph::StructureCache.instance.version_for(EventStreamNaming.org_structure_stream) }
+    ActsAsTenant.with_tenant(@tenant) { @cache.version_for(EventStreamNaming.org_structure_stream) }
   end
 
   def assert_committed_structure
     ActsAsTenant.with_tenant(@tenant) do
       full = full_replay
-      loaded = OrgGraph::Repository.new.load_structure
+      loaded = repository.load_structure
 
       assert_equal "Platform", loaded.unit(@org[:platform]).name
       assert_equal full.version, loaded.version
