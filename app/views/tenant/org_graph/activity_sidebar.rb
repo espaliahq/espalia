@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# The opened unit's activity (#137), in the Units view's side panel: a group per
+# The opened unit's activity ([#137](https://github.com/espaliahq/espalia/issues/137)), in the Units view's side panel: a group per
 # cause, newest first, saying who made it, what it did, when it took effect
 # and when the Org Graph learned it. A group of several parts opens to show
 # them. "Change it back" appears where the reader may, and the reason where

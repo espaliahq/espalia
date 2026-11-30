@@ -76,7 +76,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
       open_width = find("section[aria-labelledby='org-graph-unit']").rect.width
 
-      toggle_panel
+      toggle_activity_panel
       assert_no_selector SIDEBAR, visible: true
       assert_selector "#{TOGGLE}[aria-expanded='false']"
       assert_includes current_url, "sidebar=closed"
@@ -102,17 +102,18 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_no_sideways_overflow
       assert_no_stolen_taps
 
-      toggle_panel
+      toggle_activity_panel
       assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
       screenshot("activity_sidebar_phone")
       assert_no_sideways_overflow
+      assert_no_stolen_taps
 
       page.go_back
       assert_no_selector SIDEBAR, visible: true
       assert_selector "#{TOGGLE}[aria-expanded='false']"
       assert_selector "#org-graph-unit", text: "Platform"
 
-      toggle_panel
+      toggle_activity_panel
       assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
       click_selector_with_js_fallback(change_back_button("entry_id", brook_added.id), expect_text: "Changed back.")
       within(SIDEBAR) { assert_text "Removed Brook Tamsin" }
@@ -143,7 +144,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       sign_in_as(@admin_user)
       visit tenant_org_graph_path(unit: @org[:platform])
       assert_selector "#org-graph-unit", text: "Platform"
-      toggle_panel
+      toggle_activity_panel
       assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
 
       tap_outside_panel("nav[aria-labelledby='org-graph-tree-label'] a[href^='#']")
@@ -159,7 +160,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_selector "#org-graph-unit", text: "Platform"
       click_selector_with_js_fallback("#org-graph-comparison summary", expect_selector: "#comparison-from")
       js_fill_in "#comparison-from", with: (Date.current - 30).iso8601
-      toggle_panel
+      toggle_activity_panel
       assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
 
       tap_outside_panel("#org-graph-comparison button[type='submit']")
@@ -189,7 +190,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
 
   private
 
-  def toggle_panel
+  def toggle_activity_panel
     wait_for_stimulus "activity-pane"
     page.execute_script("document.querySelector(arguments[0]).click()", TOGGLE)
   end

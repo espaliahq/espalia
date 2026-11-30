@@ -70,6 +70,7 @@ class Tenant::OrgGraphOrganisationActivitySystemTest < ApplicationSystemTestCase
       assert_grant_shown
       screenshot("organisation_activity_phone")
       assert_no_sideways_overflow
+      assert_no_stolen_taps
     end
   end
 end

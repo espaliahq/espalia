@@ -169,7 +169,7 @@ export default class extends BaseController {
     if (this.#visualState() !== "open") return
     if (somethingElseIsOpen()) return
     if (event.target.closest("[data-action*='activity-pane#toggle']")) return
-    if (this.closedWhenNarrowValue && this.#mayNavigate(event.target)) {
+    if (this.closedWhenNarrowValue && this.#mayNavigate(event)) {
       // The click follows a touch; act once, on the click itself.
       if (event.type === "click") this.#closeInPlace()
       return
@@ -193,8 +193,12 @@ export default class extends BaseController {
     return [ fromUrl, this.#readCookie() ].find((state) => state === "open" || state === "closed")
   }
 
-  #mayNavigate(target) {
-    if (target.closest("a[href]")) return true
+  // A tap that opens another tab or downloads leaves this page where it is.
+  #mayNavigate(event) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false
+    const { target } = event
+    const link = target.closest("a[href]")
+    if (link) return !link.hasAttribute("download") && [ "", "_self" ].includes(link.getAttribute("target") ?? "")
     const submitter = target.closest("button, input[type='submit'], input[type='image']")
     return Boolean(submitter?.form) && (submitter.type === "submit" || submitter.type === "image")
   }
