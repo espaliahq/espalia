@@ -79,6 +79,7 @@ class AccountAddressTest < ActionDispatch::IntegrationTest
     should "be signed out of a session opened before, with a message that names no one" do
       @second.update_columns(email: "second@example.com")
       @first.update_columns(email: "first@example.com")
+      @account.update!(password: "old-password-1", password_confirmation: "old-password-1")
       sign_in("first@example.com")
       get root_path
       assert_response :success
