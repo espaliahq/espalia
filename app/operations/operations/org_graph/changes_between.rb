@@ -4,8 +4,9 @@
 # {OrgGraph::ChangesBetween}. People and units come back as ids only;
 # callers join names.
 #
-# Incremental disclosure: defaults to `summary` (a count per kind). Pass
-# `mode: "full"` for every change; only tenant admins and Org Graph editors may.
+# For those who may open the Units view. Incremental disclosure: defaults to
+# `summary` (a count per kind). Pass `mode: "full"` for every change; only
+# tenant admins and Org Graph editors may.
 #
 # The read behind [#130](https://github.com/espaliahq/espalia/issues/130).
 class Operations::OrgGraph::ChangesBetween < Operations::Base
@@ -25,7 +26,9 @@ class Operations::OrgGraph::ChangesBetween < Operations::Base
               "it holds, so a leaving dated 30 April shows on 1 May. Defaults to a count per kind, " \
               "with withdrawn changes counted apart; mode \"full\" lists every change, and only tenant " \
               "admins and Org Graph editors may ask for it. People are " \
-              "named by id only."
+              "named by id only. " \
+              "For a tenant admin, an Org Graph editor, and a person who owns a unit or anyone above them in " \
+              "the reporting line."
   category :read
   approval :none
 
@@ -39,10 +42,10 @@ class Operations::OrgGraph::ChangesBetween < Operations::Base
   parameter :mode, String, required: false, allowed: %w[summary full]
   forbids_when :known_on, if: :by, equals: "learned"
 
-  # @raise [Pundit::NotAuthorizedError] when the caller isn't a member of
-  #   the tenant, or asks for full mode without the right to change the structure
+  # @raise [Pundit::NotAuthorizedError] when the caller may not open the
+  #   Units view, or asks for full mode without the right to change the structure
   def policy_check
-    authorize :org_graph, :show?
+    authorize :org_graph, :show_units?
     authorize_full_mode
   end
 

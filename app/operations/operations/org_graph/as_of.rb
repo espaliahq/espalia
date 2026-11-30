@@ -4,9 +4,10 @@
 # live units, who was employed and who belonged where. People come back as
 # ids only; callers join names.
 #
-# Incremental disclosure: defaults to `summary` (units with member counts,
-# naming no one). Pass `mode: "full"` for each unit's owners, each person's
-# facts and every membership; only tenant admins and Org Graph editors may.
+# For those who may open the Units view. Incremental disclosure: defaults to
+# `summary` (units with member counts, naming no one). Pass `mode: "full"` for
+# each unit's owners, each person's facts and every membership; only tenant
+# admins and Org Graph editors may.
 # `unit_id` narrows either mode to one unit and the units under it.
 #
 # The read behind [#123](https://github.com/espaliahq/espalia/issues/123).
@@ -25,7 +26,9 @@ class Operations::OrgGraph::AsOf < Operations::Base
               "person's facts (title, level, manager, site, employment) and every membership, and only " \
               "tenant admins and Org Graph editors may ask for it. " \
               "unit_id narrows to that unit and the units under it, counting only the people " \
-              "placed there. People are named by id only."
+              "placed there. People are named by id only. " \
+              "For a tenant admin, an Org Graph editor, and a person who owns a unit or anyone above them in " \
+              "the reporting line."
   category :read
   approval :none
 
@@ -36,10 +39,10 @@ class Operations::OrgGraph::AsOf < Operations::Base
   parameter :mode, String, required: false, allowed: %w[summary full]
   parameter :unit_id, String, required: false, allow_blank: false, schema: { format: "uuid" }
 
-  # @raise [Pundit::NotAuthorizedError] when the caller isn't a member of
-  #   the tenant, or asks for full mode without the right to change the structure
+  # @raise [Pundit::NotAuthorizedError] when the caller may not open the
+  #   Units view, or asks for full mode without the right to change the structure
   def policy_check
-    authorize :org_graph, :show?
+    authorize :org_graph, :show_units?
     authorize_full_mode
   end
 
