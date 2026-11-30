@@ -1,0 +1,69 @@
+# frozen_string_literal: true
+
+require "application_system_test_case"
+
+# An admin whose first HRIS sync stopped finds out why on the HRIS page.
+class HrisFirstSyncSystemTest < ApplicationSystemTestCase
+  setup do
+    @tenant = FactoryBot.create(:tenant, :with_hibob_config)
+    @admin_user = FactoryBot.create(:user)
+    ActsAsTenant.with_tenant(@tenant) { FactoryBot.create(:tenant_user, tenant: @tenant, user: @admin_user, role: :admin) }
+  end
+
+  { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
+    context "at #{viewport}" do
+      setup do
+        page.driver.browser.manage.window.resize_to(*size)
+        sign_in_as(@admin_user)
+      end
+
+      should "say a refused first sync wrote nothing, and link the runbook" do
+        @tenant.note_hris_first_sync_stopped!("refused")
+
+        visit tenant_integration_path("hris")
+
+        within("#first-sync-stopped") do
+          assert_text "The first sync wrote nothing"
+          assert_text "before adding anyone from HiBob"
+          assert_selector "a[href$='#when-the-first-hris-sync-refuses']", text: "Read the runbook"
+        end
+        assert_no_sideways_overflow
+      end
+
+      should "say a first sync stopped waiting, and how to try again" do
+        @tenant.note_hris_first_sync_stopped!("waited")
+
+        visit tenant_integration_path("hris")
+
+        within("#first-sync-stopped") do
+          assert_text "The first sync stopped waiting"
+          assert_text "Press Sync now to try again"
+          assert_selector "a[href$='#when-the-first-hris-sync-waits']", text: "Read the runbook"
+        end
+        assert_no_sideways_overflow
+      end
+    end
+  end
+
+  should "date the stop in the tenant's time zone" do
+    @tenant.update!(time_zone: "Pacific/Auckland")
+    travel_to(Time.utc(2026, 12, 2, 20)) { @tenant.note_hris_first_sync_stopped!("refused") }
+    sign_in_as(@admin_user)
+
+    visit tenant_integration_path("hris")
+
+    assert_selector "#first-sync-stopped", text: "On 3 Dec 2026"
+  end
+
+  should "say nothing once the tenant has synced" do
+    @tenant.note_hris_first_sync_stopped!("refused")
+    @tenant.hris_config.last_synced_at = Time.current
+    @tenant.save!
+    sign_in_as(@admin_user)
+
+    visit tenant_integration_path("hris")
+
+    assert_text "HRIS Integration"
+    assert_no_selector "#first-sync-stopped"
+  end
+end

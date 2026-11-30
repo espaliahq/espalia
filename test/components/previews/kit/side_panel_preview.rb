@@ -7,8 +7,9 @@ class Kit::SidePanelPreview < Lookbook::Preview
   # @param heading toggle
   # @param sticky toggle
   # @param fit_viewport toggle
-  def playground(open: true, narrow: :overlay, heading: true, sticky: false, fit_viewport: false)
-    side_panel(id: "playground-panel", open:, narrow: narrow.to_sym, heading:, sticky:, fit_viewport:)
+  # @param closed_when_narrow toggle
+  def playground(open: true, narrow: :overlay, heading: true, sticky: false, fit_viewport: false, closed_when_narrow: false)
+    side_panel(id: "playground-panel", open:, narrow: narrow.to_sym, heading:, sticky:, fit_viewport:, closed_when_narrow:)
   end
 
   # @!group States
@@ -21,6 +22,11 @@ class Kit::SidePanelPreview < Lookbook::Preview
   # Closed, so the main column takes the full width
   def closed
     side_panel(id: "closed-panel", open: false, narrow: :overlay)
+  end
+
+  # Open beside the main column; below lg it starts closed until the viewer opens it
+  def closed_when_narrow
+    side_panel(id: "closed-when-narrow-panel", open: true, narrow: :overlay, closed_when_narrow: true)
   end
 
   # Below lg it sits under the main column instead

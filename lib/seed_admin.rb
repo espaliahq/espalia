@@ -37,14 +37,8 @@ class SeedAdmin
       return existing
     end
 
-    if (user = email && User.find_by(email: email))
-      promoted = User.transaction do
-        if user.lock!(User::CREDENTIALS_LOCK).unvouched?
-          raise ArgumentError, "#{email} has an account with no tenant membership that isn't a global admin, so the seed " \
-                               "won't promote it. Run bin/rails admin:create with EMAIL and PASSWORD instead."
-        end
-        user.update!(global_admin: true, global_admin_source: "seed") unless user.global_admin?
-      end
+    user, promoted = User.transaction { promote(email) } if email
+    if user
       output.puts "Promoted #{user.email} to global admin" if promoted
       output.puts "Admin user #{user.email} already exists"
       return user
@@ -66,4 +60,19 @@ class SeedAdmin
     end
     user
   end
+
+  # @return [Array(User, Boolean), nil] the account and whether it was promoted;
+  #   nil when no account holds the address
+  def self.promote(email)
+    user = User.lock_by_email(email) or return
+    if user.unvouched?
+      raise ArgumentError, "#{email} has an account with no tenant membership that isn't a global admin, so the seed " \
+                           "won't promote it. Run bin/rails admin:create with EMAIL and PASSWORD instead."
+    end
+    return [ user, false ] if user.global_admin?
+
+    user.update!(global_admin: true, global_admin_source: "seed")
+    [ user, true ]
+  end
+  private_class_method :promote
 end

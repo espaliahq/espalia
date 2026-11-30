@@ -18,13 +18,21 @@ class HrisSyncJob < ApplicationJob
 
   retry_on Hris::Hibob::Errors::RateLimitError, wait: :polynomially_longer, attempts: 5
   retry_on Hris::Hibob::Errors::ApiError, wait: :polynomially_longer, attempts: 3
+  # A first sync waits out a rebuild or another job holding off its cut-over.
+  retry_on Hris::SyncDeferred, wait: 10.minutes, attempts: 6 do |job, error|
+    tenant = job.arguments.first.reload
+    tenant.note_hris_first_sync_stopped!("waited") if tenant.hris_first_sync?
+    Rails.logger.error("[HrisSyncJob] Sync stopped waiting for tenant #{tenant.id}: #{error.message}")
+  end
 
   discard_on Hris::Hibob::Errors::AuthenticationError do |job, error|
     Rails.logger.error("[HrisSyncJob] Auth failed for tenant #{job.arguments.first.id}: #{error.message}")
   end
 
   discard_on Hris::SyncRefused do |job, error|
-    Rails.logger.warn("[HrisSyncJob] Sync refused for tenant #{job.arguments.first.id}: follow #{error.runbooks.join(', then ')}")
+    tenant = job.arguments.first.reload
+    tenant.note_hris_first_sync_stopped!("refused") if tenant.hris_first_sync?
+    Rails.logger.error("[HrisSyncJob] Sync refused for tenant #{tenant.id}: #{error.message}")
   end
 
   # @param tenant [Tenant] the tenant to sync

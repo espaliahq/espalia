@@ -169,6 +169,14 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         assert_equal Hris::SyncRefused.for(@tenant).message, flash[:alert]
         assert_includes flash[:alert], Hris::SyncRefused::PEOPLE_RUNBOOK
       end
+
+      should "queue a tenant's first sync, which cuts it over itself" do
+        @person.update_columns(hris_source: nil)
+
+        assert_enqueued_with(job: HrisSyncJob) do
+          post sync_tenant_integration_path("hris")
+        end
+      end
     end
 
     context "GET /integrations/hris and the refused sync" do
@@ -180,6 +188,15 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         assert_select "[data-sync-refused]", text: /#{Regexp.escape(Hris::SyncRefused::PERSON_DEVELOPMENT_RUNBOOK)}/
         assert_select "[data-sync-refused]", text: /#{Regexp.escape(Hris::SyncRefused::PEOPLE_RUNBOOK)}/, count: 0
         assert_select "button[type=submit][disabled]", text: "Sync now"
+      end
+
+      should "show no notice and enable Sync now before the tenant's first sync" do
+        @person.update_columns(hris_source: nil)
+
+        get tenant_integration_path("hris")
+
+        assert_select "[data-sync-refused]", count: 0
+        assert_select "button[type=submit]:not([disabled])", text: "Sync now"
       end
 
       should "show no notice and enable Sync now once the tenant is fed" do

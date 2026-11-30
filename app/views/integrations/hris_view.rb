@@ -39,6 +39,7 @@ class Views::Integrations::HrisView < Views::Base
   #   titles, and whether a level column is configured — see
   #   {Views::Integrations::HrisMappingModal}
   # @param sync_issues [Array<HrisSyncIssue::Row>]
+  # @param first_sync_stopped [String, nil] {Tenant#hris_first_sync_stopped}
   # @param can_edit_mappings [Boolean]
   # @param hris_connected [Boolean] whether the level field picker can read the HRIS
   # @param user [User, nil]
@@ -46,7 +47,7 @@ class Views::Integrations::HrisView < Views::Base
   # @param tenants [Array<Tenant>]
   def initialize(hris_config:, hris_secrets_stored:, person_rows:, role_mapping_rows:,
                  form_config: nil, can_edit_connection: false, errors: [],
-                 unmapped_titles: [], sync_issues: [], mapping_options: {}, can_edit_mappings: false,
+                 unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, mapping_options: {}, can_edit_mappings: false,
                  hris_connected: false, user: nil, current_tenant: nil, tenants: [])
     @hris_config = hris_config
     @hris_secrets_stored = hris_secrets_stored
@@ -57,6 +58,7 @@ class Views::Integrations::HrisView < Views::Base
     @role_mapping_rows = role_mapping_rows
     @unmapped_titles = unmapped_titles
     @sync_issues = sync_issues
+    @first_sync_stopped = first_sync_stopped
     @mapping_options = mapping_options
     @can_edit_mappings = can_edit_mappings
     @hris_connected = hris_connected
@@ -73,6 +75,7 @@ class Views::Integrations::HrisView < Views::Base
       div(class: "max-w-6xl mx-auto space-y-10",
           data: { controller: "modal", action: "keydown.esc@window->modal#escape" }) do
         page_header
+        first_sync_stopped_alert
         configuration_section
         connection_settings_section if @can_edit_connection
         sync_issues_section
@@ -103,6 +106,44 @@ class Views::Integrations::HrisView < Views::Base
         plain "Sync employee data from your HRIS to keep people, roles, and levels up to date."
       end
     end
+  end
+
+  # ── First sync ──
+
+  RUNBOOK = "https://github.com/espaliahq/espalia/blob/main/docs/runbooks/org-graph-people-cutover.md"
+
+  def first_sync_stopped_alert
+    return unless @first_sync_stopped
+
+    refused = @first_sync_stopped == "refused"
+    render Components::Kit::Alert.new(
+      tone: refused ? :danger : :warning, id: "first-sync-stopped",
+      title: refused ? "The first sync wrote nothing" : "The first sync stopped waiting"
+    ) do |alert|
+      alert.action do
+        a(href: "#{RUNBOOK}##{refused ? 'when-the-first-hris-sync-refuses' : 'when-the-first-hris-sync-waits'}",
+          class: "underline") { "Read the runbook" }
+      end
+      plain refused ? first_sync_refused_text : first_sync_waited_text
+    end
+  end
+
+  def first_sync_refused_text
+    "On #{first_sync_stopped_on}, before adding anyone from #{provider_label}, the sync tried to move the people " \
+      "already in this workspace onto the Org Graph. That step refused, so the sync stopped and wrote nothing. " \
+      "Every sync will stop the same way until someone follows the runbook."
+  end
+
+  def first_sync_waited_text
+    "On #{first_sync_stopped_on}, the first sync gave up after trying for about an hour. Another job was working on this " \
+      "workspace's people, or the Org Graph was being rebuilt. Press Sync now to try again."
+  end
+
+  def first_sync_stopped_on
+    stopped_at = @hris_config.first_sync_stopped_at
+    return "its last run" unless stopped_at
+
+    (@current_tenant ? @current_tenant.today(at: stopped_at) : stopped_at.to_date).strftime("%-d %b %Y")
   end
 
   # ── Configuration ──

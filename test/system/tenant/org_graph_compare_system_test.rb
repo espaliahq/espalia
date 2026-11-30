@@ -80,7 +80,7 @@ class Tenant::OrgGraphCompareSystemTest < ApplicationSystemTestCase
 
       rename = ActsAsTenant.with_tenant(@tenant) { OrgUnitActivity.for_unit(@org[:platform]).first }
       click_selector_with_js_fallback(
-        "##{Views::Tenant::OrgGraph::Sidebar::ID} form:has(input[name='entry_id'][value='#{rename.id}']) button",
+        "##{Views::Tenant::OrgGraph::ActivitySidebar::ID} form:has(input[name='entry_id'][value='#{rename.id}']) button",
         expect_text: "Changed back."
       )
       assert_text "What changed"

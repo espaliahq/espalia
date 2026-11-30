@@ -88,6 +88,16 @@ class PersonTest < ActiveSupport::TestCase
       assert_equal user, person.ensure_user!
     end
 
+    should "raise any other validation failure of the account it creates" do
+      person = create(:person, tenant: @tenant, email: "newbie@example.com")
+      refuse = ->(account) { account.errors.add(:password, :too_short) }
+      User.set_callback(:validate, :before, refuse)
+
+      assert_raises(ActiveRecord::RecordInvalid) { person.ensure_user! }
+    ensure
+      User.skip_callback(:validate, :before, refuse)
+    end
+
     should "provision a user + membership for a person who has none" do
       person = create(:person, tenant: @tenant, email: "Newbie@Example.com")
       account = nil
