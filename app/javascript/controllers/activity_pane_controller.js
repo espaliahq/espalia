@@ -81,7 +81,11 @@ export default class extends BaseController {
     // entries; below lg its overlay acts as a screen of its own: Back and
     // Escape close it, and focus moves in. Off, each toggle pushes an entry,
     // as the calibration log panes still expect until they move onto the Kit.
-    screen: { type: Boolean, default: false }
+    screen: { type: Boolean, default: false },
+    // Below lg, start closed unless the URL or cookie chose, and close when a
+    // link outside the overlay leaves the page. The page renders the pane
+    // hidden there (max-lg:hidden) until connect decides.
+    closedWhenNarrow: { type: Boolean, default: false }
   }
 
   #leaving = false
@@ -94,6 +98,7 @@ export default class extends BaseController {
 
     // Turbo's snapshot of a page left mid-fade keeps that fade's classes.
     this.paneTarget.classList.remove(...FADE_CLASSES)
+    if (this.closedWhenNarrowValue) this.#settleNarrowStart(initialState)
     useTransition(this, { element: this.paneTarget, ...FADE, hiddenClass: "hidden", transitioned: initialState === "open" })
 
     useClickOutside(this, { element: this.paneTarget })
@@ -163,6 +168,11 @@ export default class extends BaseController {
     if (this.#visualState() !== "open") return
     if (somethingElseIsOpen()) return
     if (event.target.closest("[data-action*='activity-pane#toggle']")) return
+    // Stepping back in history here would race the visit the link starts.
+    if (this.closedWhenNarrowValue && event.target.closest("a[href]")) {
+      this.#writeCookie("closed")
+      return
+    }
     this.#commit("closed")
   }
 
@@ -177,7 +187,15 @@ export default class extends BaseController {
     const cookie = this.#readCookie()
     if (cookie === "open" || cookie === "closed") return cookie
 
+    if (this.closedWhenNarrowValue && window.innerWidth < MOBILE_BREAKPOINT) return "closed"
     return this.defaultStateValue === "open" ? "open" : "closed"
+  }
+
+  // The server can't see the width, so it renders an open pane hidden below
+  // lg; once the state is known, `hidden` alone says whether it shows.
+  #settleNarrowStart(state) {
+    this.paneTarget.classList.toggle("hidden", state !== "open")
+    this.paneTarget.classList.remove("max-lg:hidden")
   }
 
   #visualState() {

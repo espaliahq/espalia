@@ -68,7 +68,10 @@ class Components::Kit::SidePanel < Components::Base
   # @param sticky [Boolean] keep the panel in view on lg+ as the page scrolls
   # @param fit_viewport [Boolean] cap a sticky panel's height at the room left below its top,
   #   for a page whose header grows, shrinks and scrolls away
-  def initialize(id:, title:, open:, cookie:, url_key:, narrow: :overlay, heading: true, sticky: false, fit_viewport: false)
+  # @param closed_when_narrow [Boolean] below lg, start closed until the viewer chooses, and close
+  #   when they follow a link outside the overlay, so a panel open by default never covers the page
+  def initialize(id:, title:, open:, cookie:, url_key:, narrow: :overlay, heading: true, sticky: false, fit_viewport: false,
+                 closed_when_narrow: false)
     @id = id
     @title = title
     @open = open
@@ -78,6 +81,7 @@ class Components::Kit::SidePanel < Components::Base
     @heading = heading
     @sticky = sticky
     @fit_viewport = fit_viewport
+    @closed_when_narrow = closed_when_narrow
   end
 
   def view_template(&)
@@ -126,6 +130,14 @@ class Components::Kit::SidePanel < Components::Base
 
   def state = @open ? "open" : "closed"
 
+  # An open panel that may start closed below lg stays hidden there until the
+  # controller decides, so a phone never sees it flash.
+  def visibility
+    return "hidden" unless @open
+
+    "max-lg:hidden" if @closed_when_narrow
+  end
+
   def controller_data
     { controller: "activity-pane",
       activity_pane_cookie_value: @cookie,
@@ -133,6 +145,7 @@ class Components::Kit::SidePanel < Components::Base
       activity_pane_default_state_value: state,
       activity_pane_dismiss_outside_value: @narrow[:dismiss_outside].to_s,
       activity_pane_fit_viewport_value: (@fit_viewport.to_s if @fit_viewport),
+      activity_pane_closed_when_narrow_value: ("true" if @closed_when_narrow),
       activity_pane_screen_value: "true",
       action: "keydown.esc@window->activity-pane#escape:capture" }.compact
   end
@@ -145,7 +158,7 @@ class Components::Kit::SidePanel < Components::Base
   end
 
   def panel
-    aside(id: @id, class: [ PANEL, @narrow[:panel], (STICKY if @sticky), ("hidden" unless @open) ], tabindex: "-1",
+    aside(id: @id, class: [ PANEL, @narrow[:panel], (STICKY if @sticky), visibility ], tabindex: "-1",
           aria: @heading ? { labelledby: "#{@id}-title" } : { label: @title },
           data: { activity_pane_target: "pane", pane_state: state }) do
       if @heading
