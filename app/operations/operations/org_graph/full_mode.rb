@@ -2,7 +2,7 @@
 
 # Full mode on the Org Graph's history reads names each person's facts and
 # memberships, so only those who may change the structure read it. Summary
-# stays open to every member.
+# is open to those who may open the Units view.
 module Operations::OrgGraph::FullMode
   REFUSAL = "Full mode is open to tenant admins and Org Graph editors."
 
