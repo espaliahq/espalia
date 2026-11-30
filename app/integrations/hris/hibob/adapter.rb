@@ -64,8 +64,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   #   :split_units (mirrored units whose people sit under different parents),
   #   :units_in_structures (mirrored units whose parent lies inside a unit's own structure)
   # @raise [Hris::SyncRefused] when a first sync's cut-over refuses
-  # @raise [ProjectionVersion::Rebuilding] when a first sync meets a rebuild it plans from
-  # @raise [Hris::SyncDeferred] when a first sync meets another job holding off the cut-over
+  # @raise [Hris::SyncDeferred] when a first sync meets a rebuild, or another job holding off the cut-over
   def sync_people
     @sync_correlation_id = correlation_id.presence || SecureRandom.uuid_v7
     unless_structure_rebuilding do |writable|

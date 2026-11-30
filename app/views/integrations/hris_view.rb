@@ -130,8 +130,8 @@ class Views::Integrations::HrisView < Views::Base
 
   def first_sync_refused_text
     "On #{first_sync_stopped_on}, before adding anyone from #{provider_label}, the sync tried to move the people " \
-      "already in this workspace onto the Org Graph. That would have changed some of their details, so it " \
-      "stopped and wrote nothing. Every sync will stop the same way until someone follows the runbook."
+      "already in this workspace onto the Org Graph. That step refused, so the sync stopped and wrote nothing. " \
+      "Every sync will stop the same way until someone follows the runbook."
   end
 
   def first_sync_waited_text
