@@ -262,13 +262,14 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
       assert_equal 2, @rereads, "one for the level's hand-back, one for its members"
     end
 
-    should "refuse a caller whose admin role was taken away after their account was read, writing nothing" do
+    should "refuse a caller whose admin role was taken away after the level was handed back, placing no member" do
       actor = admin_actor
       fingerprint = handover.compare_handback.fingerprint
-      TenantUser.where(id: actor.tenant_user.id).update_all(role: "member")
       before = Rails.configuration.event_store.read.backward.limit(1).first.event_id
 
-      assert_raises(OrgGraph::Authorization::Refused) { handover.hand_back!(fingerprint:, actor:) }
+      after_hand_back_level(-> { TenantUser.where(id: actor.tenant_user.id).update_all(role: "member") }) do
+        assert_raises(OrgGraph::Authorization::Refused) { handover.hand_back!(fingerprint:, actor:) }
+      end
       assert_empty written_since(before)
     end
 
@@ -329,6 +330,18 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
     reread = actor.method(:reread)
     actor.stub(:reread, -> { rereads += 1; reread.call }) { yield }
     rereads
+  end
+
+  # Runs the change once the structure's hand-back has passed its own check,
+  # so only the members' check can catch it.
+  def after_hand_back_level(change)
+    original = OrgGraph::StructureCommandHandler.instance_method(:hand_back_level)
+    OrgGraph::StructureCommandHandler.define_method(:hand_back_level) do |*args, **options|
+      original.bind_call(self, *args, **options).tap { change.call }
+    end
+    yield
+  ensure
+    OrgGraph::StructureCommandHandler.define_method(:hand_back_level, original)
   end
 
   # @return [Integer] how many memberships the block placed through a person's handler
