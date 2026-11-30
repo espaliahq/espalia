@@ -155,7 +155,7 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
     as_tenant do
       handler = OrgGraph::CommandHandler.new(actor: SYSTEM)
       handler.change_title(@ada.id, "Senior Engineer", **ESPALIA, effective_on: "2026-02-10")
-      handler.change_manager(@ada.id, @owner.id, **ESPALIA, effective_on: "2026-02-05")
+      handler.change_manager(@ada.id, @member.id, **ESPALIA, effective_on: "2026-02-05")
     end
     editor = context_for(@editor, org_graph_editor: true)
     one_day = { from: "2026-02-09", to: "2026-02-10" }
