@@ -21,7 +21,8 @@ class Operations::OrgGraph::Activity < Operations::Base
               "read from the Org Graph's history as it stood that day and counted toward the page with " \
               "the groups; these never change back here. An admin or Org Graph editor sees which owner's " \
               "reporting line the change reached and who supplied it; anyone else sees only that who " \
-              "may change this structure changed, and when, with no person or provider."
+              "may change this structure changed, and when, with no person or provider, one entry for " \
+              "the changes in a row that took effect on the same day."
   category :read
   approval :none
 

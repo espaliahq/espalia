@@ -239,13 +239,13 @@ class OrgGraph::ActivityFeed
     entry.after ? "Moved #{person} in from #{other}" : "Moved #{person} out to #{other}"
   end
 
-  # A full reader sees a part per change; any other reader sees one entry
-  # for the changes learned together with the same date, so those merge
+  # A full reader sees an entry per change. Any other reader sees one entry
+  # for the changes in a row that took effect on the same day, so those merge
   # before the page is cut and a page holds what the reader sees.
   def line_keys
     return [] if organisation?
 
-    key = change_back? ? :event_id.to_proc : ->(change) { [ change.effective_on, change.learned_at ] }
+    key = change_back? ? ->(change) { [ change.event_id, change.person_id, change.effective_on ] } : :effective_on.to_proc
     limit = depth
     loop do
       changes = OrgGraph::ReportingLineChanges.new(unit:, limit:).to_a
@@ -256,7 +256,22 @@ class OrgGraph::ActivityFeed
     end
   end
 
-  def line_key(changes) = LineKey.new(cause_id: "#{LINE_CAUSE}#{changes.first.event_id}", learned_at: changes.first.learned_at, changes:)
+  def line_key(changes)
+    LineKey.new(cause_id: change_back? ? full_cause(changes.first) : short_cause(changes), learned_at: changes.map(&:learned_at).max, changes:)
+  end
+
+  # Names the change by its event, and tells apart the people one event
+  # changed without naming them: a keyed digest, so a forgotten person's id
+  # can't be matched against it.
+  def full_cause(change)
+    "#{LINE_CAUSE}#{change.event_id}-#{OpenSSL::HMAC.hexdigest('SHA256', Rails.application.secret_key_base, "#{change.person_id}/#{change.effective_on}")[0, 16]}"
+  end
+
+  # Opaque, so a reader shown only that something changed learns no event.
+  # It digests the oldest change, which later ones joining the entry keep.
+  def short_cause(changes)
+    "#{LINE_CAUSE}#{Digest::SHA256.hexdigest("#{unit.id}/#{changes.first.effective_on}/#{changes.last.event_id}")[0, 16]}"
+  end
 
   def line_items(keys) = change_back? ? full_line_items(keys) : keys.map { short_line_item(it) }
 
@@ -264,22 +279,22 @@ class OrgGraph::ActivityFeed
   def full_line_items(keys)
     return [] if keys.empty?
 
-    owners = Person.where(id: keys.flat_map { it.changes.sole.owner_ids }).index_by(&:id)
+    owners = Person.where(id: keys.flat_map { |key| key.changes.flat_map(&:owner_ids) }).index_by(&:id)
     refusal = self.class.line_refusal(OrgFactProvider.provider_for("manager"))
     keys.map do |key|
-      change = key.changes.sole
-      parts = change.owner_ids.map { |owner_id| [ owners[owner_id]&.then { it unless it.forgotten? }, owner_id ] }
-                    .uniq { |owner, owner_id| reached_part(change, owner, owner_id) }
-                    .map do |owner, owner_id|
-        by = HrisConfig.provider_label(change.provider || OrgGraph::StructureAggregate::ESPALIA)
-        line_part(change, full_description(change, owner, owner_id), part: reached_part(change, owner, owner_id), owner:, by:, refusal:)
+      change = key.changes.first
+      by = HrisConfig.provider_label(change.provider || OrgGraph::StructureAggregate::ESPALIA)
+      parts = key.changes.flat_map(&:owner_ids).uniq.map { |owner_id| [ owners[owner_id]&.then { it unless it.forgotten? }, owner_id ] }
+                 .uniq { |owner, owner_id| reached_part(change, owner, owner_id) }
+                 .map do |owner, owner_id|
+        line_part(key, full_description(change, owner, owner_id), part: reached_part(change, owner, owner_id), owner:, by:, refusal:)
       end
       line_item(parts, refusal)
     end
   end
 
   def short_line_item(key)
-    line_item([ line_part(key.changes.first, LINE_SHORT, part: "short", owner: nil, by: nil, refusal: READER_REFUSAL) ], READER_REFUSAL)
+    line_item([ line_part(key, LINE_SHORT, part: "short", owner: nil, by: nil, refusal: READER_REFUSAL) ], READER_REFUSAL)
   end
 
   # A forgotten owner is named only as a former member, never by id.
@@ -289,9 +304,9 @@ class OrgGraph::ActivityFeed
     "#{line.upcase_first} changed, so who may change this structure changed"
   end
 
-  def line_part(change, description, part:, owner:, by:, refusal:)
-    entry = LineEntry.new(id: "#{LINE_CAUSE}#{change.event_id}-#{part}", cause_id: "#{LINE_CAUSE}#{change.event_id}", person_id: owner&.id, person: owner,
-                          effective_on: change.effective_on, learned_at: change.learned_at)
+  def line_part(key, description, part:, owner:, by:, refusal:)
+    entry = LineEntry.new(id: "#{key.cause_id}-#{part}", cause_id: key.cause_id, person_id: owner&.id, person: owner,
+                          effective_on: key.changes.first.effective_on, learned_at: key.learned_at)
     Part.new(entry:, description:, by:, refusal:)
   end
 

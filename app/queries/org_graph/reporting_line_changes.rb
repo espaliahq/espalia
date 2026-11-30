@@ -82,7 +82,7 @@ class OrgGraph::ReportingLineChanges
       WHERE h.nth > 1 AND h.manager_before IS DISTINCT FROM h.manager_id
     )
     SELECT c.event_id, c.subject_id AS person_id, array_to_string(reached.owner_ids, ',') AS owner_ids, c.effective_from AS effective_on, c.learned_at, c.provider
-    FROM (SELECT * FROM changes ORDER BY learned_at DESC, effective_from DESC, event_id) c
+    FROM (SELECT * FROM changes ORDER BY learned_at DESC, effective_from DESC, event_id, subject_id) c
     CROSS JOIN LATERAL (
       WITH RECURSIVE
       above(unit_id, path) AS (
@@ -123,7 +123,7 @@ class OrgGraph::ReportingLineChanges
       SELECT array_agg(DISTINCT owner_id ORDER BY owner_id) AS owner_ids FROM line WHERE person_id = c.subject_id
     ) reached
     WHERE reached.owner_ids IS NOT NULL
-    ORDER BY c.learned_at DESC, c.effective_from DESC, c.event_id
+    ORDER BY c.learned_at DESC, c.effective_from DESC, c.event_id, c.subject_id
     LIMIT :limit
   SQL
   private_constant :STATEMENT
@@ -144,7 +144,7 @@ class OrgGraph::ReportingLineChanges
     @limit = limit
   end
 
-  # @return [Array<Change>] newest learned first, then latest in effect, then by event
+  # @return [Array<Change>] newest learned first, then latest in effect, then by event and person
   def to_a
     @to_a ||= OrgFactPeriod.connection.select_all(sql).map do |row|
       Change.new(event_id: row["event_id"], person_id: row["person_id"],

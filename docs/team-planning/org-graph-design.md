@@ -466,8 +466,10 @@ has enough for the page. The dated walks stop at a cycle and at 64 steps.
 The entry has no activity row. The feed derives it when it is read and merges it with the
 groups by when the Org Graph learned it, newest first, then cuts the page: 25 entries a page,
 groups and changes together. A group learned at the same moment as a change goes first. For
-a reader who sees only that who may change it changed, changes that took effect and were
-learned together merge into one entry before the cut. A unit with no reporting-line changes
+a reader who sees only that who may change it changed, changes in a row that took effect on
+the same day merge into one entry before the cut, however far apart the Org Graph learned
+them. That entry shows the day and the latest time learned, and its id is an opaque digest
+that names no event. A unit with no reporting-line changes
 pages exactly as its groups alone do. It can't
 be changed back: its cause never matches an activity cause, and the entry says to change the
 reporting line itself, in its provider when that isn't Espalia. An admin or Org Graph editor reads whose line changed and who

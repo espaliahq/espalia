@@ -82,6 +82,19 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     assert_equal [ 1, 2, 3 ].map { causes > it * 25 }, pages.map { it[:next_page] }
   end
 
+  should "page the organisation's activity exactly as main does" do
+    ActsAsTenant.with_tenant(@tenant) do
+      grants = AccountGrants::CommandHandler.new
+      30.times { grants.add(:org_graph_editor, create(:tenant_user, tenant: @tenant)) }
+    end
+
+    pages = [ 1, 2 ].map { call({ page: it }) }
+    alone = ActsAsTenant.with_tenant(@tenant) { [ 1, 2 ].map { OrgUnitActivity.feed(nil, page: it).map(&:cause_id) } }
+
+    assert_equal alone, pages.map { |page| page[:groups].map { it[:cause_id] } }
+    assert_equal [ true, false ], pages.map { it[:next_page] }
+  end
+
   should "refuse a unit the Org Graph doesn't hold" do
     assert_raises(Operations::Base::ParameterError) { call({ unit_id: SecureRandom.uuid_v7 }) }
   end
@@ -199,17 +212,75 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
       assert_equal ids.uniq, ids
     end
 
-    should "show the owner each same-day change in its own place when the Org Graph learned them apart" do
+    should "show the owner one entry for same-day changes in a row, however far apart they were learned" do
       travel 1.hour
       ActsAsTenant.with_tenant(@tenant) do
         manage(:ada, :dot, "2026-01-05")
         manage(:ada, :ezra, "2026-03-01")
       end
+      latest = ActsAsTenant.with_tenant(@tenant) { OrgGraph::ReportingLineChanges.new(unit: OrgUnit.find(@org[:payments]), limit: 10).to_a }
+
+      short = line_groups(call({ unit_id: @org[:payments] }, tenant_user: @owner)).sole
+
+      assert_equal [ 2, 1 ], [ latest.size, short[:parts].size ]
+      assert_equal [ "2026-03-01", latest.map(&:learned_at).max.iso8601 ], short.values_at(:effective_on, :learned_at)
+    end
+
+    should "keep the owner's entries apart for changes on different days" do
+      travel 1.hour
+      manage(:brook, :cyril, "2026-04-01")
 
       short = line_groups(call({ unit_id: @org[:payments] }, tenant_user: @owner))
 
-      assert_equal 2, short.size
-      assert_equal [ "2026-03-01" ], short.map { it[:effective_on] }.uniq
+      assert_equal %w[2026-04-01 2026-03-01], short.map { it[:effective_on] }
+      assert_equal short.map { it[:cause_id] }.uniq, short.map { it[:cause_id] }
+    end
+
+    should "give the owner an opaque handle that names no event or person, the same on every read" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @structure.add_unit_owner(@org[:payments], @org[:dot].id, effective_on: "2026-01-05")
+        manage(:dot, :ezra, "2026-01-05")
+        manage(:dot, :cyril, "2026-03-01")
+      end
+      ids = ActsAsTenant.with_tenant(@tenant) do
+        Rails.configuration.event_store.read.to_a.map(&:event_id) + OrgFactPeriod.pluck(:event_id) + Person.pluck(:id)
+      end.compact.uniq
+
+      first, again = 2.times.map { line_groups(call({ unit_id: @org[:payments] }, tenant_user: @owner)).sole }
+      json = first.to_json
+
+      assert_equal first, again
+      assert_match(/\Areporting-line-\h{16}\z/, first[:cause_id])
+      assert_empty ids.select { json.include?(it) }
+      assert_not_includes json, "provider"
+      first[:parts].each { |part| assert_equal [ nil, nil, nil ], part.values_at(:person_id, :person_name, :by) }
+      assert_nil first[:by]
+    end
+
+    should "give each person one event changed an entry of their own, in a stable order across a page break" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @structure.add_unit_owner(@org[:payments], @org[:dot].id, effective_on: "2026-01-05")
+        manage(:dot, :ezra, "2026-01-05")
+        manage(:dot, :cyril, "2026-03-01")
+        brooks = OrgFactPeriod.where(subject_id: @org[:brook].id, fact: "manager", effective_from: "2026-03-01").pick(:event_id, :learned_at)
+        OrgFactPeriod.where(subject_id: @org[:dot].id, fact: "manager", effective_from: "2026-03-01")
+                     .update_all(event_id: brooks.first, learned_at: brooks.last)
+      end
+      travel 1.hour
+      ActsAsTenant.with_tenant(@tenant) do
+        23.times { |i| @structure.rename_unit(@org[:payments], "Payments #{i}", effective_on: "2026-04-01") }
+      end
+
+      reads = 2.times.map { [ 1, 2 ].map { call({ unit_id: @org[:payments], page: it }) } }
+      first, second = reads.first
+      lines = line_groups(first) + line_groups(second)
+
+      assert_equal reads.first, reads.last
+      assert_equal [ 1, 1 ], [ line_groups(first).size, line_groups(second).size ]
+      assert_equal first[:groups].last, line_groups(first).sole
+      assert_equal second[:groups].first, line_groups(second).sole
+      assert_equal [ "Brook Tamsin", "Dot Fennick" ], lines.map { it[:parts].sole[:person_name] }.sort
+      assert_equal lines.map { it[:cause_id] }.uniq, lines.map { it[:cause_id] }
     end
 
     should "refuse to change a derived entry back, by its id or by its cause" do
