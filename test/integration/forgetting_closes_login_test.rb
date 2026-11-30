@@ -93,6 +93,16 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
       member(@tenant, @account, person: @leaver)
     end
 
+    should "still be admitted to the other tenant" do
+      sign_in("colleague@example.com")
+
+      forget_due
+
+      get root_path
+      assert_response :success
+      assert_equal @other.id, session[:current_tenant_id]
+    end
+
     should "keep its password and session and lose only this tenant's MCP access" do
       here = mcp_credentials(@account, @tenant)
       there = mcp_credentials(@account, @other)
@@ -109,6 +119,26 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
       call_mcp(there.first)
       assert_response :success
     end
+  end
+
+  should "clear a login whose only other membership was forgotten" do
+    other = create(:tenant)
+    elsewhere = member(other, @account)
+    member(@tenant, @account, person: @leaver)
+    TenantUser.unscoped.where(id: elsewhere.id).update_all(forgotten_at: Time.current, user_id: nil)
+
+    forget_due
+
+    assert_match(/@forgotten\.invalid\z/, @account.reload.email)
+  end
+
+  # Sign-in admits a login to a tenant through its tenant_users rows, and the
+  # default scope's forgotten_at is the only state that bars one. A new column
+  # that could bar entry must be checked by the forget's member_elsewhere? too.
+  should "find no tenant_users state but forgotten_at that bars entry" do
+    assert_equal({ "forgotten_at" => nil }, TenantUser.where(nil).where_values_hash)
+    assert_equal %w[created_at forgotten_at id org_graph_editor person_id role slack_user_id
+                    team_planner tenant_id updated_at user_id], TenantUser.column_names.sort
   end
 
   should "keep a global admin's password and end only this tenant's MCP access" do
