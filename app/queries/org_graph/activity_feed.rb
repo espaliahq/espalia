@@ -261,17 +261,19 @@ class OrgGraph::ActivityFeed
   end
 
   # Names the change by its event, and tells apart the people one event
-  # changed without naming them: a keyed digest, so a forgotten person's id
-  # can't be matched against it.
-  def full_cause(change)
-    "#{LINE_CAUSE}#{change.event_id}-#{OpenSSL::HMAC.hexdigest('SHA256', Rails.application.secret_key_base, "#{change.person_id}/#{change.effective_on}")[0, 16]}"
-  end
+  # changed without naming them: keyed, so a forgotten person's id can't be
+  # matched against it.
+  def full_cause(change) = "#{LINE_CAUSE}#{change.event_id}-#{line_digest("#{change.person_id}/#{change.effective_on}")}"
 
-  # Opaque, so a reader shown only that something changed learns no event.
-  # It digests the oldest change, which later ones joining the entry keep.
-  def short_cause(changes)
-    "#{LINE_CAUSE}#{Digest::SHA256.hexdigest("#{unit.id}/#{changes.first.effective_on}/#{changes.last.event_id}")[0, 16]}"
-  end
+  # Keyed, so a reader shown only that something changed can't confirm an
+  # event against it. It digests the run's oldest change, which separates two
+  # runs on the same day and survives newer changes joining. Not a durable
+  # handle: a backdated correction that drops that change gives a new one.
+  def short_cause(changes) = "#{LINE_CAUSE}#{line_digest("#{unit.id}/#{changes.first.effective_on}/#{changes.last.event_id}")}"
+
+  def line_digest(text) = OpenSSL::HMAC.hexdigest("SHA256", self.class.line_key_secret, text)[0, 16]
+
+  def self.line_key_secret = @line_key_secret ||= Rails.application.key_generator.generate_key("org-graph-reporting-line")
 
   def line_items(keys) = change_back? ? full_line_items(keys) : keys.map { short_line_item(it) }
 

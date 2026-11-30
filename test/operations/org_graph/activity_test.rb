@@ -82,7 +82,7 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     assert_equal [ 1, 2, 3 ].map { causes > it * 25 }, pages.map { it[:next_page] }
   end
 
-  should "page the organisation's activity exactly as main does" do
+  should "page the organisation's activity as its groups alone page" do
     ActsAsTenant.with_tenant(@tenant) do
       grants = AccountGrants::CommandHandler.new
       30.times { grants.add(:org_graph_editor, create(:tenant_user, tenant: @tenant)) }
@@ -233,6 +233,20 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
       short = line_groups(call({ unit_id: @org[:payments] }, tenant_user: @owner))
 
       assert_equal %w[2026-04-01 2026-03-01], short.map { it[:effective_on] }
+      assert_equal short.map { it[:cause_id] }.uniq, short.map { it[:cause_id] }
+    end
+
+    should "give the owner two entries, each its own id, for same-day runs a change on another day splits" do
+      ActsAsTenant.with_tenant(@tenant) { @structure.add_unit_owner(@org[:payments], @org[:dot].id, effective_on: "2026-01-05") }
+      manage(:dot, :ezra, "2026-01-05")
+      travel 1.hour
+      manage(:brook, :cyril, "2026-04-01")
+      travel 1.hour
+      manage(:dot, :cyril, "2026-03-01")
+
+      short = line_groups(call({ unit_id: @org[:payments] }, tenant_user: @owner))
+
+      assert_equal %w[2026-03-01 2026-04-01 2026-03-01], short.first(3).map { it[:effective_on] }
       assert_equal short.map { it[:cause_id] }.uniq, short.map { it[:cause_id] }
     end
 
