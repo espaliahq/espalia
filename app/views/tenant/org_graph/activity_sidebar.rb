@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# The opened unit's activity (#137), in the Units view's sidebar: a group per
+# The opened unit's activity ([#137](https://github.com/espaliahq/espalia/issues/137)), in the Units view's side panel: a group per
 # cause, newest first, saying who made it, what it did, when it took effect
 # and when the Org Graph learned it. A group of several parts opens to show
 # them. "Change it back" appears where the reader may, and the reason where
@@ -11,6 +11,9 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
   include Views::Tenant::OrgGraph::KeepsComparison
 
   UUID = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
+
+  # The side panel that holds it.
+  ID = "org-graph-sidebar"
 
   # The `activity` param that opens the organisation's activity beside a unit.
   ORGANISATION = "organisation"
@@ -24,8 +27,11 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
     @organisation = organisation
   end
 
+  # @return [String] the side panel's heading
+  def title = @feed.organisation? ? "Organisation activity" : "Activity"
+
   def view_template
-    render Views::Tenant::OrgGraph::Sidebar.new(title: @feed.organisation? ? "Organisation activity" : "Activity") do
+    div do
       if @feed.items.empty?
         render Components::Kit::EmptyState.new(title: "No activity yet", size: :panel) { empty_text }
       else

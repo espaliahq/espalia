@@ -56,6 +56,23 @@ class Components::Kit::SidePanelTest < ActiveSupport::TestCase
       assert_includes doc.at_css("aside")["class"].split, "max-lg:fixed"
     end
 
+    should "leave the narrow start to the page's default unless told to start closed there" do
+      doc = render_panel(open: true)
+
+      assert_nil doc.at_css("[data-controller]")["data-activity-pane-closed-when-narrow-value"]
+      assert_not_includes doc.at_css("aside")["class"].split, "max-lg:hidden"
+    end
+
+    should "hide an open panel below lg until the controller decides, when told to start closed there" do
+      open = render_panel(open: true, closed_when_narrow: true)
+      closed = render_panel(open: false, closed_when_narrow: true)
+
+      assert_equal "true", open.at_css("[data-controller]")["data-activity-pane-closed-when-narrow-value"]
+      assert_includes open.at_css("aside")["class"].split, "max-lg:hidden"
+      assert_not_includes open.at_css("aside")["class"].split, "hidden"
+      assert_equal %w[hidden], closed.at_css("aside")["class"].split & %w[hidden max-lg:hidden]
+    end
+
     should "stack under the main column below lg, where a tap outside is on the page" do
       doc = render_panel(open: true, narrow: :stack)
 

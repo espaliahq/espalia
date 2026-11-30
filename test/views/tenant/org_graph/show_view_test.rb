@@ -3,7 +3,7 @@
 require "test_helper"
 
 # The Units view's two slots are the seam the screen stories build on: 5.2
-# and 5.3 hand in a drawer, 5.4 a sidebar, and none of them edits ShowView.
+# and 5.3 hand in a drawer, 5.4 the activity for its side panel, and none of them edits ShowView.
 class Views::Tenant::OrgGraph::ShowViewTest < ActiveSupport::TestCase
   include OrgGraphFixture
 
@@ -14,9 +14,8 @@ class Views::Tenant::OrgGraph::ShowViewTest < ActiveSupport::TestCase
   end
 
   class StubSidebar < Views::Base
-    def view_template
-      render(Views::Tenant::OrgGraph::Sidebar.new(title: "Activity")) { p { "sidebar body" } }
-    end
+    def title = "Activity"
+    def view_template = p { "sidebar body" }
   end
 
   class StubComparisonBar < Views::Base
@@ -69,7 +68,7 @@ class Views::Tenant::OrgGraph::ShowViewTest < ActiveSupport::TestCase
 
     assert page.at_css("#org-graph-unit")
     assert_nil page.at_css("##{Views::Tenant::OrgGraph::Drawer::ID}")
-    assert_nil page.at_css("##{Views::Tenant::OrgGraph::Sidebar::ID}")
+    assert_nil page.at_css("##{Views::Tenant::OrgGraph::ActivitySidebar::ID}")
   end
 
   should "render a drawer handed in, titled and with a way back" do
@@ -88,20 +87,46 @@ class Views::Tenant::OrgGraph::ShowViewTest < ActiveSupport::TestCase
     assert_equal "-1", title["tabindex"]
   end
 
-  should "render a sidebar handed in beside the opened unit" do
+  should "render a sidebar handed in in a side panel beside the opened unit, open" do
     page = render_page(sidebar: StubSidebar.new)
-    sidebar = page.at_css("aside##{Views::Tenant::OrgGraph::Sidebar::ID}")
+    sidebar = page.at_css("aside##{Views::Tenant::OrgGraph::ActivitySidebar::ID}")
 
     assert_equal "Activity", sidebar.at_css("h2").text
     assert_includes sidebar.text, "sidebar body"
-    assert_equal page.at_css("#org-graph-unit").ancestors("div.flex-1").first.parent, sidebar.parent
+    assert_equal "open", sidebar["data-pane-state"]
+    assert sidebar.parent.at_css("#org-graph-unit"), "the panel sits in the row beside the opened unit"
+  end
+
+  should "put the Activity toggle in the heading, beside Settings, and remember the choice per account" do
+    page = render_page(sidebar: StubSidebar.new)
+    toggle = page.at_xpath("//button[normalize-space()='Activity']")
+    wrap = page.at_css("[data-controller='activity-pane']")
+
+    assert_equal Views::Tenant::OrgGraph::ActivitySidebar::ID, toggle["aria-controls"]
+    assert_equal "true", toggle["aria-expanded"]
+    assert_equal toggle.parent, page.at_xpath("//a[normalize-space()='Settings']").parent
+    assert_equal "org_graph_activity_open_#{@user.id}", wrap["data-activity-pane-cookie-value"]
+    assert_equal "sidebar", wrap["data-activity-pane-url-key-value"]
+    assert_equal "true", wrap["data-activity-pane-closed-when-narrow-value"]
+  end
+
+  should "render the side panel closed when asked, with the toggle for a viewer who isn't an admin" do
+    page = render_page(sidebar: StubSidebar.new, sidebar_open: false, viewer: StubViewer.new(false, false))
+    sidebar = page.at_css("aside##{Views::Tenant::OrgGraph::ActivitySidebar::ID}")
+
+    assert_includes sidebar["class"].split, "hidden"
+    assert_equal "false", page.at_xpath("//button[normalize-space()='Activity']")["aria-expanded"]
+  end
+
+  should "show no Activity toggle without a sidebar" do
+    assert_nil render_page.at_xpath("//button[normalize-space()='Activity']")
   end
 
   should "keep a sidebar handed in when the graph has no units yet" do
     page = render_page(tenant: create(:tenant), sidebar: StubSidebar.new)
 
     assert_includes page.text, "No units yet"
-    assert page.at_css("aside##{Views::Tenant::OrgGraph::Sidebar::ID}")
+    assert page.at_css("aside##{Views::Tenant::OrgGraph::ActivitySidebar::ID}")
   end
 
   should "mark nothing and show no comparison bar by default" do
