@@ -171,6 +171,51 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
       assert_equal 1, User.where(email: EMAIL).count
       assert_equal [ account.id ], TenantUser.unscoped.where(tenant_id: [ @tenant.id, @other.id ], person_id: [ @here.id, @there.id ]).distinct.pluck(:user_id)
     end
+
+    should "link both to one account when the other commits it between this one's validation and insert" do
+      elsewhere = nil
+      fired = false
+      provision_there = -> { Thread.new { on_another_connection { @there.ensure_user! } }.value }
+      hook = lambda do |_account|
+        next if fired
+
+        fired = true
+        elsewhere = provision_there.call
+      end
+      User.set_callback(:validation, :after, hook)
+
+      account = begin
+        @here.ensure_user!
+      ensure
+        User.skip_callback(:validation, :after, hook)
+      end
+
+      assert fired
+      assert_equal elsewhere.id, account.id
+      assert_equal 1, User.where(email: EMAIL).count
+      assert_equal [ account.id ], TenantUser.unscoped.where(tenant_id: [ @tenant.id, @other.id ], person_id: [ @here.id, @there.id ]).distinct.pluck(:user_id)
+    end
+
+    should "leave the retry to a caller whose own transaction it runs in" do
+      attempts = 0
+      here = Thread.current
+      provision_there = -> { Thread.new { on_another_connection { @there.ensure_user! } }.value }
+      hook = lambda do |_account|
+        next unless Thread.current == here
+
+        attempts += 1
+        provision_there.call if attempts == 1
+      end
+      User.set_callback(:validation, :before, hook, prepend: true)
+
+      assert_raises(ActiveRecord::RecordInvalid) do
+        User.transaction { @here.ensure_user! }
+      ensure
+        User.skip_callback(:validation, :before, hook)
+      end
+      assert_equal 1, attempts
+      assert_nil @here.reload.user
+    end
   end
 
   context "a forget and an MCP consent for the same tenant" do

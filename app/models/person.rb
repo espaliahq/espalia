@@ -54,6 +54,8 @@ class Person < ApplicationRecord
   # constraint holds every forgotten row to it, so a pluck reads it too.
   FORMER_MEMBER = "Former member"
 
+  USER_EMAIL_INDEX = "index_users_on_email"
+
   # The stand-in stays whole, so a greeting never reads "Former".
   #
   # @param name [String, nil]
@@ -100,14 +102,14 @@ class Person < ApplicationRecord
         account
       end
     end
-  rescue ActiveRecord::RecordInvalid => error
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => error
     # Another person's provision created the account for this address after the
-    # lookup; looking again finds it.
+    # lookup; looking again finds it. Inside a caller's transaction the failed
+    # insert may have aborted it, so only the caller can start again.
     attempts = (attempts || 0) + 1
-    raise unless attempts == 1 && address_taken?(error)
+    retry if attempts == 1 && address_taken?(error) && !User.connection.transaction_open?
+    raise if error.is_a?(ActiveRecord::RecordInvalid) || address_taken?(error)
 
-    retry
-  rescue ActiveRecord::RecordNotUnique
     # A concurrent provision won the race; re-resolve the now-linked user.
     reload
     return nil if forgotten?
@@ -188,9 +190,15 @@ class Person < ApplicationRecord
 
   private
 
-  # Only the account's own address taken, by Devise's uniqueness validation.
+  # Only the account's own address taken: by Devise's uniqueness validation, or
+  # by the unique index when the other account committed after that check.
   def address_taken?(error)
-    account = error.record
-    account.is_a?(User) && account.errors.details == { email: [ { error: :taken, value: account.email } ] }
+    case error
+    when ActiveRecord::RecordInvalid
+      account = error.record
+      account.is_a?(User) && account.errors.details == { email: [ { error: :taken, value: account.email } ] }
+    when ActiveRecord::RecordNotUnique
+      error.cause.respond_to?(:result) && error.cause.result&.error_field(PG::PG_DIAG_CONSTRAINT_NAME) == USER_EMAIL_INDEX
+    end
   end
 end
