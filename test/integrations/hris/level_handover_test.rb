@@ -267,7 +267,7 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
       fingerprint = handover.compare_handback.fingerprint
       error = nil
 
-      placed = finished_placements do
+      placed = counting_placements do
         after_hand_back_level(-> { TenantUser.where(id: actor.tenant_user.id).update_all(role: "member") }) do
           error = assert_raises(OrgGraph::Authorization::Refused) { handover.hand_back!(fingerprint:, actor:) }
         end
@@ -347,13 +347,15 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
     OrgGraph::StructureCommandHandler.define_method(:hand_back_level, original)
   end
 
+  # Counted as each returns, since the test's transaction rolls a refused
+  # hand-back's writes away.
+  #
   # @return [Integer] how many memberships the block placed through a person's handler
   def counting_placements
     placed = 0
     original = OrgGraph::CommandHandler.instance_method(:set_membership)
     OrgGraph::CommandHandler.define_method(:set_membership) do |*args, **options|
-      placed += 1 unless system?
-      original.bind_call(self, *args, **options)
+      original.bind_call(self, *args, **options).tap { placed += 1 unless system? }
     end
     yield
     placed
@@ -365,20 +367,6 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
     fingerprint ||= compare(matches: @matches, resolutions:).fingerprint
     @before = Rails.configuration.event_store.read.backward.limit(1).first&.event_id
     handover.hand_over!(field_id: TEAM.id, matches: @matches, resolutions:, fingerprint:, confirm:, actor: @actor)
-  end
-
-  # The test's transaction rolls a refused hand-back's writes away, so a
-  # placement is counted as it returns instead.
-  def finished_placements
-    placed = 0
-    original = OrgGraph::CommandHandler.instance_method(:set_membership)
-    OrgGraph::CommandHandler.define_method(:set_membership) do |*args, **options|
-      original.bind_call(self, *args, **options).tap { placed += 1 unless system? }
-    end
-    yield
-    placed
-  ensure
-    OrgGraph::CommandHandler.define_method(:set_membership, original)
   end
 
   def written_since(event_id)
