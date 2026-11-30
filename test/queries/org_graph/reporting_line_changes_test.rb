@@ -90,6 +90,17 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
     assert_empty reached
   end
 
+  should "not count a person's first named manager as a change after a period recorded with none" do
+    tenant do
+      @org[:ezra].update_columns(external_id: "hibob-ezra", hris_source: "hibob")
+      @structure.set_fact_provider("manager", "hibob", effective_on: "2026-02-01")
+      @handler.apply_facts(@org[:ezra].id, provider: "hibob", effective_on: "2026-02-01", manager_id: nil)
+      @handler.apply_facts(@org[:ezra].id, provider: "hibob", effective_on: "2026-03-01", manager_id: @org[:ada].id)
+    end
+
+    assert_empty reached
+  end
+
   should "count a manager removed, and one recorded after the period with none" do
     manage(:brook, nil, "2026-02-01")
     manage(:brook, :ada, "2026-03-01")

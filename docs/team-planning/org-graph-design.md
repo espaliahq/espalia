@@ -452,17 +452,18 @@ and a link beside a unit's feed opens it. Over MCP it is `org_graph_activity` wi
 
 **A reporting-line change shows where it changed who may change a unit**
 ([#537](https://github.com/espaliahq/espalia/issues/537)). `OrgGraph::ReportingLineChanges`
-finds the manager changes, for an owner of the unit or of a unit above it, or for anyone
-above such an owner, read from `org_fact_periods` as the history held it on the day each
-took effect. An owner appointed after that day, an owner whose ownership had ended, an owner
-who had left and a retired unit give no entry; someone above an owner then, though not now,
-still does. A change is a new manager, or none where there was one: a person's first recorded
-manager is not one, nor is the same manager from another provider. Each counts from when the Org Graph first learned that
-manager from that date, by whichever event: History re-learns a period whenever a later change
-ends it, and a provider that takes over restates it. It is one statement: before the dated
-walk, it narrows the changes to people ever above anyone who ever owned the unit or a unit
-ever above it, visiting each once. It sorts those newest first and walks them in turn until it
-has enough for the page. The dated walks stop at a cycle and at 64 steps.
+finds the manager changes, for an owner of the unit or of a unit above it, or for anyone above
+such an owner, read from `org_fact_periods` as the history held it on the day each took
+effect. An owner appointed after that day, an owner whose ownership had ended, an owner who
+had left and a retired unit give no entry; someone above an owner then, though not now, still
+does. A change is a new manager, or none where there was one: a person's first named manager
+is not one, even after periods recorded with none, nor is the same manager from another
+provider. Each counts from when the Org Graph first learned that manager from that date, by
+whichever event: History re-learns a period whenever a later change ends it, and a provider
+that takes over restates it. It is one statement: before the dated walk, it narrows the
+changes to people ever above anyone who ever owned the unit or a unit ever above it, visiting
+each once. It sorts those newest first and walks them in turn until it has enough for the
+page. The dated walks stop at a cycle and at 64 steps.
 
 The entry has no activity row. The feed derives it when it is read and merges it with the
 groups by when the Org Graph learned it, newest first, then cuts the page: 25 entries a page,

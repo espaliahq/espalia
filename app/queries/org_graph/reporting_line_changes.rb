@@ -17,12 +17,12 @@
 # the limit is met; a walk stops at a cycle and at {MAX_DEPTH} steps.
 #
 # A change is a new manager, or none where there was one: a person's first
-# recorded manager, or the same manager from another provider, is not one. It
-# counts from when the Org Graph first learned that manager from that date, by
-# whichever event. History re-learns a period whenever a later change ends
-# it, and a provider that takes over restates it. History holds only ids, so a
-# forgotten person's periods stay and their changes still count; the feed
-# never names a forgotten owner.
+# named manager, even after periods recorded with none, or the same manager
+# from another provider, is not one. It counts from when the Org Graph first
+# learned that manager from that date, by whichever event. History re-learns a
+# period whenever a later change ends it, and a provider that takes over
+# restates it. History holds only ids, so a forgotten person's periods stay and
+# their changes still count; the feed never names a forgotten owner.
 class OrgGraph::ReportingLineChanges
   MAX_DEPTH = 64
 
@@ -69,7 +69,8 @@ class OrgGraph::ReportingLineChanges
     ),
     held AS (
       SELECT subject_id, effective_from, value ->> 'manager_id' AS manager_id,
-        LAG(value ->> 'manager_id') OVER by_date AS manager_before, ROW_NUMBER() OVER by_date AS nth
+        LAG(value ->> 'manager_id') OVER by_date AS manager_before,
+        COALESCE(bool_or(value ->> 'manager_id' IS NOT NULL) OVER (by_date ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), false) AS had_named
       FROM manager_periods
       WHERE superseded_at IS NULL
       WINDOW by_date AS (PARTITION BY subject_id ORDER BY effective_from)
@@ -79,7 +80,7 @@ class OrgGraph::ReportingLineChanges
       FROM held h
       JOIN first_learned f ON f.subject_id = h.subject_id AND f.effective_from = h.effective_from
         AND f.manager_id IS NOT DISTINCT FROM h.manager_id
-      WHERE h.nth > 1 AND h.manager_before IS DISTINCT FROM h.manager_id
+      WHERE h.had_named AND h.manager_before IS DISTINCT FROM h.manager_id
     )
     SELECT c.event_id, c.subject_id AS person_id, array_to_string(reached.owner_ids, ',') AS owner_ids, c.effective_from AS effective_on, c.learned_at, c.provider
     FROM (SELECT * FROM changes ORDER BY learned_at DESC, effective_from DESC, event_id, subject_id) c
