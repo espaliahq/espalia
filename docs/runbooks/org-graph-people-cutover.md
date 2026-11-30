@@ -6,6 +6,8 @@ The other columns stay with the sync. Name, email and external id are identifier
 
 ## Before you start
 
+A tenant that has never synced needs neither this runbook nor the Person Development one: its first HRIS sync cuts it over to both, in one transaction with the sync. If that cut-over refuses, follow [When the first HRIS sync refuses](#when-the-first-hris-sync-refuses).
+
 The tenant's first Org Graph sync must have run ([org-graph-first-sync.md](org-graph-first-sync.md)). The cut-over records anyone still missing from their row. If the first sync never ran, it would record everyone that way, as of the cut-over day, and lose HiBob as the source of their first facts.
 
 The sync reads the flag once, at its start, so the cut-over and its revert refuse to run while that tenant's sync is running. If one says `A sync is running`, wait for the sync to end and run it again.
@@ -39,6 +41,24 @@ The deploy that ships this projection needs `REBUILD_ON_DEPLOY=org_graph/people_
    Add `ACCEPT_STREAM=1` to take the stream's values for the differences the dry run listed. It ends `cut over: yes` when it has kept the cut-over.
 
 4. Run a sync. `errors=` should be 0. A title, manager or status HiBob changed now reaches the row through its event, and someone HiBob stops returning gets `PersonLeft`. After cut-over a failed absence write delays offboarding by one sync and is reported: the person stays active with an entry in `errors`, and the next sync writes their `PersonLeft`. Before cut-over the sync marks them inactive at once.
+
+## When the first HRIS sync refuses
+
+A tenant's first sync runs both cut-overs before it writes anyone. Everyone added by hand or on first sign-in is recorded as Espalia's, and the sync then adopts those HiBob holds by email. When either cut-over refuses, the whole sync rolls back and the job logs `[HrisSyncJob] Sync refused for tenant <id>`, with the reason in counts and column names. Nothing was written, so the tenant is still never synced, and each scheduled sync refuses the same way until you act.
+
+1. Dry-run the people cut-over, as in step 1 above, and read the ids it lists.
+
+2. Fix what you can. A row that differs from its stream usually holds a manager the stream can't record, such as someone set as their own manager. Correct the row, or apply with `ACCEPT_STREAM=1` to take the stream's value:
+
+   ```bash
+   APPLY=1 ACCEPT_STREAM=1 bin/rails "org_graph:people:cut_over[<tenant id>]"
+   ```
+
+3. Feed the tenant: dry-run, then apply, as in [org-graph-person-development-cutover.md](org-graph-person-development-cutover.md). A tenant that has never synced holds no HRIS people, so the dry run lists no changes and needs no confirmation.
+
+4. Run a sync. It now runs as any fed tenant's does, adopting the people HiBob holds by email.
+
+A hand-entered manager that HiBob replaces on the day of the first sync leaves no reporting-line entry, as both periods start that day.
 
 ## Reverting
 
