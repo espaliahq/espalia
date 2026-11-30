@@ -252,7 +252,8 @@ class AssessmentsControllerTest < ActionDispatch::IntegrationTest
 
       cookies[Views::Assessments::Activity::PaneToggle::COOKIE] = "open"
       get assessment_path(@assignment)
-      assert_select "aside#assessment-activity-pane:not(.hidden)[data-pane-state='open']"
+      assert_select "aside#assessment-activity-pane:not(.hidden):not(.max-lg\\:hidden)[data-pane-state='open']"
+      assert_select "[data-activity-pane-closed-when-narrow-value]", count: 0
       assert_select "button[aria-controls='assessment-activity-pane'][aria-expanded='true']"
 
       get assessment_path(@assignment, activity: "closed")

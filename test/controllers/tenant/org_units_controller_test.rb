@@ -111,6 +111,8 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
                    brook.css("form").map { |form| form["action"] }, "a member's forms name the person by id"
       assert_equal Date.current.iso8601, drawer.at_css("input[name='effective_on']")["value"]
       assert_includes drawer.text, "No one owns this unit yet."
+      assert_nil Nokogiri::HTML5(response.body).at_css("##{Views::Tenant::OrgGraph::ActivitySidebar::ID}"),
+                 "the activity panel would sit under the drawer"
     end
 
     should "offer as parents only the units a level above" do

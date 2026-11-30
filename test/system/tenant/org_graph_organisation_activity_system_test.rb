@@ -5,7 +5,7 @@ require "application_system_test_case"
 class Tenant::OrgGraphOrganisationActivitySystemTest < ApplicationSystemTestCase
   include OrgGraphFixture
 
-  SIDEBAR = "##{Views::Tenant::OrgGraph::Sidebar::ID}".freeze
+  SIDEBAR = "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}".freeze
 
   setup do
     @tenant = FactoryBot.create(:tenant)
@@ -62,7 +62,11 @@ class Tenant::OrgGraphOrganisationActivitySystemTest < ApplicationSystemTestCase
     should "show the organisation's activity when no unit is open, with no sideways scroll" do
       sign_in_as(@admin_user)
       visit tenant_org_graph_path
+      assert_text "No units yet"
+      assert_no_stolen_taps
 
+      wait_for_stimulus "activity-pane"
+      page.execute_script("document.querySelector(arguments[0]).click()", "button[aria-controls='#{Views::Tenant::OrgGraph::ActivitySidebar::ID}']")
       assert_grant_shown
       screenshot("organisation_activity_phone")
       assert_no_sideways_overflow

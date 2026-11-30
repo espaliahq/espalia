@@ -81,7 +81,12 @@ export default class extends BaseController {
     // entries; below lg its overlay acts as a screen of its own: Back and
     // Escape close it, and focus moves in. Off, each toggle pushes an entry,
     // as the calibration log panes still expect until they move onto the Kit.
-    screen: { type: Boolean, default: false }
+    screen: { type: Boolean, default: false },
+    // Below lg, start closed unless the URL or cookie chose, and follow the
+    // width while neither has. A tap on a link or submit outside the overlay
+    // closes it in place. The page renders the pane hidden there
+    // (max-lg:hidden) until connect decides.
+    closedWhenNarrow: { type: Boolean, default: false }
   }
 
   #leaving = false
@@ -94,6 +99,7 @@ export default class extends BaseController {
 
     // Turbo's snapshot of a page left mid-fade keeps that fade's classes.
     this.paneTarget.classList.remove(...FADE_CLASSES)
+    if (this.closedWhenNarrowValue) this.#settleNarrowStart(initialState)
     useTransition(this, { element: this.paneTarget, ...FADE, hiddenClass: "hidden", transitioned: initialState === "open" })
 
     useClickOutside(this, { element: this.paneTarget })
@@ -163,6 +169,11 @@ export default class extends BaseController {
     if (this.#visualState() !== "open") return
     if (somethingElseIsOpen()) return
     if (event.target.closest("[data-action*='activity-pane#toggle']")) return
+    if (this.closedWhenNarrowValue && this.#mayNavigate(event)) {
+      // The click follows a touch; act once, on the click itself.
+      if (event.type === "click") this.#closeInPlace()
+      return
+    }
     this.#commit("closed")
   }
 
@@ -170,14 +181,52 @@ export default class extends BaseController {
 
   // Reads URL → cookie → default. Used on connect AND on popstate.
   #computeInitialState() {
-    const url = new URL(window.location.href)
-    const fromUrl = url.searchParams.get(this.urlKeyValue)
-    if (fromUrl === "open" || fromUrl === "closed") return fromUrl
+    const choice = this.#viewerChoice()
+    if (choice) return choice
 
-    const cookie = this.#readCookie()
-    if (cookie === "open" || cookie === "closed") return cookie
-
+    if (this.closedWhenNarrowValue && window.innerWidth < MOBILE_BREAKPOINT) return "closed"
     return this.defaultStateValue === "open" ? "open" : "closed"
+  }
+
+  #viewerChoice() {
+    const fromUrl = new URL(window.location.href).searchParams.get(this.urlKeyValue)
+    return [ fromUrl, this.#readCookie() ].find((state) => state === "open" || state === "closed")
+  }
+
+  // A tap that opens another tab or downloads leaves this page where it is.
+  #mayNavigate(event) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false
+    const { target } = event
+    const link = target.closest("a[href]")
+    if (link) return !link.hasAttribute("download") && [ "", "_self" ].includes(link.getAttribute("target") ?? "")
+    const submitter = target.closest("button, input[type='submit'], input[type='image']")
+    return Boolean(submitter?.form) && (submitter.type === "submit" || submitter.type === "image")
+  }
+
+  // A link or a submit may start a navigation, and closing the usual way steps
+  // back off the overlay's entry, which would race it. So close in place and
+  // turn the entry into a closed one Turbo can restore: whatever follows, Back
+  // finds the page as the viewer left it. That leaves two closed entries for
+  // this page, as taking one off would need the same racing step back. This
+  // runs in the capture phase, before Turbo or the browser acts on the click.
+  #closeInPlace() {
+    this.#animate("closed")
+    this.#applyMetadata("closed")
+    this.#writeCookie("closed")
+    const closed = this.#urlWith("closed")
+    if (this.#onOwnEntry() && window.Turbo?.session?.history) {
+      window.Turbo.session.history.replace(closed)
+    } else {
+      const { [HISTORY_KEY]: _ownEntry, ...state } = window.history.state ?? {}
+      window.history.replaceState(state, "", closed)
+    }
+  }
+
+  // The server can't see the width, so it renders an open pane hidden below
+  // lg; once the state is known, `hidden` alone says whether it shows.
+  #settleNarrowStart(state) {
+    this.paneTarget.classList.toggle("hidden", state !== "open")
+    this.paneTarget.classList.remove("max-lg:hidden")
   }
 
   #visualState() {
@@ -235,6 +284,14 @@ export default class extends BaseController {
   // into the overlay, which needs the entry Back closes it with; widening sets
   // it beside the page, where that entry no longer belongs.
   #followBreakpoint() {
+    if (this.closedWhenNarrowValue && !this.#viewerChoice()) {
+      const state = this.#computeInitialState()
+      if (state !== this.#visualState()) {
+        this.#animate(state)
+        this.#applyMetadata(state)
+      }
+      return
+    }
     if (this.#visualState() !== "open") return
     if (this.#actsAsScreen()) {
       this.#recordInHistory("open", true)
