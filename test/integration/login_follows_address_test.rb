@@ -89,6 +89,18 @@ class LoginFollowsAddressTest < ActionDispatch::IntegrationTest
       assert_equal "first@example.com", @account.reload.email
     end
 
+    should "end what the old address opened when it is left behind" do
+      create(:user, email: "renamed@example.com")
+      token = create_mcp_token
+
+      rename
+
+      @account.reload
+      assert_not @account.valid_password?("old-password-1")
+      assert_nil @account.uid
+      assert token.reload.revoked?
+    end
+
     should "refuse the change, and leave the login, when the address moved since the person was read" do
       Person.where(id: @person.id).update_all(email: "elsewhere@example.com")
 
@@ -111,6 +123,21 @@ class LoginFollowsAddressTest < ActionDispatch::IntegrationTest
       assert_equal [ @account.id, @person.id ], [ row.issue.user_id, row.person.id ]
       assert_equal "admin", TenantUser.find_by!(user_id: @account.id).role
       assert_equal @person.id, TenantUser.find_by!(user_id: @account.id).person_id
+    end
+
+    should "stay shown in another tenant when its person here gets its address back" do
+      other = create(:tenant)
+      elsewhere = ActsAsTenant.with_tenant(other) do
+        create(:person, tenant: other, email: "first@example.com").tap do
+          create(:tenant_user, tenant: other, user: @account, person: it)
+        end
+      end
+      rename
+      ActsAsTenant.with_tenant(other) { elsewhere.update!(email: "second@example.com") }
+
+      ActsAsTenant.with_tenant(@tenant) { @person.update!(email: "first@example.com") }
+
+      assert_equal [ other.id ], HrisSyncIssue.unscoped.where(kind: "login_address").pluck(:tenant_id)
     end
 
     should "be shown only in the tenant whose person changed" do
