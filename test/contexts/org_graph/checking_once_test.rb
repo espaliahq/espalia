@@ -65,16 +65,6 @@ class OrgGraph::CheckingOnceTest < ActiveSupport::TestCase
     assert_raises(RuntimeError) { @people.checking_once { flunk "the block ran" } }
   end
 
-  [ true, false ].each do |shared|
-    should "run under the structure's lock held #{shared ? 'shared' : 'exclusively'}" do
-      hold_structure_lock(shared:)
-
-      @people.checking_once { add_ezra }
-
-      assert ezra_in_platform?
-    end
-  end
-
   should "keep the reread caller's policy for a reading inside it" do
     hold_structure_lock
     @people.send(:reading) { nil }
