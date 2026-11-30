@@ -52,7 +52,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # to nothing.
   #
   # A tenant's first sync ({Tenant#hris_first_sync?}) cuts it over to both
-  # first, in one transaction with the passes.
+  # first, in a short transaction of its own.
   #
   # @return [Hash] summary with :created, :updated, :deactivated, :offboarded, :org_graph_events,
   #   :person_development,
@@ -142,39 +142,40 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   def sync_people_with_org_graph
     employees = fetch_employees
     result = build_initial_result
+    cut_over_for_first_sync if tenant.hris_first_sync?
 
     # The flags are read once, so a cut-over waits for this sync to finish.
-    OrgGraph::PeopleCutover.hold_off(tenant) do
-      next sync_passes(employees, result) unless tenant.hris_first_sync?
-      # A first sync that wrote no Org Graph facts would leave HRIS people behind, and never be first again.
-      raise ProjectionVersion::Rebuilding, "The Org Graph structure is rebuilding; the first sync runs once it ends" unless org_graph_writable?
-
-      ActiveRecord::Base.transaction do
-        cut_over_for_first_sync
-        sync_passes(employees, result)
-      end
-    end
+    OrgGraph::PeopleCutover.hold_off(tenant) { sync_passes(employees, result) }
 
     result
   end
 
-  # A tenant's first sync cuts it over to the Org Graph before Pass 1, all in
-  # this one transaction. Its hand-added people are recorded as Espalia's, and
-  # Pass 1 adopts those HiBob holds by email. A cut-over that refuses rolls
-  # back in a transaction this one swallows, so the refusal raises to undo its
-  # work and the sync's.
+  # A tenant's first sync cuts it over to the Org Graph before Pass 1, in one
+  # short transaction of database work, and the passes then run as any
+  # cut-over tenant's sync. Its hand-added people are recorded as Espalia's,
+  # and Pass 1 adopts those HiBob holds by email. A cut-over that refuses
+  # rolls back in a transaction this one swallows, so the refusal raises to
+  # undo both.
   #
   # @raise [Hris::SyncRefused] when either cut-over refuses
   # @raise [Hris::SyncDeferred] when another job holds off the cut-over
+  # @raise [ProjectionVersion::Rebuilding] when the Org Graph structure is rebuilding
   def cut_over_for_first_sync
-    # A sweep or an erasure holding off cut-overs would make the cut-over refuse as if a sync were running.
-    raise Hris::SyncDeferred, "Another job is holding off this tenant's cut-over; the first sync runs once it ends" unless cut_over_lock
+    # A first sync that wrote no Org Graph facts would leave HRIS people behind, and never be first again.
+    raise ProjectionVersion::Rebuilding, "The Org Graph structure is rebuilding; the first sync runs once it ends" unless org_graph_writable?
 
-    people = OrgGraph::PeopleCutover.new(tenant, correlation_id: @sync_correlation_id).run(apply: true)
-    raise Hris::SyncRefused.first_sync(people_cutover_refusal(people)) unless people.applied
+    ActiveRecord::Base.transaction do
+      tenant.lock!
+      next unless tenant.hris_first_sync?
+      # A sweep or an erasure holding off cut-overs would make the cut-over refuse as if a sync were running.
+      raise Hris::SyncDeferred, "Another job is holding off this tenant's cut-over; the first sync runs once it ends" unless cut_over_lock
 
-    development = OrgGraph::PersonDevelopmentCutover.new(tenant, correlation_id: @sync_correlation_id).run(apply: true)
-    raise Hris::SyncRefused.first_sync(development.refusal) unless development.applied
+      people = OrgGraph::PeopleCutover.new(tenant, correlation_id: @sync_correlation_id).run(apply: true)
+      raise Hris::SyncRefused.first_sync(people_cutover_refusal(people)) unless people.applied
+
+      development = OrgGraph::PersonDevelopmentCutover.new(tenant, correlation_id: @sync_correlation_id).run(apply: true)
+      raise Hris::SyncRefused.first_sync(development.refusal) unless development.applied
+    end
   end
 
   def cut_over_lock
@@ -272,13 +273,11 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     claims = Hris::Hibob::EmailClaims.new.preload([ *emails, *rows.values.map(&:email) ])
     adoptable = Person.where(forgotten_at: nil, external_id: nil, email: emails).index_by(&:id)
     employees.each do |raw_employee|
-      Hris::OneRecord.write do
-        mapper = Hris::Hibob::ResponseMapper.new(raw_employee, level_field_id: config.level_field_id, mapped_fields:)
-        # Dev-only PII guard — pass-through outside development.
-        attrs = Hris::DevNameWhimsifier.call(mapper.call)
-        person = upsert_person(attrs, result, claims:, rows:, adoptable:, write:, projected:, started_on: mapper.org_graph_facts[:started_on])
-        yield mapper, attrs, person if person
-      end
+      mapper = Hris::Hibob::ResponseMapper.new(raw_employee, level_field_id: config.level_field_id, mapped_fields:)
+      # Dev-only PII guard — pass-through outside development.
+      attrs = Hris::DevNameWhimsifier.call(mapper.call)
+      person = upsert_person(attrs, result, claims:, rows:, adoptable:, write:, projected:, started_on: mapper.org_graph_facts[:started_on])
+      yield mapper, attrs, person if person
     rescue OrgGraph::Forgetting::KeyMissing
       raise
     rescue => e
@@ -553,7 +552,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
   # A person back at work takes the forgotten row's digest in the same transaction.
   def save_person(person, forgotten)
-    Person.transaction(requires_new: true) do
+    Person.transaction do
       forgotten&.update_columns(forgotten_external_id_digest: nil)
       person.save || raise(ActiveRecord::Rollback)
     end
@@ -585,11 +584,9 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         facts = row.slice(:title, :level, :cost_centre, :site, :country, :fte, :employment_type)
         facts.merge!(manager_fact(row, person, managers))
 
-        result[:org_graph_events] += Hris::OneRecord.write do
-          handler.sync_person(person.id, provider: provider_name, effective_on: today,
-            employment_status: org_graph_status(row[:status], row[:started_on], today),
-            started_on: row[:started_on], left_on: row[:terminated_on], **facts)
-        end
+        result[:org_graph_events] += handler.sync_person(person.id, provider: provider_name, effective_on: today,
+          employment_status: org_graph_status(row[:status], row[:started_on], today),
+          started_on: row[:started_on], left_on: row[:terminated_on], **facts)
       rescue => e
         result[:errors] << { person_id: person.id, error: e.message }
       end
@@ -655,7 +652,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       today = Date.current
 
       absent.find_each do |person|
-        result[:org_graph_events] += Hris::OneRecord.write { handler.record_absence(person.id, provider: provider_name, effective_on: today) }
+        result[:org_graph_events] += handler.record_absence(person.id, provider: provider_name, effective_on: today)
       rescue => e
         result[:errors] << { person_id: person.id, error: e.message }
       end
@@ -746,7 +743,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
       recorded = OrgGraph::Projections::PeopleColumns.recorded_person_ids(tenant).to_set
       stale_people.find_each do |person|
-        result[:org_graph_events] += Hris::OneRecord.write { record_as_left(handler, person) } unless recorded.include?(person.id)
+        result[:org_graph_events] += record_as_left(handler, person) unless recorded.include?(person.id)
         result[:deactivated] += 1 if person.reload.status == "inactive"
       rescue => e
         result[:errors] << { person_id: person.id, error: e.message }
@@ -819,13 +816,11 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       pd_handler = PersonDevelopment::CommandHandler.new
 
       (open_enrollments.keys | assignments.keys).each do |person_id|
-        Hris::OneRecord.write do
-          Array(open_enrollments[person_id]).each do |enrollment|
-            cycles_handler.unenroll(enrollment.cycle_id, person_id, OFFBOARD_REASON)
-          end
-          Array(assignments[person_id]).each do |assignment|
-            pd_handler.offboard_from_framework(person_id, assignment.framework_id)
-          end
+        Array(open_enrollments[person_id]).each do |enrollment|
+          cycles_handler.unenroll(enrollment.cycle_id, person_id, OFFBOARD_REASON)
+        end
+        Array(assignments[person_id]).each do |assignment|
+          pd_handler.offboard_from_framework(person_id, assignment.framework_id)
         end
         result[:offboarded] += 1
       rescue => e

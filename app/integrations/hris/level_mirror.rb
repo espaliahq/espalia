@@ -143,21 +143,19 @@ class Hris::LevelMirror
 
     level_plan.held.each do |key, values|
       ref = reference(level_plan, key)
-      Hris::OneRecord.write do
-        name = level_plan.live_keys&.dig(key).presence || values.first.label.presence || key
-        parent = parent_reading(level_plan, key)
+      name = level_plan.live_keys&.dig(key).presence || values.first.label.presence || key
+      parent = parent_reading(level_plan, key)
 
-        if (unit = units[ref])
-          rename(unit, name) if level_plan.field.list?
-          placed, in_structure = outside_structures(unit.id, unit.name, parent)
-          reparent(unit, placed)
-        else
-          unit_id = SecureRandom.uuid_v7
-          placed, in_structure = outside_structures(unit_id, name, parent)
-          units[ref] = create(level_plan, unit_id, ref, name, placed)
-        end
-        @result[:units_in_structures] << in_structure if in_structure
+      if (unit = units[ref])
+        rename(unit, name) if level_plan.field.list?
+        placed, in_structure = outside_structures(unit.id, unit.name, parent)
+        reparent(unit, placed)
+      else
+        unit_id = SecureRandom.uuid_v7
+        placed, in_structure = outside_structures(unit_id, name, parent)
+        units[ref] = create(level_plan, unit_id, ref, name, placed)
       end
+      @result[:units_in_structures] << in_structure if in_structure
     rescue => e
       @result[:errors] << { unit: ref, error: e.message }
     end
@@ -171,7 +169,7 @@ class Hris::LevelMirror
       key = unit.external_ref.delete_prefix("#{level_plan.field.id}/")
       next if level_plan.held.key?(key) || level_plan.live_keys[key].blank?
 
-      Hris::OneRecord.write { rename(unit, level_plan.live_keys[key]) }
+      rename(unit, level_plan.live_keys[key])
     rescue => e
       @result[:errors] << { unit: unit.external_ref, error: e.message }
     end
@@ -300,12 +298,10 @@ class Hris::LevelMirror
   def write_membership(change)
     people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: cause_id)
     person_id = change[:person].id
-    Hris::OneRecord.write do
-      case change[:action]
-      when :set then people.set_membership(person_id, change[:to], provider: @provider, effective_on: @today)
-      when :move then people.move_membership(person_id, change[:from], change[:to], effective_on: @today)
-      when :end then people.end_membership(person_id, change[:from], provider: @provider, effective_on: @today)
-      end
+    case change[:action]
+    when :set then people.set_membership(person_id, change[:to], provider: @provider, effective_on: @today)
+    when :move then people.move_membership(person_id, change[:from], change[:to], effective_on: @today)
+    when :end then people.end_membership(person_id, change[:from], provider: @provider, effective_on: @today)
     end
     counted
     true
@@ -327,7 +323,7 @@ class Hris::LevelMirror
     return if braked?(retiring.size, live, "mirrored units would retire", "no unit was retired")
 
     retiring.each do |unit|
-      Hris::OneRecord.write { structure.retire_unit(unit.id, provider: @provider, effective_on: @today) }
+      structure.retire_unit(unit.id, provider: @provider, effective_on: @today)
       counted
     rescue => e
       @result[:errors] << { unit_id: unit.id, error: e.message }
