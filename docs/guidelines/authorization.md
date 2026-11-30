@@ -194,10 +194,10 @@ Pundit's `authorize` passes none.
 
 A caller's **reach** (`OrgGraphPolicy::Reach`) is every live unit owned by an
 active person in their subtree, themselves included, and every unit beneath
-those. A retired unit keeps its owners but gives them nothing. A retired unit
+those. So an owner's manager, and their manager's manager, hold the owner's
+rights. A retired unit keeps its owners but gives them nothing. A retired unit
 beneath one in reach stays in reach, though, so its last memberships can be
-ended and it can be named as a predecessor. So an owner's manager, and their manager's manager, hold the owner's
-rights. Ownership is always stated on a unit, never derived from the
+ended and it can be named as a predecessor. Ownership is always stated on a unit, never derived from the
 reporting line; only the rights follow the line. Rights inherit downward:
 owning Payments gives rights over every squad beneath it, even one with owners
 of its own. A caller who has left reaches nothing, and an owner who has left

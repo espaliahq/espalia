@@ -295,7 +295,8 @@ class OrgGraph::CommandHandler
   # @param person_id [String]
   # @param fact [String, Symbol]
   # @param options [Hash] keywords accepted by {OrgGraph::FactConfirmation#confirm_fact}
-  # @raise [RuntimeError] if another provider supplies the fact or the unit
+  # @raise [RuntimeError] if another provider supplies the fact or the unit,
+  #   or the unit is missing or retired, even retired while this waited for its lock
   def confirm_fact(person_id, fact, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
     membership = fact.to_s == OrgGraph::FactConfirmation::MEMBERSHIP
