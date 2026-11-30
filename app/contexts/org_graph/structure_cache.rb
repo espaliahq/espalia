@@ -27,7 +27,7 @@ class OrgGraph::StructureCache
     @instance ||= new(**Rails.configuration.x.org_graph_structure_cache)
   end
 
-  # Empties the process's cache; Rails calls it on every code reload.
+  # Empties the process's cache, as every test does before it runs.
   def self.clear = @instance&.clear
 
   # @param enabled [Boolean] false replays every load in full

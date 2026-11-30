@@ -10,7 +10,7 @@ class OrgGraph::Repository
   private_constant :STREAM_LOCK_KEY
 
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
-  # @param structure_cache [OrgGraph::StructureCache] defaults to the process's
+  # @param structure_cache [OrgGraph::StructureCache] defaults to the process's cache
   def initialize(event_store: Rails.configuration.event_store, structure_cache: OrgGraph::StructureCache.instance)
     @event_store = event_store
     @repository = AggregateRoot::Repository.new(event_store)
