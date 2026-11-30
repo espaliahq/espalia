@@ -100,8 +100,7 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     collect = ->(event) { reads << event.payload if event.payload[:sql].match?(/GROUP BY .*cause_id/) }
     ActiveSupport::Notifications.subscribed(collect, "sql.active_record") { call({ page: 3 }) }
 
-    assert_match(/LIMIT .* OFFSET /, reads.sole[:sql])
-    assert_equal [ 26, 50 ], reads.sole[:type_casted_binds].last(2)
+    assert_equal({ "LIMIT" => 26, "OFFSET" => 50 }, reads.sole[:binds].to_h { [ it.name, it.value ] }.slice("LIMIT", "OFFSET"))
   end
 
   should "refuse a unit the Org Graph doesn't hold" do

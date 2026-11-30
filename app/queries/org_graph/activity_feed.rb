@@ -146,8 +146,8 @@ class OrgGraph::ActivityFeed
 
   private
 
-  # Every key down to the end of this page, and one more to tell whether a
-  # next page follows.
+  # Every key of a unit's feed down to the end of this page, and one more to
+  # tell whether a next page follows.
   def depth = (page * PER_PAGE) + 1
 
   def slice = organisation? ? organisation_keys.first(PER_PAGE) : merged[(page - 1) * PER_PAGE, PER_PAGE] || []
@@ -158,9 +158,9 @@ class OrgGraph::ActivityFeed
     @organisation_keys ||= keys(OrgUnitActivity.latest_causes(nil).offset((page - 1) * PER_PAGE).limit(PER_PAGE + 1))
   end
 
-  # The two lists, each newest first, merged by when each was learned. On a
-  # tie the group comes first, so a unit with no reporting-line changes pages
-  # exactly as its groups alone do.
+  # A unit's two lists, each newest first, merged by when each was learned.
+  # On a tie the group comes first, so a unit with no reporting-line changes
+  # pages exactly as its groups alone do.
   def merged
     @merged ||= begin
       causes = cause_keys
@@ -250,8 +250,6 @@ class OrgGraph::ActivityFeed
   # for the changes in a row that took effect on the same day, so those merge
   # before the page is cut and a page holds what the reader sees.
   def line_keys
-    return [] if organisation?
-
     key = change_back? ? ->(change) { [ change.event_id, change.person_id, change.effective_on ] } : :effective_on.to_proc
     limit = depth
     loop do
