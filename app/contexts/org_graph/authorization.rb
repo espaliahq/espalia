@@ -30,6 +30,20 @@ module OrgGraph::Authorization
       "have such an owner below you in your reporting line, or are an Org Graph editor"
   end
 
+  # Runs many commands with one check of the actor: reread once, with one
+  # policy answering every check. Only for a caller already holding the
+  # structure's lock, such as a level hand-back placing each member.
+  def checking_once
+    return yield if system? || @checking_once
+
+    with_actor_reread do
+      @checking_once, @reading_policy = true, OrgGraphPolicy.new(@actor, :org_graph)
+      yield
+    ensure
+      @checking_once, @reading_policy = false, nil
+    end
+  end
+
   private
 
   def actor!(actor)
@@ -173,7 +187,7 @@ module OrgGraph::Authorization
   # command waited for it. Taking the lock through `execute` happens to clear
   # Rails' query cache too; `uncached` keeps the check sound however it's taken.
   def with_actor_reread
-    return yield if system?
+    return yield if system? || @checking_once
 
     actor = @actor
     ActiveRecord::Base.uncached do
