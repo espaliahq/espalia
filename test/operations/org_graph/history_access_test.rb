@@ -157,11 +157,15 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
     as_of = call(Operations::OrgGraph::AsOf, editor, date: "2026-02-15")
     changes = call(Operations::OrgGraph::ChangesBetween, editor, **one_day)
 
-    assert_equal [ 4, 1 ], [ as_of[:people_count], as_of[:units].find { it[:id] == @payments }[:member_count] ]
+    learned = { from: "2026-01-31", to: "2026-02-01", by: "learned" }
+
+    assert_equal [ 4, 1 ], [ as_of[:people_count], as_of[:units].index_by { it[:id] }.fetch(@payments)[:member_count] ]
+    assert_equal 1, call(Operations::OrgGraph::AsOf, editor, date: "2026-02-15", unit_id: @payments)[:people_count]
     assert_equal({ fact_changed: 1 }, changes[:counts].reject { |_, count| count.zero? })
     assert_equal({ "title" => 1 }, changes[:fact_counts])
+    assert_equal({ "title" => 5, "manager" => 4 }, call(Operations::OrgGraph::ChangesBetween, editor, **learned)[:fact_counts])
     asks = { Operations::OrgGraph::AsOf => [ { date: "2026-02-15" }, { date: "2026-02-15", unit_id: @payments } ],
-             Operations::OrgGraph::ChangesBetween => [ one_day, { from: "2026-01-31", to: "2026-02-01", by: "learned" } ] }
+             Operations::OrgGraph::ChangesBetween => [ one_day, learned ] }
     [ context_for(@owner), context_for(@owners_manager) ].each do |context|
       asks.each do |operation, params_list|
         params_list.each { assert_equal call(operation, editor, **it), call(operation, context, **it), "#{operation} #{it}" }
