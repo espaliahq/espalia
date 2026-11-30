@@ -308,6 +308,7 @@ class OrgGraph::CommandHandler
     with_person(person_id, plan) do |person|
       with_actor_reread { membership ? authorize_membership!(person_id, unit.id) : authorize_structure! }
       if membership
+        unit = live_unit_under_lock!(unit.id)
         ensure_provides_unit!(unit, OrgGraph::StructureAggregate::ESPALIA, person_id, held: person.membership_provider(unit.id))
       else
         ensure_provides!(person_id, OrgGraph::StructureAggregate::ESPALIA, fact.to_sym)

@@ -36,10 +36,22 @@ class OrgGraph::MembershipRetireLockingTest < ActiveSupport::TestCase
     assert ActsAsTenant.with_tenant(@tenant) { OrgUnit.find(@org[:platform]).retired? }
   end
 
+  should "make a membership confirmation wait for a retire holding the lock, then refuse it as retired" do
+    retire, confirm = race(first: -> { retire_platform }, second: -> { confirm_ada })
+
+    assert_equal :committed, retire
+    assert_equal "Unit is retired", confirm
+  end
+
   private
 
   def retire_platform = OrgGraph::StructureCommandHandler.new(actor: SYSTEM).retire_unit(@org[:platform], effective_on: "2026-02-01")
   def add_ezra = OrgGraph::CommandHandler.new(actor: SYSTEM).set_membership(@org[:ezra].id, @org[:platform], **ESPALIA)
+
+  def confirm_ada
+    OrgGraph::CommandHandler.new(actor: SYSTEM).confirm_fact(@org[:ada].id, "membership", unit_id: @org[:platform],
+                                                              confirmed_by_id: @org[:brook].id, effective_on: "2026-02-01")
+  end
 
   def ezra_in_platform?
     ActsAsTenant.with_tenant(@tenant) do
