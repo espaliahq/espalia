@@ -26,10 +26,20 @@ class LowercasePeopleEmails < ActiveRecord::Migration[8.1]
       execute "UPDATE people SET email = lower(btrim(email)) WHERE email IS DISTINCT FROM lower(btrim(email))"
     end
 
+    remove_index :people, name: INDEX, algorithm: :concurrently if invalid_index?
     add_index :people, "tenant_id, lower(email)", unique: true, name: INDEX, algorithm: :concurrently, if_not_exists: true
   end
 
   def down
     remove_index :people, name: INDEX, algorithm: :concurrently, if_exists: true
+  end
+
+  private
+
+  # A concurrent build that failed leaves an invalid index of this name behind.
+  def invalid_index?
+    select_value(<<~SQL.squish)
+      SELECT NOT indisvalid FROM pg_index WHERE indexrelid = to_regclass('#{INDEX}')
+    SQL
   end
 end

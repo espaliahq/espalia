@@ -54,7 +54,22 @@ class LowercasePeopleEmailsTest < ActiveSupport::TestCase
     assert_equal "Ada@example.com", Person.unscoped.where(id: second.id).pick(Arel.sql("email"))
   end
 
+  should "build its index again when a failed build left it invalid" do
+    migrate(:up)
+    index_validity(false)
+
+    migrate(:up)
+
+    assert index_validity
+  end
+
   private
+
+  def index_validity(set = nil)
+    index = "to_regclass('#{LowercasePeopleEmails::INDEX}')"
+    Person.connection.execute("UPDATE pg_index SET indisvalid = #{set} WHERE indexrelid = #{index}") unless set.nil?
+    Person.connection.select_value("SELECT indisvalid FROM pg_index WHERE indexrelid = #{index}")
+  end
 
   # Writes past the model's normalisation, as rows stored before it did.
   def store_raw(person, email)
