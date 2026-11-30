@@ -98,6 +98,16 @@ class AccountAddressTest < ActionDispatch::IntegrationTest
 
       assert_redirected_to new_user_session_path
     end
+
+    should "be refused MCP calls" do
+      client = Mcp::Application.create!(name: "Client", redirect_uri: "https://client.example/cb", scopes: "read", confidential: false)
+      token = Mcp::AccessToken.create!(application: client, resource_owner_id: @account.id, tenant_id: @tenant.id, scopes: "read", expires_in: 3600)
+
+      post mcp_server_path, params: { jsonrpc: "2.0", id: 1, method: "initialize" }.to_json,
+                            headers: { "Content-Type" => "application/json", "Authorization" => "Bearer #{token.token}" }
+
+      assert_response :unauthorized
+    end
   end
 
   should "give nothing for a person whose address's account is linked here to someone else" do
