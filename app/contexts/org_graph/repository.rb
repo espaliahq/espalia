@@ -6,6 +6,9 @@
 # Injects tenant_id into event metadata automatically.
 #
 class OrgGraph::Repository
+  STREAM_LOCK_KEY = "hashtextextended(?, 0)"
+  private_constant :STREAM_LOCK_KEY
+
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
   def initialize(event_store: Rails.configuration.event_store)
     @event_store = event_store
@@ -88,6 +91,28 @@ class OrgGraph::Repository
   # @param shared [Boolean]
   def lock_structure(shared: false) = lock_stream(EventStreamNaming.org_structure_stream, shared:)
 
+  # Whether this connection holds the structure stream's lock, in either mode.
+  # It exists only for {OrgGraph::Authorization#checking_once} to refuse a
+  # caller that never took the lock: never ask it to decide whether to take
+  # one. A query that fails answers no.
+  #
+  # @return [Boolean]
+  def holds_structure_lock?
+    # pg_locks shows a bigint key as two oids: classid its high 32 bits, objid
+    # its low 32, objsubid 1.
+    sql = <<~SQL.squish
+      WITH stream AS (SELECT #{stream_lock_key(EventStreamNaming.org_structure_stream)} AS key)
+      SELECT EXISTS (
+        SELECT 1 FROM pg_locks, stream
+        WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted AND objsubid = 1
+          AND classid::bigint = (stream.key >> 32) & 4294967295 AND objid::bigint = stream.key & 4294967295
+      )
+    SQL
+    ActiveRecord::Base.uncached { ActiveRecord::Base.connection.select_value(sql) } == true
+  rescue ActiveRecord::ActiveRecordError
+    false
+  end
+
   private
 
   # The stream's expected version catches a write only between load and store,
@@ -116,9 +141,10 @@ class OrgGraph::Repository
 
   def lock_stream(stream, shared: false)
     lock = shared ? "pg_advisory_xact_lock_shared" : "pg_advisory_xact_lock"
-    sql = ActiveRecord::Base.sanitize_sql_array([ "SELECT #{lock}(hashtextextended(?, 0))", stream ])
-    ActiveRecord::Base.connection.execute(sql)
+    ActiveRecord::Base.connection.execute(ActiveRecord::Base.sanitize_sql_array([ "SELECT #{lock}(#{STREAM_LOCK_KEY})", stream ]))
   end
+
+  def stream_lock_key(stream) = ActiveRecord::Base.sanitize_sql_array([ STREAM_LOCK_KEY, stream ])
 
   # A cause replaces the request's correlation id, so every event one plan
   # approval writes, a sync handler's included, reads as one change.

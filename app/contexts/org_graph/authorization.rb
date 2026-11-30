@@ -30,6 +30,33 @@ module OrgGraph::Authorization
       "have such an owner below you in your reporting line, or are an Org Graph editor"
   end
 
+  # Runs many commands with one check of the caller: they are reread once,
+  # here, and one policy built from that reread answers every check. A right
+  # taken away while the block runs isn't seen until it ends. Only a level
+  # handover uses it: its caller must be an admin or an Org Graph editor, and
+  # it must already hold the structure's lock, in either mode. Removing an
+  # owner takes that lock, so it waits for the block. Changing the admin role
+  # or the editor grant takes the account grants' lock, and a manager change
+  # the member's lock or none, so neither waits. A checking_once inside
+  # another, or a {#reading} inside one, just yields.
+  #
+  # @yield the commands, run on this handler
+  # @return [Object] the block's value
+  # @raise [RuntimeError] unless this transaction holds the structure's lock
+  def checking_once
+    return yield if system? || @checking_once
+    raise "checking_once runs only inside the transaction that holds the structure's lock" unless
+      ActiveRecord::Base.connection.transaction_open? && @repository.holds_structure_lock?
+
+    outer = @reading_policy
+    with_actor_reread do
+      @checking_once, @reading_policy = true, OrgGraphPolicy.new(@actor, :org_graph)
+      yield
+    ensure
+      @checking_once, @reading_policy = false, outer
+    end
+  end
+
   private
 
   def actor!(actor)
@@ -173,7 +200,7 @@ module OrgGraph::Authorization
   # command waited for it. Taking the lock through `execute` happens to clear
   # Rails' query cache too; `uncached` keeps the check sound however it's taken.
   def with_actor_reread
-    return yield if system?
+    return yield if system? || @checking_once
 
     actor = @actor
     ActiveRecord::Base.uncached do
@@ -192,16 +219,20 @@ module OrgGraph::Authorization
 
   # Built afresh for each check: a command checks again under the structure's
   # lock, and a split checks successors it has just created. Inside {#reading}
-  # every check shares one.
+  # or {#checking_once} every check shares one.
   def policy = @reading_policy || OrgGraphPolicy.new(@actor, :org_graph)
 
   # Answers the block's checks from one policy kept for the handler's life,
   # for a screen that asks about many changes and writes nothing.
   def reading
-    @reading_policy = (@read_policy ||= OrgGraphPolicy.new(@actor, :org_graph))
-    yield
-  ensure
-    @reading_policy = nil
+    return yield if @checking_once
+
+    begin
+      outer, @reading_policy = @reading_policy, (@read_policy ||= OrgGraphPolicy.new(@actor, :org_graph))
+      yield
+    ensure
+      @reading_policy = outer
+    end
   end
 
   def unit_for(unit_id)

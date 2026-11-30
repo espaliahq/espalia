@@ -295,7 +295,8 @@ class OrgGraph::CommandHandler
   # @param person_id [String]
   # @param fact [String, Symbol]
   # @param options [Hash] keywords accepted by {OrgGraph::FactConfirmation#confirm_fact}
-  # @raise [RuntimeError] if another provider supplies the fact or the unit
+  # @raise [RuntimeError] if another provider supplies the fact or the unit,
+  #   or the unit is missing or retired, even retired while this waited for its lock
   def confirm_fact(person_id, fact, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
     membership = fact.to_s == OrgGraph::FactConfirmation::MEMBERSHIP
@@ -308,6 +309,7 @@ class OrgGraph::CommandHandler
     with_person(person_id, plan) do |person|
       with_actor_reread { membership ? authorize_membership!(person_id, unit.id) : authorize_structure! }
       if membership
+        unit = live_unit_under_lock!(unit.id)
         ensure_provides_unit!(unit, OrgGraph::StructureAggregate::ESPALIA, person_id, held: person.membership_provider(unit.id))
       else
         ensure_provides!(person_id, OrgGraph::StructureAggregate::ESPALIA, fact.to_sym)
