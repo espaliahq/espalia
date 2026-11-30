@@ -10,9 +10,11 @@ class OrgGraph::Repository
   private_constant :STREAM_LOCK_KEY
 
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
-  def initialize(event_store: Rails.configuration.event_store)
+  # @param structure_cache [OrgGraph::StructureCache] defaults to the process's
+  def initialize(event_store: Rails.configuration.event_store, structure_cache: OrgGraph::StructureCache.instance)
     @event_store = event_store
     @repository = AggregateRoot::Repository.new(event_store)
+    @structure_cache = structure_cache
   end
 
   # Loads a person's aggregate, yields it, and stores any new events.
@@ -46,7 +48,7 @@ class OrgGraph::Repository
   #
   # @return [OrgGraph::StructureAggregate]
   def load_structure
-    @repository.load(OrgGraph::StructureAggregate.new, EventStreamNaming.org_structure_stream)
+    structure_cache.load(@event_store, EventStreamNaming.org_structure_stream)
   end
 
   # Loads the tenant's structure aggregate, yields it, and stores any new events.
@@ -60,9 +62,9 @@ class OrgGraph::Repository
   def with_structure(plan: nil, cause_id: nil, one_moment: false, &block)
     with_locked_stream(EventStreamNaming.org_structure_stream, cause_id) do |stream|
       at_one_moment(one_moment) do
-        @repository.with_aggregate(OrgGraph::StructureAggregate.new, stream) do |structure|
-          structure.within_plan(plan, &block)
-        end
+        structure = structure_cache.load(@event_store, stream)
+        structure.within_plan(plan, &block)
+        @repository.store(structure, stream)
       end
     end
   end
@@ -114,6 +116,8 @@ class OrgGraph::Repository
   end
 
   private
+
+  attr_reader :structure_cache
 
   # The stream's expected version catches a write only between load and store,
   # so a caller that checks a read model first needs this lock to hold. The

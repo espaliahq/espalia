@@ -44,6 +44,8 @@ The version is a human-decided signal: bump it when handler logic or `reset!` se
 
 If you're not sure, run the projection's round-trip test locally (`test/support/projection_replay.rb`) — it snapshots read-model state, replays, and diffs. When staging exists, prefer rebuilding there against a prod snapshot.
 
+A rebuild reads the event store and writes read models, so it never needs the Org Graph structure cache cleared. A task that rewrites the structure stream is safe too: each process checks the event its entry ends on before using it, and replays in full when that event has moved or gone ([event-store.md → Loading Aggregates](../architecture/event-store.md#loading-aggregates)).
+
 ## When you must NOT rebuild
 
 The sync handlers in [config/initializers/rails_event_store.rb](../../config/initializers/rails_event_store.rb) marked with `MUST NOT be registered as a projection` (`PersonEnrollmentSync`, `AutoEnrollNewAssignments`) dispatch domain commands. Replaying them would re-fire enrollments against already-enrolled people and raise from the aggregate. The `Projections::Registry::REPLAYABLE` allowlist excludes them by design.

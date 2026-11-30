@@ -1,0 +1,95 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A transaction's own load can keep an entry holding an event nobody else can
+# see yet, and may never see. These commit what they read, so they run without
+# transactional tests and purge the tenant afterwards.
+class OrgGraph::StructureCacheVisibilityTest < ActiveSupport::TestCase
+  include OrgGraphFixture
+  include TwoConnectionRace
+
+  self.use_transactional_tests = false
+
+  setup do
+    @tenant = create(:tenant)
+    @org = build_org_graph(@tenant)
+  end
+
+  teardown do
+    ActsAsTenant.current_tenant = nil
+    purge(@tenant)
+  end
+
+  should "never hand another transaction a write it hasn't committed" do
+    written, rolled_back = Queue.new, Queue.new
+    writer = Thread.new do
+      ActiveRecord::Base.connection_pool.with_connection do
+        ActsAsTenant.with_tenant(@tenant) do
+          ActiveRecord::Base.transaction do
+            rename_platform
+            written << OrgGraph::Repository.new.load_structure.unit(@org[:platform]).name
+            rolled_back.pop(timeout: 15)
+            raise ActiveRecord::Rollback
+          end
+        end
+      end
+    end
+
+    committed = ActsAsTenant.with_tenant(@tenant) { full_replay.version }
+    assert_equal "Platform Core", written.pop(timeout: 15), "the writer loads its own write"
+    assert_equal committed + 1, cached_version, "and keeps it"
+    assert_equal "Platform", in_another_thread { platform_name }
+    rolled_back << true
+    writer.join(15) or flunk "the writer never finished"
+
+    assert_committed_structure
+  end
+
+  should "drop a write rolled back in the same thread, for that thread and any other" do
+    ActsAsTenant.with_tenant(@tenant) do
+      ActiveRecord::Base.transaction do
+        rename_platform
+        assert_equal "Platform Core", platform_name
+        raise ActiveRecord::Rollback
+      end
+    end
+
+    assert_equal "Platform", in_another_thread { platform_name }
+    assert_committed_structure
+  end
+
+  private
+
+  def rename_platform
+    OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                     .rename_unit(@org[:platform], "Platform Core", effective_on: "2026-02-01")
+  end
+
+  def platform_name = OrgGraph::Repository.new.load_structure.unit(@org[:platform]).name
+
+  def in_another_thread(&block)
+    Thread.new do
+      ActiveRecord::Base.connection_pool.with_connection { ActsAsTenant.with_tenant(@tenant, &block) }
+    end.value
+  end
+
+  def full_replay
+    AggregateRoot::Repository.new(Rails.configuration.event_store).load(OrgGraph::StructureAggregate.new, EventStreamNaming.org_structure_stream)
+  end
+
+  def cached_version
+    ActsAsTenant.with_tenant(@tenant) { OrgGraph::StructureCache.instance.version_for(EventStreamNaming.org_structure_stream) }
+  end
+
+  def assert_committed_structure
+    ActsAsTenant.with_tenant(@tenant) do
+      full = full_replay
+      loaded = OrgGraph::Repository.new.load_structure
+
+      assert_equal "Platform", loaded.unit(@org[:platform]).name
+      assert_equal full.version, loaded.version
+      assert_equal Marshal.dump(full), Marshal.dump(loaded)
+    end
+  end
+end
