@@ -9,6 +9,7 @@ class Mcp::PendingApprovalPolicyTest < ActiveSupport::TestCase
     @tenant = create(:tenant)
     @owner = create(:user)
     @other = create(:user)
+    ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: @owner) }
 
     @owner_ctx = AuthorizationContext.new(user: @owner, tenant_user: nil, person: nil)
     @other_ctx = AuthorizationContext.new(user: @other, tenant_user: nil, person: nil)
