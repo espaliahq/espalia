@@ -78,11 +78,11 @@ class Person < ApplicationRecord
   # before it is linked. Idempotent and safe under concurrent provisioning.
   #
   # @return [User, nil] nil for a forgotten person, who has no address
-  # @raise [ActiveRecord::RecordInvalid] when the account or membership is invalid,
-  #   including an address another provision took, inside a caller's transaction
-  #   or a second time
-  # @raise [ActiveRecord::RecordNotUnique] when an insert collides inside a
-  #   caller's transaction, or the address collides a second time
+  # @raise [ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique] when a save
+  #   fails. Inside a caller's transaction it raises at once. Outside one, for an
+  #   address another provision took it looks once more; after any other
+  #   collision it returns the account a concurrent provision linked, or nil for
+  #   a person forgotten meanwhile, and raises only when neither holds.
   def ensure_user!
     return nil if forgotten?
 
