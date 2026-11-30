@@ -265,12 +265,15 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
     should "refuse a caller whose admin role was taken away after the level was handed back, placing no member" do
       actor = admin_actor
       fingerprint = handover.compare_handback.fingerprint
-      before = Rails.configuration.event_store.read.backward.limit(1).first.event_id
+      error = nil
 
-      after_hand_back_level(-> { TenantUser.where(id: actor.tenant_user.id).update_all(role: "member") }) do
-        assert_raises(OrgGraph::Authorization::Refused) { handover.hand_back!(fingerprint:, actor:) }
+      placed = finished_placements do
+        after_hand_back_level(-> { TenantUser.where(id: actor.tenant_user.id).update_all(role: "member") }) do
+          error = assert_raises(OrgGraph::Authorization::Refused) { handover.hand_back!(fingerprint:, actor:) }
+        end
       end
-      assert_empty written_since(before)
+      assert_match "can change this membership", error.message
+      assert_equal 0, placed
     end
 
     should "forget the parents the HRIS was reading for its units" do
@@ -362,6 +365,20 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
     fingerprint ||= compare(matches: @matches, resolutions:).fingerprint
     @before = Rails.configuration.event_store.read.backward.limit(1).first&.event_id
     handover.hand_over!(field_id: TEAM.id, matches: @matches, resolutions:, fingerprint:, confirm:, actor: @actor)
+  end
+
+  # The test's transaction rolls a refused hand-back's writes away, so a
+  # placement is counted as it returns instead.
+  def finished_placements
+    placed = 0
+    original = OrgGraph::CommandHandler.instance_method(:set_membership)
+    OrgGraph::CommandHandler.define_method(:set_membership) do |*args, **options|
+      original.bind_call(self, *args, **options).tap { placed += 1 unless system? }
+    end
+    yield
+    placed
+  ensure
+    OrgGraph::CommandHandler.define_method(:set_membership, original)
   end
 
   def written_since(event_id)
