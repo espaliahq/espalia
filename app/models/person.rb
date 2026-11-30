@@ -89,8 +89,7 @@ class Person < ApplicationRecord
         lock!
         next if forgotten?
 
-        account = User.find_or_create_by!(email: email.to_s.downcase) { |u| u.password = SecureRandom.hex(24) }
-        account.replace_credentials! if !account.previously_new_record? && account.lock!(User::CREDENTIALS_LOCK).unvouched?
+        account = adoptable_account(email.to_s.downcase)
         membership = TenantUser.find_or_initialize_by(tenant: tenant, user: account)
         membership.role ||= :member
         membership.save!
@@ -176,5 +175,21 @@ class Person < ApplicationRecord
   # @return [Boolean]
   def manages_managers?
     self.class.where(manager_id: all_reports.select(:id)).exists?
+  end
+
+  private
+
+  # The account for this address, locked, with new credentials unless a tenant
+  # vouches for it. A forget can clear the address of the account found while
+  # this waits on its lock, so the lookup runs again.
+  def adoptable_account(address)
+    loop do
+      account = User.find_or_create_by!(email: address) { |u| u.password = SecureRandom.hex(24) }
+      return account if account.previously_new_record?
+      next unless account.lock!(User::CREDENTIALS_LOCK).email == address
+
+      account.replace_credentials! if account.unvouched?
+      return account
+    end
   end
 end

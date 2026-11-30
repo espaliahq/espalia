@@ -33,11 +33,15 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
       @newcomer = ActsAsTenant.with_tenant(@other) { create(:person, tenant: @other, email: EMAIL) }
     end
 
-    should "replace the credentials of a login provisioned after it was forgotten" do
-      in_order(forget, -> { @newcomer.ensure_user! })
+    should "give the newcomer a fresh account when the forget cleared the login it found" do
+      _, account = in_order(forget, -> { @newcomer.ensure_user! })
+      @users << account
 
-      assert_equal @newcomer.id, TenantUser.unscoped.find_by!(user_id: @login.id, tenant_id: @other.id).person_id
-      assert_not @login.reload.valid_password?("old-password-1")
+      assert_not_equal @login.id, account.id
+      assert_equal EMAIL, account.email
+      assert_equal @newcomer.id, TenantUser.unscoped.find_by!(user_id: account.id, tenant_id: @other.id).person_id
+      assert @login.reload.email.end_with?("@forgotten.invalid")
+      assert_empty TenantUser.unscoped.where(user_id: @login.id)
     end
 
     should "keep the password of a login provisioned elsewhere before it was forgotten" do
@@ -45,6 +49,7 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
 
       assert_equal @newcomer.id, TenantUser.unscoped.find_by!(user_id: @login.id, tenant_id: @other.id).person_id
       assert @login.reload.valid_password?("old-password-1")
+      assert_equal EMAIL, @login.email
       assert TenantUser.unscoped.find(@membership.id).forgotten_at
     end
   end
@@ -55,6 +60,16 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
 
       assert_equal [ nil, :no_matching_account ], in_order(forget, -> { User.from_google_omniauth(google_auth) }).last
       assert_not User.exists?(email: EMAIL)
+    end
+
+    should "find nothing by address once the forget cleared the login's address" do
+      @leaver.update_columns(email: EMAIL)
+      login = login(EMAIL)
+      member(@tenant, login, person: @leaver)
+
+      assert_equal [ nil, :no_matching_account ], in_order(forget, -> { User.from_google_omniauth(google_auth) }).last
+      assert login.reload.email.end_with?("@forgotten.invalid")
+      assert_nil login.uid
     end
 
     should "close a login the sign-in provisioned before the forget" do
@@ -87,11 +102,13 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
 
     should "let an editor grant and a forget each wait for the other" do
       in_order(forget, as_tenant { AccountGrants::CommandHandler.new.add(:org_graph_editor, @colleague) })
+      assert TenantUser.unscoped.find(@colleague.id).org_graph_editor?
 
       @second = leaver(@tenant, "hb-2")
       member(@tenant, login("second@example.com"), person: @second)
       in_order(as_tenant { AccountGrants::CommandHandler.new.remove(:org_graph_editor, tenant_user_id: @colleague.id, person_id: @colleague.person_id) },
                forget(@second))
+      assert_not TenantUser.unscoped.find(@colleague.id).org_graph_editor?
       assert @leaver.reload.forgotten?
       assert @second.reload.forgotten?
     end
@@ -106,7 +123,7 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
       member(@other, @login, person: @elsewhere)
     end
 
-    should "replace the credentials once the second commits, in either order" do
+    should "replace the credentials once the second commits, this tenant first" do
       credentials = [ mcp_credentials(@login, @tenant), mcp_credentials(@login, @other) ]
 
       in_order(forget, forget(@elsewhere, tenant: @other))
@@ -115,7 +132,7 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
       credentials.each { assert_not_predicate it, :any? }
     end
 
-    should "replace the credentials once the first commits second" do
+    should "replace the credentials once the second commits, the other tenant first" do
       in_order(forget(@elsewhere, tenant: @other), forget)
 
       assert_not @login.reload.valid_password?("old-password-1")

@@ -248,11 +248,15 @@ class User < ApplicationRecord
 
     by_email = find_by(email: email)
     if by_email
-      transaction do
-        by_email.replace_credentials! if by_email.lock!(CREDENTIALS_LOCK).unvouched?
+      claimed = transaction do
+        # A forget holding the row may clear its address before the lock is ours.
+        next false unless by_email.lock!(CREDENTIALS_LOCK).email == email
+
+        by_email.replace_credentials! if by_email.unvouched?
         by_email.update!(provider: auth.provider, uid: auth.uid) if by_email.provider.blank?
+        true
       end
-      return [ by_email, nil ]
+      return claimed ? [ by_email, nil ] : from_google_omniauth(auth, refused:)
     end
 
     person = ActsAsTenant.without_tenant do
