@@ -475,8 +475,8 @@ pages exactly as its groups alone do. It can't
 be changed back: its cause never matches an activity cause, and the entry says to change the
 reporting line itself, in its provider when that isn't Espalia. An admin or Org Graph editor reads whose line changed and who
 supplied it. Anyone else who may read the unit learns only that who may change this structure
-changed, and when, with no person or provider; over MCP that entry carries no `person_id`,
-`person_name` or `by`. A forgotten owner is named only as a former member, in the full entry,
+changed, and when, with no person or provider; over MCP that entry sets `person_id`,
+`person_name` and `by` to null. A forgotten owner is named only as a former member, in the full entry,
 and never by id.
 
 ### Keeping a fact current
