@@ -538,8 +538,10 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_select "form[action='#{tenant_org_unit_member_path(@org[:payments], @org[:dot].id)}']", count: 0
 
       delete tenant_org_unit_member_path(@org[:payments], @org[:dot].id)
-      assert_equal "Only a tenant admin, an Org Graph editor or an owner of Payments or a unit above it, " \
-                   "or anyone above them in the reporting line can change this membership", flash[:drawer_alert]
+      assert_redirected_to edit_tenant_org_unit_path(@org[:payments])
+      assert_equal "Only a tenant admin, an Org Graph editor, Dot Fennick's manager chain while they're employed or an owner " \
+                   "of Payments or a unit above it, or anyone above them in the reporting line can change this membership",
+                   flash[:drawer_alert]
       assert ActsAsTenant.with_tenant(@tenant) { OrgMembership.exists?(person_id: @org[:dot].id, unit_id: @org[:payments]) }
     end
 

@@ -262,14 +262,16 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
         count = Rails.configuration.event_store.read.count
 
         [ :brook, :cyril ].each do |person|
-          assert_raises(OrgGraph::Authorization::Refused) do
-            call(Operations::OrgGraph::MoveMember, as: @manager, person_id: @org[person].id, from_unit_id: @org[:checkout],
-                                                   unit_id: @org[:payments])
-          end
-          error = assert_raises(OrgGraph::Authorization::Refused) do
-            call(Operations::OrgGraph::RemoveMember, as: @manager, person_id: @org[person].id, unit_id: @org[:checkout])
-          end
-          assert_no_match(/manager chain/, error.message)
+          errors = [
+            assert_raises(OrgGraph::Authorization::Refused) do
+              call(Operations::OrgGraph::MoveMember, as: @manager, person_id: @org[person].id, from_unit_id: @org[:checkout],
+                                                     unit_id: @org[:payments])
+            end,
+            assert_raises(OrgGraph::Authorization::Refused) do
+              call(Operations::OrgGraph::RemoveMember, as: @manager, person_id: @org[person].id, unit_id: @org[:checkout])
+            end
+          ]
+          errors.each { assert_match(/manager chain while they're employed/, it.message) }
           assert membership(person, :checkout)
         end
         assert_equal count, Rails.configuration.event_store.read.count
@@ -385,7 +387,7 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
       error = assert_raises(OrgGraph::Authorization::Refused) do
         call(Operations::OrgGraph::RemoveMember, as: @owner, person_id: @org[:ada].id, unit_id: @org[:platform])
       end
-      assert_match(/Ada Quill's manager chain or an owner of Platform/, error.message)
+      assert_match(/Ada Quill's manager chain while they're employed or an owner of Platform/, error.message)
     end
 
     should "place a hand-added person in a unit the HRIS supplies, but not someone the HRIS holds" do

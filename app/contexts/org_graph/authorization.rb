@@ -253,11 +253,9 @@ module OrgGraph::Authorization
     "an owner of #{unit_name(unit)} or a unit above it, or anyone above them in the reporting line"
   end
 
-  # A manager chain may place only a member who is active and remembered.
+  # One wording whatever the member's status, so a refusal doesn't say who has left.
   def only_managers_of(member)
-    return "Only a tenant admin, an Org Graph editor" if member && (member.forgotten? || member.status != "active")
-
-    "Only a tenant admin, an Org Graph editor, #{member ? "#{member.name}'s" : 'their'} manager chain"
+    "Only a tenant admin, an Org Graph editor, #{member ? "#{member.name}'s" : 'their'} manager chain while they're employed"
   end
 
   def unit_name(unit)
