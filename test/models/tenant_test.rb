@@ -489,4 +489,31 @@ class TenantTest < ActiveSupport::TestCase
       assert_not @tenant.hris_first_sync?
     end
   end
+
+  context "a first HRIS sync that stopped" do
+    setup { @tenant = create(:tenant, :with_hibob_config) }
+
+    should "keep a role mapping an admin saved after the tenant was loaded" do
+      Tenant.find(@tenant.id).then do |admin_copy|
+        admin_copy.hris_config.map_title("Engineer", framework_role_code: "eng")
+        admin_copy.save!
+      end
+
+      @tenant.note_hris_first_sync_stopped!("refused")
+
+      config = @tenant.reload.hris_config
+      assert_equal "refused", config.first_sync_stopped
+      assert_equal "eng", config.mapping_for("Engineer")&.framework_role_code
+    end
+
+    should "say why while the first sync is still to come, and nothing once the tenant is cut over" do
+      @tenant.note_hris_first_sync_stopped!("waited")
+      assert_equal "waited", @tenant.hris_first_sync_stopped
+
+      @tenant.org_graph_people_projected_at = Time.current
+
+      assert_nil @tenant.hris_first_sync_stopped
+      assert_equal "waited", @tenant.hris_config.first_sync_stopped
+    end
+  end
 end
