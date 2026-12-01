@@ -11,7 +11,8 @@
         "format": "uuid"
       },
       "page": {
-        "type": "integer"
+        "type": "integer",
+        "maximum": 1000
       }
     },
     "required": [],

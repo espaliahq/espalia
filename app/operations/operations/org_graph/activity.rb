@@ -28,7 +28,7 @@ class Operations::OrgGraph::Activity < Operations::Base
   approval :none
 
   parameter :unit_id, String, required: false, allow_blank: false, schema: { format: "uuid" }
-  parameter :page, Integer, required: false
+  parameter :page, Integer, required: false, schema: { maximum: ::OrgGraph::ActivityFeed::MAX_PAGE }
 
   def policy_check
     authorize :org_graph, params[:unit_id].nil? ? :edit_structure? : :show_units?
@@ -36,15 +36,23 @@ class Operations::OrgGraph::Activity < Operations::Base
 
   # @return [Hash] `:unit_id` (nil for the organisation), `:page`, `:next_page`,
   #   `:reporting_lines_unavailable` and `:groups`
-  # @raise [Operations::Base::ParameterError] for a unit the Org Graph doesn't hold
+  # @raise [Operations::Base::ParameterError] for a unit the Org Graph doesn't
+  #   hold, or a page past {OrgGraph::ActivityFeed::MAX_PAGE}
   def perform
-    feed = ::OrgGraph::ActivityFeed.new(unit:, actor: context, page: params[:page] || 1)
+    feed = ::OrgGraph::ActivityFeed.new(unit:, actor: context, page:)
 
     { unit_id: feed.unit&.id, page: feed.page, next_page: feed.next_page?,
       reporting_lines_unavailable: feed.lines_unavailable?, groups: feed.items.map { group_payload(it) } }
   end
 
   private
+
+  def page
+    page = params[:page] || 1
+    raise ParameterError, "page must be at most #{::OrgGraph::ActivityFeed::MAX_PAGE}" if page > ::OrgGraph::ActivityFeed::MAX_PAGE
+
+    page
+  end
 
   def unit
     return if params[:unit_id].nil?

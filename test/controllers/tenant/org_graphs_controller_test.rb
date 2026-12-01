@@ -35,6 +35,21 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       assert_not_includes response.body, "Faye Lumen"
     end
 
+    should "refuse an activity page past the last, however large, and show the last" do
+      org = build_org_graph(@tenant)
+      last = OrgGraph::ActivityFeed::MAX_PAGE
+
+      [ last + 1, 2**63 ].each do |activity_page|
+        sign_in @admin_user # a refused request saves no session
+        get tenant_org_graph_path(unit: org[:platform], activity_page:)
+
+        assert_response :bad_request
+      end
+      sign_in @admin_user
+      get tenant_org_graph_path(unit: org[:platform], activity_page: last)
+      assert_response :success
+    end
+
     should "show each member's title, allocation and HRIS level, and the same for the people in no team" do
       org = build_org_graph(@tenant)
 

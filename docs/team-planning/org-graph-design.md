@@ -472,7 +472,9 @@ unit's groups without reporting-line changes and says they couldn't be loaded; o
 
 The entry has no activity row. The feed derives it when it is read and merges it with the
 groups by when the Org Graph learned it, newest first, then cuts the page: 25 entries a page,
-groups and changes together. A group learned at the same moment as a change goes first. For
+groups and changes together, up to page 1,000. A later page is refused as bad input: a
+parameter error over MCP, a 400 on the web. A group learned at the same moment as a change
+goes first. For
 a reader who sees only that who may change it changed, changes in a row that took effect on
 the same day merge into one entry before the cut, however far apart the Org Graph learned
 them. That entry shows the day and the latest time learned, and its id is an opaque digest

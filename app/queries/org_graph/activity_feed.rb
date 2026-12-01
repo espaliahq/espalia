@@ -13,6 +13,10 @@
 class OrgGraph::ActivityFeed
   PER_PAGE = 25
 
+  # The last page a reader may ask for. Each page reads every key above it,
+  # so a page far past this would only ask the database for a limit it refuses.
+  MAX_PAGE = 1_000
+
   # Why nothing changes back for a reader who is neither an admin nor an editor.
   READER_REFUSAL = "Only a tenant admin or an Org Graph editor can change the Org Graph back."
 

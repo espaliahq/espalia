@@ -103,6 +103,16 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     assert_equal({ "LIMIT" => 26, "OFFSET" => 50 }, reads.sole[:binds].to_h { [ it.name, it.value ] }.slice("LIMIT", "OFFSET"))
   end
 
+  should "refuse a page past the last, however large, and read the last" do
+    last = OrgGraph::ActivityFeed::MAX_PAGE
+
+    [ last + 1, 2**63 ].each do |page|
+      error = assert_raises(Operations::Base::ParameterError) { call({ unit_id: @org[:platform], page: }) }
+      assert_equal "page must be at most #{last}", error.message
+    end
+    assert_equal last, call({ unit_id: @org[:platform], page: last })[:page]
+  end
+
   should "refuse a unit the Org Graph doesn't hold" do
     assert_raises(Operations::Base::ParameterError) { call({ unit_id: SecureRandom.uuid_v7 }) }
   end
