@@ -9,7 +9,8 @@ class Users::OmniauthCallbacksController < Devise::OmniauthCallbacksController
   REFUSAL_FLASH = {
     email_unverified: "Your Google account email isn't verified. Verify it with Google and try again.",
     no_matching_account: "No #{Rails.application.config.x.product_name} account is linked to this Google address. Ask your admin to invite you.",
-    invalid_payload: "We couldn't read the response from Google. Please try again."
+    invalid_payload: "We couldn't read the response from Google. Please try again.",
+    account_needs_attention: "We can't sign you in with this Google address right now. Please contact your administrator."
   }.freeze
 
   # GET /users/auth/google_oauth2/callback
