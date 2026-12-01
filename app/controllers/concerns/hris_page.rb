@@ -31,6 +31,7 @@ module HrisPage
       role_mapping_rows: build_role_mapping_rows(saved),
       unmapped_titles: unmapped_titles(resolution),
       sync_issues: HrisSyncIssue.rows,
+      login_issues: HrisSyncIssue.login_rows,
       mapping_options: mapping_options(resolution, saved),
       can_edit_mappings: policy(:integrations).update_role_mappings?,
       can_edit_connection: policy(:integrations).update_hris_connection?,
