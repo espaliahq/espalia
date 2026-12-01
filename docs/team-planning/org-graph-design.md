@@ -350,8 +350,8 @@ sets out. Editing the facts Espalia holds is open to:
   An owner may edit the unit and the units beneath it, structures included, and so may
   anyone they report to, at any depth. A unit with no owner of its own inherits its
   parent's. Retyping a unit needs the right over the structure in force where it sits.
-- **A person's manager chain**, for that person's memberships only. A design lead can
-  place their designer in a squad they do not own.
+- **A person's manager chain**, for that person's memberships only, while the person is
+  active and not forgotten. A design lead can place their designer in a squad they do not own.
 
 Every Org Graph command checks this when a person runs it, and a refusal says who may
 make the change. The HRIS sync and the system's own work, such as a retirement moving

@@ -528,6 +528,20 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_not_includes Nokogiri::HTML5(response.body).at_css("turbo-frame#member-candidates").text, Person::FORMER_MEMBER
     end
 
+    should "offer no move or end for a report who has left, and refuse one" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @org[:ezra].update!(manager: @org[:dot].manager)
+        @org[:dot].update!(status: "inactive")
+      end
+
+      get edit_tenant_org_unit_path(@org[:payments])
+      assert_select "form[action='#{tenant_org_unit_member_path(@org[:payments], @org[:dot].id)}']", count: 0
+
+      delete tenant_org_unit_member_path(@org[:payments], @org[:dot].id)
+      assert_response :redirect
+      assert ActsAsTenant.with_tenant(@tenant) { OrgMembership.exists?(person_id: @org[:dot].id, unit_id: @org[:payments]) }
+    end
+
     should "add their report to a unit they have no rights over, without an allocation" do
       get edit_tenant_org_unit_path(@org[:platform])
       assert_select "input[name='role']"

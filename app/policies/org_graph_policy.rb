@@ -11,7 +11,7 @@
 #   may change that unit and every unit beneath it, its structure included
 #   ({Reach}). Owning any unit up the chain counts.
 # - A person's manager chain may change that person's memberships, in units
-#   they have no rights over.
+#   they have no rights over, while the person is active and remembered.
 #
 # Every member passes `show?`; the Units view and its reads need `show_units?`,
 # which also admits anyone with an active direct report
@@ -156,7 +156,6 @@ class OrgGraphPolicy < ApplicationPolicy
     @report_ids ||= active_member? ? person.all_reports.active.remembered.pluck(:id).to_set : Set.new
   end
 
-  def manages?(member)
-    active_member? && member.present? && member.managed_by?(person)
-  end
+  # A report who has left or was forgotten has nothing left to place.
+  def manages?(member) = member.present? && report_ids.include?(member.id)
 end

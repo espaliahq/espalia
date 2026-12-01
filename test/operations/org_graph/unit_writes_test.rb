@@ -253,6 +253,52 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
         assert_equal 0.5, membership(:ezra, :platform).allocation.to_f
       end
 
+      should "refuse their manager a move or an end for a report who has left or was forgotten" do
+        ActsAsTenant.with_tenant(@tenant) do
+          @org[:brook].update!(status: "inactive")
+          @org[:cyril].update!(manager: @manager.person)
+          @org[:cyril].update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+        end
+        count = Rails.configuration.event_store.read.count
+
+        [ :brook, :cyril ].each do |person|
+          assert_raises(OrgGraph::Authorization::Refused) do
+            call(Operations::OrgGraph::MoveMember, as: @manager, person_id: @org[person].id, from_unit_id: @org[:checkout],
+                                                   unit_id: @org[:payments])
+          end
+          assert_raises(OrgGraph::Authorization::Refused) do
+            call(Operations::OrgGraph::RemoveMember, as: @manager, person_id: @org[person].id, unit_id: @org[:checkout])
+          end
+          assert membership(person, :checkout)
+        end
+        assert_equal count, Rails.configuration.event_store.read.count
+      end
+
+      should "still let an admin and an editor move or end those memberships" do
+        editor = ActsAsTenant.with_tenant(@tenant) do
+          @org[:brook].update!(status: "inactive")
+          @org[:cyril].update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+          create(:tenant_user, tenant: @tenant, role: :member, org_graph_editor: true, person: create(:person, tenant: @tenant))
+        end
+
+        call(Operations::OrgGraph::MoveMember, person_id: @org[:brook].id, from_unit_id: @org[:checkout], unit_id: @org[:payments])
+        call(Operations::OrgGraph::RemoveMember, as: editor, person_id: @org[:cyril].id, unit_id: @org[:checkout])
+
+        assert membership(:brook, :payments)
+        assert_nil membership(:cyril, :checkout)
+      end
+
+      should "let a manager place an active report beneath a manager who has left" do
+        ActsAsTenant.with_tenant(@tenant) do
+          middle = create(:person, tenant: @tenant, manager: @manager.person, status: "inactive")
+          @org[:dot].update!(manager: middle)
+        end
+
+        call(Operations::OrgGraph::AddMember, as: @manager, unit_id: @org[:platform], person_id: @org[:dot].id)
+
+        assert membership(:dot, :platform)
+      end
+
       should "keep a member's allocation and role when their manager moves them" do
         call(Operations::OrgGraph::MoveMember, as: @manager, person_id: @org[:brook].id, from_unit_id: @org[:checkout],
                                                unit_id: @org[:payments])
