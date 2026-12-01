@@ -23,15 +23,17 @@ class ApplicationCable::Connection < ActionCable::Connection::Base
 
   # Closes the open connections of every listed account; the rule in
   # {#connect} decides whether each may reconnect. Call it after the commit
-  # that changed the account. A failure is logged and swallowed, since the
-  # change it follows has already happened.
+  # that changed the account. A failure is logged and swallowed for that
+  # account alone, since the change it follows has already happened.
   #
   # @param user_ids [Array<String>]
   # @return [void]
   def self.disconnect(user_ids)
-    user_ids.each { ActionCable.server.remote_connections.where(current_user: User.new(id: it)).disconnect }
-  rescue => e
-    Rails.logger.warn("[#{name}] Disconnect failed: #{e.class}")
+    user_ids.each do |user_id|
+      ActionCable.server.remote_connections.where(current_user: User.new(id: user_id)).disconnect
+    rescue => e
+      Rails.logger.warn("[#{name}] Disconnect failed: #{e.class}")
+    end
   end
 
   # @return [void]
