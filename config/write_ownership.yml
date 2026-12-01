@@ -325,7 +325,6 @@ hris_sync_issues:
     - app/integrations/hris/level_handover.rb
     - app/models/concerns/login_follows_address.rb
     - app/models/hris_sync_issue.rb
-    - app/models/login_address_repair.rb
 hris_unit_parent_proposals:
   owner: plain
   reason: Each sync rebuilds them from what the HRIS reports; a to-do list, not a record.
