@@ -18,6 +18,9 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
   # The `activity` param that opens the organisation's activity beside a unit.
   ORGANISATION = "organisation"
 
+  # Shown when the reporting-line changes took too long to read.
+  LINES_UNAVAILABLE = "Reporting-line changes couldn't be loaded just now, so only this unit's own changes are listed."
+
   # @param feed [OrgGraph::ActivityFeed]
   # @param open_unit [OrgUnit, nil] the unit open beside it, which the organisation's feed links back to
   # @param organisation [Boolean] whether the reader may open the organisation's activity
@@ -29,9 +32,6 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
 
   # @return [String] the side panel's heading
   def title = @feed.organisation? ? "Organisation activity" : "Activity"
-
-  # Shown when the reporting-line changes took too long to read.
-  LINES_UNAVAILABLE = "Reporting-line changes couldn't be loaded just now, so only this unit's own changes are listed."
 
   def view_template
     div do

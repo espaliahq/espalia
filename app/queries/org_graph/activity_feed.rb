@@ -66,21 +66,13 @@ class OrgGraph::ActivityFeed
 
   # @!attribute entry [OrgUnitActivity]
   # @!attribute description [String] what it did, e.g. "Moved Ada Quill in from Checkout"
-  # @!attribute by [String] the person who made it, or the provider that supplied it
+  # @!attribute by [String, nil] the person who made it, or the provider that
+  #   supplied it; nil on a reporting-line change for a reader shown only that
+  #   who may change the structure changed
   # @!attribute refusal [String, nil]
   Part = Data.define(:entry, :description, :by, :refusal) do
     # @return [Boolean]
     def changeable? = refusal.nil?
-  end
-
-  # Why a reporting-line change can't be changed back.
-  #
-  # @param provider [String] who supplies reporting lines now
-  # @return [String]
-  def self.line_refusal(provider)
-    return LINE_SET_HERE if provider == OrgGraph::StructureAggregate::ESPALIA
-
-    format(LINE_REFUSAL, HrisConfig.provider_label(provider))
   end
 
   # A reporting-line change in a part's place, with no activity row. A full
@@ -109,6 +101,16 @@ class OrgGraph::ActivityFeed
   class LineGroup < OrgUnitActivity::Group
     # @return [String]
     def summary = "a reporting line changed"
+  end
+
+  # Why a reporting-line change can't be changed back.
+  #
+  # @param provider [String] who supplies reporting lines now
+  # @return [String]
+  def self.line_refusal(provider)
+    return LINE_SET_HERE if provider == OrgGraph::StructureAggregate::ESPALIA
+
+    format(LINE_REFUSAL, HrisConfig.provider_label(provider))
   end
 
   attr_reader :unit, :page
