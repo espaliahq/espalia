@@ -110,6 +110,26 @@ class OrgGraph::StrandedMembershipsTest < ActiveSupport::TestCase
     end
   end
 
+  context "a unit retired into one another provider supplies" do
+    setup do
+      @org[:ada].update_columns(hris_source: "hibob", external_id: "hb-ada")
+      without_the_retire_handler do
+        as_tenant do
+          @structure.record_succession(SecureRandom.uuid_v7, predecessor_ids: [ @org[:platform] ], successor_ids: [ @org[:engineering] ],
+                                                             effective_on: RETIRED_ON, retire_predecessors: true)
+        end
+      end
+    end
+
+    should "end a membership that provider refuses to take, and move the rest" do
+      assert_equal OrgGraph::StrandedMemberships::Outcome.new(ended: 1, moved: 1, skipped: 0, failed: 0), stranded.close!
+
+      assert_empty events(:ada).grep(OrgGraph::Events::MembershipMoved)
+      assert_equal @org[:platform], events(:ada).grep(OrgGraph::Events::MembershipEnded).sole.data[:unit_id]
+      assert_equal @org[:engineering], events(:brook).grep(OrgGraph::Events::MembershipMoved).sole.data[:unit_id]
+    end
+  end
+
   private
 
   def as_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)

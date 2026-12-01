@@ -65,8 +65,7 @@ class OrgGraph::StrandedMemberships
     options = { effective_on: OrgGraph::SyncHandlers::RetiredUnitMemberships.leaving_on(membership, on: unit.retired_on, repository:),
                 **data.slice(:plan_id, :plan_change_id) }
     successor_id = live_successor_id(data)
-    if successor_id
-      commands.move_membership(person_id, unit_id, successor_id, moved_by_id: data[:retired_by_id], **options)
+    if successor_id && moved?(commands, person_id, unit_id, successor_id, moved_by_id: data[:retired_by_id], **options)
       # The person's stream ends, rather than moves, a leaver's membership or
       # one whose successor already holds them.
       person.left? || person.membership_provider(successor_id) ? :ended : :moved
@@ -74,6 +73,17 @@ class OrgGraph::StrandedMemberships
       commands.end_membership(person_id, unit_id, provider: person.membership_provider(unit_id), ended_by_id: data[:retired_by_id], **options)
       :ended
     end
+  end
+
+  # A successor another provider supplies refuses the move. The membership
+  # then ends, as it would in a retirement with no successor.
+  def moved?(commands, person_id, unit_id, successor_id, **options)
+    ActiveRecord::Base.transaction(requires_new: true) { commands.move_membership(person_id, unit_id, successor_id, **options) }
+    true
+  rescue RuntimeError => e
+    raise unless e.message.end_with?("supplies this unit; change its members there")
+
+    false
   end
 
   # The successor the retirement named, as the handler reads it, when it
