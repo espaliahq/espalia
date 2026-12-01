@@ -7,6 +7,8 @@ Retiring a unit closes the memberships in it. `org_graph:stranded_memberships` f
 
 Each change goes through the Org Graph commands, as the system, so the person's history and every projection agree.
 
+It is a one-off repair, run by hand, with no schedule. It takes about 26 ms a membership on a development machine, so a tenant with 1,000 stranded memberships takes under a minute; allow a few times that against a remote database. The dry run takes a single query per tenant.
+
 ## Steps
 
 1. Run the dry run. It changes nothing and prints one count per tenant:
@@ -34,4 +36,5 @@ Each change goes through the Org Graph commands, as the system, so the person's 
 - The task leaves a membership open, and still counts it, when the member list shows it but the person's own history doesn't hold it, or when the person has been forgotten. Look into each tenant that reports one: a member list that disagrees with the history clears with a rebuild ([projection-rebuild.md](projection-rebuild.md)).
 - The task also leaves open, and counts apart, a membership in a unit the member list shows as retired but whose structure stream holds no retirement. With no retirement to follow, it guesses neither a successor nor a date. The Org Graph's commands always record a retirement, so a count here means the unit list disagrees with the structure stream, which a rebuild clears.
 - While a tenant's member list is being rebuilt, the task neither counts nor closes its memberships. It prints `skipped: the member list is being rebuilt; run this again once it ends` for that tenant, in a dry run too, and carries on with the rest.
+- A rebuild of the member list that starts during a tenant's run waits until that tenant's run ends. The check holds for the whole run, not just its start, so no membership is closed while the list is rebuilt.
 - A membership that fails is reported to the error tracker with its tenant id, and the run carries on. So is a tenant whose count fails: it prints `failed: <error class>`. Run the task again once the cause is fixed.
