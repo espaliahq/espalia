@@ -31,7 +31,8 @@ class ApplicationCable::Connection < ActionCable::Connection::Base
   private
 
   def member_account
-    user = env["warden"]&.user(:user)
-    user if user && ActsAsTenant.without_tenant { user.tenants.exists? }
+    # Devise throws when it refuses a session (an inactive account); there is no Warden catch here.
+    user = catch(:warden) { env["warden"]&.user(:user) }
+    user if user.is_a?(User) && ActsAsTenant.without_tenant { user.tenants.exists? }
   end
 end

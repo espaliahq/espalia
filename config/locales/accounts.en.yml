@@ -1,0 +1,8 @@
+en:
+  activerecord:
+    errors:
+      models:
+        user:
+          attributes:
+            base:
+              needs_attention: "We can't reset the password for this account right now. Please contact your administrator."
