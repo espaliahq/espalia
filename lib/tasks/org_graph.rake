@@ -37,7 +37,7 @@ namespace :org_graph do
           puts "[#{tenant.id}] #{count} stranded: #{outcome.ended} ended, #{outcome.moved} moved, " \
                "#{outcome.skipped} already closed, #{outcome.failed} failed, #{outcome.left_open} left open"
         rescue ProjectionVersion::Rebuilding
-          puts "[#{tenant.id}] not closed: the member list is being rebuilt; run this again once it ends"
+          puts "[#{tenant.id}] skipped: the member list is being rebuilt; run this again once it ends"
         end
       end
     end

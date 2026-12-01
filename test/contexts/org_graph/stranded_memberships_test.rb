@@ -54,8 +54,9 @@ class OrgGraph::StrandedMembershipsTest < ActiveSupport::TestCase
       assert_empty events(:cyril).grep(OrgGraph::Events::MembershipEnded)
     end
 
-    should "refuse while the member list is rebuilt, and write nothing" do
+    should "refuse to count or close while the member list is rebuilt, and write nothing" do
       while_rebuilding(@tenant, OrgGraph::Projections::Members) do
+        assert_raises(ProjectionVersion::Rebuilding) { stranded.count }
         assert_raises(ProjectionVersion::Rebuilding) { stranded.close! }
       end
       assert_empty events(:ada).grep(OrgGraph::Events::MembershipEnded)

@@ -24,14 +24,15 @@ class OrgGraph::StrandedMemberships
   end
 
   # @return [Integer] how many open memberships sit in retired units
-  def count = within_tenant { stranded.count }
+  # @raise [ProjectionVersion::Rebuilding] while the member list is rebuilt
+  def count = within_tenant { unless_rebuilding { stranded.count } }
 
   # @return [Outcome]
   # @raise [ProjectionVersion::Rebuilding] while the member list is rebuilt
   def close!
     tally = Hash.new(0)
     within_tenant do
-      ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Members::PROJECTION_NAME) do
+      unless_rebuilding do
         stranded.pluck(:person_id, :unit_id).each { |person_id, unit_id| tally[close_one(person_id, unit_id)] += 1 }
       end
     end
@@ -41,6 +42,8 @@ class OrgGraph::StrandedMemberships
   private
 
   def within_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
+
+  def unless_rebuilding(&) = ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Members::PROJECTION_NAME, &)
 
   def stranded = OrgMembership.joins(:unit).merge(OrgUnit.where.not(retired_on: nil))
 
