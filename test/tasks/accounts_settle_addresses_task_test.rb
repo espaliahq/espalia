@@ -45,7 +45,7 @@ class AccountsSettleAddressesTaskTest < ActiveSupport::TestCase
 
     assert_not error.success?
     assert_includes out, "failed #{@account.id}: ActiveRecord::StatementInvalid"
-    assert_includes err, "1 login(s) failed; the rest were checked."
+    assert_includes err, "1 login(s) failed; the rest are listed above."
   ensure
     Rake::Task["accounts:settle_addresses"].reenable
   end

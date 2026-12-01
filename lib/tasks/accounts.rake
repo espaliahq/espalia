@@ -22,6 +22,6 @@ namespace :accounts do
       end
     end
     puts "  none" if results.empty?
-    abort "#{results.count { it.outcome == :failed }} login(s) failed; the rest were #{write ? "settled" : "checked"}." if results.any? { it.outcome == :failed }
+    abort "#{results.count { it.outcome == :failed }} login(s) failed; the rest are listed above." if results.any? { it.outcome == :failed }
   end
 end
