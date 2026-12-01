@@ -75,7 +75,7 @@ The Org Graph structure stream is the exception. It holds a tenant's whole unit 
 - **Limits.** Eight tenants per process, the least recently loaded dropped first, and no entry over 16 MB (`config.x.org_graph_structure_cache`).
 - **What it may hold.** Structure events carry no field a person can ask to forget, so an entry never outlives an erase. `test/contexts/org_graph/structure_cache_test.rb` fails if one gains a `shreddable_fields` declaration.
 
-**Turning it off.** The deployment's operator sets `ORG_GRAPH_STRUCTURE_CACHE=off`, restarts the web and worker services, and closes any console or runner started before; the value is read at boot. While it's off, each structure load replays the whole stream, as it did before the cache.
+**Turning it off.** The deployment's operator sets `ORG_GRAPH_STRUCTURE_CACHE=off`, restarts the web and worker services, and closes any console or runner started before; the value is read at boot. Before relying on it, they wait until no instance started earlier is still running. While it's off, each structure load replays the whole stream, as it did before the cache.
 
 ---
 
