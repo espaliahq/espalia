@@ -34,6 +34,12 @@ class ApplicationCable::ConnectionTest < ActionCable::Connection::TestCase
     assert_reject_connection { connect env: { "warden" => signed_in(@account.reload) } }
   end
 
+  should "reject an account Devise refuses a session" do
+    refusing = Object.new.tap { |w| w.define_singleton_method(:user) { |_scope| throw :warden, scope: :user, message: :account_needs_attention } }
+
+    assert_reject_connection { connect env: { "warden" => refusing } }
+  end
+
   private
 
   def signed_in(user)
