@@ -66,7 +66,7 @@ class LoginAddressRepairTest < ActiveSupport::TestCase
     end
   end
 
-  should "count, on a dry run, the grants an unlink would leave on a membership with no person" do
+  should "count, on a dry run, the grants a clear would leave on the membership it unlinks, and change nothing" do
     create(:user, email: "renamed@example.com")
     @membership.update_columns(org_graph_editor: true)
 
