@@ -33,15 +33,15 @@ module TwoConnectionRace
   end
 
   # Like {#race}, but the first write stops partway, where the code it runs
-  # calls {Midway.reached!}, rather than at its end. Two writes that take
-  # the same locks in opposite orders deadlock only from there.
+  # calls {Midway.reached!} with +at+, rather than at its end. Two writes
+  # that take the same locks in opposite orders deadlock only from there.
   #
   # @return [Array] each write's :committed, or its error message
-  def race_midway(first:, second:)
+  def race_midway(first:, second:, at:)
     @writers_unconfirmed = true
     reached, resume = Queue.new, Queue.new
     holder = in_thread do
-      Thread.current.thread_variable_set(:midway, [ reached, resume ])
+      Thread.current.thread_variable_set(:midway, [ at, reached, resume ])
       first.call
     end
     reached.pop(timeout: 15) or flunk("the first write never reached its midway point: #{holder.join(1)&.value.inspect}")
@@ -59,11 +59,12 @@ module TwoConnectionRace
   end
 
   # Where {#race_midway}'s first write stops. A test prepends a call to it
-  # into the code it races; on any other thread it does nothing.
+  # into the code it races; it does nothing on any other thread, or at a
+  # point other than the one the race named.
   module Midway
-    def self.reached!
-      reached, resume = Thread.current.thread_variable_get(:midway)
-      return unless reached
+    def self.reached!(point)
+      at, reached, resume = Thread.current.thread_variable_get(:midway)
+      return unless at == point
 
       Thread.current.thread_variable_set(:midway, nil)
       reached << true

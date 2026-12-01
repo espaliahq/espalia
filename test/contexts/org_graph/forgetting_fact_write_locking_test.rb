@@ -19,7 +19,7 @@ class OrgGraph::ForgettingFactWriteLockingTest < ActiveSupport::TestCase
     private
 
     def lock_logins(...)
-      TwoConnectionRace::Midway.reached!
+      TwoConnectionRace::Midway.reached!(:erase_holds_the_row)
       super
     end
   end
@@ -27,7 +27,7 @@ class OrgGraph::ForgettingFactWriteLockingTest < ActiveSupport::TestCase
   # Stops a fact write just before its projection writes the person's row.
   module StopBeforeTheRow
     def call(...)
-      TwoConnectionRace::Midway.reached!
+      TwoConnectionRace::Midway.reached!(:fact_write_before_the_row)
       super
     end
   end
@@ -55,7 +55,7 @@ class OrgGraph::ForgettingFactWriteLockingTest < ActiveSupport::TestCase
   end
 
   should "make a title change wait for an erase holding the person's row, then refuse it" do
-    erase, title = race_midway(first: -> { forget }, second: -> { change_title })
+    erase, title = race_midway(first: -> { forget }, second: -> { change_title }, at: :erase_holds_the_row)
 
     assert_equal :committed, erase
     assert_kind_of String, title
@@ -64,7 +64,7 @@ class OrgGraph::ForgettingFactWriteLockingTest < ActiveSupport::TestCase
   end
 
   should "make an erase wait for a title change holding the person's stream, then forget them after it" do
-    title, erase = race_midway(first: -> { change_title }, second: -> { forget })
+    title, erase = race_midway(first: -> { change_title }, second: -> { forget }, at: :fact_write_before_the_row)
 
     assert_equal [ :committed, :committed ], [ title, erase ]
     assert Person.unscoped.find(@person.id).forgotten?
