@@ -157,7 +157,10 @@ module WriteCatalogue
 
     def relative(path) = path.delete_prefix("#{Rails.root}/")
 
-    # Only a model's save or create reaches these instance methods; update_columns, update_all and insert_all don't.
+    # Marks the row write of a save or create alone, run after the model's
+    # callbacks: a raw write a callback makes stays unmarked. Only a save's
+    # update or a create reaches these; touch, update_columns, update_all and
+    # insert_all don't.
     def track_model_saves
       return if @model_saves_tracked
 
@@ -165,8 +168,12 @@ module WriteCatalogue
       ActiveRecord::Base.prepend(Module.new do
         private
 
-        define_method(:_update_record) { |*args| WriteCatalogue.saving(self.class.table_name) { super(*args) } }
-        define_method(:_create_record) { |*args| WriteCatalogue.saving(self.class.table_name) { super(*args) } }
+        define_method(:_update_row) do |names, action = "update"|
+          action == "update" ? WriteCatalogue.saving(self.class.table_name) { super(names, action) } : super(names, action)
+        end
+      end)
+      ActiveRecord::Base.singleton_class.prepend(Module.new do
+        define_method(:_insert_record) { |*args| WriteCatalogue.saving(table_name) { super(*args) } }
       end)
     end
 

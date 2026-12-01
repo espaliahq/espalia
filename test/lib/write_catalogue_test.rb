@@ -68,6 +68,23 @@ class WriteCatalogueTest < ActiveSupport::TestCase
     ActiveSupport::Notifications.unsubscribe(subscriber)
   end
 
+  should "not mark a raw write a save's callback makes on the same table" do
+    WriteCatalogue.send(:track_model_saves)
+    person = create(:person)
+    person.singleton_class.before_update { Person.where(id:).update_all(name: "From a callback") }
+    seen = []
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+      seen << [ payload[:sql][/\A(UPDATE|INSERT INTO) "people"/], WriteCatalogue.model_save?("people") ] if payload[:sql].match?(/\A(UPDATE|INSERT INTO) "people"/)
+    end
+
+    person.update!(name: "Saved")
+    create(:person)
+
+    assert_equal [ [ 'UPDATE "people"', false ], [ 'UPDATE "people"', true ], [ 'INSERT INTO "people"', true ] ], seen
+  ensure
+    ActiveSupport::Notifications.unsubscribe(subscriber)
+  end
+
   should "leave the hook that marks a model's save out of the write's frames" do
     WriteCatalogue.send(:track_model_saves)
     person = create(:person)
