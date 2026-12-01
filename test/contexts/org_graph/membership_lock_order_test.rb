@@ -61,11 +61,23 @@ class OrgGraph::MembershipLockOrderTest < ActiveSupport::TestCase
   end
 
   # The advisory locks the block asks for, in order, as [:structure or
-  # :person, :shared or :exclusive].
-  def locks_taken
+  # :person, :shared or :exclusive]. With rows: true it keeps only the Org
+  # Graph's streams, and adds each person row locked for update as
+  # [:person_row, :exclusive].
+  def locks_taken(rows: false)
     taken = []
     recorder = lambda do |*, payload|
-      next unless (lock, stream = payload[:sql].match(LOCK_SQL)&.captures)
+      sql = payload[:sql]
+      if rows && sql.match?(/FROM "people".*FOR UPDATE\z/m)
+        taken << [ :person_row, :exclusive ]
+        next
+      end
+      if rows && sql.match?(/FROM "tenants".*FOR SHARE\z/m)
+        taken << [ :tenant_row, :shared ]
+        next
+      end
+      next unless (lock, stream = sql.match(LOCK_SQL)&.captures)
+      next if rows && !stream.include?("/OrgStructure") && !stream.include?("/Person-")
 
       taken << [ stream == @structure_stream ? :structure : :person, lock.end_with?("_shared") ? :shared : :exclusive ]
     end
@@ -106,12 +118,24 @@ class OrgGraph::MembershipLockOrderTest < ActiveSupport::TestCase
     end
   end
 
-  should "take no structure lock to forget a person, since the erase holds their row first" do
+  should "take no structure lock to forget a person, as the erase has taken it first" do
     as_tenant { people.leave(@org[:faye].id, **ESPALIA) }
 
     taken = as_tenant { locks_taken { people.forget_person(@org[:faye].id, effective_on: "2026-02-02", reason: "retention") } }
 
     assert_equal [ [ :person, :exclusive ] ], taken
+  end
+
+  should "share the tenant's row, then the structure's lock, then take the person's, before an erase locks their row" do
+    as_tenant { people.leave(@org[:faye].id, **ESPALIA) }
+    admin = as_tenant { create(:tenant_user, tenant: @tenant, role: :admin) }
+    requested_by = AuthorizationContext.new(user: admin.user, tenant_user: admin, person: nil)
+
+    taken = as_tenant do
+      locks_taken(rows: true) { OrgGraph::Forgetting.new(@tenant, hris: nil).forget(@org[:faye].id, requested_by:, before_due: true) }
+    end
+
+    assert_equal [ [ :tenant_row, :shared ], [ :structure, :shared ], [ :person, :exclusive ], [ :person_row, :exclusive ] ], taken.first(4)
   end
 
   should "refuse a membership in a unit retired after the check and before the lock" do
