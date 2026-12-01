@@ -145,5 +145,35 @@ class WriteOwnershipTest < ActiveSupport::TestCase
         [ "users", "app/controllers/x_controller.rb writes it, and isn't one of its writers" ]
       ], found.map { [ it[:table], it[:reason] ] }
     end
+
+    should "name a write of a model column that skips the model's save, unless its file may" do
+      @data["people"].merge!("model_columns" => %w[email], "model_column_bypass" => [ "app/models/tenant_user.rb" ])
+      @data["people"]["writers"] << "app/contexts/org_graph/forgetting.rb"
+
+      found = violations(@data,
+                         write("people", columns: %w[email], site: "app/models/person.rb:3 save").merge("saved" => true),
+                         write("people", op: "insert", columns: %w[email name], site: "app/models/person.rb:9 ensure")
+                           .merge("saved" => true),
+                         write("people", columns: %w[email], site: "app/models/tenant_user.rb:4 link"),
+                         write("people", columns: %w[email], site: nil),
+                         write("people", op: "delete", site: "app/contexts/org_graph/forgetting.rb:2 erase"),
+                         write("people", columns: %w[email name], site: "app/contexts/org_graph/forgetting.rb:5 erase"),
+                         write("people", op: "insert", columns: %w[email], site: "app/models/person.rb:12 import"),
+                         write("people", columns: %w[email manager_id], projection: "org_graph/people_columns"))
+
+      assert_equal [
+        [ "people", "org_graph/people_columns writes email without saving the model" ],
+        [ "people", "app/contexts/org_graph/forgetting.rb writes email without saving the model" ],
+        [ "people", "app/models/person.rb writes email without saving the model" ]
+      ], found.map { [ it[:table], it[:reason] ] }
+    end
+
+    should "refuse a model column bypass that isn't one of the table's writers" do
+      @data["people"].merge!("model_columns" => %w[email], "model_column_bypass" => [ "app/models/nowhere.rb" ])
+
+      problems = WriteOwnership.new(@data).declaration_problems(tables: { "people" => %w[email manager_id] }, projections:)
+
+      assert_includes problems, "people: bypass app/models/nowhere.rb is not one of its writers"
+    end
   end
 end
