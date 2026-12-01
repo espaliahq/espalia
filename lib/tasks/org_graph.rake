@@ -20,6 +20,29 @@ namespace :org_graph do
     end
   end
 
+  desc "Count each tenant's open memberships in retired units. APPLY=1 closes them as a retirement does."
+  task stranded_memberships: :environment do
+    apply = ENV["APPLY"] == "1"
+    AuditMetadata.with(acting_via: :system) do
+      AuditMetadata.wrap_event_store do
+        Tenant.find_each do |tenant|
+          stranded = OrgGraph::StrandedMemberships.new(tenant)
+          count = stranded.count
+          unless apply && count.positive?
+            puts "[#{tenant.id}] #{count} stranded"
+            next
+          end
+
+          outcome = stranded.close!
+          puts "[#{tenant.id}] #{count} stranded: #{outcome.ended} ended, #{outcome.moved} moved, " \
+               "#{outcome.skipped} already closed, #{outcome.failed} failed"
+        rescue ProjectionVersion::Rebuilding
+          puts "[#{tenant.id}] not closed: the member list is being rebuilt; run this again once it ends"
+        end
+      end
+    end
+  end
+
   namespace :taxonomy do
     desc "Report each tenant's structures, units sitting where their kind may not, and kind changes dated out of order. Fails on a misplaced unit."
     task check: :environment do
