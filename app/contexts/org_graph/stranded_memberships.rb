@@ -1,0 +1,92 @@
+# frozen_string_literal: true
+
+# Closes memberships left open in retired units, the way
+# {OrgGraph::SyncHandlers::RetiredUnitMemberships} closes those a retirement
+# finds: a move to the retirement's successor when there is exactly one and
+# it is still live, otherwise an end, on the day that handler would choose.
+# Every change goes through the command handler, so the person's stream, the
+# history and the projections agree.
+#
+# Each membership is closed in its own transaction, under the structure's
+# shared lock and the person's lock, and rechecked there: one an editor or a
+# sync closed meanwhile, or whose person was forgotten, is skipped. Run twice,
+# the second run finds nothing.
+class OrgGraph::StrandedMemberships
+  # How many memberships {#close!} ended, moved, found closed already, or
+  # could not close.
+  Outcome = Data.define(:ended, :moved, :skipped, :failed)
+
+  # @param tenant [Tenant]
+  def initialize(tenant)
+    @tenant = tenant
+  end
+
+  # @return [Integer] how many open memberships sit in retired units
+  def count = within_tenant { stranded.count }
+
+  # @return [Outcome]
+  # @raise [ProjectionVersion::Rebuilding] while the member list is rebuilt
+  def close!
+    tally = Hash.new(0)
+    within_tenant do
+      ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Members::PROJECTION_NAME) do
+        stranded.pluck(:person_id, :unit_id).each { |person_id, unit_id| tally[close_one(person_id, unit_id)] += 1 }
+      end
+    end
+    Outcome.new(**%i[ended moved skipped failed].index_with { tally[it] })
+  end
+
+  private
+
+  def within_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
+
+  def stranded = OrgMembership.joins(:unit).merge(OrgUnit.where.not(retired_on: nil))
+
+  def close_one(person_id, unit_id)
+    ActiveRecord::Base.transaction(requires_new: true) do
+      repository.lock_structure(shared: true)
+      repository.lock_person(person_id)
+      ActiveRecord::Base.uncached { close_held(person_id, unit_id) }
+    end
+  rescue => e
+    Rails.error.report(e, handled: true, context: { tenant_id: @tenant.id })
+    :failed
+  end
+
+  def close_held(person_id, unit_id)
+    membership = OrgMembership.find_by(person_id:, unit_id:)
+    unit = OrgUnit.find_by(id: unit_id)
+    person = repository.load_person(person_id)
+    return :skipped unless membership && unit&.retired? && person.membership_provider(unit_id) && !person.forgotten?
+
+    effective_on = OrgGraph::SyncHandlers::RetiredUnitMemberships.leaving_on(membership, on: unit.retired_on, repository:)
+    successor_id = live_successor_id(unit_id)
+    if successor_id
+      commands.move_membership(person_id, unit_id, successor_id, effective_on:)
+      # The person's stream ends, rather than moves, a leaver's membership or
+      # one whose successor already holds them.
+      person.left? || person.membership_provider(successor_id) ? :ended : :moved
+    else
+      commands.end_membership(person_id, unit_id, provider: person.membership_provider(unit_id), effective_on:)
+      :ended
+    end
+  end
+
+  # The successor named by the event that retired the unit, as the handler
+  # reads it, when it named exactly one and that one is still live.
+  def live_successor_id(unit_id)
+    successor_ids = Array(retirements[unit_id.to_s]&.dig(:successor_ids))
+    successor_ids.first if successor_ids.one? && OrgUnit.live.exists?(id: successor_ids.first)
+  end
+
+  def retirements
+    @retirements ||= Rails.configuration.event_store.read
+                          .stream(EventStreamNaming.org_structure_stream(tenant: @tenant))
+                          .of_type([ OrgGraph::Events::UnitRetired ]).to_a
+                          .to_h { [ it.data[:unit_id].to_s, it.data.symbolize_keys ] }
+  end
+
+  def repository = @repository ||= OrgGraph::Repository.new
+
+  def commands = @commands ||= OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+end
