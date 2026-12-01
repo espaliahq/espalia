@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-# What the next HRIS sync would do to each HRIS-managed person, and the same
+# What the Org Graph feed would do to each HRIS-managed person, and the same
 # answer grouped by job title.
 #
-# The ONE resolution of HRIS title → framework role and level: the sync's
-# Pass 5 dispatches on these rows ({Hris::Hibob::Adapter#assign_to_framework}),
-# and the integrations page, the MCP read tool and a mapping edit's preview
-# read the same rows — so what they describe is what the sync does.
+# The ONE resolution of HRIS title → framework role and level: the Org Graph
+# feed places people by it ({OrgGraph::PersonDevelopmentFeed}), and the
+# integrations page, the MCP read tool and a mapping edit's preview
+# read the same rows — so what they describe is what the feed does.
 #
 # @example
 #   resolution = Integrations::HrisTitleResolution.new(tenant)

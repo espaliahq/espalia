@@ -65,8 +65,8 @@ class HrisSyncJob < ApplicationJob
   # The titles no one holding them can be placed by, so a renamed HRIS title
   # doesn't leave its holders on their old assignment unnoticed
   # (https://github.com/espaliahq/espalia/issues/436). It reads the current
-  # people through the resolution the integrations page lists, not this run's
-  # Pass 5, so it names the same gaps the page does.
+  # people through the resolution the integrations page lists, so it names
+  # the same gaps the page does.
   def log_skipped_assignments(tenant)
     sets = ActsAsTenant.with_tenant(tenant) { Integrations::HrisTitleResolution.new(tenant).skipped_assignments }
     skipped = SKIP_KEYS.filter_map do |key|

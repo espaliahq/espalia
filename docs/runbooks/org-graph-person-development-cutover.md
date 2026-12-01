@@ -1,6 +1,6 @@
 # Runbook: Feed a tenant's Person Development from the Org Graph
 
-Use this to move a tenant's framework assignments, role and level moves, offboarding and reporting managers from the HRIS sync to the Org Graph (story 9.1). Afterwards `OrgGraph::SyncHandlers::PersonDevelopmentFeed` reconciles a person's Person Development stream on every change to their title, level, manager or employment, and `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone after each sync. The sync no longer assigns or moves anyone itself (Pass 5), and Pass 3b offboards only Espalia-held people.
+Use this to move a tenant's framework assignments, role and level moves, offboarding and reporting managers from the HRIS sync to the Org Graph (story 9.1). Afterwards `OrgGraph::SyncHandlers::PersonDevelopmentFeed` reconciles a person's Person Development stream on every change to their title, level, manager or employment, and `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone after each sync. The sync itself assigns, moves and offboards no one, and refuses a tenant that is not fed.
 
 Only HRIS-held people are fed. Someone Espalia holds keeps the assignment people gave them.
 

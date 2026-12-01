@@ -7,8 +7,8 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
   include RebuildLock
 
   HIBOB = { provider: "hibob", effective_on: "2026-02-01" }.freeze
-  # Generated from the comparison with the sync's own offboarding, by running
-  # that test with PIN_EVENTS=1, so it keeps the events it proved the same.
+  # Pinned from the sync's own offboarding, before the sync stopped
+  # offboarding, so the sweep keeps writing the events it was proved to match.
   PINNED_EVENTS = Rails.root.join("test/fixtures/files/org_graph/espalia_held_offboarding_events.json")
 
   setup do
@@ -104,15 +104,6 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
         assert_equal %w[withdrawn withdrawn], AssessmentCycleEnrollment.where(person_id: @carol.id, cycle_id: @open_cycles).pluck(:status)
         assert_not PersonFrameworkAssignment.exists?(person_id: @carol.id)
       end
-    end
-
-    should "write exactly what the sync's offboarding writes, with the same provenance" do
-      by_sync = written { Hris::Hibob::Adapter.new(@tenant, correlation_id: "sync-run").send(:offboard_inactive, { offboarded: 0, errors: [] }, espalia_held_only: true) }
-      by_sweep = written { OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant.reload, correlation_id: "sync-run") }
-
-      assert_equal 6, by_sync.values.sum(&:size), "two withdrawals and two unassignments, each with its cycle or stream event"
-      assert_equal by_sync, by_sweep
-      PINNED_EVENTS.write(JSON.pretty_generate(labelled(by_sync)) + "\n") if ENV["PIN_EVENTS"]
     end
 
     should "write the events pinned from the sync's offboarding" do
