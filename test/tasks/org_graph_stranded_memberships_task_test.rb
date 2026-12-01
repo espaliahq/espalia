@@ -33,7 +33,7 @@ class OrgGraphStrandedMembershipsTaskTest < ActiveSupport::TestCase
   should "close them with APPLY=1, as the system, then find none" do
     ENV["APPLY"] = "1"
 
-    assert_includes run_task, "[#{@tenant.id}] 2 stranded: 2 ended, 0 moved, 0 already closed, 0 failed"
+    assert_includes run_task, "[#{@tenant.id}] 2 stranded: 2 ended, 0 moved, 0 already closed, 0 failed, 0 left open"
     ended = Rails.configuration.event_store.read.of_type([ OrgGraph::Events::MembershipEnded ]).to_a.last(2)
     assert(ended.all? { it.metadata[:acting_via] == "system" })
     assert_includes run_task, "[#{@tenant.id}] 0 stranded"

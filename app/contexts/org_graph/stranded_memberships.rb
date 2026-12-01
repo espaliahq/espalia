@@ -12,9 +12,11 @@
 # sync closed meanwhile, or whose person was forgotten, is skipped. Run twice,
 # the second run finds nothing.
 class OrgGraph::StrandedMemberships
-  # How many memberships {#close!} ended, moved, found closed already, or
-  # could not close.
-  Outcome = Data.define(:ended, :moved, :skipped, :failed)
+  # How many memberships {#close!} ended, moved, found closed already, could
+  # not close, or left open: those the member list shows but the person's own
+  # history doesn't hold, and those of a forgotten person. {#count} still
+  # counts the ones left open.
+  Outcome = Data.define(:ended, :moved, :skipped, :failed, :left_open)
 
   # @param tenant [Tenant]
   def initialize(tenant)
@@ -33,7 +35,7 @@ class OrgGraph::StrandedMemberships
         stranded.pluck(:person_id, :unit_id).each { |person_id, unit_id| tally[close_one(person_id, unit_id)] += 1 }
       end
     end
-    Outcome.new(**%i[ended moved skipped failed].index_with { tally[it] })
+    Outcome.new(**Outcome.members.index_with { tally[it] })
   end
 
   private
@@ -57,7 +59,8 @@ class OrgGraph::StrandedMemberships
     membership = OrgMembership.find_by(person_id:, unit_id:)
     unit = OrgUnit.find_by(id: unit_id)
     person = repository.load_person(person_id)
-    return :skipped unless membership && unit&.retired? && person.membership_provider(unit_id) && !person.forgotten?
+    return :skipped unless membership && unit&.retired?
+    return :left_open if person.forgotten? || !person.membership_provider(unit_id)
 
     retired = retirement(unit_id)
     data = retired&.data || {}

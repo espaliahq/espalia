@@ -23,14 +23,14 @@ Each change goes through the Org Graph commands, as the system, so the person's 
    APPLY=1 bin/rails org_graph:stranded_memberships
    ```
 
-   Each line reads `[<tenant id>] <n> stranded: <n> ended, <n> moved, <n> already closed, <n> failed`. A member the successor already holds, or who has left, counts as ended.
+   Each line reads `[<tenant id>] <n> stranded: <n> ended, <n> moved, <n> already closed, <n> failed, <n> left open`. A member the successor already holds, or who has left, counts as ended.
 
-3. Run the dry run again. Every tenant should print `0 stranded`.
+3. Run the dry run again. Each tenant should print `0 stranded`, or as many as its run left open.
 
 ## What to expect
 
 - Running it twice is safe. The second run finds nothing to close.
 - Each membership is closed in its own transaction, under the structure's shared lock and the person's lock, and checked again there. One an editor or a sync closed meanwhile counts as already closed.
-- A forgotten person's membership is left alone, and counts as already closed.
+- The task leaves a membership open, and still counts it, when the member list shows it but the person's own history doesn't hold it, or when the person has been forgotten. Look into each tenant that reports one: a member list that disagrees with the history clears with a rebuild ([projection-rebuild.md](projection-rebuild.md)).
 - While a tenant's member list is being rebuilt, the task prints `not closed: the member list is being rebuilt; run this again once it ends` for that tenant and carries on with the rest.
 - A membership that fails is reported to the error tracker with its tenant id, and the run carries on. Run the task again once the cause is fixed.
