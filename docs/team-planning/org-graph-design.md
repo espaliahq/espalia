@@ -460,10 +460,15 @@ does. A change is a new manager, or none where there was one: a person's first n
 is not one, even after periods recorded with none, nor is the same manager from another
 provider. Each counts from when the Org Graph first learned that manager from that date, by
 whichever event: History re-learns a period whenever a later change ends it, and a provider
-that takes over restates it. It is one statement: before the dated walk, it narrows the
-changes to people ever above anyone who ever owned the unit or a unit ever above it, visiting
-each once. It sorts those newest first and walks them in turn until it has enough for the
-page. The dated walks stop at a cycle and at 64 steps.
+that takes over restates it. Before the dated walk, it narrows the changes to people ever
+above anyone who ever owned the unit or a unit ever above it, visiting each once. The dated
+walk runs once a day, not once a change: the units above, their owners and each owner's line
+as held that day. So a reorganisation that changes thousands of managers on one day is one
+walk. One statement reads the changes and walks the days of the newest ones the page needs; a
+reader who reads past those gets another statement for the next days. The dated walks stop at
+a cycle and at 64 steps. Each statement may run for 2 seconds. Past that, the page lists the
+unit's groups without reporting-line changes and says they couldn't be loaded; over MCP,
+`reporting_lines_unavailable` is true.
 
 The entry has no activity row. The feed derives it when it is read and merges it with the
 groups by when the Org Graph learned it, newest first, then cuts the page: 25 entries a page,

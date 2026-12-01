@@ -198,4 +198,40 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
 
     assert_equal [ @org[:brook].id ], found.map(&:person_id)
   end
+
+  should "walk a day once, however many changes took effect on it" do
+    owners = tenant { Array.new(30) { create(:person, tenant: @tenant) } }
+    tenant do
+      owners.each do |person|
+        @handler.record_person(person.id, **PROVENANCE, employment_status: "employed", manager_id: @org[:ezra].id)
+        @structure.add_unit_owner(@org[:payments], person.id, effective_on: "2026-01-05")
+        @handler.apply_facts(person.id, provider: "espalia", effective_on: "2026-03-01", manager_id: @org[:ada].id)
+      end
+    end
+    unit = tenant { OrgUnit.find(@org[:payments]) }
+
+    found = tenant { assert_queries_count(1) { OrgGraph::ReportingLineChanges.new(unit:, limit: 26).each.to_a } }
+
+    assert_equal owners.map(&:id).sort, found.map(&:person_id).sort
+  end
+
+  should "walk a later day only for a reader who reads that far, and each day once" do
+    %w[2026-03-01 2026-04-01 2026-05-01 2026-06-01].zip(%i[ada cyril dot faye]).each do |on, manager|
+      manage(:brook, manager, on)
+      travel 1.hour
+    end
+    every = changes
+    unit = tenant { OrgUnit.find(@org[:payments]) }
+
+    newest, walked = ActiveRecord::Base.uncached do
+      tenant do
+        [ assert_queries_count(1) { OrgGraph::ReportingLineChanges.new(unit:, limit: 2).to_a },
+          assert_queries_count(2) { OrgGraph::ReportingLineChanges.new(unit:, limit: 2).each.to_a } ]
+      end
+    end
+
+    assert_equal 4, every.size
+    assert_equal every.first(2), newest
+    assert_equal every, walked
+  end
 end

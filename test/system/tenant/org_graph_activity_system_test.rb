@@ -109,6 +109,20 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       screenshot("reporting_line_short")
     end
 
+    should "say when reporting-line changes couldn't be loaded, and still list the unit's own changes" do
+      change_brooks_line
+      sign_in_as(@admin_user)
+
+      with_slow_reporting_lines { visit tenant_org_graph_path(unit: @org[:payments]) }
+
+      within(SIDEBAR) do
+        assert_text Views::Tenant::OrgGraph::ActivitySidebar::LINES_UNAVAILABLE
+        assert_text "Created the unit"
+        assert_no_text LINE
+      end
+      screenshot("reporting_lines_unavailable")
+    end
+
     should "close the panel to give the unit the width, and keep it closed on the next visit" do
       sign_in_as(@admin_user)
       visit tenant_org_graph_path(unit: @org[:platform])
@@ -140,6 +154,21 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
 
       assert_selector SIDEBAR, visible: true, text: LINE
       screenshot("reporting_line_phone")
+      assert_no_sideways_overflow
+    end
+
+    should "say when reporting-line changes couldn't be loaded, with no sideways scroll" do
+      change_brooks_line
+      sign_in_as(@admin_user)
+
+      with_slow_reporting_lines do
+        visit tenant_org_graph_path(unit: @org[:payments])
+        assert_selector "#org-graph-unit", text: "Payments"
+      end
+      toggle_activity_panel
+
+      assert_selector SIDEBAR, visible: true, text: Views::Tenant::OrgGraph::ActivitySidebar::LINES_UNAVAILABLE
+      screenshot("reporting_lines_unavailable_phone")
       assert_no_sideways_overflow
     end
 

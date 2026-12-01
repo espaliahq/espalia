@@ -7,14 +7,18 @@
 # ownership had ended, gives no entry; someone above an owner then, though not
 # now, still does.
 #
-# Everything is read from {OrgFactPeriod} in one statement. Before the dated
-# walk, it narrows the manager changes to people who were ever above anyone who
-# ever owned the unit or a unit ever above it. That walk visits each unit and
-# person once, so a bulk change elsewhere in the organisation costs only an
-# index scan. One pass over those people's manager periods finds each change,
-# the manager before it and when it was first learned. The candidates are
-# sorted newest first and walked in that order, by the dates in effect, until
-# the limit is met; a walk stops at a cycle and at {MAX_DEPTH} steps.
+# Everything is read from {OrgFactPeriod}, usually in one statement. Before
+# the dated walk, it narrows the manager changes to people who were ever above
+# anyone who ever owned the unit or a unit ever above it. That walk visits
+# each unit and person once, so a bulk change elsewhere in the organisation
+# costs only an index scan. One pass over those people's manager periods finds
+# each change, the manager before it and when it was first learned. The dated
+# walk then runs once a day, not once a change: the units above, their owners
+# and each owner's line as held that day, which a change reached when its
+# person is on the line. So a reorganisation on one day is one walk. The first
+# statement walks the days of the newest {limit} changes; another walks later
+# days only for a reader who reads past them. A walk stops at a cycle and at
+# {MAX_DEPTH} steps.
 #
 # A change is a new manager, or none where there was one: a person's first
 # named manager, even after periods recorded with none, or the same manager
@@ -32,6 +36,58 @@ class OrgGraph::ReportingLineChanges
       "AND #{alias_name}.effective_from <= #{day} AND (#{alias_name}.effective_to IS NULL OR #{alias_name}.effective_to > #{day})"
   end
   private_constant :IN_EFFECT
+
+  # The units above the unit, their owners and every owner's line, each as
+  # held on every day in `days`: one walk a day, however many changes it took.
+  LINES = <<~SQL.freeze
+    above(day, unit_id, path) AS (
+      SELECT day, CAST(:unit AS uuid), ARRAY[CAST(:unit AS uuid)] FROM days
+      UNION ALL
+      SELECT a.day, CAST(p.value ->> 'parent_id' AS uuid), a.path || CAST(p.value ->> 'parent_id' AS uuid)
+      FROM above a
+      JOIN org_fact_periods p ON #{IN_EFFECT.call('p', 'a.day')}
+        AND p.subject_type = 'unit' AND p.subject_id = a.unit_id AND p.fact = 'parent' AND p.key = ''
+      WHERE p.value ->> 'parent_id' IS NOT NULL
+        AND NOT CAST(p.value ->> 'parent_id' AS uuid) = ANY(a.path) AND cardinality(a.path) < :depth
+    ),
+    owners(day, owner_id) AS (
+      SELECT DISTINCT a.day, CAST(o.key AS uuid)
+      FROM above a
+      JOIN org_fact_periods o ON #{IN_EFFECT.call('o', 'a.day')}
+        AND o.subject_type = 'unit' AND o.subject_id = a.unit_id AND o.fact = 'owner' AND o.value ->> 'owner' = 'true'
+      WHERE NOT EXISTS (
+          SELECT 1 FROM org_fact_periods s WHERE #{IN_EFFECT.call('s', 'a.day')}
+            AND s.subject_type = 'unit' AND s.subject_id = a.unit_id AND s.fact = 'status' AND s.key = '' AND s.value ->> 'status' = 'retired'
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM org_fact_periods e WHERE #{IN_EFFECT.call('e', 'a.day')}
+            AND e.subject_type = 'person' AND e.subject_id = CAST(o.key AS uuid) AND e.fact = 'employment_status' AND e.key = ''
+            AND e.value ->> 'employment_status' = 'left'
+        )
+    ),
+    line(day, owner_id, person_id, path) AS (
+      SELECT day, owner_id, owner_id, ARRAY[owner_id] FROM owners
+      UNION ALL
+      SELECT l.day, l.owner_id, CAST(m.value ->> 'manager_id' AS uuid), l.path || CAST(m.value ->> 'manager_id' AS uuid)
+      FROM line l
+      JOIN org_fact_periods m ON #{IN_EFFECT.call('m', 'l.day')}
+        AND m.subject_type = 'person' AND m.subject_id = l.person_id AND m.fact = 'manager' AND m.key = ''
+      WHERE m.value ->> 'manager_id' IS NOT NULL
+        AND NOT CAST(m.value ->> 'manager_id' AS uuid) = ANY(l.path) AND cardinality(l.path) < :depth
+    )
+  SQL
+
+  REACHED = "SELECT day, person_id, array_agg(DISTINCT owner_id ORDER BY owner_id) AS owner_ids FROM line GROUP BY day, person_id"
+
+  # The days the first statement left unwalked, when its changes ran out
+  # before the reader's page did.
+  WALK = <<~SQL.freeze
+    WITH RECURSIVE
+    days(day) AS (SELECT unnest(CAST(:days AS date[]))),
+    #{LINES}
+    SELECT day, person_id, array_to_string(owner_ids, ',') AS owner_ids FROM (#{REACHED}) reached
+  SQL
+  private_constant :LINES, :REACHED, :WALK
 
   STATEMENT = <<~SQL.freeze
     WITH RECURSIVE
@@ -76,56 +132,22 @@ class OrgGraph::ReportingLineChanges
       WINDOW by_date AS (PARTITION BY subject_id ORDER BY effective_from)
     ),
     changes AS (
-      SELECT f.event_id, h.subject_id, h.effective_from, f.learned_at, f.provider
+      SELECT f.event_id, h.subject_id, h.effective_from, f.learned_at, f.provider,
+        row_number() OVER (ORDER BY f.learned_at DESC, h.effective_from DESC, f.event_id, h.subject_id) AS position
       FROM held h
       JOIN first_learned f ON f.subject_id = h.subject_id AND f.effective_from = h.effective_from
         AND f.manager_id IS NOT DISTINCT FROM h.manager_id
       WHERE h.had_named AND h.manager_before IS DISTINCT FROM h.manager_id
-    )
-    SELECT c.event_id, c.subject_id AS person_id, array_to_string(reached.owner_ids, ',') AS owner_ids, c.effective_from AS effective_on, c.learned_at, c.provider
-    FROM (SELECT * FROM changes ORDER BY learned_at DESC, effective_from DESC, event_id, subject_id) c
-    CROSS JOIN LATERAL (
-      WITH RECURSIVE
-      above(unit_id, path) AS (
-        SELECT CAST(:unit AS uuid), ARRAY[CAST(:unit AS uuid)]
-        UNION ALL
-        SELECT CAST(p.value ->> 'parent_id' AS uuid), a.path || CAST(p.value ->> 'parent_id' AS uuid)
-        FROM above a
-        JOIN org_fact_periods p ON #{IN_EFFECT.call('p', 'c.effective_from')}
-          AND p.subject_type = 'unit' AND p.subject_id = a.unit_id AND p.fact = 'parent' AND p.key = ''
-        WHERE p.value ->> 'parent_id' IS NOT NULL
-          AND NOT CAST(p.value ->> 'parent_id' AS uuid) = ANY(a.path) AND cardinality(a.path) < :depth
-      ),
-      owners(owner_id) AS (
-        SELECT DISTINCT CAST(o.key AS uuid)
-        FROM above a
-        JOIN org_fact_periods o ON #{IN_EFFECT.call('o', 'c.effective_from')}
-          AND o.subject_type = 'unit' AND o.subject_id = a.unit_id AND o.fact = 'owner' AND o.value ->> 'owner' = 'true'
-        WHERE NOT EXISTS (
-            SELECT 1 FROM org_fact_periods s WHERE #{IN_EFFECT.call('s', 'c.effective_from')}
-              AND s.subject_type = 'unit' AND s.subject_id = a.unit_id AND s.fact = 'status' AND s.key = '' AND s.value ->> 'status' = 'retired'
-          )
-          AND NOT EXISTS (
-            SELECT 1 FROM org_fact_periods e WHERE #{IN_EFFECT.call('e', 'c.effective_from')}
-              AND e.subject_type = 'person' AND e.subject_id = CAST(o.key AS uuid) AND e.fact = 'employment_status' AND e.key = ''
-              AND e.value ->> 'employment_status' = 'left'
-          )
-      ),
-      line(owner_id, person_id, path) AS (
-        SELECT owner_id, owner_id, ARRAY[owner_id] FROM owners
-        UNION ALL
-        SELECT l.owner_id, CAST(m.value ->> 'manager_id' AS uuid), l.path || CAST(m.value ->> 'manager_id' AS uuid)
-        FROM line l
-        JOIN org_fact_periods m ON #{IN_EFFECT.call('m', 'c.effective_from')}
-          AND m.subject_type = 'person' AND m.subject_id = l.person_id AND m.fact = 'manager' AND m.key = ''
-        WHERE m.value ->> 'manager_id' IS NOT NULL AND l.person_id <> c.subject_id
-          AND NOT CAST(m.value ->> 'manager_id' AS uuid) = ANY(l.path) AND cardinality(l.path) < :depth
-      )
-      SELECT array_agg(DISTINCT owner_id ORDER BY owner_id) AS owner_ids FROM line WHERE person_id = c.subject_id
-    ) reached
-    WHERE reached.owner_ids IS NOT NULL
-    ORDER BY c.learned_at DESC, c.effective_from DESC, c.event_id, c.subject_id
-    LIMIT :limit
+    ),
+    days(day) AS (SELECT DISTINCT effective_from FROM changes WHERE position <= :window),
+    #{LINES},
+    reached AS (#{REACHED})
+    SELECT c.event_id, c.subject_id AS person_id, array_to_string(r.owner_ids, ',') AS owner_ids,
+      c.effective_from AS effective_on, c.learned_at, c.provider, d.day IS NOT NULL AS walked
+    FROM changes c
+    LEFT JOIN days d ON d.day = c.effective_from
+    LEFT JOIN reached r ON r.day = c.effective_from AND r.person_id = c.subject_id
+    ORDER BY c.position
   SQL
   private_constant :STATEMENT
 
@@ -139,25 +161,53 @@ class OrgGraph::ReportingLineChanges
   Change = Data.define(:event_id, :person_id, :owner_ids, :effective_on, :learned_at, :provider)
 
   # @param unit [OrgUnit]
-  # @param limit [Integer] the newest changes to read
+  # @param limit [Integer] the newest changes {#to_a} reads, and the changes
+  #   whose days each statement walks
   def initialize(unit:, limit:)
     @unit = unit
     @limit = limit
   end
 
-  # @return [Array<Change>] newest learned first, then latest in effect, then by event and person
-  def to_a
-    @to_a ||= OrgFactPeriod.connection.select_all(sql).map do |row|
-      Change.new(event_id: row["event_id"], person_id: row["person_id"],
-                 owner_ids: row["owner_ids"].split(","),
-                 effective_on: row["effective_on"].to_date, learned_at: row["learned_at"].in_time_zone,
-                 provider: row["provider"])
+  # @return [Array<Change>] the newest {limit} changes
+  def to_a = @to_a ||= each.first(@limit)
+
+  # Every change, newest learned first, then latest in effect, then by event
+  # and person. The first statement walks the days of the newest {limit}
+  # candidates; a day further down is walked, with the days of the next
+  # {limit} candidates, only when the reader reads that far.
+  #
+  # @yieldparam change [Change]
+  def each
+    return enum_for(:each) unless block_given?
+
+    rows = OrgFactPeriod.connection.select_all(sql(STATEMENT, window: @limit)).to_a
+    walked = rows.select { it["walked"] }.to_set { it["effective_on"] }
+    reached = rows.filter_map { [ [ it["effective_on"], it["person_id"] ], it["owner_ids"] ] if it["owner_ids"] }.to_h
+    rows.each_with_index do |row, index|
+      unless walked.include?(row["effective_on"])
+        days = rows[index, @limit].map { it["effective_on"] }.uniq - walked.to_a
+        reached.merge!(walk(days))
+        walked.merge(days)
+      end
+      owner_ids = reached[[ row["effective_on"], row["person_id"] ]]
+      yield change(row, owner_ids) if owner_ids
     end
   end
 
   private
 
-  def sql
-    ActiveRecord::Base.sanitize_sql_array([ STATEMENT, { tenant: @unit.tenant_id, unit: @unit.id, limit: @limit, depth: MAX_DEPTH } ])
+  def walk(days)
+    OrgFactPeriod.connection.select_all(sql(WALK, days: "{#{days.join(',')}}"))
+                 .to_h { [ [ it["day"], it["person_id"] ], it["owner_ids"] ] }
+  end
+
+  def change(row, owner_ids)
+    Change.new(event_id: row["event_id"], person_id: row["person_id"], owner_ids: owner_ids.split(","),
+               effective_on: row["effective_on"].to_date, learned_at: row["learned_at"].in_time_zone,
+               provider: row["provider"])
+  end
+
+  def sql(statement, **binds)
+    ActiveRecord::Base.sanitize_sql_array([ statement, { tenant: @unit.tenant_id, unit: @unit.id, depth: MAX_DEPTH, **binds } ])
   end
 end

@@ -22,7 +22,8 @@ class Operations::OrgGraph::Activity < Operations::Base
               "the groups; these never change back here. An admin or Org Graph editor sees which owner's " \
               "reporting line the change reached and who supplied it; anyone else sees only that who " \
               "may change this structure changed, and when, with no person or provider, one entry for " \
-              "the changes in a row that took effect on the same day."
+              "the changes in a row that took effect on the same day. When the reporting-line changes take " \
+              "too long to read, reporting_lines_unavailable is true and the page holds only the unit's groups."
   category :read
   approval :none
 
@@ -33,12 +34,14 @@ class Operations::OrgGraph::Activity < Operations::Base
     authorize :org_graph, params[:unit_id].nil? ? :edit_structure? : :show_units?
   end
 
-  # @return [Hash] `:unit_id` (nil for the organisation), `:page`, `:next_page` and `:groups`
+  # @return [Hash] `:unit_id` (nil for the organisation), `:page`, `:next_page`,
+  #   `:reporting_lines_unavailable` and `:groups`
   # @raise [Operations::Base::ParameterError] for a unit the Org Graph doesn't hold
   def perform
     feed = ::OrgGraph::ActivityFeed.new(unit:, actor: context, page: params[:page] || 1)
 
-    { unit_id: feed.unit&.id, page: feed.page, next_page: feed.next_page?, groups: feed.items.map { group_payload(it) } }
+    { unit_id: feed.unit&.id, page: feed.page, next_page: feed.next_page?,
+      reporting_lines_unavailable: feed.lines_unavailable?, groups: feed.items.map { group_payload(it) } }
   end
 
   private

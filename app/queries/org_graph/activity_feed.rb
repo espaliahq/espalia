@@ -30,6 +30,10 @@ class OrgGraph::ActivityFeed
 
   FORMER_OWNER = "a #{Person::FORMER_MEMBER.downcase}".freeze
 
+  # How long each statement reading reporting-line changes may run before the
+  # page shows its groups without them.
+  LINE_TIMEOUT = "2s"
+
   # Where a group or a reporting-line change sits in the merged list, before
   # anything is loaded to show it.
   CauseKey = Data.define(:cause_id, :learned_at)
@@ -132,6 +136,15 @@ class OrgGraph::ActivityFeed
 
   # @return [Boolean]
   def next_page? = organisation? ? organisation_keys.size > PER_PAGE : merged.size > page * PER_PAGE
+
+  # @return [Boolean] whether the reporting-line changes took too long to
+  #   read, so the page holds only the unit's groups
+  def lines_unavailable?
+    return false if organisation?
+
+    merged
+    @lines_unavailable == true
+  end
 
   # @return [Boolean] whether this is the organisation's own activity
   def organisation? = unit.nil?
@@ -251,14 +264,26 @@ class OrgGraph::ActivityFeed
   # before the page is cut and a page holds what the reader sees.
   def line_keys
     key = change_back? ? ->(change) { [ change.event_id, change.person_id, change.effective_on ] } : :effective_on.to_proc
-    limit = depth
-    loop do
-      changes = OrgGraph::ReportingLineChanges.new(unit:, limit:).to_a
-      grouped = changes.chunk_while { |a, b| key.(a) == key.(b) }.to_a
-      return grouped.first(depth).map { line_key(it) } if grouped.size >= depth || changes.size < limit
-
-      limit *= 2
+    guarded do
+      OrgGraph::ReportingLineChanges.new(unit:, limit: depth).each.lazy
+                                    .chunk_while { |a, b| key.(a) == key.(b) }.first(depth).map { line_key(it) }
     end
+  end
+
+  # Rolled back rather than released, so the timeout ends with it even inside
+  # an outer transaction, and a cancelled read leaves that transaction usable.
+  def guarded
+    keys = nil
+    OrgFactPeriod.transaction(requires_new: true) do
+      OrgFactPeriod.connection.execute("SET LOCAL statement_timeout = '#{LINE_TIMEOUT}'")
+      keys = yield
+      raise ActiveRecord::Rollback
+    end
+    keys
+  rescue ActiveRecord::QueryCanceled => e
+    Rails.error.report(e, handled: true, context: { tenant_id: unit.tenant_id })
+    @lines_unavailable = true
+    []
   end
 
   def line_key(changes)

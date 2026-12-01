@@ -425,6 +425,32 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
       assert_equal "Added Dot Fennick", second[:groups][older + 1][:summary], "it sits among the groups by when it was learned"
     end
 
+    should "list the unit's groups without its reporting-line changes when they take too long to read" do
+      assert_equal false, call({ unit_id: @org[:payments] })[:reporting_lines_unavailable]
+      connection = ActiveRecord::Base.connection
+      timeout = connection.select_value("SHOW statement_timeout")
+      result = nil
+
+      with_slow_reporting_lines do
+        assert_error_reported(ActiveRecord::QueryCanceled) { result = call({ unit_id: @org[:payments] }) }
+      end
+
+      assert result[:reporting_lines_unavailable]
+      assert_empty line_groups(result)
+      assert_includes result[:groups].map { it[:summary] }, "Created the unit"
+      assert connection.transaction_open?, "it ran inside the test's own transaction"
+      assert_equal timeout, connection.select_value("SHOW statement_timeout"), "the shorter timeout ended with the read"
+      assert_equal 1, connection.select_value("SELECT 1"), "the transaction around it is still usable"
+    end
+
+    should "raise any error but a timeout from reading reporting-line changes" do
+      broken = Class.new { def each = raise(ActiveRecord::StatementInvalid, "broken") }.new
+
+      OrgGraph::ReportingLineChanges.stub(:new, broken) do
+        assert_raises(ActiveRecord::StatementInvalid) { call({ unit_id: @org[:payments] }) }
+      end
+    end
+
     should "read the changes in a fixed number of queries, however many there are" do
       before = count_queries { call({ unit_id: @org[:payments] }) }
       manage(:brook, :cyril, "2026-04-01")

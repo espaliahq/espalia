@@ -30,8 +30,14 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
   # @return [String] the side panel's heading
   def title = @feed.organisation? ? "Organisation activity" : "Activity"
 
+  # Shown when the reporting-line changes took too long to read.
+  LINES_UNAVAILABLE = "Reporting-line changes couldn't be loaded just now, so only this unit's own changes are listed."
+
   def view_template
     div do
+      if @feed.lines_unavailable?
+        div(class: "mb-3") { render Components::Kit::Alert.new(tone: :warning, size: :sm) { LINES_UNAVAILABLE } }
+      end
       if @feed.items.empty?
         render Components::Kit::EmptyState.new(title: "No activity yet", size: :panel) { empty_text }
       else

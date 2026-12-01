@@ -67,4 +67,10 @@ module OrgGraphFixture
     end
     ledger
   end
+
+  # A reporting-line read that takes a second, against a feed that waits 50ms.
+  def with_slow_reporting_lines(&)
+    slow = Class.new { def each(&) = ActiveRecord::Base.connection.select_all("SELECT pg_sleep(1)").to_a.each(&) }.new
+    stub_const(OrgGraph::ActivityFeed, :LINE_TIMEOUT, "50ms") { OrgGraph::ReportingLineChanges.stub(:new, slow, &) }
+  end
 end
