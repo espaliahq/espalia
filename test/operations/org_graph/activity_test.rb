@@ -469,7 +469,7 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
 
     should "fall back when the reporting-line statements together outlast the budget, though each alone would not" do
       one, two = [ 1, 2 ].map do |statements|
-        with_slow_reporting_lines(statements:, seconds: 0.3, budget: 0.5) do
+        with_slow_reporting_lines(statements:, seconds: 0.6, budget: 1.0) do
           Rails.error.stub(:report, nil) { call({ unit_id: @org[:payments] }) }
         end
       end
