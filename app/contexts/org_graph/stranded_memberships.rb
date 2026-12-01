@@ -85,9 +85,7 @@ class OrgGraph::StrandedMemberships
   def moved?(commands, person_id, unit_id, successor_id, **options)
     ActiveRecord::Base.transaction(requires_new: true) { commands.move_membership(person_id, unit_id, successor_id, **options) }
     true
-  rescue RuntimeError => e
-    raise unless e.message.end_with?("supplies this unit; change its members there")
-
+  rescue OrgGraph::ProviderRefused
     false
   end
 

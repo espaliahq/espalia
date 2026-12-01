@@ -398,7 +398,7 @@ class OrgGraph::CommandHandler
     return if provider.to_s == OrgGraph::StructureAggregate::ESPALIA &&
               (held == provider.to_s || !known_to?(unit.provider, person_id))
 
-    raise "#{unit.provider} supplies this unit; change its members there"
+    raise OrgGraph::ProviderRefused, "#{unit.provider} supplies this unit; change its members there"
   end
 
   def known_to?(provider, person_id)
