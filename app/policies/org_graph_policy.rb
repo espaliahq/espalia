@@ -139,7 +139,7 @@ class OrgGraphPolicy < ApplicationPolicy
   # @param to_unit [OrgUnit]
   # @return [Boolean]
   def move_membership?(member, from_unit, to_unit)
-    edit_structure? || (member.present? && (manages?(member) || (edit_unit?(from_unit) && edit_unit?(to_unit))))
+    edit_structure? || (member.present? && ((edit_unit?(from_unit) && edit_unit?(to_unit)) || manages?(member)))
   end
 
   private
@@ -150,8 +150,8 @@ class OrgGraphPolicy < ApplicationPolicy
     @reach ||= OrgGraphPolicy::Reach.new(person)
   end
 
-  # One query for a page that asks about every name it lists. The chain runs
-  # through a manager who has left, as {#edit_membership?}'s does.
+  # One query for a page that asks about every name it lists. The walk runs
+  # through a manager who has left, so their active reports stay reachable.
   def report_ids
     @report_ids ||= active_member? ? person.all_reports.active.remembered.pluck(:id).to_set : Set.new
   end

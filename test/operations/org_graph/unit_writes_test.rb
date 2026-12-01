@@ -266,9 +266,10 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
             call(Operations::OrgGraph::MoveMember, as: @manager, person_id: @org[person].id, from_unit_id: @org[:checkout],
                                                    unit_id: @org[:payments])
           end
-          assert_raises(OrgGraph::Authorization::Refused) do
+          error = assert_raises(OrgGraph::Authorization::Refused) do
             call(Operations::OrgGraph::RemoveMember, as: @manager, person_id: @org[person].id, unit_id: @org[:checkout])
           end
+          assert_no_match(/manager chain/, error.message)
           assert membership(person, :checkout)
         end
         assert_equal count, Rails.configuration.event_store.read.count
