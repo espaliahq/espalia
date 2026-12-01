@@ -39,9 +39,12 @@ WRITE=1 bin/rails accounts:settle_addresses
 | `still_linked` | Another person holds its address while it is still linked somewhere that address is its person's | Nothing. Decide by hand which person keeps the login |
 | `failed` | Settling it raised an error | Nothing for that login. The task prints its id and the error's class, settles the rest, and exits non-zero. Run it again once the cause is fixed |
 
+The task prints the count for each outcome, then one line per login with its
+outcome and id, never an address: "followed 41".
+
 An unlink or a clear keeps the login's role and grants on a membership that
-no longer has a person. For each such login the task names the grants it
-holds there, by login id and count: "would leave 42 holding, with no person:
+no longer has a person. For each such login, its line names the grants it
+holds there, by count: "cleared 42: would leave it holding, with no person:
 admin 1, org_graph_editor 1". Read these on the dry run, and grant them again
 to the person's new login if they still need them.
 
