@@ -44,7 +44,7 @@ The version is a human-decided signal: bump it when handler logic or `reset!` se
 
 If you're not sure, run the projection's round-trip test locally (`test/support/projection_replay.rb`) — it snapshots read-model state, replays, and diffs. When staging exists, prefer rebuilding there against a prod snapshot.
 
-A rebuild reads the event store and writes read models, so it never needs the Org Graph structure cache cleared. A task that changes the structure stream other than by appending to it does: deleting, moving or rewriting an event (`overwrite`, or SQL on its data). Each process checks only the last event its entry holds, so a change earlier in the stream goes unnoticed. Restart the web and worker services after such a task ([event-store.md → Loading Aggregates](../architecture/event-store.md#loading-aggregates)).
+A rebuild reads the event store and writes read models, so it never needs the Org Graph structure cache cleared. A task that changes the structure stream other than by appending to it does: deleting, moving or rewriting an event (`overwrite`, or SQL on its data). Each process checks only the last event its entry holds, so a change earlier in the stream goes unnoticed. A process left running through the change can serve a structure command from its old entry and append events planned from the structure as it was. So stop the web and worker services before such a task and start them once it's done; no structure command may run on a process started before it ([event-store.md → Loading Aggregates](../architecture/event-store.md#loading-aggregates)).
 
 ## When you must NOT rebuild
 
