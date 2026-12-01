@@ -478,6 +478,19 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
       assert two[:reporting_lines_unavailable]
     end
 
+    should "run no statement once the budget is spent" do
+      sleeps = []
+      collect = ->(event) { sleeps << event if event.payload[:sql].include?("pg_sleep") }
+      result = with_slow_reporting_lines(seconds: 0, budget: 0) do
+        ActiveSupport::Notifications.subscribed(collect, "sql.active_record") do
+          Rails.error.stub(:report, nil) { call({ unit_id: @org[:payments] }) }
+        end
+      end
+
+      assert_empty sleeps
+      assert result[:reporting_lines_unavailable]
+    end
+
     should "raise any error but a timeout from reading reporting-line changes" do
       broken = Class.new { def each = raise(ActiveRecord::StatementInvalid, "broken") }.new
 

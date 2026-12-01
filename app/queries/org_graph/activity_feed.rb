@@ -289,8 +289,10 @@ class OrgGraph::ActivityFeed
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + LINE_BUDGET
     time_left = lambda do
       left = ((deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)) * 1000).floor
-      # 0 would turn the timeout off.
-      OrgFactPeriod.connection.execute(OrgFactPeriod.sanitize_sql_array([ "SET LOCAL statement_timeout = ?", left.clamp(1..) ]))
+      # A timeout of 0 would turn the timeout off.
+      raise ActiveRecord::QueryCanceled, "reporting-line budget spent" unless left.positive?
+
+      OrgFactPeriod.connection.execute(OrgFactPeriod.sanitize_sql_array([ "SET LOCAL statement_timeout = ?", left ]))
     end
     keys = nil
     OrgFactPeriod.transaction(requires_new: true) do
