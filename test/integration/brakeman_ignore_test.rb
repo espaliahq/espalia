@@ -14,4 +14,11 @@ class BrakemanIgnoreTest < ActiveSupport::TestCase
     assert_equal "app/contexts/org_graph/structure_cache.rb", ignored.first["file"]
     assert_predicate ignored.first["note"], :present?
   end
+
+  should "point at the line the Marshal.load is on" do
+    ignored = JSON.parse(Rails.root.join("config/brakeman.ignore").read).fetch("ignored_warnings").first
+    lines = Rails.root.join(ignored["file"]).readlines
+
+    assert_includes lines[ignored["line"] - 1], "Marshal.load("
+  end
 end
