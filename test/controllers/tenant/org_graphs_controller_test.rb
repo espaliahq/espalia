@@ -50,6 +50,21 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       assert_response :success
     end
 
+    should "show the first activity page when none is asked for, or one before it" do
+      org = build_org_graph(@tenant)
+      ActsAsTenant.with_tenant(@tenant) do
+        structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        26.times { |i| structure.rename_unit(org[:platform], "Platform #{i}", effective_on: "2026-02-01") }
+      end
+
+      pages = [ nil, 0, -1 ].map do |activity_page|
+        get tenant_org_graph_path(unit: org[:platform], activity_page:)
+        Nokogiri::HTML5(response.body).css("nav[aria-label='Activity pages'] a").map { [ it.text, it["href"] ] }
+      end
+
+      assert_equal [ [ [ "Older", tenant_org_graph_path(unit: org[:platform], activity_page: 2) ] ] ] * 3, pages
+    end
+
     should "read a malformed activity page as the first" do
       org = build_org_graph(@tenant)
 
