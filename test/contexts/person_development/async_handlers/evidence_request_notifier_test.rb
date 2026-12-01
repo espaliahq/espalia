@@ -47,6 +47,19 @@ class PersonDevelopment::AsyncHandlers::EvidenceRequestNotifierTest < ActiveSupp
     assert_equal 1, user.notifications.reload.size
   end
 
+  should "notify no one for a requestee whose address belongs to another person's login" do
+    @peer.update_columns(email: "moved@example.com")
+    newcomer = create(:person, tenant: @tenant, name: "Newcomer", email: @peer_user.email)
+
+    assert_no_difference -> { Noticed::Notification.count } do
+      perform_enqueued_jobs do
+        @handler.request_evidence(@assessee.id, @framework_id, SecureRandom.uuid_v7,
+          requested_by_id: @assessee.id, requestee_person_id: newcomer.id,
+          capability_stable_id: SecureRandom.uuid_v7, level_ordinal: 2)
+      end
+    end
+  end
+
   should "notify the requestee when evidence is requested, deep-linking to the request" do
     request_id = nil
     perform_enqueued_jobs { request_id = request! }
