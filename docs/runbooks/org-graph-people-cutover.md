@@ -6,7 +6,7 @@ The other columns stay with the sync. Name, email and external id are identifier
 
 ## Before you start
 
-A tenant that has never synced needs neither this runbook nor the Person Development one: its first HRIS sync cuts it over to both, then syncs. If that cut-over refuses, follow [When the first HRIS sync refuses](#when-the-first-hris-sync-refuses); if it keeps waiting, [When the first HRIS sync waits](#when-the-first-hris-sync-waits).
+A tenant whose HRIS sync has never finished, and which holds no one from the HRIS, needs neither this runbook nor the Person Development one: its first HRIS sync cuts it over to both, then syncs (`Tenant#hris_first_sync?`). One that holds people from a sync that stopped partway gets no automatic cut-over, so follow the steps below. If that cut-over refuses, follow [When the first HRIS sync refuses](#when-the-first-hris-sync-refuses); if it keeps waiting, [When the first HRIS sync waits](#when-the-first-hris-sync-waits).
 
 The tenant's first Org Graph sync must have run ([org-graph-first-sync.md](org-graph-first-sync.md)). The cut-over records anyone still missing from their row. If the first sync never ran, it would record everyone that way, as of the cut-over day, and lose HiBob as the source of their first facts.
 
