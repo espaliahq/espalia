@@ -140,8 +140,12 @@ class OrgGraph::ActivityFeed
     end
   end
 
-  # @return [Boolean]
-  def next_page? = organisation? ? organisation_keys.size > PER_PAGE : merged.size > page * PER_PAGE
+  # @return [Boolean] false on {MAX_PAGE}, which no reader may page past
+  def next_page?
+    return false if page >= MAX_PAGE
+
+    organisation? ? organisation_keys.size > PER_PAGE : merged.size > page * PER_PAGE
+  end
 
   # @return [Boolean] whether the reporting-line changes took too long to
   #   read, so the page holds only the unit's groups

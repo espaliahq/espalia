@@ -113,6 +113,20 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     assert_equal last, call({ unit_id: @org[:platform], page: last })[:page]
   end
 
+  should "offer no next page on the last page a reader may ask for" do
+    ActsAsTenant.with_tenant(@tenant) do
+      structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      26.times { |i| structure.rename_unit(@org[:platform], "Platform #{i}", effective_on: "2026-02-01") }
+      grants = AccountGrants::CommandHandler.new
+      26.times { grants.add(:org_graph_editor, create(:tenant_user, tenant: @tenant)) }
+    end
+
+    assert_equal [ true, true ], [ call({ unit_id: @org[:platform] })[:next_page], call({})[:next_page] ]
+    stub_const(OrgGraph::ActivityFeed, :MAX_PAGE, 1) do
+      assert_equal [ false, false ], [ call({ unit_id: @org[:platform] })[:next_page], call({})[:next_page] ]
+    end
+  end
+
   should "refuse a unit the Org Graph doesn't hold" do
     assert_raises(Operations::Base::ParameterError) { call({ unit_id: SecureRandom.uuid_v7 }) }
   end
