@@ -466,26 +466,24 @@ walk runs once a day, not once a change: the units above, their owners and each 
 as held that day. So a reorganisation that changes thousands of managers on one day is one
 walk. One statement reads the changes and walks the days of the newest ones the page needs; a
 reader who reads past those gets another statement for the next days. The dated walks stop at
-a cycle and at 64 steps. The statements share 2 seconds, each getting what is left. Past that, the page lists the
-unit's groups without reporting-line changes and says they couldn't be loaded; over MCP,
-`reporting_lines_unavailable` is true.
+a cycle and at 64 steps. The statements share 2 seconds, each getting what is left, and none
+starts once they are spent. Past that, the page lists the unit's groups without reporting-line
+changes and says they couldn't be loaded; over MCP, `reporting_lines_unavailable` is true.
 
 The entry has no activity row. The feed derives it when it is read and merges it with the
 groups by when the Org Graph learned it, newest first, then cuts the page: 25 entries a page,
-groups and changes together, up to page 1,000. A later page is refused as bad input: a
-parameter error over MCP, a 400 on the web. A group learned at the same moment as a change
-goes first. For
-a reader who sees only that who may change it changed, changes in a row that took effect on
-the same day merge into one entry before the cut, however far apart the Org Graph learned
-them. That entry shows the day and the latest time learned, and its id is an opaque digest
-that names no event. A unit with no reporting-line changes
-pages exactly as its groups alone do. It can't
-be changed back: its cause never matches an activity cause, and the entry says to change the
-reporting line itself, in its provider when that isn't Espalia. An admin or Org Graph editor reads whose line changed and who
-supplied it. Anyone else who may read the unit learns only that who may change this structure
-changed, and when, with no person or provider; over MCP that entry sets `person_id`,
-`person_name` and `by` to null. A forgotten owner is named only as a former member, in the full entry,
-and never by id.
+groups and changes together, up to page 1,000, which offers no next page. A later page is
+refused as bad input: a parameter error over MCP, a 400 on the web. A group learned at the same
+moment as a change goes first. For a reader who sees only that who may change it changed,
+changes in a row that took effect on the same day merge into one entry before the cut, however
+far apart the Org Graph learned them. That entry shows the day and the latest time learned, and
+its id is an opaque digest that names no event. A unit with no reporting-line changes pages
+exactly as its groups alone do. It can't be changed back: its cause never matches an activity
+cause, and the entry says to change the reporting line itself, in its provider when that isn't
+Espalia. An admin or Org Graph editor reads whose line changed and who supplied it. Anyone else
+who may read the unit learns only that who may change this structure changed, and when, with no
+person or provider; over MCP that entry sets `person_id`, `person_name` and `by` to null. A
+forgotten owner is named only as a former member, in the full entry, and never by id.
 
 ### Keeping a fact current
 
