@@ -1,0 +1,42 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require Rails.root.join("db/migrate/20261130210143_add_login_address_to_hris_sync_issues")
+
+class AddLoginAddressToHrisSyncIssuesTest < ActiveSupport::TestCase
+  self.use_transactional_tests = false
+
+  teardown do
+    migrate(:up) unless HrisSyncIssue.connection.column_exists?(:hris_sync_issues, :user_id)
+    HrisSyncIssue.reset_column_information
+    HrisSyncIssue.unscoped.where(tenant_id: @tenant.id).delete_all if @tenant
+    TenantSettingChange.unscoped.where(tenant_id: @tenant.id).delete_all if @tenant
+    @tenant&.delete
+  end
+
+  should "roll back while login_address rows exist, keeping the unit rows" do
+    @tenant = create(:tenant)
+    unit_id = SecureRandom.uuid
+    insert_issue(kind: "in_structure", unit_id:)
+    insert_issue(kind: "login_address", user_id: SecureRandom.uuid, person_id: SecureRandom.uuid)
+
+    migrate(:down)
+
+    connection = HrisSyncIssue.connection
+    assert_equal [ unit_id ], connection.select_values("SELECT unit_id FROM hris_sync_issues WHERE tenant_id = #{connection.quote(@tenant.id)}")
+    assert_not connection.column_exists?(:hris_sync_issues, :user_id)
+    assert_not connection.columns(:hris_sync_issues).find { it.name == "unit_id" }.null
+  end
+
+  private
+
+  def insert_issue(**attributes)
+    row = { id: SecureRandom.uuid, tenant_id: @tenant.id, provider: "hibob", first_seen_on: Date.current,
+            last_seen_on: Date.current, created_at: Time.current, updated_at: Time.current, **attributes }
+    HrisSyncIssue.unscoped.insert_all!([ row ])
+  end
+
+  def migrate(direction)
+    ActiveRecord::Migration.suppress_messages { AddLoginAddressToHrisSyncIssues.new.migrate(direction) }
+  end
+end

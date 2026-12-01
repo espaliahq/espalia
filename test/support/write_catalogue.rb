@@ -34,8 +34,23 @@ module WriteCatalogue
         record(payload) unless payload[:cached]
       end
       Projections::Registry::REPLAYABLE.each_value { |name| track_projection(name.constantize) }
+      track_model_saves
       ActiveSupport::TestCase.parallelize_teardown { |_worker| dump }
       Minitest.after_run { dump }
+    end
+
+    # A write a callback makes to another table inside a save is not that save.
+    # @return [Boolean] whether a model's own save is making this thread's write to the table
+    def model_save?(table) = Thread.current[:write_catalogue_model_save] == table
+
+    # Marks the block's writes to the table as a model's own save.
+    # @return [Object] the block's value
+    def saving(table)
+      outer = Thread.current[:write_catalogue_model_save]
+      Thread.current[:write_catalogue_model_save] = table
+      yield
+    ensure
+      Thread.current[:write_catalogue_model_save] = outer
     end
 
     # @return [String, nil] the projection whose code is running on this thread
@@ -72,7 +87,7 @@ module WriteCatalogue
       verb = match[1].split.first.downcase
       op = operation(verb, payload[:sql])
       key = { table: match[2], op:, columns: columns(verb, payload[:sql]), updates: conflict_updates(op, payload[:sql]),
-              projection:, site: site(frames) }
+              projection:, site: site(frames), saved: model_save?(match[2]) }
       @mutex.synchronize do
         @writes[key] += 1
         @reached.merge(frames.reject { it.path.start_with?(TEST_ROOT) }.map { "#{relative(it.path)}:#{it.lineno}" })
@@ -128,7 +143,7 @@ module WriteCatalogue
     end
 
     def our_frames
-      caller_locations(4).select { |location| location.path.start_with?(TEST_ROOT, *SOURCE_ROOTS) }
+      caller_locations(4).select { |location| location.path != __FILE__ && location.path.start_with?(TEST_ROOT, *SOURCE_ROOTS) }
     end
 
     # The nearest frame in our own code. A write a test makes, even from a stub
@@ -141,6 +156,26 @@ module WriteCatalogue
     end
 
     def relative(path) = path.delete_prefix("#{Rails.root}/")
+
+    # Marks the row write of a save or create alone, run after the model's
+    # callbacks: a raw write a callback makes stays unmarked. Only a save's
+    # update or a create reaches these; touch, update_columns, update_all and
+    # insert_all don't.
+    def track_model_saves
+      return if @model_saves_tracked
+
+      @model_saves_tracked = true
+      ActiveRecord::Base.prepend(Module.new do
+        private
+
+        define_method(:_update_row) do |names, action = "update"|
+          action == "update" ? WriteCatalogue.saving(self.class.table_name) { super(names, action) } : super(names, action)
+        end
+      end)
+      ActiveRecord::Base.singleton_class.prepend(Module.new do
+        define_method(:_insert_record) { |*args| WriteCatalogue.saving(table_name) { super(*args) } }
+      end)
+    end
 
     def track_projection(klass)
       name = klass::PROJECTION_NAME

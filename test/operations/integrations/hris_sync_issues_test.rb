@@ -31,6 +31,20 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
                      first_seen_on: "2026-11-02", last_seen_on: "2026-11-09" } ], call[:issues]
   end
 
+  should "name each person whose sign-in waits to be settled, by id and name only" do
+    login = create(:user, email: "first@example.com")
+    create(:user, email: "renamed@example.com")
+    person = ActsAsTenant.with_tenant(@tenant) do
+      create(:person, tenant: @tenant, name: "Pat Example", email: "first@example.com").tap do |person|
+        create(:tenant_user, tenant: @tenant, user: login, person:)
+        travel_to(Date.new(2026, 11, 2)) { person.update!(email: "renamed@example.com") }
+      end
+    end
+
+    assert_equal [ { person_id: person.id, person_name: "Pat Example", first_seen_on: "2026-11-02", last_seen_on: "2026-11-02" } ],
+                 call[:sign_ins]
+  end
+
   should "refuse a member who is not an admin" do
     assert_raises(Pundit::NotAuthorizedError) { call(tenant_user: @member) }
   end
@@ -46,5 +60,6 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
     end
 
     assert_empty result[:issues]
+    assert_empty result[:sign_ins]
   end
 end
