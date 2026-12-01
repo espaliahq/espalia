@@ -39,7 +39,7 @@ class Tenant::OrgUnitsController < ApplicationController
     authorize :org_graph, :show_units?
     org_graph = policy(:org_graph)
     among = if org_graph.edit_unit?(@unit) then Person.all
-    elsif org_graph.manages_someone? then pundit_user.person.all_reports
+    elsif org_graph.manages_someone? then pundit_user.person.all_reports.remembered
     else Person.none
     end
     render Views::Shared::PersonPickerCandidatesFrame.new(

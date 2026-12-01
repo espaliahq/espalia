@@ -517,6 +517,17 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_not_includes frame.text, "Engineer"
     end
 
+    should "not offer a report who was forgotten" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @org[:ezra].update!(manager: @org[:dot].manager)
+        @org[:ezra].update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+      end
+
+      get candidates_tenant_org_unit_path(@org[:platform], q: "former")
+
+      assert_not_includes Nokogiri::HTML5(response.body).at_css("turbo-frame#member-candidates").text, Person::FORMER_MEMBER
+    end
+
     should "add their report to a unit they have no rights over, without an allocation" do
       get edit_tenant_org_unit_path(@org[:platform])
       assert_select "input[name='role']"
