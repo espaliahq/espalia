@@ -109,6 +109,8 @@ The refusal rolls back the whole erase, so the person is untouched. To clear it,
 
 Each person is one transaction: the row, the membership, the notifications, their key in every plan, the event and the projections that handle it. A run that dies partway leaves each person either forgotten or untouched, and the next run takes whoever is still due. No checkpoint is needed.
 
+While that transaction runs, it holds the Org Graph structure's lock shared and the person's own stream lock. A change to that person's facts waits for it, and so does a change to the structure, such as retiring a unit. A structure change waiting there also holds up other people's fact changes in the tenant until the person is done. The run lets go between people, so a stalled edit during a run clears within one person's erase.
+
 - **The HRIS can't be reached**: nobody in that tenant is forgotten that day. The error is reported and the other tenants carry on.
 - **The key is missing**: the job fails before touching any tenant.
 - **A leaver holds the only admin account**: they're held back and the rest carry on. See *Held back: the only admin*.
