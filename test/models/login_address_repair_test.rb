@@ -76,6 +76,15 @@ class LoginAddressRepairTest < ActiveSupport::TestCase
     assert_equal @person.id, @membership.reload.person_id
   end
 
+  should "count, for a login it would clear, the grants on its memberships with no person too" do
+    create(:user, email: "renamed@example.com")
+    elsewhere = create(:tenant)
+    create(:tenant_user, tenant: elsewhere, user: @account, role: :admin, person: nil)
+    create(:tenant_user, tenant: elsewhere, user: create(:user), role: :admin)
+
+    assert_equal({ admin: 2 }, LoginAddressRepair.new.call.sole.stranded)
+  end
+
   should "report a login that fails by id and its error's class, and settle the rest" do
     second = create(:user, email: "second@example.com")
     in_tenant { create(:tenant_user, tenant: @tenant, user: second, person: create(:person, tenant: @tenant, email: "moved@example.com")) }

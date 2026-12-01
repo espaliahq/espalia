@@ -76,11 +76,17 @@ class LoginAddressRepair
 
     outcome = outcome_for(login, differing, agreeing)
     apply(login, outcome, differing) if @write && REFUSED.exclude?(outcome)
-    Result.new(user_id:, outcome:, stranded: %i[unlinked cleared].include?(outcome) ? stranded(differing) : {})
+    Result.new(user_id:, outcome:, stranded: stranded(outcome, differing))
   end
 
-  def stranded(unlinked)
-    GRANTS.transform_values { |grant| unlinked.count(&grant) }.select { |_, count| count.positive? }
+  # A clear leaves every membership of the login unusable, not only the ones it unlinks.
+  def stranded(outcome, differing)
+    left = case outcome
+    when :unlinked then differing
+    when :cleared then TenantUser.where(user_id: differing.first.user_id).to_a
+    else []
+    end
+    GRANTS.transform_values { |grant| left.count(&grant) }.select { |_, count| count.positive? }
   end
 
   def outcome_for(login, differing, agreeing)
