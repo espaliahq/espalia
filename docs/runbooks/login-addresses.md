@@ -51,3 +51,13 @@ time Espalia provisions them, or when they sign in with Google.
 
 The task takes each login under its people's rows and then its own, the order
 the sync takes them, so it can run while a sync does.
+
+## A whole-company address change
+
+When the HRIS moves everyone to a new domain, each person's login moves with
+them on the next sync. Each moved login gets fresh credentials once: its
+password, Google link, reset link, MCP access and sessions all end. People
+see the sign-in page on their next request. To get back in, they either sign
+in with Google at the new address, or ask for a password reset, which goes to
+the new address only. The old address gets nothing. Nothing needs settling
+unless another login already holds a new address.
