@@ -295,8 +295,9 @@ class OrgGraph::Forgetting
   # writes their row, so it and an erase wait on each other in that order.
   # The tenant row comes before the structure because a first sign-in
   # (TenantUser#ensure_person!) locks the tenant row, then takes the
-  # structure and the new person's stream. The structure is held until this person is done, so a structure command
-  # waits for them; {#forget_due} commits each person before the next.
+  # structure and the new person's stream. The structure is held until this
+  # person is done, so a structure command waits for them; {#forget_due}
+  # commits each person before the next.
   # A link, a role change and a sign-in take the grants lock before any
   # tenant_users row, so none waits on an erase in a cycle.
   # Provisioning takes the person's row, then the account, then the grants
