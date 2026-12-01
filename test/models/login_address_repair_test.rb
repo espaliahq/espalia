@@ -66,6 +66,35 @@ class LoginAddressRepairTest < ActiveSupport::TestCase
     end
   end
 
+  should "count, on a dry run, the grants an unlink would leave on a membership with no person" do
+    create(:user, email: "renamed@example.com")
+    @membership.update_columns(org_graph_editor: true)
+
+    result = LoginAddressRepair.new.call.sole
+
+    assert_equal [ :cleared, { admin: 1, org_graph_editor: 1 } ], [ result.outcome, result.stranded ]
+    assert_equal @person.id, @membership.reload.person_id
+  end
+
+  should "report a login that fails by id and its error's class, and settle the rest" do
+    second = create(:user, email: "second@example.com")
+    in_tenant { create(:tenant_user, tenant: @tenant, user: second, person: create(:person, tenant: @tenant, email: "moved@example.com")) }
+    failing = @account.id
+    repair = LoginAddressRepair.new(write: true)
+    repair.define_singleton_method(:apply) do |login, *rest|
+      raise ActiveRecord::StatementInvalid, "refused" if login.id == failing
+
+      super(login, *rest)
+    end
+
+    results = repair.call.index_by(&:user_id)
+
+    assert_equal [ :failed, "ActiveRecord::StatementInvalid" ], [ results[failing].outcome, results[failing].error ]
+    assert_equal "first@example.com", @account.reload.email
+    assert_equal :followed, results[second.id].outcome
+    assert_equal "moved@example.com", second.reload.email
+  end
+
   should "skip a login deleted before it is settled" do
     ids = LoginAddressRepair.disputed_ids
     TenantUser.where(user_id: @account.id).delete_all

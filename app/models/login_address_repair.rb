@@ -19,11 +19,22 @@
 # - +still_linked+: another person holds its address while it is still
 #   linked to someone who holds it too. Nothing changes; an operator decides.
 #
+# An unlinked or cleared login keeps its roles and grants on a membership
+# with no person, so each result counts what that leaves behind, for an
+# operator to grant again deliberately. A login that fails is reported by id
+# and its error's class, and the rest are still settled.
+#
 # Dry by default. Reports ids and counts only, never an address.
 class LoginAddressRepair
-  REFUSED = %i[last_admin still_linked].freeze
+  REFUSED = %i[last_admin still_linked failed].freeze
 
-  Result = Data.define(:user_id, :outcome)
+  # +stranded+ counts the memberships an unlink leaves holding each grant;
+  # +error+ is the class of what a +failed+ login raised.
+  Result = Data.define(:user_id, :outcome, :stranded, :error) do
+    def initialize(user_id:, outcome:, stranded: {}, error: nil) = super
+  end
+
+  GRANTS = { admin: :admin?, org_graph_editor: :org_graph_editor?, team_planner: :team_planner? }.freeze
 
   # @return [Array<String>] ids of logins linked to a person holding another address
   def self.disputed_ids
@@ -50,6 +61,8 @@ class LoginAddressRepair
     result = ActsAsTenant.without_tenant { User.transaction { decide_and_apply(user_id) } }
     ApplicationCable::Connection.disconnect([ user_id ]) if @write && result && REFUSED.exclude?(result.outcome)
     result
+  rescue StandardError => e
+    Result.new(user_id:, outcome: :failed, error: e.class.name)
   end
 
   def decide_and_apply(user_id)
@@ -63,7 +76,11 @@ class LoginAddressRepair
 
     outcome = outcome_for(login, differing, agreeing)
     apply(login, outcome, differing) if @write && REFUSED.exclude?(outcome)
-    Result.new(user_id:, outcome:)
+    Result.new(user_id:, outcome:, stranded: %i[unlinked cleared].include?(outcome) ? stranded(differing) : {})
+  end
+
+  def stranded(unlinked)
+    GRANTS.transform_values { |grant| unlinked.count(&grant) }.select { |_, count| count.positive? }
   end
 
   def outcome_for(login, differing, agreeing)
@@ -87,7 +104,7 @@ class LoginAddressRepair
       end
       login.clear_identity! if outcome == :cleared
     end
-    HrisSyncIssue.unscoped.where(kind: "login_address", user_id: login.id).delete_all
+    HrisSyncIssue.remove_login_rows(user_id: login.id)
   end
 
   def held_by_another?(login, linked:)
