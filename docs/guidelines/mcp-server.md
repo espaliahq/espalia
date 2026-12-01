@@ -353,7 +353,10 @@ belong to multiple tenants re-authorise to switch. Implementation:
 - `Mcp::ServerController#set_tenant_from_token` re-verifies that the
   user STILL has a `TenantUser` for the token's tenant on every
   request; if revoked, fail closed with `:membership_revoked` rather
-  than processing against an empty `AuthorizationContext`.
+  than processing against an empty `AuthorizationContext`. It also
+  refuses with `:account_needs_attention` while another person in the
+  token's tenant holds the login's address
+  (`User#address_held_by_another?(tenant:)`).
 - **Refresh preserves the binding.** Access tokens live 8 hours and are
   renewed by a refresh token (`use_refresh_token`) so a long MCP session
   never forces a browser round trip — Doorkeeper's `RefreshTokenRequest`
