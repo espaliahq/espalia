@@ -21,6 +21,7 @@ class BrakemanIgnoreTest < ActiveSupport::TestCase
     line = ignored["line"]
 
     assert_kind_of Integer, line
+    assert_kind_of String, ignored["code"]
     assert_includes 1..lines.size, line, "brakeman.ignore names line #{line}, outside #{ignored['file']}"
     assert_includes lines[line - 1], ignored["code"]
   end
