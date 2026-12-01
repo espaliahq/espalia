@@ -75,15 +75,17 @@ class OrgGraph::StrandedMemberships
   # The successor named by the event that retired the unit, as the handler
   # reads it, when it named exactly one and that one is still live.
   def live_successor_id(unit_id)
-    successor_ids = Array(retirements[unit_id.to_s]&.dig(:successor_ids))
+    successor_ids = Array(retirement(unit_id)&.data&.dig(:successor_ids))
     successor_ids.first if successor_ids.one? && OrgUnit.live.exists?(id: successor_ids.first)
   end
 
-  def retirements
-    @retirements ||= Rails.configuration.event_store.read
-                          .stream(EventStreamNaming.org_structure_stream(tenant: @tenant))
-                          .of_type([ OrgGraph::Events::UnitRetired ]).to_a
-                          .to_h { [ it.data[:unit_id].to_s, it.data.symbolize_keys ] }
+  # Read under the structure's lock, so a retirement recorded during the run
+  # is seen.
+  def retirement(unit_id)
+    Rails.configuration.event_store.read
+         .stream(EventStreamNaming.org_structure_stream(tenant: @tenant))
+         .of_type([ OrgGraph::Events::UnitRetired ]).backward.to_a
+         .find { it.data[:unit_id].to_s == unit_id.to_s }
   end
 
   def repository = @repository ||= OrgGraph::Repository.new
