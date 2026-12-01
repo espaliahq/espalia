@@ -50,6 +50,17 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       assert_response :success
     end
 
+    should "read a malformed activity page as the first" do
+      org = build_org_graph(@tenant)
+
+      [ { activity_page: [ "2" ] }, { activity_page: { x: "1" } } ].each do |params|
+        get tenant_org_graph_path(unit: org[:platform]), params: params
+
+        assert_response :success
+        assert_nil Nokogiri::HTML5(response.body).at_css("input[name='activity_page']")
+      end
+    end
+
     should "show each member's title, allocation and HRIS level, and the same for the people in no team" do
       org = build_org_graph(@tenant)
 

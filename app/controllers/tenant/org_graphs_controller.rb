@@ -57,7 +57,7 @@ class Tenant::OrgGraphsController < ApplicationController
     organisation = overview.selected.nil? || (allowed && params[:activity] == Views::Tenant::OrgGraph::ActivitySidebar::ORGANISATION)
     return if organisation && !allowed
 
-    page = params[:activity_page].to_i
+    page = params[:activity_page].to_s.to_i
     raise ActionController::BadRequest, "activity_page must be at most #{OrgGraph::ActivityFeed::MAX_PAGE}" if page > OrgGraph::ActivityFeed::MAX_PAGE
 
     feed = OrgGraph::ActivityFeed.new(unit: (overview.selected unless organisation), actor: pundit_user, page:)
