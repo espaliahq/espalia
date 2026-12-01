@@ -286,7 +286,7 @@ class OrgGraph::ActivityFeed
     time_left = lambda do
       left = ((deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)) * 1000).floor
       # 0 would turn the timeout off.
-      OrgFactPeriod.connection.execute("SET LOCAL statement_timeout = #{left.clamp(1..)}")
+      OrgFactPeriod.connection.execute(OrgFactPeriod.sanitize_sql_array([ "SET LOCAL statement_timeout = ?", left.clamp(1..) ]))
     end
     keys = nil
     OrgFactPeriod.transaction(requires_new: true) do
