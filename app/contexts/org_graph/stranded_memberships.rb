@@ -9,8 +9,7 @@
 #
 # Each membership is closed in its own transaction, under the structure's
 # shared lock and the person's lock, and rechecked there: one an editor or a
-# sync closed meanwhile, or whose person was forgotten, is skipped. Run twice,
-# the second run finds nothing.
+# sync closed meanwhile is skipped. Run twice, the second run closes nothing.
 class OrgGraph::StrandedMemberships
   # How many memberships {#close!} ended, moved, found closed already, could
   # not close, or left open: those the member list shows but the person's own
