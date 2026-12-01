@@ -59,24 +59,34 @@ class OrgGraph::StrandedMemberships
     person = repository.load_person(person_id)
     return :skipped unless membership && unit&.retired? && person.membership_provider(unit_id) && !person.forgotten?
 
-    effective_on = OrgGraph::SyncHandlers::RetiredUnitMemberships.leaving_on(membership, on: unit.retired_on, repository:)
-    successor_id = live_successor_id(unit_id)
+    retired = retirement(unit_id)
+    data = retired&.data || {}
+    commands = commands_for(retired)
+    options = { effective_on: OrgGraph::SyncHandlers::RetiredUnitMemberships.leaving_on(membership, on: unit.retired_on, repository:),
+                **data.slice(:plan_id, :plan_change_id) }
+    successor_id = live_successor_id(data)
     if successor_id
-      commands.move_membership(person_id, unit_id, successor_id, effective_on:)
+      commands.move_membership(person_id, unit_id, successor_id, moved_by_id: data[:retired_by_id], **options)
       # The person's stream ends, rather than moves, a leaver's membership or
       # one whose successor already holds them.
       person.left? || person.membership_provider(successor_id) ? :ended : :moved
     else
-      commands.end_membership(person_id, unit_id, provider: person.membership_provider(unit_id), effective_on:)
+      commands.end_membership(person_id, unit_id, provider: person.membership_provider(unit_id), ended_by_id: data[:retired_by_id], **options)
       :ended
     end
   end
 
-  # The successor named by the event that retired the unit, as the handler
-  # reads it, when it named exactly one and that one is still live.
-  def live_successor_id(unit_id)
-    successor_ids = Array(retirement(unit_id)&.data&.dig(:successor_ids))
+  # The successor the retirement named, as the handler reads it, when it
+  # named exactly one and that one is still live.
+  def live_successor_id(data)
+    successor_ids = Array(data[:successor_ids])
     successor_ids.first if successor_ids.one? && OrgUnit.live.exists?(id: successor_ids.first)
+  end
+
+  # Each change shares the retirement's correlation id, as the handler's do.
+  def commands_for(retired)
+    cause_id = retired && (retired.metadata[:correlation_id] || retired.event_id)
+    OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id:, repository:)
   end
 
   # Read under the structure's lock, so a retirement recorded during the run
@@ -89,6 +99,4 @@ class OrgGraph::StrandedMemberships
   end
 
   def repository = @repository ||= OrgGraph::Repository.new
-
-  def commands = @commands ||= OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
 end

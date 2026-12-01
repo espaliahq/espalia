@@ -70,6 +70,15 @@ class OrgGraph::StrandedMembershipsTest < ActiveSupport::TestCase
       assert_equal 0, stranded.count
     end
 
+    should "carry the retirement as the move's cause, as the handler does" do
+      stranded.close!
+
+      retired = Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream(tenant: @tenant))
+                     .of_type([ OrgGraph::Events::UnitRetired ]).to_a.sole
+      moved = events(:ada).grep(OrgGraph::Events::MembershipMoved).sole
+      assert_equal retired.metadata[:correlation_id] || retired.event_id, moved.metadata[:correlation_id]
+    end
+
     should "end the memberships once the successor has retired too" do
       as_tenant do
         @structure.retire_unit(@org[:payments], effective_on: "2026-07-31")
