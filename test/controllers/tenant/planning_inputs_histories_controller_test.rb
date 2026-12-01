@@ -9,16 +9,18 @@ class Tenant::PlanningInputsHistoriesControllerTest < ActionDispatch::Integratio
     @tenant = create(:tenant)
     @admin_user = create(:user)
     @member_user = create(:user)
-    ActsAsTenant.with_tenant(@tenant) do
-      admin = create(:tenant_user, tenant: @tenant, user: @admin_user, role: :admin,
-                                   person: create(:person, tenant: @tenant, name: "Ada Admin"))
-      create(:tenant_user, tenant: @tenant, user: @member_user, role: :member, org_graph_editor: true, team_planner: true)
-      role = create(:framework_role, tenant: @tenant)
-      @level = create(:framework_level, tenant: @tenant, role_id: role.role_id, ordinal: 2, code: "E2", title: "Engineer II")
-      @band = add_pay_band!(level: @level, location: "Fixtureland", currency: "AUD", period: "year",
-                            minimum: 100_000, midpoint: 120_000, maximum: 140_000, changed_by_id: admin.person_id)
-      @band.midpoint = 125_000
-      save_planning_input!(:pay_bands, @band, changed_by_id: admin.person_id)
+    travel_to Time.utc(2026, 11, 1, 0, 0) do
+      ActsAsTenant.with_tenant(@tenant) do
+        admin = create(:tenant_user, tenant: @tenant, user: @admin_user, role: :admin,
+                                     person: create(:person, tenant: @tenant, name: "Ada Admin"))
+        create(:tenant_user, tenant: @tenant, user: @member_user, role: :member, org_graph_editor: true, team_planner: true)
+        role = create(:framework_role, tenant: @tenant)
+        @level = create(:framework_level, tenant: @tenant, role_id: role.role_id, ordinal: 2, code: "E2", title: "Engineer II")
+        @band = add_pay_band!(level: @level, location: "Fixtureland", currency: "AUD", period: "year",
+                              minimum: 100_000, midpoint: 120_000, maximum: 140_000, changed_by_id: admin.person_id)
+        @band.midpoint = 125_000
+        save_planning_input!(:pay_bands, @band, changed_by_id: admin.person_id)
+      end
     end
   end
 
