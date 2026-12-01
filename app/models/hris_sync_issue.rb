@@ -74,9 +74,12 @@ class HrisSyncIssue < ApplicationRecord
   # @param person_id [String, nil]
   # @param user_id [String, nil]
   # @return [void]
+  # @raise [ArgumentError] unless exactly one of the two is given
   def self.remove_login_rows(person_id: nil, user_id: nil)
-    scope = unscoped.where(kind: "login_address")
-    (person_id ? scope.where(person_id:) : scope.where(user_id:)).delete_all
+    named = { person_id:, user_id: }.compact
+    raise ArgumentError, "name a person or a login, not both or neither" unless named.one?
+
+    unscoped.where(kind: "login_address", **named).delete_all
   end
 
   # Replaces the in-structure issues for the units a sync read: the ones it
