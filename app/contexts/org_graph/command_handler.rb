@@ -323,7 +323,7 @@ class OrgGraph::CommandHandler
   # Every command here shares the structure's lock, taken first, so a unit
   # can't be retired, nor a fact handed to another provider, between the
   # checks and the write. {#forget_person} alone takes only the person's,
-  # since the erase holds the person's row first.
+  # as the erase has taken the structure's and the person's before it.
   def with_person(person_id, plan, &block)
     @repository.with_person(person_id, plan:, cause_id: @cause_id, share_structure: true, &block)
   end
