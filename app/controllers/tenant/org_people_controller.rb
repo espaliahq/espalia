@@ -6,11 +6,13 @@ class Tenant::OrgPeopleController < ApplicationController
   include OrgPersonDrawer
 
   # GET /tenant/org_graph/people/:id
+  #
+  # A manager who isn't an admin or an editor sees only their report's teams.
   def show
-    authorize :org_graph, :edit_structure?
+    authorize_person!
     overview = OrgGraph::UnitsOverview.new(selected_unit_id: unit_param)
-    read = person_read
-    profile = read.profile
+    facts = policy(:org_graph).edit_structure?
+    profile, stale = facts ? person_read : teams_only
     render Views::Tenant::OrgGraph::ShowView.new(
       overview:,
       user: current_user,
@@ -22,7 +24,8 @@ class Tenant::OrgPeopleController < ApplicationController
         profile:,
         overview:,
         rights: OrgGraphPolicy::PersonRights.new(policy(:org_graph), @person, overview, profile.memberships),
-        confirmations: OrgGraphPolicy::Confirmations.new(policy(:org_graph), overview, read.stale),
+        confirmations: OrgGraphPolicy::Confirmations.new(policy(:org_graph), overview, stale),
+        facts:,
         effective_on: chosen_day || Date.current.iso8601,
         unit_id: unit_param,
         back: back_param,
@@ -38,8 +41,11 @@ class Tenant::OrgPeopleController < ApplicationController
   def person_read
     read = Operations::OrgGraph::PersonGet.new(context: pundit_user, params: { person_id: @person.id })
     read.call
-    read
+    [ read.profile, read.stale ]
   end
+
+  # A manager's view of their report holds no facts, so it reads no ages.
+  def teams_only = [ OrgGraph::PersonProfile.new(@person), OrgGraph::StaleFacts.new(person_ids: []) ]
 
   def chosen_day
     Date.iso8601(params[:on].to_s).iso8601

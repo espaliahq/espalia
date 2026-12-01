@@ -15,6 +15,17 @@ class Tenant::OrgPersonDrawerSystemTest < ApplicationSystemTestCase
     @org = build_org_graph(@tenant)
   end
 
+  # Dot reports to Hale, who owns nothing and edits nothing (#632).
+  def sign_in_as_dots_manager
+    manager_user = FactoryBot.create(:user, password: "password123")
+    ActsAsTenant.with_tenant(@tenant) do
+      manager = FactoryBot.create(:person, tenant: @tenant, name: "Hale Brindle")
+      FactoryBot.create(:tenant_user, tenant: @tenant, user: manager_user, person: manager, role: :member)
+      @org[:dot].update!(manager:)
+    end
+    sign_in_as(manager_user)
+  end
+
   def membership(person, key)
     ActsAsTenant.with_tenant(@tenant) { OrgMembership.find_by(person_id: @org[person].id, unit_id: @org[key]) }
   end
@@ -57,6 +68,30 @@ class Tenant::OrgPersonDrawerSystemTest < ApplicationSystemTestCase
       assert_nil membership(:ezra, :platform)
       assert membership(:ezra, :payments)
     end
+
+    should "let a manager add their report to a team, seeing only their teams" do
+      sign_in_as_dots_manager
+      visit tenant_org_graph_path(unit: @org[:payments])
+      assert_selector "#org-graph-unit", text: "Payments"
+
+      click_link_with_js_fallback "Dot Fennick", expect_selector: "#org-graph-drawer-title"
+      within("#org-graph-drawer") do
+        assert_text "Teams"
+        assert_no_text "Employment"
+        assert_no_text "History"
+        assert_no_text "100%"
+        assert_no_field "Allocation %"
+      end
+      screenshot("manager_person_open")
+
+      choose("org-person-join", :platform)
+      js_fill_in "Role (optional)", with: "Reviewer"
+      click_button_with_js_fallback "Add to team", expect_text: "Added to Platform."
+      screenshot("manager_person_added")
+
+      within("#org-person-team-#{@org[:platform]}") { assert_text "Reviewer" }
+      assert_equal [ "Reviewer", nil ], membership(:dot, :platform).then { [ it.role, it.allocation ] }
+    end
   end
 
   context "at phone width" do
@@ -80,6 +115,21 @@ class Tenant::OrgPersonDrawerSystemTest < ApplicationSystemTestCase
       click_selector_with_js_fallback "#org-graph-drawer a[aria-label='Close']",
                                       expect_selector: "body:not(:has(#org-graph-drawer)) #org-graph-unit"
       assert_selector "#org-graph-unit", text: "Checkout"
+    end
+
+    should "let a manager end their report's team" do
+      sign_in_as_dots_manager
+      visit tenant_org_graph_path(unit: @org[:payments])
+      assert_selector "#org-graph-unit", text: "Payments"
+
+      click_link_with_js_fallback "Dot Fennick", expect_selector: "#org-graph-drawer-title"
+      wait_for_stimulus "drawer-isolation"
+      within("#org-graph-drawer") { assert_no_text "Employment" }
+      assert_no_sideways_overflow
+      screenshot("manager_person_phone")
+
+      click_selector_with_js_fallback "button[aria-label='End membership of Payments']", expect_text: "Left Payments."
+      assert_nil membership(:dot, :payments)
     end
   end
 end

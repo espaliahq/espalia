@@ -3,11 +3,12 @@
 # What the Units view shows its viewer beyond the units themselves, resolved
 # from {OrgGraphPolicy} so the views only read flags. An admin sees it in the
 # admin shell; anyone else {OrgGraphPolicy#show_units?} admits, in the app's.
-# People's drawers, stale facts and the organisation's activity are for
-# admins and editors.
+# Stale facts and the organisation's activity are for admins and editors;
+# people's drawers also open for their managers (#632).
 class OrgGraphPolicy::Viewer
   # @param policy [OrgGraphPolicy]
   def initialize(policy)
+    @policy = policy
     @admin = policy.edit_settings?
     @editor = policy.edit_structure?
   end
@@ -15,6 +16,10 @@ class OrgGraphPolicy::Viewer
   # @return [Boolean] whether the view sits in the admin shell, with Settings
   def admin? = @admin
 
-  # @return [Boolean] whether people open a drawer, and the organisation's activity shows
+  # @return [Boolean] whether titles, allocations and the organisation's activity show
   def editor? = @editor
+
+  # @param person [Person]
+  # @return [Boolean] whether the person's name opens their drawer
+  def person?(person) = @policy.show_person?(person)
 end

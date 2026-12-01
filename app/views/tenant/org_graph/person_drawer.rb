@@ -5,6 +5,8 @@
 # post on their own and come back here; the date at the top applies to
 # whichever is sent. Employment is read-only: it changes where it is held.
 # A membership or fact nobody has checked lately carries a stale flag (#142).
+# A manager who isn't an admin or an editor sees only their report's teams,
+# without allocations (#632).
 class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
   include Phlex::Rails::Helpers::Routes
   include Views::Tenant::OrgGraph::KeepsComparison
@@ -16,18 +18,21 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
   # @param overview [OrgGraph::UnitsOverview] for unit depth in the choices
   # @param rights [OrgGraphPolicy::PersonRights]
   # @param confirmations [OrgGraphPolicy::Confirmations]
+  # @param facts [Boolean] whether the viewer sees allocations, employment
+  #   and history, as admins and editors do
   # @param effective_on [String] ISO date the forms send
   # @param close_href [String] where closing the drawer goes
   # @param unit_id [String, nil] the unit open behind the drawer
   # @param back [String, nil] "edit" when opened from the unit drawer
   # @param alert [String, nil] why the last change was refused
-  def initialize(profile:, overview:, rights:, confirmations:, effective_on:, close_href:, unit_id: nil, back: nil,
-                 alert: nil)
+  def initialize(profile:, overview:, rights:, confirmations:, effective_on:, close_href:, facts: true, unit_id: nil,
+                 back: nil, alert: nil)
     @profile = profile
     @person = profile.person
     @overview = overview
     @rights = rights
     @confirmations = confirmations
+    @facts = facts
     @effective_on = effective_on
     @close_href = close_href
     @unit_id = unit_id
@@ -45,8 +50,10 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
         end
         date_field if editable?
         teams
-        employment
-        history
+        if @facts
+          employment
+          history
+        end
       end
     end
   end
@@ -55,6 +62,7 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
 
   def subtitle
     return "Forgotten. Their history stays; their name and details were erased." if @person.forgotten?
+    return unless @facts
 
     facts = @profile.employment.index_by(&:fact)
     [ facts["title"]&.value, facts["employment"]&.value, facts["manager"]&.then { |f| "Reports to #{f.value}" } ]
@@ -110,7 +118,7 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
   end
 
   def terms(membership)
-    allocation = "#{(membership.allocation * 100).round}%" if membership.allocation
+    allocation = "#{(membership.allocation * 100).round}%" if membership.allocation && @facts
     [ membership.role, allocation ].compact_blank.join(" · ")
   end
 
@@ -155,18 +163,22 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
           @rights.join_choices.each { |unit| unit_option(unit) }
         end
       end
-      div(class: "grid grid-cols-1 gap-3 sm:grid-cols-[1fr_8rem]") do
+      div(class: @facts ? "grid grid-cols-1 gap-3 sm:grid-cols-[1fr_8rem]" : "grid grid-cols-1 gap-3") do
         div do
           label(for: "org-person-role", class: "block text-xs text-muted") { "Role (optional)" }
           input(type: "text", id: "org-person-role", name: "role", class: "#{Components::Kit::Field::INPUT} mt-1")
         end
-        div do
-          label(for: "org-person-allocation", class: "block text-xs text-muted") { "Allocation %" }
-          input(type: "number", id: "org-person-allocation", name: "allocation", min: 1, max: 100, step: 1,
-                inputmode: "numeric", placeholder: "100", class: "#{Components::Kit::Field::INPUT} mt-1")
-        end
+        allocation_field if @facts
       end
       submit("Add to team", variant: :outline)
+    end
+  end
+
+  def allocation_field
+    div do
+      label(for: "org-person-allocation", class: "block text-xs text-muted") { "Allocation %" }
+      input(type: "number", id: "org-person-allocation", name: "allocation", min: 1, max: 100, step: 1,
+            inputmode: "numeric", placeholder: "100", class: "#{Components::Kit::Field::INPUT} mt-1")
     end
   end
 

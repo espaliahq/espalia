@@ -13,7 +13,8 @@
 # - A person's manager chain may change that person's memberships, in units
 #   they have no rights over.
 #
-# Every member passes `show?`; the Units view and its reads need `show_units?`.
+# Every member passes `show?`; the Units view and its reads need `show_units?`,
+# which also admits anyone with an active direct report (#632).
 #
 # @example
 #   authorize :org_graph, :show?
@@ -23,13 +24,30 @@ class OrgGraphPolicy < ApplicationPolicy
   def show? = tenant_member?
 
   # The Units view, its drawers and its MCP reads, for anyone who holds a
-  # right in the Org Graph: an admin, an editor, or an active person whose
-  # {Reach} covers a unit. Opening it to {#show?} is a later decision (#80).
+  # right in the Org Graph: an admin, an editor, an active person whose
+  # {Reach} covers a unit, or one who manages someone and so may place them.
+  # Opening it to {#show?} is a later decision (#80).
   #
   # @return [Boolean]
   def show_units?
-    edit_structure? || (active_member? && reach.owned_unit_ids.any?)
+    edit_structure? || (active_member? && reach.owned_unit_ids.any?) || manages_someone?
   end
+
+  # Whether the viewer has an active direct report, whom they may place.
+  #
+  # @return [Boolean]
+  def manages_someone?
+    return @manages_someone if defined?(@manages_someone)
+
+    @manages_someone = active_member? && Person.active.remembered.exists?(manager_id: person.id)
+  end
+
+  # A person's drawer: their teams, for an admin, an editor or their manager
+  # chain. Their facts and history stay with the first two.
+  #
+  # @param member [Person]
+  # @return [Boolean]
+  def show_person?(member) = edit_structure? || manages?(member)
 
   # The settings screen: sources, levels, freshness, forgetting and who may
   # edit. Each panel's write keeps its own predicate.

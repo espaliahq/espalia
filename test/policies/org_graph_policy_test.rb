@@ -179,8 +179,49 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
       assert_not @policy.edit_structure?
     end
 
-    should "not see the Units view on a report alone, with nothing there to do" do
-      assert_not @policy.show_units?
+    should "see the Units view and open their report, with an active direct report (#632)" do
+      assert @policy.manages_someone?
+      assert @policy.show_units?
+      assert @policy.show_person?(@report)
+      assert_not @policy.show_person?(@other)
+    end
+
+    should "hold no structure, owner or unit rights for it" do
+      [ @engineering_id, @payments_id, @billing_id, @product_id ].each do |id|
+        assert_not @policy.edit_unit?(unit(id))
+        assert_not @policy.create_unit?(unit(id))
+        assert_not @policy.edit_structure_of?(unit(id))
+      end
+      assert_not @policy.edit_structure?
+      assert_not @policy.edit_taxonomy?
+      assert_not @policy.edit_settings?
+      assert_not @policy.record_succession?([ unit(@payments_id) ])
+    end
+
+    should "not count a report who has left" do
+      as_tenant { @report.update!(status: "inactive") }
+
+      assert_not policy_for(context_for(@lead)).show_units?
+    end
+
+    should "not count a report who was forgotten" do
+      as_tenant { @report.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil) }
+
+      assert_not policy_for(context_for(@lead)).show_units?
+    end
+
+    should "need a direct report, not only one further down" do
+      as_tenant do
+        create(:person, tenant: @tenant, manager: @report)
+        @report.update!(status: "inactive")
+      end
+
+      assert_not policy_for(context_for(@lead)).show_units?
+    end
+
+    should "not admit someone who manages nobody" do
+      assert_not policy_for(context_for(@other)).manages_someone?
+      assert_not policy_for(context_for(@other)).show_units?
     end
 
     should "lose the rights once they leave" do
@@ -189,6 +230,7 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
 
       assert_not policy.edit_membership?(@report, unit(@product_id))
       assert_not policy.show_units?
+      assert_not policy.show_person?(@report)
     end
   end
 
