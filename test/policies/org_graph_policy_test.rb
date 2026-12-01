@@ -219,6 +219,31 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
       assert_not policy_for(context_for(@lead)).show_units?
     end
 
+    should "not open a report who has left or was forgotten, while another report keeps the view" do
+      left, forgotten = as_tenant do
+        [ create(:person, tenant: @tenant, manager: @lead, status: "inactive"),
+          create(:person, tenant: @tenant, manager: @lead).tap do
+            it.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+          end ]
+      end
+      policy = policy_for(context_for(@lead))
+
+      assert policy.show_units?
+      assert_not policy.show_person?(left)
+      assert_not policy.show_person?(forgotten)
+    end
+
+    should "reach an active grandreport through a manager who has left, as placing them does" do
+      grandreport = as_tenant do
+        middle = create(:person, tenant: @tenant, manager: @lead, status: "inactive")
+        create(:person, tenant: @tenant, manager: middle)
+      end
+      policy = policy_for(context_for(@lead))
+
+      assert policy.show_person?(grandreport)
+      assert policy.edit_membership?(grandreport, unit(@product_id))
+    end
+
     should "not admit someone who manages nobody" do
       assert_not policy_for(context_for(@other)).manages_someone?
       assert_not policy_for(context_for(@other)).show_units?

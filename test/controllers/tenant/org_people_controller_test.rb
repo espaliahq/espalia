@@ -290,6 +290,45 @@ class Tenant::OrgPeopleControllerTest < ActionDispatch::IntegrationTest
       assert_equal "You are not authorized to perform this action.", flash[:alert]
     end
 
+    # Ines is in no team, so the tray behind the drawer still lists her name.
+    should "show none of their report's facts, nor who manages them" do
+      ActsAsTenant.with_tenant(@tenant) do
+        middle = create(:person, tenant: @tenant, name: "Ines Varga", manager: @org[:dot].manager)
+        @org[:dot].update!(manager: middle)
+        @org[:dot].update_columns(job_title: "Ledger Steward")
+      end
+
+      get tenant_org_person_path(@org[:dot], unit: @org[:payments])
+
+      assert_response :success
+      assert_equal "Dot Fennick", drawer.at_css("#org-graph-drawer-title").text
+      assert_not_includes response.body, "Ledger Steward"
+      assert_not_includes drawer.to_html, "Ines Varga"
+    end
+
+    should "not open a report who has left or was forgotten" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @org[:ezra].update!(manager: @org[:dot].manager, status: "inactive")
+        @org[:brook].update!(manager: @org[:dot].manager)
+        @org[:brook].update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+      end
+
+      [ :ezra, :brook ].each do |person|
+        get tenant_org_person_path(@org[person])
+
+        assert_redirected_to root_path
+      end
+    end
+
+    should "be refused alike for someone else and for an id that names no one" do
+      get tenant_org_person_path(@org[:ezra])
+      someone_else = [ response.status, response.location, flash[:alert] ]
+
+      get tenant_org_person_path(SecureRandom.uuid_v7)
+
+      assert_equal someone_else, [ response.status, response.location, flash[:alert] ]
+    end
+
     should "add their report to a team, move it and end it" do
       post tenant_org_person_memberships_path(@org[:dot]), params: { unit_id: @org[:platform], role: "Reviewer" }
       assert_redirected_to tenant_org_person_path(@org[:dot])
@@ -310,6 +349,26 @@ class Tenant::OrgPeopleControllerTest < ActionDispatch::IntegrationTest
       follow_redirect!
       assert_equal "Only a tenant admin or an Org Graph editor may set an allocation", drawer.at_css("#org-person-alert").text.strip
       assert_nil membership(:dot, :platform)
+    end
+
+    # The membership is the route's person's in the named unit, and the
+    # commands check that person, so a report's id can't reach Ada's.
+    should "not reach another person's membership through their report's id" do
+      before = Rails.configuration.event_store.read.count
+      [
+        -> { patch tenant_org_person_membership_path(@org[:dot], @org[:platform]), params: { unit_id: @org[:checkout] } },
+        -> { delete tenant_org_person_membership_path(@org[:dot], @org[:platform]) }
+      ].each do |write|
+        write.call
+
+        assert_redirected_to tenant_org_person_path(@org[:dot])
+      end
+
+      assert membership(:ada, :platform)
+      assert_nil membership(:ada, :checkout)
+      assert_nil membership(:dot, :checkout)
+      assert membership(:dot, :payments)
+      assert_equal before, Rails.configuration.event_store.read.count
     end
 
     should "not change anyone else's teams" do

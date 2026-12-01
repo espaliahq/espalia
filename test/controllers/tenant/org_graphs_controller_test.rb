@@ -451,5 +451,20 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       assert_select "a[href^='#{tenant_org_person_path(@org[:brook])}']", count: 0
       assert_includes response.body, "Brook Tamsin"
     end
+
+    should "show a report who has left, or was forgotten, as plain text" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @org[:dot].update!(status: "inactive")
+        @org[:ada].update!(manager: @org[:ezra].manager)
+        @org[:ada].update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+      end
+
+      get tenant_org_graph_path(unit: @org[:payments])
+      assert_select "a[href^='#{tenant_org_person_path(@org[:dot])}']", count: 0
+      assert_includes response.body, "Dot Fennick"
+
+      get tenant_org_graph_path(unit: @org[:platform])
+      assert_select "a[href^='#{tenant_org_person_path(@org[:ada])}']", count: 0
+    end
   end
 end

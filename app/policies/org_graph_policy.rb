@@ -44,7 +44,8 @@ class OrgGraphPolicy < ApplicationPolicy
   end
 
   # A person's drawer: their teams, for an admin, an editor or their manager
-  # chain. Their facts and history stay with the first two.
+  # chain while they are active and remembered. Their facts and history stay
+  # with the first two.
   #
   # @param member [Person]
   # @return [Boolean]
@@ -149,9 +150,10 @@ class OrgGraphPolicy < ApplicationPolicy
     @reach ||= OrgGraphPolicy::Reach.new(person)
   end
 
-  # One query for a page that asks about every name it lists.
+  # One query for a page that asks about every name it lists. The chain runs
+  # through a manager who has left, as {#edit_membership?}'s does.
   def report_ids
-    @report_ids ||= active_member? ? person.all_reports.pluck(:id).to_set : Set.new
+    @report_ids ||= active_member? ? person.all_reports.active.remembered.pluck(:id).to_set : Set.new
   end
 
   def manages?(member)
