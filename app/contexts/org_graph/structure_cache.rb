@@ -9,9 +9,9 @@
 # the event at that position. A load checks, in the caller's own transaction,
 # that the event still sits at that position. That one check covers a write
 # rolled back and a write another transaction can't see yet: either, and the
-# load drops the entry and replays in full. It sees only where that event sits:
-# change the stream other than by appending only with every other process
-# stopped, from a console that exits after.
+# load drops the entry and replays in full. It sees only where that event sits,
+# so change the stream other than by appending only as
+# docs/runbooks/projection-rebuild.md says.
 #
 # Each caller gets its own aggregate, loaded from the bytes, so a caller that
 # changes its copy never changes the entry.
