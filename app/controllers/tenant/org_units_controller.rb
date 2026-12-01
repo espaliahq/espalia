@@ -38,7 +38,10 @@ class Tenant::OrgUnitsController < ApplicationController
   def candidates
     authorize :org_graph, :show_units?
     org_graph = policy(:org_graph)
-    among = org_graph.edit_unit?(@unit) ? Person.all : pundit_user.person.all_reports
+    among = if org_graph.edit_unit?(@unit) then Person.all
+    elsif org_graph.manages_someone? then pundit_user.person.all_reports
+    else Person.none
+    end
     render Views::Shared::PersonPickerCandidatesFrame.new(
       frame_id: params[:frame].presence_in(%w[owner-candidates member-candidates]) || "member-candidates",
       entries: OrgGraph::PersonCandidates.new.search(params[:q], titles: org_graph.edit_structure?, among:),

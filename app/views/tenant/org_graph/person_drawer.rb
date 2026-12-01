@@ -6,7 +6,7 @@
 # whichever is sent. Employment is read-only: it changes where it is held.
 # A membership or fact nobody has checked lately carries a stale flag (#142).
 # A manager who isn't an admin or an editor sees only their report's teams,
-# without allocations (#632).
+# without allocations ([#632](https://github.com/espaliahq/espalia/issues/632)).
 class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
   include Phlex::Rails::Helpers::Routes
   include Views::Tenant::OrgGraph::KeepsComparison
@@ -25,7 +25,7 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
   # @param unit_id [String, nil] the unit open behind the drawer
   # @param back [String, nil] "edit" when opened from the unit drawer
   # @param alert [String, nil] why the last change was refused
-  def initialize(profile:, overview:, rights:, confirmations:, effective_on:, close_href:, facts: true, unit_id: nil,
+  def initialize(profile:, overview:, rights:, confirmations:, effective_on:, close_href:, facts:, unit_id: nil,
                  back: nil, alert: nil)
     @profile = profile
     @person = profile.person

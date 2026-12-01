@@ -203,11 +203,13 @@ class OrgGraphPolicy::ReachTest < ActiveSupport::TestCase
       assert policy_for(as(@manager)).show_units?
     end
 
-    should "keep the Units view from a manager whose reports own no unit" do
+    should "open the Units view to a manager whose reports own no unit, but give them no unit (#632)" do
       lead = as_tenant { create(:person, tenant: @tenant) }
       as_tenant { create(:person, tenant: @tenant, manager: lead) }
+      policy = policy_for(as(lead))
 
-      assert_not policy_for(as(lead)).show_units?
+      assert policy.show_units?
+      assert_not policy.edit_unit?(as_tenant { OrgUnit.find(@org[:payments]) })
     end
   end
 

@@ -14,7 +14,8 @@
 #   they have no rights over.
 #
 # Every member passes `show?`; the Units view and its reads need `show_units?`,
-# which also admits anyone with an active direct report (#632).
+# which also admits anyone with an active direct report
+# ([#632](https://github.com/espaliahq/espalia/issues/632)).
 #
 # @example
 #   authorize :org_graph, :show?
@@ -47,7 +48,7 @@ class OrgGraphPolicy < ApplicationPolicy
   #
   # @param member [Person]
   # @return [Boolean]
-  def show_person?(member) = edit_structure? || manages?(member)
+  def show_person?(member) = edit_structure? || report_ids.include?(member&.id)
 
   # The settings screen: sources, levels, freshness, forgetting and who may
   # edit. Each panel's write keeps its own predicate.
@@ -146,6 +147,11 @@ class OrgGraphPolicy < ApplicationPolicy
 
   def reach
     @reach ||= OrgGraphPolicy::Reach.new(person)
+  end
+
+  # One query for a page that asks about every name it lists.
+  def report_ids
+    @report_ids ||= active_member? ? person.all_reports.pluck(:id).to_set : Set.new
   end
 
   def manages?(member)

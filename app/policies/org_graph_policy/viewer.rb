@@ -4,7 +4,8 @@
 # from {OrgGraphPolicy} so the views only read flags. An admin sees it in the
 # admin shell; anyone else {OrgGraphPolicy#show_units?} admits, in the app's.
 # Stale facts and the organisation's activity are for admins and editors;
-# people's drawers also open for their managers (#632).
+# people's drawers also open for their managers
+# ([#632](https://github.com/espaliahq/espalia/issues/632)).
 class OrgGraphPolicy::Viewer
   # @param policy [OrgGraphPolicy]
   def initialize(policy)
