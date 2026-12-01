@@ -27,6 +27,7 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
 
   context "a forget and provisioning the same login into another tenant" do
     setup do
+      @leaver.update_columns(email: EMAIL)
       @login = login(EMAIL)
       @membership = member(@tenant, @login, person: @leaver)
       @other = tenant
