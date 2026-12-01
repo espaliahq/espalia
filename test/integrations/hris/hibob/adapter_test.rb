@@ -323,6 +323,33 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         assert_nil @account.uid
       end
 
+      should "skip and report a person whose address changed while the sync ran, write none of their facts, and try again next sync" do
+        person = Person.find_by!(external_id: "bob-001")
+        person.update_columns(name: "Old Name", job_title: "Old Title")
+        stream = EventStreamNaming.person_stream(person.id, tenant: @tenant)
+        events_before = Rails.configuration.event_store.read.stream(stream).count
+        claims = Hris::Hibob::EmailClaims.new
+        claims.define_singleton_method(:taken?) do |candidate|
+          Person.where(id: candidate.id).update_all(email: "elsewhere@example.com") if candidate.id == person.id
+          false
+        end
+
+        result = Hris::Hibob::EmailClaims.stub(:new, claims) { build_adapter(@employees).sync_people }
+
+        assert_equal [ "bob-001" ], result[:errors].pluck(:external_id)
+        assert_match "changed while this was being saved", result[:errors].sole[:error]
+        person.reload
+        assert_equal [ "elsewhere@example.com", "Old Name", "Old Title" ], [ person.email, person.name, person.job_title ]
+        assert_equal events_before, Rails.configuration.event_store.read.stream(stream).count
+        assert_equal "alice@example.com", @account.reload.email
+
+        result = build_adapter(@employees).sync_people
+
+        assert_empty result[:errors]
+        person.reload
+        assert_equal [ "alice.smith@example.com", "Alice Smith", "Software Engineer" ], [ person.email, person.name, person.job_title ]
+      end
+
       should "leave their login alone in a dry run" do
         first_pass_rows(@employees, write: false)
 
