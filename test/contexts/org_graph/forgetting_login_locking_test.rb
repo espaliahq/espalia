@@ -55,6 +55,36 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
     end
   end
 
+  context "a forget of a person a login_address issue names" do
+    setup do
+      @login = login(EMAIL)
+      member(@tenant, @login, person: @leaver)
+      @leaver.update_columns(email: "renamed@example.com")
+      issue(@tenant, @login, @leaver)
+    end
+
+    should "remove the issue with the person, keeping a linked-elsewhere login's issue there" do
+      other = tenant
+      elsewhere = ActsAsTenant.with_tenant(other) { create(:person, tenant: other, email: "moved@example.com") }
+      member(other, @login, person: elsewhere)
+      issue(other, @login, elsewhere)
+
+      forget.call
+
+      assert_equal [ [ other.id, elsewhere.id ] ], login_issues.pluck(:tenant_id, :person_id)
+    end
+
+    should "remove every issue naming the login once the forget clears it" do
+      other = tenant
+      issue(other, @login, ActsAsTenant.with_tenant(other) { create(:person, tenant: other) })
+
+      forget.call
+
+      assert @login.reload.email.end_with?("@forgotten.invalid")
+      assert_empty login_issues
+    end
+  end
+
   context "a forget and a Google sign-in for the person" do
     should "refuse a sign-in that waited on the forget" do
       @leaver.update_columns(email: EMAIL)
@@ -112,6 +142,56 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
       assert_not TenantUser.unscoped.find(@colleague.id).org_graph_editor?
       assert @leaver.reload.forgotten?
       assert @second.reload.forgotten?
+    end
+  end
+
+  context "a forget and a change of address for the same person" do
+    setup do
+      @leaver.update_columns(email: EMAIL)
+      @login = login(EMAIL)
+      member(@tenant, @login, person: @leaver)
+    end
+
+    should "refuse the change once the forget has erased the address" do
+      _, changed = in_order(forget, as_tenant { @leaver.update(email: "renamed@example.com") })
+
+      assert_not changed
+      assert @leaver.reload.forgotten?
+      assert @login.reload.email.end_with?("@forgotten.invalid")
+    end
+
+    should "move the login, then let the forget clear it" do
+      changed, = in_order(as_tenant { @leaver.update(email: "renamed@example.com") }, forget)
+
+      assert changed
+      assert @leaver.reload.forgotten?
+      assert @login.reload.email.end_with?("@forgotten.invalid")
+    end
+  end
+
+  context "a change of address and provisioning the old address into another tenant" do
+    setup do
+      @person = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: EMAIL) }
+      @login = login(EMAIL)
+      member(@tenant, @login, person: @person)
+      @other = tenant
+      @newcomer = ActsAsTenant.with_tenant(@other) { create(:person, tenant: @other, email: EMAIL) }
+    end
+
+    should "give the newcomer a fresh account once the login has moved" do
+      _, account = in_order(as_tenant { @person.update!(email: "renamed@example.com") }, -> { @newcomer.ensure_user! })
+      @users << account
+
+      assert_not_equal @login.id, account.id
+      assert_equal "renamed@example.com", @login.reload.email
+      assert_equal EMAIL, account.email
+    end
+
+    should "leave the login at the address the newcomer now shares" do
+      in_order(-> { @newcomer.ensure_user! }, as_tenant { @person.update!(email: "renamed@example.com") })
+
+      assert_equal EMAIL, @login.reload.email
+      assert_equal "renamed@example.com", @person.reload.email
     end
   end
 
@@ -393,6 +473,14 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
   def login(email)
     create(:user, email:, password: "old-password-1", password_confirmation: "old-password-1").tap { @users << it }
   end
+
+  def issue(tenant, account, person)
+    ActsAsTenant.with_tenant(tenant) do
+      HrisSyncIssue.record_login_address(user_id: account.id, person_id: person.id, provider: "hibob", today: TODAY)
+    end
+  end
+
+  def login_issues = HrisSyncIssue.unscoped.where(kind: "login_address")
 
   def member(tenant, account, **attributes)
     ActsAsTenant.with_tenant(tenant) { create(:tenant_user, tenant:, user: account, **attributes) }

@@ -15,6 +15,7 @@ class Person < ApplicationRecord
 
   include HasTypeId
   has_typeid :per
+  include LoginFollowsAddress
 
   belongs_to :tenant
   belongs_to :manager, class_name: "Person", optional: true
@@ -47,6 +48,7 @@ class Person < ApplicationRecord
     find_by("LOWER(email) = ?", email.to_s.strip.downcase)
   end
 
+  normalizes :email, with: ->(email) { email.strip.downcase }
   validates :email, presence: true, format: { with: URI::MailTo::EMAIL_REGEXP }, unless: :forgotten?
   validates :name, presence: true
 

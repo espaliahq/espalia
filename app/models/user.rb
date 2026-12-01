@@ -105,11 +105,14 @@ class User < ApplicationRecord
 
   # Replaces the credentials and the address of a login no tenant still holds,
   # so nothing left on the row identifies the person, and their address can
-  # find nothing here.
+  # find nothing here. Its login_address issues go with it.
   #
   # @return [void]
   def clear_identity!
-    replace_credentials!(email: "#{SecureRandom.uuid}@#{CLEARED_EMAIL_DOMAIN}")
+    transaction do
+      replace_credentials!(email: "#{SecureRandom.uuid}@#{CLEARED_EMAIL_DOMAIN}")
+      HrisSyncIssue.remove_login_rows(user_id: id)
+    end
   end
 
   # Whether the account may act in a tenant: MCP consent offers only these

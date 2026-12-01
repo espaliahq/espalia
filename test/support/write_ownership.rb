@@ -7,7 +7,7 @@ require_relative "write_catalogue_report"
 # checks it against the schema and against what a WRITE_CATALOGUE=1 run recorded.
 class WriteOwnership
   PATH = Rails.root.join("config/write_ownership.yml")
-  KEYS = %w[owner columns reason writers column_writers].freeze
+  KEYS = %w[owner columns reason writers column_writers model_columns model_column_bypass].freeze
   # Rails' own bookkeeping, which the schema doesn't list.
   RAILS_TABLES = %w[ar_internal_metadata schema_migrations].freeze
   # The recorder keeps only sites under these.
@@ -24,7 +24,8 @@ class WriteOwnership
   DEFINITION = /\A\s*def\s+(?:self\.)?(\w+[!?]?)/
 
   # One table's declaration.
-  Entry = Struct.new(:table, :owner, :columns, :reason, :writers, :column_writers, keyword_init: true) do
+  Entry = Struct.new(:table, :owner, :columns, :reason, :writers, :column_writers, :model_columns, :model_column_bypass,
+                     keyword_init: true) do
     # @return [String, nil] the owning projection's name, if a projection owns the table
     def projection = (owner unless %w[event_store plain].include?(owner))
   end
@@ -45,7 +46,8 @@ class WriteOwnership
     @entries = data.to_h do |table, entry|
       entry = entry.to_h
       [ table, Entry.new(table:, owner: entry["owner"], columns: Array(entry["columns"]), reason: entry["reason"],
-                         writers: Array(entry["writers"]), column_writers: Array(entry["column_writers"])) ]
+                         writers: Array(entry["writers"]), column_writers: Array(entry["column_writers"]),
+                         model_columns: Array(entry["model_columns"]), model_column_bypass: Array(entry["model_column_bypass"])) ]
     end
   end
 
@@ -85,7 +87,8 @@ class WriteOwnership
     problems << "#{name}: owner #{entry.owner} is no projection" if entry.projection && !projections.include?(entry.projection)
     problems << "#{name}: only a projection owns columns" if entry.columns.any? && !entry.projection
     problems << "#{name}: column_writers need the columns a projection owns" if entry.column_writers.any? && entry.columns.empty?
-    problems += (entry.columns - Array(columns)).map { "#{name}: no column #{it}" } if columns
+    problems += (entry.columns + entry.model_columns - Array(columns)).map { "#{name}: no column #{it}" } if columns
+    problems += (entry.model_column_bypass - entry.writers).map { "#{name}: bypass #{it} is not one of its writers" }
     problems << "#{name}: say in reason why it is plain, or why the writers write it" if needs_reason?(entry)
     problems + (entry.writers + entry.column_writers).uniq.filter_map { file_problem(name, it) }
   end
@@ -133,7 +136,18 @@ class WriteOwnership
     return "no entry for the table" unless entry
     return if entry.owner == "event_store"
 
-    write.projection ? projection_violation(entry, write) : writer_violation(entry, write)
+    model_violation(entry, write) ||
+      (write.projection ? projection_violation(entry, write) : writer_violation(entry, write))
+  end
+
+  # A model column changes only through the model's save, so its callbacks run.
+  def model_violation(entry, write)
+    return if write.saved || write.op == "delete"
+
+    raw = written_columns(write) & entry.model_columns
+    return if raw.empty? || entry.model_column_bypass.include?(file_of(write))
+
+    "#{file_of(write) || write.projection} writes #{raw.join(', ')} without saving the model"
   end
 
   # A projection writes only its own table, and, where it owns some columns,

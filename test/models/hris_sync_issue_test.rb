@@ -27,4 +27,9 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert HrisSyncIssue.exists?(unread.id)
     end
   end
+
+  should "refuse to remove login_address issues unless named by exactly one of a person or a login" do
+    assert_raises(ArgumentError) { HrisSyncIssue.remove_login_rows }
+    assert_raises(ArgumentError) { HrisSyncIssue.remove_login_rows(person_id: SecureRandom.uuid, user_id: SecureRandom.uuid) }
+  end
 end
