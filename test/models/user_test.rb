@@ -313,4 +313,30 @@ class UserTest < ActiveSupport::TestCase
       assert_nil User.stub(:find_by, account) { User.transaction { User.lock_by_email("held@example.com") } }
     end
   end
+
+  context "clearing a login's identity" do
+    setup do
+      @account = create(:user, email: "first@example.com")
+      @tenant = create(:tenant)
+      ActsAsTenant.with_tenant(@tenant) do
+        person = create(:person, tenant: @tenant, email: "renamed@example.com")
+        HrisSyncIssue.record_login_address(user_id: @account.id, person_id: person.id, provider: "hibob")
+      end
+    end
+
+    should "remove the login_address issues that name it" do
+      @account.clear_identity!
+
+      assert_empty HrisSyncIssue.unscoped.where(user_id: @account.id)
+    end
+
+    should "keep them when the clearing rolls back" do
+      User.transaction do
+        @account.clear_identity!
+        raise ActiveRecord::Rollback
+      end
+
+      assert_equal 1, HrisSyncIssue.unscoped.where(user_id: @account.id).count
+    end
+  end
 end

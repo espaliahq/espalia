@@ -55,6 +55,36 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
     end
   end
 
+  context "a forget of a person a login_address issue names" do
+    setup do
+      @login = login(EMAIL)
+      member(@tenant, @login, person: @leaver)
+      @leaver.update_columns(email: "renamed@example.com")
+      issue(@tenant, @login, @leaver)
+    end
+
+    should "remove the issue with the person, keeping a linked-elsewhere login's issue there" do
+      other = tenant
+      elsewhere = ActsAsTenant.with_tenant(other) { create(:person, tenant: other, email: "moved@example.com") }
+      member(other, @login, person: elsewhere)
+      issue(other, @login, elsewhere)
+
+      forget.call
+
+      assert_equal [ [ other.id, elsewhere.id ] ], login_issues.pluck(:tenant_id, :person_id)
+    end
+
+    should "remove every issue naming the login once the forget clears it" do
+      other = tenant
+      issue(other, @login, ActsAsTenant.with_tenant(other) { create(:person, tenant: other) })
+
+      forget.call
+
+      assert @login.reload.email.end_with?("@forgotten.invalid")
+      assert_empty login_issues
+    end
+  end
+
   context "a forget and a Google sign-in for the person" do
     should "refuse a sign-in that waited on the forget" do
       @leaver.update_columns(email: EMAIL)
@@ -443,6 +473,14 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
   def login(email)
     create(:user, email:, password: "old-password-1", password_confirmation: "old-password-1").tap { @users << it }
   end
+
+  def issue(tenant, account, person)
+    ActsAsTenant.with_tenant(tenant) do
+      HrisSyncIssue.record_login_address(user_id: account.id, person_id: person.id, provider: "hibob", today: TODAY)
+    end
+  end
+
+  def login_issues = HrisSyncIssue.unscoped.where(kind: "login_address")
 
   def member(tenant, account, **attributes)
     ActsAsTenant.with_tenant(tenant) { create(:tenant_user, tenant:, user: account, **attributes) }

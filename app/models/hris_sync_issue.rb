@@ -68,6 +68,17 @@ class HrisSyncIssue < ApplicationRecord
     issue.update!(person_id:, provider:, last_seen_on: today)
   end
 
+  # Removes the login_address issues naming a person or a login, in every
+  # tenant, so none outlives what it names.
+  #
+  # @param person_id [String, nil]
+  # @param user_id [String, nil]
+  # @return [void]
+  def self.remove_login_rows(person_id: nil, user_id: nil)
+    scope = unscoped.where(kind: "login_address")
+    (person_id ? scope.where(person_id:) : scope.where(user_id:)).delete_all
+  end
+
   # Replaces the in-structure issues for the units a sync read: the ones it
   # reported stay or start, keeping the day each was first seen, and the
   # rest go.
