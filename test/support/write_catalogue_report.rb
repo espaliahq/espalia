@@ -20,7 +20,7 @@ class WriteCatalogueReport
   NOT_PERSISTENCE = /turbo_stream\.update|messages\.create|params\.update/
   SEARCHED = %w[app lib].freeze
 
-  Write = Struct.new(:table, :op, :columns, :updates, :projection, :site, :count, keyword_init: true)
+  Write = Struct.new(:table, :op, :columns, :updates, :projection, :site, :count, :saved, keyword_init: true)
 
   # @return [WriteCatalogueReport] built from every worker's files in DIR
   def self.load
