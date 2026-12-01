@@ -79,6 +79,7 @@ class AccountAddressTest < ActionDispatch::IntegrationTest
     should "be signed out of a session opened before, with a message that names no one" do
       @second.update_columns(email: "second@example.com")
       @first.update_columns(email: "first@example.com")
+      @account.update!(password: "old-password-1", password_confirmation: "old-password-1")
       sign_in("first@example.com")
       get root_path
       assert_response :success
@@ -163,7 +164,8 @@ class AccountAddressTest < ActionDispatch::IntegrationTest
     end
   end
 
-  should "give nothing for a person whose address's account is linked here to someone else" do
+  should "give nothing for a person whose address, in any case, is an account linked here to someone else" do
+    @first.update_columns(email: "renamed@example.com")
     newcomer = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: "First@example.com") }
 
     assert_nil newcomer.ensure_user!

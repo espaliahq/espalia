@@ -145,6 +145,27 @@ class AccountGrants::CommandHandler
     linked
   end
 
+  # Unlinks an account from its person at an operator's hand. Its role and
+  # grants stay. A link only the table holds is recorded first, as in
+  # {#unlink_forgotten}, so the unlink clears the column.
+  #
+  # @param account [TenantUser]
+  # @return [AccountGrants::Aggregate]
+  def unlink_account(account)
+    person_id = account.person_id
+    ActiveRecord::Base.transaction do
+      hold_person(person_id)
+      @repository.with_grants do |grants|
+        release_destroyed_links(grants, account.id, person_id)
+        unless grants.person_of(account.id) == person_id
+          grants.unlink_account(tenant_user_id: account.id, effective_on: today, reason: :cleared)
+          grants.link_account(tenant_user_id: account.id, person_id:, effective_on: today, already_held: true)
+        end
+        grants.unlink_account(tenant_user_id: account.id, effective_on: today, reason: :admin)
+      end
+    end
+  end
+
   private
 
   # Lock order: the person's row, then the grants stream, then tenant_users
