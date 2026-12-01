@@ -253,9 +253,11 @@ module OrgGraph::Authorization
     "an owner of #{unit_name(unit)} or a unit above it, or anyone above them in the reporting line"
   end
 
-  # One wording whatever the member's status, so a refusal doesn't say who has left.
+  # Worded alike whatever the member's status, so it doesn't say who has left;
+  # a forgotten member's name would say they were forgotten.
   def only_managers_of(member)
-    "Only a tenant admin, an Org Graph editor, #{member ? "#{member.name}'s" : 'their'} manager chain while they're employed"
+    whose = member && !member.forgotten? ? "#{member.name}'s" : "their"
+    "Only a tenant admin, an Org Graph editor, #{whose} manager chain while they're active"
   end
 
   def unit_name(unit)
