@@ -985,3 +985,4 @@ For anything that reads *through* a lens, `test/support/role_lens_fixture.rb` bu
 - Use `should` matchers for validations, associations, callbacks
 - Use FactoryBot (`build`, `create`, `build_stubbed`) — not fixtures for new tests
 - Test happy paths, sad paths, and edge cases
+- Never `travel_to` a date the real clock can overtake while other records in the test are made at real time. Pin every record the assertion compares, or travel far enough ahead that no run reaches it.
