@@ -293,7 +293,9 @@ class OrgGraph::Forgetting
   # grants lock and only after it the person's tenant_users rows. Every
   # write to a person's facts takes the structure and their stream before it
   # writes their row, so it and an erase wait on each other in that order.
-  # The structure is held until this person is done, so a structure command
+  # The tenant row comes before the structure because a first sign-in
+  # (TenantUser#ensure_person!) locks the tenant row, then takes the
+  # structure and the new person's stream. The structure is held until this person is done, so a structure command
   # waits for them; {#forget_due} commits each person before the next.
   # A link, a role change and a sign-in take the grants lock before any
   # tenant_users row, so none waits on an erase in a cycle.
