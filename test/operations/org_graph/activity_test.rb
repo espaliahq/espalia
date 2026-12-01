@@ -443,6 +443,17 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
       assert_equal 1, connection.select_value("SELECT 1"), "the transaction around it is still usable"
     end
 
+    should "fall back when the reporting-line statements together outlast the budget, though each alone would not" do
+      one, two = [ 1, 2 ].map do |statements|
+        with_slow_reporting_lines(statements:, seconds: 0.3, budget: 0.5) do
+          Rails.error.stub(:report, nil) { call({ unit_id: @org[:payments] }) }
+        end
+      end
+
+      assert_equal false, one[:reporting_lines_unavailable]
+      assert two[:reporting_lines_unavailable]
+    end
+
     should "raise any error but a timeout from reading reporting-line changes" do
       broken = Class.new { def each = raise(ActiveRecord::StatementInvalid, "broken") }.new
 

@@ -30,9 +30,9 @@ class OrgGraph::ActivityFeed
 
   FORMER_OWNER = "a #{Person::FORMER_MEMBER.downcase}".freeze
 
-  # How long each statement reading reporting-line changes may run before the
-  # page shows its groups without them.
-  LINE_TIMEOUT = "2s"
+  # Seconds the statements reading reporting-line changes may take together
+  # before the page shows its groups without them.
+  LINE_BUDGET = 2.0
 
   # Where a group or a reporting-line change sits in the merged list, before
   # anything is loaded to show it.
@@ -261,22 +261,30 @@ class OrgGraph::ActivityFeed
 
   # A full reader sees an entry per change. Any other reader sees one entry
   # for the changes in a row that took effect on the same day, so those merge
-  # before the page is cut and a page holds what the reader sees.
+  # before the page is cut and a page holds what the reader sees. Only that
+  # merge reads the change after a run, to tell whether the run has ended.
   def line_keys
-    key = change_back? ? ->(change) { [ change.event_id, change.person_id, change.effective_on ] } : :effective_on.to_proc
-    guarded do
-      OrgGraph::ReportingLineChanges.new(unit:, limit: depth).each.lazy
-                                    .chunk_while { |a, b| key.(a) == key.(b) }.first(depth).map { line_key(it) }
+    guarded do |before_statement|
+      changes = OrgGraph::ReportingLineChanges.new(unit:, limit: depth, before_statement:).each.lazy
+      runs = change_back? ? changes.map { [ it ] } : changes.chunk_while { |a, b| a.effective_on == b.effective_on }
+      runs.first(depth).map { line_key(it) }
     end
   end
 
-  # Rolled back rather than released, so the timeout ends with it even inside
-  # an outer transaction, and a cancelled read leaves that transaction usable.
+  # Each statement may run only for what is left of {LINE_BUDGET}, so the
+  # read as a whole ends within it. Rolled back rather than released, so the
+  # timeout ends with it even inside an outer transaction, and a cancelled
+  # read leaves that transaction usable.
   def guarded
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + LINE_BUDGET
+    time_left = lambda do
+      left = ((deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)) * 1000).floor
+      # 0 would turn the timeout off.
+      OrgFactPeriod.connection.execute("SET LOCAL statement_timeout = #{left.clamp(1..)}")
+    end
     keys = nil
     OrgFactPeriod.transaction(requires_new: true) do
-      OrgFactPeriod.connection.execute("SET LOCAL statement_timeout = '#{LINE_TIMEOUT}'")
-      keys = yield
+      keys = yield time_left
       raise ActiveRecord::Rollback
     end
     keys

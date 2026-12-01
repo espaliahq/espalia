@@ -234,4 +234,19 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
     assert_equal every.first(2), newest
     assert_equal every, walked
   end
+
+  should "call before_statement before each statement it runs" do
+    %w[2026-03-01 2026-04-01 2026-05-01 2026-06-01].zip(%i[ada cyril dot faye]).each do |on, manager|
+      manage(:brook, manager, on)
+      travel 1.hour
+    end
+    unit = tenant { OrgUnit.find(@org[:payments]) }
+    calls = 0
+
+    ActiveRecord::Base.uncached do
+      tenant { OrgGraph::ReportingLineChanges.new(unit:, limit: 2, before_statement: -> { calls += 1 }).each.to_a }
+    end
+
+    assert_equal 2, calls, "the first statement and one walk of the later days"
+  end
 end

@@ -466,7 +466,7 @@ walk runs once a day, not once a change: the units above, their owners and each 
 as held that day. So a reorganisation that changes thousands of managers on one day is one
 walk. One statement reads the changes and walks the days of the newest ones the page needs; a
 reader who reads past those gets another statement for the next days. The dated walks stop at
-a cycle and at 64 steps. Each statement may run for 2 seconds. Past that, the page lists the
+a cycle and at 64 steps. The statements share 2 seconds, each getting what is left. Past that, the page lists the
 unit's groups without reporting-line changes and says they couldn't be loaded; over MCP,
 `reporting_lines_unavailable` is true.
 

@@ -163,9 +163,12 @@ class OrgGraph::ReportingLineChanges
   # @param unit [OrgUnit]
   # @param limit [Integer] the newest changes {#to_a} reads, and the changes
   #   whose days each statement walks
-  def initialize(unit:, limit:)
+  # @param before_statement [#call, nil] called before each statement, so a
+  #   caller can give each one what is left of a single time budget
+  def initialize(unit:, limit:, before_statement: nil)
     @unit = unit
     @limit = limit
+    @before_statement = before_statement
   end
 
   # @return [Array<Change>] the newest {limit} changes
@@ -180,7 +183,7 @@ class OrgGraph::ReportingLineChanges
   def each
     return enum_for(:each) unless block_given?
 
-    rows = OrgFactPeriod.connection.select_all(sql(STATEMENT, window: @limit)).to_a
+    rows = run(STATEMENT, window: @limit).to_a
     walked = rows.select { it["walked"] }.to_set { it["effective_on"] }
     reached = rows.filter_map { [ [ it["effective_on"], it["person_id"] ], it["owner_ids"] ] if it["owner_ids"] }.to_h
     rows.each_with_index do |row, index|
@@ -197,8 +200,12 @@ class OrgGraph::ReportingLineChanges
   private
 
   def walk(days)
-    OrgFactPeriod.connection.select_all(sql(WALK, days: "{#{days.join(',')}}"))
-                 .to_h { [ [ it["day"], it["person_id"] ], it["owner_ids"] ] }
+    run(WALK, days: "{#{days.join(',')}}").to_h { [ [ it["day"], it["person_id"] ], it["owner_ids"] ] }
+  end
+
+  def run(statement, **binds)
+    @before_statement&.call
+    OrgFactPeriod.connection.select_all(sql(statement, **binds))
   end
 
   def change(row, owner_ids)
