@@ -187,6 +187,12 @@ people:
     - lib/tasks/stress_seed.rb
   column_writers:
     - app/integrations/hris/hibob/adapter.rb
+  # A changed address normalises and moves the person's login only in the model's save.
+  # Forgetting clears it to nil in the transaction that also clears the person's logins.
+  model_columns:
+    - email
+  model_column_bypass:
+    - app/contexts/org_graph/forgetting.rb
 tenant_users:
   owner: account_grants/account_flags
   columns:
@@ -312,10 +318,14 @@ planning_rule_defaults:
 
 hris_sync_issues:
   owner: plain
-  reason: Each sync rebuilds them from what the HRIS reports; a to-do list, not a record.
+  reason: >-
+    Each sync rebuilds them from what the HRIS reports; a to-do list, not a record. A login whose
+    address can't follow its person adds one, and settling the login removes it.
   writers:
     - app/integrations/hris/level_handover.rb
+    - app/models/concerns/login_follows_address.rb
     - app/models/hris_sync_issue.rb
+    - app/models/login_address_repair.rb
 hris_unit_parent_proposals:
   owner: plain
   reason: Each sync rebuilds them from what the HRIS reports; a to-do list, not a record.

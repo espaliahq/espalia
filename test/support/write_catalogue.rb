@@ -34,8 +34,22 @@ module WriteCatalogue
         record(payload) unless payload[:cached]
       end
       Projections::Registry::REPLAYABLE.each_value { |name| track_projection(name.constantize) }
+      track_model_saves
       ActiveSupport::TestCase.parallelize_teardown { |_worker| dump }
       Minitest.after_run { dump }
+    end
+
+    # @return [Boolean] whether a model's own save is making this thread's write
+    def model_save? = Thread.current[:write_catalogue_model_save] == true
+
+    # Marks the block's writes as a model's own save.
+    # @return [Object] the block's value
+    def saving
+      outer = Thread.current[:write_catalogue_model_save]
+      Thread.current[:write_catalogue_model_save] = true
+      yield
+    ensure
+      Thread.current[:write_catalogue_model_save] = outer
     end
 
     # @return [String, nil] the projection whose code is running on this thread
@@ -72,7 +86,7 @@ module WriteCatalogue
       verb = match[1].split.first.downcase
       op = operation(verb, payload[:sql])
       key = { table: match[2], op:, columns: columns(verb, payload[:sql]), updates: conflict_updates(op, payload[:sql]),
-              projection:, site: site(frames) }
+              projection:, site: site(frames), saved: model_save? }
       @mutex.synchronize do
         @writes[key] += 1
         @reached.merge(frames.reject { it.path.start_with?(TEST_ROOT) }.map { "#{relative(it.path)}:#{it.lineno}" })
@@ -128,7 +142,7 @@ module WriteCatalogue
     end
 
     def our_frames
-      caller_locations(4).select { |location| location.path.start_with?(TEST_ROOT, *SOURCE_ROOTS) }
+      caller_locations(4).select { |location| location.path != __FILE__ && location.path.start_with?(TEST_ROOT, *SOURCE_ROOTS) }
     end
 
     # The nearest frame in our own code. A write a test makes, even from a stub
@@ -141,6 +155,19 @@ module WriteCatalogue
     end
 
     def relative(path) = path.delete_prefix("#{Rails.root}/")
+
+    # Only a model's save or create reaches these instance methods; update_columns, update_all and insert_all don't.
+    def track_model_saves
+      return if @model_saves_tracked
+
+      @model_saves_tracked = true
+      ActiveRecord::Base.prepend(Module.new do
+        private
+
+        define_method(:_update_record) { |*args| WriteCatalogue.saving { super(*args) } }
+        define_method(:_create_record) { |*args| WriteCatalogue.saving { super(*args) } }
+      end)
+    end
 
     def track_projection(klass)
       name = klass::PROJECTION_NAME

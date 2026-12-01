@@ -49,4 +49,36 @@ class WriteCatalogueTest < ActiveSupport::TestCase
 
     assert_equal %w[x], set_columns(sql)
   end
+
+  should "tell a model's save from update_all and update_columns" do
+    WriteCatalogue.send(:track_model_saves)
+    person = create(:person)
+    seen = []
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+      seen << WriteCatalogue.model_save? if payload[:sql].start_with?("UPDATE")
+    end
+
+    person.update!(name: "Saved")
+    Person.where(id: person.id).update_all(name: "Raw")
+    person.update_columns(name: "Columns")
+
+    assert_equal [ true, false, false ], seen
+  ensure
+    ActiveSupport::Notifications.unsubscribe(subscriber)
+  end
+
+  should "leave the hook that marks a model's save out of the write's frames" do
+    WriteCatalogue.send(:track_model_saves)
+    person = create(:person)
+    frames = nil
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+      frames ||= WriteCatalogue.send(:our_frames) if payload[:sql].start_with?("UPDATE")
+    end
+
+    person.update!(name: "Saved")
+
+    assert_not_includes frames.map(&:path), Rails.root.join("test/support/write_catalogue.rb").to_s
+  ensure
+    ActiveSupport::Notifications.unsubscribe(subscriber)
+  end
 end
