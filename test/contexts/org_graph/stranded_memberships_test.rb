@@ -25,7 +25,7 @@ class OrgGraph::StrandedMembershipsTest < ActiveSupport::TestCase
     end
 
     should "end each on the retirement date, in each member's stream" do
-      assert_equal OrgGraph::StrandedMemberships::Outcome.new(ended: 2, moved: 0, skipped: 0, failed: 0, left_open: 0), stranded.close!
+      assert_equal OrgGraph::StrandedMemberships::Outcome.new(ended: 2, moved: 0, skipped: 0, failed: 0, left_open: 0, unrecorded: 0), stranded.close!
 
       %i[ada brook].each do |name|
         ended = events(name).grep(OrgGraph::Events::MembershipEnded).sole
@@ -39,7 +39,7 @@ class OrgGraph::StrandedMembershipsTest < ActiveSupport::TestCase
       stranded.close!
 
       assert_no_difference -> { Rails.configuration.event_store.read.count } do
-        assert_equal OrgGraph::StrandedMemberships::Outcome.new(ended: 0, moved: 0, skipped: 0, failed: 0, left_open: 0), stranded.close!
+        assert_equal OrgGraph::StrandedMemberships::Outcome.new(ended: 0, moved: 0, skipped: 0, failed: 0, left_open: 0, unrecorded: 0), stranded.close!
       end
     end
 
@@ -49,8 +49,16 @@ class OrgGraph::StrandedMembershipsTest < ActiveSupport::TestCase
                               member_since: "2026-01-01", effective_on: "2026-01-01")
       end
 
-      assert_equal OrgGraph::StrandedMemberships::Outcome.new(ended: 2, moved: 0, skipped: 0, failed: 0, left_open: 1), stranded.close!
+      assert_equal OrgGraph::StrandedMemberships::Outcome.new(ended: 2, moved: 0, skipped: 0, failed: 0, left_open: 1, unrecorded: 0), stranded.close!
       assert_equal 1, stranded.count
+      assert_empty events(:cyril).grep(OrgGraph::Events::MembershipEnded)
+    end
+
+    should "leave open, and count apart, memberships in a unit the structure stream never retired" do
+      as_tenant { OrgUnit.where(id: @org[:checkout]).update_all(retired_on: RETIRED_ON) }
+
+      assert_equal OrgGraph::StrandedMemberships::Outcome.new(ended: 2, moved: 0, skipped: 0, failed: 0, left_open: 0, unrecorded: 2), stranded.close!
+      assert_equal 2, stranded.count
       assert_empty events(:cyril).grep(OrgGraph::Events::MembershipEnded)
     end
 
@@ -74,7 +82,7 @@ class OrgGraph::StrandedMembershipsTest < ActiveSupport::TestCase
     end
 
     should "move a member to it, and end one it already holds" do
-      assert_equal OrgGraph::StrandedMemberships::Outcome.new(ended: 1, moved: 1, skipped: 0, failed: 0, left_open: 0), stranded.close!
+      assert_equal OrgGraph::StrandedMemberships::Outcome.new(ended: 1, moved: 1, skipped: 0, failed: 0, left_open: 0, unrecorded: 0), stranded.close!
 
       moved = events(:ada).grep(OrgGraph::Events::MembershipMoved).sole
       assert_equal [ @org[:platform], @org[:checkout], RETIRED_ON ], moved.data.values_at(:from_unit_id, :unit_id, :effective_on)
@@ -134,7 +142,7 @@ class OrgGraph::StrandedMembershipsTest < ActiveSupport::TestCase
     end
 
     should "end a membership that provider refuses to take, and move the rest" do
-      assert_equal OrgGraph::StrandedMemberships::Outcome.new(ended: 1, moved: 1, skipped: 0, failed: 0, left_open: 0), stranded.close!
+      assert_equal OrgGraph::StrandedMemberships::Outcome.new(ended: 1, moved: 1, skipped: 0, failed: 0, left_open: 0, unrecorded: 0), stranded.close!
 
       assert_empty events(:ada).grep(OrgGraph::Events::MembershipMoved)
       assert_equal @org[:platform], events(:ada).grep(OrgGraph::Events::MembershipEnded).sole.data[:unit_id]

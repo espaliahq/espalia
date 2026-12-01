@@ -13,9 +13,10 @@
 class OrgGraph::StrandedMemberships
   # How many memberships {#close!} ended, moved, found closed already, could
   # not close, or left open: those the member list shows but the person's own
-  # history doesn't hold, and those of a forgotten person. {#count} still
-  # counts the ones left open.
-  Outcome = Data.define(:ended, :moved, :skipped, :failed, :left_open)
+  # history doesn't hold, and those of a forgotten person. Unrecorded ones sit
+  # in a unit the structure stream never retired; with no retirement to
+  # follow, they stay open too. {#count} still counts both kinds left open.
+  Outcome = Data.define(:ended, :moved, :skipped, :failed, :left_open, :unrecorded)
 
   # @param tenant [Tenant]
   def initialize(tenant)
@@ -64,8 +65,8 @@ class OrgGraph::StrandedMemberships
     return :skipped unless membership && unit&.retired?
     return :left_open if person.forgotten? || !person.membership_provider(unit_id)
 
-    retired = retirement(unit_id)
-    data = retired&.data || {}
+    retired = retirement(unit_id) or return :unrecorded
+    data = retired.data
     commands = commands_for(retired)
     options = { effective_on: OrgGraph::SyncHandlers::RetiredUnitMemberships.leaving_on(membership, on: unit.retired_on, repository:),
                 **data.slice(:plan_id, :plan_change_id) }
@@ -98,7 +99,7 @@ class OrgGraph::StrandedMemberships
 
   # Each change shares the retirement's correlation id, as the handler's do.
   def commands_for(retired)
-    cause_id = retired && (retired.metadata[:correlation_id] || retired.event_id)
+    cause_id = retired.metadata[:correlation_id] || retired.event_id
     OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id:, repository:)
   end
 

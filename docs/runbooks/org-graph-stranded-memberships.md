@@ -23,14 +23,15 @@ Each change goes through the Org Graph commands, as the system, so the person's 
    APPLY=1 bin/rails org_graph:stranded_memberships
    ```
 
-   Each line reads `[<tenant id>] <n> stranded: <n> ended, <n> moved, <n> already closed, <n> failed, <n> left open`. A member the successor already holds, or who has left, counts as ended.
+   Each line reads `[<tenant id>] <n> stranded: <n> ended, <n> moved, <n> already closed, <n> failed, <n> left open, <n> without a retirement record`. A member the successor already holds, or who has left, counts as ended.
 
-3. Run the dry run again. Each tenant should print `0 stranded`, or as many as its run left open.
+3. Run the dry run again. Each tenant should print `0 stranded`, or as many as its run left open or found without a retirement record.
 
 ## What to expect
 
 - Running it twice is safe. The second run finds nothing to close.
 - Each membership is closed in its own transaction, under the structure's shared lock and the person's lock, and checked again there. One an editor or a sync closed meanwhile counts as already closed.
 - The task leaves a membership open, and still counts it, when the member list shows it but the person's own history doesn't hold it, or when the person has been forgotten. Look into each tenant that reports one: a member list that disagrees with the history clears with a rebuild ([projection-rebuild.md](projection-rebuild.md)).
+- The task also leaves open, and counts apart, a membership in a unit the member list shows as retired but whose structure stream holds no retirement. With no retirement to follow, it guesses neither a successor nor a date. The Org Graph's commands always record a retirement, so a count here means the unit list disagrees with the structure stream, which a rebuild clears.
 - While a tenant's member list is being rebuilt, the task neither counts nor closes its memberships. It prints `skipped: the member list is being rebuilt; run this again once it ends` for that tenant, in a dry run too, and carries on with the rest.
 - A membership that fails is reported to the error tracker with its tenant id, and the run carries on. So is a tenant whose count fails: it prints `failed: <error class>`. Run the task again once the cause is fixed.
