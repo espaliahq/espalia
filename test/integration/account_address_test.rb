@@ -93,6 +93,23 @@ class AccountAddressTest < ActionDispatch::IntegrationTest
       assert_includes response.body, "sign you in right now. Please contact your administrator."
     end
 
+    should "be refused a session by its own Google identity, with a message that names no one" do
+      @account.update!(provider: "google_oauth2", uid: "google-uid-1")
+      Rails.application.env_config["devise.mapping"] = Devise.mappings[:user]
+      OmniAuth.config.mock_auth[:google_oauth2] = google_auth("first@example.com", uid: "google-uid-1")
+      Rails.application.env_config["omniauth.auth"] = OmniAuth.config.mock_auth[:google_oauth2]
+
+      get user_google_oauth2_omniauth_callback_path
+      follow_redirect! while response.redirect?
+
+      assert_includes response.body, "sign you in right now. Please contact your administrator."
+      get root_path
+      assert_redirected_to new_user_session_path
+    ensure
+      Rails.application.env_config.except!("omniauth.auth", "devise.mapping")
+      OmniAuth.config.mock_auth[:google_oauth2] = nil
+    end
+
     should "count a person holding its address in other case" do
       @second.update_columns(email: "First@Example.com")
 
@@ -129,6 +146,7 @@ class AccountAddressTest < ActionDispatch::IntegrationTest
                             headers: { "Content-Type" => "application/json", "Authorization" => "Bearer #{token.token}" }
 
       assert_response :unauthorized
+      assert_equal "token error: account_needs_attention", response.parsed_body.dig("error", "message")
     end
 
     should "still answer MCP calls in another tenant where its address is its own person's" do
