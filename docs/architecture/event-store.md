@@ -63,28 +63,19 @@ end
 
 ---
 
-## Snapshot Strategy
+## Loading Aggregates
 
-Use `AggregateRoot::SnapshotRepository` with snapshots stored in a separate RES stream (`*_snapshots`). Snapshot at every `FrameworkVersionPublished` and `FullAlignmentCompleted`.
+Most repositories load an aggregate by replaying its whole stream, which stays cheap while a stream is one person's or one framework's. No repository uses `AggregateRoot::SnapshotRepository`.
 
-```ruby
-# app/contexts/frameworks/repository.rb
-module Frameworks
-  class Repository
-    def initialize(event_store: Rails.configuration.event_store)
-      @repo = AggregateRoot::SnapshotRepository.new(
-        event_store,
-        interval: 50  # snapshot every 50 events
-      )
-    end
+The Org Graph structure stream is the exception. It holds a tenant's whole unit tree, and every structure command loads it, so each process keeps the aggregate it last loaded per tenant in `OrgGraph::StructureCache` ([#506](https://github.com/espaliahq/espalia/issues/506)). A load then reads only the events written since.
 
-    def with_framework(framework_id, &block)
-      stream = EventStreamNaming.framework_stream(framework_id)
-      @repo.with_aggregate(Aggregate.new, stream, &block)
-    end
-  end
-end
-```
+- **What an entry holds.** The aggregate's Marshal bytes, the stream version they reflect, and the id of the event at that version. Nothing leaves the process, and a restart empties it.
+- **How a load trusts it.** It asks the event store, in the caller's own transaction, whether that event still sits at that version. A rolled-back write, a write another transaction can't see yet, and a change that removes or moves that last event all fail the check, and the load drops the entry and replays in full. So does any other error loading from the entry, which is reported unless the event is simply gone. A database error is the exception: it reaches the caller as it is, with the entry kept and no replay, since a replay in a transaction the database has failed would hide it. The check sees only where that last event sits. Deleting or moving an earlier event leaves it there, and so does changing any event in place, that last one included. A process can go on serving the old structure to reads and commands alike, and a command appends events planned from it. So any change to the structure stream other than an append is an operator step, never a migration or a predeploy task. It's made with the cache turned off in every process. The change runs in one transaction that holds the structure stream's exclusive lock, so no command in flight appends a decision made on the old history ([projection-rebuild.md](../runbooks/projection-rebuild.md) has the steps).
+- **What a caller gets.** Its own aggregate, loaded from the bytes, so changing it never changes the entry. The repository stores at the version it loaded, so a write that another landed first still fails with `WrongExpectedEventVersion`.
+- **Limits.** Eight tenants per process, the least recently loaded dropped first, and no entry over 16 MB (`config.x.org_graph_structure_cache`).
+- **What it may hold.** Structure events carry no field a person can ask to forget, so an entry never outlives an erase. `test/contexts/org_graph/structure_cache_test.rb` fails if one gains a `shreddable_fields` declaration.
+
+**Turning it off.** The deployment's operator sets `ORG_GRAPH_STRUCTURE_CACHE=off`, restarts the web and worker services, and closes any console or runner started before; the value is read at boot. Before relying on it, they wait until no instance started earlier is still running. While it's off, each structure load replays the whole stream, as it did before the cache.
 
 ---
 

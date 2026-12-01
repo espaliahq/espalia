@@ -78,6 +78,16 @@ module Espalia
     # URLs behave exactly as without it.
     config.x.default_tenant_slug = ENV["DEFAULT_TENANT_SLUG"].presence
 
+    # Each process keeps the Org Graph structure aggregate it last loaded per
+    # tenant, so a structure command replays only the events since
+    # (OrgGraph::StructureCache). ORG_GRAPH_STRUCTURE_CACHE=off at boot turns
+    # it off: every load then replays the whole stream, as before.
+    config.x.org_graph_structure_cache = {
+      enabled: ENV["ORG_GRAPH_STRUCTURE_CACHE"] != "off",
+      max_tenants: 8,
+      max_entry_bytes: 16.megabytes
+    }
+
     # Throttling for abuse-prone endpoints — currently only OAuth Dynamic
     # Client Registration. Disabled in test/dev via the initializer.
     config.middleware.use Rack::Attack
