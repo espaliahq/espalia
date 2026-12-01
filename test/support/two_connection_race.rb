@@ -32,6 +32,45 @@ module TwoConnectionRace
     end
   end
 
+  # Like {#race}, but the first write stops partway, where the code it runs
+  # calls {Midway.reached!}, rather than at its end. Two writes that take
+  # the same locks in opposite orders deadlock only from there.
+  #
+  # @return [Array] each write's :committed, or its error message
+  def race_midway(first:, second:)
+    @writers_unconfirmed = true
+    reached, resume = Queue.new, Queue.new
+    holder = in_thread do
+      Thread.current.thread_variable_set(:midway, [ reached, resume ])
+      first.call
+    end
+    reached.pop(timeout: 15) or flunk("the first write never reached its midway point: #{holder.join(1)&.value.inspect}")
+    waiter = in_thread { second.call }
+    wait_until_blocked(waiter, behind: holder.thread_variable_get(:backend_pid))
+    resume << true
+    [ holder, waiter ].map { |thread| thread.join(15) ? thread.value : flunk("a write never finished") }
+  ensure
+    resume << true
+    if [ holder, waiter ].compact.map { stopped?(it) }.all?
+      @writers_unconfirmed = false
+    else
+      flunk "a writer could not be confirmed stopped" unless $!
+    end
+  end
+
+  # Where {#race_midway}'s first write stops. A test prepends a call to it
+  # into the code it races; on any other thread it does nothing.
+  module Midway
+    def self.reached!
+      reached, resume = Thread.current.thread_variable_get(:midway)
+      return unless reached
+
+      Thread.current.thread_variable_set(:midway, nil)
+      reached << true
+      resume.pop
+    end
+  end
+
   # A kill alone may not end a writer stuck in a statement, so its backend
   # is ended first.
   def stopped?(thread)
