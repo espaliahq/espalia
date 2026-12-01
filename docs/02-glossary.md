@@ -137,7 +137,7 @@ Ordered event sequence for an aggregate instance. Named `tenant-{id}/Framework-{
 Read model materialised from events. Synchronous projections update in the same transaction (via RES `Dispatcher`). Async projections via `ActiveJobScheduler` + Solid Queue. Projections are standard ActiveRecord models with `acts_as_tenant :tenant`.
 
 ### Snapshot (RES)
-Serialised aggregate state at a specific event version. `AggregateRoot::SnapshotRepository` stores snapshots in a `*_snapshots` stream. Speeds up aggregate loading — replay from latest snapshot instead of all events.
+Serialised aggregate state at a specific event version, so a load replays only the events after it. Only the Org Graph structure aggregate keeps one, in each process's memory (`OrgGraph::StructureCache`); none is stored in the event store. See [event-store.md → Loading Aggregates](architecture/event-store.md#loading-aggregates).
 
 ### Command
 Value object representing an intent. Passed to a command handler which loads the aggregate, calls methods, and stores resulting events. Commands carry `person_id` (from `current_person`), never `user_id`.

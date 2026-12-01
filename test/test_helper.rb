@@ -40,6 +40,8 @@ module ActiveSupport
     include FactoryBot::Syntax::Methods
     include PlanningInputsHelpers
 
+    setup { OrgGraph::StructureCache.clear }
+
     teardown do
       OmniAuth.config.mock_auth.clear
     end
