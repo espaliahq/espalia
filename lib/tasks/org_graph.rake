@@ -38,6 +38,10 @@ namespace :org_graph do
                "#{outcome.skipped} already closed, #{outcome.failed} failed, #{outcome.left_open} left open"
         rescue ProjectionVersion::Rebuilding
           puts "[#{tenant.id}] skipped: the member list is being rebuilt; run this again once it ends"
+        rescue => e
+          # The class alone: a message can name a person.
+          Rails.error.report(e, handled: true, context: { tenant_id: tenant.id })
+          puts "[#{tenant.id}] failed: #{e.class}"
         end
       end
     end

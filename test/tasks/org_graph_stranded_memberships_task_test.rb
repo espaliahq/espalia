@@ -39,6 +39,19 @@ class OrgGraphStrandedMembershipsTaskTest < ActiveSupport::TestCase
     assert_includes run_task, "[#{@tenant.id}] 0 stranded"
   end
 
+  should "report a tenant whose count fails, then carry on with the next" do
+    broken, later = @tenant, create(:tenant)
+    counting = OrgGraph::StrandedMemberships.instance_method(:count)
+    OrgGraph::StrandedMemberships.define_method(:count) { @tenant == broken ? raise("boom") : counting.bind_call(self) }
+
+    out = run_task
+
+    assert_includes out, "[#{broken.id}] failed: RuntimeError"
+    assert_includes out, "[#{later.id}] 0 stranded"
+  ensure
+    OrgGraph::StrandedMemberships.define_method(:count, counting)
+  end
+
   should "name no one" do
     ENV["APPLY"] = "1"
     out = run_task
