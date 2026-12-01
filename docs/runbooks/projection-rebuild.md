@@ -44,10 +44,10 @@ The version is a human-decided signal: bump it when handler logic or `reset!` se
 
 If you're not sure, run the projection's round-trip test locally (`test/support/projection_replay.rb`) — it snapshots read-model state, replays, and diffs. When staging exists, prefer rebuilding there against a prod snapshot.
 
-A rebuild reads the event store and writes read models, so it never needs the Org Graph structure cache cleared. A task that changes the structure stream other than by appending to it does: deleting, moving or rewriting an event (`overwrite`, or SQL on its data). Each process checks only where its entry's last event sits, so it misses any such change, a rewrite of that event included. It can go on serving the old structure to reads and commands alike, and a command appends events planned from it. So such a task is an operator step, never a migration or a predeploy task ([event-store.md → Loading Aggregates](../architecture/event-store.md#loading-aggregates)):
+A rebuild reads the event store and writes read models, so it never needs the Org Graph structure cache touched. A task that changes the structure stream other than by appending to it needs the cache turned off in every process: deleting, moving or rewriting an event (`overwrite`, or SQL on its data). Each process checks only where its entry's last event sits, so it misses any such change, a rewrite of that event included. It can go on serving the old structure to reads and commands alike, and a command appends events planned from it. So such a task is an operator step, never a migration or a predeploy task ([event-store.md → Loading Aggregates](../architecture/event-store.md#loading-aggregates)):
 
-1. Set `ORG_GRAPH_STRUCTURE_CACHE=off` and restart the web and worker services. Close every console or runner started before.
-2. Make the change from a console started with the variable off.
+1. Set `ORG_GRAPH_STRUCTURE_CACHE=off` and restart the web and worker services. Wait until no instance started before is still running, and close every console or runner started before.
+2. Make the change, from SQL or from a Rails process started with the variable off.
 3. Rebuild the Org Graph projections the change touches.
 4. Remove the variable and restart the services.
 
