@@ -9,9 +9,8 @@
 # the event at that position. A load checks, in the caller's own transaction,
 # that the event still sits at that position. That one check covers a write
 # rolled back and a write another transaction can't see yet: either, and the
-# load drops the entry and replays in full. It sees only that event, so any
-# change to the stream but an append needs every other process that loaded it
-# stopped until it's done.
+# load drops the entry and replays in full. It sees only that event: change the
+# stream other than by appending only while every other process is stopped.
 #
 # Each caller gets its own aggregate, loaded from the bytes, so a caller that
 # changes its copy never changes the entry.
