@@ -17,8 +17,10 @@ class BrakemanIgnoreTest < ActiveSupport::TestCase
 
   should "point at the line the Marshal.load is on" do
     ignored = JSON.parse(Rails.root.join("config/brakeman.ignore").read).fetch("ignored_warnings").first
-    lines = Rails.root.join(ignored.fetch("file")).readlines
+    lines = Rails.root.join(ignored["file"]).readlines
+    line = ignored["line"]
 
-    assert_includes lines.fetch(ignored.fetch("line") - 1), "Marshal.load("
+    assert_includes 1..lines.size, line, "brakeman.ignore names line #{line.inspect}, outside #{ignored['file']}"
+    assert_includes lines[line - 1], "Marshal.load("
   end
 end
