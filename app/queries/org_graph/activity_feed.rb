@@ -13,8 +13,8 @@
 class OrgGraph::ActivityFeed
   PER_PAGE = 25
 
-  # The last page a reader may ask for. Each page reads every key above it,
-  # so a page far past this would only ask the database for a limit it refuses.
+  # The last page a reader may ask for. A page reads every key above it, so
+  # this bounds one request to 25,001 groups and as many reporting-line changes.
   MAX_PAGE = 1_000
 
   # Why nothing changes back for a reader who is neither an admin nor an editor.
