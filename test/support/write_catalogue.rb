@@ -39,14 +39,15 @@ module WriteCatalogue
       Minitest.after_run { dump }
     end
 
-    # @return [Boolean] whether a model's own save is making this thread's write
-    def model_save? = Thread.current[:write_catalogue_model_save] == true
+    # A write a callback makes to another table inside a save is not that save.
+    # @return [Boolean] whether a model's own save is making this thread's write to the table
+    def model_save?(table) = Thread.current[:write_catalogue_model_save] == table
 
-    # Marks the block's writes as a model's own save.
+    # Marks the block's writes to the table as a model's own save.
     # @return [Object] the block's value
-    def saving
+    def saving(table)
       outer = Thread.current[:write_catalogue_model_save]
-      Thread.current[:write_catalogue_model_save] = true
+      Thread.current[:write_catalogue_model_save] = table
       yield
     ensure
       Thread.current[:write_catalogue_model_save] = outer
@@ -86,7 +87,7 @@ module WriteCatalogue
       verb = match[1].split.first.downcase
       op = operation(verb, payload[:sql])
       key = { table: match[2], op:, columns: columns(verb, payload[:sql]), updates: conflict_updates(op, payload[:sql]),
-              projection:, site: site(frames), saved: model_save? }
+              projection:, site: site(frames), saved: model_save?(match[2]) }
       @mutex.synchronize do
         @writes[key] += 1
         @reached.merge(frames.reject { it.path.start_with?(TEST_ROOT) }.map { "#{relative(it.path)}:#{it.lineno}" })
@@ -164,8 +165,8 @@ module WriteCatalogue
       ActiveRecord::Base.prepend(Module.new do
         private
 
-        define_method(:_update_record) { |*args| WriteCatalogue.saving { super(*args) } }
-        define_method(:_create_record) { |*args| WriteCatalogue.saving { super(*args) } }
+        define_method(:_update_record) { |*args| WriteCatalogue.saving(self.class.table_name) { super(*args) } }
+        define_method(:_create_record) { |*args| WriteCatalogue.saving(self.class.table_name) { super(*args) } }
       end)
     end
 

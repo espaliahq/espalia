@@ -55,14 +55,15 @@ class WriteCatalogueTest < ActiveSupport::TestCase
     person = create(:person)
     seen = []
     subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-      seen << WriteCatalogue.model_save? if payload[:sql].start_with?("UPDATE")
+      seen << WriteCatalogue.model_save?("people") if payload[:sql].start_with?("UPDATE")
     end
 
     person.update!(name: "Saved")
     Person.where(id: person.id).update_all(name: "Raw")
     person.update_columns(name: "Columns")
+    WriteCatalogue.saving("tenant_users") { Person.where(id: person.id).update_all(name: "Inside another save") }
 
-    assert_equal [ true, false, false ], seen
+    assert_equal [ true, false, false, false ], seen
   ensure
     ActiveSupport::Notifications.unsubscribe(subscriber)
   end
