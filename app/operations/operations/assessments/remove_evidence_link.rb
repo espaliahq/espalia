@@ -31,7 +31,7 @@ class Operations::Assessments::RemoveEvidenceLink < Operations::Base
   def policy_check
     raise Pundit::NotAuthorizedError, "not linked to a person" if context.person.nil?
 
-    @evidence_item = find_authorized(EvidenceItem, params[:evidence_id], :remove_link?, policy_class: EvidencePolicy)
+    find_authorized(EvidenceItem, params[:evidence_id], :remove_link?, policy_class: EvidencePolicy)
   end
 
   # @return [Hash] `{ evidence_id, capability_stable_id, level_ordinal,
@@ -59,10 +59,6 @@ class Operations::Assessments::RemoveEvidenceLink < Operations::Base
 
   def assignment
     @assignment ||= PersonFrameworkAssignment.find(params[:assignment_id])
-  end
-
-  def evidence_item
-    @evidence_item ||= EvidenceItem.find(params[:evidence_id])
   end
 
   def active_links_for(evidence_id)
