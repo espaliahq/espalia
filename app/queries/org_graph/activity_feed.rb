@@ -281,10 +281,12 @@ class OrgGraph::ActivityFeed
     end
   end
 
-  # Each statement may run only for what is left of {LINE_BUDGET}, so the
-  # read as a whole ends within it. Rolled back rather than released, so the
-  # timeout ends with it even inside an outer transaction, and a cancelled
-  # read leaves that transaction usable.
+  # Bounds the read's SQL, not its wall-clock time. The deadline is checked
+  # before each statement, which may run only for what is left of
+  # {LINE_BUDGET}. Ruby work between statements and after the last one runs
+  # on. Rolled back rather than released, so the timeout ends with it even
+  # inside an outer transaction, and a cancelled read leaves that transaction
+  # usable.
   def guarded
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + LINE_BUDGET
     time_left = lambda do
