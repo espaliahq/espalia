@@ -1170,6 +1170,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
           failing = Object.new
           failing.define_singleton_method(:search_people) { |**| raise Hris::Hibob::Errors::ApiError.new(status: 503, body: "down") }
           adapter.instance_variable_set(:@client, failing)
+          adapter.singleton_class.prepend(PastTheRefusal)
 
           assert_raises(Hris::Hibob::Errors::ApiError) { adapter.sync_people }
           assert_empty new_events
