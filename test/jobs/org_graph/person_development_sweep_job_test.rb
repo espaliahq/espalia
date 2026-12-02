@@ -68,6 +68,24 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
       assert_equal({ unassign: 1 }, sweep)
       assert_not held.assigned?
     end
+
+    should "offboard a leaver whose identifiers were erased before the sweep" do
+      sweep
+      while_rebuilding(@tenant, PersonDevelopment::Projections::CurrentAssessment) do
+        as_tenant { OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).leave(@ada.id, provider: "hibob", effective_on: "2026-06-30") }
+        @ada.update!(status: "inactive")
+      end
+      replay(@tenant, PersonDevelopment::Projections::CurrentAssessment)
+      as_tenant do
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                .forget_person(@ada.id, effective_on: "2026-07-01", reason: "request", requested_by_id: create(:person, tenant: @tenant).id)
+        @ada.update_columns(name: Person::FORMER_MEMBER, email: nil, external_id: nil, forgotten_at: Time.current)
+      end
+
+      assert_equal({ unassign: 1 }, sweep)
+      assert_not held.assigned?
+      assert_empty sweep
+    end
   end
 
   context "for an inactive person Espalia holds" do
