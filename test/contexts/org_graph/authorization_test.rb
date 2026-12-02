@@ -340,6 +340,20 @@ class OrgGraph::AuthorizationTest < ActiveSupport::TestCase
       people(@actor).end_membership(@other.id, @product_id, **ESPALIA)
     end
 
+    should "name someone the Units view lists, and word a leaver and an unknown id alike" do
+      leaver = create(:person, tenant: @tenant, name: "Leaver", status: "inactive")
+      words = ->(person_id) do
+        [ assert_raises(OrgGraph::Authorization::Refused) { people(@actor).set_membership(person_id, @payments_id, **ESPALIA) },
+          assert_raises(OrgGraph::Authorization::Refused) do
+            people(@actor).move_membership(person_id, @product_id, @payments_id, effective_on: "2026-02-02")
+          end ].map(&:message)
+      end
+
+      assert words.(@other.id).all? { it.include?("Other's manager chain") }
+      assert_equal words.(SecureRandom.uuid), words.(leaver.id)
+      assert words.(leaver.id).all? { it.include?("that person's manager chain") }
+    end
+
     should "be refused anyone else's membership and the units themselves" do
       assert_raises(OrgGraph::Authorization::Refused) { people(@actor).set_membership(@other.id, @product_id, **ESPALIA) }
       assert_raises(OrgGraph::Authorization::Refused) do

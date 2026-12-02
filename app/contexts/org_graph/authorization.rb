@@ -253,21 +253,16 @@ module OrgGraph::Authorization
     "an owner of #{unit_name(unit)} or a unit above it, or anyone above them in the reporting line"
   end
 
-  # Names the member only to a caller who may already see them: in their
-  # drawer, or listed in the Units view. Anyone else, and an id that matches
-  # no one, reads "that person". A forgotten member gets "their", since the
-  # name they now carry would say they were forgotten.
+  # Names the member only to a caller who sees them listed in the Units view,
+  # which lists every active person to whoever may open it. Anyone else, and
+  # an id that matches no one, reads "that person". A forgotten member gets
+  # "their", since the name they now carry would say they were forgotten.
   def only_managers_of(member, checked)
-    whose = if !member || !(checked.show_person?(member) || listed_in_units?(member, checked)) then "that person's"
+    whose = if !member || member.status != "active" || !checked.show_units? then "that person's"
     elsif member.forgotten? then "their"
     else "#{member.name}'s"
     end
     "Only a tenant admin, an Org Graph editor, #{whose} manager chain while they're active"
-  end
-
-  # The Units view lists each active member of a live unit.
-  def listed_in_units?(member, checked)
-    checked.show_units? && member.status == "active" && OrgMembership.in_live_units.exists?(person_id: member.id)
   end
 
   def unit_name(unit)

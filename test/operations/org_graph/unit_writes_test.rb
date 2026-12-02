@@ -394,16 +394,14 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
       assert_match(/Ada Quill's manager chain while they're active or an owner of Platform/, error.message)
     end
 
-    should "not name someone the caller can't see" do
+    should "name someone the Units view lists, though they're in no unit" do
       stranger = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) }
 
       error = assert_raises(OrgGraph::Authorization::Refused) do
         call(Operations::OrgGraph::AddMember, as: @owner, person_id: stranger.id, unit_id: @org[:platform])
       end
 
-      assert_equal "Only a tenant admin, an Org Graph editor, that person's manager chain while they're active or an owner " \
-                   "of Platform or a unit above it, or anyone above them in the reporting line can change this membership",
-                   error.message
+      assert error.message.start_with?("Only a tenant admin, an Org Graph editor, #{stranger.name}'s manager chain ")
     end
 
     should "place a hand-added person in a unit the HRIS supplies, but not someone the HRIS holds" do
