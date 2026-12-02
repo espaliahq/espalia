@@ -106,6 +106,16 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
       end
     end
 
+    should "withdraw and unassign one forgotten before the sweep reached them" do
+      as_tenant { @carol.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current) }
+
+      assert_equal({ withdraw: 2, unassign: 2 }, sweep)
+      as_tenant do
+        assert_equal %w[withdrawn withdrawn], AssessmentCycleEnrollment.where(person_id: @carol.id, cycle_id: @open_cycles).pluck(:status)
+        assert_not PersonFrameworkAssignment.exists?(person_id: @carol.id)
+      end
+    end
+
     should "write the events pinned from the sync's offboarding" do
       by_sweep = written { OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant.reload, correlation_id: "sync-run") }
 
