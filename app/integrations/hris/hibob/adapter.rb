@@ -125,6 +125,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # Pass 3 run only while {#org_graph_writable?}.
   def sync_people_with_org_graph
     first_sync = tenant.hris_first_sync?
+    # A sync that will be refused asks HiBob for nothing.
+    Hris::SyncRefused.check!(tenant) unless first_sync
     # A first sync that wrote no Org Graph facts would leave HRIS people behind, and never be first again.
     raise Hris::SyncDeferred, "The Org Graph structure is rebuilding; the first sync runs once it ends" if first_sync && !org_graph_writable?
 

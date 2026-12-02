@@ -1554,6 +1554,13 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_empty org_graph_events
       assert_in_delta 1.week.ago, @tenant.reload.hris_config.last_synced_at, 1.minute
     end
+
+    should "refuse before asking HiBob for anyone" do
+      adapter = Hris::Hibob::Adapter.new(@tenant)
+      adapter.define_singleton_method(:fetch_employees) { flunk "a refused sync fetched the roster" }
+
+      assert_raises(Hris::SyncRefused) { adapter.sync_people }
+    end
   end
 
   context "a sync while the units are rebuilt" do
