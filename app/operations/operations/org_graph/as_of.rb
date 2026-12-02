@@ -28,7 +28,7 @@ class Operations::OrgGraph::AsOf < Operations::Base
               "unit_id narrows to that unit and the units under it, counting only the people " \
               "placed there. People are named by id only. " \
               "The summary is for a tenant admin, an Org Graph editor, a current owner of a live unit, " \
-              "anyone above that owner in the reporting line, and anyone with an active direct report. " \
+              "anyone above that owner in the reporting line, and anyone with an active person below them in the reporting line. " \
               "It is not limited to the caller's own units."
   category :read
   approval :none

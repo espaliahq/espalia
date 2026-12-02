@@ -24,6 +24,8 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
       @retired_units_owner = create(:person, tenant: @tenant, manager: @retired_units_manager)
       @former_owner = create(:person, tenant: @tenant, manager: @former_owners_manager, status: "inactive")
       @ada = create(:person, tenant: @tenant, manager: @manager)
+      @skip_level_manager = create(:person, tenant: @tenant)
+      create(:person, tenant: @tenant, manager: create(:person, tenant: @tenant, manager: @skip_level_manager, status: "inactive"))
       structure.define_taxonomy([ { level_id: squads, name: "Squad" } ], effective_on: "2026-01-01")
       structure.create_unit(@payments, "Payments", level_id: squads, effective_on: "2026-01-01")
       structure.create_unit(@lending, "Lending", level_id: squads, effective_on: "2026-01-01")
@@ -61,6 +63,7 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
   def readers
     { "a plain member" => { context: context_for(@member), summary: false, full: false },
       "a member's manager who owns no unit" => { context: context_for(@manager), summary: true, full: false },
+      "a skip-level manager whose direct report has left" => { context: context_for(@skip_level_manager), summary: true, full: false },
       "a unit's owner who is no longer active" => { context: context_for(@former_owner), summary: false, full: false },
       "the manager of an owner who is no longer active" => { context: context_for(@former_owners_manager), summary: false, full: false },
       "the owner of a retired unit only" => { context: context_for(@retired_units_owner), summary: false, full: false },
@@ -103,6 +106,14 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
         end
       end
     end
+  end
+
+  should "show a skip-level manager a unit's activity, but not the organisation's or a unit's structure" do
+    context = context_for(@skip_level_manager)
+
+    assert call(Operations::OrgGraph::Activity, context, unit_id: @payments).key?(:groups)
+    refused("organisation activity", Operations::OrgGraph::Activity, context)
+    refused("unit structure", Operations::OrgGraph::UnitStructure, context, unit_id: @payments)
   end
 
   should "refuse a global admin who is no member of the tenant, in either mode" do
