@@ -247,8 +247,7 @@ class Assessments::EvidenceController < ApplicationController
 
   # DELETE /assessments/:assessment_id/evidence/:id
   def destroy
-    item = EvidenceItem.find(params.expect(:id))
-    authorize item, :withdraw?, policy_class: EvidencePolicy
+    item = find_authorized(EvidenceItem, params.expect(:id), :withdraw?, policy_class: EvidencePolicy)
 
     Operations::Assessments::WithdrawEvidence.call(
       context: pundit_user,

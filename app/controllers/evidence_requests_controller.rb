@@ -54,8 +54,7 @@ class EvidenceRequestsController < ApplicationController
   # reason. Loops the single-recipient RequestEvidence op (web convenience; MCP
   # parity unchanged) and flashes a per-batch summary.
   def create
-    assignment = PersonFrameworkAssignment.find(create_params[:assignment_id])
-    authorize assignment, :request?, policy_class: EvidenceRequestPolicy
+    assignment = find_authorized(PersonFrameworkAssignment, create_params[:assignment_id], :request?, policy_class: EvidenceRequestPolicy)
 
     sent, skipped = send_requests(assignment)
     redirect_back fallback_location: evidence_hub_path, **request_flash(sent, skipped)
@@ -65,7 +64,7 @@ class EvidenceRequestsController < ApplicationController
 
   # POST /evidence_requests/:id/respond — the unified modal's respond submit.
   def respond
-    authorize evidence_request, :respond?, policy_class: EvidenceRequestPolicy
+    @evidence_request = find_authorized(EvidenceRequest, params.expect(:id), :respond?, policy_class: EvidenceRequestPolicy)
 
     apply_evidence_diff
     redirect_to hub_return_path, notice: "Feedback provided. Thank you!"

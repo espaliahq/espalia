@@ -41,7 +41,7 @@ class EvidenceItemsController < ApplicationController
 
   # DELETE /evidence_items/:id — withdraw
   def destroy
-    authorize evidence_item, :withdraw?, policy_class: EvidencePolicy
+    @evidence_item = find_authorized(EvidenceItem, params.expect(:id), :withdraw?, policy_class: EvidencePolicy)
 
     Operations::Assessments::WithdrawEvidence.call(
       context: pundit_user,
