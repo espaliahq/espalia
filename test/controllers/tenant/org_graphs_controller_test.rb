@@ -217,6 +217,39 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       assert_redirected_to tenant_org_graph_path(unit: org[:platform], activity_page: "2")
     end
 
+    context "with nested values where the page, unit, activity and dates go" do
+      setup do
+        org = build_org_graph(@tenant)
+        @entry = ActsAsTenant.with_tenant(@tenant) { OrgUnitActivity.for_unit(org[:platform]).first }
+        nested = { a: "1" }
+        @params = { entry_id: @entry.id, unit: nested, activity: nested, activity_page: nested, from: nested, to: nested }
+      end
+
+      should "change back and return to the org graph" do
+        post change_back_tenant_org_graph_path, params: @params
+
+        assert @entry.reload.changed_back?
+        assert_redirected_to tenant_org_graph_path
+        assert_equal "Changed back.", flash[:notice]
+      end
+
+      should "return to the org graph with the reason when the change can't be changed back" do
+        refuse = ->(**) { raise Operations::Base::ParameterError, "Unit Created can't be changed back" }
+        Operations::OrgGraph::ChangeBack.stub(:call, refuse) { post change_back_tenant_org_graph_path, params: @params }
+
+        assert_redirected_to tenant_org_graph_path
+        assert_equal "Unit Created can't be changed back", flash[:alert]
+      end
+
+      should "return to the org graph with the reason when the inverse change is refused" do
+        refuse = ->(**) { raise OrgGraph::Authorization::Refused, "You can't change this unit" }
+        Operations::OrgGraph::ChangeBack.stub(:call, refuse) { post change_back_tenant_org_graph_path, params: @params }
+
+        assert_redirected_to tenant_org_graph_path
+        assert_equal "You can't change this unit", flash[:alert]
+      end
+    end
+
     should "return to the unit with the reason when a change can't be changed back" do
       org = build_org_graph(@tenant)
       created = ActsAsTenant.with_tenant(@tenant) { OrgUnitActivity.for_unit(org[:platform]).last }
