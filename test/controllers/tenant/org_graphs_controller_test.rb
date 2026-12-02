@@ -67,13 +67,18 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
 
     should "read a malformed activity page as the first" do
       org = build_org_graph(@tenant)
-
-      [ { activity_page: [ "2" ] }, { activity_page: { x: "1" } } ].each do |params|
-        get tenant_org_graph_path(unit: org[:platform]), params: params
-
-        assert_response :success
-        assert_nil Nokogiri::HTML5(response.body).at_css("input[name='activity_page']")
+      ActsAsTenant.with_tenant(@tenant) do
+        structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        26.times { |i| structure.rename_unit(org[:platform], "Platform #{i}", effective_on: "2026-02-01") }
       end
+
+      pages = [ [ "2" ], { x: "1" } ].map do |activity_page|
+        get tenant_org_graph_path(unit: org[:platform]), params: { activity_page: }
+        assert_response :success
+        Nokogiri::HTML5(response.body).css("nav[aria-label='Activity pages'] a").map { [ it.text, it["href"] ] }
+      end
+
+      assert_equal [ [ [ "Older", tenant_org_graph_path(unit: org[:platform], activity_page: 2) ] ] ] * 2, pages
     end
 
     should "show each member's title, allocation and HRIS level, and the same for the people in no team" do
