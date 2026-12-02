@@ -13,6 +13,9 @@
 # Development disagree, and the cut-over refuses. Applying needs the
 # confirmation the dry run printed, a digest of the expected changes' person
 # ids, so nobody clears a manager or offboards someone they have not seen listed.
+# Asked to accept the feed, it also digests the framework, role, level and
+# manager ids each assignment, move and manager record would write, so a
+# mapping edited after the dry run refuses the apply.
 #
 # Person Development can drift from the HRIS between the last sync and the
 # cut-over: a mapping edited, a title newly mapped, a reporting manager never
@@ -45,8 +48,9 @@ class OrgGraph::PersonDevelopmentCutover
   # @!attribute refusal [String, nil] why the cut-over was not applied, when it was asked to be
   # @!attribute applied [Boolean] whether the tenant is now fed
   # @!attribute accept_feed [Boolean] whether the run was asked to accept the feed's changes
-  Report = Data.define(:changes, :failed, :refusal, :applied, :accept_feed) do
-    def initialize(accept_feed: false, **) = super
+  # @!attribute targets [Hash{String => Array}] person id to each {ACCEPTABLE} change and the ids it would write
+  Report = Data.define(:changes, :failed, :refusal, :applied, :accept_feed, :targets) do
+    def initialize(accept_feed: false, targets: {}, **) = super
 
     # @return [Array<Symbol>] the change kinds this run may carry
     def allowed = accept_feed ? EXPECTED + ACCEPTABLE : EXPECTED
@@ -60,10 +64,19 @@ class OrgGraph::PersonDevelopmentCutover
     # A confirmation from a run that did not accept the feed never matches one
     # that did, so the dry run and the apply must both ask for it.
     #
-    # @return [String] a short digest of the allowed changes' person ids, by kind
+    # @return [String] a short digest of the allowed changes' person ids, by
+    #   kind, and when accepting the feed, of the ids each change would write
     def confirmation
       digest = allowed.map { |kind| "#{kind}:#{changes.fetch(kind, []).sort.join(',')}" }.join(";")
-      Digest::SHA256.hexdigest(accept_feed ? "accept_feed;#{digest}" : digest)[0, 12]
+      Digest::SHA256.hexdigest(accept_feed ? "accept_feed;#{digest};#{written}" : digest)[0, 12]
+    end
+
+    private
+
+    def written
+      targets.sort.flat_map do |person_id, planned|
+        planned.map { |kind, ids| "#{person_id}:#{kind}:#{ids.sort.map { |key, id| "#{key}=#{id}" }.join(',')}" }
+      end.join(";")
     end
   end
 
@@ -102,8 +115,8 @@ class OrgGraph::PersonDevelopmentCutover
       raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
 
       ActsAsTenant.with_tenant(@tenant) do
-        changes, failed = preview
-        report = Report.new(changes:, failed:, refusal: nil, applied: false, accept_feed:)
+        changes, failed, targets = preview
+        report = Report.new(changes:, failed:, refusal: nil, applied: false, accept_feed:, targets:)
         if apply
           refusal = refusal_for(report, confirmation)
           report = refusal ? report.with(refusal:) : feed!(report)
@@ -115,16 +128,18 @@ class OrgGraph::PersonDevelopmentCutover
   end
 
   def preview
-    feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false)
+    targets = {}
+    feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false, planned: targets)
     changes = Hash.new { |all, kind| all[kind] = [] }
     failed = {}
     Person.hris_managed.ids.sort.each do |person_id|
       kinds = ActiveRecord::Base.transaction(requires_new: true) { feed.reconcile(person_id) }
       as_left(person_id, kinds).uniq.each { changes[it] << person_id }
     rescue => e
+      targets.delete(person_id)
       failed[person_id] = e.message
     end
-    [ changes.sort_by { |kind, _| ORDER.index(kind) }.to_h, failed ]
+    [ changes.sort_by { |kind, _| ORDER.index(kind) }.to_h, failed, targets ]
   end
 
   def as_left(person_id, kinds)

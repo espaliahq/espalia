@@ -206,6 +206,36 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
       assert_not @tenant.reload.person_development_fed?
     end
 
+    should "refuse a level the mapping changes between the dry run and the apply" do
+      as_tenant { @people.change_level(@ada.id, "6", **HIBOB) }
+      confirmation = @cutover.run(apply: false, accept_feed: true).confirmation
+      as_tenant do
+        create(:framework_level, role_id: role_id_of(@ada), ordinal: 7, code: "E7", title: "Principal SWE")
+        @people.change_level(@ada.id, "7", **HIBOB)
+      end
+
+      report = @cutover.run(apply: true, confirmation:, accept_feed: true)
+
+      assert_equal({ change_level: [ @ada.id ] }, report.changes)
+      assert_match "not the ones confirmed", report.refusal
+      assert_not @tenant.reload.person_development_fed?
+    end
+
+    should "refuse a manager the HRIS changes between the dry run and the apply" do
+      bea = hired do |person|
+        @people.record_person(person.id, **HIBOB, employment_status: "employed", title: "Software Engineer", level: "5", manager_id: @lead.id)
+        PersonDevelopment::CommandHandler.new.assign_to_framework(person.id, @framework.framework_id, role_id_of(@ada), level_id_of(@ada))
+      end
+      confirmation = @cutover.run(apply: false, accept_feed: true).confirmation
+      as_tenant { @people.change_manager(bea.id, @ada.id, **HIBOB) }
+
+      report = @cutover.run(apply: true, confirmation:, accept_feed: true)
+
+      assert_equal({ record_manager: [ bea.id ] }, report.changes)
+      assert_match "not the ones confirmed", report.refusal
+      assert_not @tenant.reload.person_development_fed?
+    end
+
     should "refuse a withdrawal or unassignment for someone who has not left, even when accepted" do
       ada_id = @ada.id
       feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false)
@@ -220,6 +250,16 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
       assert_no_match "ACCEPT_FEED", report.refusal
       assert_not @tenant.reload.person_development_fed?
     end
+  end
+
+  should "digest only the expected changes' person ids when not accepting the feed" do
+    report = OrgGraph::PersonDevelopmentCutover::Report.new(
+      changes: { leaver_withdraw: %w[p-2 p-1], leaver_unassign: %w[p-2], clear_manager: %w[p-3] },
+      failed: {}, refusal: nil, applied: false,
+      targets: { "p-4" => [ [ :change_level, { framework_id: "f-1", level_id: "l-1" } ] ] }
+    )
+
+    assert_equal "78d1f21f8e4d", report.confirmation
   end
 
   private

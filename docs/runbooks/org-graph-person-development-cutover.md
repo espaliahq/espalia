@@ -52,7 +52,7 @@ With `ACCEPT_FEED=1`, the cut-over lists those four kinds under their own headin
    ACCEPT_FEED=1 bin/rails "org_graph:person_development:cut_over[<tenant id>]"
    ```
 
-2. Read every listed id before you confirm, in a console, against the HRIS and the mappings. Check that each assignment, move and manager is the one the person should have. The confirmation is then the only safeguard: the apply makes whatever the dry run listed.
+2. Read every listed id before you confirm, in a console, against the HRIS and the mappings. Check that each assignment, move and manager is the one the person should have. The confirmation digests each listed person's id by kind and, under `ACCEPT_FEED`, the framework, role, level and manager ids each change would write. The apply refuses if any of those differ from the dry run's, but it cannot tell whether the dry run's were right: that check is yours.
 
 3. Apply it, with the flag again:
 
