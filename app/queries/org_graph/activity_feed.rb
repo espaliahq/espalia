@@ -64,7 +64,7 @@ class OrgGraph::ActivityFeed
     def headline = parts.one? ? parts.first.description : group.summary.upcase_first
   end
 
-  # @!attribute entry [OrgUnitActivity]
+  # @!attribute entry [OrgUnitActivity, LineEntry]
   # @!attribute description [String] what it did, e.g. "Moved Ada Quill in from Checkout"
   # @!attribute by [String, nil] the person who made it, or the provider that
   #   supplied it; nil on a reporting-line change for a reader shown only that
