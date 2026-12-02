@@ -94,8 +94,17 @@ class OrgGraph::AuthorizationTest < ActiveSupport::TestCase
         people(@actor).set_membership(@report.id, @product_id, **ESPALIA)
       end
 
-      assert_match "Report's manager chain", error.message
+      assert_match "that person's manager chain", error.message
+      assert_not_includes error.message, @report.name
       assert_not OrgMembership.exists?(person_id: @report.id)
+    end
+
+    should "be refused an id that matches no one in the same words" do
+      messages = [ @report.id, SecureRandom.uuid ].map do |person_id|
+        assert_raises(OrgGraph::Authorization::Refused) { people(@actor).set_membership(person_id, @product_id, **ESPALIA) }.message
+      end
+
+      assert_equal 1, messages.uniq.size
     end
   end
 

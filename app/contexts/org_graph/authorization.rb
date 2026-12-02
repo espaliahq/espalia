@@ -167,8 +167,8 @@ module OrgGraph::Authorization
 
     member = Person.find_by(id: person_id)
     unit = unit_for(unit_id)
-    authorize!(:edit_membership?, member, unit) do
-      "#{only_managers_of(member)} or #{owners_of(unit)} can change this membership"
+    authorize!(:edit_membership?, member, unit) do |checked|
+      "#{only_managers_of(member, checked)} or #{owners_of(unit)} can change this membership"
     end
   end
 
@@ -178,8 +178,8 @@ module OrgGraph::Authorization
     member = Person.find_by(id: person_id)
     from = unit_for(from_unit_id)
     to = unit_for(to_unit_id)
-    authorize!(:move_membership?, member, from, to) do
-      "#{only_managers_of(member)} or someone with rights over both #{unit_name(from)} and " \
+    authorize!(:move_membership?, member, from, to) do |checked|
+      "#{only_managers_of(member, checked)} or someone with rights over both #{unit_name(from)} and " \
         "#{unit_name(to)} can move this membership"
     end
   end
@@ -253,11 +253,21 @@ module OrgGraph::Authorization
     "an owner of #{unit_name(unit)} or a unit above it, or anyone above them in the reporting line"
   end
 
-  # Worded alike for those who left and those who didn't. A forgotten member
-  # gets "their", since the name they now carry would say they were forgotten.
-  def only_managers_of(member)
-    whose = member && !member.forgotten? ? "#{member.name}'s" : "their"
+  # Names the member only to a caller who may already see them: in their
+  # drawer, or listed in the Units view. Anyone else, and an id that matches
+  # no one, reads "that person". A forgotten member gets "their", since the
+  # name they now carry would say they were forgotten.
+  def only_managers_of(member, checked)
+    whose = if !member || !(checked.show_person?(member) || listed_in_units?(member, checked)) then "that person's"
+    elsif member.forgotten? then "their"
+    else "#{member.name}'s"
+    end
     "Only a tenant admin, an Org Graph editor, #{whose} manager chain while they're active"
+  end
+
+  # The Units view lists each active member of a live unit.
+  def listed_in_units?(member, checked)
+    checked.show_units? && member.status == "active" && OrgMembership.in_live_units.exists?(person_id: member.id)
   end
 
   def unit_name(unit)

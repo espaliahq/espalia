@@ -271,7 +271,7 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
               call(Operations::OrgGraph::RemoveMember, as: @manager, person_id: @org[person].id, unit_id: @org[:checkout])
             end
           ]
-          whose = person == :cyril ? "their" : "Brook Tamsin's"
+          whose = person == :cyril ? "their" : "that person's"
           errors.each do |error|
             assert error.message.start_with?("Only a tenant admin, an Org Graph editor, #{whose} manager chain while they're active ")
             assert_not_includes error.message, Person::FORMER_MEMBER
@@ -392,6 +392,18 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
         call(Operations::OrgGraph::RemoveMember, as: @owner, person_id: @org[:ada].id, unit_id: @org[:platform])
       end
       assert_match(/Ada Quill's manager chain while they're active or an owner of Platform/, error.message)
+    end
+
+    should "not name someone the caller can't see" do
+      stranger = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) }
+
+      error = assert_raises(OrgGraph::Authorization::Refused) do
+        call(Operations::OrgGraph::AddMember, as: @owner, person_id: stranger.id, unit_id: @org[:platform])
+      end
+
+      assert_equal "Only a tenant admin, an Org Graph editor, that person's manager chain while they're active or an owner " \
+                   "of Platform or a unit above it, or anyone above them in the reporting line can change this membership",
+                   error.message
     end
 
     should "place a hand-added person in a unit the HRIS supplies, but not someone the HRIS holds" do
