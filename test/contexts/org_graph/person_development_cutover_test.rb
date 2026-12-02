@@ -106,6 +106,53 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
     end
   end
 
+  context "with leavers still assigned and enrolled" do
+    setup do
+      as_tenant do
+        @cycle_id = SecureRandom.uuid_v7
+        AssessmentCycles::CommandHandler.new.define_cycle(@cycle_id, @framework.framework_id, "Q1", "regular", 1)
+        @cy, @dee = %w[hb-cy hb-dee].map do |external_id|
+          person = create(:person, tenant: @tenant, hris_source: "hibob", external_id:)
+          @people.record_person(person.id, **HIBOB, employment_status: "employed", title: "Software Engineer", level: "5")
+          PersonDevelopment::CommandHandler.new.assign_to_framework(person.id, @framework.framework_id, role_id_of(@ada), level_id_of(@ada))
+          @people.leave(person.id, provider: "hibob", effective_on: "2026-06-30")
+          person
+        end
+        @people.forget_person(@dee.id, effective_on: "2026-07-01", reason: "request", requested_by_id: @lead.id)
+        @dee.update_columns(name: Person::FORMER_MEMBER, email: nil, external_id: nil, forgotten_at: Time.current)
+      end
+    end
+
+    should "list their offboarding, apply it once confirmed, and end fed with neither taking part" do
+      leavers = [ @cy.id, @dee.id ].sort
+      as_tenant { assert_equal leavers, AssessmentCycleEnrollment.active.where(cycle_id: @cycle_id, person_id: leavers).pluck(:person_id).sort }
+      report = @cutover.run(apply: false)
+      assert_equal({ leaver_withdraw: leavers, leaver_unassign: leavers }, report.changes)
+
+      assert_match "not the ones confirmed", @cutover.run(apply: true).refusal
+      assert_not @tenant.reload.person_development_fed?
+
+      assert @cutover.run(apply: true, confirmation: report.confirmation).applied
+      assert @tenant.reload.person_development_fed?
+      as_tenant do
+        assert_not PersonFrameworkAssignment.exists?(person_id: leavers)
+        assert_not AssessmentCycleEnrollment.active.exists?(person_id: leavers)
+      end
+    end
+  end
+
+  should "refuse a withdrawal or unassignment for someone who has not left" do
+    ada_id = @ada.id
+    feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false)
+    feed.define_singleton_method(:reconcile) { |person_id| person_id == ada_id ? %i[unassign] : [] }
+
+    report = OrgGraph::PersonDevelopmentFeed.stub(:new, feed) { @cutover.run(apply: true) }
+
+    assert_equal({ unassign: [ @ada.id ] }, report.changes)
+    assert_match "disagrees with Person Development: unassign", report.refusal
+    assert_not @tenant.reload.person_development_fed?
+  end
+
   private
 
   def role_id_of(person) = held(person).role_id

@@ -22,10 +22,11 @@ No deploy step: the change adds one nullable column and no projection.
 
    It reconciles every HRIS-held person without issuing anything and prints, for each kind of change, how many people it would touch and their ids, never names or emails:
    - **clear manager**: people whose HRIS recorded that they have no manager while Person Development still holds one. The old sync never cleared a lost manager, so these are expected. Before this release a withheld `reportsTo` was written as "no manager", so check each id against HiBob before you confirm them. If HiBob names a manager for one, stop: the next sync cannot correct it, so raise it before cutting over.
+   - **leaver withdraw** and **leaver unassign**: people whose Org Graph stream says they left, but who are still enrolled in an open cycle or assigned to a framework. These are expected too: the apply withdraws and unassigns them, as the feed does for any leaver, including one already forgotten.
    - anything else, marked **(unexpected)**: an assignment, move or offboarding the old sync should already have made. Any of these stops the cut-over.
    - **could not be read**: each id with its reason. Any entry here stops the cut-over too.
 
-   It ends with a `confirmation:` code, a digest of the manager clears' ids.
+   It ends with a `confirmation:` code, a digest of the ids under those three headings.
 
 2. If there are unexpected changes, look up the ids in a console. Usually the old sync could not apply a mapping (an unmapped title, a missing level) or the person changed since the last sync. Fix the mapping, or run a sync, then dry-run again.
 
@@ -35,7 +36,7 @@ No deploy step: the change adds one nullable column and no projection.
    bin/rails "org_graph:person_development:cut_over[<tenant id>,<confirmation>]"
    ```
 
-   It recomputes the changes and refuses unless the same people's managers would be cleared and nothing unexpected appeared. If it refuses, dry-run it again and check the new ids. It ends `fed from the Org Graph: yes` once it has cleared those managers and kept the cut-over.
+   It recomputes the changes and refuses unless the same people would have their managers cleared or be offboarded, and nothing unexpected appeared. If it refuses, dry-run it again and check the new ids. It ends `fed from the Org Graph: yes` once it has made those changes and kept the cut-over.
 
 4. Run a sync. The job log's `person_development=` lists what the handler did during the sync, and a `[OrgGraph::PersonDevelopmentSweep]` line follows with the sweep's counts. Both should be empty for a tenant whose people did not change, with `errors` at 0.
 

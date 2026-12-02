@@ -7,10 +7,12 @@
 #
 # A run reconciles every HRIS-held person without issuing anything and
 # reports what the feed would change. The old sync never cleared a lost
-# manager, so manager clears are expected; anything else means the Org Graph
-# and Person Development disagree, and the cut-over refuses. Applying needs
-# the confirmation the dry run printed, a digest of the clears' person ids,
-# so nobody clears a manager they have not seen listed.
+# manager, so manager clears are expected. So are the withdrawals and
+# unassignments of someone whose Org Graph stream says they left, which the
+# apply makes through the feed. Anything else means the Org Graph and Person
+# Development disagree, and the cut-over refuses. Applying needs the
+# confirmation the dry run printed, a digest of the expected changes' person
+# ids, so nobody clears a manager or offboards someone they have not seen listed.
 #
 # @example
 #   cutover = OrgGraph::PersonDevelopmentCutover.new(tenant)
@@ -18,7 +20,12 @@
 #   cutover.run(apply: true, confirmation: report.confirmation)
 class OrgGraph::PersonDevelopmentCutover
   # The changes a clean cut-over may carry.
-  EXPECTED = %i[clear_manager].freeze
+  EXPECTED = %i[leaver_withdraw leaver_unassign clear_manager].freeze
+
+  # A leaver's offboarding, under its own kind, so no one else's passes.
+  LEAVING = { withdraw: :leaver_withdraw, unassign: :leaver_unassign }.freeze
+
+  ORDER = (LEAVING.values + OrgGraph::PersonDevelopmentFeed::KINDS).freeze
 
   # What a run found and did. Ids only, never names or emails.
   #
@@ -30,11 +37,13 @@ class OrgGraph::PersonDevelopmentCutover
     # @return [Array<Symbol>] the change kinds a clean cut-over must not carry
     def unexpected = changes.keys - EXPECTED
 
-    # @return [Integer]
-    def clears = changes.fetch(:clear_manager, []).size
+    # @return [Array<String>] the person ids the expected changes touch
+    def confirmed_ids = changes.slice(*EXPECTED).values.flatten.uniq.sort
 
-    # @return [String] a short digest of the manager clears' person ids
-    def confirmation = Digest::SHA256.hexdigest(changes.fetch(:clear_manager, []).sort.join(","))[0, 12]
+    # @return [String] a short digest of the expected changes' person ids, by kind
+    def confirmation
+      Digest::SHA256.hexdigest(EXPECTED.map { |kind| "#{kind}:#{changes.fetch(kind, []).sort.join(',')}" }.join(";"))[0, 12]
+    end
   end
 
   # @param tenant [Tenant]
@@ -46,7 +55,7 @@ class OrgGraph::PersonDevelopmentCutover
 
   # @param apply [Boolean] feed the tenant when the dry run is clean
   # @param confirmation [String, nil] the {Report#confirmation} the operator saw
-  #   printed; none is needed when there are no clears
+  #   printed; none is needed when there are no expected changes
   # @return [Report]
   # @raise [ArgumentError] if the tenant is already fed or its people are not cut over
   # @raise [ProjectionVersion::Rebuilding] while a projection the feed plans from rebuilds
@@ -88,18 +97,25 @@ class OrgGraph::PersonDevelopmentCutover
     changes = Hash.new { |all, kind| all[kind] = [] }
     failed = {}
     Person.hris_managed.ids.sort.each do |person_id|
-      ActiveRecord::Base.transaction(requires_new: true) { feed.reconcile(person_id) }.uniq.each { changes[it] << person_id }
+      kinds = ActiveRecord::Base.transaction(requires_new: true) { feed.reconcile(person_id) }
+      as_left(person_id, kinds).uniq.each { changes[it] << person_id }
     rescue => e
       failed[person_id] = e.message
     end
-    [ changes.sort_by { |kind, _| OrgGraph::PersonDevelopmentFeed::KINDS.index(kind) }.to_h, failed ]
+    [ changes.sort_by { |kind, _| ORDER.index(kind) }.to_h, failed ]
+  end
+
+  def as_left(person_id, kinds)
+    return kinds unless kinds.intersect?(LEAVING.keys) && OrgGraph::Repository.new.load_person(person_id).left?
+
+    kinds.map { LEAVING.fetch(it, it) }
   end
 
   def refusal_for(report, confirmation)
     return "#{report.failed.size} people could not be read" if report.failed.any?
     return "the Org Graph disagrees with Person Development: #{report.unexpected.join(', ')}" if report.unexpected.any?
-    return nil if confirmation.nil? && report.clears.zero?
-    return "the manager clears are not the ones confirmed (#{report.confirmation}, not #{confirmation || 'none'}); dry-run it again" unless confirmation == report.confirmation
+    return nil if confirmation.nil? && report.confirmed_ids.empty?
+    return "the expected changes are not the ones confirmed (#{report.confirmation}, not #{confirmation || 'none'}); dry-run it again" unless confirmation == report.confirmation
 
     nil
   end
@@ -109,8 +125,8 @@ class OrgGraph::PersonDevelopmentCutover
     feed = OrgGraph::PersonDevelopmentFeed.new(@tenant)
     AuditMetadata.with(acting_via: :system, correlation_id: @correlation_id || SecureRandom.uuid_v7) do
       AuditMetadata.wrap_event_store do
-        report.changes.fetch(:clear_manager, []).each do |person_id|
-          unexpected = feed.reconcile(person_id) - EXPECTED
+        report.confirmed_ids.each do |person_id|
+          unexpected = as_left(person_id, feed.reconcile(person_id)) - EXPECTED
           raise "#{person_id} changed since the dry run (#{unexpected.join(', ')}); run it again" if unexpected.any?
         end
       end
