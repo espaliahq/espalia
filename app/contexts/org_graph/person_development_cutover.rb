@@ -169,9 +169,13 @@ class OrgGraph::PersonDevelopmentCutover
   # lock. Only the HRIS may move a status the HRIS supplies
   # (CommandHandler#ensure_provides!), and the sync writes it inside
   # PeopleCutover.hold_off, which that lock excludes.
+  #
+  # The apply reads again under READ COMMITTED, so it also compares the ids it
+  # wrote with the ones confirmed, and rolls back on any difference.
   def feed!(report)
     @tenant.update!(person_development_fed_at: Time.current)
-    feed = OrgGraph::PersonDevelopmentFeed.new(@tenant)
+    written = {}
+    feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, planned: written)
     AuditMetadata.with(acting_via: :system, correlation_id: @correlation_id || SecureRandom.uuid_v7) do
       AuditMetadata.wrap_event_store do
         report.confirmed_ids.each do |person_id|
@@ -180,6 +184,9 @@ class OrgGraph::PersonDevelopmentCutover
         end
       end
     end
+    moved = (written.keys | report.targets.keys).reject { written[it] == report.targets[it] }
+    raise "#{moved.sort.join(', ')} changed since the dry run; run it again" if moved.any?
+
     report.with(applied: true)
   end
 

@@ -34,8 +34,8 @@ class OrgGraph::PersonDevelopmentFeed
 
   # @param tenant [Tenant]
   # @param apply [Boolean] issue the commands; false only reports them
-  # @param planned [Hash{String => Array}, nil] when not applying, collects each
-  #   person's assignment, role, level and manager changes with the ids they would write
+  # @param planned [Hash{String => Array}, nil] collects each person's assignment,
+  #   role, level and manager changes with the ids they write, or would write
   # @param org_graph [OrgGraph::Repository]
   # @param person_development [PersonDevelopment::CommandHandler]
   # @param cycles [AssessmentCycles::CommandHandler]
@@ -44,7 +44,7 @@ class OrgGraph::PersonDevelopmentFeed
                  cycles: AssessmentCycles::CommandHandler.new)
     @tenant = tenant
     @apply = apply
-    @planned = planned unless apply
+    @planned = planned
     @org_graph = org_graph
     @person_development = person_development
     @cycles = cycles

@@ -236,6 +236,46 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
       assert_not @tenant.reload.person_development_fed?
     end
 
+    should "roll back when the mapping changes after the preview, inside the apply" do
+      as_tenant do
+        @people.change_level(@ada.id, "6", **HIBOB)
+        create(:framework_level, role_id: role_id_of(@ada), ordinal: 7, code: "E7", title: "Principal SWE")
+      end
+      before = level_id_of(@ada)
+      confirmation = @cutover.run(apply: false, accept_feed: true).confirmation
+      tenant = @cutover.instance_variable_get(:@tenant)
+      feed = @cutover.method(:feed!)
+      @cutover.define_singleton_method(:feed!) do |report|
+        tenant.hris_config.map_title("Software Engineer", framework_role_code: "E", level_ordinal: 7)
+        tenant.save!
+        feed.call(report)
+      end
+
+      error = assert_raises(RuntimeError) { @cutover.run(apply: true, confirmation:, accept_feed: true) }
+
+      assert_match "#{@ada.id} changed since the dry run", error.message
+      assert_not @tenant.reload.person_development_fed?
+      assert_equal before, level_id_of(@ada)
+    end
+
+    should "roll back when a confirmed change resolves to nothing inside the apply" do
+      as_tenant { @people.change_level(@ada.id, "6", **HIBOB) }
+      before = level_id_of(@ada)
+      confirmation = @cutover.run(apply: false, accept_feed: true).confirmation
+      role = as_tenant { FrameworkState::Role.find_by!(role_id: role_id_of(@ada)) }
+      feed = @cutover.method(:feed!)
+      @cutover.define_singleton_method(:feed!) do |report|
+        role.update!(code: "SWE")
+        feed.call(report)
+      end
+
+      error = assert_raises(RuntimeError) { @cutover.run(apply: true, confirmation:, accept_feed: true) }
+
+      assert_match "#{@ada.id} changed since the dry run", error.message
+      assert_not @tenant.reload.person_development_fed?
+      assert_equal before, level_id_of(@ada)
+    end
+
     should "refuse a withdrawal or unassignment for someone who has not left, even when accepted" do
       ada_id = @ada.id
       feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false)
