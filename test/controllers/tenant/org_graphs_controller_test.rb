@@ -72,13 +72,13 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
         26.times { |i| structure.rename_unit(org[:platform], "Platform #{i}", effective_on: "2026-02-01") }
       end
 
-      pages = [ [ "2" ], { x: "1" } ].map do |activity_page|
+      pages = [ "2oops", "1001oops", [ "2" ], { x: "1" } ].map do |activity_page|
         get tenant_org_graph_path(unit: org[:platform]), params: { activity_page: }
         assert_response :success
         Nokogiri::HTML5(response.body).css("nav[aria-label='Activity pages'] a").map { [ it.text, it["href"] ] }
       end
 
-      assert_equal [ [ [ "Older", tenant_org_graph_path(unit: org[:platform], activity_page: 2) ] ] ] * 2, pages
+      assert_equal [ [ [ "Older", tenant_org_graph_path(unit: org[:platform], activity_page: 2) ] ] ] * 4, pages
     end
 
     should "show each member's title, allocation and HRIS level, and the same for the people in no team" do
