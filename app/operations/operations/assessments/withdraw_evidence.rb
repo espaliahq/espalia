@@ -27,7 +27,7 @@ class Operations::Assessments::WithdrawEvidence < Operations::Base
   def policy_check
     raise Pundit::NotAuthorizedError, "not linked to a person" if context.person.nil?
 
-    authorize evidence_item, :withdraw?, policy_class: EvidencePolicy
+    @evidence_item = find_authorized(EvidenceItem, params[:evidence_id], :withdraw?, policy_class: EvidencePolicy)
   end
 
   # @return [Hash] `{ evidence_id, status, withdrawn_at }` — confirmation
