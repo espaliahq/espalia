@@ -97,9 +97,11 @@ class OrgGraph::PeopleCutover
 
   # @param tenant [Tenant]
   # @param event_store [RailsEventStore::Client]
-  def initialize(tenant, event_store: Rails.configuration.event_store)
+  # @param correlation_id [String, nil] the run the events belong to, such as a first sync's
+  def initialize(tenant, event_store: Rails.configuration.event_store, correlation_id: nil)
     @tenant = tenant
     @event_store = event_store
+    @correlation_id = correlation_id
   end
 
   # @param apply [Boolean] commit the cut-over when it is clean; false rolls everything back
@@ -171,7 +173,7 @@ class OrgGraph::PeopleCutover
     failed = {}
     left_on_sources = Hash.new(0)
 
-    AuditMetadata.with(acting_via: :system, correlation_id: SecureRandom.uuid_v7) do
+    AuditMetadata.with(acting_via: :system, correlation_id: @correlation_id || SecureRandom.uuid_v7) do
       AuditMetadata.wrap_event_store do
         Person.where.not(id: recorded_ids).find_each do |person|
           facts = self.class.row_facts(person, on:)

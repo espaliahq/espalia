@@ -7,7 +7,10 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
   include RebuildLock
 
   setup do
+    # A tenant that synced before the Org Graph; Hris::FirstSyncTest covers a first sync.
     @tenant = create(:tenant, :with_hibob_config)
+    @tenant.hris_config.last_synced_at = 1.week.ago
+    @tenant.save!
     ActsAsTenant.current_tenant = @tenant
     @tenant.claim_hris_facts!
 
@@ -391,12 +394,12 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     should "update last_synced_at on the config" do
       adapter = build_adapter(@fixture["employees"])
 
-      assert_nil @tenant.hris_config.last_synced_at
+      synced_before = @tenant.hris_config.last_synced_at
 
       adapter.sync_people
       @tenant.reload
 
-      assert_not_nil @tenant.hris_config.last_synced_at
+      assert_operator @tenant.hris_config.last_synced_at, :>, synced_before
     end
 
     should "keep a role mapping an admin changed while the sync ran" do
@@ -455,6 +458,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         @tenant.hris_config = HrisConfig.new(
           provider: "hibob",
           sync_enabled: true,
+          last_synced_at: @tenant.hris_config.last_synced_at,
           # Intentionally no level_field_id — mode 1 only
           role_mappings: [
             HrisRoleMapping.new(hris_titles: [ "Software Engineer" ], framework_role_code: "E", level_ordinal: 7)
