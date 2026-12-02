@@ -103,6 +103,34 @@ class Tenant::OrgUnitDrawerSystemTest < ApplicationSystemTestCase
         assert_button "Add owner"
       end
     end
+
+    should "list a forgotten member with no Move or Remove, for an admin, an editor and an owner (#717)" do
+      brook, ada = @org.values_at(:brook, :ada)
+      editor, owner = ActsAsTenant.with_tenant(@tenant) do
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                         .add_unit_owner(@org[:platform], @org[:ezra].id, effective_on: Date.current)
+        brook.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+        [ FactoryBot.create(:tenant_user, tenant: @tenant, org_graph_editor: true, person: FactoryBot.create(:person, tenant: @tenant)).user,
+          FactoryBot.create(:tenant_user, tenant: @tenant, person: @org[:ezra]).user ]
+      end
+
+      { @admin_user => true, editor => true, owner => false }.each do |viewer, elsewhere|
+        Capybara.reset_session!
+        sign_in_as(viewer)
+        visit edit_tenant_org_unit_path(@org[:platform])
+
+        within("#org-unit-member-#{brook.id}") do
+          assert_text Person::FORMER_MEMBER
+          assert_no_button "Move"
+          assert_no_button "Remove"
+          assert_no_selector "select"
+        end
+        within("#org-unit-member-#{ada.id}") do
+          assert_selector "button[aria-label='Move Ada Quill']" if elsewhere
+          assert_selector "button[aria-label='Remove Ada Quill from Platform']"
+        end
+      end
+    end
   end
 
   context "at phone width" do
