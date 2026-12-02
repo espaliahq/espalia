@@ -464,11 +464,11 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       @structure.set_level_provider(level, "hibob", effective_on: "2026-01-01")
       @structure.create_unit(team, "Payments", level_id: level, effective_on: "2026-01-01", provider: "hibob", external_ref: "t-1")
 
-      assert_raises(RuntimeError, match: "hibob supplies this unit;") do
+      assert_raises(OrgGraph::ProviderRefused, match: "hibob supplies this unit; change its members there") do
         @handler.set_membership(@person_id, team, **HELD_BY_ESPALIA)
       end
       @handler.set_membership(@person_id, team, **PROVENANCE)
-      assert_raises(RuntimeError, match: "hibob supplies this unit;") do
+      assert_raises(OrgGraph::ProviderRefused, match: "hibob supplies this unit; change its members there") do
         @handler.end_membership(@person_id, team, **HELD_BY_ESPALIA)
       end
       assert_nothing_raised { @handler.end_membership(@person_id, team, **PROVENANCE) }
@@ -521,7 +521,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       should "still refuse a person the HRIS knows" do
         Person.find(@hand_added).update!(hris_source: "hibob", external_id: "hb-2")
 
-        assert_raises(RuntimeError, match: "hibob supplies this unit;") do
+        assert_raises(OrgGraph::ProviderRefused, match: "hibob supplies this unit; change its members there") do
           @handler.set_membership(@hand_added, @team, **HELD_BY_ESPALIA)
         end
       end
@@ -536,7 +536,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       @structure.create_unit(team, "Billing", level_id: teams, effective_on: "2026-01-01", provider: "hibob", external_ref: "t-1")
       @handler.set_membership(@person_id, squad, **HELD_BY_ESPALIA)
 
-      assert_raises(RuntimeError, match: "hibob supplies this unit;") do
+      assert_raises(OrgGraph::ProviderRefused, match: "hibob supplies this unit; change its members there") do
         @handler.move_membership(@person_id, squad, team, effective_on: "2026-12-01")
       end
     end
@@ -556,7 +556,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
         @handler.set_membership(@person_id, @squad, **HELD_BY_ESPALIA)
         empty_member_list
 
-        assert_raises(RuntimeError, match: "hibob supplies this unit;") do
+        assert_raises(OrgGraph::ProviderRefused, match: "hibob supplies this unit; change its members there") do
           @handler.move_membership(@person_id, @squad, @team, effective_on: "2026-12-01")
         end
       end
