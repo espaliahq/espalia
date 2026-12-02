@@ -40,6 +40,7 @@ class Views::Integrations::HrisView < Views::Base
   #   {Views::Integrations::HrisMappingModal}
   # @param sync_issues [Array<HrisSyncIssue::Row>]
   # @param first_sync_stopped [String, nil] {Tenant#hris_first_sync_stopped}
+  # @param login_issues [Array<HrisSyncIssue::LoginRow>]
   # @param can_edit_mappings [Boolean]
   # @param hris_connected [Boolean] whether the level field picker can read the HRIS
   # @param user [User, nil]
@@ -47,7 +48,7 @@ class Views::Integrations::HrisView < Views::Base
   # @param tenants [Array<Tenant>]
   def initialize(hris_config:, hris_secrets_stored:, person_rows:, role_mapping_rows:,
                  form_config: nil, can_edit_connection: false, errors: [],
-                 unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, mapping_options: {}, can_edit_mappings: false,
+                 unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, login_issues: [], mapping_options: {}, can_edit_mappings: false,
                  hris_connected: false, user: nil, current_tenant: nil, tenants: [])
     @hris_config = hris_config
     @hris_secrets_stored = hris_secrets_stored
@@ -59,6 +60,7 @@ class Views::Integrations::HrisView < Views::Base
     @unmapped_titles = unmapped_titles
     @sync_issues = sync_issues
     @first_sync_stopped = first_sync_stopped
+    @login_issues = login_issues
     @mapping_options = mapping_options
     @can_edit_mappings = can_edit_mappings
     @hris_connected = hris_connected
@@ -79,6 +81,7 @@ class Views::Integrations::HrisView < Views::Base
         configuration_section
         connection_settings_section if @can_edit_connection
         sync_issues_section
+        login_issues_section
         unmapped_titles_section
         role_mappings_section
         people_section
@@ -322,6 +325,45 @@ class Views::Integrations::HrisView < Views::Base
   end
 
   def unit_name(unit) = unit ? unit.name : "A unit no longer held"
+
+  def login_issues_section
+    return if @login_issues.empty?
+
+    div(id: "login-issues") do
+      render Components::Kit::SectionHeading.new(
+        "Sign-ins to settle",
+        subtitle: "People whose address changed when their login couldn't change with it. Until your platform " \
+                  "operator settles each one, that login can't sign in by its address."
+      )
+
+      render Components::Kit::Card.new(variant: :flush) do |card|
+        card.body do
+          div(class: "overflow-x-auto") do
+            table(class: "min-w-full text-sm") do
+              thead(class: "bg-subtle") do
+                tr do
+                  th_cell("Person")
+                  th_cell("First seen", hide_below_sm: true)
+                  th_cell("Last seen")
+                end
+              end
+              tbody(class: "divide-y divide-default") do
+                @login_issues.each { |row| login_issue_row(row) }
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  def login_issue_row(row)
+    tr(data: { login_issue: row.issue.person_id }) do
+      td_cell { span(class: "font-medium") { row.person.name } }
+      td_cell(hide_below_sm: true) { row.issue.first_seen_on.strftime("%-d %b %Y") }
+      td_cell { row.issue.last_seen_on.strftime("%-d %b %Y") }
+    end
+  end
 
   def unmapped_titles_section
     return if @unmapped_titles.empty?

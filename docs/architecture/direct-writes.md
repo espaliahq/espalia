@@ -39,6 +39,7 @@ That last check keeps a dead entry from holding a hole open. It is a text search
 - a projection writing a table another projection owns;
 - a projection writing a column its entry doesn't give it, or deleting rows of a table where it owns only columns;
 - a writer updating a column a projection owns, unless the file is among `column_writers`.
+- any write of a `model_columns` column that isn't the model's own save or create (`update_all`, `update_columns`, `insert_all`, raw SQL, or a projection), unless the file is among `model_column_bypass`. Use it for a column whose callbacks must run, such as `people.email`, which normalises the address and moves the person's login.
 
 A write a test makes itself is never checked. The check matches files, not lines, so moving code within a file doesn't break it. The system tests' writes are recorded too, including those the app server makes while a browser drives it, as it runs in the same process. To check everything locally, run the whole suite with `WRITE_CATALOGUE=1 bin/rails test:all`, then the check.
 

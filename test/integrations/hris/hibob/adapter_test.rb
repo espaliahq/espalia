@@ -297,6 +297,70 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert result[:errors].any? { |e| e[:external_id] == "bob-bad" }
     end
 
+    should "adopt a pre-existing Person whose email HiBob sends in other case" do
+      ActsAsTenant.with_tenant(@tenant) do
+        create(:person, tenant: @tenant, external_id: nil, hris_source: nil, email: "alice@example.com", name: "Old Alice")
+      end
+      employees = @fixture["employees"].map { it["email"] == "alice@example.com" ? it.merge("email" => "Alice@Example.com") : it }
+
+      result = build_adapter(employees).sync_people
+
+      assert_equal 1, result[:updated]
+      ActsAsTenant.with_tenant(@tenant) { assert_equal "bob-001", Person.find_by(email: "alice@example.com").external_id }
+    end
+
+    context "a person whose address HiBob changes" do
+      setup do
+        @account = create(:user, email: "alice@example.com", provider: "google_oauth2", uid: "google-uid-1")
+        ActsAsTenant.with_tenant(@tenant) do
+          person = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "bob-001", email: "alice@example.com")
+          create(:tenant_user, tenant: @tenant, user: @account, person:)
+        end
+        @employees = @fixture["employees"].map { it["id"] == "bob-001" ? it.merge("email" => "alice.smith@example.com") : it }
+      end
+
+      should "take their login to the new address" do
+        build_adapter(@employees).sync_people
+
+        assert_equal "alice.smith@example.com", @account.reload.email
+        assert_nil @account.uid
+      end
+
+      should "skip and report a person whose address changed while the sync ran, write none of their facts, and try again next sync" do
+        person = Person.find_by!(external_id: "bob-001")
+        person.update_columns(name: "Old Name", job_title: "Old Title")
+        stream = EventStreamNaming.person_stream(person.id, tenant: @tenant)
+        events_before = Rails.configuration.event_store.read.stream(stream).count
+        claims = Hris::Hibob::EmailClaims.new
+        claims.define_singleton_method(:taken?) do |candidate|
+          Person.where(id: candidate.id).update_all(email: "elsewhere@example.com") if candidate.id == person.id
+          false
+        end
+
+        result = Hris::Hibob::EmailClaims.stub(:new, claims) { build_adapter(@employees).sync_people }
+
+        assert_equal [ "bob-001" ], result[:errors].pluck(:external_id)
+        assert_match "changed while this was being saved", result[:errors].sole[:error]
+        person.reload
+        assert_equal [ "elsewhere@example.com", "Old Name", "Old Title" ], [ person.email, person.name, person.job_title ]
+        assert_equal events_before, Rails.configuration.event_store.read.stream(stream).count
+        assert_equal "alice@example.com", @account.reload.email
+
+        result = build_adapter(@employees).sync_people
+
+        assert_empty result[:errors]
+        person.reload
+        assert_equal [ "alice.smith@example.com", "Alice Smith", "Software Engineer" ], [ person.email, person.name, person.job_title ]
+      end
+
+      should "leave their login alone in a dry run" do
+        first_pass_rows(@employees, write: false)
+
+        assert_equal "alice@example.com", @account.reload.email
+        assert_equal "google-uid-1", @account.uid
+      end
+    end
+
     should "auto-link TenantUsers to Person records by email" do
       user = create(:user, email: "alice@example.com")
       ActsAsTenant.with_tenant(@tenant) do
@@ -422,6 +486,14 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
                     { "id" => "2718", "email" => "new@example.com" } ]
 
       assert_equal %w[1618 3141], read_department(employees).keys
+    end
+
+    should "count an email another row holds, in any case, as held" do
+      create(:person, tenant: @tenant, hris_source: "hibob", external_id: "1618", email: "old@example.com")
+      create(:person, tenant: @tenant, email: "new@example.com")
+      employees = [ { "id" => "1618", "email" => "New@Example.com" } ]
+
+      assert_empty read_department(employees)
     end
 
     should "keep a held person's email when HiBob leaves it out" do

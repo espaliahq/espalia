@@ -1,0 +1,286 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
+  include OrgGraphFixture
+
+  STRUCTURE_EVENTS = %w[
+    TaxonomyDefined LevelProviderSet FactProviderSet UnitCreated UnitKindChanged UnitOwnerAdded UnitOwnerRemoved
+    UnitRenamed UnitMoved UnitRetired UnitHandedOver UnitSucceeded
+  ].map { "OrgGraph::Events::#{it}".constantize }.freeze
+
+  setup do
+    @tenant = create(:tenant)
+    @org = build_org_graph(@tenant)
+    @event_store = Rails.configuration.event_store
+    @cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 8, max_entry_bytes: 16.megabytes)
+  end
+
+  teardown { ActsAsTenant.current_tenant = nil }
+
+  context "a load from an entry" do
+    should "equal a full replay after every kind of event, applied a few at a time" do
+      crew, guild, spare, succession = Array.new(4) { SecureRandom.uuid_v7 }
+      steps = [
+        -> { structure.rename_unit(@org[:payments], "Payments Core", effective_on: "2026-02-01") },
+        -> { structure.move_unit(@org[:payments], @org[:platform], effective_on: "2026-02-02") },
+        lambda do
+          structure.add_unit_owner(@org[:platform], @org[:ada].id, effective_on: "2026-02-03")
+          structure.remove_unit_owner(@org[:platform], @org[:ada].id, effective_on: "2026-02-04")
+        end,
+        -> { structure.set_fact_provider("cost_centre", "hibob", effective_on: "2026-02-05") },
+        lambda do
+          structure.add_level(crew, "Crew", parent_ids: [ @org[:team] ], effective_on: "2026-02-06")
+          structure.change_unit_kind(@org[:payments], crew, effective_on: "2026-02-07")
+        end,
+        lambda do
+          structure.create_unit(guild, "Guild", level_id: @org[:squad], parent_id: @org[:checkout], effective_on: "2026-02-08")
+          structure.record_succession(succession, predecessor_ids: [ guild ], successor_ids: [ @org[:payments] ],
+                                                  effective_on: "2026-02-09", retire_predecessors: true)
+        end,
+        lambda do
+          structure.create_unit(spare, "Spare", level_id: @org[:squad], parent_id: @org[:platform], effective_on: "2026-02-10")
+          structure.retire_unit(spare, effective_on: "2026-02-11")
+        end,
+        lambda do
+          matches = { @org[:platform] => "team-1", @org[:checkout] => "team-2" }
+          structure.hand_over_level(@org[:team], "hibob", field: "work.team", matches:, effective_on: "2026-03-01")
+        end,
+        -> { structure.hand_back_level(@org[:team], effective_on: "2026-03-02") }
+      ]
+
+      as_tenant do
+        load_and_compare
+        steps.each_with_index do |step, index|
+          step.call
+          @cache.stub(:replay, ->(*) { flunk "step #{index + 1} replayed in full" }) { load_and_compare }
+          assert_equal stream_version, @cache.version_for(stream), "the entry moves on after step #{index + 1}"
+        end
+      end
+
+      written = as_tenant { @event_store.read.stream(stream).map(&:class).uniq }
+      assert_empty STRUCTURE_EVENTS - written, "every kind of structure event is applied from an entry"
+    end
+
+    should "leave the entry alone when the caller changes its copy or runs a dry run" do
+      as_tenant do
+        first = @cache.load(@event_store, stream)
+        first.instance_variable_get(:@units).clear
+        first.removal_refusal(@org[:squad])
+
+        load_and_compare
+      end
+    end
+  end
+
+  context "the structure repository" do
+    setup { @repository = OrgGraph::Repository.new(structure_cache: @cache) }
+
+    should "store at the version it loaded, so the next load reads the new event" do
+      as_tenant do
+        @repository.load_structure
+        @repository.with_structure { it.rename_unit(@org[:platform], "Platform Core", effective_on: "2026-02-01") }
+
+        assert_equal "Platform Core", @repository.load_structure.unit(@org[:platform]).name
+        assert_equal stream_version, @cache.version_for(stream)
+        load_and_compare
+      end
+    end
+
+    should "still refuse a write that another landed before" do
+      as_tenant do
+        stale = @repository.load_structure
+        structure.rename_unit(@org[:platform], "Platform Core", effective_on: "2026-02-01")
+        stale.rename_unit(@org[:checkout], "Checkout Core", effective_on: "2026-02-01")
+
+        assert_raises(RubyEventStore::WrongExpectedEventVersion) do
+          @event_store.with_metadata(tenant_id: @tenant.id) { AggregateRoot::Repository.new(@event_store).store(stale, stream) }
+        end
+      end
+    end
+  end
+
+  context "the entries" do
+    should "be one per tenant, so one tenant's change never reaches another" do
+      other = create(:tenant)
+      other_org = build_org_graph(other)
+      as_tenant { @cache.load(@event_store, stream) }
+      ActsAsTenant.with_tenant(other) { @cache.load(@event_store, EventStreamNaming.org_structure_stream) }
+
+      as_tenant { structure.rename_unit(@org[:platform], "Platform Core", effective_on: "2026-02-01") }
+
+      ActsAsTenant.with_tenant(other) do
+        assert_equal "Platform", @cache.load(@event_store, EventStreamNaming.org_structure_stream).unit(other_org[:platform]).name
+      end
+      as_tenant { assert_equal "Platform Core", @cache.load(@event_store, stream).unit(@org[:platform]).name }
+    end
+
+    should "be replaced only by one strictly newer" do
+      as_tenant do
+        @cache.load(@event_store, stream)
+        older = full_replay
+        older.version = older.version - 1
+
+        @cache.send(:keep, stream, older, SecureRandom.uuid)
+
+        assert_equal stream_version, @cache.version_for(stream)
+      end
+    end
+
+    should "drop the least recently loaded tenant beyond the limit" do
+      cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 1, max_entry_bytes: 16.megabytes)
+      other = create(:tenant)
+      build_org_graph(other)
+      as_tenant { cache.load(@event_store, stream) }
+      ActsAsTenant.with_tenant(other) { cache.load(@event_store, EventStreamNaming.org_structure_stream) }
+
+      as_tenant { assert_nil cache.version_for(stream) }
+    end
+  end
+
+  context "a full replay instead" do
+    should "follow when the entry's event no longer sits at its position" do
+      as_tenant do
+        @cache.load(@event_store, stream)
+        held = @cache.instance_variable_get(:@entries)[stream]
+        @cache.instance_variable_get(:@entries)[stream] = held.with(version: held.version - 1)
+
+        assert_no_reports { load_and_compare }
+      end
+    end
+
+    should "follow, unreported, when the entry's event is gone" do
+      as_tenant do
+        @cache.load(@event_store, stream)
+        held = @cache.instance_variable_get(:@entries)[stream]
+        @cache.instance_variable_get(:@entries)[stream] = held.with(event_id: SecureRandom.uuid)
+
+        assert_no_reports { load_and_compare }
+      end
+    end
+
+    should "follow, reported, when loading from the entry fails" do
+      as_tenant do
+        @cache.load(@event_store, stream)
+        structure.rename_unit(@org[:platform], "Platform Core", effective_on: "2026-02-01")
+
+        reported = []
+        Rails.error.stub(:report, ->(error, **) { reported << error }) do
+          Marshal.stub(:load, ->(*) { raise TypeError, "unreadable" }) { load_and_compare }
+        end
+
+        assert_equal [ TypeError ], reported.map(&:class)
+      end
+    end
+
+    should "not follow a database error, which reaches the caller" do
+      as_tenant do
+        @cache.load(@event_store, stream)
+
+        @event_store.stub(:position_in_stream, ->(*) { raise ActiveRecord::QueryCanceled, "canceling statement" }) do
+          @cache.stub(:replay, ->(*) { flunk "replayed over a database error" }) do
+            assert_raises(ActiveRecord::QueryCanceled) { @cache.load(@event_store, stream) }
+          end
+        end
+      end
+    end
+
+    should "be every load, reported, when the aggregate can't be dumped" do
+      as_tenant do
+        reported = []
+        loaded = Rails.error.stub(:report, ->(error, **) { reported << error }) do
+          Marshal.stub(:dump, ->(*) { raise TypeError, "no _dump_data is defined for class Proc" }) { @cache.load(@event_store, stream) }
+        end
+
+        assert_equal state(full_replay), state(loaded)
+        assert_nil @cache.version_for(stream)
+        assert_equal [ TypeError ], reported.map(&:class)
+      end
+    end
+
+    should "be every load when the aggregate is over the size limit" do
+      cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 8, max_entry_bytes: 1.kilobyte)
+      as_tenant do
+        assert_equal state(full_replay), state(cache.load(@event_store, stream))
+        assert_nil cache.version_for(stream)
+      end
+    end
+
+    should "be every load when the cache is off" do
+      cache = OrgGraph::StructureCache.new(enabled: false, max_tenants: 8, max_entry_bytes: 16.megabytes)
+      as_tenant do
+        loaded = cache.load(@event_store, stream)
+
+        assert_equal state(full_replay), state(loaded)
+        assert_equal stream_version, loaded.version
+        assert_nil cache.version_for(stream)
+      end
+    end
+
+    should "be the first load of an empty stream, which keeps nothing" do
+      ActsAsTenant.with_tenant(create(:tenant)) do
+        loaded = @cache.load(@event_store, EventStreamNaming.org_structure_stream)
+
+        assert_equal(-1, loaded.version)
+        assert_nil @cache.version_for(EventStreamNaming.org_structure_stream)
+      end
+    end
+  end
+
+  should "keep only structure events that carry nothing a person can ask to forget" do
+    STRUCTURE_EVENTS.each do |event_class|
+      fields = event_class.respond_to?(:shreddable_fields) ? event_class.shreddable_fields : {}
+      assert_empty fields, "#{event_class} declares shreddable fields, which a kept entry would outlive"
+    end
+  end
+
+  should "be on by default and off when the environment says so at boot" do
+    assert_equal "true", booted_with(nil)
+    assert_equal "false", booted_with("off")
+  end
+
+  private
+
+  def as_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
+
+  def structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+
+  def stream = EventStreamNaming.org_structure_stream
+
+  def stream_version = @event_store.read.stream(stream).count - 1
+
+  def full_replay = AggregateRoot::Repository.new(@event_store).load(OrgGraph::StructureAggregate.new, stream)
+
+  def load_and_compare
+    loaded = @cache.load(@event_store, stream)
+    expected = full_replay
+
+    assert_equal expected.version, loaded.version
+    assert_empty loaded.unpublished_events.to_a
+    assert_equal state(expected), state(loaded)
+  end
+
+  def booted_with(switch)
+    env = { "RAILS_ENV" => "test", "ORG_GRAPH_STRUCTURE_CACHE" => switch }
+    script = "print Rails.configuration.x.org_graph_structure_cache[:enabled]"
+    output = IO.popen(env, [ Rails.root.join("bin/rails").to_s, "runner", script ], chdir: Rails.root, err: File::NULL, &:read)
+    assert_predicate $CHILD_STATUS, :success?
+    output
+  end
+
+  def assert_no_reports(&)
+    Rails.error.stub(:report, ->(error, **) { flunk "reported #{error.class}" }, &)
+  end
+
+  # Every instance variable, all the way down, without object ids.
+  def state(value)
+    case value
+    when Hash then value.to_h { [ state(it[0]), state(it[1]) ] }
+    when Array then value.map { state(it) }
+    when Struct, Data then [ value.class.name, state(value.to_h) ]
+    when String, Symbol, Numeric, Date, Time, true, false, nil then value
+    else [ value.class.name, value.instance_variables.sort.to_h { [ it, state(value.instance_variable_get(it)) ] } ]
+    end
+  end
+end

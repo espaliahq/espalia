@@ -288,16 +288,24 @@ class OrgGraph::Forgetting
   # locked though only the settings are read.
   #
   # Lock order: the sync lock, the settings (shared), the tenant row
-  # (shared), the person's row, their accounts' rows, the Org Graph stream,
-  # the plan keys, then the grants lock and only after it the person's
-  # tenant_users rows. A link, a role change and a sign-in take the grants
-  # lock before any tenant_users row, so none waits on an erase in a cycle.
+  # (shared), the Org Graph structure (shared), the person's Org Graph
+  # stream, the person's row, their accounts' rows, the plan keys, then the
+  # grants lock and only after it the person's tenant_users rows. Every
+  # write to a person's facts takes the structure and their stream before it
+  # writes their row, so it and an erase wait on each other in that order.
+  # The tenant row comes before the structure because a first sign-in
+  # (TenantUser#ensure_person!) locks the tenant row, then takes the
+  # structure and the new person's stream. The structure is held until this
+  # person is done, so a structure command waits for them; {#forget_due}
+  # commits each person before the next.
+  # A link, a role change and a sign-in take the grants lock before any
+  # tenant_users row, so none waits on an erase in a cycle.
   # Provisioning takes the person's row, then the account, then the grants
   # lock, so the accounts come before the grants lock here too. The grants
   # lock comes last, so an erase holds it only for the unlink and the commit.
   # A suggestion write holds the person's row key-share before its own locks
   # (PersonDevelopment::SuggestionWrites). The erase's PersonForgotten event
-  # closes the person's pending suggestion rows after the Org Graph stream,
+  # closes the person's pending suggestion rows after the person's row,
   # still inside this transaction, and no suggestion command reaches those rows
   # without first waiting on the person's row. A framework publish re-keys the
   # rows without it; should the two deadlock, Postgres cancels one, and its
@@ -308,6 +316,7 @@ class OrgGraph::Forgetting
         hold_off_syncs
         lock_settings
         raise ScheduleTurnedOff if scheduled && !TenantRetentionSetting.scheduled?(@tenant)
+        lock_org_graph(person_id)
         person = Person.lock.find(person_id)
         next false if person.forgotten?
         if reason == "retention" && !due?(person_id, on)
@@ -380,6 +389,12 @@ class OrgGraph::Forgetting
     Tenant.lock("FOR SHARE").find(@tenant.id)
   end
 
+  def lock_org_graph(person_id)
+    repository = OrgGraph::Repository.new
+    repository.lock_structure(shared: true)
+    repository.lock_person(person_id)
+  end
+
   # A person's link can't change while their row is held, so these are the
   # logins the grants lock will unlink.
   def lock_logins(person_id)
@@ -392,6 +407,7 @@ class OrgGraph::Forgetting
     digest = self.class.digest(@tenant, person.hris_source, person.external_id) if person.external_id.present?
     person.update_columns(name: Person::FORMER_MEMBER, email: nil, external_id: nil, hris_raw_data: nil,
                           forgotten_external_id_digest: digest, forgotten_at: now, updated_at: now)
+    HrisSyncIssue.remove_login_rows(person_id: person.id)
     accounts = AuditMetadata.wrap_event_store { AccountGrants::CommandHandler.new.unlink_forgotten(person.id) }
     logins = TenantUser.where(id: accounts).where.not(user_id: nil).pluck(:user_id)
     raise AccountsChanged unless (logins - locked.map(&:id)).empty?

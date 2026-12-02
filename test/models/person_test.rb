@@ -17,6 +17,10 @@ class PersonTest < ActiveSupport::TestCase
     should validate_presence_of(:email)
     should validate_presence_of(:name)
 
+    should "store the address in lower case, without spaces" do
+      assert_equal "ada@example.com", build(:person, email: " Ada@Example.COM ").email
+    end
+
     should "need no email once forgotten" do
       assert build(:person, name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current).valid?
     end

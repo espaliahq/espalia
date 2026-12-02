@@ -49,4 +49,54 @@ class WriteCatalogueTest < ActiveSupport::TestCase
 
     assert_equal %w[x], set_columns(sql)
   end
+
+  should "tell a model's save from update_all and update_columns" do
+    WriteCatalogue.send(:track_model_saves)
+    person = create(:person)
+    seen = []
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+      seen << WriteCatalogue.model_save?("people") if payload[:sql].start_with?("UPDATE")
+    end
+
+    person.update!(name: "Saved")
+    Person.where(id: person.id).update_all(name: "Raw")
+    person.update_columns(name: "Columns")
+    WriteCatalogue.saving("tenant_users") { Person.where(id: person.id).update_all(name: "Inside another save") }
+
+    assert_equal [ true, false, false, false ], seen
+  ensure
+    ActiveSupport::Notifications.unsubscribe(subscriber)
+  end
+
+  should "not mark a raw write a save's callback makes on the same table" do
+    WriteCatalogue.send(:track_model_saves)
+    person = create(:person)
+    person.singleton_class.before_update { Person.where(id:).update_all(name: "From a callback") }
+    seen = []
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+      seen << [ payload[:sql][/\A(UPDATE|INSERT INTO) "people"/], WriteCatalogue.model_save?("people") ] if payload[:sql].match?(/\A(UPDATE|INSERT INTO) "people"/)
+    end
+
+    person.update!(name: "Saved")
+    create(:person)
+
+    assert_equal [ [ 'UPDATE "people"', false ], [ 'UPDATE "people"', true ], [ 'INSERT INTO "people"', true ] ], seen
+  ensure
+    ActiveSupport::Notifications.unsubscribe(subscriber)
+  end
+
+  should "leave the hook that marks a model's save out of the write's frames" do
+    WriteCatalogue.send(:track_model_saves)
+    person = create(:person)
+    frames = nil
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+      frames ||= WriteCatalogue.send(:our_frames) if payload[:sql].start_with?("UPDATE")
+    end
+
+    person.update!(name: "Saved")
+
+    assert_not_includes frames.map(&:path), Rails.root.join("test/support/write_catalogue.rb").to_s
+  ensure
+    ActiveSupport::Notifications.unsubscribe(subscriber)
+  end
 end

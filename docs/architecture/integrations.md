@@ -254,7 +254,7 @@ Devise + OmniAuth. Tenant-level SSO config stored in `Tenant.sso_config` (planne
 Implemented today as a single global "Continue with Google" option on the sign-in page — not yet per-tenant SSO. The flow:
 
 1. `omniauth-google-oauth2` strategy registered in [config/initializers/devise.rb](../../config/initializers/devise.rb); callback is `/users/auth/google_oauth2/callback`.
-2. `User.from_google_omniauth(auth)` ([app/models/user.rb](../../app/models/user.rb)) refuses unverified emails, then resolves the identity in this order: `provider/uid` match → `email` match (backfills `provider`/`uid`) → cross-tenant `Person` lookup. When only a `Person` matches, a `User` AND its linking `TenantUser` are created in one transaction so the new identity lands in a usable tenant.
+2. `User.from_google_omniauth(auth)` ([app/models/user.rb](../../app/models/user.rb)) refuses unverified emails, then resolves the identity in this order: `provider/uid` match → `email` match (backfills `provider`/`uid`) → cross-tenant `Person` lookup. An `email` match is refused with `:account_needs_attention` while the login's address isn't its own person's (`User#address_disputed?`); the person is told to contact an admin. When only a `Person` matches, a `User` AND its linking `TenantUser` are created in one transaction so the new identity lands in a usable tenant.
 3. [`Users::OmniauthCallbacksController#google_oauth2`](../../app/controllers/users/omniauth_callbacks_controller.rb) translates the result into a Devise session or a flash refusal.
 
 Credentials live under `google:` in `config/credentials.yml.enc`. The strategy is always registered (with placeholder values if credentials are absent) so the OmniAuth middleware is installed in test and fresh-dev environments.

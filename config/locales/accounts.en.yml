@@ -1,0 +1,12 @@
+en:
+  activerecord:
+    errors:
+      models:
+        person:
+          attributes:
+            email:
+              changed_meanwhile: "changed while this was being saved. It is left as it is, for the next sync to try again"
+        user:
+          attributes:
+            base:
+              needs_attention: "We can't reset the password for this account right now. Please contact your administrator."
