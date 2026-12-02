@@ -6,6 +6,7 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
   include OrgGraphFixture
 
   setup do
+    travel_to Time.zone.parse("2026-11-01 09:00")
     @tenant = create(:tenant)
     @org = build_org_graph(@tenant)
     @user = create(:user)
@@ -151,13 +152,13 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
 
   context "with a reporting-line change above an owner" do
     setup do
+      travel 1.hour
       as_tenant do
         OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
                                          .add_unit_owner(@org[:checkout], @org[:brook].id, effective_on: "2026-01-05")
         handler.apply_facts(@org[:brook].id, provider: "espalia", effective_on: "2026-01-05", manager_id: @org[:ezra].id)
         handler.apply_facts(@org[:brook].id, provider: "espalia", effective_on: "2026-03-01", manager_id: @org[:ada].id)
       end
-      travel_to Time.zone.parse("2026-11-01 09:00")
     end
 
     should "name whose line changed and who supplied it, with the reason it can't change back here" do
