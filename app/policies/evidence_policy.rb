@@ -83,6 +83,12 @@ class EvidencePolicy < ApplicationPolicy
   # @return [Boolean]
   def remove_link? = can_manage_links?
 
+  # Whether the viewer may open the edit form: to change the content, or
+  # only where it is linked.
+  #
+  # @return [Boolean]
+  def edit? = update? || add_link?
+
   private
 
   # Author + the assessee + anyone in their manager hierarchy + an active

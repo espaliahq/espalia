@@ -21,7 +21,7 @@ class Operations::Assessments::DismissEvidenceSuggestion < Operations::Base
   def policy_check
     raise Pundit::NotAuthorizedError, "not linked to a person" if context.person.nil?
 
-    authorize evidence_item, :add_link?, policy_class: EvidencePolicy
+    authorize_suggestion!
   end
 
   # @return [Hash] the dismissed suggestion

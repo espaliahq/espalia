@@ -22,7 +22,7 @@ class Operations::Assessments::RequestEvidence < Operations::Base
   def policy_check
     raise Pundit::NotAuthorizedError, "not linked to a person" if context.person.nil?
 
-    authorize assignment, :request?, policy_class: EvidenceRequestPolicy
+    @assignment = find_authorized(PersonFrameworkAssignment, params[:assignment_id], :request?, policy_class: EvidenceRequestPolicy)
   end
 
   # @return [Hash] { request_id, requestee_person_id, capability_stable_id, level_ordinal, status }

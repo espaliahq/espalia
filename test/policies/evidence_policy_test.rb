@@ -222,6 +222,43 @@ class EvidencePolicyTest < ActiveSupport::TestCase
     end
   end
 
+  context "edit?" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        @author = create(:person, tenant: @tenant, name: "Author")
+        @item = create(:evidence_item, tenant: @tenant, person_id: @assessee.id,
+          framework_id: @assignment.framework_id, author: @author)
+        create(:manager_assessment_delegation,
+          tenant: @tenant, person_id: @assessee.id, framework_id: @assignment.framework_id,
+          delegate_person_id: @peer.id, granted_by_id: @manager.id, status: "active")
+      end
+    end
+
+    should "open the form to the author, the assessee, their managers and an active delegate" do
+      [ @author, @assessee, @manager, @ceo, @peer ].each do |person|
+        @ctx = ctx_for(person)
+        assert policy(@item).edit?, person.name
+      end
+    end
+
+    should "refuse an admin and a member with no tie to the item" do
+      ActsAsTenant.with_tenant(@tenant) do
+        admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant))
+        @ctx = AuthorizationContext.new(user: admin.user, tenant_user: admin, person: admin.person)
+        assert_not policy(@item).edit?
+      end
+      @ctx = ctx_for(ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) })
+      assert_not policy(@item).edit?
+    end
+
+    should "keep the form open to the author of a withdrawn item, for its links" do
+      ActsAsTenant.with_tenant(@tenant) { @item.update!(link_status: "withdrawn", withdrawn_at: Time.current) }
+      @ctx = ctx_for(@author)
+      assert_not policy(@item).update?
+      assert policy(@item).edit?
+    end
+  end
+
   context "with no person" do
     setup do
       user = create(:user)
