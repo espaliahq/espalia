@@ -8,7 +8,8 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "types aren't the HRIS's to use, so the sync left the unit where it was. Each issue names " \
               "the unit, the parent the HRIS gave it and the unit whose structure that is, by id and " \
               "name, with the days a sync first and last read it. An issue clears once a sync no longer " \
-              "reads it. Admins only."
+              "reads it. sync_refused is null unless the sync is off for this organisation; then it holds " \
+              "the notice the HRIS page shows and the runbooks it names, in order. Admins only."
   category :read
   approval :none
 
@@ -18,10 +19,16 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
 
   # @return [Hash] the issues
   def perform
-    { issues: HrisSyncIssue.rows.map { |row| issue_payload(row) } }
+    { issues: HrisSyncIssue.rows.map { |row| issue_payload(row) }, sync_refused: }
   end
 
   private
+
+  def sync_refused
+    tenant = ActsAsTenant.current_tenant
+    refusal = Hris::SyncRefused.for(tenant) if tenant.hris_config.configured?(tenant)
+    { message: refusal.message, runbooks: refusal.runbooks } if refusal
+  end
 
   def issue_payload(row)
     issue = row.issue
