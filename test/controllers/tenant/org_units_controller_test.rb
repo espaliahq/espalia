@@ -482,6 +482,105 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  # Dot reports to Hale, who owns nothing and edits nothing (#632). Hale sees
+  # every unit and places Dot, and only Dot.
+  context "as Dot's manager, who is neither an admin nor an editor" do
+    setup do
+      @manager_user = create(:user)
+      ActsAsTenant.with_tenant(@tenant) do
+        manager = create(:person, tenant: @tenant, name: "Hale Brindle")
+        create(:tenant_user, tenant: @tenant, user: @manager_user, person: manager, role: :member)
+        @org[:dot].update!(manager:)
+      end
+      sign_in @manager_user
+    end
+
+    should "open any unit's drawer, linking only their report and showing no allocation" do
+      get edit_tenant_org_unit_path(@org[:checkout])
+      assert_response :success
+      assert_includes drawer.text, "Tech lead"
+      assert_not_includes drawer.text, "50%"
+      assert_select "#org-graph-drawer a[href^='#{tenant_org_person_path(@org[:brook])}']", count: 0
+
+      get edit_tenant_org_unit_path(@org[:payments])
+      assert_select "#org-graph-drawer a[href^='#{tenant_org_person_path(@org[:dot])}']", count: 1
+      assert_not_includes drawer.text, "100%"
+      assert_select "form[action='#{tenant_org_unit_member_path(@org[:payments], @org[:dot].id)}']", count: 2
+    end
+
+    should "find only their own reports as candidates" do
+      get candidates_tenant_org_unit_path(@org[:platform], q: "e")
+
+      frame = Nokogiri::HTML5(response.body).at_css("turbo-frame#member-candidates")
+      assert_includes frame.text, "Dot Fennick"
+      assert_not_includes frame.text, "Ezra Pell"
+      assert_not_includes frame.text, "Engineer"
+    end
+
+    should "not offer a report who was forgotten" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @org[:ezra].update!(manager: @org[:dot].manager)
+        @org[:ezra].update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+      end
+
+      get candidates_tenant_org_unit_path(@org[:platform], q: "former")
+
+      assert_not_includes Nokogiri::HTML5(response.body).at_css("turbo-frame#member-candidates").text, Person::FORMER_MEMBER
+    end
+
+    should "offer no move or end for a report who has left, and refuse one" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @org[:ezra].update!(manager: @org[:dot].manager)
+        @org[:dot].update!(status: "inactive")
+      end
+
+      get edit_tenant_org_unit_path(@org[:payments])
+      assert_select "form[action='#{tenant_org_unit_member_path(@org[:payments], @org[:dot].id)}']", count: 0
+
+      delete tenant_org_unit_member_path(@org[:payments], @org[:dot].id)
+      assert_redirected_to edit_tenant_org_unit_path(@org[:payments])
+      assert_equal "Only a tenant admin, an Org Graph editor, Dot Fennick's manager chain while they're active or an owner " \
+                   "of Payments or a unit above it, or anyone above them in the reporting line can change this membership",
+                   flash[:drawer_alert]
+      assert ActsAsTenant.with_tenant(@tenant) { OrgMembership.exists?(person_id: @org[:dot].id, unit_id: @org[:payments]) }
+    end
+
+    should "add their report to a unit they have no rights over, without an allocation" do
+      get edit_tenant_org_unit_path(@org[:platform])
+      assert_select "input[name='role']"
+      assert_select "input[name='allocation']", count: 0
+
+      post tenant_org_unit_members_path(@org[:platform]), params: { person_ids: [ @org[:dot].id ], role: "Reviewer", allocation: "50" }
+
+      assert_nil flash[:drawer_alert]
+      assert_equal [ "Reviewer", nil ], [ membership(:dot, :platform).role, membership(:dot, :platform).allocation ]
+    end
+
+    should "not place, move or remove anyone else" do
+      before = Rails.configuration.event_store.read.count
+      post tenant_org_unit_members_path(@org[:platform]), params: { person_ids: [ @org[:ezra].id ] }
+      assert_match REFUSAL, flash[:drawer_alert]
+      patch tenant_org_unit_member_path(@org[:platform], @org[:ada].id), params: { unit_id: @org[:payments] }
+      delete tenant_org_unit_member_path(@org[:checkout], @org[:cyril].id)
+
+      assert_nil membership(:ezra, :platform)
+      assert membership(:ada, :platform)
+      assert membership(:cyril, :checkout)
+      assert_equal before, Rails.configuration.event_store.read.count
+    end
+
+    should "not rename, own or reshape a unit" do
+      patch tenant_org_unit_path(@org[:payments]), params: { org_unit: { name: "Billing" } }
+      post tenant_org_unit_owners_path(@org[:payments]), params: { person_ids: [ @org[:dot].id ] }
+      get new_tenant_org_unit_retirement_path(@org[:payments])
+      assert_select "form[action='#{tenant_org_unit_retirement_path(@org[:payments])}']", count: 0
+      assert_select "#org-unit-step-blocked", count: 1
+
+      assert_equal "Payments", unit(:payments).name
+      assert_empty unit(:payments).own_owners
+    end
+  end
+
   context "as a tenant member" do
     setup { sign_in @member_user }
 

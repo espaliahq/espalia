@@ -20,6 +20,16 @@ module OrgPersonDrawer
     redirect_to tenant_org_graph_path(unit: unit_param, **comparison_params), alert: "That person isn't in this workspace."
   end
 
+  # Someone who opens the Units view and is an admin, an editor, or in the
+  # person's manager chain. Anyone else is
+  # refused alike, so the drawer doesn't say who exists.
+  def authorize_person!
+    authorize :org_graph, :show_units?
+    return if policy(:org_graph).show_person?(@person)
+
+    raise Pundit::NotAuthorizedError, query: :show_person?, record: :org_graph, policy: policy(:org_graph)
+  end
+
   # The unit open behind the drawer, kept so closing returns to it.
   def unit_param = params[:unit].presence
 

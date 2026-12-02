@@ -33,12 +33,18 @@ class Tenant::OrgUnitsController < ApplicationController
   # GET /tenant/org_graph/units/:id/candidates?q=
   #
   # The person picker's typeahead for owners and members: active people in
-  # the tenant. Job titles are for admins and editors.
+  # the tenant, or, for a viewer who may place people here only as their
+  # manager, their own reports. Job titles are for admins and editors.
   def candidates
     authorize :org_graph, :show_units?
+    org_graph = policy(:org_graph)
+    among = if org_graph.edit_unit?(@unit) then Person.all
+    elsif org_graph.manages_someone? then pundit_user.person.all_reports.remembered
+    else Person.none
+    end
     render Views::Shared::PersonPickerCandidatesFrame.new(
       frame_id: params[:frame].presence_in(%w[owner-candidates member-candidates]) || "member-candidates",
-      entries: OrgGraph::PersonCandidates.new.search(params[:q], titles: policy(:org_graph).edit_structure?),
+      entries: OrgGraph::PersonCandidates.new.search(params[:q], titles: org_graph.edit_structure?, among:),
       query: params[:q].presence
     ), layout: false
   end
