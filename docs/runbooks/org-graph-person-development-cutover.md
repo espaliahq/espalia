@@ -36,7 +36,7 @@ No deploy step: the change adds one nullable column and no projection.
    bin/rails "org_graph:person_development:cut_over[<tenant id>,<confirmation>]"
    ```
 
-   It recomputes the changes and refuses unless the same people would have their managers cleared or be offboarded, and nothing unexpected appeared. If it refuses, dry-run it again and check the new ids. It ends `fed from the Org Graph: yes` once it has made those changes and kept the cut-over.
+   It recomputes the changes, reading each person's Org Graph stream again, and refuses unless the same people would have their managers cleared or be offboarded, and nothing unexpected appeared. Someone who returned since the dry run no longer counts as a leaver, so the apply refuses. A confirmation from an earlier dry run, including one printed before leavers were counted, no longer matches, so dry-run again. If it refuses, dry-run it again and check the new ids. It ends `fed from the Org Graph: yes` once it has made those changes and kept the cut-over.
 
 4. Run a sync. The job log's `person_development=` lists what the handler did during the sync, and a `[OrgGraph::PersonDevelopmentSweep]` line follows with the sweep's counts. Both should be empty for a tenant whose people did not change, with `errors` at 0.
 

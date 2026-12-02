@@ -139,6 +139,18 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
         assert_not AssessmentCycleEnrollment.active.exists?(person_id: leavers)
       end
     end
+
+    should "refuse when a leaver returns after the dry run" do
+      confirmation = @cutover.run(apply: false).confirmation
+      as_tenant { @people.return_to_work(@cy.id, provider: "hibob", effective_on: "2026-09-01") }
+
+      report = @cutover.run(apply: true, confirmation:)
+
+      assert_equal({ leaver_withdraw: [ @dee.id ], leaver_unassign: [ @dee.id ] }, report.changes.slice(*OrgGraph::PersonDevelopmentCutover::EXPECTED))
+      assert_match "not the ones confirmed", report.refusal
+      assert_not @tenant.reload.person_development_fed?
+      as_tenant { assert PersonFrameworkAssignment.exists?(person_id: @cy.id) }
+    end
   end
 
   should "refuse a withdrawal or unassignment for someone who has not left" do
