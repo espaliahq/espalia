@@ -136,6 +136,8 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
 
     context "POST /integrations/hris/sync" do
       should "enqueue HrisSyncJob and redirect with notice" do
+        @tenant.update!(person_development_fed_at: Time.current)
+
         assert_enqueued_with(job: HrisSyncJob) do
           post sync_tenant_integration_path("hris")
         end
@@ -156,6 +158,54 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         assert_redirected_to tenant_integration_path("hris")
         follow_redirect!
         assert_includes response.body, "not fully configured"
+      end
+
+      should "refuse in plain words while the Org Graph does not feed Person Development" do
+        assert_no_enqueued_jobs only: HrisSyncJob do
+          post sync_tenant_integration_path("hris")
+        end
+
+        assert_redirected_to tenant_integration_path("hris")
+        assert_equal Hris::SyncRefused::NOTICE, flash[:alert]
+        assert_not_includes flash[:alert], "docs/runbooks"
+      end
+
+      should "queue a tenant's first sync, which cuts it over itself" do
+        @person.update_columns(hris_source: nil)
+
+        assert_enqueued_with(job: HrisSyncJob) do
+          post sync_tenant_integration_path("hris")
+        end
+      end
+    end
+
+    context "GET /integrations/hris and the refused sync" do
+      should "show the notice and disable Sync now while the tenant is not fed" do
+        @tenant.update!(org_graph_people_projected_at: Time.current)
+
+        get tenant_integration_path("hris")
+
+        assert_select "[data-sync-refused]", text: /#{Regexp.escape(Hris::SyncRefused::NOTICE)}/
+        assert_select "[data-sync-refused]", text: /docs\/runbooks/, count: 0
+        assert_select "button[type=submit][disabled]", text: "Sync now"
+      end
+
+      should "show no notice and enable Sync now before the tenant's first sync" do
+        @person.update_columns(hris_source: nil)
+
+        get tenant_integration_path("hris")
+
+        assert_select "[data-sync-refused]", count: 0
+        assert_select "button[type=submit]:not([disabled])", text: "Sync now"
+      end
+
+      should "show no notice and enable Sync now once the tenant is fed" do
+        @tenant.update!(person_development_fed_at: Time.current)
+
+        get tenant_integration_path("hris")
+
+        assert_select "[data-sync-refused]", count: 0
+        assert_select "button[type=submit]:not([disabled])", text: "Sync now"
       end
     end
   end

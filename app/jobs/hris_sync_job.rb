@@ -30,8 +30,13 @@ class HrisSyncJob < ApplicationJob
   end
 
   discard_on Hris::SyncRefused do |job, error|
-    job.arguments.first.note_hris_first_sync_stopped!("refused")
-    Rails.logger.error("[HrisSyncJob] Sync refused for tenant #{job.arguments.first.id}: #{error.message}")
+    tenant = job.arguments.first.reload
+    if tenant.hris_first_sync?
+      tenant.note_hris_first_sync_stopped!("refused")
+      Rails.logger.error("[HrisSyncJob] Sync refused for tenant #{tenant.id}: #{error.message}")
+    else
+      Rails.logger.error("[HrisSyncJob] Sync refused for tenant #{tenant.id}: follow #{error.runbooks.join(', then ')}")
+    end
   end
 
   # @param tenant [Tenant] the tenant to sync
@@ -60,8 +65,8 @@ class HrisSyncJob < ApplicationJob
   # The titles no one holding them can be placed by, so a renamed HRIS title
   # doesn't leave its holders on their old assignment unnoticed
   # (https://github.com/espaliahq/espalia/issues/436). It reads the current
-  # people through the resolution the integrations page lists, not this run's
-  # Pass 5, so it names the same gaps the page does.
+  # people through the resolution the integrations page lists, so it names
+  # the same gaps the page does.
   def log_skipped_assignments(tenant)
     sets = ActsAsTenant.with_tenant(tenant) { Integrations::HrisTitleResolution.new(tenant).skipped_assignments }
     skipped = SKIP_KEYS.filter_map do |key|

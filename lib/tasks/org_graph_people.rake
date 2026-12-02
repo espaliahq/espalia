@@ -38,24 +38,25 @@ namespace :org_graph do
   end
 end
 
-# Feeds one tenant's Person Development from the Org Graph (story 9.1), or
-# hands it back to the HRIS sync. Prints counts and person ids only. See
+# Feeds one tenant's Person Development from the Org Graph (story 9.1), for
+# good. Prints counts and person ids only. See
 # docs/runbooks/org-graph-person-development-cutover.md.
 #
 # Usage:
 #   bin/rails "org_graph:person_development:cut_over[<tenant id>]"                   # dry run
 #   bin/rails "org_graph:person_development:cut_over[<tenant id>,<confirmation>]"    # apply
-#   bin/rails "org_graph:person_development:revert[<tenant id>]"
+#   ACCEPT_FEED=1 bin/rails "org_graph:person_development:cut_over[<tenant id>]"     # also accept the feed's changes
 namespace :org_graph do
   namespace :person_development do
     desc "Feed a tenant's Person Development from the Org Graph (dry run unless the dry run's confirmation is given)"
     task :cut_over, %i[tenant_id confirmation] => :environment do |_, args|
       tenant = Tenant.find(args.fetch(:tenant_id) { abort "Usage: org_graph:person_development:cut_over[<tenant id>]" })
       apply = args[:confirmation].present?
-      report = OrgGraph::PersonDevelopmentCutover.new(tenant).run(apply:, confirmation: args[:confirmation])
+      report = OrgGraph::PersonDevelopmentCutover.new(tenant).run(apply:, confirmation: args[:confirmation],
+                                                                  accept_feed: ENV["ACCEPT_FEED"] == "1")
 
       report.changes.each do |kind, ids|
-        puts "#{kind.to_s.tr('_', ' ')}#{' (unexpected)' unless OrgGraph::PersonDevelopmentCutover::EXPECTED.include?(kind)}: #{ids.size}"
+        puts "#{kind.to_s.tr('_', ' ')}#{' (unexpected)' unless report.allowed.include?(kind)}: #{ids.size}"
         ids.each { |id| puts "  #{id}" }
       end
       puts "changes: none" if report.changes.empty?
@@ -64,13 +65,6 @@ namespace :org_graph do
       puts "confirmation: #{report.confirmation}" unless apply
       puts "refused: #{report.refusal}" if report.refusal
       puts report.applied ? "fed from the Org Graph: yes" : "fed from the Org Graph: no, nothing was kept"
-    end
-
-    desc "Hand a tenant's Person Development back to the HRIS sync"
-    task :revert, [ :tenant_id ] => :environment do |_, args|
-      tenant = Tenant.find(args.fetch(:tenant_id) { abort "Usage: org_graph:person_development:revert[<tenant id>]" })
-      OrgGraph::PersonDevelopmentCutover.new(tenant).revert!
-      puts "reverted: the next sync assigns, moves and offboards people"
     end
   end
 end

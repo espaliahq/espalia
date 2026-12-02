@@ -16,7 +16,7 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
       @framework = create(:framework_state)
       role = create(:framework_role, code: "E", name: "Software Engineer")
       level = create(:framework_level, role_id: role.role_id, ordinal: 5, code: "E5", title: "Senior SWE")
-      create(:framework_level, role_id: role.role_id, ordinal: 6, code: "E6", title: "Lead SWE")
+      @e6 = create(:framework_level, role_id: role.role_id, ordinal: 6, code: "E6", title: "Lead SWE")
       @lead = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-lead")
       @ada = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-ada")
       @people.record_person(@lead.id, **HIBOB, employment_status: "employed")
@@ -106,14 +106,218 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
     end
   end
 
-  should "hand the tenant back to the HRIS sync on revert" do
-    @cutover.run(apply: true)
-    @cutover.revert!
+  context "with leavers still assigned and enrolled" do
+    setup do
+      as_tenant do
+        @cycle_id = SecureRandom.uuid_v7
+        AssessmentCycles::CommandHandler.new.define_cycle(@cycle_id, @framework.framework_id, "Q1", "regular", 1)
+        @cy, @dee = %w[hb-cy hb-dee].map do |external_id|
+          person = create(:person, tenant: @tenant, hris_source: "hibob", external_id:)
+          @people.record_person(person.id, **HIBOB, employment_status: "employed", title: "Software Engineer", level: "5")
+          PersonDevelopment::CommandHandler.new.assign_to_framework(person.id, @framework.framework_id, role_id_of(@ada), level_id_of(@ada))
+          @people.leave(person.id, provider: "hibob", effective_on: "2026-06-30")
+          person
+        end
+        @people.forget_person(@dee.id, effective_on: "2026-07-01", reason: "request", requested_by_id: @lead.id)
+        @dee.update_columns(name: Person::FORMER_MEMBER, email: nil, external_id: nil, forgotten_at: Time.current)
+      end
+    end
 
+    should "list their offboarding, apply it once confirmed, and end fed with neither taking part" do
+      leavers = [ @cy.id, @dee.id ].sort
+      as_tenant { assert_equal leavers, AssessmentCycleEnrollment.active.where(cycle_id: @cycle_id, person_id: leavers).pluck(:person_id).sort }
+      report = @cutover.run(apply: false)
+      assert_equal({ leaver_withdraw: leavers, leaver_unassign: leavers }, report.changes)
+
+      assert_match "not the ones confirmed", @cutover.run(apply: true).refusal
+      assert_not @tenant.reload.person_development_fed?
+
+      assert @cutover.run(apply: true, confirmation: report.confirmation).applied
+      assert @tenant.reload.person_development_fed?
+      as_tenant do
+        assert_not PersonFrameworkAssignment.exists?(person_id: leavers)
+        assert_not AssessmentCycleEnrollment.active.exists?(person_id: leavers)
+      end
+    end
+
+    should "refuse when a leaver returns after the dry run" do
+      confirmation = @cutover.run(apply: false).confirmation
+      as_tenant { @people.return_to_work(@cy.id, provider: "hibob", effective_on: "2026-09-01") }
+
+      report = @cutover.run(apply: true, confirmation:)
+
+      assert_equal({ leaver_withdraw: [ @dee.id ], leaver_unassign: [ @dee.id ] }, report.changes.slice(*OrgGraph::PersonDevelopmentCutover::EXPECTED))
+      assert_match "not the ones confirmed", report.refusal
+      assert_not @tenant.reload.person_development_fed?
+      as_tenant { assert PersonFrameworkAssignment.exists?(person_id: @cy.id) }
+    end
+  end
+
+  should "refuse a withdrawal or unassignment for someone who has not left" do
+    ada_id = @ada.id
+    feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false)
+    feed.define_singleton_method(:reconcile) { |person_id| person_id == ada_id ? %i[unassign] : [] }
+
+    report = OrgGraph::PersonDevelopmentFeed.stub(:new, feed) { @cutover.run(apply: true) }
+
+    assert_equal({ unassign: [ @ada.id ] }, report.changes)
+    assert_match "disagrees with Person Development: unassign", report.refusal
     assert_not @tenant.reload.person_development_fed?
   end
 
+  context "when Person Development has drifted since the last sync" do
+    should "refuse a level the mapping now gives, naming ACCEPT_FEED, and make it once accepted" do
+      as_tenant { @people.change_level(@ada.id, "6", **HIBOB) }
+
+      assert_match "ACCEPT_FEED=1", @cutover.run(apply: true).refusal
+      accept_and_apply(change_level: [ @ada.id ])
+
+      assert_equal @e6.level_id, level_id_of(@ada)
+    end
+
+    should "refuse an assignment for a title newly mapped, and make it once accepted" do
+      bea = hired { |person| @people.record_person(person.id, **HIBOB, employment_status: "employed", title: "Software Engineer", level: "5") }
+
+      assert_match "ACCEPT_FEED=1", @cutover.run(apply: true).refusal
+      accept_and_apply(assign: [ bea.id ])
+
+      assert_equal level_id_of(@ada), level_id_of(bea)
+    end
+
+    should "refuse to record a manager Person Development never recorded, and record it once accepted" do
+      bea = hired do |person|
+        @people.record_person(person.id, **HIBOB, employment_status: "employed", title: "Software Engineer", level: "5", manager_id: @lead.id)
+        PersonDevelopment::CommandHandler.new.assign_to_framework(person.id, @framework.framework_id, role_id_of(@ada), level_id_of(@ada))
+      end
+
+      assert_match "ACCEPT_FEED=1", @cutover.run(apply: true).refusal
+      accept_and_apply(record_manager: [ bea.id ])
+
+      assert_equal @lead.id, manager_of(bea)
+    end
+
+    should "refuse a confirmation from a dry run that did not accept the feed" do
+      as_tenant { @people.change_manager(@ada.id, nil, **HIBOB) }
+      confirmation = @cutover.run(apply: false).confirmation
+
+      report = @cutover.run(apply: true, confirmation:, accept_feed: true)
+
+      assert_match "not the ones confirmed", report.refusal
+      assert_not @tenant.reload.person_development_fed?
+    end
+
+    should "refuse a level the mapping changes between the dry run and the apply" do
+      as_tenant { @people.change_level(@ada.id, "6", **HIBOB) }
+      confirmation = @cutover.run(apply: false, accept_feed: true).confirmation
+      as_tenant do
+        create(:framework_level, role_id: role_id_of(@ada), ordinal: 7, code: "E7", title: "Principal SWE")
+        @people.change_level(@ada.id, "7", **HIBOB)
+      end
+
+      report = @cutover.run(apply: true, confirmation:, accept_feed: true)
+
+      assert_equal({ change_level: [ @ada.id ] }, report.changes)
+      assert_match "not the ones confirmed", report.refusal
+      assert_not @tenant.reload.person_development_fed?
+    end
+
+    should "refuse a manager the HRIS changes between the dry run and the apply" do
+      bea = hired do |person|
+        @people.record_person(person.id, **HIBOB, employment_status: "employed", title: "Software Engineer", level: "5", manager_id: @lead.id)
+        PersonDevelopment::CommandHandler.new.assign_to_framework(person.id, @framework.framework_id, role_id_of(@ada), level_id_of(@ada))
+      end
+      confirmation = @cutover.run(apply: false, accept_feed: true).confirmation
+      as_tenant { @people.change_manager(bea.id, @ada.id, **HIBOB) }
+
+      report = @cutover.run(apply: true, confirmation:, accept_feed: true)
+
+      assert_equal({ record_manager: [ bea.id ] }, report.changes)
+      assert_match "not the ones confirmed", report.refusal
+      assert_not @tenant.reload.person_development_fed?
+    end
+
+    should "roll back when the mapping changes after the preview, inside the apply" do
+      as_tenant do
+        @people.change_level(@ada.id, "6", **HIBOB)
+        create(:framework_level, role_id: role_id_of(@ada), ordinal: 7, code: "E7", title: "Principal SWE")
+      end
+      before = level_id_of(@ada)
+      confirmation = @cutover.run(apply: false, accept_feed: true).confirmation
+      tenant = @cutover.instance_variable_get(:@tenant)
+      feed = @cutover.method(:feed!)
+      @cutover.define_singleton_method(:feed!) do |report|
+        tenant.hris_config.map_title("Software Engineer", framework_role_code: "E", level_ordinal: 7)
+        tenant.save!
+        feed.call(report)
+      end
+
+      error = assert_raises(RuntimeError) { @cutover.run(apply: true, confirmation:, accept_feed: true) }
+
+      assert_match "#{@ada.id} changed since the dry run", error.message
+      assert_not @tenant.reload.person_development_fed?
+      assert_equal before, level_id_of(@ada)
+    end
+
+    should "roll back when a confirmed change resolves to nothing inside the apply" do
+      as_tenant { @people.change_level(@ada.id, "6", **HIBOB) }
+      before = level_id_of(@ada)
+      confirmation = @cutover.run(apply: false, accept_feed: true).confirmation
+      role = as_tenant { FrameworkState::Role.find_by!(role_id: role_id_of(@ada)) }
+      feed = @cutover.method(:feed!)
+      @cutover.define_singleton_method(:feed!) do |report|
+        role.update!(code: "SWE")
+        feed.call(report)
+      end
+
+      error = assert_raises(RuntimeError) { @cutover.run(apply: true, confirmation:, accept_feed: true) }
+
+      assert_match "#{@ada.id} changed since the dry run", error.message
+      assert_not @tenant.reload.person_development_fed?
+      assert_equal before, level_id_of(@ada)
+    end
+
+    should "refuse a withdrawal or unassignment for someone who has not left, even when accepted" do
+      ada_id = @ada.id
+      feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false)
+      feed.define_singleton_method(:reconcile) { |person_id| person_id == ada_id ? %i[unassign] : [] }
+
+      report = OrgGraph::PersonDevelopmentFeed.stub(:new, feed) do
+        @cutover.run(apply: true, confirmation: @cutover.run(apply: false, accept_feed: true).confirmation, accept_feed: true)
+      end
+
+      assert_equal({ unassign: [ @ada.id ] }, report.changes)
+      assert_match "disagrees with Person Development: unassign", report.refusal
+      assert_no_match "ACCEPT_FEED", report.refusal
+      assert_not @tenant.reload.person_development_fed?
+    end
+  end
+
+  should "digest only the expected changes' person ids when not accepting the feed" do
+    report = OrgGraph::PersonDevelopmentCutover::Report.new(
+      changes: { leaver_withdraw: %w[p-2 p-1], leaver_unassign: %w[p-2], clear_manager: %w[p-3] },
+      failed: {}, refusal: nil, applied: false,
+      targets: { "p-4" => [ [ :change_level, { framework_id: "f-1", level_id: "l-1" } ] ] }
+    )
+
+    assert_equal "78d1f21f8e4d", report.confirmation
+  end
+
   private
+
+  def accept_and_apply(changes)
+    assert_not @tenant.reload.person_development_fed?
+    report = @cutover.run(apply: false, accept_feed: true)
+    assert_equal changes, report.changes
+
+    assert @cutover.run(apply: true, confirmation: report.confirmation, accept_feed: true).applied
+    assert @tenant.reload.person_development_fed?
+  end
+
+  def hired
+    as_tenant do
+      create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-bea").tap { yield it }
+    end
+  end
 
   def role_id_of(person) = held(person).role_id
 

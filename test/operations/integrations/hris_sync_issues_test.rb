@@ -31,6 +31,32 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
                      first_seen_on: "2026-11-02", last_seen_on: "2026-11-09" } ], call[:issues]
   end
 
+  should "say nothing of a refusal while the HRIS is not configured" do
+    assert_nil call[:sync_refused]
+  end
+
+  context "for a tenant whose HRIS is configured" do
+    setup do
+      @tenant.update!(hris_config: build(:tenant, :with_hibob_config).hris_config, hris_credentials: { "service_user_id" => "u", "api_token" => "t" },
+                      org_graph_people_projected_at: Time.current)
+      @tenant.hris_config.last_synced_at = 1.week.ago
+      @tenant.save!
+    end
+
+    should "carry the HRIS page's notice and its runbooks while the Org Graph does not feed Person Development" do
+      refusal = Hris::SyncRefused.for(@tenant)
+
+      assert_equal({ message: refusal.message, runbooks: [ Hris::SyncRefused::PERSON_DEVELOPMENT_RUNBOOK ] }, call[:sync_refused])
+      assert_includes refusal.message, Hris::SyncRefused::PERSON_DEVELOPMENT_RUNBOOK
+    end
+
+    should "say nothing of a refusal once the tenant is fed" do
+      @tenant.update!(person_development_fed_at: Time.current)
+
+      assert_nil call[:sync_refused]
+    end
+  end
+
   should "name each person whose sign-in waits to be settled, by id and name only" do
     login = create(:user, email: "first@example.com")
     create(:user, email: "renamed@example.com")

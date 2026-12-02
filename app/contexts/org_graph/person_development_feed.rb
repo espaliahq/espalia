@@ -34,14 +34,17 @@ class OrgGraph::PersonDevelopmentFeed
 
   # @param tenant [Tenant]
   # @param apply [Boolean] issue the commands; false only reports them
+  # @param planned [Hash{String => Array}, nil] collects each person's assignment,
+  #   role, level and manager changes with the ids they write, or would write
   # @param org_graph [OrgGraph::Repository]
   # @param person_development [PersonDevelopment::CommandHandler]
   # @param cycles [AssessmentCycles::CommandHandler]
-  def initialize(tenant, apply: true, org_graph: OrgGraph::Repository.new,
+  def initialize(tenant, apply: true, planned: nil, org_graph: OrgGraph::Repository.new,
                  person_development: PersonDevelopment::CommandHandler.new,
                  cycles: AssessmentCycles::CommandHandler.new)
     @tenant = tenant
     @apply = apply
+    @planned = planned
     @org_graph = org_graph
     @person_development = person_development
     @cycles = cycles
@@ -113,13 +116,13 @@ class OrgGraph::PersonDevelopmentFeed
     level_id = target.level.level_id
     if !held.assigned?
       issue { @person_development.assign_to_framework(person_id, framework_id, role_id, level_id) }
-      [ :assign ]
+      planned(person_id, :assign, framework_id:, role_id:, level_id:)
     elsif held.role_id != role_id
       issue { @person_development.change_person_role(person_id, framework_id, role_id, level_id) }
-      [ :change_role ]
+      planned(person_id, :change_role, framework_id:, role_id:, level_id:)
     elsif held.level_id != level_id
       issue { @person_development.change_person_level(person_id, framework_id, level_id) }
-      [ :change_level ]
+      planned(person_id, :change_level, framework_id:, level_id:)
     else
       []
     end
@@ -135,7 +138,7 @@ class OrgGraph::PersonDevelopmentFeed
       return [] if manager_id == held.manager_id
 
       issue { @person_development.record_reporting_manager(person.id, framework_id, manager_id, source: "hris") }
-      [ :record_manager ]
+      planned(person.id, :record_manager, framework_id:, manager_id:)
     elsif held.manager_id && hris_recorded_none?(person, stream)
       issue { @person_development.clear_reporting_manager(person.id, framework_id, source: "hris") }
       [ :clear_manager ]
@@ -150,6 +153,12 @@ class OrgGraph::PersonDevelopmentFeed
 
   def issue
     yield if @apply
+  end
+
+  # @return [Array<Symbol>] the kind, as {#reconcile} reports it
+  def planned(person_id, kind, **ids)
+    (@planned[person_id] ||= []) << [ kind, ids ] if @planned
+    [ kind ]
   end
 
   def resolution
