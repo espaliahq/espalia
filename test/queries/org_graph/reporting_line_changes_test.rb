@@ -95,6 +95,8 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
       @org[:ezra].update_columns(external_id: "hibob-ezra", hris_source: "hibob")
       @structure.set_fact_provider("manager", "hibob", effective_on: "2026-02-01")
       @handler.apply_facts(@org[:ezra].id, provider: "hibob", effective_on: "2026-02-01", manager_id: nil)
+      assert OrgFactPeriod.where(subject_id: @org[:ezra].id, fact: "manager", superseded_at: nil, effective_from: "2026-02-01")
+                          .where("value ->> 'manager_id' IS NULL").exists?
       @handler.apply_facts(@org[:ezra].id, provider: "hibob", effective_on: "2026-03-01", manager_id: @org[:ada].id)
     end
 
