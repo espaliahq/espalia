@@ -539,10 +539,33 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
 
       delete tenant_org_unit_member_path(@org[:payments], @org[:dot].id)
       assert_redirected_to edit_tenant_org_unit_path(@org[:payments])
-      assert_equal "Only a tenant admin, an Org Graph editor, Dot Fennick's manager chain while they're active or an owner " \
+      assert_equal "Only a tenant admin, an Org Graph editor, that person's manager chain while they're active or an owner " \
                    "of Payments or a unit above it, or anyone above them in the reporting line can change this membership",
                    flash[:drawer_alert]
       assert ActsAsTenant.with_tenant(@tenant) { OrgMembership.exists?(person_id: @org[:dot].id, unit_id: @org[:payments]) }
+    end
+
+    should "refuse a leaver and an id that matches no one in the same words, for each change" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @org[:ezra].update!(manager: @org[:dot].manager)
+        @org[:dot].update!(status: "inactive")
+      end
+      member_path = ->(person_id) { tenant_org_unit_member_path(@org[:payments], person_id) }
+      changes = {
+        add: ->(person_id) { post tenant_org_unit_members_path(@org[:checkout]), params: { person_ids: [ person_id ] } },
+        move: ->(person_id) { patch member_path.(person_id), params: { unit_id: @org[:checkout] } },
+        remove: ->(person_id) { delete member_path.(person_id) }
+      }
+
+      changes.each do |change, send_it|
+        alerts = [ @org[:dot].id, SecureRandom.uuid ].map do |person_id|
+          send_it.(person_id)
+          flash[:drawer_alert]
+        end
+
+        assert_equal 1, alerts.uniq.size, "#{change}: #{alerts.inspect}"
+        assert_includes alerts.first, "that person's manager chain", change
+      end
     end
 
     should "add their report to a unit they have no rights over, without an allocation" do
