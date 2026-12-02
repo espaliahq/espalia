@@ -6,6 +6,8 @@ The other columns stay with the sync. Name, email and external id are identifier
 
 ## Before you start
 
+A tenant on its first HRIS sync (`Tenant#hris_first_sync?`: no sync has finished, no one came from the HRIS, and neither cut-over has run) needs neither this runbook nor the Person Development one: that sync cuts it over to both, then syncs. Any other tenant, such as one holding people from a sync that stopped partway or one cut over by hand, follows the steps below. If that cut-over refuses, follow [When the first HRIS sync refuses](#when-the-first-hris-sync-refuses); if it keeps waiting, [When the first HRIS sync waits](#when-the-first-hris-sync-waits).
+
 The tenant's first Org Graph sync must have run ([org-graph-first-sync.md](org-graph-first-sync.md)). The cut-over records anyone still missing from their row. If the first sync never ran, it would record everyone that way, as of the cut-over day, and lose HiBob as the source of their first facts.
 
 The sync reads the flag once, at its start, so the cut-over and its revert refuse to run while that tenant's sync is running. If one says `A sync is running`, wait for the sync to end and run it again.
@@ -39,6 +41,35 @@ The deploy that ships this projection needs `REBUILD_ON_DEPLOY=org_graph/people_
    Add `ACCEPT_STREAM=1` to take the stream's values for the differences the dry run listed. It ends `cut over: yes` when it has kept the cut-over.
 
 4. Run a sync. `errors=` should be 0. A title, manager or status HiBob changed now reaches the row through its event, and someone HiBob stops returning gets `PersonLeft`. After cut-over a failed absence write delays offboarding by one sync and is reported: the person stays active with an entry in `errors`, and the next sync writes their `PersonLeft`. Before cut-over the sync marks them inactive at once.
+
+## When the first HRIS sync refuses
+
+A tenant's first sync runs both cut-overs, in one short transaction, before it writes anyone. Everyone added by hand or on first sign-in is recorded as Espalia's, and the sync then adopts those HiBob holds by email. When either cut-over refuses, both roll back, the sync writes nothing, and the job logs `[HrisSyncJob] Sync refused for tenant <id>`, with the reason in counts and column names. The HRIS page tells the tenant's admins the first sync wrote nothing and links here. The tenant is still never synced, so each scheduled sync refuses the same way until you act.
+
+1. Dry-run the people cut-over, as in step 1 above, and read the ids it lists.
+
+2. Fix what you can, then apply the people cut-over. A row that differs from its stream usually holds a manager the stream can't record, such as someone set as their own manager. Correct the row, dry-run again, and apply once it lists no differences:
+
+   ```bash
+   APPLY=1 bin/rails "org_graph:people:cut_over[<tenant id>]"
+   ```
+
+   To take the stream's values for the differences that remain, add `ACCEPT_STREAM=1`. Step 3 stops until this apply ends `cut over: yes`.
+
+3. Feed the tenant: dry-run, then apply, as in [org-graph-person-development-cutover.md](org-graph-person-development-cutover.md). A tenant that has never synced holds no HRIS people, so the dry run lists no changes and needs no confirmation.
+
+4. Run a sync. It now runs as any fed tenant's does, adopting the people HiBob holds by email.
+
+A hand-entered manager that HiBob replaces on the day of the first sync leaves no reporting-line entry, as both periods start that day.
+
+## When the first HRIS sync waits
+
+A first sync waits, writing nothing, while a sweep or an erasure holds off this tenant's cut-over, or while the Org Graph structure or a projection the feed reads is rebuilt. The job tries again every ten minutes. After six tries it stops, logs `[HrisSyncJob] Sync stopped waiting for tenant <id>`, and the HRIS page tells the tenant's admins to press Sync now.
+
+1. Check that no rebuild is running and no sweep or erasure job is stuck for the tenant.
+2. Press Sync now on the HRIS page, or wait for the next scheduled sync.
+
+A first sync that stops after the cut-over commits leaves the tenant cut over and fed but never synced. That needs nothing from you: the next sync runs as any fed tenant's does.
 
 ## Reverting
 
