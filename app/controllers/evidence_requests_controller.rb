@@ -22,7 +22,7 @@ class EvidenceRequestsController < ApplicationController
   # a cell (a conversation's "Ask Jordan for feedback"), a step for choosing
   # one comes first.
   def modal
-    authorize modal_assignment, :request?, policy_class: EvidenceRequestPolicy
+    @modal_assignment = find_authorized(PersonFrameworkAssignment, params.expect(:assignment_id), :request?, policy_class: EvidenceRequestPolicy)
     cap = params[:capability_stable_id]
     return render_cell_step if cap.blank?
 
@@ -42,7 +42,7 @@ class EvidenceRequestsController < ApplicationController
   # GET /assessments/:assignment_id/evidence_request_candidates?q= — the
   # debounced typeahead results frame.
   def candidates
-    authorize modal_assignment, :request?, policy_class: EvidenceRequestPolicy
+    @modal_assignment = find_authorized(PersonFrameworkAssignment, params.expect(:assignment_id), :request?, policy_class: EvidenceRequestPolicy)
     cap = params[:capability_stable_id]
     lvl = cell_level_ordinal or return head(:bad_request)
     render Views::Evidence::RequestCandidatesFrame.new(
@@ -72,7 +72,7 @@ class EvidenceRequestsController < ApplicationController
 
   # POST /evidence_requests/:id/decline
   def decline
-    authorize evidence_request, :decline?, policy_class: EvidenceRequestPolicy
+    @evidence_request = find_authorized(EvidenceRequest, params.expect(:id), :decline?, policy_class: EvidenceRequestPolicy)
 
     Operations::Assessments::DeclineEvidenceRequest.call(
       context: pundit_user,
@@ -83,7 +83,7 @@ class EvidenceRequestsController < ApplicationController
 
   # POST /evidence_requests/:id/nudge — manual reminder from the requester
   def nudge
-    authorize evidence_request, :nudge?, policy_class: EvidenceRequestPolicy
+    @evidence_request = find_authorized(EvidenceRequest, params.expect(:id), :nudge?, policy_class: EvidenceRequestPolicy)
 
     Operations::Assessments::NudgeEvidenceRequest.call(
       context: pundit_user, params: { request_id: evidence_request.id }
@@ -93,7 +93,7 @@ class EvidenceRequestsController < ApplicationController
 
   # DELETE /evidence_requests/:id — cancel
   def destroy
-    authorize evidence_request, :cancel?, policy_class: EvidenceRequestPolicy
+    @evidence_request = find_authorized(EvidenceRequest, params.expect(:id), :cancel?, policy_class: EvidenceRequestPolicy)
 
     Operations::Assessments::CancelEvidenceRequest.call(
       context: pundit_user, params: { request_id: evidence_request.id }

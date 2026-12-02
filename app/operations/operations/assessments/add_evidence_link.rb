@@ -33,7 +33,7 @@ class Operations::Assessments::AddEvidenceLink < Operations::Base
   def policy_check
     raise Pundit::NotAuthorizedError, "not linked to a person" if context.person.nil?
 
-    authorize evidence_item, :add_link?, policy_class: EvidencePolicy
+    @evidence_item = find_authorized(EvidenceItem, params[:evidence_id], :add_link?, policy_class: EvidencePolicy)
   end
 
   # @return [Hash] `{ evidence_id, capability_stable_id, level_ordinal,

@@ -31,7 +31,7 @@ class EvidenceItemsController < ApplicationController
   def update
     # The author can edit; a content edit is gated again by UpdateEvidence's
     # own update? check inside the diff.
-    authorize evidence_item, :add_link?, policy_class: EvidencePolicy
+    @evidence_item = find_authorized(EvidenceItem, params.expect(:id), :add_link?, policy_class: EvidencePolicy)
 
     apply_evidence_diff
     redirect_to hub_return_path, notice: "Feedback updated."
