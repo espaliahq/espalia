@@ -6,7 +6,7 @@
 module Operations::OrgGraph::HistoryAccess
   REFUSAL = "Org Graph history is open to members who are tenant admins, Org Graph editors or " \
             "current owners of a live unit, to the people above those owners in the reporting line, " \
-            "and to anyone with an active direct report."
+            "and to anyone with an active person below them in the reporting line."
   FULL_MODE_REFUSAL = "Full mode is open to tenant admins and Org Graph editors."
 
   private

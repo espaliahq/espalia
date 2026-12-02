@@ -339,7 +339,8 @@ it sits, even what the levels are named. That is tracked like any other fact.
 
 Every member passes the Org Graph's `show?`. The Units view and the history reads need
 `show_units?`, as the access table in [authorization.md](../guidelines/authorization.md)
-sets out. Editing the facts Espalia holds is open to:
+sets out. A manager sees the Units view while anyone below them, at any depth, is active
+and not forgotten. Editing the facts Espalia holds is open to:
 
 - **A tenant admin**, always.
 - **An Org Graph editor.** A tenant-level role for the people team. An admin gives it,
