@@ -110,8 +110,7 @@ class Assessments::EvidenceController < ApplicationController
 
   # PATCH /assessments/:assessment_id/evidence/:id
   def update
-    item = EvidenceItem.find(params.expect(:id))
-    authorize item, :update?, policy_class: EvidencePolicy
+    item = find_authorized(EvidenceItem, params.expect(:id), :update?, policy_class: EvidencePolicy)
 
     attrs = params.expect(evidence: [
       :evidence_type, :custom_type_label, :title, :content,
@@ -154,8 +153,7 @@ class Assessments::EvidenceController < ApplicationController
   # ORIGINATING cell's evidence list (the cell the user acted from) via
   # turbo_stream so the "also linked to N" indicator updates in place.
   def add_link
-    item = EvidenceItem.find(params.expect(:id))
-    authorize item, :add_link?, policy_class: EvidencePolicy
+    item = find_authorized(EvidenceItem, params.expect(:id), :add_link?, policy_class: EvidencePolicy)
 
     attrs = params.expect(evidence: [ :capability_stable_id, :level_ordinal, :valence,
                                       :from_capability_stable_id, :from_level_ordinal, :rationale ])
@@ -205,8 +203,7 @@ class Assessments::EvidenceController < ApplicationController
   # Re-renders the cell the link was removed from so the item disappears
   # from it in place.
   def remove_link
-    item = EvidenceItem.find(params.expect(:id))
-    authorize item, :remove_link?, policy_class: EvidencePolicy
+    item = find_authorized(EvidenceItem, params.expect(:id), :remove_link?, policy_class: EvidencePolicy)
 
     attrs = params.expect(evidence: [ :capability_stable_id, :level_ordinal, :reason ])
 

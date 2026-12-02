@@ -12,7 +12,7 @@ class EvidencePlacementSuggestionsController < ApplicationController
 
   # POST /evidence_placement_suggestions/:id/accept
   def accept
-    authorize evidence_item, :add_link?, policy_class: EvidencePolicy
+    authorize_suggestion!
 
     result = Operations::Assessments::AcceptEvidenceSuggestion.call(context: pundit_user, params: { suggestion_id: suggestion.id })
     render_block(message: "Placed on #{cell_label(result)} as #{Views::Evidence::Valence::LABELS[result[:valence]]}.")
@@ -22,7 +22,7 @@ class EvidencePlacementSuggestionsController < ApplicationController
 
   # POST /evidence_placement_suggestions/:id/dismiss
   def dismiss
-    authorize evidence_item, :add_link?, policy_class: EvidencePolicy
+    authorize_suggestion!
 
     result = Operations::Assessments::DismissEvidenceSuggestion.call(
       context: pundit_user, params: { suggestion_id: suggestion.id, reason: params[:reason].presence }
@@ -34,8 +34,7 @@ class EvidencePlacementSuggestionsController < ApplicationController
 
   # POST /evidence_items/:evidence_item_id/placement_suggestions
   def create
-    @evidence_item = EvidenceItem.find(params.expect(:evidence_item_id))
-    authorize evidence_item, :add_link?, policy_class: EvidencePolicy
+    @evidence_item = find_authorized(EvidenceItem, params.expect(:evidence_item_id), :add_link?, policy_class: EvidencePolicy)
 
     unless Evidence::PlacementSuggestionRows.regenerable?(ActsAsTenant.current_tenant)
       return render_block(message: "Suggestions are switched off for this workspace.", error: true)
@@ -55,6 +54,15 @@ class EvidencePlacementSuggestionsController < ApplicationController
 
   def require_person
     head :forbidden unless current_person
+  end
+
+  # Checks the policy before treating an unknown suggestion as missing, so a
+  # caller without the right gets one answer for any id.
+  def authorize_suggestion!
+    @suggestion = EvidencePlacementSuggestion.find_by(id: params.expect(:id))
+    @evidence_item = @suggestion && EvidenceItem.find_by(id: @suggestion.evidence_id)
+    authorize(@evidence_item || EvidenceItem.new, :add_link?, policy_class: EvidencePolicy)
+    @suggestion || raise(ActiveRecord::RecordNotFound.new("Couldn't find EvidencePlacementSuggestion", "EvidencePlacementSuggestion"))
   end
 
   def suggestion

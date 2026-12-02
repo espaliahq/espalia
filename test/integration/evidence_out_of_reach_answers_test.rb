@@ -11,7 +11,7 @@ class EvidenceOutOfReachAnswersTest < ActionDispatch::IntegrationTest
   QUERIES = {
     PersonFrameworkAssignment => [ EvidenceRequestPolicy, %i[request?] ],
     EvidenceRequest => [ EvidenceRequestPolicy, %i[respond? decline? nudge? cancel?] ],
-    EvidenceItem => [ EvidencePolicy, %i[withdraw? add_link?] ]
+    EvidenceItem => [ EvidencePolicy, %i[withdraw? add_link? remove_link? update?] ]
   }.freeze
 
   setup do
@@ -29,7 +29,9 @@ class EvidenceOutOfReachAnswersTest < ActionDispatch::IntegrationTest
       @assignment_id = PersonFrameworkAssignment.for_person(@assessee.id).first.id
       @request_id = create(:evidence_request, tenant: @tenant, requester: @admin.person, requestee: @requestee,
                                               person_id: @assessee.id, framework_id: @framework_id).id
-      @item_id = create(:evidence_item, tenant: @tenant, author: @admin.person, person_id: @assessee.id, framework_id: @framework_id).id
+      item = create(:evidence_item, tenant: @tenant, author: @admin.person, person_id: @assessee.id, framework_id: @framework_id)
+      @item_id = item.id
+      @suggestion_id = create(:evidence_placement_suggestion, tenant: @tenant, item:).id
     end
   end
 
@@ -68,7 +70,13 @@ class EvidenceOutOfReachAnswersTest < ActionDispatch::IntegrationTest
       cancel: [ @request_id, ->(id) { delete evidence_request_path(id) } ],
       edit: [ @item_id, ->(id) { patch evidence_item_path(id), params: { evidence: { content: "Ran the retro" } } } ],
       withdraw: [ @item_id, ->(id) { delete evidence_item_path(id) } ],
-      withdraw_on_assessment: [ @item_id, ->(id) { delete assessment_evidence_path(@assignment_id, id) } ]
+      withdraw_on_assessment: [ @item_id, ->(id) { delete assessment_evidence_path(@assignment_id, id) } ],
+      edit_on_assessment: [ @item_id, ->(id) { patch assessment_evidence_path(@assignment_id, id), params: { evidence: { content: "Ran the retro" } } } ],
+      link_on_assessment: [ @item_id, ->(id) { post add_link_assessment_evidence_path(@assignment_id, id), params: { evidence: { capability_stable_id: SecureRandom.uuid_v7, level_ordinal: 1, valence: EvidenceLink::VALENCES.first } } } ],
+      unlink_on_assessment: [ @item_id, ->(id) { post remove_link_assessment_evidence_path(@assignment_id, id), params: { evidence: { capability_stable_id: SecureRandom.uuid_v7, level_ordinal: 1 } } } ],
+      suggest_again: [ @item_id, ->(id) { post evidence_item_placement_suggestions_path(id) } ],
+      accept_suggestion: [ @suggestion_id, ->(id) { post accept_evidence_placement_suggestion_path(id) } ],
+      dismiss_suggestion: [ @suggestion_id, ->(id) { post dismiss_evidence_placement_suggestion_path(id) } ]
     }
 
     assert_no_difference -> { Rails.configuration.event_store.read.count } do
@@ -109,7 +117,12 @@ class EvidenceOutOfReachAnswersTest < ActionDispatch::IntegrationTest
       "assessments_nudge_evidence_request" => [ @request_id, ->(id) { { request_id: id } } ],
       "assessments_cancel_evidence_request" => [ @request_id, ->(id) { { request_id: id } } ],
       "assessments_add_evidence_link" => [ @item_id, ->(id) { { evidence_id: id, assignment_id: @assignment_id, valence: EvidenceLink::VALENCES.first, **cell.call } } ],
-      "assessments_withdraw_evidence" => [ @item_id, ->(id) { { evidence_id: id, assignment_id: @assignment_id } } ]
+      "assessments_withdraw_evidence" => [ @item_id, ->(id) { { evidence_id: id, assignment_id: @assignment_id } } ],
+      "assessments_remove_evidence_link" => [ @item_id, ->(id) { { evidence_id: id, assignment_id: @assignment_id, **cell.call } } ],
+      "assessments_set_evidence_link_valence" => [ @item_id, ->(id) { { evidence_id: id, assignment_id: @assignment_id, valence: EvidenceLink::VALENCES.first, **cell.call } } ],
+      "assessments_update_evidence" => [ @item_id, ->(id) { { evidence_id: id, assignment_id: @assignment_id, evidence_type: "observation", content: "Ran the retro" } } ],
+      "assessments_accept_evidence_suggestion" => [ @suggestion_id, ->(id) { { suggestion_id: id } } ],
+      "assessments_dismiss_evidence_suggestion" => [ @suggestion_id, ->(id) { { suggestion_id: id } } ]
     }
   end
 

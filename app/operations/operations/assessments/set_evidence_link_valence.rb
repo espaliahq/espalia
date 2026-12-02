@@ -31,7 +31,7 @@ class Operations::Assessments::SetEvidenceLinkValence < Operations::Base
 
     # Same bar as adding a link — valence is an assertion about the
     # linkage, made by whoever may manage the item's links.
-    authorize evidence_item, :add_link?, policy_class: EvidencePolicy
+    @evidence_item = find_authorized(EvidenceItem, params[:evidence_id], :add_link?, policy_class: EvidencePolicy)
   end
 
   # @return [Hash] `{ evidence_id, capability_stable_id, level_ordinal,
