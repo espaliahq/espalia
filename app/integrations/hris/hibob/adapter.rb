@@ -3,14 +3,15 @@
 # HiBob HRIS adapter. Syncs employee data from HiBob into Person records.
 #
 # Instantiated per-tenant with that tenant's credentials. Each sync upserts
-# employees, resolves managers, records Org Graph differences, deactivates removed + offboards
-# inactive (withdraw from open cycles, unassign), auto-link users, and assign
-# to framework roles/levels.
+# employees, resolves managers, records Org Graph differences, records the
+# people HiBob no longer returns as having left, and links users by email.
+# Person Development follows the Org Graph, so the sync assigns and offboards
+# no one itself.
 #
 # @example
 #   adapter = Hris::Hibob::Adapter.new(tenant)
 #   result = adapter.sync_people
-#   # => { created: 5, updated: 12, deactivated: 1, assigned: 4, ... }
+#   # => { created: 5, updated: 12, deactivated: 1, org_graph_events: 17, person_development: { assign: 2 }, ... }
 #
 class Hris::Hibob::Adapter < Hris::BaseAdapter
   # HiBob field types whose values come from a named list, each with an id.
