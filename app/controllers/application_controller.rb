@@ -117,6 +117,23 @@ class ApplicationController < ActionController::Base
     )
   end
 
+  # Finds a record and authorizes it, checking the policy first so a caller
+  # without the right gets the same refusal for an id that exists and one that
+  # doesn't. A caller whose right doesn't depend on the record, such as a tenant
+  # admin, still gets not-found for an unknown id.
+  #
+  # @param model [Class<ActiveRecord::Base>]
+  # @param id [String]
+  # @param query [Symbol] policy method (e.g. `:withdraw?`)
+  # @param policy_class [Class]
+  # @return [ActiveRecord::Base] the authorized record
+  # @raise [Pundit::NotAuthorizedError, ActiveRecord::RecordNotFound]
+  def find_authorized(model, id, query, policy_class:)
+    record = model.find_by(id:)
+    authorize(record || model.new, query, policy_class:)
+    record || raise(ActiveRecord::RecordNotFound.new("Couldn't find #{model.name}", model.name))
+  end
+
   # Handles Pundit authorization failures.
   #
   # A Turbo Frame `src` fetch cannot follow a redirect — Turbo looks for the

@@ -5,6 +5,15 @@
 module Operations::Assessments::EvidenceSuggestion
   private
 
+  # Checks the policy before treating an unknown suggestion as missing, so a
+  # caller without the right gets one answer for any id.
+  def authorize_suggestion!
+    @suggestion = EvidencePlacementSuggestion.find_by(id: params[:suggestion_id])
+    @evidence_item = @suggestion && EvidenceItem.find_by(id: @suggestion.evidence_id)
+    authorize(@evidence_item || EvidenceItem.new, :add_link?, policy_class: EvidencePolicy)
+    @suggestion || raise(ActiveRecord::RecordNotFound.new("Couldn't find EvidencePlacementSuggestion", "EvidencePlacementSuggestion"))
+  end
+
   def suggestion
     @suggestion ||= EvidencePlacementSuggestion.find(params[:suggestion_id])
   end

@@ -14,7 +14,7 @@ class Operations::Assessments::DeclineEvidenceRequest < Operations::Base
   def policy_check
     raise Pundit::NotAuthorizedError, "not linked to a person" if context.person.nil?
 
-    authorize evidence_request, :decline?, policy_class: EvidenceRequestPolicy
+    @evidence_request = find_authorized(EvidenceRequest, params[:request_id], :decline?, policy_class: EvidenceRequestPolicy)
   end
 
   # @return [Hash] { request_id, status }

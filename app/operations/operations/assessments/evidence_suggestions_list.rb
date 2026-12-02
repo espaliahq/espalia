@@ -24,7 +24,8 @@ class Operations::Assessments::EvidenceSuggestionsList < Operations::Base
 
   def policy_check
     if params[:evidence_id]
-      authorize item, :add_link?, policy_class: EvidencePolicy
+      authorize item || EvidenceItem.new, :add_link?, policy_class: EvidencePolicy
+      item || raise(ActiveRecord::RecordNotFound.new("Couldn't find EvidenceItem", "EvidenceItem"))
     else
       authorize assignment, :index?, policy_class: EvidencePolicy
     end
@@ -47,7 +48,7 @@ class Operations::Assessments::EvidenceSuggestionsList < Operations::Base
 
   def item
     @item ||= EvidenceItem.for_person(assignment.person_id).for_framework(assignment.framework_id)
-      .find(params[:evidence_id])
+      .find_by(id: params[:evidence_id])
   end
 
   def scope
