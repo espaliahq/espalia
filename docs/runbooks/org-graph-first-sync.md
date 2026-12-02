@@ -10,7 +10,7 @@ The next HiBob sync writes `PersonRecorded` for every person HiBob returns, inac
 - employment status `employed`; `pending` for a hire whose start date is still ahead; or `left`, with the termination date, for a person HiBob shows as inactive;
 - provider `hibob`, effective the day of the sync.
 
-Every later sync writes only what changed: a person HiBob now shows as inactive gets `PersonLeft`, one active again gets `PersonReturned`, and a changed title, level or manager gets its event. Person Development is untouched, and so is everything a user sees.
+Every later sync writes only what changed: a person HiBob now shows as inactive gets `PersonLeft`, one active again gets `PersonReturned`, and a changed title, level or manager gets its event. Person Development follows these events ([org-graph-person-development-cutover.md](org-graph-person-development-cutover.md#what-changes-for-a-fed-tenant)).
 
 **A tenant recorded before site, FTE, employment type and start dates arrived** gets them on its next sync: up to three events per person (`SiteChanged`, `EmploymentChanged`, `StartDateChanged`), then quiet again. FTE and employment type need the service user to read HiBob's payroll fields; without that permission HiBob leaves them out and nothing is written for them. Each leaver HiBob holds a termination date for (`internal.terminationDate`, which needs the same kind of read access) also gets a `PersonLeft` on that date, correcting the sync day the first sync used.
 
@@ -23,13 +23,13 @@ Every later sync writes only what changed: a person HiBob now shows as inactive 
 ## Steps
 
 1. Deploy as usual.
-2. Wait for the scheduled sync (`HrisSyncAllTenantsJob`, every 6 hours), or start one now. Either press **Sync now** on **Integrations → HRIS**, or run this in a console:
+2. A sync runs only for a tenant whose Person Development the Org Graph feeds, or one that has never synced, whose first sync cuts it over itself. For any other tenant the sync is off, and **Integrations → HRIS** says so. Cut it over first: its people ([org-graph-people-cutover.md](org-graph-people-cutover.md)), which records anyone not yet recorded from their row, then its Person Development ([org-graph-person-development-cutover.md](org-graph-person-development-cutover.md)). Then wait for the scheduled sync (`HrisSyncAllTenantsJob`, every 6 hours), or start one now. Either press **Sync now** on **Integrations → HRIS**, or run this in a console:
 
    ```ruby
    HrisSyncJob.perform_later(Tenant.find("<tenant id>"))
    ```
 
-3. Read the sync's log line. `org_graph_events=` should be close to the number of people HiBob returned, and `errors=` should be 0. A person whose recording failed is listed in the result's `errors` with their `person_id`. The next sync tries them again, since they are still unrecorded.
+3. Read the sync's log line. `org_graph_events=` should be close to the number of people HiBob returned, or close to 0 for a tenant whose people cut-over already recorded them, and `errors=` should be 0. A person whose recording failed is listed in the result's `errors` with their `person_id`. The next sync tries them again, since they are still unrecorded.
 4. Check the count in a console:
 
    ```ruby

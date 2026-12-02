@@ -7,6 +7,9 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
   include RebuildLock
 
   HIBOB = { provider: "hibob", effective_on: "2026-02-01" }.freeze
+  # Pinned from the sync's own offboarding, before the sync stopped
+  # offboarding, so the sweep keeps writing the events it was proved to match.
+  PINNED_EVENTS = Rails.root.join("test/fixtures/files/org_graph/espalia_held_offboarding_events.json")
 
   setup do
     @tenant = create(:tenant, :with_hibob_config)
@@ -94,14 +97,14 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
       sweep
       as_tenant do
         @other = create(:framework_state)
-        role = create(:framework_role, code: "D", name: "Designer")
-        designer = create(:framework_level, role_id: role.role_id, ordinal: 1, code: "D1", title: "Designer")
+        @designer = create(:framework_role, code: "D", name: "Designer")
+        @d1 = create(:framework_level, role_id: @designer.role_id, ordinal: 1, code: "D1", title: "Designer")
         @carol = create(:person, tenant: @tenant, hris_source: nil)
         @dan = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-dan")
         @erin = create(:person, tenant: @tenant, hris_source: nil)
         [ @carol, @dan, @erin ].each do |person|
           development.assign_to_framework(person.id, @framework.framework_id, @e5.role_id, @e5.level_id)
-          development.assign_to_framework(person.id, @other.framework_id, role.role_id, designer.level_id)
+          development.assign_to_framework(person.id, @other.framework_id, @designer.role_id, @d1.level_id)
         end
         closed = cycle(@framework)
         cycles.enroll(closed, @carol.id)
@@ -121,12 +124,20 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
       end
     end
 
-    should "write exactly what the sync's offboarding writes, with the same provenance" do
-      by_sync = written { Hris::Hibob::Adapter.new(@tenant, correlation_id: "sync-run").send(:offboard_inactive, { offboarded: 0, errors: [] }, espalia_held_only: true) }
+    should "withdraw and unassign one forgotten before the sweep reached them" do
+      as_tenant { @carol.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current) }
+
+      assert_equal({ withdraw: 2, unassign: 2 }, sweep)
+      as_tenant do
+        assert_equal %w[withdrawn withdrawn], AssessmentCycleEnrollment.where(person_id: @carol.id, cycle_id: @open_cycles).pluck(:status)
+        assert_not PersonFrameworkAssignment.exists?(person_id: @carol.id)
+      end
+    end
+
+    should "write the events pinned from the sync's offboarding" do
       by_sweep = written { OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant.reload, correlation_id: "sync-run") }
 
-      assert_equal 6, by_sync.values.sum(&:size), "two withdrawals and two unassignments, each with its cycle or stream event"
-      assert_equal by_sync, by_sweep
+      assert_equal JSON.parse(PINNED_EVENTS.read), labelled(by_sweep)
     end
 
     should "leave someone the HRIS holds to the feed" do
@@ -189,6 +200,15 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
       raise ActiveRecord::Rollback
     end
     written
+  end
+
+  # The written events as JSON, each id this test made replaced by its name.
+  def labelled(written)
+    names = { @tenant.id => "tenant", @carol.id => "carol", @framework.framework_id => "framework", @other.framework_id => "other",
+              @open_cycles.first => "cycle", @open_cycles.last => "other_cycle", @e5.role_id => "engineer", @e5.level_id => "e5",
+              @designer.role_id => "designer", @d1.level_id => "d1" }
+    pattern = Regexp.union(names.keys)
+    JSON.parse(JSON.generate(written.to_a)).to_json.gsub(pattern, names).then { JSON.parse(it) }
   end
 
   def sweep = OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant.reload)

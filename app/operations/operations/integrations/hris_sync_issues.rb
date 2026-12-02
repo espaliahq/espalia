@@ -3,6 +3,8 @@
 # What the last HRIS sync read and would not write, the HRIS page's Sync
 # issues card ([#494](https://github.com/espaliahq/espalia/issues/494)), and
 # the people whose sign-in waits to be settled, its Sign-ins to settle card.
+# Whether the sync is off is the page's notice above both; here it also names
+# the runbooks that turn it back on, for whoever operates the installation.
 # People by id and name only, never an address.
 class Operations::Integrations::HrisSyncIssues < Operations::Base
   description "List what the HRIS sync read and would not write, oldest first. Under issues, each is " \
@@ -13,7 +15,8 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "reads it. Also lists, under sign_ins, each person whose address changed, by a sync or by " \
               "hand, when their login couldn't change with it, by id and name, with the days it was " \
               "first and last seen. That login can't sign in by its address until an operator settles " \
-              "it. Admins only."
+              "it. sync_refused is null unless the sync is off for this organisation; then it holds why, " \
+              "and the runbooks that turn it back on, in order. Admins only."
   category :read
   approval :none
 
@@ -25,11 +28,18 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
   def perform
     {
       issues: HrisSyncIssue.rows.map { |row| issue_payload(row) },
-      sign_ins: HrisSyncIssue.login_rows.map { |row| sign_in_payload(row) }
+      sign_ins: HrisSyncIssue.login_rows.map { |row| sign_in_payload(row) },
+      sync_refused:
     }
   end
 
   private
+
+  def sync_refused
+    tenant = ActsAsTenant.current_tenant
+    refusal = Hris::SyncRefused.for(tenant) if tenant.hris_config.configured?(tenant)
+    { message: refusal.message, runbooks: refusal.runbooks } if refusal
+  end
 
   def sign_in_payload(row)
     {

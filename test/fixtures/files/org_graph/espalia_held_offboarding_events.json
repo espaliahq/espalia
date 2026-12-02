@@ -1,0 +1,120 @@
+[
+  [
+    [
+      "tenant-tenant/AssessmentCycle-cycle"
+    ],
+    [
+      [
+        "AssessmentCycles::Events::PersonUnenrolled",
+        {
+          "cycle_id": "cycle",
+          "person_id": "carol",
+          "framework_id": "framework",
+          "reason": "left_company",
+          "unenrolled_by": null
+        },
+        {
+          "acting_via": "hris",
+          "correlation_id": "sync-run",
+          "tenant_id": "tenant"
+        }
+      ]
+    ]
+  ],
+  [
+    [
+      "tenant-tenant/PersonDev-carol-framework"
+    ],
+    [
+      [
+        "PersonDevelopment::Events::LeftAssessmentCycle",
+        {
+          "cycle_id": "cycle",
+          "reason": "left_company"
+        },
+        {
+          "acting_via": "hris",
+          "correlation_id": "sync-run",
+          "tenant_id": "tenant",
+          "person_id": "carol",
+          "framework_id": "framework"
+        }
+      ],
+      [
+        "PersonDevelopment::Events::PersonUnassignedFromFramework",
+        {
+          "previous_role_id": "engineer",
+          "previous_level_id": "e5",
+          "reason": "left_company",
+          "unassigned_by": null
+        },
+        {
+          "acting_via": "hris",
+          "correlation_id": "sync-run",
+          "tenant_id": "tenant",
+          "person_id": "carol",
+          "framework_id": "framework"
+        }
+      ]
+    ]
+  ],
+  [
+    [
+      "tenant-tenant/AssessmentCycle-other_cycle"
+    ],
+    [
+      [
+        "AssessmentCycles::Events::PersonUnenrolled",
+        {
+          "cycle_id": "other_cycle",
+          "person_id": "carol",
+          "framework_id": "other",
+          "reason": "left_company",
+          "unenrolled_by": null
+        },
+        {
+          "acting_via": "hris",
+          "correlation_id": "sync-run",
+          "tenant_id": "tenant"
+        }
+      ]
+    ]
+  ],
+  [
+    [
+      "tenant-tenant/PersonDev-carol-other"
+    ],
+    [
+      [
+        "PersonDevelopment::Events::LeftAssessmentCycle",
+        {
+          "cycle_id": "other_cycle",
+          "reason": "left_company"
+        },
+        {
+          "acting_via": "hris",
+          "correlation_id": "sync-run",
+          "tenant_id": "tenant",
+          "person_id": "carol",
+          "framework_id": "other"
+        }
+      ],
+      [
+        "PersonDevelopment::Events::PersonUnassignedFromFramework",
+        {
+          "previous_role_id": "designer",
+          "previous_level_id": "d1",
+          "reason": "left_company",
+          "unassigned_by": null
+        },
+        {
+          "acting_via": "hris",
+          "correlation_id": "sync-run",
+          "tenant_id": "tenant",
+          "person_id": "carol",
+          "framework_id": "other"
+        }
+      ]
+    ]
+  ]
+]

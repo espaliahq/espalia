@@ -546,18 +546,12 @@ exactly like a mass leaving, and a leaving stays in history. The next sync decid
 afresh. There is no override or per-tenant setting; a story for a manual override can
 follow if a real mass leaving ever needs one.
 
-One gap remains. Before a tenant's people columns are cut over (story 1.4), if the Org
-Graph write fails for one person, the sync still marks them inactive, so Pass 3b still offboards them from open cycles and framework assignments on
-time. For a while the two disagree: the person is
-inactive but still employed in the Org Graph. The next sync that misses them writes the
-`PersonLeft`, dated that day, unless that sync is empty, trips the brake or fails the write
-again; then the one after tries.
-
-After cut-over the stream is the only writer of `status`, so Pass 3 does not mark that
-person inactive around it, and nothing retries within the run. A failed absence write
-delays offboarding by one sync and is reported in the result's errors. The next sync
-decides absence afresh and writes the `PersonLeft`, which marks them inactive, and Pass 3b
-offboards them.
+Every tenant the sync runs for is cut over (story 1.4) and fed (story 9.1), so the stream is
+the only writer of `status`. Pass 3 does not mark a person inactive around a failed absence
+write, and nothing retries within the run. The failure delays offboarding by one sync and is
+reported in the result's errors. The next sync decides absence afresh and writes the
+`PersonLeft`, dated that day, which marks them inactive, and the feed offboards them. If
+that sync is empty, trips the brake or fails the write again, the one after tries.
 
 Leaving ends every open membership on the leaving date (story 2.5).
 `OrgGraph::SyncHandlers::LeaverMemberships` runs on `PersonLeft`, as the system, and ends each from the person's stream in the leaving's

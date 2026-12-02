@@ -3,21 +3,17 @@
 # HiBob HRIS adapter. Syncs employee data from HiBob into Person records.
 #
 # Instantiated per-tenant with that tenant's credentials. Each sync upserts
-# employees, resolves managers, records Org Graph differences, deactivates removed + offboards
-# inactive (withdraw from open cycles, unassign), auto-link users, and assign
-# to framework roles/levels.
+# employees, resolves managers, records Org Graph differences, records the
+# people HiBob no longer returns as having left, and links users by email.
+# Person Development follows the Org Graph, so the sync assigns and offboards
+# no one itself.
 #
 # @example
 #   adapter = Hris::Hibob::Adapter.new(tenant)
 #   result = adapter.sync_people
-#   # => { created: 5, updated: 12, deactivated: 1, assigned: 4, ... }
+#   # => { created: 5, updated: 12, deactivated: 1, org_graph_events: 17, person_development: { assign: 2 }, ... }
 #
 class Hris::Hibob::Adapter < Hris::BaseAdapter
-  # The withdrawal/unassignment reason recorded on offboarding events
-  # (Pass 3b). Never "cycle_closed" — that vocabulary is reserved for cycle
-  # conclusion.
-  OFFBOARD_REASON = "left_company"
-
   # HiBob field types whose values come from a named list, each with an id.
   LIST_TYPES = %w[list multi-list hierarchy-list].freeze
 
@@ -35,41 +31,31 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # 1. Fetch all employees, upsert Person records (without manager_id)
   # 2. Resolve manager_id via external_id → Person lookup
   # 2b. Record new people in the Org Graph, then write an event per fact that differs
-  # 3. Deactivate HRIS-sourced people no longer in the API response, then
-  #    offboard every inactive person still participating (Pass 3b —
-  #    withdraw from open cycles, remove framework assignments)
+  # 3. Deactivate HRIS-sourced people no longer in the API response
   # 4. Auto-link TenantUsers to Person records by email
-  # 5. Assign (or reassign) active people to framework roles/levels via
-  #    role_mappings (inactive people are skipped — Pass 3b owns them)
   #
-  # Once the tenant is cut over to the Org Graph, passes 1 to 3 leave
-  # `job_title`, `manager_id` and `status` alone: Pass 2b's events write them
-  # through {OrgGraph::Projections::PeopleColumns}, and Pass 3 records a leaving.
-  # Once it is also fed from the Org Graph,
+  # It runs only for a tenant whose Person Development the Org Graph feeds,
+  # and raises {Hris::SyncRefused} for any other. Passes 1 to 3 leave
+  # `job_title`, `manager_id` and `status` to the Org Graph once the tenant's
+  # people are cut over: Pass 2b's events write them through
+  # {OrgGraph::Projections::PeopleColumns}, and Pass 3 records a leaving.
   # {OrgGraph::SyncHandlers::PersonDevelopmentFeed} follows each Org Graph
-  # write and :person_development counts what it did. Pass 3b then offboards
-  # only Espalia-held people, and Pass 5 only tallies the titles that resolve
-  # to nothing.
+  # write, and :person_development counts what it did.
   #
   # A tenant's first sync ({Tenant#hris_first_sync?}) cuts it over to both
   # first, in a short transaction of its own.
   #
-  # @return [Hash] summary with :created, :updated, :deactivated, :offboarded, :org_graph_events,
-  #   :person_development,
-  #   :skipped_inactive, :assigned,
-  #   :role_changed, :level_changed, :unchanged, :errors,
-  #   :unmapped_titles, :missing_roles, :missing_levels, :missing_ordinals,
-  #   :skipped_no_title, :forgotten_skipped, :levels_skipped_while_rebuilding,
+  # @return [Hash] summary with :created, :updated, :deactivated, :org_graph_events,
+  #   :person_development, :errors, :forgotten_skipped, :levels_skipped_while_rebuilding,
   #   :people_skipped_while_rebuilding,
   #   :split_units (mirrored units whose people sit under different parents),
   #   :units_in_structures (mirrored units whose parent lies inside a unit's own structure)
-  # @raise [Hris::SyncRefused] when a first sync's cut-over refuses
+  # @raise [Hris::SyncRefused] when a first sync's cut-over refuses, or the Org Graph does not feed Person Development
   # @raise [Hris::SyncDeferred] when a first sync meets a rebuild, or another job holding off the cut-over
   def sync_people
     @sync_correlation_id = correlation_id.presence || SecureRandom.uuid_v7
     unless_structure_rebuilding do |writable|
       @org_graph_writable = writable
-      @held_back_leaver_ids = []
       sync_people_with_org_graph
     end
   end
@@ -140,6 +126,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # Pass 3 run only while {#org_graph_writable?}.
   def sync_people_with_org_graph
     first_sync = tenant.hris_first_sync?
+    # A sync that will be refused asks HiBob for nothing.
+    Hris::SyncRefused.check!(tenant) unless first_sync
     # A first sync that wrote no Org Graph facts would leave HRIS people behind, and never be first again.
     raise Hris::SyncDeferred, "The Org Graph structure is rebuilding; the first sync runs once it ends" if first_sync && !org_graph_writable?
 
@@ -197,13 +185,12 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   def people_count(count) = "#{count} #{count == 1 ? 'person' : 'people'}"
 
   def sync_passes(employees, result)
-    fed = tenant.person_development_fed?
+    Hris::SyncRefused.check!(tenant)
     result[:person_development] = OrgGraph::SyncHandlers::PersonDevelopmentFeed.tally do
       ActsAsTenant.with_tenant(tenant) do
         external_id_map = {}
         managers = Hash.new { |found, ext_id| found[ext_id] = external_id_map[ext_id] || Person.find_by(external_id: ext_id) }
         manager_links = {}
-        touched_person_ids = []
         org_graph_facts = {}
         mirror_readings = {}
         projected = tenant.org_graph_people_projected?
@@ -214,7 +201,6 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
           manager_ext_id = mapper.manager_external_id
           external_id_map[attrs[:external_id]] = person
           manager_links[person] = manager_ext_id if manager_ext_id.present?
-          touched_person_ids << person.id
           org_graph_facts[person] = { title: attrs[:job_title], level: mapper.level_label, manager_external_id: manager_ext_id,
                                       manager_supplied: mapper.manager_supplied?,
                                       status: attrs[:status] }.compact.merge(mapper.org_graph_facts)
@@ -243,15 +229,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         # Pass 3: Deactivate people no longer in HRIS
         deactivate_removed(leaving, result)
 
-        # Pass 3b: Offboard every inactive person still participating —
-        # withdraw from open cycles, remove framework assignments
-        offboard_inactive(result, espalia_held_only: fed)
-
         # Pass 4: Auto-link TenantUsers to Person records by email
         auto_link_tenant_users
-
-        # Pass 5: Assign (or reassign) to framework roles/levels
-        assign_to_framework(result, touched_person_ids, dispatch: !fed)
 
         stamp_last_synced
       end
@@ -459,24 +438,13 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       created: 0,
       updated: 0,
       deactivated: 0,
-      offboarded: 0,
       org_graph_events: 0,
-      skipped_inactive: 0,
-      assigned: 0,
-      role_changed: 0,
-      level_changed: 0,
-      unchanged: 0,
-      skipped_no_title: 0,
       forgotten_skipped: 0,
       levels_skipped_while_rebuilding: 0,
       people_skipped_while_rebuilding: 0,
       errors: [],
       split_units: [],
-      units_in_structures: [],
-      unmapped_titles: Set.new,
-      missing_roles: Set.new,
-      missing_levels: Set.new,
-      missing_ordinals: Set.new
+      units_in_structures: []
     }
   end
 
@@ -611,11 +579,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     manager && manager != person ? { manager_id: manager.id } : {}
   end
 
-  # A cut-over tenant's status moves only through these events, so a leaver
-  # the rebuild held back still reads as active: Pass 3b offboards them, and
-  # Pass 5 must not assign them again.
   def hold_back_org_graph_differences(rows, result)
-    @held_back_leaver_ids = rows.filter_map { |person, row| person.id if row[:status] == "inactive" }
     result[:people_skipped_while_rebuilding] += rows.size
   end
 
@@ -785,58 +749,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     { title: person.job_title, manager_id: (person.manager_id unless person.manager_id == person.id) }
   end
 
-  # Pass 3b: enforces the invariant "an inactive person holds no live
-  # participation" — withdraws them from any OPEN cycle (a person-scoped
-  # removal, never a conclusion) and removes their framework assignments so
-  # they stop appearing in eligible-people lists and manager views.
-  #
-  # Deliberately state-driven rather than transition-driven: it sweeps every
-  # inactive person with lingering participation, however they became
-  # inactive (absent from the response — Pass 3; present with
-  # `isActive: false` — Pass 1; or a manual admin edit), so each sync also
-  # self-heals stragglers left by earlier code and the sweep is idempotent.
-  #
-  # Withdrawal must precede unassignment — the PersonDevelopment aggregate
-  # refuses to unassign while the person is enrolled in a cycle.
-  #
-  # A returnee (seasonal / boomerang) reversing this is the normal new-hire
-  # path: Pass 1 flips them back to active, Pass 5 re-assigns (their
-  # assignment row is gone, so the `existing.nil?` branch fires), and
-  # AutoEnrollNewAssignments enrolls them into any open cycle with a fresh
-  # progress slate (plus prior-aligned-cycle rating seeds, if any).
-  #
-  # @param result [Hash] running tally
-  def offboard_inactive(result, espalia_held_only: false)
-    inactive_ids = (espalia_held_only ? Person.inactive.where(hris_source: nil) : inactive_or_held_back).select(:id)
-
-    open_enrollments = AssessmentCycleEnrollment.active
-      .where(person_id: inactive_ids)
-      .joins(:cycle).where(assessment_cycles: { status: "open" })
-      .to_a.group_by(&:person_id)
-    assignments = PersonFrameworkAssignment
-      .where(person_id: inactive_ids)
-      .to_a.group_by(&:person_id)
-    return if open_enrollments.empty? && assignments.empty?
-
-    with_hris_event_context do
-      cycles_handler = AssessmentCycles::CommandHandler.new
-      pd_handler = PersonDevelopment::CommandHandler.new
-
-      (open_enrollments.keys | assignments.keys).each do |person_id|
-        Array(open_enrollments[person_id]).each do |enrollment|
-          cycles_handler.unenroll(enrollment.cycle_id, person_id, OFFBOARD_REASON)
-        end
-        Array(assignments[person_id]).each do |assignment|
-          pd_handler.offboard_from_framework(person_id, assignment.framework_id)
-        end
-        result[:offboarded] += 1
-      rescue => e
-        result[:errors] << { person_id: person_id, error: e.message }
-      end
-    end
-  end
-
-  # Wraps event-dispatching sync passes (3b + 5) in the shared provenance
+  # Wraps the sync's event-dispatching passes in the shared provenance
   # context: acting_via :hris + the sync's correlation_id on every event's
   # metadata, plus the tenant id the projections and replayer rely on.
   def with_hris_event_context(&block)
@@ -863,133 +776,5 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         Rails.logger.warn("[hris] account #{tu.id} left unlinked: #{e.message}")
       end
     end
-  end
-
-  # Assigns (or reassigns) touched Person records to framework roles/levels.
-  #
-  # Uses config.role_mappings to match job_title → framework role.
-  # Level ordinal comes from the mapping (Mode 1) or falls back to
-  # person.hris_level_ordinal (Mode 2). The resolution itself is
-  # {Integrations::HrisTitleResolution} — shared with the integrations page
-  # and the MCP tools, so they can't describe a different sync.
-  #
-  # Dispatches one of three commands per person:
-  # - `assign_to_framework` — no existing assignment
-  # - `change_person_role` — role differs (level also changes, role-scoped)
-  # - `change_person_level` — only level differs
-  #
-  # The entire loop runs inside `event_store.with_metadata(tenant_id:)` so
-  # the CurrentAssessment projection can resolve tenant context, AND inside
-  # `AuditMetadata.with(:hris, ...)` so every event is attributable to a sync
-  # run (vs a web request or MCP client) and correlated by a single run id in
-  # the activity log. `actor_id` is intentionally nil — an HRIS sync has no
-  # human actor; the `correlation_id` (the enqueuing job's id, or a fresh
-  # uuid when run inline) is the unit of attribution.
-  #
-  # @param result [Hash] running tally of sync results
-  # @param touched_person_ids [Array<String>] Person ids touched in Pass 1
-  def assign_to_framework(result, touched_person_ids, dispatch: true)
-    return if config.role_mappings.blank?
-    return if touched_person_ids.empty?
-
-    resolution = Integrations::HrisTitleResolution.new(tenant)
-    framework = resolution.framework
-    return if framework.nil?
-
-    with_hris_event_context do
-      command_handler = PersonDevelopment::CommandHandler.new
-
-      resolution.rows(Person.where(id: touched_person_ids)).each do |row|
-        # HiBob returns inactive employees too (show_inactive: true) —
-        # they are offboarded by Pass 3b, never (re-)assigned here.
-        if row.status == Integrations::HrisPersonRow::STATUS_INACTIVE || held_back_leaver?(row.person)
-          result[:skipped_inactive] += 1
-          next
-        end
-
-        unresolved = tally_unresolved(row, result)
-        next unless dispatch
-
-        dispatch_framework_assignment(row: row, framework: framework, command_handler: command_handler, result: result) unless unresolved
-        record_reporting_manager(person: row.person, framework: framework, command_handler: command_handler)
-      end
-    end
-  end
-
-  # A fed tenant's held-back leaver waits for the next sync's PersonLeft, as
-  # the feed follows the Org Graph, which still has them employed.
-  def inactive_or_held_back = Person.inactive.or(Person.where(id: Array(@held_back_leaver_ids)))
-
-  def held_back_leaver?(person) = Array(@held_back_leaver_ids).include?(person.id)
-
-  # Dispatches the command a resolved row calls for, or tallies why it can't.
-  #
-  # @param row [Integrations::HrisPersonRow]
-  # @param framework [FrameworkState::Framework]
-  # @param command_handler [PersonDevelopment::CommandHandler]
-  # @param result [Hash]
-  def dispatch_framework_assignment(row:, framework:, command_handler:, result:)
-    person = row.person
-
-    case row.status
-    when Integrations::HrisPersonRow::STATUS_PENDING_SYNC
-      command_handler.assign_to_framework(person.id, framework.framework_id, row.role.role_id, row.level.level_id)
-      result[:assigned] += 1
-    when Integrations::HrisPersonRow::STATUS_ASSIGNED
-      result[:unchanged] += 1
-    when Integrations::HrisPersonRow::STATUS_DRIFT
-      if row.assignment.role_id != row.role.role_id
-        command_handler.change_person_role(person.id, framework.framework_id, row.role.role_id, row.level.level_id)
-        result[:role_changed] += 1
-      else
-        command_handler.change_person_level(person.id, framework.framework_id, row.level.level_id)
-        result[:level_changed] += 1
-      end
-    end
-  end
-
-  # Tallies why a row's title resolves to nothing. A fed tenant's sync runs
-  # only this, so its result still names the titles that need a mapping.
-  #
-  # @param row [Integrations::HrisPersonRow]
-  # @param result [Hash]
-  # @return [Boolean] whether the row resolves to nothing
-  def tally_unresolved(row, result)
-    person = row.person
-    case row.status
-    when Integrations::HrisPersonRow::STATUS_NO_TITLE
-      result[:skipped_no_title] += 1
-    when Integrations::HrisPersonRow::STATUS_UNMAPPED
-      result[:unmapped_titles] << person.job_title
-    when Integrations::HrisPersonRow::STATUS_MISSING_ROLE
-      result[:missing_roles] << row.mapping.framework_role_code
-    when Integrations::HrisPersonRow::STATUS_MISSING_ORDINAL
-      result[:missing_ordinals] << { title: person.job_title, code: row.mapping.framework_role_code }
-    when Integrations::HrisPersonRow::STATUS_MISSING_LEVEL
-      result[:missing_levels] << { code: row.mapping.framework_role_code, ordinal: row.resolved_ordinal }
-    else
-      return false
-    end
-    true
-  end
-
-  # Records the reporting manager as a first-class fact on the stream so the
-  # aggregate / policy can gate manager-rating authority. Runs for every touched
-  # person that has a framework assignment — independent of whether Pass 5's
-  # mapping succeeded — so a re-managed person whose title later becomes unmapped
-  # still gets a fresh recording. Idempotent: a no-op when unchanged, when the
-  # person has no manager, or when they have no assignment yet.
-  #
-  # @param person [Person]
-  # @param framework [FrameworkState::Framework]
-  # @param command_handler [PersonDevelopment::CommandHandler]
-  def record_reporting_manager(person:, framework:, command_handler:)
-    return unless PersonFrameworkAssignment.exists?(
-      person_id: person.id, framework_id: framework.framework_id
-    )
-
-    command_handler.record_reporting_manager(
-      person.id, framework.framework_id, person.manager_id, source: "hris"
-    )
   end
 end

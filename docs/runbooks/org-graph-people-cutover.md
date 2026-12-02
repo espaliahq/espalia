@@ -56,7 +56,7 @@ A tenant's first sync runs both cut-overs, in one short transaction, before it w
 
    To take the stream's values for the differences that remain, add `ACCEPT_STREAM=1`. Step 3 stops until this apply ends `cut over: yes`.
 
-3. Feed the tenant: dry-run, then apply, as in [org-graph-person-development-cutover.md](org-graph-person-development-cutover.md). A tenant that has never synced holds no HRIS people, so the dry run lists no changes and needs no confirmation.
+3. Feed the tenant: dry-run, then apply, as in [org-graph-person-development-cutover.md](org-graph-person-development-cutover.md). A tenant that has never synced holds no HRIS people, so the dry run lists no changes; apply it with the confirmation it prints.
 
 4. Run a sync. It now runs as any fed tenant's does, adopting the people HiBob holds by email.
 

@@ -1,6 +1,6 @@
 # Runbook: Feed a tenant's Person Development from the Org Graph
 
-Use this to move a tenant's framework assignments, role and level moves, offboarding and reporting managers from the HRIS sync to the Org Graph (story 9.1). Afterwards `OrgGraph::SyncHandlers::PersonDevelopmentFeed` reconciles a person's Person Development stream on every change to their title, level, manager or employment, and `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone after each sync. The sync no longer assigns or moves anyone itself (Pass 5), and Pass 3b offboards only Espalia-held people.
+Use this to move a tenant's framework assignments, role and level moves, offboarding and reporting managers from the HRIS sync to the Org Graph (story 9.1). Afterwards `OrgGraph::SyncHandlers::PersonDevelopmentFeed` reconciles a person's Person Development stream on every change to their title, level, manager or employment, and `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone after each sync. The sync itself assigns, moves and offboards no one, and refuses a tenant that is not fed.
 
 Only HRIS-held people are fed. Someone Espalia holds keeps the assignment people gave them.
 
@@ -8,7 +8,7 @@ Only HRIS-held people are fed. Someone Espalia holds keeps the assignment people
 
 The tenant's people must be cut over first ([org-graph-people-cutover.md](org-graph-people-cutover.md)); the cut-over refuses otherwise.
 
-The cut-over and its revert refuse to run while that tenant's sync is running. If one says `A sync is running`, wait for the sync to end and run it again. The cut-over also refuses while `person_development/current_assessment`, `assessment_cycles/current_state` or `frameworks/published_state` is rebuilt; run it again once the rebuild ends.
+The cut-over refuses to run while that tenant's sync is running. If one says `A sync is running`, wait for the sync to end and run it again. The cut-over also refuses while `person_development/current_assessment`, `assessment_cycles/current_state` or `frameworks/published_state` is rebuilt; run it again once the rebuild ends.
 
 No deploy step: the change adds one nullable column and no projection.
 
@@ -22,12 +22,13 @@ No deploy step: the change adds one nullable column and no projection.
 
    It reconciles every HRIS-held person without issuing anything and prints, for each kind of change, how many people it would touch and their ids, never names or emails:
    - **clear manager**: people whose HRIS recorded that they have no manager while Person Development still holds one. The old sync never cleared a lost manager, so these are expected. Before this release a withheld `reportsTo` was written as "no manager", so check each id against HiBob before you confirm them. If HiBob names a manager for one, stop: the next sync cannot correct it, so raise it before cutting over.
-   - anything else, marked **(unexpected)**: an assignment, move or offboarding the old sync should already have made. Any of these stops the cut-over.
+   - **leaver withdraw** and **leaver unassign**: people whose Org Graph stream says they left, but who are still enrolled in an open cycle or assigned to a framework. These are expected too: the apply withdraws and unassigns them, as the feed does for any leaver, including one already forgotten.
+   - anything else, marked **(unexpected)**: an assignment, move, manager record or offboarding the old sync should already have made. Any of these stops the cut-over, unless you accept the feed's changes ([below](#when-person-development-has-drifted-since-the-last-sync)).
    - **could not be read**: each id with its reason. Any entry here stops the cut-over too.
 
-   It ends with a `confirmation:` code, a digest of the manager clears' ids.
+   It ends with a `confirmation:` code, a digest of the ids under those three headings.
 
-2. If there are unexpected changes, look up the ids in a console. Usually the old sync could not apply a mapping (an unmapped title, a missing level) or the person changed since the last sync. Fix the mapping, or run a sync, then dry-run again.
+2. If there are unexpected changes, look up the ids in a console. Usually the old sync could not apply a mapping (an unmapped title, a missing level) or the person changed since the last sync. Fix the mapping and dry-run again. A sync cannot settle them, since it refuses a tenant that is not fed; when they are changes the feed should make, follow [the drift section](#when-person-development-has-drifted-since-the-last-sync).
 
 3. Apply it, passing the confirmation the dry run printed:
 
@@ -35,9 +36,33 @@ No deploy step: the change adds one nullable column and no projection.
    bin/rails "org_graph:person_development:cut_over[<tenant id>,<confirmation>]"
    ```
 
-   It recomputes the changes and refuses unless the same people's managers would be cleared and nothing unexpected appeared. If it refuses, dry-run it again and check the new ids. It ends `fed from the Org Graph: yes` once it has cleared those managers and kept the cut-over.
+   It recomputes the changes, reading each person's Org Graph stream again, and refuses unless the same people would have their managers cleared or be offboarded, and nothing unexpected appeared. Someone who returned since the dry run no longer counts as a leaver, so the apply refuses. A confirmation from an earlier dry run, including one printed before leavers were counted, no longer matches, so dry-run again. If it refuses, dry-run it again and check the new ids. It ends `fed from the Org Graph: yes` once it has made those changes and kept the cut-over.
 
 4. Run a sync. The job log's `person_development=` lists what the handler did during the sync, and a `[OrgGraph::PersonDevelopmentSweep]` line follows with the sweep's counts. Both should be empty for a tenant whose people did not change, with `errors` at 0.
+
+## When Person Development has drifted since the last sync
+
+Person Development can drift from the HRIS between a tenant's last sync and its cut-over. A title mapping edited since then gives a **change level** or **change role**. A title mapped since then gives an **assign**. Someone assigned without the reporting manager the HRIS names gives a **record manager**. The strict cut-over refuses each of these, and its refusal names `ACCEPT_FEED=1`.
+
+With `ACCEPT_FEED=1`, the cut-over lists those four kinds under their own headings, with counts and ids, and the apply makes them through the feed, reading each person again inside the same locked transaction. Its confirmation covers every listed kind and id.
+
+1. Dry-run it with the flag:
+
+   ```bash
+   ACCEPT_FEED=1 bin/rails "org_graph:person_development:cut_over[<tenant id>]"
+   ```
+
+2. Read every listed id before you confirm, in a console, against the HRIS and the mappings. Check that each assignment, move and manager is the one the person should have. The confirmation digests each listed person's id by kind and, under `ACCEPT_FEED`, the framework, role, level and manager ids each change would write. The apply refuses if any of those differ from the dry run's, but it cannot tell whether the dry run's were right: that check is yours.
+
+3. Apply it, with the flag again:
+
+   ```bash
+   ACCEPT_FEED=1 bin/rails "org_graph:person_development:cut_over[<tenant id>,<confirmation>]"
+   ```
+
+   The flag is per run and stored nowhere. A confirmation printed by a dry run without it never matches an apply with it, so dry-run again with the flag.
+
+The flag never accepts a withdrawal or unassignment for someone who has not left, or anyone listed under **could not be read**. Those still stop the cut-over.
 
 ## What changes for a fed tenant
 
@@ -49,10 +74,6 @@ No deploy step: the change adds one nullable column and no projection.
 - A command the domain refuses rolls back alone, is logged, and is counted under `errors`; the sweep tries again after the next sync.
 - While a projection the feed reads is rebuilt, every reconcile is refused. The sweep skips everyone, since the rebuild empties the assignments it picks from, and counts them under `skipped_while_rebuilding`; the next sync's sweep catches them up.
 
-## Reverting
+## Going back
 
-```bash
-bin/rails "org_graph:person_development:revert[<tenant id>]"
-```
-
-The next sync assigns, moves and offboards people as it did before. No data step is needed. Cutting over again dry-runs the comparison afresh.
+A cut-over is one-way. The HRIS sync no longer assigns, moves or offboards anyone, so a tenant handed back would have no Person Development at all. The way back is to revert the code that removed that, then clear `person_development_fed_at`.

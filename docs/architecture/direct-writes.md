@@ -137,7 +137,7 @@ Each section names the writers the run saw and recommends one of two things: **k
 | `*_label_translations` | `UpdateScoringVocabulary` |
 | `pay_bands_changed_at` | `tenant_planning_inputs/tables`, from the TenantPlanningInputs stream |
 | `org_graph_people_projected_at` | `OrgGraph::PeopleCutover#run`, `#revert!` |
-| `person_development_fed_at` | `OrgGraph::PersonDevelopmentCutover#feed!`, `#revert!` |
+| `person_development_fed_at` | `OrgGraph::PersonDevelopmentCutover#feed!` |
 | rows | the example and stress seeds; the evidence evaluation (rolled back) |
 
 `tenant_setting_changes` records each change to `time_zone` and to `comparison_config`'s smallest group. `Tenant#record_setting_changes` writes it in the save that makes the change, and the migration that created it wrote a baseline row per tenant ([#553](https://github.com/espaliahq/espalia/issues/553); see [domain-models.md](domain-models.md#setting-history)).

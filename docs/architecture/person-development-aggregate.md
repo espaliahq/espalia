@@ -197,11 +197,11 @@ Reporting line & delegation:
   ReportingManagerRecorded { manager_id, previous_manager_id?, source }
     ← Makes "who is the person's reporting manager" a first-class, immutable
       fact ON the stream (per person × framework), rather than reading the
-      mutable Person.manager_id at check time. source: "hris" | "backfill".
+      mutable Person.manager_id at check time. source: "hris", or "backfill" on
+      older events.
     ← Idempotent: the aggregate no-ops when the manager is unchanged, so only an
-      actual change emits an event (low-volume, genuine history). Populated by
-      the HRIS sync (every touched person with an assignment) and a one-off
-      backfill (events:backfill_reporting_managers).
+      actual change emits an event (low-volume, genuine history). Written by
+      the Org Graph feed (story 9.1) for each HRIS-held person.
     ← A nil manager_id clears the manager: the Org Graph feed (story 9.1)
       writes one when the HRIS says the person has none, and the authority
       row is deleted.

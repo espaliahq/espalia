@@ -417,338 +417,6 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     end
   end
 
-  context "#sync_people framework assignment (Pass 5)" do
-    setup do
-      ActsAsTenant.with_tenant(@tenant) do
-        @framework = create(:framework_state)
-        @e_role = create(:framework_role, code: "E", name: "Software Engineer")
-        @em_role = create(:framework_role, code: "EM", name: "Engineering Manager", track: "management")
-        @e_level_5 = create(:framework_level, role_id: @e_role.role_id, ordinal: 5, code: "E5", title: "Senior SWE")
-        @e_level_7 = create(:framework_level, role_id: @e_role.role_id, ordinal: 7, code: "E7", title: "Staff SWE")
-        @em_level_6 = create(:framework_level, role_id: @em_role.role_id, ordinal: 6, code: "EM6", title: "Eng Manager")
-      end
-    end
-
-    should "assign touched Person records to framework via Mode 2 (ordinal from custom column)" do
-      adapter = build_adapter(@fixture["employees"])
-      result = adapter.sync_people
-
-      # Alice: "Software Engineer", level ordinal 5 (from fixture humanReadable)
-      # Bob: "Engineering Manager", level ordinal 6
-      # Charlie: isActive false — skipped before title mapping (Pass 3b owns him)
-      assert_equal 2, result[:assigned]
-      assert_equal 1, result[:skipped_inactive]
-      assert_empty result[:unmapped_titles]
-
-      ActsAsTenant.with_tenant(@tenant) do
-        alice = Person.find_by(external_id: "bob-001")
-        alice_assignment = PersonFrameworkAssignment.find_by(person_id: alice.id)
-        assert_equal @e_role.role_id, alice_assignment.role_id
-        assert_equal @e_level_5.level_id, alice_assignment.level_id
-
-        bob = Person.find_by(external_id: "bob-002")
-        bob_assignment = PersonFrameworkAssignment.find_by(person_id: bob.id)
-        assert_equal @em_role.role_id, bob_assignment.role_id
-        assert_equal @em_level_6.level_id, bob_assignment.level_id
-      end
-    end
-
-    should "support Mode 1 (level ordinal in the mapping)" do
-      ActsAsTenant.with_tenant(@tenant) do
-        @tenant.hris_config = HrisConfig.new(
-          provider: "hibob",
-          sync_enabled: true,
-          last_synced_at: @tenant.hris_config.last_synced_at,
-          # Intentionally no level_field_id — mode 1 only
-          role_mappings: [
-            HrisRoleMapping.new(hris_titles: [ "Software Engineer" ], framework_role_code: "E", level_ordinal: 7)
-          ]
-        )
-        @tenant.save!
-      end
-
-      adapter = build_adapter(@fixture["employees"])
-      result = adapter.sync_people
-
-      assert_equal 1, result[:assigned]
-
-      ActsAsTenant.with_tenant(@tenant) do
-        alice = Person.find_by(external_id: "bob-001")
-        assignment = PersonFrameworkAssignment.find_by(person_id: alice.id)
-        # Mode 1 forces level_ordinal=7 regardless of what the column says
-        assert_equal @e_level_7.level_id, assignment.level_id
-      end
-    end
-
-    should "mark unchanged assignments as unchanged" do
-      adapter1 = build_adapter(@fixture["employees"])
-      adapter1.sync_people
-
-      adapter2 = build_adapter(@fixture["employees"])
-      result = adapter2.sync_people
-
-      assert_equal 0, result[:assigned]
-      assert_equal 2, result[:unchanged]
-    end
-
-    should "emit role change when person moves to a different role" do
-      adapter = build_adapter(@fixture["employees"])
-      adapter.sync_people
-
-      # Change Alice's title to Engineering Manager + ordinal 6 in the next sync
-      updated_employees = @fixture["employees"].map do |e|
-        next e unless e["id"] == "bob-001"
-        e = e.deep_dup
-        e["work"]["title"] = "Engineering Manager"
-        e["humanReadable"]["work"]["title"] = "Engineering Manager"
-        e["humanReadable"]["work"]["customColumns"]["column_test_id"] = "6"
-        e
-      end
-
-      adapter2 = build_adapter(updated_employees)
-      result = adapter2.sync_people
-
-      assert_equal 1, result[:role_changed]
-
-      ActsAsTenant.with_tenant(@tenant) do
-        alice = Person.find_by(external_id: "bob-001")
-        assignment = PersonFrameworkAssignment.find_by(person_id: alice.id)
-        assert_equal @em_role.role_id, assignment.role_id
-        assert_equal @em_level_6.level_id, assignment.level_id
-      end
-    end
-
-    should "emit level change when only the level changes within the same role" do
-      adapter = build_adapter(@fixture["employees"])
-      adapter.sync_people
-
-      # Bump Alice's level ordinal from 5 to 7
-      updated_employees = @fixture["employees"].map do |e|
-        next e unless e["id"] == "bob-001"
-        e = e.deep_dup
-        e["humanReadable"]["work"]["customColumns"]["column_test_id"] = "7"
-        e
-      end
-
-      adapter2 = build_adapter(updated_employees)
-      result = adapter2.sync_people
-
-      assert_equal 1, result[:level_changed]
-
-      ActsAsTenant.with_tenant(@tenant) do
-        alice = Person.find_by(external_id: "bob-001")
-        assignment = PersonFrameworkAssignment.find_by(person_id: alice.id)
-        assert_equal @e_role.role_id, assignment.role_id
-        assert_equal @e_level_7.level_id, assignment.level_id
-      end
-    end
-
-    should "track unmapped titles for active people" do
-      # Charlie carries the unmapped title but is inactive in the fixture —
-      # activate him so his title reaches the mapping step.
-      employees = @fixture["employees"].map do |e|
-        e["id"] == "bob-003" ? e.merge("isActive" => true) : e
-      end
-      adapter = build_adapter(employees)
-      result = adapter.sync_people
-
-      assert_includes result[:unmapped_titles], "Junior Designer"
-    end
-
-    should "track missing roles when mapping code does not exist in framework" do
-      ActsAsTenant.with_tenant(@tenant) do
-        @tenant.hris_config = HrisConfig.new(
-          provider: "hibob",
-          sync_enabled: true,
-          level_field_id: "work.customColumns.column_test_id",
-          role_mappings: [
-            HrisRoleMapping.new(hris_titles: [ "Software Engineer" ], framework_role_code: "ZZZ")
-          ]
-        )
-        @tenant.save!
-      end
-
-      adapter = build_adapter(@fixture["employees"])
-      result = adapter.sync_people
-
-      assert_equal 0, result[:assigned]
-      assert_includes result[:missing_roles], "ZZZ"
-    end
-
-    should "track missing ordinals when neither mapping nor column provide one" do
-      ActsAsTenant.with_tenant(@tenant) do
-        @tenant.hris_config = HrisConfig.new(
-          provider: "hibob",
-          sync_enabled: true,
-          # No level_field_id, and mapping has no level_ordinal
-          role_mappings: [
-            HrisRoleMapping.new(hris_titles: [ "Software Engineer" ], framework_role_code: "E")
-          ]
-        )
-        @tenant.save!
-      end
-
-      adapter = build_adapter(@fixture["employees"])
-      result = adapter.sync_people
-
-      assert_equal 0, result[:assigned]
-      assert result[:missing_ordinals].any? { |e| e[:title] == "Software Engineer" }
-    end
-
-    should "track missing levels when ordinal does not exist for role" do
-      ActsAsTenant.with_tenant(@tenant) do
-        @tenant.hris_config = HrisConfig.new(
-          provider: "hibob",
-          sync_enabled: true,
-          role_mappings: [
-            HrisRoleMapping.new(hris_titles: [ "Software Engineer" ], framework_role_code: "E", level_ordinal: 99)
-          ]
-        )
-        @tenant.save!
-      end
-
-      adapter = build_adapter(@fixture["employees"])
-      result = adapter.sync_people
-
-      assert_equal 0, result[:assigned]
-      assert_includes result[:missing_levels], { code: "E", ordinal: 99 }
-    end
-
-    should "skip when role_mappings is empty" do
-      ActsAsTenant.with_tenant(@tenant) do
-        @tenant.hris_config = HrisConfig.new(provider: "hibob", sync_enabled: true, role_mappings: [])
-        @tenant.save!
-      end
-
-      adapter = build_adapter(@fixture["employees"])
-      result = adapter.sync_people
-
-      assert_equal 0, result[:assigned]
-      assert_equal 3, result[:created]
-    end
-  end
-
-  context "#sync_people offboarding + reactivation (Pass 3b)" do
-    setup do
-      ActsAsTenant.with_tenant(@tenant) do
-        @framework = create(:framework_state)
-        @e_role = create(:framework_role, code: "E", name: "Software Engineer")
-        @e_level_5 = create(:framework_level, role_id: @e_role.role_id, ordinal: 5, code: "E5", title: "Senior SWE")
-
-        @cycle_id = SecureRandom.uuid_v7
-        AssessmentCycles::CommandHandler.new.define_cycle(
-          @cycle_id, @framework.framework_id, "Q1", "regular", 1
-        )
-      end
-      @alice = @fixture["employees"].find { |e| e["id"] == "bob-001" }
-      @without_alice = @fixture["employees"].select { |e| e["id"] == "bob-002" }
-
-      # Initial sync: alice is created, assigned via her mapped title, and
-      # auto-enrolled into the open cycle by AutoEnrollNewAssignments.
-      build_adapter([ @alice ]).sync_people
-      ActsAsTenant.with_tenant(@tenant) do
-        @alice_person = Person.find_by!(external_id: "bob-001")
-        assert PersonFrameworkAssignment.find_by(person_id: @alice_person.id)
-        assert_equal "enrolled",
-          AssessmentCycleEnrollment.find_by!(cycle_id: @cycle_id, person_id: @alice_person.id).status
-      end
-    end
-
-    should "offboard a person who disappears from the HRIS response" do
-      result = build_adapter(@without_alice).sync_people
-
-      assert_equal 1, result[:deactivated]
-      assert_equal 1, result[:offboarded]
-      assert_empty result[:errors]
-
-      ActsAsTenant.with_tenant(@tenant) do
-        assert_equal "inactive", @alice_person.reload.status
-
-        enrollment = AssessmentCycleEnrollment.find_by!(cycle_id: @cycle_id, person_id: @alice_person.id)
-        assert_equal "withdrawn", enrollment.status
-        assert_equal "left_company", enrollment.withdrawal_reason
-
-        assert_nil PersonFrameworkAssignment.find_by(person_id: @alice_person.id)
-        refute_includes AssessmentCycle.find_by!(cycle_id: @cycle_id).eligible_people, @alice_person
-      end
-    end
-
-    should "offboard a person present in the response with isActive false" do
-      result = build_adapter([ @alice.merge("isActive" => false) ]).sync_people
-
-      assert_equal 1, result[:offboarded]
-      assert_equal 1, result[:skipped_inactive]
-
-      ActsAsTenant.with_tenant(@tenant) do
-        assert_equal "inactive", @alice_person.reload.status
-        enrollment = AssessmentCycleEnrollment.find_by!(cycle_id: @cycle_id, person_id: @alice_person.id)
-        assert_equal "withdrawn", enrollment.status
-        assert_nil PersonFrameworkAssignment.find_by(person_id: @alice_person.id)
-      end
-    end
-
-    should "offboard a leaver forgotten before the sync that would offboard them" do
-      ActsAsTenant.with_tenant(@tenant) do
-        @alice_person.update_columns(status: "inactive", name: Person::FORMER_MEMBER, email: nil, external_id: nil, forgotten_at: Time.current)
-      end
-
-      result = build_adapter(@without_alice).sync_people
-
-      assert_empty result[:errors]
-      assert_equal 1, result[:offboarded]
-      ActsAsTenant.with_tenant(@tenant) do
-        assert_equal "withdrawn", AssessmentCycleEnrollment.find_by!(cycle_id: @cycle_id, person_id: @alice_person.id).status
-        assert_nil PersonFrameworkAssignment.find_by(person_id: @alice_person.id)
-      end
-    end
-
-    should "be idempotent — a second sync after offboarding does nothing" do
-      build_adapter(@without_alice).sync_people
-      result = build_adapter(@without_alice).sync_people
-
-      assert_equal 0, result[:deactivated]
-      assert_equal 0, result[:offboarded]
-      assert_empty result[:errors]
-    end
-
-    should "keep everyone when HiBob returns nobody, as a failed sync" do
-      result = build_adapter([]).sync_people
-
-      assert_equal [ 0, 0 ], [ result[:deactivated], result[:offboarded] ]
-      assert_equal [ "hibob returned nobody, so no one was marked as left" ], result[:errors].map { it[:error] }
-      ActsAsTenant.with_tenant(@tenant) { assert_equal "active", @alice_person.reload.status }
-    end
-
-    should "reactivate a returnee like a new hire — re-assigned and re-enrolled" do
-      build_adapter(@without_alice).sync_people
-      ActsAsTenant.with_tenant(@tenant) do
-        assert_equal "inactive", @alice_person.reload.status
-      end
-
-      result = build_adapter([ @alice ]).sync_people
-
-      assert_equal 1, result[:assigned]
-      assert_equal 0, result[:offboarded]
-
-      ActsAsTenant.with_tenant(@tenant) do
-        assert_equal "active", @alice_person.reload.status
-
-        assignment = PersonFrameworkAssignment.find_by(person_id: @alice_person.id)
-        assert_not_nil assignment, "returnee must be re-assigned via the new-hire path"
-        assert_equal @e_role.role_id, assignment.role_id
-
-        enrollment = AssessmentCycleEnrollment.find_by!(cycle_id: @cycle_id, person_id: @alice_person.id)
-        assert_equal "enrolled", enrollment.status, "returnee must be auto-enrolled into the open cycle"
-        assert_nil enrollment.withdrawn_at
-
-        stream = EventStreamNaming.person_development_stream(@alice_person.id, @framework.framework_id)
-        events = Rails.configuration.event_store.read.stream(stream).to_a
-        assert_equal 2, events.count { |e| e.is_a?(PersonDevelopment::Events::PersonAssignedToFramework) },
-          "the return is a second assignment on the same self-contained stream"
-      end
-    end
-  end
-
   context "#read_field" do
     should "ask HiBob for the field beside each current person's id, and read each record" do
       adapter = Hris::Hibob::Adapter.new(@tenant)
@@ -1446,19 +1114,6 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
           new_events.map { |e| [ e.class, e.data[:effective_on] ] }
       end
 
-      should "keep writing Person Development as before" do
-        pd_before = person_development_event_count
-        employees = with_employee("bob-001") do |e|
-          e["work"]["title"] = e["humanReadable"]["work"]["title"] = "Engineering Manager"
-          e["humanReadable"]["work"]["customColumns"]["column_test_id"] = "6"
-        end
-
-        result = build_adapter(employees).sync_people
-
-        assert_equal 1, result[:role_changed]
-        assert_operator person_development_event_count, :>, pd_before
-      end
-
       context "when HiBob no longer returns someone" do
         setup do
           @without_bob = @fixture["employees"].reject { it["id"] == "bob-001" }
@@ -1515,6 +1170,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
           failing = Object.new
           failing.define_singleton_method(:search_people) { |**| raise Hris::Hibob::Errors::ApiError.new(status: 503, body: "down") }
           adapter.instance_variable_set(:@client, failing)
+          adapter.singleton_class.prepend(PastTheRefusal)
 
           assert_raises(Hris::Hibob::Errors::ApiError) { adapter.sync_people }
           assert_empty new_events
@@ -1545,30 +1201,6 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
         assert_empty result[:errors]
         assert_equal [ "Stale", nil, "inactive" ], @alice.reload.slice(:job_title, :manager_id, :status).values
-      end
-
-      should "offboard someone HiBob reports gone while the units rebuild, though their row still reads active" do
-      employees = with_employee("bob-001") { |e| e["isActive"] = false }
-      result = while_rebuilding(@tenant, OrgGraph::Projections::Structure) { build_adapter(employees).sync_people }
-
-      assert_equal "active", @alice.reload.status, "the leaving waits for the rebuild"
-      assert_nil PersonFrameworkAssignment.find_by(person_id: @alice.id)
-      assert_equal 1, result[:offboarded]
-    end
-
-    should "assign nobody HiBob reports gone while the units rebuild, though their row still reads active" do
-        ActsAsTenant.with_tenant(@tenant) do
-          Rails.configuration.event_store.with_metadata(tenant_id: @tenant.id) do
-            PersonDevelopment::CommandHandler.new.unassign_from_framework(@alice.id, FrameworkState::Framework.first.framework_id)
-          end
-        end
-        employees = with_employee("bob-001") { |e| e["isActive"] = false }
-
-        result = while_rebuilding(@tenant, OrgGraph::Projections::Structure) { build_adapter(employees).sync_people }
-
-        assert_equal "active", @alice.reload.status, "the leaving waits for the rebuild"
-        assert_nil PersonFrameworkAssignment.find_by(person_id: @alice.id)
-        assert_operator result[:skipped_inactive], :>=, 1
       end
 
       should "write a new title through its event" do
@@ -1811,6 +1443,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       build_adapter(@fixture["employees"]).sync_people
       assert OrgGraph::PeopleCutover.new(@tenant).run(apply: true).applied
       @tenant.update!(person_development_fed_at: Time.current)
+      OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant)
       ActsAsTenant.with_tenant(@tenant) do
         @alice = Person.find_by!(external_id: "bob-001")
         @bob = Person.find_by!(external_id: "bob-002")
@@ -1833,7 +1466,6 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       result = build_adapter(employees).sync_people
 
       assert_equal({ change_role: 1 }, result[:person_development])
-      assert_equal 0, result[:role_changed]
       assignment = ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.find_by!(person_id: @alice.id) }
       assert_equal [ @em_role.role_id, @em_level_6.level_id ], [ assignment.role_id, assignment.level_id ]
     end
@@ -1842,52 +1474,20 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       result = build_adapter(@fixture["employees"].reject { it["id"] == "bob-001" }).sync_people
 
       assert_equal({ withdraw: 1, unassign: 1 }, result[:person_development])
-      assert_equal 0, result[:offboarded]
       ActsAsTenant.with_tenant(@tenant) do
         assert_nil PersonFrameworkAssignment.find_by(person_id: @alice.id)
         assert_equal "withdrawn", AssessmentCycleEnrollment.find_by!(cycle_id: @cycle_id, person_id: @alice.id).status
       end
     end
 
-    should "still name a title nothing maps to, and keep the assignment" do
+    should "keep the assignment of someone whose title nothing maps to, which the title resolution names" do
       result = build_adapter(with_employee("bob-001") { |e| e["work"]["title"] = e["humanReadable"]["work"]["title"] = "Chief Vibes Officer" }).sync_people
 
-      assert_includes result[:unmapped_titles], "Chief Vibes Officer"
+      skipped = ActsAsTenant.with_tenant(@tenant) { Integrations::HrisTitleResolution.new(@tenant.reload).skipped_assignments }
+
+      assert_includes skipped[:unmapped_titles], "Chief Vibes Officer"
       assert_empty result[:person_development]
       assert ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.exists?(person_id: @alice.id) }
-    end
-
-    # The one difference: Pass 5 skips a held-back leaver, whom HiBob reports
-    # gone while the Org Graph still has them employed, and the resolution
-    # can name their title until the next sync records them leaving.
-    should "name the same titles the sync could not assign as the title resolution does" do
-      @tenant.hris_config.role_mappings += [ HrisRoleMapping.new(hris_titles: [ "Ghost Writer" ], framework_role_code: "GW") ]
-      @tenant.save!
-      ghost, unlevelled = synthetic_employees(2)
-      ghost["work"]["title"] = ghost["humanReadable"]["work"]["title"] = "Ghost Writer"
-      unlevelled["work"]["title"] = unlevelled["humanReadable"]["work"]["title"] = "Software Engineer"
-      unlevelled["humanReadable"]["work"]["customColumns"].delete("column_test_id")
-      employees = with_employee("bob-001") { |e| e["work"]["title"] = e["humanReadable"]["work"]["title"] = "Chief Vibes Officer" }
-      employees.find { it["id"] == "bob-002" }["humanReadable"]["work"]["customColumns"]["column_test_id"] = "9"
-
-      result = build_adapter(employees + [ ghost, unlevelled ]).sync_people
-      resolved = ActsAsTenant.with_tenant(@tenant) { Integrations::HrisTitleResolution.new(@tenant.reload).skipped_assignments }
-
-      assert_equal [ Set["Chief Vibes Officer"], Set["GW"], Set[{ code: "EM", ordinal: 9 }], Set[{ title: "Software Engineer", code: "E" }] ],
-                   result.values_at(*HrisSyncJob::SKIP_KEYS)
-      assert_equal result.slice(*HrisSyncJob::SKIP_KEYS), resolved
-    end
-
-    should "still offboard an inactive person Espalia holds" do
-      ActsAsTenant.with_tenant(@tenant) do
-        @carol = create(:person, tenant: @tenant, status: "inactive", hris_source: nil)
-        PersonDevelopment::CommandHandler.new.assign_to_framework(@carol.id, @framework.framework_id, @e_role.role_id, @e_level_5.level_id)
-      end
-
-      result = build_adapter(@fixture["employees"]).sync_people
-
-      assert_equal 1, result[:offboarded]
-      assert_not ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.exists?(person_id: @carol.id) }
     end
 
     should "clear the manager when HiBob says there is none" do
@@ -1908,7 +1508,6 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       employees = with_employee("bob-001") { |e| e["isActive"] = false }
       held_back = while_rebuilding(@tenant, OrgGraph::Projections::Structure) { build_adapter(employees).sync_people }
 
-      assert_equal 0, held_back[:offboarded]
       assert_empty OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant.reload)
       assert ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.exists?(person_id: @alice.id) }
 
@@ -1917,6 +1516,21 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
       assert_equal({ withdraw: 1, unassign: 1 }, left[:person_development])
       assert_not ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.exists?(person_id: @alice.id) }
+    end
+
+    should "mark nobody as left, and withdraw and unassign nobody, when HiBob returns nobody" do
+      assigned = ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.count }
+
+      result = build_adapter([], past_the_refusal: false).sync_people
+
+      assert_equal 0, result[:deactivated]
+      assert_equal [ "hibob returned nobody, so no one was marked as left" ], result[:errors].map { it[:error] }
+      assert_empty result[:person_development]
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal "active", @alice.reload.status
+        assert_operator assigned, :>, 0
+        assert_equal assigned, PersonFrameworkAssignment.count
+      end
     end
 
     should "withdraw and unassign nobody when the absence brake holds" do
@@ -1928,23 +1542,25 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
       assert_match "so no one was marked as left", result[:errors].sole[:error]
       assert_empty result[:person_development]
-      assert_equal 0, result[:offboarded]
       assert_equal assigned, ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.count }
     end
   end
 
   context "#sync_people while Person Development is not fed" do
-    should "leave Person Development to passes 3b and 5" do
-      ActsAsTenant.with_tenant(@tenant) do
-        create(:framework_state)
-        role = create(:framework_role, code: "E", name: "Software Engineer")
-        create(:framework_level, role_id: role.role_id, ordinal: 5, code: "E5", title: "Senior SWE")
-      end
+    should "refuse, naming the runbooks, and write nothing" do
+      error = assert_raises(Hris::SyncRefused) { build_adapter(@fixture["employees"], past_the_refusal: false).sync_people }
 
-      result = build_adapter(@fixture["employees"]).sync_people
+      assert_equal [ Hris::SyncRefused::PEOPLE_RUNBOOK, Hris::SyncRefused::PERSON_DEVELOPMENT_RUNBOOK ], error.runbooks
+      assert_equal 0, Person.count
+      assert_empty org_graph_events
+      assert_in_delta 1.week.ago, @tenant.reload.hris_config.last_synced_at, 1.minute
+    end
 
-      assert_empty result[:person_development]
-      assert_equal 1, result[:assigned]
+    should "refuse before asking HiBob for anyone" do
+      adapter = Hris::Hibob::Adapter.new(@tenant)
+      adapter.define_singleton_method(:fetch_employees) { flunk "a refused sync fetched the roster" }
+
+      assert_raises(Hris::SyncRefused) { adapter.sync_people }
     end
   end
 
@@ -2110,11 +1726,19 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     end
   end
 
-  def build_adapter(employees)
+  # The sync refuses a tenant the Org Graph does not feed. Most of these tests
+  # cover passes that run the same either way, or branches only an unfed
+  # tenant reaches, so they sync past the refusal.
+  module PastTheRefusal
+    def sync_people = Hris::SyncRefused.stub(:check!, nil) { super }
+  end
+
+  def build_adapter(employees, past_the_refusal: true)
     adapter = Hris::Hibob::Adapter.new(@tenant)
     mock_client = Minitest::Mock.new
     mock_client.expect(:search_people, employees, show_inactive: true)
     adapter.instance_variable_set(:@client, mock_client)
+    adapter.singleton_class.prepend(PastTheRefusal) if past_the_refusal
     adapter
   end
 

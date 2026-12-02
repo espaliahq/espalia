@@ -85,6 +85,7 @@ class IntegrationsSystemTest < ApplicationSystemTestCase
     end
 
     should "show Sync now button" do
+      @tenant.update_columns(org_graph_people_projected_at: Time.current, person_development_fed_at: Time.current)
       sign_in @admin_user
       visit tenant_integration_path("hris")
 

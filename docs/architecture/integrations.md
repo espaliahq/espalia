@@ -40,15 +40,13 @@ No global singleton. The adapter reads both fields per tenant and constructs a f
 1. **Upsert** — fetch all employees with pagination, map via `ResponseMapper`, upsert `Person` records. Matches by `external_id` first, then falls back to email (adopts manually-created people). Collects `touched_person_ids`. An employee present with `isActive: false` is upserted with `status: "inactive"`.
 2. **Manager resolution** — second pass, builds `external_id → Person` map, sets `manager_id` from `reportsTo.id`.
 3. **Deactivation** — HRIS-sourced people not in the current response are marked `status: "inactive"`. Does not touch people from other HRIS sources.
-   **3b. Offboarding** — enforces "inactive ⇒ no live participation": every inactive person (however they became inactive — Pass 1's `isActive: false`, Pass 3's absence, or a manual admin edit) still enrolled in an **open** cycle is withdrawn (`PersonUnenrolled` reason `left_company` — a person-scoped removal, never a cycle conclusion), then unassigned from their framework(s) (`PersonUnassignedFromFramework`). State-driven and idempotent, so each sync self-heals stragglers. Per-person errors are collected in `result[:errors]` without aborting the sync.
 4. **Auto-link TenantUsers** — `TenantUser.where(person_id: nil)` is scanned; each is linked to a `Person` matching the user's email. This bridges Devise auth → Person domain entity.
-5. **Framework assignment + reporting-manager recording** — dispatches one of four assignment commands per **active** touched person (see below), then records the reporting manager onto the person's stream. Inactive people are skipped (`result[:skipped_inactive]`) — Pass 3b owns them.
 
-**Reactivation (seasonal / boomerang returnees)** is the normal new-hire path, not a special case: when the person reappears in the response, Pass 1 flips them back to `active`, Pass 5 re-assigns (their assignment row was removed at offboarding, so the initial-assignment branch fires a second `PersonAssignedToFramework` on the same PersonDevelopment stream), and `AutoEnrollNewAssignments` enrolls them into any open cycle with a fresh progress slate (plus prior-aligned-cycle rating seeds, if any).
+The sync assigns and offboards no one. It refuses a tenant whose Person Development the Org Graph does not feed (`Hris::SyncRefused`), and `OrgGraph::PersonDevelopmentFeed` places, moves and offboards people from the Org Graph's events. After each sync, `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone and offboards inactive people Espalia holds ([runbook](../runbooks/org-graph-person-development-cutover.md)).
 
-The entire Pass 5 loop is wrapped in `Rails.configuration.event_store.with_metadata(tenant_id: tenant.id)` so the `CurrentAssessment` projection can resolve tenant context when writing read models.
+**Reactivation (seasonal / boomerang returnees)** is the normal new-hire path, not a special case: when the person reappears in the response, Pass 2b writes `PersonReturned` and the feed re-assigns them (their assignment row was removed at offboarding, so it fires a second `PersonAssignedToFramework` on the same PersonDevelopment stream), and `AutoEnrollNewAssignments` enrolls them into any open cycle with a fresh progress slate (plus prior-aligned-cycle rating seeds, if any).
 
-**Reporting-manager recording (within Pass 5).** After the assignment dispatch, the loop calls `command_handler.record_reporting_manager(person_id, framework_id, person.manager_id, source: "hris")` for every touched person that **has a framework assignment** — run independently of whether the title-mapping branch above succeeded, so a re-managed person whose title later becomes unmapped still gets a fresh recording. The command is idempotent: a no-op when the recorded manager is unchanged or the person has no manager. This makes the reporting line a first-class fact on the PersonDevelopment stream (`ReportingManagerRecorded` → `RecordedReportingManager`), the authoritative source for manager-rating authority. A one-off `events:backfill_reporting_managers` rake task seeds existing streams from the live `Person.manager_id` before the Stage-2 hard guard ships. A tenant fed from the Org Graph (story 9.1) dispatches none of this: `OrgGraph::PersonDevelopmentFeed` records the manager, and clears it when the HRIS says there is none ([runbook](../runbooks/org-graph-person-development-cutover.md)).
+**Reporting-manager recording.** The feed records the reporting manager onto the person's stream (`ReportingManagerRecorded` → `RecordedReportingManager`), the authoritative source for manager-rating authority, and clears it when the HRIS says there is none.
 
 ### Role/level mapping
 
@@ -76,12 +74,14 @@ Mode 2 requires `HrisConfig.level_field_id` to name the HRIS field holding the l
 
 Both modes can be mixed within one tenant's config.
 
-Resolution per person in Pass 5:
-1. Look up normalized title (downcase + strip) in `role_mappings`. If not found → track in `result[:unmapped_titles]` and skip.
-2. Look up role by code. If not in framework → track in `result[:missing_roles]` and skip.
-3. `resolved_ordinal = mapping.level_ordinal || person.hris_level_ordinal`. If nil → track in `result[:missing_ordinals]` and skip.
-4. Look up `FrameworkState::Level.find_by(role_id:, ordinal: resolved_ordinal)`. If nil → track in `result[:missing_levels]` and skip.
+Resolution per person (`Integrations::HrisTitleResolution`, which the feed places people by):
+1. Look up normalized title (downcase + strip) in `role_mappings`. If not found → an unmapped title.
+2. Look up role by code. If not in framework → a missing role.
+3. `resolved_ordinal = mapping.level_ordinal || person.hris_level_ordinal`. If nil → a missing ordinal.
+4. Look up `FrameworkState::Level.find_by(role_id:, ordinal: resolved_ordinal)`. If nil → a missing level.
 5. Look up existing `PersonFrameworkAssignment` and dispatch the right command (see next section).
+
+A person stopped at steps 1 to 4 keeps their current assignment, and `#skipped_assignments` collects each gap for the integrations page and `HrisSyncJob`'s warning.
 
 Duplicate HRIS titles across mappings are rejected by `HrisConfig` validation (ambiguous).
 
@@ -96,16 +96,16 @@ Aggregate commands: `change_role(new_role_id, new_level_id, reason:)` and `chang
 
 `CurrentAssessment` projection handles both events by updating the existing `PersonFrameworkAssignment` row (not replacing it). Assessment history (cycles, ratings) on the same person-development stream is untouched.
 
-### Adapter Pass 5 branching
+### Feed branching
 
-For each touched person, the adapter picks exactly one path:
+For each HRIS-held person it reconciles, the feed picks exactly one path:
 
-| Condition | Command | Event | Counter |
-|-----------|---------|-------|---------|
-| No `PersonFrameworkAssignment` | `assign_to_framework` | `PersonAssignedToFramework` | `:assigned` |
-| Same role, same level | skip | — | `:unchanged` |
-| Different role (level also changes, role-scoped) | `change_person_role` | `PersonRoleChanged` | `:role_changed` |
-| Same role, different level | `change_person_level` | `PersonLevelChanged` | `:level_changed` |
+| Condition | Command | Event |
+|-----------|---------|-------|
+| No `PersonFrameworkAssignment` | `assign_to_framework` | `PersonAssignedToFramework` |
+| Same role, same level | skip | — |
+| Different role (level also changes, role-scoped) | `change_person_role` | `PersonRoleChanged` |
+| Same role, different level | `change_person_level` | `PersonLevelChanged` |
 
 ### Result telemetry
 
@@ -116,18 +116,14 @@ For each touched person, the adapter picks exactly one path:
   created: Integer,       # new Person rows in Pass 1
   updated: Integer,       # existing Person rows touched in Pass 1
   deactivated: Integer,   # people no longer in HRIS response (Pass 3)
-  offboarded: Integer,    # inactive people withdrawn from open cycles + unassigned (Pass 3b)
-  skipped_inactive: Integer, # inactive people excluded from framework assignment (Pass 5)
-  assigned: Integer,      # initial framework assignments (Pass 5)
-  role_changed: Integer,  # transferred to new role (Pass 5)
-  level_changed: Integer, # promoted in same role (Pass 5)
-  unchanged: Integer,     # already matched Pass 5 target
-  skipped_no_title: Integer,
+  org_graph_events: Integer, # Org Graph events written (Passes 2b, 2c and 3)
+  person_development: Hash, # what the feed did after those events
   errors: Array<Hash>,    # per-person error details
-  unmapped_titles: Set<String>,
-  missing_roles: Set<String>,
-  missing_levels: Set<Hash>,    # { code:, ordinal: }
-  missing_ordinals: Set<Hash>   # { title:, code: }
+  forgotten_skipped: Integer,
+  levels_skipped_while_rebuilding: Array,
+  people_skipped_while_rebuilding: Integer,
+  split_units: Array,
+  units_in_structures: Array
 }
 ```
 
