@@ -115,13 +115,21 @@ class OrgGraph::PersonDevelopmentFeedTest < ActiveSupport::TestCase
     assert_empty reconcile(@ada)
   end
 
-  should "do nothing for someone the Org Graph has forgotten" do
+  should "withdraw and unassign a leaver the Org Graph has since forgotten, then find nothing more to do" do
+    reconcile(@ada)
     as_tenant do
+      cycles = AssessmentCycles::CommandHandler.new
+      cycles.define_cycle(cycle_id = SecureRandom.uuid_v7, @framework.framework_id, "Q1", "regular", 1)
+      cycles.enroll(cycle_id, @ada.id)
       @people.leave(@ada.id, provider: "hibob", effective_on: "2026-06-30")
       @people.forget_person(@ada.id, effective_on: "2026-07-01", reason: "request", requested_by_id: @lead.id)
+      @ada.update_columns(name: Person::FORMER_MEMBER, email: nil, external_id: nil, forgotten_at: Time.current)
     end
 
+    assert_equal %i[withdraw unassign], reconcile(@ada)
     assert_empty reconcile(@ada)
+    assert_not held(@ada).assigned?
+    as_tenant { assert_not AssessmentCycleEnrollment.active.exists?(person_id: @ada.id) }
   end
 
   should "refuse while the assignments it plans from are rebuilt" do
