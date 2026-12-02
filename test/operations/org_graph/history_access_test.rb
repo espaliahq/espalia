@@ -60,11 +60,11 @@ class Operations::OrgGraph::HistoryAccessTest < ActiveSupport::TestCase
 
   def readers
     { "a plain member" => { context: context_for(@member), summary: false, full: false },
-      "a member's manager who owns no unit" => { context: context_for(@manager), summary: false, full: false },
+      "a member's manager who owns no unit" => { context: context_for(@manager), summary: true, full: false },
       "a unit's owner who is no longer active" => { context: context_for(@former_owner), summary: false, full: false },
       "the manager of an owner who is no longer active" => { context: context_for(@former_owners_manager), summary: false, full: false },
       "the owner of a retired unit only" => { context: context_for(@retired_units_owner), summary: false, full: false },
-      "the manager of a retired unit's owner" => { context: context_for(@retired_units_manager), summary: false, full: false },
+      "the manager of a retired unit's owner, who is still active" => { context: context_for(@retired_units_manager), summary: true, full: false },
       "a unit's owner" => { context: context_for(@owner), summary: true, full: false },
       "the manager of a unit's owner" => { context: context_for(@owners_manager), summary: true, full: false },
       "an Org Graph editor" => { context: context_for(@editor, org_graph_editor: true), summary: true, full: true },

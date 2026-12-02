@@ -253,8 +253,11 @@ module OrgGraph::Authorization
     "an owner of #{unit_name(unit)} or a unit above it, or anyone above them in the reporting line"
   end
 
+  # Worded alike for those who left and those who didn't. A forgotten member
+  # gets "their", since the name they now carry would say they were forgotten.
   def only_managers_of(member)
-    "Only a tenant admin, an Org Graph editor, #{member ? "#{member.name}'s" : 'their'} manager chain"
+    whose = member && !member.forgotten? ? "#{member.name}'s" : "their"
+    "Only a tenant admin, an Org Graph editor, #{whose} manager chain while they're active"
   end
 
   def unit_name(unit)

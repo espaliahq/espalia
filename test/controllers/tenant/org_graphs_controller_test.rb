@@ -423,4 +423,48 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       assert_equal "You are not authorized to perform this action.", flash[:alert]
     end
   end
+
+  # Dot and Ezra report to Hale, who owns nothing and edits nothing (#632).
+  context "as a manager who isn't an admin, an editor or an owner" do
+    setup do
+      @org = build_org_graph(@tenant)
+      manager_user = create(:user, password: "password123")
+      ActsAsTenant.with_tenant(@tenant) do
+        manager = create(:person, tenant: @tenant, name: "Hale Brindle")
+        create(:tenant_user, tenant: @tenant, user: manager_user, person: manager, role: :member)
+        [ :dot, :ezra ].each { @org[it].update!(manager:) }
+      end
+      sign_in manager_user
+    end
+
+    should "show every unit, opening only their reports' drawers, with no title, allocation or level" do
+      get tenant_org_graph_path(unit: @org[:payments])
+
+      assert_response :success
+      assert_select "a", text: "Settings", count: 0
+      assert_select "#unit-#{@org[:payments]} a[href^='#{tenant_org_person_path(@org[:dot])}']", count: 1
+      assert_select "#unit-#{@org[:payments]}", text: /Engineer|L4|100%/, count: 0
+      assert_select "##{Views::Tenant::OrgGraph::Tray::ID} a[href^='#{tenant_org_person_path(@org[:ezra])}']", count: 1
+      assert_select "##{Views::Tenant::OrgGraph::Tray::ID}", text: /Analyst|L3/, count: 0
+
+      get tenant_org_graph_path(unit: @org[:checkout])
+      assert_select "a[href^='#{tenant_org_person_path(@org[:brook])}']", count: 0
+      assert_includes response.body, "Brook Tamsin"
+    end
+
+    should "show a report who has left, or was forgotten, as plain text" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @org[:dot].update!(status: "inactive")
+        @org[:ada].update!(manager: @org[:ezra].manager)
+        @org[:ada].update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+      end
+
+      get tenant_org_graph_path(unit: @org[:payments])
+      assert_select "a[href^='#{tenant_org_person_path(@org[:dot])}']", count: 0
+      assert_includes response.body, "Dot Fennick"
+
+      get tenant_org_graph_path(unit: @org[:platform])
+      assert_select "a[href^='#{tenant_org_person_path(@org[:ada])}']", count: 0
+    end
+  end
 end

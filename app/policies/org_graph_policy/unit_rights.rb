@@ -21,11 +21,17 @@ class OrgGraphPolicy::UnitRights
   # @return [Boolean]
   def move? = rename? && (parent_choices.any? || root_choice? || conversion_parent_choices.any? || root_conversion_choice?)
 
-  # Whether a member's name opens their drawer: people's facts are for
-  # admins and editors.
+  # Whether the viewer sees allocations and job titles: people's facts are
+  # for admins and editors.
   #
   # @return [Boolean]
   def people? = @policy.edit_structure?
+
+  # Whether a member's name opens their drawer, as it does for their manager.
+  #
+  # @param person [Person]
+  # @return [Boolean]
+  def person?(person) = @policy.show_person?(person)
 
   # Give the unit a structure of its own, or withdraw it ([#494](https://github.com/espaliahq/espalia/issues/494)).
   #
@@ -65,8 +71,11 @@ class OrgGraphPolicy::UnitRights
   # @return [Boolean]
   def owners? = @policy.edit_unit?(@unit)
 
+  # A manager may add their own reports to any unit; the command refuses
+  # anyone else.
+  #
   # @return [Boolean]
-  def add_members? = @policy.edit_unit?(@unit)
+  def add_members? = @policy.edit_unit?(@unit) || @policy.manages_someone?
 
   # Where the unit may move: any live unit of a kind its own kind may sit
   # under, outside its own subtree and within the structure in force where

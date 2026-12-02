@@ -10,11 +10,12 @@ class Views::Tenant::OrgGraph::UnitPanel < Views::Base
   # @param overview [OrgGraph::UnitsOverview] with a selected unit
   # @param comparison [OrgGraph::Comparison] marks what changed in the window
   # @param confirmations [OrgGraphPolicy::Confirmations, nil] stale flags for the members shown (#142)
-  # @param editor [Boolean] whether each member's name opens their drawer, beside their title, allocation
-  #   and HRIS level, which are for admins and editors
-  def initialize(overview:, editor:, comparison: OrgGraph::Comparison::NONE, confirmations: nil)
+  # @param viewer [OrgGraphPolicy::Viewer] whose names open a drawer, and whether titles, allocations
+  #   and HRIS levels show
+  def initialize(overview:, viewer:, comparison: OrgGraph::Comparison::NONE, confirmations: nil)
     @overview = overview
-    @editor = editor
+    @viewer = viewer
+    @editor = viewer.editor?
     @confirmations = confirmations
     @unit = overview.selected
     @comparison = comparison
@@ -106,7 +107,7 @@ class Views::Tenant::OrgGraph::UnitPanel < Views::Base
   def member_row(membership)
     person = membership.person
     li(class: "flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2 text-sm") do
-      if @editor
+      if @viewer.person?(person)
         a(href: tenant_org_person_path(person, unit: @unit.id, **compared), class: "font-medium text-link hover:text-link-hover underline") { person.name }
       else
         span(class: "font-medium text-default") { person.name }
