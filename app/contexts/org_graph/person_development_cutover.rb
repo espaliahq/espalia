@@ -38,8 +38,10 @@ class OrgGraph::PersonDevelopmentCutover
   end
 
   # @param tenant [Tenant]
-  def initialize(tenant)
+  # @param correlation_id [String, nil] the run the events belong to, such as a first sync's
+  def initialize(tenant, correlation_id: nil)
     @tenant = tenant
+    @correlation_id = correlation_id
   end
 
   # @param apply [Boolean] feed the tenant when the dry run is clean
@@ -115,7 +117,7 @@ class OrgGraph::PersonDevelopmentCutover
   def feed!(report)
     @tenant.update!(person_development_fed_at: Time.current)
     feed = OrgGraph::PersonDevelopmentFeed.new(@tenant)
-    AuditMetadata.with(acting_via: :system, correlation_id: SecureRandom.uuid_v7) do
+    AuditMetadata.with(acting_via: :system, correlation_id: @correlation_id || SecureRandom.uuid_v7) do
       AuditMetadata.wrap_event_store do
         report.changes.fetch(:clear_manager, []).each do |person_id|
           unexpected = feed.reconcile(person_id) - EXPECTED

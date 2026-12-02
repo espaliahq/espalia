@@ -9,12 +9,13 @@ class Views::Tenant::OrgGraph::Tray < Views::Base
 
   # @param people [Array<Person>]
   # @param unit_id [String, nil] the unit open beside the tray, which a person's drawer closes back to
-  # @param editor [Boolean] whether each name opens the person's drawer, beside their title and HRIS
-  #   level, which are for admins and editors
-  def initialize(people:, editor:, unit_id: nil)
+  # @param viewer [OrgGraphPolicy::Viewer] whose names open a drawer, and whether titles and HRIS
+  #   levels show
+  def initialize(people:, viewer:, unit_id: nil)
     @people = people
     @unit_id = unit_id
-    @editor = editor
+    @viewer = viewer
+    @editor = viewer.editor?
   end
 
   def view_template
@@ -39,7 +40,7 @@ class Views::Tenant::OrgGraph::Tray < Views::Base
 
   def unplaced_person(person)
     li(class: "flex items-baseline gap-2 rounded-md border border-default bg-default px-3 py-1.5 text-sm") do
-      if @editor
+      if @viewer.person?(person)
         a(href: tenant_org_person_path(person, unit: @unit_id, **compared), class: "font-medium text-link hover:text-link-hover underline") { person.name }
       else
         span(class: "font-medium text-default") { person.name }

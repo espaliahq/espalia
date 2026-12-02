@@ -38,8 +38,16 @@ class HrisConfig
   attribute :level_field_id, :string
   attribute :sync_enabled, :boolean, default: false
   attribute :last_synced_at, :datetime
+  # Why the last attempt at a first sync stopped without writing anyone, and
+  # when, for the HRIS page. A sync that finishes clears both.
+  attribute :first_sync_stopped, :string
+  attribute :first_sync_stopped_at, :datetime
+
+  # {#first_sync_stopped}: a cut-over refused, or the sync waited out its retries.
+  FIRST_SYNC_STOPS = %w[refused waited].freeze
 
   validates :provider, inclusion: { in: PROVIDERS }, allow_blank: true
+  validates :first_sync_stopped, inclusion: { in: FIRST_SYNC_STOPS }, allow_nil: true
   validate :role_mappings_have_unique_titles
 
   # Returns whether this HRIS config is fully configured and ready to sync.

@@ -10,9 +10,10 @@
 #
 # Only HRIS-held people are fed: someone Espalia holds keeps the assignment
 # people gave them until they are inactive, when {#offboard_espalia_held}
-# withdraws them. A forgotten person gets nothing. An unmapped title keeps
-# the assignment they have. A manager is cleared only when the HRIS itself
-# recorded that they have none.
+# withdraws them. A leaver is withdrawn and unassigned whether or not they
+# have since been forgotten; a forgotten person gets nothing more. An
+# unmapped title keeps the assignment they have. A manager is cleared only
+# when the HRIS itself recorded that they have none.
 #
 # @example
 #   OrgGraph::PersonDevelopmentFeed.new(tenant).reconcile(person_id) # => [:change_level]
@@ -79,8 +80,8 @@ class OrgGraph::PersonDevelopmentFeed
 
     stream = @org_graph.load_person(person_id)
     return [] unless stream.recorded?
-    return [] if stream.forgotten?
     return offboard(person_id) if stream.left?
+    return [] if stream.forgotten?
     return [] if framework.nil?
 
     held = @person_development.load(person_id, framework_id)
@@ -94,9 +95,7 @@ class OrgGraph::PersonDevelopmentFeed
   def offboard(person_id)
     cycle_ids, framework_ids = participation(person_id)
     cycle_ids.each { |cycle_id| issue { @cycles.unenroll(cycle_id, person_id, OFFBOARD_REASON) } }
-    framework_ids.each do |id|
-      issue { @person_development.unassign_from_framework(person_id, id, reason: OFFBOARD_REASON) }
-    end
+    framework_ids.each { |id| issue { @person_development.offboard_from_framework(person_id, id) } }
     ([ :withdraw ] * cycle_ids.size) + ([ :unassign ] * framework_ids.size)
   end
 

@@ -33,6 +33,18 @@ class HrisConfigTest < ActiveSupport::TestCase
       config.valid?
       assert_empty config.errors[:provider]
     end
+
+    should "accept each reason a first sync stops for, and no other" do
+      HrisConfig::FIRST_SYNC_STOPS.each do |reason|
+        config = HrisConfig.new(first_sync_stopped: reason)
+        config.valid?
+        assert_empty config.errors[:first_sync_stopped], reason
+      end
+
+      config = HrisConfig.new(first_sync_stopped: "crashed")
+      assert_not config.valid?
+      assert_not_empty config.errors[:first_sync_stopped]
+    end
   end
 
   context "#connected?" do
