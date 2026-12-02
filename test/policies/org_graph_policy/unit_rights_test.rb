@@ -60,6 +60,28 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
     assert_not rights.structure?
   end
 
+  should "offer no one a move or removal of a forgotten person's membership (#717)" do
+    editor, owner = as_tenant do
+      [ create(:tenant_user, tenant: @tenant, org_graph_editor: true, person: create(:person, tenant: @tenant)),
+        create(:tenant_user, tenant: @tenant, person: @org[:ezra]) ]
+    end
+    as_tenant do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                       .add_unit_owner(@org[:platform], @org[:ezra].id, effective_on: Date.current)
+      @org[:brook].update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+    end
+
+    [ @admin, editor, owner ].each do |viewer|
+      rights = rights_for(@org[:platform], viewer:)
+      memberships = as_tenant { OrgMembership.where(unit_id: @org[:platform]).includes(:person).index_by(&:person_id) }
+      forgotten, remembered = memberships.values_at(@org[:brook].id, @org[:ada].id)
+
+      assert as_tenant { rights.member?(remembered) }, "a remembered member stays movable"
+      assert_not as_tenant { rights.member?(forgotten) }
+      assert_empty as_tenant { rights.destinations(forgotten) }
+    end
+  end
+
   should "offer a unit whose kind states no rules any unit above its level, and the top" do
     rights = rights_for(@org[:payments])
 
