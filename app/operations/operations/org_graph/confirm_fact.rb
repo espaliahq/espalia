@@ -26,9 +26,14 @@ class Operations::OrgGraph::ConfirmFact < Operations::Base
 
   # @return [Hash] `{ person_id, fact, unit_id, confirmed_on }`
   def perform
-    person = person!(:person_id)
     fact = params[:fact]
-    unit_id = live_unit!(:unit_id).id if fact == ::OrgGraph::FactConfirmation::MEMBERSHIP
+    if fact == ::OrgGraph::FactConfirmation::MEMBERSHIP
+      unit_id = live_unit!(:unit_id).id
+      person_handler.check_membership!(person_id!(:person_id), unit_id)
+    else
+      person_handler.check_structure!
+    end
+    person = person!(:person_id)
 
     confirmed_on = Date.current.iso8601
     person_handler.confirm_fact(person.id, fact, unit_id:, effective_on: confirmed_on)

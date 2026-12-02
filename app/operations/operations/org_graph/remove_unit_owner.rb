@@ -14,6 +14,7 @@ class Operations::OrgGraph::RemoveUnitOwner < Operations::Base
   # @return [Hash] `{ unit_id, person_id, effective_on }`
   def perform
     unit = live_unit!(:unit_id)
+    structure_handler.check_unit!(unit.id)
     person = person!(:person_id)
 
     structure_handler.remove_unit_owner(unit.id, person.id, effective_on: effective_on)

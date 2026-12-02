@@ -57,6 +57,24 @@ module OrgGraph::Authorization
     end
   end
 
+  # The command's own check, for an Operation to run before it looks the
+  # person up, so a caller without the right reads the same refusal whether
+  # the id names someone, someone they can't see, or no one.
+  #
+  # @raise [Refused]
+  def check_membership!(person_id, unit_id) = authorize_membership!(person_id, unit_id)
+
+  # @see #check_membership!
+  def check_move_membership!(person_id, from_unit_id, to_unit_id)
+    authorize_move_membership!(person_id, from_unit_id, to_unit_id)
+  end
+
+  # @see #check_membership!
+  def check_unit!(unit_id) = authorize_unit!(unit_id)
+
+  # @see #check_membership!
+  def check_structure! = authorize_structure!
+
   private
 
   def actor!(actor)
