@@ -163,12 +163,12 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
   should "read the newest changes down to the limit, newest learned first" do
     manage(:brook, :ada, "2026-03-01")
     travel 1.hour
-    manage(:brook, :cyril, "2026-05-01")
-    travel 1.hour
     manage(:brook, :dot, "2026-06-01")
+    travel 1.hour
+    manage(:brook, :cyril, "2026-05-01")
 
-    assert_equal %w[2026-06-01 2026-05-01 2026-03-01], changes.map { it.effective_on.iso8601 }
-    assert_equal %w[2026-06-01 2026-05-01], changes(limit: 2).map { it.effective_on.iso8601 }
+    assert_equal %w[2026-05-01 2026-06-01 2026-03-01], changes.map { it.effective_on.iso8601 }
+    assert_equal %w[2026-05-01 2026-06-01], changes(limit: 2).map { it.effective_on.iso8601 }
   end
 
   should "order changes learned together by date, then by event" do
