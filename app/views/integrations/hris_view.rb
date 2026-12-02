@@ -683,7 +683,7 @@ class Views::Integrations::HrisView < Views::Base
     return unless sync_refusal
 
     render Components::Kit::Alert.new(tone: :warning, title: "The HRIS sync is off", class: "mb-4", data: { sync_refused: true }) do
-      plain sync_refusal.message
+      plain Hris::SyncRefused::NOTICE
     end
   end
 end

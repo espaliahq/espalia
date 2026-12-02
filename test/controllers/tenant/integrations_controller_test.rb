@@ -160,14 +160,14 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         assert_includes response.body, "not fully configured"
       end
 
-      should "refuse, naming the runbooks, while the Org Graph does not feed Person Development" do
+      should "refuse in plain words while the Org Graph does not feed Person Development" do
         assert_no_enqueued_jobs only: HrisSyncJob do
           post sync_tenant_integration_path("hris")
         end
 
         assert_redirected_to tenant_integration_path("hris")
-        assert_equal Hris::SyncRefused.for(@tenant).message, flash[:alert]
-        assert_includes flash[:alert], Hris::SyncRefused::PEOPLE_RUNBOOK
+        assert_equal Hris::SyncRefused::NOTICE, flash[:alert]
+        assert_not_includes flash[:alert], "docs/runbooks"
       end
 
       should "queue a tenant's first sync, which cuts it over itself" do
@@ -185,8 +185,8 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
 
         get tenant_integration_path("hris")
 
-        assert_select "[data-sync-refused]", text: /#{Regexp.escape(Hris::SyncRefused::PERSON_DEVELOPMENT_RUNBOOK)}/
-        assert_select "[data-sync-refused]", text: /#{Regexp.escape(Hris::SyncRefused::PEOPLE_RUNBOOK)}/, count: 0
+        assert_select "[data-sync-refused]", text: /#{Regexp.escape(Hris::SyncRefused::NOTICE)}/
+        assert_select "[data-sync-refused]", text: /docs\/runbooks/, count: 0
         assert_select "button[type=submit][disabled]", text: "Sync now"
       end
 

@@ -10,6 +10,11 @@ class Hris::SyncRefused < StandardError
   PEOPLE_RUNBOOK = "docs/runbooks/org-graph-people-cutover.md"
   PERSON_DEVELOPMENT_RUNBOOK = "docs/runbooks/org-graph-person-development-cutover.md"
   FIRST_SYNC_RUNBOOK = "#{PEOPLE_RUNBOOK}#when-the-first-hris-sync-refuses".freeze
+  # What the HRIS page tells a tenant's admins. The runbooks are for whoever
+  # operates the installation, so they stay in the log and the MCP tool.
+  NOTICE = "This workspace's people are not on the Org Graph yet, so the HRIS sync is off. " \
+           "Whoever operates this Espalia installation must cut the organisation over to the Org Graph, " \
+           "and the sync turns back on once they have."
 
   # @param reason [String] why a cut-over refused
   # @return [Hris::SyncRefused]
