@@ -1445,6 +1445,21 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_not ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.exists?(person_id: @alice.id) }
     end
 
+    should "mark nobody as left, and withdraw and unassign nobody, when HiBob returns nobody" do
+      assigned = ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.count }
+
+      result = build_adapter([], past_the_refusal: false).sync_people
+
+      assert_equal 0, result[:deactivated]
+      assert_equal [ "hibob returned nobody, so no one was marked as left" ], result[:errors].map { it[:error] }
+      assert_empty result[:person_development]
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal "active", @alice.reload.status
+        assert_operator assigned, :>, 0
+        assert_equal assigned, PersonFrameworkAssignment.count
+      end
+    end
+
     should "withdraw and unassign nobody when the absence brake holds" do
       staff = synthetic_employees(10)
       build_adapter(@fixture["employees"] + staff).sync_people
