@@ -20,7 +20,8 @@ module OrgPersonDrawer
     redirect_to tenant_org_graph_path(unit: unit_param, **comparison_params), alert: "That person isn't in this workspace."
   end
 
-  # An admin, an editor, or the person's manager chain. Anyone else is
+  # Someone who opens the Units view and is an admin, an editor, or in the
+  # person's manager chain. Anyone else is
   # refused alike, so the drawer doesn't say who exists.
   def authorize_person!
     authorize :org_graph, :show_units?
