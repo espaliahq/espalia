@@ -39,7 +39,7 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
         div(class: "mb-3") { render Components::Kit::Alert.new(tone: :warning, size: :sm) { LINES_UNAVAILABLE } }
       end
       if @feed.items.empty?
-        render Components::Kit::EmptyState.new(title: "No activity yet", size: :panel) { empty_text }
+        render Components::Kit::EmptyState.new(title: @feed.lines_unavailable? ? "No stored activity on this page" : "No activity yet", size: :panel) { empty_text }
       else
         ol(class: "divide-y divide-subtle", aria: { label: "#{list_name}, newest first" }) do
           @feed.items.each { |item| group_row(item) }

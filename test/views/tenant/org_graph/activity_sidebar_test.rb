@@ -187,4 +187,13 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     assert_includes html.text, Views::Tenant::OrgGraph::ActivitySidebar::LINES_UNAVAILABLE
     assert_equal 3, html.css("ol > li").size
   end
+
+  should "not claim a unit has no activity when reporting-line changes couldn't be loaded" do
+    as_tenant { OrgUnitActivity.where(unit_id: @org[:platform]).delete_all }
+
+    html = with_slow_reporting_lines { render_sidebar(@org[:platform]) }
+
+    assert_includes html.text, "No stored activity on this page"
+    assert_not_includes html.text, "No activity yet"
+  end
 end
