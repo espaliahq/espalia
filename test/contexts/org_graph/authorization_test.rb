@@ -94,8 +94,17 @@ class OrgGraph::AuthorizationTest < ActiveSupport::TestCase
         people(@actor).set_membership(@report.id, @product_id, **ESPALIA)
       end
 
-      assert_match "Report's manager chain", error.message
+      assert_match "that person's manager chain", error.message
+      assert_not_includes error.message, @report.name
       assert_not OrgMembership.exists?(person_id: @report.id)
+    end
+
+    should "be refused an id that matches no one in the same words" do
+      messages = [ @report.id, SecureRandom.uuid ].map do |person_id|
+        assert_raises(OrgGraph::Authorization::Refused) { people(@actor).set_membership(person_id, @product_id, **ESPALIA) }.message
+      end
+
+      assert_equal 1, messages.uniq.size
     end
   end
 
@@ -329,6 +338,20 @@ class OrgGraph::AuthorizationTest < ActiveSupport::TestCase
       end
       assert_match "rights over both Product and Payments", error.message
       people(@actor).end_membership(@other.id, @product_id, **ESPALIA)
+    end
+
+    should "name someone the Units view lists, and word a leaver and an unknown id alike" do
+      leaver = create(:person, tenant: @tenant, name: "Leaver", status: "inactive")
+      words = ->(person_id) do
+        [ assert_raises(OrgGraph::Authorization::Refused) { people(@actor).set_membership(person_id, @payments_id, **ESPALIA) },
+          assert_raises(OrgGraph::Authorization::Refused) do
+            people(@actor).move_membership(person_id, @product_id, @payments_id, effective_on: "2026-02-02")
+          end ].map(&:message)
+      end
+
+      assert words.(@other.id).all? { it.include?("Other's manager chain") }
+      assert_equal words.(SecureRandom.uuid), words.(leaver.id)
+      assert words.(leaver.id).all? { it.include?("that person's manager chain") }
     end
 
     should "be refused anyone else's membership and the units themselves" do

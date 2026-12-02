@@ -52,11 +52,19 @@ module Operations::OrgGraph::UnitWrite
     unit
   end
 
+  # Pass this to the command's own check, before anything reads the person,
+  # so a refusal doesn't tell a known id from an unknown one.
+  #
+  # @param name [Symbol] the parameter that names the person
+  # @return [String] the id, downcased
+  # @raise [Operations::Base::ParameterError] unless it is a UUID
+  def person_id!(name) = uuid!(name).downcase
+
   # @param name [Symbol] the parameter that names the person
   # @return [Person]
   # @raise [Operations::Base::ParameterError]
   def person!(name)
-    Person.find_by(id: uuid!(name).downcase) or
+    Person.find_by(id: person_id!(name)) or
       raise Operations::Base::ParameterError, "#{name} names no person in this tenant"
   end
 

@@ -16,6 +16,7 @@ class Operations::OrgGraph::AddUnitOwner < Operations::Base
   # @return [Hash] `{ unit_id, person_id, effective_on }`
   def perform
     unit = live_unit!(:unit_id)
+    structure_handler.check_unit!(unit.id)
     person = person!(:person_id)
     raise Operations::Base::ParameterError, "#{person.name} has left" unless person.status == "active"
 

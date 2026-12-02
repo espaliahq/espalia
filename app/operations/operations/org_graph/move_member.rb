@@ -16,9 +16,10 @@ class Operations::OrgGraph::MoveMember < Operations::Base
 
   # @return [Hash] `{ person_id, from_unit_id, unit_id, effective_on }`
   def perform
-    person = person!(:person_id)
     from = live_unit!(:from_unit_id)
     to = live_unit!(:unit_id)
+    person_handler.check_move_membership!(person_id!(:person_id), from.id, to.id)
+    person = person!(:person_id)
     raise Operations::Base::ParameterError, "#{person.name} is already in #{to.name}" if from == to
 
     with_membership(person, from) do |provider|
