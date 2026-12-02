@@ -70,7 +70,9 @@ class OrgGraphMembershipRefusalMcpTest < ActionDispatch::IntegrationTest
     return refused_on_approval(caller, Mcp::PendingApproval.find(approval_id)) if approval_id
 
     assert_equal(-32603, body.dig("error", "code"), "#{tool}: #{body.to_json}")
-    body.dig("error", "message").delete_prefix("not authorized: ")
+    message = body.dig("error", "message")
+    assert message.start_with?("not authorized: "), "#{tool}: #{message}"
+    message.delete_prefix("not authorized: ")
   end
 
   def refused_on_approval(caller, approval)
@@ -79,6 +81,7 @@ class OrgGraphMembershipRefusalMcpTest < ActionDispatch::IntegrationTest
 
     assert_redirected_to mcp_approval_path(approval)
     assert_not_equal "approved", approval.reload.status
+    assert flash[:alert].present?, "no refusal for #{approval.operation_class}"
     flash[:alert]
   end
 end
