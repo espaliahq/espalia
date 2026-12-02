@@ -2,7 +2,7 @@
 
 Retiring a unit closes the memberships in it. `org_graph:stranded_memberships` finds any membership still open in a retired unit and closes it the same way:
 
-- If the retirement named exactly one successor and that unit is still live, the member moves to it.
+- If the retirement named exactly one successor and that unit is still live, the member moves to it, unless another provider supplies the successor and refuses the move.
 - Otherwise the membership ends, on the day the retirement would have ended it.
 
 Each change goes through the Org Graph commands, as the system, so the person's history and every projection agree.
@@ -25,7 +25,7 @@ It is a one-off repair, run by hand, with no schedule. It takes about 26 ms a me
    APPLY=1 bin/rails org_graph:stranded_memberships
    ```
 
-   Each line reads `[<tenant id>] <n> stranded: <n> ended, <n> moved, <n> already closed, <n> failed, <n> left open, <n> without a retirement record`. A member the successor already holds, or who has left, counts as ended.
+   Each line reads `[<tenant id>] <n> stranded: <n> ended, <n> moved, <n> already closed, <n> failed, <n> left open, <n> without a retirement record`. A member the successor already holds, who has left, or whose move the successor's provider refused, counts as ended. A tenant with nothing stranded prints `[<tenant id>] 0 stranded` alone. A tenant whose member list is being rebuilt prints `skipped`, and one that raised prints `failed` and its error class; run the task again for those.
 
 3. Run the dry run again. A tenant whose run closed every membership prints `0 stranded`. Otherwise it prints as many as its run left open, found without a retirement record, or failed to close, since a failed close leaves its membership open.
 
