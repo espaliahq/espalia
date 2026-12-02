@@ -159,6 +159,35 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
     end
   end
 
+  context "as a skip-level manager whose direct reports have all left" do
+    setup do
+      @grandreport = as_tenant do
+        @report.update!(status: "inactive")
+        create(:person, tenant: @tenant, manager: @report)
+      end
+      @policy = policy_for(context_for(@lead))
+    end
+
+    should "place only the people below them who are active" do
+      assert @policy.edit_membership?(@grandreport, unit(@product_id))
+      assert @policy.move_membership?(@grandreport, unit(@product_id), unit(@billing_id))
+      assert_not @policy.edit_membership?(@report, unit(@product_id))
+      assert_not @policy.edit_membership?(@other, unit(@product_id))
+    end
+
+    should "hold no structure, owner or unit rights" do
+      [ @engineering_id, @payments_id, @billing_id, @product_id ].each do |id|
+        assert_not @policy.edit_unit?(unit(id))
+        assert_not @policy.create_unit?(unit(id))
+        assert_not @policy.edit_structure_of?(unit(id))
+      end
+      assert_not @policy.edit_structure?
+      assert_not @policy.edit_taxonomy?
+      assert_not @policy.edit_settings?
+      assert_not @policy.record_succession?([ unit(@payments_id) ])
+    end
+  end
+
   context "in a person's manager chain" do
     setup { @policy = policy_for(context_for(@lead)) }
 
@@ -210,12 +239,27 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
       assert_not policy_for(context_for(@lead)).show_units?
     end
 
-    should "need a direct report, not only one further down" do
-      as_tenant do
-        create(:person, tenant: @tenant, manager: @report)
+    should "count someone further down, through a report who has left" do
+      grandreport = as_tenant do
         @report.update!(status: "inactive")
+        create(:person, tenant: @tenant, manager: @report)
+      end
+      policy = policy_for(context_for(@lead))
+
+      assert policy.manages_someone?
+      assert policy.show_units?
+      assert policy.show_person?(grandreport)
+    end
+
+    should "not count a chain whose people have all left or were forgotten" do
+      as_tenant do
+        @report.update!(status: "inactive")
+        create(:person, tenant: @tenant, manager: @report, status: "inactive")
+        create(:person, tenant: @tenant, manager: @report)
+          .update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
       end
 
+      assert_not policy_for(context_for(@lead)).manages_someone?
       assert_not policy_for(context_for(@lead)).show_units?
     end
 
@@ -247,6 +291,17 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
     should "not admit someone who manages nobody" do
       assert_not policy_for(context_for(@other)).manages_someone?
       assert_not policy_for(context_for(@other)).show_units?
+    end
+
+    should "lose the view once they leave, with reports only further down" do
+      as_tenant do
+        create(:person, tenant: @tenant, manager: @report)
+        @report.update!(status: "inactive")
+        @lead.update!(status: "inactive")
+      end
+
+      assert_not policy_for(context_for(@lead)).manages_someone?
+      assert_not policy_for(context_for(@lead)).show_units?
     end
 
     should "lose the rights once they leave" do

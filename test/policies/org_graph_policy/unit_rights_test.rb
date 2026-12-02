@@ -43,6 +43,23 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
     assert_not rights.structure?
   end
 
+  should "offer a skip-level manager the Add form and the drawers of people below them, but no unit rights" do
+    lead = as_tenant { create(:person, tenant: @tenant) }
+    middle = as_tenant { create(:person, tenant: @tenant, manager: lead, status: "inactive") }
+    grandreport = as_tenant { create(:person, tenant: @tenant, manager: middle) }
+    viewer = as_tenant { create(:tenant_user, tenant: @tenant, person: lead) }
+    rights = rights_for(@org[:payments], viewer:)
+
+    assert rights.add_members?
+    assert as_tenant { rights.person?(grandreport) }
+    assert_not as_tenant { rights.person?(middle) }
+    assert_not rights.people?
+    assert_not rights.owners?
+    assert_not rights.rename?
+    assert_not rights.reshape?
+    assert_not rights.structure?
+  end
+
   should "offer a unit whose kind states no rules any unit above its level, and the top" do
     rights = rights_for(@org[:payments])
 
