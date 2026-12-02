@@ -265,12 +265,13 @@ class EvidenceModalControllerTest < ActionDispatch::IntegrationTest
   end
 
   context "permissions" do
-    should "forbid an unrelated user from editing" do
+    should "refuse an unrelated user the edit form" do
       other = create(:user, password: "password123")
       ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: other, person: create(:person, tenant: @tenant), role: :member) }
       sign_in other
       get evidence_modal_path(mode: "edit", evidence_id: @evidence_id, return_to: "hub")
-      assert_response :forbidden
+      assert_redirected_to root_path
+      assert_equal "You are not authorized to perform this action.", flash[:alert]
     end
   end
 end

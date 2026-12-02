@@ -85,10 +85,9 @@ class EvidenceModalController < ApplicationController
   end
 
   def render_edit
-    item = EvidenceItem.find(params.expect(:evidence_id))
+    item = find_authorized(EvidenceItem, params.expect(:evidence_id), :edit?, policy_class: EvidencePolicy)
     assignment = assignment_for(item)
     policy = EvidencePolicy.new(pundit_user, item)
-    return head :forbidden unless policy.update? || policy.add_link?
 
     links = ordered_links(item)
     render_modal(
@@ -110,8 +109,7 @@ class EvidenceModalController < ApplicationController
   end
 
   def render_respond
-    request = EvidenceRequest.find(params.expect(:request_id))
-    authorize request, :respond?, policy_class: EvidenceRequestPolicy
+    request = find_authorized(EvidenceRequest, params.expect(:request_id), :respond?, policy_class: EvidenceRequestPolicy)
     render_modal(
       mode: :respond, assignment: assignment_for(request), request: request, content_editable: true,
       seed_cell: { capability_stable_id: request.capability_stable_id, level_ordinal: request.level_ordinal }

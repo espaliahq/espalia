@@ -91,7 +91,7 @@ module EvidenceDiffSubmit
   end
 
   def diff_respond(p)
-    request = EvidenceRequest.find(p[:request_id])
+    request = find_authorized(EvidenceRequest, p[:request_id], :respond?, policy_class: EvidenceRequestPolicy)
     assignment_id = assignment_id_for(request)
     primary = [ request.capability_stable_id, request.level_ordinal ]
     valences = link_valences(p)
@@ -112,7 +112,7 @@ module EvidenceDiffSubmit
   end
 
   def diff_edit(p)
-    item = EvidenceItem.find(p[:evidence_id])
+    item = find_authorized(EvidenceItem, p[:evidence_id], :add_link?, policy_class: EvidencePolicy)
     assignment_id = assignment_id_for(item)
     current = EvidenceLink.active.where(evidence_id: item.id)
       .pluck(:capability_stable_id, :level_ordinal, :valence)
