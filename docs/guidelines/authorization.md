@@ -190,8 +190,8 @@ Pundit's `authorize` passes none.
 | Change a unit's type (`change_unit_kind?(structure_unit)`), or change that back | Rights over the structure in force where the unit sits. An owner of the unit alone can't, since its type belongs to the structure above it |
 | Move a unit (`move_unit?(unit, new_parent)`) | Rights over the unit and over its new parent; a move to the root needs `edit_structure?` |
 | Record a succession (`record_succession?(units)`) | Rights over every unit it names |
-| Set, end or confirm a membership (`edit_membership?(member, unit)`, through `place?(member, unit)`) | Anyone in the member's manager chain while the member is active and not forgotten, or whoever holds rights over the unit |
-| Move a membership (`move_membership?(member, from, to)`) | The manager chain while the member is active and not forgotten, or rights over both units |
+| Set, end or confirm a membership (`edit_membership?(member, unit)`, through `place?(member, unit)`) | Anyone in the member's manager chain while the member is active and not forgotten, or whoever holds rights over the unit. A refusal names the member only while they're active and the caller may open the Units view, which lists them; anyone else, and an id that matches no one, reads "that person". The membership and unit-owner tools run this check before they look the person up, so a caller without the right never learns whether the id names anyone |
+| Move a membership (`move_membership?(member, from, to)`) | The manager chain while the member is active and not forgotten, or rights over both units. Its refusal names the member as a set or an end does |
 
 A caller's **reach** (`OrgGraphPolicy::Reach`) is every live unit owned by an
 active person in their subtree, themselves included, and every unit beneath

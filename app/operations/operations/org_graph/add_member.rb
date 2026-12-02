@@ -21,6 +21,7 @@ class Operations::OrgGraph::AddMember < Operations::Base
   # @return [Hash] `{ unit_id, person_id, role, allocation, effective_on }`
   def perform
     unit = live_unit!(:unit_id)
+    person_handler.check_membership!(person_id!(:person_id), unit.id)
     person = person!(:person_id)
     allocation = params[:allocation]
     if allocation && !(allocation.positive? && allocation <= 1)
