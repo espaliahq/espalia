@@ -18,6 +18,9 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
   # The `activity` param that opens the organisation's activity beside a unit.
   ORGANISATION = "organisation"
 
+  # Shown when the reporting-line changes took too long to read.
+  LINES_UNAVAILABLE = "Reporting-line changes couldn't be loaded just now, so only this unit's own changes are listed."
+
   # @param feed [OrgGraph::ActivityFeed]
   # @param open_unit [OrgUnit, nil] the unit open beside it, which the organisation's feed links back to
   # @param organisation [Boolean] whether the reader may open the organisation's activity
@@ -32,8 +35,11 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
 
   def view_template
     div do
+      if @feed.lines_unavailable?
+        div(class: "mb-3") { render Components::Kit::Alert.new(tone: :warning, size: :sm) { LINES_UNAVAILABLE } }
+      end
       if @feed.items.empty?
-        render Components::Kit::EmptyState.new(title: "No activity yet", size: :panel) { empty_text }
+        render Components::Kit::EmptyState.new(title: @feed.lines_unavailable? ? "No stored activity on this page" : "No activity yet", size: :panel) { empty_text }
       else
         ol(class: "divide-y divide-subtle", aria: { label: "#{list_name}, newest first" }) do
           @feed.items.each { |item| group_row(item) }
@@ -81,9 +87,9 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
   def when_line(part, css: "mt-0.5")
     entry = part.entry
     p(class: "#{css} text-xs text-muted") do
-      plain "#{part.by} · "
+      plain "#{part.by} · " if part.by
       if entry.effective_on
-        plain "took effect "
+        plain(part.by ? "took effect " : "Took effect ")
         time(datetime: entry.effective_on.iso8601) { day(entry.effective_on) }
         plain ", "
       end

@@ -25,6 +25,24 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
 
   def change_back_button(field, value) = "#{SIDEBAR} form:has(input[name='#{field}'][value='#{value}']) button"
 
+  LINE = "Brook Tamsin's reporting line changed, so who may change this structure changed"
+
+  def change_brooks_line
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                       .add_unit_owner(@org[:checkout], @org[:brook].id, effective_on: "2026-01-05")
+      handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      handler.apply_facts(@org[:brook].id, provider: "espalia", effective_on: "2026-01-05", manager_id: @org[:ezra].id)
+      handler.apply_facts(@org[:brook].id, provider: "espalia", effective_on: "2026-03-01", manager_id: @org[:ada].id)
+    end
+  end
+
+  def sign_in_brook
+    user = FactoryBot.create(:user, password: "password123")
+    ActsAsTenant.with_tenant(@tenant) { FactoryBot.create(:tenant_user, tenant: @tenant, user:, person: @org[:brook]) }
+    sign_in_as(user)
+  end
+
   def brook_added
     ActsAsTenant.with_tenant(@tenant) do
       OrgUnitActivity.for_unit(@org[:platform]).find_by!(person_id: @org[:brook].id, event_type: "MembershipSet")
@@ -70,6 +88,41 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       within("#unit-#{@org[:payments]}") { assert_text "Dot Fennick" }
     end
 
+    should "show a reporting-line change in full to an admin, and only that it happened to the owner" do
+      change_brooks_line
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:payments])
+
+      within(SIDEBAR) do
+        assert_selector "li", text: /#{LINE}.*Espalia · took effect.*Can't change back: This follows a reporting line/m
+      end
+      screenshot("reporting_line_full")
+
+      Capybara.reset_session!
+      sign_in_brook
+      visit tenant_org_graph_path(unit: @org[:payments])
+
+      within(SIDEBAR) do
+        line = find("li", text: "Who may change this structure changed")
+        assert_no_match(/reporting line|Brook|Espalia/, line.text)
+      end
+      screenshot("reporting_line_short")
+    end
+
+    should "say when reporting-line changes couldn't be loaded, and still list the unit's own changes" do
+      change_brooks_line
+      sign_in_as(@admin_user)
+
+      with_slow_reporting_lines { visit tenant_org_graph_path(unit: @org[:payments]) }
+
+      within(SIDEBAR) do
+        assert_text Views::Tenant::OrgGraph::ActivitySidebar::LINES_UNAVAILABLE
+        assert_text "Created the unit"
+        assert_no_text LINE
+      end
+      screenshot("reporting_lines_unavailable")
+    end
+
     should "close the panel to give the unit the width, and keep it closed on the next visit" do
       sign_in_as(@admin_user)
       visit tenant_org_graph_path(unit: @org[:platform])
@@ -91,6 +144,33 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
 
   context "at phone width" do
     setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+
+    should "show a reporting-line change in the panel with no sideways scroll" do
+      change_brooks_line
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:payments])
+      assert_selector "#org-graph-unit", text: "Payments"
+      toggle_activity_panel
+
+      assert_selector SIDEBAR, visible: true, text: LINE
+      screenshot("reporting_line_phone")
+      assert_no_sideways_overflow
+    end
+
+    should "say when reporting-line changes couldn't be loaded, with no sideways scroll" do
+      change_brooks_line
+      sign_in_as(@admin_user)
+
+      with_slow_reporting_lines do
+        visit tenant_org_graph_path(unit: @org[:payments])
+        assert_selector "#org-graph-unit", text: "Payments"
+      end
+      toggle_activity_panel
+
+      assert_selector SIDEBAR, visible: true, text: Views::Tenant::OrgGraph::ActivitySidebar::LINES_UNAVAILABLE
+      screenshot("reporting_lines_unavailable_phone")
+      assert_no_sideways_overflow
+    end
 
     should "start closed, open over the unit, close on Back, and change an entry back from it" do
       sign_in_as(@admin_user)

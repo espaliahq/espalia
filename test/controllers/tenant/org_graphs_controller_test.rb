@@ -35,6 +35,52 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       assert_not_includes response.body, "Faye Lumen"
     end
 
+    should "refuse an activity page past the last, however large, and show the last" do
+      org = build_org_graph(@tenant)
+      last = OrgGraph::ActivityFeed::MAX_PAGE
+
+      [ last + 1, 2**63 ].each do |activity_page|
+        sign_in @admin_user # a refused request saves no session
+        get tenant_org_graph_path(unit: org[:platform], activity_page:)
+
+        assert_response :bad_request
+      end
+      sign_in @admin_user
+      get tenant_org_graph_path(unit: org[:platform], activity_page: last)
+      assert_response :success
+    end
+
+    should "show the first activity page when none is asked for, or one before it" do
+      org = build_org_graph(@tenant)
+      ActsAsTenant.with_tenant(@tenant) do
+        structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        26.times { |i| structure.rename_unit(org[:platform], "Platform #{i}", effective_on: "2026-02-01") }
+      end
+
+      pages = [ nil, 0, -1 ].map do |activity_page|
+        get tenant_org_graph_path(unit: org[:platform], activity_page:)
+        Nokogiri::HTML5(response.body).css("nav[aria-label='Activity pages'] a").map { [ it.text, it["href"] ] }
+      end
+
+      assert_equal [ [ [ "Older", tenant_org_graph_path(unit: org[:platform], activity_page: 2) ] ] ] * 3, pages
+    end
+
+    should "read a malformed activity page as the first" do
+      org = build_org_graph(@tenant)
+      ActsAsTenant.with_tenant(@tenant) do
+        structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        26.times { |i| structure.rename_unit(org[:platform], "Platform #{i}", effective_on: "2026-02-01") }
+      end
+
+      pages = [ "2oops", "1001oops", [ "2" ], { x: "1" } ].map do |activity_page|
+        get tenant_org_graph_path(unit: org[:platform]), params: { activity_page: }
+        assert_response :success
+        Nokogiri::HTML5(response.body).css("nav[aria-label='Activity pages'] a").map { [ it.text, it["href"] ] }
+      end
+
+      assert_equal [ [ [ "Older", tenant_org_graph_path(unit: org[:platform], activity_page: 2) ] ] ] * 4, pages
+    end
+
     should "show each member's title, allocation and HRIS level, and the same for the people in no team" do
       org = build_org_graph(@tenant)
 

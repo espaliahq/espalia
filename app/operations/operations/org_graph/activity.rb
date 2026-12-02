@@ -6,7 +6,7 @@
 # editors. People are named through {Person}, so a forgotten person reads as
 # a former member.
 class Operations::OrgGraph::Activity < Operations::Base
-  description "Read one Org Graph unit's activity, newest first, 25 groups a page. Leave out unit_id to " \
+  description "Read one Org Graph unit's activity, newest first, 25 entries a page. Leave out unit_id to " \
               "read the organisation's own activity instead: who was made an Org Graph editor, and who " \
               "stopped being one. These can't be changed back here. A group is every " \
               "change made under one cause, such as one request or one approved plan change. Each " \
@@ -16,26 +16,43 @@ class Operations::OrgGraph::Activity < Operations::Base
               "id, description and change-back answer. Changing a group back reverses it in every unit " \
               "it touched, and units_touched counts them. Only an admin or an Org Graph editor can change " \
               "anything back. A unit's activity is for anyone org_graph_units admits, whichever unit it is; " \
-              "the organisation's is for admins and Org Graph editors."
+              "the organisation's is for admins and Org Graph editors. A unit's feed also shows when a " \
+              "reporting line changed who may change its structure (event_type ReportingLineChanged), " \
+              "read from the Org Graph's history as it stood that day and counted toward the page with " \
+              "the groups; these never change back here. An admin or Org Graph editor sees which owner's " \
+              "reporting line the change reached and who supplied it; anyone else sees only that who " \
+              "may change this structure changed, and when, with no person or provider, one entry for " \
+              "the changes in a row that took effect on the same day. When the reporting-line changes take " \
+              "too long to read, reporting_lines_unavailable is true and the page holds only the unit's groups."
   category :read
   approval :none
 
   parameter :unit_id, String, required: false, allow_blank: false, schema: { format: "uuid" }
-  parameter :page, Integer, required: false
+  parameter :page, Integer, required: false, schema: { maximum: ::OrgGraph::ActivityFeed::MAX_PAGE }
 
   def policy_check
     authorize :org_graph, params[:unit_id].nil? ? :edit_structure? : :show_units?
   end
 
-  # @return [Hash] `:unit_id` (nil for the organisation), `:page`, `:next_page` and `:groups`
-  # @raise [Operations::Base::ParameterError] for a unit the Org Graph doesn't hold
+  # @return [Hash] `:unit_id` (nil for the organisation), `:page`, `:next_page`,
+  #   `:reporting_lines_unavailable` and `:groups`
+  # @raise [Operations::Base::ParameterError] for a unit the Org Graph doesn't
+  #   hold, or a page past {OrgGraph::ActivityFeed::MAX_PAGE}
   def perform
-    feed = ::OrgGraph::ActivityFeed.new(unit:, actor: context, page: params[:page] || 1)
+    feed = ::OrgGraph::ActivityFeed.new(unit:, actor: context, page:)
 
-    { unit_id: feed.unit&.id, page: feed.page, next_page: feed.next_page?, groups: feed.items.map { group_payload(it) } }
+    { unit_id: feed.unit&.id, page: feed.page, next_page: feed.next_page?,
+      reporting_lines_unavailable: feed.lines_unavailable?, groups: feed.items.map { group_payload(it) } }
   end
 
   private
+
+  def page
+    page = params[:page] || 1
+    raise ParameterError, "page must be at most #{::OrgGraph::ActivityFeed::MAX_PAGE}" if page > ::OrgGraph::ActivityFeed::MAX_PAGE
+
+    page
+  end
 
   def unit
     return if params[:unit_id].nil?

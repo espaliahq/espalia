@@ -6,6 +6,7 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
   include OrgGraphFixture
 
   setup do
+    travel_to Time.zone.parse("2026-11-01 09:00")
     @tenant = create(:tenant)
     @org = build_org_graph(@tenant)
     @user = create(:user)
@@ -14,9 +15,9 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
 
   def as_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
 
-  def render_sidebar(unit_id, page: 1)
+  def render_sidebar(unit_id, page: 1, as: @admin)
     as_tenant do
-      context = AuthorizationContext.new(user: @user, tenant_user: @admin, person: nil)
+      context = AuthorizationContext.new(user: as.user, tenant_user: as, person: as.person)
       feed = OrgGraph::ActivityFeed.new(unit: OrgUnit.find(unit_id), actor: context, page:)
       controller = ApplicationController.new
       controller.request = ActionDispatch::TestRequest.create
@@ -147,5 +148,52 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     second = render_sidebar(@org[:platform], page: 2).css("nav[aria-label='Activity pages'] a").map(&:text)
 
     assert_equal [ [ "Older" ], [ "Newer" ] ], [ first, second ]
+  end
+
+  context "with a reporting-line change above an owner" do
+    setup do
+      travel 1.hour
+      as_tenant do
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                         .add_unit_owner(@org[:checkout], @org[:brook].id, effective_on: "2026-01-05")
+        handler.apply_facts(@org[:brook].id, provider: "espalia", effective_on: "2026-01-05", manager_id: @org[:ezra].id)
+        handler.apply_facts(@org[:brook].id, provider: "espalia", effective_on: "2026-03-01", manager_id: @org[:ada].id)
+      end
+    end
+
+    should "name whose line changed and who supplied it, with the reason it can't change back here" do
+      row = render_sidebar(@org[:payments]).at_css("ol > li")
+
+      assert_equal "Brook Tamsin's reporting line changed, so who may change this structure changed", row.at_css("p").text
+      assert_match(/\AEspalia · took effect 1 Mar, learned/, row.css("p")[1].text)
+      assert_nil row.at_css("form")
+      assert_includes row.text, "Can't change back: This follows a reporting line. Change the reporting line itself"
+    end
+
+    should "say only that who may change it changed, for an owner who isn't an editor" do
+      owner = as_tenant { create(:tenant_user, tenant: @tenant, person: @org[:brook]) }
+      row = render_sidebar(@org[:payments], as: owner).at_css("ol > li")
+
+      assert_equal "Who may change this structure changed", row.at_css("p").text
+      assert_match(/\ATook effect 1 Mar, learned/, row.css("p")[1].text)
+      assert_no_match(/Brook|Espalia/, row.text)
+      assert_nil row.at_css("form")
+    end
+  end
+
+  should "say when reporting-line changes couldn't be loaded, and still list the unit's own changes" do
+    html = with_slow_reporting_lines { render_sidebar(@org[:platform]) }
+
+    assert_includes html.text, Views::Tenant::OrgGraph::ActivitySidebar::LINES_UNAVAILABLE
+    assert_equal 3, html.css("ol > li").size
+  end
+
+  should "not claim a unit has no activity when reporting-line changes couldn't be loaded" do
+    as_tenant { OrgUnitActivity.where(unit_id: @org[:platform]).delete_all }
+
+    html = with_slow_reporting_lines { render_sidebar(@org[:platform]) }
+
+    assert_includes html.text, "No stored activity on this page"
+    assert_not_includes html.text, "No activity yet"
   end
 end

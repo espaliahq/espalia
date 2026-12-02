@@ -368,7 +368,9 @@ Ownership is always stated. It is never derived from reporting lines or from a r
 the unit, because a cross-functional team has no single line to derive it from. When a
 unit's last owner leaves, the unit is flagged and inherits its parent's owners until
 someone is named. The rights an owner holds follow the reporting line above them; the
-ownership itself does not.
+ownership itself does not. So a manager change can change who may change a unit without
+any change to the unit, and the unit's activity says so
+([What changed in a unit](#what-changed-in-a-unit)).
 
 `UnitOwnerAdded` and `UnitOwnerRemoved` live in the structure stream, and any live unit
 takes owners, one an HRIS supplies included. An owner leaves when they are removed, or
@@ -449,6 +451,41 @@ Who was made an Org Graph editor, and who stopped being one, belongs to no unit.
 in the organisation's own activity: the sidebar shows it when the tenant has no units yet,
 and a link beside a unit's feed opens it. Over MCP it is `org_graph_activity` with no
 `unit_id`. A grant can't be changed back from there; the entry says to use the settings.
+
+**A reporting-line change shows where it changed who may change a unit**
+([#537](https://github.com/espaliahq/espalia/issues/537)). `OrgGraph::ReportingLineChanges`
+finds the manager changes, for an owner of the unit or of a unit above it, or for anyone above
+such an owner, read from `org_fact_periods` as the history held it on the day each took
+effect. An owner appointed after that day, an owner whose ownership had ended, an owner who
+had left and a retired unit give no entry; someone above an owner then, though not now, still
+does. A change is a new manager, or none where there was one: a person's first named manager
+is not one, even after periods recorded with none, nor is the same manager from another
+provider. Each counts from when the Org Graph first learned that manager from that date, by
+whichever event: History re-learns a period whenever a later change ends it, and a provider
+that takes over restates it. Before the dated walk, it narrows the changes to people ever
+above anyone who ever owned the unit or a unit ever above it, visiting each once. The dated
+walk runs once a day, not once a change: the units above, their owners and each owner's line
+as held that day. So a reorganisation that changes thousands of managers on one day is one
+walk. One statement reads the changes and walks the days of the newest ones the page needs; a
+reader who reads past those gets another statement for the next days. The dated walks stop at
+a cycle and at 64 steps. The statements share 2 seconds, each getting what is left, and none
+starts once they are spent. Past that, the page lists the unit's groups without reporting-line
+changes and says they couldn't be loaded; over MCP, `reporting_lines_unavailable` is true.
+
+The entry has no activity row. The feed derives it when it is read and merges it with the
+groups by when the Org Graph learned it, newest first, then cuts the page: 25 entries a page,
+groups and changes together, up to page 1,000, which offers no next page. A later page is
+refused as bad input: a parameter error over MCP, a 400 on the web. A group learned at the same
+moment as a change goes first. For a reader who sees only that who may change it changed,
+changes in a row that took effect on the same day merge into one entry before the cut, however
+far apart the Org Graph learned them. That entry shows the day and the latest time learned, and
+its id is an opaque digest that names no event. A unit with no reporting-line changes pages
+exactly as its groups alone do. It can't be changed back: its cause never matches an activity
+cause, and the entry says to change the reporting line itself, in its provider when that isn't
+Espalia. An admin or Org Graph editor reads whose line changed and who supplied it. Anyone else
+who may read the unit learns only that who may change this structure changed, and when, with no
+person or provider; over MCP that entry sets `person_id`, `person_name` and `by` to null. A
+forgotten owner is named only as a former member, in the full entry, and never by id.
 
 ### Keeping a fact current
 
