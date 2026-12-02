@@ -48,11 +48,13 @@ A tenant's first sync runs both cut-overs, in one short transaction, before it w
 
 1. Dry-run the people cut-over, as in step 1 above, and read the ids it lists.
 
-2. Fix what you can. A row that differs from its stream usually holds a manager the stream can't record, such as someone set as their own manager. Correct the row, or apply with `ACCEPT_STREAM=1` to take the stream's value:
+2. Fix what you can, then apply the people cut-over. A row that differs from its stream usually holds a manager the stream can't record, such as someone set as their own manager. Correct the row, dry-run again, and apply once it lists no differences:
 
    ```bash
-   APPLY=1 ACCEPT_STREAM=1 bin/rails "org_graph:people:cut_over[<tenant id>]"
+   APPLY=1 bin/rails "org_graph:people:cut_over[<tenant id>]"
    ```
+
+   To take the stream's values for the differences that remain, add `ACCEPT_STREAM=1`. Step 3 stops until this apply ends `cut over: yes`.
 
 3. Feed the tenant: dry-run, then apply, as in [org-graph-person-development-cutover.md](org-graph-person-development-cutover.md). A tenant that has never synced holds no HRIS people, so the dry run lists no changes; apply it with the confirmation it prints.
 

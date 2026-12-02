@@ -190,7 +190,7 @@ class OrgGraphPolicy::ReachTest < ActiveSupport::TestCase
         people(as(@manager)).move_membership(@org[:dot].id, @org[:payments], @billing, **ON)
       end
 
-      assert_equal "Only a tenant admin, an Org Graph editor, Dot Fennick's manager chain or someone with rights over " \
+      assert_equal "Only a tenant admin, an Org Graph editor, Dot Fennick's manager chain while they're active or someone with rights over " \
                    "both Payments and Billing can move this membership", error.message
     end
 
@@ -203,11 +203,13 @@ class OrgGraphPolicy::ReachTest < ActiveSupport::TestCase
       assert policy_for(as(@manager)).show_units?
     end
 
-    should "keep the Units view from a manager whose reports own no unit" do
+    should "open the Units view to a manager whose reports own no unit, but give them no unit (#632)" do
       lead = as_tenant { create(:person, tenant: @tenant) }
       as_tenant { create(:person, tenant: @tenant, manager: lead) }
+      policy = policy_for(as(lead))
 
-      assert_not policy_for(as(lead)).show_units?
+      assert policy.show_units?
+      assert_not policy.edit_unit?(as_tenant { OrgUnit.find(@org[:payments]) })
     end
   end
 

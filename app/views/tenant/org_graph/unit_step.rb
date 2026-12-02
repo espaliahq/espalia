@@ -47,10 +47,10 @@ class Views::Tenant::OrgGraph::UnitStep < Views::Base
   def blocked_because
     if !@unit.held_by_espalia?
       "#{provider_label(@unit)} holds #{@unit.name}, so split, merge or retire it there."
-    elsif children.any?
-      "Move or retire #{@unit.name}'s sub-units first: #{children.map(&:name).to_sentence}."
     elsif !@rights.reshape?
       "You can't change #{@unit.name}'s shape. An admin, an Org Graph editor or an owner of the unit can."
+    elsif children.any?
+      "Move or retire #{@unit.name}'s sub-units first: #{children.map(&:name).to_sentence}."
     elsif !allowed?
       not_allowed_because
     end

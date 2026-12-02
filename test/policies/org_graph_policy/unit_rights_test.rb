@@ -27,6 +27,22 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
     end
   end
 
+  should "offer a manager the Add form and their reports' drawers, but no unit rights (#632)" do
+    lead = as_tenant { create(:person, tenant: @tenant) }
+    report, other = as_tenant { [ create(:person, tenant: @tenant, manager: lead), create(:person, tenant: @tenant) ] }
+    viewer = as_tenant { create(:tenant_user, tenant: @tenant, person: lead) }
+    rights = rights_for(@org[:payments], viewer:)
+
+    assert rights.add_members?
+    assert as_tenant { rights.person?(report) }
+    assert_not as_tenant { rights.person?(other) }
+    assert_not rights.people?, "allocations and titles stay with admins and editors"
+    assert_not rights.owners?
+    assert_not rights.rename?
+    assert_not rights.reshape?
+    assert_not rights.structure?
+  end
+
   should "offer a unit whose kind states no rules any unit above its level, and the top" do
     rights = rights_for(@org[:payments])
 
