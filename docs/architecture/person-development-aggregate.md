@@ -404,8 +404,9 @@ Today the list holds four:
   stream alike.
 - `:cycle_ending`: `leave_cycle` and `conclude_cycle`, so a cycle closes cleanly
   around a forgotten member. `join_cycle` is refused.
-- `:offboarding`: `offboard_from_framework`, which only the HiBob sync's leaver
-  pass calls. It unassigns with the fixed reason `left_company` and no actor,
+- `:offboarding`: `offboard_from_framework`, which the HiBob sync's leaver
+  pass and the Org Graph feed's offboarding (`PersonDevelopmentFeed#reconcile`
+  for a leaver, and `#offboard_espalia_held`) call. It unassigns with the fixed reason `left_company` and no actor,
   so a person forgotten before the sync reached them still leaves the
   framework. An admin's `unassign_from_framework` takes a free-text reason and
   stays refused.
