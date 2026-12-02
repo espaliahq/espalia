@@ -451,4 +451,69 @@ class TenantTest < ActiveSupport::TestCase
       assert_equal Time.utc(2026, 11, 16).end_of_day, tenant.end_of_day_then(Date.new(2026, 11, 16))
     end
   end
+
+  context "#hris_first_sync?" do
+    setup { @tenant = create(:tenant, :with_hibob_config) }
+
+    should "hold for a tenant that has never synced, whichever tenant is current" do
+      ActsAsTenant.with_tenant(create(:tenant)) { assert @tenant.hris_first_sync? }
+    end
+
+    should "hold while only people added by hand exist" do
+      create(:person, tenant: @tenant)
+
+      assert @tenant.hris_first_sync?
+    end
+
+    should "not hold once a sync has finished" do
+      @tenant.hris_config.last_synced_at = Time.current
+
+      assert_not @tenant.hris_first_sync?
+    end
+
+    should "not hold once anyone came from the HRIS, even if they are forgotten" do
+      create(:person, tenant: @tenant, hris_source: "hibob").update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      ActsAsTenant.with_tenant(create(:tenant)) { assert_not @tenant.hris_first_sync? }
+    end
+
+    should "not hold for a tenant whose people the Org Graph already writes" do
+      @tenant.org_graph_people_projected_at = Time.current
+
+      assert_not @tenant.hris_first_sync?
+    end
+
+    should "not hold for a tenant already fed" do
+      @tenant.person_development_fed_at = Time.current
+
+      assert_not @tenant.hris_first_sync?
+    end
+  end
+
+  context "a first HRIS sync that stopped" do
+    setup { @tenant = create(:tenant, :with_hibob_config) }
+
+    should "keep a role mapping an admin saved after the tenant was loaded" do
+      Tenant.find(@tenant.id).then do |admin_copy|
+        admin_copy.hris_config.map_title("Engineer", framework_role_code: "eng")
+        admin_copy.save!
+      end
+
+      @tenant.note_hris_first_sync_stopped!("refused")
+
+      config = @tenant.reload.hris_config
+      assert_equal "refused", config.first_sync_stopped
+      assert_equal "eng", config.mapping_for("Engineer")&.framework_role_code
+    end
+
+    should "say why while the first sync is still to come, and nothing once the tenant is cut over" do
+      @tenant.note_hris_first_sync_stopped!("waited")
+      assert_equal "waited", @tenant.hris_first_sync_stopped
+
+      @tenant.org_graph_people_projected_at = Time.current
+
+      assert_nil @tenant.hris_first_sync_stopped
+      assert_equal "waited", @tenant.hris_config.first_sync_stopped
+    end
+  end
 end
