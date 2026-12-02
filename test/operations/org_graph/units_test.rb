@@ -17,7 +17,7 @@ class Operations::OrgGraph::UnitsTest < ActiveSupport::TestCase
   def call(tenant_user: @admin)
     ActsAsTenant.with_tenant(@tenant) do
       Operations::OrgGraph::Units.call(
-        context: AuthorizationContext.new(user: tenant_user.user, tenant_user: tenant_user, person: nil), params: {}
+        context: AuthorizationContext.new(user: tenant_user.user, tenant_user: tenant_user, person: tenant_user.person), params: {}
       )
     end
   end
@@ -80,5 +80,19 @@ class Operations::OrgGraph::UnitsTest < ActiveSupport::TestCase
     build_org_graph(@tenant)
 
     assert_equal %w[Engineering Checkout Payments Platform], call(tenant_user: @editor)[:units].map { it[:name] }
+  end
+
+  should "list every unit for someone with an active direct report, and refuse them once it leaves (#632)" do
+    org = build_org_graph(@tenant)
+    manager = ActsAsTenant.with_tenant(@tenant) do
+      create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant)).tap do
+        org[:dot].update!(manager: it.person)
+      end
+    end
+
+    assert_equal %w[Engineering Checkout Payments Platform], call(tenant_user: manager)[:units].map { it[:name] }
+
+    ActsAsTenant.with_tenant(@tenant) { org[:dot].update!(status: "inactive") }
+    assert_raises(Pundit::NotAuthorizedError) { call(tenant_user: manager) }
   end
 end

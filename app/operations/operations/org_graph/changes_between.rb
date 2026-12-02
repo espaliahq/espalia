@@ -27,8 +27,9 @@ class Operations::OrgGraph::ChangesBetween < Operations::Base
               "with withdrawn changes counted apart; mode \"full\" lists every change, and only tenant " \
               "admins and Org Graph editors may ask for it. People are " \
               "named by id only. " \
-              "The summary is for a tenant admin, an Org Graph editor, a current owner of a live unit, and " \
-              "anyone above that owner in the reporting line. It is not limited to the caller's own units."
+              "The summary is for a tenant admin, an Org Graph editor, a current owner of a live unit, " \
+              "anyone above that owner in the reporting line, and anyone with an active direct report. " \
+              "It is not limited to the caller's own units."
   category :read
   approval :none
 
