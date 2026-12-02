@@ -50,6 +50,26 @@ class Views::Tenant::OrgGraph::UnitDrawerTest < ActiveSupport::TestCase
     assert_not select.key?("required")
   end
 
+  should "list a forgotten person's membership with no Move or Remove, whoever views it (#717)" do
+    brook, ada = @org.values_at(:brook, :ada)
+    admin, editor, owner = ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                       .add_unit_owner(@org[:platform], @org[:ezra].id, effective_on: Date.current)
+      brook.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      [ create(:tenant_user, tenant: @tenant, role: :admin),
+        create(:tenant_user, tenant: @tenant, role: :member, org_graph_editor: true, person: create(:person, tenant: @tenant)),
+        create(:tenant_user, tenant: @tenant, role: :member, person: @org[:ezra]) ]
+    end
+
+    [ admin, editor, owner ].each do |viewer|
+      row = render_drawer(:platform, viewer, select: "#org-unit-member-#{brook.id}")
+      assert row, "the membership is still listed"
+      assert_includes row.text, Person::FORMER_MEMBER
+      assert_empty row.css("form")
+      assert render_drawer(:platform, viewer, select: "#org-unit-member-#{ada.id} form"), "a remembered member keeps their actions"
+    end
+  end
+
   context "the unit type" do
     should "be a fact, not a control, for an owner of the unit and its parent" do
       owner = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, role: :member, person: @org[:ada]) }

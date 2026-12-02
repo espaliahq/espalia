@@ -130,10 +130,13 @@ class OrgGraphPolicy::UnitRights
     @overview.structure_unit_of(@unit).nil? && @overview.taxonomy.may_be_top?(@unit.level_id) && @policy.create_unit?(nil)
   end
 
+  # The commands refuse any change to a forgotten person's membership, so
+  # no one is offered one ([#717](https://github.com/espaliahq/espalia/issues/717)).
+  #
   # @param membership [OrgMembership]
   # @return [Boolean] whether the viewer may move or remove it
   def member?(membership)
-    membership.provider == OrgGraph::StructureAggregate::ESPALIA &&
+    membership.provider == OrgGraph::StructureAggregate::ESPALIA && !membership.person&.forgotten? &&
       @policy.edit_membership?(membership.person, @unit)
   end
 
