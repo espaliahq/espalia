@@ -45,16 +45,18 @@ end
 # Usage:
 #   bin/rails "org_graph:person_development:cut_over[<tenant id>]"                   # dry run
 #   bin/rails "org_graph:person_development:cut_over[<tenant id>,<confirmation>]"    # apply
+#   ACCEPT_FEED=1 bin/rails "org_graph:person_development:cut_over[<tenant id>]"     # also accept the feed's changes
 namespace :org_graph do
   namespace :person_development do
     desc "Feed a tenant's Person Development from the Org Graph (dry run unless the dry run's confirmation is given)"
     task :cut_over, %i[tenant_id confirmation] => :environment do |_, args|
       tenant = Tenant.find(args.fetch(:tenant_id) { abort "Usage: org_graph:person_development:cut_over[<tenant id>]" })
       apply = args[:confirmation].present?
-      report = OrgGraph::PersonDevelopmentCutover.new(tenant).run(apply:, confirmation: args[:confirmation])
+      report = OrgGraph::PersonDevelopmentCutover.new(tenant).run(apply:, confirmation: args[:confirmation],
+                                                                  accept_feed: ENV["ACCEPT_FEED"] == "1")
 
       report.changes.each do |kind, ids|
-        puts "#{kind.to_s.tr('_', ' ')}#{' (unexpected)' unless OrgGraph::PersonDevelopmentCutover::EXPECTED.include?(kind)}: #{ids.size}"
+        puts "#{kind.to_s.tr('_', ' ')}#{' (unexpected)' unless report.allowed.include?(kind)}: #{ids.size}"
         ids.each { |id| puts "  #{id}" }
       end
       puts "changes: none" if report.changes.empty?

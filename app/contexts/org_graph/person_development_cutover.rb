@@ -14,13 +14,24 @@
 # confirmation the dry run printed, a digest of the expected changes' person
 # ids, so nobody clears a manager or offboards someone they have not seen listed.
 #
+# Person Development can drift from the HRIS between the last sync and the
+# cut-over: a mapping edited, a title newly mapped, a reporting manager never
+# recorded. Asked to accept the feed, a run also lists, confirms and makes the
+# assignments, moves and manager records the feed would. It never accepts an
+# offboarding for someone who has not left, nor anyone it could not read.
+#
 # @example
 #   cutover = OrgGraph::PersonDevelopmentCutover.new(tenant)
 #   report = cutover.run(apply: false)
 #   cutover.run(apply: true, confirmation: report.confirmation)
+#   report = cutover.run(apply: false, accept_feed: true)
+#   cutover.run(apply: true, confirmation: report.confirmation, accept_feed: true)
 class OrgGraph::PersonDevelopmentCutover
   # The changes a clean cut-over may carry.
   EXPECTED = %i[leaver_withdraw leaver_unassign clear_manager].freeze
+
+  # The feed's changes a run asked to accept the feed may also carry.
+  ACCEPTABLE = %i[assign change_role change_level record_manager].freeze
 
   # A leaver's offboarding, under its own kind, so no one else's passes.
   LEAVING = { withdraw: :leaver_withdraw, unassign: :leaver_unassign }.freeze
@@ -33,16 +44,26 @@ class OrgGraph::PersonDevelopmentCutover
   # @!attribute failed [Hash{String => String}] person id to why they could not be read
   # @!attribute refusal [String, nil] why the cut-over was not applied, when it was asked to be
   # @!attribute applied [Boolean] whether the tenant is now fed
-  Report = Data.define(:changes, :failed, :refusal, :applied) do
-    # @return [Array<Symbol>] the change kinds a clean cut-over must not carry
-    def unexpected = changes.keys - EXPECTED
+  # @!attribute accept_feed [Boolean] whether the run was asked to accept the feed's changes
+  Report = Data.define(:changes, :failed, :refusal, :applied, :accept_feed) do
+    def initialize(accept_feed: false, **) = super
 
-    # @return [Array<String>] the person ids the expected changes touch
-    def confirmed_ids = changes.slice(*EXPECTED).values.flatten.uniq.sort
+    # @return [Array<Symbol>] the change kinds this run may carry
+    def allowed = accept_feed ? EXPECTED + ACCEPTABLE : EXPECTED
 
-    # @return [String] a short digest of the expected changes' person ids, by kind
+    # @return [Array<Symbol>] the change kinds this run must not carry
+    def unexpected = changes.keys - allowed
+
+    # @return [Array<String>] the person ids the allowed changes touch
+    def confirmed_ids = changes.slice(*allowed).values.flatten.uniq.sort
+
+    # A confirmation from a run that did not accept the feed never matches one
+    # that did, so the dry run and the apply must both ask for it.
+    #
+    # @return [String] a short digest of the allowed changes' person ids, by kind
     def confirmation
-      Digest::SHA256.hexdigest(EXPECTED.map { |kind| "#{kind}:#{changes.fetch(kind, []).sort.join(',')}" }.join(";"))[0, 12]
+      digest = allowed.map { |kind| "#{kind}:#{changes.fetch(kind, []).sort.join(',')}" }.join(";")
+      Digest::SHA256.hexdigest(accept_feed ? "accept_feed;#{digest}" : digest)[0, 12]
     end
   end
 
@@ -56,11 +77,12 @@ class OrgGraph::PersonDevelopmentCutover
   # @param apply [Boolean] feed the tenant when the dry run is clean
   # @param confirmation [String, nil] the {Report#confirmation} the operator saw
   #   printed; none is needed when there are no expected changes
+  # @param accept_feed [Boolean] also list, confirm and make the {ACCEPTABLE} changes
   # @return [Report]
   # @raise [ArgumentError] if the tenant is already fed or its people are not cut over
   # @raise [ProjectionVersion::Rebuilding] while a projection the feed plans from rebuilds
-  def run(apply:, confirmation: nil)
-    unless_rebuilding { run_unguarded(apply:, confirmation:) }
+  def run(apply:, confirmation: nil, accept_feed: false)
+    unless_rebuilding { run_unguarded(apply:, confirmation:, accept_feed:) }
   end
 
   private
@@ -71,7 +93,7 @@ class OrgGraph::PersonDevelopmentCutover
     raise ProjectionVersion::Rebuilding, "A projection the feed reads is being rebuilt; run this again once the rebuild ends"
   end
 
-  def run_unguarded(apply:, confirmation:)
+  def run_unguarded(apply:, confirmation:, accept_feed:)
     report = nil
     ActiveRecord::Base.transaction do
       @tenant.lock!
@@ -81,7 +103,7 @@ class OrgGraph::PersonDevelopmentCutover
 
       ActsAsTenant.with_tenant(@tenant) do
         changes, failed = preview
-        report = Report.new(changes:, failed:, refusal: nil, applied: false)
+        report = Report.new(changes:, failed:, refusal: nil, applied: false, accept_feed:)
         if apply
           refusal = refusal_for(report, confirmation)
           report = refusal ? report.with(refusal:) : feed!(report)
@@ -113,11 +135,18 @@ class OrgGraph::PersonDevelopmentCutover
 
   def refusal_for(report, confirmation)
     return "#{report.failed.size} people could not be read" if report.failed.any?
-    return "the Org Graph disagrees with Person Development: #{report.unexpected.join(', ')}" if report.unexpected.any?
+    return disagreement(report) if report.unexpected.any?
     return nil if confirmation.nil? && report.confirmed_ids.empty?
     return "the expected changes are not the ones confirmed (#{report.confirmation}, not #{confirmation || 'none'}); dry-run it again" unless confirmation == report.confirmation
 
     nil
+  end
+
+  def disagreement(report)
+    refusal = "the Org Graph disagrees with Person Development: #{report.unexpected.join(', ')}"
+    return refusal if report.accept_feed || !report.unexpected.all? { ACCEPTABLE.include?(it) }
+
+    "#{refusal}. ACCEPT_FEED=1, on both the dry run and the apply, lists these too and makes them through the feed"
   end
 
   def feed!(report)
@@ -126,7 +155,7 @@ class OrgGraph::PersonDevelopmentCutover
     AuditMetadata.with(acting_via: :system, correlation_id: @correlation_id || SecureRandom.uuid_v7) do
       AuditMetadata.wrap_event_store do
         report.confirmed_ids.each do |person_id|
-          unexpected = as_left(person_id, feed.reconcile(person_id)) - EXPECTED
+          unexpected = as_left(person_id, feed.reconcile(person_id)) - report.allowed
           raise "#{person_id} changed since the dry run (#{unexpected.join(', ')}); run it again" if unexpected.any?
         end
       end
