@@ -149,6 +149,11 @@ class OrgGraph::PersonDevelopmentCutover
     "#{refusal}. ACCEPT_FEED=1, on both the dry run and the apply, lists these too and makes them through the feed"
   end
 
+  # No person's stream lock is taken: no Org Graph write can change a
+  # confirmed person's employment while this transaction holds the cut-over
+  # lock. Only the HRIS may move a status the HRIS supplies
+  # (CommandHandler#ensure_provides!), and the sync writes it inside
+  # PeopleCutover.hold_off, which that lock excludes.
   def feed!(report)
     @tenant.update!(person_development_fed_at: Time.current)
     feed = OrgGraph::PersonDevelopmentFeed.new(@tenant)
