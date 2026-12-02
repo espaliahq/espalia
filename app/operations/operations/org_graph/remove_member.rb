@@ -14,8 +14,9 @@ class Operations::OrgGraph::RemoveMember < Operations::Base
 
   # @return [Hash] `{ person_id, unit_id, effective_on }`
   def perform
-    person = person!(:person_id)
     unit = live_unit!(:unit_id)
+    person_handler.check_membership!(person_id!(:person_id), unit.id)
+    person = person!(:person_id)
 
     person_handler.end_membership(person.id, unit.id, provider: ::OrgGraph::StructureAggregate::ESPALIA,
                                   effective_on: effective_on, **plan)
