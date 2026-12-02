@@ -467,4 +467,29 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       assert_select "a[href^='#{tenant_org_person_path(@org[:ada])}']", count: 0
     end
   end
+
+  # Ines's one direct report has left, and Dot reports to that person.
+  context "as a skip-level manager whose direct report has left" do
+    setup do
+      @org = build_org_graph(@tenant)
+      manager_user = create(:user, password: "password123")
+      ActsAsTenant.with_tenant(@tenant) do
+        manager = create(:person, tenant: @tenant, name: "Ines Varga")
+        create(:tenant_user, tenant: @tenant, user: manager_user, person: manager, role: :member)
+        @org[:dot].update!(manager: create(:person, tenant: @tenant, manager:, status: "inactive"))
+      end
+      sign_in manager_user
+    end
+
+    should "show every unit, opening only the drawers of people below them" do
+      get tenant_org_graph_path(unit: @org[:payments])
+
+      assert_response :success
+      assert_select "#unit-#{@org[:payments]} a[href^='#{tenant_org_person_path(@org[:dot])}']", count: 1
+      assert_select "a[href^='#{tenant_org_person_path(@org[:ezra])}']", count: 0
+
+      get tenant_org_person_path(@org[:dot], unit: @org[:payments])
+      assert_response :success
+    end
+  end
 end

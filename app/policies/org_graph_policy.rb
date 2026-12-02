@@ -14,7 +14,8 @@
 #   they have no rights over, while the person is active and remembered.
 #
 # Every member passes `show?`; the Units view and its reads need `show_units?`,
-# which also admits anyone with an active direct report
+# which also admits an active member with an active, remembered person
+# anywhere below them in the reporting line
 # ([#632](https://github.com/espaliahq/espalia/issues/632)).
 #
 # @example
@@ -34,13 +35,16 @@ class OrgGraphPolicy < ApplicationPolicy
     edit_structure? || (active_member? && reach.owned_unit_ids.any?) || manages_someone?
   end
 
-  # Whether the viewer has an active direct report, whom they may place.
+  # Whether the viewer, while active, has an active, remembered person
+  # anywhere below them, whom they may place. The chain runs through a
+  # manager who has left, as {#show_person?} does.
   #
   # @return [Boolean]
   def manages_someone?
     return @manages_someone if defined?(@manages_someone)
 
-    @manages_someone = active_member? && Person.active.remembered.exists?(manager_id: person.id)
+    @manages_someone = active_member? &&
+                       (Person.active.remembered.exists?(manager_id: person.id) || report_ids.any?)
   end
 
   # A person's drawer: their teams, for an admin, an editor or their manager
