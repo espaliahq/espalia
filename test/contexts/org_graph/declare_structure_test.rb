@@ -63,6 +63,32 @@ class OrgGraph::DeclareStructureTest < ActiveSupport::TestCase
     assert_equal "Ledger was created on #{(@today + 3).iso8601}, so date this then or later", error.message
   end
 
+  context "a type id the organisation gave up and a new structure took" do
+    setup do
+      @quay = SecureRandom.uuid_v7
+      as_tenant do
+        @handler.add_level(@quay, "Quay", parent_ids: [ @tribe ], top: false, effective_on: @today)
+        @handler.remove_level(@quay, effective_on: @today + 2)
+      end
+      declare(levels: [ { level_id: @quay, name: "Quay", parent_level_ids: [], top: true }, *groups_and_streams ], on: @today + 2)
+    end
+
+    should "refuse a unit created directly under the declaring unit before its structure begins" do
+      error = assert_raises(RuntimeError) { create_unit("Pier", @quay, parent_id: @payments, on: @today + 1) }
+      assert_equal "Payments's structure begins on #{@today + 2}, so date the change then or later", error.message
+    end
+
+    should "accept that unit on the day the structure begins" do
+      pier = create_unit("Pier", @quay, parent_id: @payments, on: @today + 2)
+      assert_equal [ @payments, @quay ], structure.unit(pier).then { [ it.parent_id, it.level_id ] }
+    end
+
+    should "refuse a unit created one level down before the structure begins, as before" do
+      error = assert_raises(RuntimeError) { create_unit("Lane", @stream, parent_id: @checkout, on: @today + 1) }
+      assert_equal "Payments's structure begins on #{@today + 2}, so date the change then or later", error.message
+    end
+  end
+
   should "refuse a move beneath a unit's own structure as a loop, not as a change of structure" do
     declare
     error = assert_raises(RuntimeError) { as_tenant { @handler.move_unit(@payments, @basket, effective_on: @today) } }

@@ -1815,6 +1815,7 @@ class OrgGraph::StructureAggregate
     ensure_joined!(parent_id, structure_unit_id, on, until_on:)
 
     ensure_placeable_while_held!(level_id, parent_id, unit_id:, on:, until_on:, structure_unit_id:)
+    ensure_declared_by!(structure_unit_id, on)
   end
 
   # Each day reads the kinds the unit and its parent held then, so a back-dated
