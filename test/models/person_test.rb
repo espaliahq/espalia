@@ -332,6 +332,18 @@ class PersonTest < ActiveSupport::TestCase
       end
     end
 
+    should "answer whether anyone below has an assignment in one query" do
+      ActsAsTenant.with_tenant(@tenant) do
+        manager = create(:person)
+        middle = create(:person, manager: manager)
+        create(:person_framework_assignment, tenant: @tenant, person_id: create(:person, manager: middle).id)
+
+        assert_queries_count(1) do
+          assert manager.line_below.where(id: PersonFrameworkAssignment.select(:person_id)).exists?
+        end
+      end
+    end
+
     should "be empty for someone who has left" do
       ActsAsTenant.with_tenant(@tenant) do
         manager = create(:person, status: "inactive")

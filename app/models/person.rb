@@ -134,6 +134,19 @@ class Person < ApplicationRecord
     linked unless linked.address_held_by_another?(tenant:)
   end
 
+  REPORT_TREE_SQL = <<~SQL.squish
+    WITH RECURSIVE report_tree AS (
+      SELECT id FROM people
+      WHERE manager_id = :root_id AND tenant_id = :tenant_id
+      UNION
+      SELECT p.id FROM people p
+      INNER JOIN report_tree rt ON p.manager_id = rt.id
+      WHERE p.tenant_id = :tenant_id
+    )
+    SELECT id FROM report_tree WHERE id != :root_id
+  SQL
+  private_constant :REPORT_TREE_SQL
+
   # The transitive closure of `manager_id` upward — direct manager,
   # skip-level, skip-skip, etc. Used by {EvidencePolicy} to gate
   # access to anyone in the hierarchy above the assessee.
@@ -177,19 +190,8 @@ class Person < ApplicationRecord
   #
   # @return [ActiveRecord::Relation<Person>] descendants; never includes self
   def all_reports
-    sql = <<~SQL.squish
-      WITH RECURSIVE report_tree AS (
-        SELECT id FROM people
-        WHERE manager_id = :root_id AND tenant_id = :tenant_id
-        UNION
-        SELECT p.id FROM people p
-        INNER JOIN report_tree rt ON p.manager_id = rt.id
-        WHERE p.tenant_id = :tenant_id
-      )
-      SELECT id FROM report_tree WHERE id != :root_id
-    SQL
     ids = self.class.connection.select_values(
-      self.class.sanitize_sql_array([ sql, { root_id: id, tenant_id: tenant_id } ])
+      self.class.sanitize_sql_array([ REPORT_TREE_SQL, { root_id: id, tenant_id: tenant_id } ])
     )
     self.class.where(id: ids)
   end
@@ -204,7 +206,7 @@ class Person < ApplicationRecord
   def line_below
     return self.class.none unless status == "active" && !forgotten?
 
-    all_reports.remembered
+    self.class.where("people.id IN (#{REPORT_TREE_SQL})", root_id: id, tenant_id: tenant_id).remembered
   end
 
   # Whether anyone in this person's org subtree has reports of their own —
