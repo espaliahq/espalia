@@ -111,6 +111,8 @@ end
 
 An account reaches a tenant only while the tenant admits its person: the person hasn't left and hasn't been forgotten (`Person::ADMITTED`). `User#tenants` goes through `TenantUser.admitted`, so it lists only those tenants. `User#tenants_including_left` lists every membership, for screens that must show where the account once belonged.
 
+The link command refuses a person who has left with `AccountGrants::Aggregate::PersonLeft`, as it refuses a forgotten one with `PersonForgotten`. It reads their status inside its own transaction. So `TenantUser#ensure_person!`, finding such a person by address, links nothing and creates no other person, and every caller handles the refusal as it handles a forgotten person.
+
 `User#access_ended?` is true when the account has at least one membership and none of them is admitted. It costs one query, asked on every request. A global admin, and an account with no membership yet, keep their access. When access has ended, sign-in with a proven password or Google identity is refused with "access has ended". A wrong password and a reset request get the same answer as for an unknown address.
 
 `color_scheme` is the person's own Auto / Light / Dark choice. It lives on User, not the tenant, so it follows them across tenants and no tenant can lock it. Auto follows the operating system; Light or Dark is written to `<html data-scheme>` (ADR-23).
