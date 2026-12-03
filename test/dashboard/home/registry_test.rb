@@ -164,6 +164,20 @@ class Home::RegistryTest < ActiveSupport::TestCase
       assert_equal [ "recent_activity" ], Home::RecentActivityCard.instances(@context).map(&:card_key)
     end
 
+    should "scope a manager to everyone below them in the line" do
+      report = create(:person, tenant: @tenant, manager: @person, status: "inactive")
+      grandreport = create(:person, tenant: @tenant, manager: report)
+
+      assert_equal [ report.id, grandreport.id ].sort, Home::RecentActivityCard.scope_person_ids(@context).sort
+    end
+
+    should "show a viewer who has left only their own activity" do
+      create(:person, tenant: @tenant, manager: @person)
+      @person.update!(status: "inactive")
+
+      assert_equal [ @person.id ], Home::RecentActivityCard.scope_person_ids(@context)
+    end
+
     should "scope a manager to their direct reports' activity" do
       report = create(:person, tenant: @tenant, manager: @person)
       create(:evidence_item,
