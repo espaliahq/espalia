@@ -19,16 +19,24 @@ module AssessmentVisibility
 
   # Whether the viewer may see ALL evidence (not just their own) and the
   # manager-perspective activity entries: the assessee, anyone in their manager
-  # chain, a tenant admin, OR an active manager-rating delegate.
+  # chain, a tenant admin, an active manager-rating delegate, OR the recorded
+  # reporting manager while employed ({RecordedRaterRead}).
   #
   # @return [Boolean]
   def viewer_sees_all_evidence?
+    return @viewer_sees_all_evidence if defined?(@viewer_sees_all_evidence)
+
+    @viewer_sees_all_evidence = sees_all_evidence?
+  end
+
+  def sees_all_evidence?
     return false unless current_person
     return true if current_user&.global_admin? || current_tenant_user&.admin?
     return true if @assignment.person_id == current_person.id
     return true if active_rating_delegate?
+    return true if assessment_assessee&.managed_by?(current_person)
 
-    assessment_assessee&.managed_by?(current_person) || false
+    RecordedRaterRead.reads?(current_person, @assignment.person_id, @assignment.framework_id)
   end
 
   # Whether the viewer may relink evidence they did NOT author — the assessee,

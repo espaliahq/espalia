@@ -244,6 +244,51 @@ class AssessmentPolicyTest < ActiveSupport::TestCase
   # view_alignment?, and start_alignment? all depend on the participant's
   # status in the current open cycle. These contexts cover the lifecycle.
 
+  context "as the recorded reporting manager outside the live line" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        @rater = create(:person, tenant: @tenant, name: "Rater")
+        create(:recorded_reporting_manager, tenant: @tenant, person_id: @person.id,
+          framework_id: @framework.framework_id, manager_id: @rater.id)
+        cycle = create(:assessment_cycle, tenant: @tenant, framework_id: @framework.framework_id)
+        create(:assessment_cycle_enrollment, tenant: @tenant, cycle: cycle,
+          person_id: @person.id, status: "enrolled")
+        create(:assessment_cycle_progress, tenant: @tenant, cycle: cycle,
+          person_id: @person.id, status: "started", started_at: Time.current)
+        user = create(:user)
+        tu = create(:tenant_user, tenant: @tenant, user: user, person: @rater)
+        @ctx = AuthorizationContext.new(user: user, tenant_user: tu, person: @rater)
+      end
+    end
+
+    should "open, rate, start alignment and read lifecycle reasons" do
+      assert policy.show?
+      assert policy.create_manager_rating?
+      assert policy.start_alignment?
+      assert policy.view_lifecycle_reasons?
+    end
+
+    should "hold none of these once they have left" do
+      ActsAsTenant.with_tenant(@tenant) { @rater.update!(status: "inactive") }
+
+      assert_not policy.show?
+      assert_not policy.create_manager_rating?
+      assert_not policy.start_alignment?
+      assert_not policy.view_lifecycle_reasons?
+    end
+
+    should "hold none of these once forgotten" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @rater.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      end
+
+      assert_not policy.show?
+      assert_not policy.create_manager_rating?
+      assert_not policy.start_alignment?
+      assert_not policy.view_lifecycle_reasons?
+    end
+  end
+
   context "with an open cycle in :enrolled state (no ratings yet)" do
     setup do
       ActsAsTenant.with_tenant(@tenant) do

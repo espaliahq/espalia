@@ -108,6 +108,20 @@ class Assessments::ViewableAssessmentsTest < ActiveSupport::TestCase
       assert_parity_with_policy
       assert_not call_for(context_for(@outsider, admin: true)).key?(@report.id)
     end
+
+    should "match the per-record policy once the recorded manager has left" do
+      @outsider.update!(status: "inactive")
+
+      assert_parity_with_policy
+      assert_not call_for(context_for(@outsider)).key?(@peer.id)
+    end
+
+    should "match the per-record policy once the recorded manager is forgotten" do
+      @outsider.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      assert_parity_with_policy
+      assert_not call_for(context_for(@outsider)).key?(@peer.id)
+    end
   end
 
   context "with a nil person id among the participants" do
