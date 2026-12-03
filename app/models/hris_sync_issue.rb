@@ -56,6 +56,9 @@ class HrisSyncIssue < ApplicationRecord
   # and a leaver that cross, each under its own lock, are caught by
   # whichever checks last.
   #
+  # It never fails its caller, whose change has already committed: an error is
+  # reported, handled, and the next check records what this one missed.
+  #
   # @param today [Date]
   # @return [void]
   def self.check_no_admin(today: ActsAsTenant.current_tenant.today)
@@ -71,6 +74,9 @@ class HrisSyncIssue < ApplicationRecord
     else
       issue.update!(last_seen_on: today)
     end
+  rescue => e
+    Rails.error.report(e, handled: true, context: { tenant_id: ActsAsTenant.current_tenant&.id })
+    nil
   end
 
   # The login_address issues still standing: the login is still linked here to

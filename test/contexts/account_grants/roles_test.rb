@@ -123,6 +123,25 @@ class AccountGrants::RolesTest < ActiveSupport::TestCase
       end
     end
 
+    should "keep a role change that stands when checking for an admitted admin fails" do
+      reported = []
+      failing = ->(*) { raise ActiveRecord::StatementInvalid, "the check failed" }
+
+      as_tenant do
+        reconcile
+        HrisSyncIssue.stub(:create_or_find_by!, failing) do
+          Rails.error.stub(:report, ->(error, **options) { reported << [ error, options ] }) do
+            handler.set_role(@ada, :member)
+          end
+        end
+      end
+
+      assert_equal "member", column(@ada)
+      error, options = reported.sole
+      assert_instance_of ActiveRecord::StatementInvalid, error
+      assert_equal [ true, { tenant_id: @tenant.id } ], [ options[:handled], options[:context] ]
+    end
+
     should "let any account go, since none is an admitted admin" do
       as_tenant { reconcile }
 
