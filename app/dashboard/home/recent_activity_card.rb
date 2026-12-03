@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # "Recent activity" — a feed of recent assessment activity. For an IC, their
-# own assessment's activity; for a manager, their direct reports'. Awareness,
+# own assessment's activity; for a manager, everyone below them in the line. Awareness,
 # not action, so it sits below the actionable cards.
 #
 # Backed by {Assessments::RecentActivityQuery} (read-model only), never the
@@ -28,13 +28,13 @@ class Home::RecentActivityCard < Home::Card
     [ build_instance(priority: PRIORITY, title: "Recent activity") ]
   end
 
-  # IC → their own assessment activity; manager → their direct reports'.
+  # IC → their own assessment activity; manager → everyone's below them in the line.
   # @return [Array<String>]
   def self.scope_person_ids(context)
     person = context.person
     return [] unless person
 
-    person.direct_reports.remembered.pluck(:id).presence || [ person.id ]
+    person.line_below.pluck(:id).presence || [ person.id ]
   end
 
   def render_content(_instance_key)
