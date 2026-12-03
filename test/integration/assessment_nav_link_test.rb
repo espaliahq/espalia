@@ -35,6 +35,7 @@ class AssessmentNavLinkTest < ActionDispatch::IntegrationTest
       skip_level = create(:person, tenant: @tenant, email: skip_level_user.email)
       create(:tenant_user, tenant: @tenant, user: skip_level_user, person: skip_level)
       @report.manager.update!(manager: skip_level)
+      @own.destroy!
     end
     sign_in skip_level_user
 
