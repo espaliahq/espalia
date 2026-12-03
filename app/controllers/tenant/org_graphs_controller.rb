@@ -13,7 +13,8 @@ class Tenant::OrgGraphsController < ApplicationController
   # GET /tenant/org_graph
   def show
     authorize :org_graph, :show_units?
-    overview = OrgGraph::UnitsOverview.new(selected_unit_id: params[:unit])
+    unit_id = plain_param(:unit)
+    overview = OrgGraph::UnitsOverview.new(selected_unit_id: unit_id)
     render Views::Tenant::OrgGraph::ShowView.new(
       overview:,
       user: current_user,
@@ -26,7 +27,7 @@ class Tenant::OrgGraphsController < ApplicationController
         cookie: cookies[Views::Tenant::OrgGraph::ShowView.sidebar_cookie(current_user)], default: true
       ),
       confirmations: OrgGraphPolicy::Confirmations.for_cards(policy(:org_graph), overview),
-      **comparison_slots(unit_id: params[:unit].presence)
+      **comparison_slots(unit_id:)
     )
   end
 
