@@ -18,9 +18,14 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
     devise/sessions_controller.rb devise/omniauth_callbacks_controller.rb
   ].freeze
 
-  # Tables a refused request may read: the account, and its memberships, their people and
-  # tenants, which decide whether it has a tenant at all.
+  # Tables a refused request may read: the account, and its memberships and tenants, which
+  # decide whether it has a tenant at all. `people` is here only because the admission check
+  # (TenantUser.admitted's subquery) reads people by status through the account's own
+  # memberships; ADMITTED_READ below pins that shape, and no id from the request reaches it.
+  # The id check in the crawl is the real guard: never loosen it to make a new table fit.
   LOOKUP_TABLES = %w[users tenant_users people tenants].freeze
+
+  ADMITTED_READ = /"tenant_users"\."person_id" IN \(SELECT "people"\."id" FROM "people" WHERE "people"\."status" = (?:\$\d+|'active') AND "people"\."forgotten_at" IS NULL\)/
 
   setup do
     @account = create(:user, password: "password-123", password_confirmation: "password-123")
@@ -74,6 +79,7 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
 
       tables = queries.flat_map { it.scan(/(?:FROM|JOIN|INTO|UPDATE)\s+"(\w+)"/).flatten }.uniq - LOOKUP_TABLES
       by_id = queries.select { |sql| ids.any? { sql.include?(it) } }
+      by_id += queries.select { it.gsub(ADMITTED_READ, "").include?('"people"') }
       looked_up << "#{verb.upcase} #{path}: #{(tables + by_id).first(3).join('; ')}" if tables.any? || by_id.any?
     end
 
