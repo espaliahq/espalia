@@ -248,8 +248,11 @@ class EvidencePolicyTest < ActiveSupport::TestCase
 
     should "read nothing in a framework where someone else is recorded" do
       ActsAsTenant.with_tenant(@tenant) do
+        other_framework_id = create(:framework_state, name: "Other").framework_id
         other = create(:person_framework_assignment, tenant: @tenant, person_id: @assessee.id,
-          framework_id: create(:framework_state, name: "Other").framework_id)
+          framework_id: other_framework_id)
+        create(:recorded_reporting_manager, tenant: @tenant, person_id: @assessee.id,
+          framework_id: other_framework_id, manager_id: create(:person, tenant: @tenant, name: "Other Rater").id)
         assert_not policy(other).index?
       end
     end
