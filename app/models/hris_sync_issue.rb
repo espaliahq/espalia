@@ -57,22 +57,25 @@ class HrisSyncIssue < ApplicationRecord
   # whichever checks last.
   #
   # It never fails its caller, whose change has already committed: an error is
-  # reported, handled, and the next check records what this one missed.
+  # reported, handled, and the next check records what this one missed. Its own
+  # savepoint means a failure inside a caller's transaction rolls back only the check.
   #
   # @param today [Date]
   # @return [void]
   def self.check_no_admin(today: ActsAsTenant.current_tenant.today)
-    unless TenantUser.exists? && !TenantUser.admitted.where(role: :admin).exists?
-      return where(kind: "no_admin").delete_all
-    end
-
-    issue = create_or_find_by!(kind: "no_admin") do
-      it.assign_attributes(provider: "espalia", first_seen_on: today, last_seen_on: today)
-    end
-    if issue.previously_new_record?
-      Rails.error.report(NoAdmin.new, handled: true, context: { tenant_id: issue.tenant_id })
-    else
-      issue.update!(last_seen_on: today)
+    transaction(requires_new: true) do
+      if TenantUser.exists? && !TenantUser.admitted.where(role: :admin).exists?
+        issue = create_or_find_by!(kind: "no_admin") do
+          it.assign_attributes(provider: "espalia", first_seen_on: today, last_seen_on: today)
+        end
+        if issue.previously_new_record?
+          Rails.error.report(NoAdmin.new, handled: true, context: { tenant_id: issue.tenant_id })
+        else
+          issue.update!(last_seen_on: today)
+        end
+      else
+        where(kind: "no_admin").delete_all
+      end
     end
   rescue => e
     Rails.error.report(e, handled: true, context: { tenant_id: ActsAsTenant.current_tenant&.id })
