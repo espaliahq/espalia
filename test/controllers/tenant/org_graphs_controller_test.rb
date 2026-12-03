@@ -217,6 +217,19 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       assert_redirected_to tenant_org_graph_path(unit: org[:platform], activity_page: "2")
     end
 
+    should "change back and return to the first page when the page is past the last one the feed reads" do
+      org = build_org_graph(@tenant)
+      entry = ActsAsTenant.with_tenant(@tenant) { OrgUnitActivity.for_unit(org[:platform]).first }
+      past_the_last = (OrgGraph::ActivityFeed::MAX_PAGE + 1).to_s
+
+      post change_back_tenant_org_graph_path, params: { entry_id: entry.id, unit: org[:platform], activity_page: past_the_last }
+
+      assert entry.reload.changed_back?
+      assert_redirected_to tenant_org_graph_path(unit: org[:platform])
+      follow_redirect!
+      assert_response :success
+    end
+
     context "with nested values where the page, unit, activity and dates go" do
       setup do
         org = build_org_graph(@tenant)
