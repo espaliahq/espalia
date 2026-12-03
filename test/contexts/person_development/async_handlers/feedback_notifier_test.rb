@@ -180,4 +180,41 @@ class PersonDevelopment::AsyncHandlers::FeedbackNotifierTest < ActiveSupport::Te
       assert_equal "Jordan gave Alex feedback", @manager_user.notifications.first.inbox_title
     end
   end
+
+  context "a person who has left" do
+    should "not be told about feedback they received, while the manager still is" do
+      @assessee.update!(status: "inactive")
+
+      perform_enqueued_jobs { record!(author: @peer, source: "peer") }
+
+      assert_empty @assessee_user.notifications.reload
+      assert_equal 1, @manager_user.notifications.reload.size
+    end
+
+    should "not be told as manager or delegate, signed in or not, while the delegate who hasn't left is" do
+      gone = create(:person, tenant: @tenant, name: "Gone", email: "gone@example.com")
+      staying_user = create(:user)
+      staying = create(:person, tenant: @tenant, name: "Devon")
+      create(:tenant_user, tenant: @tenant, user: staying_user, person: staying, role: :member)
+      [ gone, staying ].each { @handler.delegate_manager_rating(@assessee.id, @framework_id, it.id, granted_by_id: @manager.id) }
+      [ @manager, gone ].each { it.update!(status: "inactive") }
+
+      assert_no_difference [ "User.count", "TenantUser.count" ] do
+        perform_enqueued_jobs { record!(author: @peer, source: "peer") }
+      end
+
+      assert_empty @manager_user.notifications.reload
+      assert_nil gone.reload.user
+      assert_equal 1, staying_user.notifications.reload.size
+    end
+  end
+
+  should "provision and tell a manager who has never signed in" do
+    newcomer = create(:person, tenant: @tenant, name: "Newcomer", email: "new-manager@example.com")
+    @assessee.update!(manager: newcomer)
+
+    perform_enqueued_jobs { record!(author: @peer, source: "peer") }
+
+    assert_equal [ "Jordan gave Alex feedback" ], newcomer.reload.user.notifications.map(&:inbox_title)
+  end
 end
