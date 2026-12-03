@@ -33,6 +33,20 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     post tenant_org_unit_structure_declaration_path(@org[key]), params: { start: "fresh", names: }
   end
 
+  should "open and submit the move step when the parent or date isn't a plain value" do
+    [ { x: "y" }, [ "zz9" ] ].each do |value|
+      get new_tenant_org_unit_structure_move_path(@org[:platform]), params: { parent_id: value, on: value }
+
+      assert_response :success
+      assert_not_includes response.body, "zz9"
+
+      post tenant_org_unit_structure_move_path(@org[:platform]), params: { parent_id: value, effective_on: value }
+
+      assert_response :redirect
+      assert_not_includes response.location, "zz9"
+    end
+  end
+
   should "say which structure is in force in the drawer, and offer an admin their own" do
     get edit_tenant_org_unit_path(@org[:checkout])
 

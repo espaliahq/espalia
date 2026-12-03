@@ -95,6 +95,22 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    should "open the drawer, a step and the search, and add members, when the date or search isn't a plain value" do
+      unit = @org[:checkout]
+      [ { x: "y" }, [ "zz9" ] ].each do |value|
+        [ edit_tenant_org_unit_path(unit), new_tenant_org_unit_merge_path(unit), candidates_tenant_org_unit_path(unit) ].each do |path|
+          get path, params: { on: value, effective_on: value, q: value }
+
+          assert_response :success
+          assert_not_includes response.body, "zz9"
+        end
+
+        post tenant_org_unit_members_path(unit), params: { person_ids: [ @org[:ezra].id ], effective_on: value, allocation: value }
+
+        assert_redirected_to edit_tenant_org_unit_path(unit)
+      end
+    end
+
     should "open a unit's drawer over the Units view, with its details, owners and members" do
       get edit_tenant_org_unit_path(@org[:checkout])
 

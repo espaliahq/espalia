@@ -63,6 +63,20 @@ class Tenant::OrgPeopleControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    should "open the drawer, and take a membership, when the unit, date or allocation isn't a plain value" do
+      [ { x: "y" }, [ "zz9" ] ].each do |value|
+        get tenant_org_person_path(@org[:dot]), params: { unit: value, back: "edit" }
+
+        assert_response :success
+        assert_not_includes response.body, "zz9"
+
+        post tenant_org_person_memberships_path(@org[:dot]),
+             params: { unit_id: @org[:platform], unit: value, effective_on: value, allocation: value }
+
+        assert_redirected_to tenant_org_person_path(@org[:dot])
+      end
+    end
+
     should "open a person's drawer over the unit they were opened from" do
       get tenant_org_person_path(@org[:brook], unit: @org[:checkout])
 

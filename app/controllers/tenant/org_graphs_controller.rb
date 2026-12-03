@@ -9,6 +9,7 @@
 #
 class Tenant::OrgGraphsController < ApplicationController
   include OrgGraphComparison
+  include PlainParam
 
   # GET /tenant/org_graph
   def show
@@ -51,8 +52,6 @@ class Tenant::OrgGraphsController < ApplicationController
     tenant_org_graph_path(unit: plain_param(:unit), activity: plain_param(:activity),
                           activity_page: (page if page.to_i <= OrgGraph::ActivityFeed::MAX_PAGE), **comparison_params)
   end
-
-  def plain_param(key) = params[key].then { it if it.is_a?(String) && it.present? }
 
   def activity_page_param = plain_param(:activity_page)&.then { it if it.match?(/\A\d+\z/) }
 
