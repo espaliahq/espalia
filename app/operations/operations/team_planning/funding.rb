@@ -5,7 +5,7 @@
 # It reads the scenario's resolved positions, the ones team_planning_cost
 # reads, and counts each at its whole FTE, filled or open, as a filled
 # position still draws on its line. It names no person, but a position's
-# location is an occupant's country, so the forgotten-person audit walks it.
+# location is an occupant's or a leaver's country, so the forgotten-person audit walks it.
 class Operations::TeamPlanning::Funding < Operations::Base
   include Operations::TeamPlanning::PlanRead
   include Operations::TeamPlanning::CostFigures
@@ -13,8 +13,11 @@ class Operations::TeamPlanning::Funding < Operations::Base
   description "Get which budget lines each position, filled or open, in a scenario of a Team Planning plan the caller is in draws " \
               "on. A position draws on the most specific line that matches it: the line's cost_centre is the " \
               "position's (as team_planning_cost resolves it), its period overlaps the days the position is held, and " \
-              "each of role, level and location the line states is the position's (location is an occupant's " \
-              "country, else that of the person it replaces). A line with no cost centre matches any position and is " \
+              "each of role, level and location the line states is the position's. Role and level are the position's own. " \
+              "location is the country of the person in post with the largest allocation that has one; while no one " \
+              "but placeholder hires holds a backfill, of the leaver it replaces. " \
+              "location_source says whose: 'leaver', 'occupant', or null with no location. The cost centre rules read the " \
+              "same location. A line with no cost centre matches any position and is " \
               "the least specific; past that, the more of role, level and location a line states, the more specific. " \
               "The budget_strictness rule, given as strictness, names the dimensions that must match (match): one outside it " \
               "no longer blocks a line, a line whose stated dimensions agree outranks one where they differ, and its default, " \
@@ -60,6 +63,7 @@ class Operations::TeamPlanning::Funding < Operations::Base
   def position(funded)
     { position_id: funded.position.id, unit_id: funded.position.unit_id, fte: decimal(funded.fte),
       cost_centre: funded.cost_centre.cost_centre, cost_centre_source: funded.cost_centre.source, location: funded.location,
+      location_source: funded.location_source,
       draw_reason: funded.draw_reason, starts_on: funded.starts_on.iso8601, source: funded.source,
       state: funded.funded? ? "funded" : "unfunded", reason: funded.reason,
       reason_text: funded.reason && ::TeamPlanning::Funding::REASONS.fetch(funded.reason),
