@@ -164,6 +164,28 @@ class LeaverAccessTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "an account with no person whose address names a person who has left" do
+    setup do
+      @account = create(:user, email: "gone@example.com", password: PASSWORD)
+      ActsAsTenant.with_tenant(@tenant) do
+        create(:person, tenant: @tenant, email: @account.email, status: "inactive")
+        @membership = create(:tenant_user, tenant: @tenant, user: @account, person: nil)
+      end
+    end
+
+    should "link no one on a web request, and create no other person" do
+      assert_no_difference -> { Person.unscoped.count } do
+        sign_in_with(PASSWORD)
+        get root_path
+      end
+
+      assert_nil @membership.reload.person_id
+      assert_empty Rails.configuration.event_store.read
+        .stream(EventStreamNaming.tenant_account_grants_stream(tenant: @tenant))
+        .of_type([ AccountGrants::Events::AccountLinkedToPerson ]).to_a
+    end
+  end
+
   context "MCP" do
     setup do
       @application = mcp_application

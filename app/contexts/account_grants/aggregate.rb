@@ -54,6 +54,9 @@ class AccountGrants::Aggregate
   # Raised when a link names a forgotten person.
   class PersonForgotten < LinkRefused; end
 
+  # Raised when a link names a person who has left.
+  class PersonLeft < LinkRefused; end
+
   def initialize
     @holdings = GRANTS.index_with { {} }
     @roles = {}

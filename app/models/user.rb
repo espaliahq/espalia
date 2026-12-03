@@ -366,7 +366,7 @@ class User < ApplicationRecord
       # A concurrent Google sign-in for the same email won the race;
       # re-resolve and link instead of failing.
       from_google_omniauth(auth, refused:)
-    rescue AccountGrants::Aggregate::PersonForgotten
+    rescue AccountGrants::Aggregate::PersonForgotten, AccountGrants::Aggregate::PersonLeft
       # The account and its membership roll back. Leaving this person out
       # makes each pass try a different one, so the lookup ends.
       from_google_omniauth(auth, refused: [ *refused, person.id ])

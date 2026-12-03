@@ -107,12 +107,14 @@ class AccountGrants::CommandHandler
   # @return [AccountGrants::Aggregate]
   # @raise [AccountGrants::Aggregate::LinkTaken] when the account or the person is linked elsewhere
   # @raise [AccountGrants::Aggregate::PersonForgotten] when the person was forgotten
+  # @raise [AccountGrants::Aggregate::PersonLeft] when the person has left
   def link_account(account, person, match:, linked_by_id: nil)
     ActiveRecord::Base.transaction do
       hold_person(person.id)
       @repository.with_grants do |grants|
         release_destroyed_links(grants, account.id, person.id)
         raise AccountGrants::Aggregate::PersonForgotten, "a forgotten person can't be linked" if forgotten?(person.id)
+        raise AccountGrants::Aggregate::PersonLeft, "a person who has left can't be linked" if left?(person.id)
 
         grants.link_account(tenant_user_id: account.id, person_id: person.id, effective_on: today,
                             linked_by_id:, match: match.to_s)
@@ -227,6 +229,8 @@ class AccountGrants::CommandHandler
   end
 
   def forgotten?(person_id) = Person.unscoped.where(id: person_id).where.not(forgotten_at: nil).exists?
+
+  def left?(person_id) = Person.unscoped.where(id: person_id).where.not(status: Person::ADMITTED[:status]).exists?
 
   def today
     ActsAsTenant.current_tenant.today

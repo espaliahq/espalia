@@ -81,6 +81,7 @@ class TenantUser < ApplicationRecord
   # @return [Person]
   # @raise [AccountGrants::Aggregate::LinkTaken] when the account or the person is linked elsewhere
   # @raise [AccountGrants::Aggregate::PersonForgotten] when the person was forgotten
+  # @raise [AccountGrants::Aggregate::PersonLeft] when the person has left
   def link_to!(person, match:, linked_by_id: nil)
     AccountGrants::CommandHandler.new.link_account(self, person, match:, linked_by_id:)
     self.person = person

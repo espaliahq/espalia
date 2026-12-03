@@ -88,6 +88,21 @@ class Slack::IdentityTest < ActiveSupport::TestCase
     assert_not identity.member?
   end
 
+  should "act as no one, and link nothing, when the member's address names a person who has left" do
+    membership = ActsAsTenant.with_tenant(@tenant) do
+      create(:person, tenant: @tenant, email: "gone@example.com", status: "inactive")
+      create(:tenant_user, tenant: @tenant, user: create(:user, email: "gone@example.com"), person: nil, role: :member,
+                           slack_user_id: "U_GONE")
+    end
+
+    identity = Slack::Identity.resolve(team_id: TEAM_ID, slack_user_id: "U_GONE", client: SlackFixture::FakeClient.new)
+
+    assert identity.connected?
+    assert_not identity.member?
+    assert_nil identity.person
+    assert_nil membership.reload.person_id
+  end
+
   should "be unconnected for an unknown workspace" do
     identity = Slack::Identity.resolve(team_id: "T_NOPE", slack_user_id: "U_JORDAN", client: SlackFixture::FakeClient.new)
     assert_not identity.connected?
