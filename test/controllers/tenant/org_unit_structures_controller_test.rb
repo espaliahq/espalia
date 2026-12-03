@@ -42,17 +42,20 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  should "answer a structure step's write when its conversion isn't a set of choices" do
+  should "refuse a structure step's write when its conversion isn't a set of choices, and write nothing" do
     declare_fresh(:checkout, { @org[:squad] => "Group" })
-    [ "x", [ "x" ] ].each do |value|
-      post tenant_org_unit_structure_declaration_path(@org[:platform]), params: { start: "copy", conversion: value }
-      assert_response :redirect
+    events = -> { Rails.configuration.event_store.read.count }
+    [ "x", [ "x" ], { @org[:team] => { x: "y" } }, { @org[:squad] => [ "x" ] } ].each do |value|
+      [ [ tenant_org_unit_structure_declaration_path(@org[:platform]), { start: "copy", conversion: value } ],
+        [ tenant_org_unit_structure_move_path(@org[:platform]), { parent_id: @org[:checkout], conversion: value } ],
+        [ tenant_org_unit_structure_withdrawal_path(@org[:checkout]), { conversion: value } ] ].each do |path, params|
+        before = events.call
+        post path, params: params
 
-      post tenant_org_unit_structure_move_path(@org[:platform]), params: { parent_id: @org[:checkout], conversion: value }
-      assert_response :redirect
-
-      post tenant_org_unit_structure_withdrawal_path(@org[:checkout]), params: { conversion: value }
-      assert_response :redirect
+        assert_response :redirect
+        assert_equal "Conversion must be a set of choices", flash[:drawer_alert], "#{path} #{value.inspect}"
+        assert_equal before, events.call
+      end
     end
   end
 

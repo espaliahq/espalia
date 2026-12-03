@@ -31,12 +31,14 @@ class Tenant::OrgGraphWriteParamsTest < ActionDispatch::IntegrationTest
   end
 
   # @param keys [Array<Symbol, Array<Symbol>>] the params to poison, a nested one as a path
+  # @param choices [Array<Symbol>] params that hold a set of choices, poisoned as a plain value
   # @yield returns `[verb, path, params]` for a write that goes through
-  def self.write(name, keys, &request)
+  def self.write(name, keys, choices: [], &request)
     should "refuse #{name} when an id or date in it isn't a plain value, and write nothing" do
       verb, path, params = instance_exec(&request)
+      poisoned = keys.map { Array(it) }.product(POISONS) + choices.map { [ it ] }.product([ "x", [ "zz9" ] ])
 
-      keys.map { Array(it) }.product(POISONS).each do |key, value|
+      poisoned.each do |key, value|
         before = events
         send(verb, path, params: poison(params, key, value))
 
@@ -90,14 +92,24 @@ class Tenant::OrgGraphWriteParamsTest < ActionDispatch::IntegrationTest
       { start: "fresh", names: { @org[:squad] => "Group" }, effective_on: today } ]
   end
 
-  write "withdrawing a structure", %i[effective_on] do
+  write "copying a structure", %i[effective_on], choices: %i[conversion] do
+    [ :post, tenant_org_unit_structure_declaration_path(@org[:checkout]),
+      { start: "copy", conversion: { @org[:squad] => @org[:squad] }, effective_on: today } ]
+  end
+
+  write "withdrawing a structure", %i[effective_on], choices: %i[conversion] do
     post tenant_org_unit_structure_declaration_path(@org[:checkout]), params: { start: "fresh", names: { @org[:squad] => "Group" } }
     group = ActsAsTenant.with_tenant(@tenant) { OrgGraph::UnitsOverview.new.structures.fetch(@org[:checkout]).sole }
     [ :post, tenant_org_unit_structure_withdrawal_path(@org[:checkout]),
       { conversion: { group.id => @org[:squad] }, effective_on: today } ]
   end
 
-  write "moving a unit", %i[parent_id effective_on] do
+  write "withdrawing a structure nothing needs converting from", %i[effective_on], choices: %i[conversion] do
+    post tenant_org_unit_structure_declaration_path(@org[:platform]), params: { start: "fresh", names: [ "Group" ] }
+    [ :post, tenant_org_unit_structure_withdrawal_path(@org[:platform]), { effective_on: today } ]
+  end
+
+  write "moving a unit", %i[parent_id effective_on], choices: %i[conversion] do
     post tenant_org_unit_structure_declaration_path(@org[:checkout]), params: { start: "fresh", names: { @org[:squad] => "Group" } }
     group = ActsAsTenant.with_tenant(@tenant) { OrgGraph::UnitsOverview.new.structures.fetch(@org[:checkout]).sole }
     [ :post, tenant_org_unit_structure_move_path(@org[:platform]),

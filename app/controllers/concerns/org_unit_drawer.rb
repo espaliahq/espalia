@@ -41,8 +41,15 @@ module OrgUnitDrawer
   def carried_choices = params.to_unsafe_h.slice("conversion", "names")
 
   # The type each held type becomes, keyed by the held type. Anything but a
-  # set of choices (`conversion=x`) reads as none.
-  def conversion = params[:conversion].then { it.is_a?(ActionController::Parameters) ? it.to_unsafe_h : {} }
+  # set of choices (`conversion=x`, `conversion[a][b]=c`) is refused rather
+  # than read as none, which would let the write go through.
+  def conversion
+    choices = params[:conversion].presence or return {}
+    choices = choices.to_unsafe_h if choices.is_a?(ActionController::Parameters)
+    return choices if choices.is_a?(Hash) && choices.values.all?(String)
+
+    raise Operations::Base::ParameterError, "Conversion must be a set of choices"
+  end
 
   def drawer_path = edit_tenant_org_unit_path(@unit, on: drawer_on, **comparison_params)
 
