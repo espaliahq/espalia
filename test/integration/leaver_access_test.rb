@@ -121,6 +121,23 @@ class LeaverAccessTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "a person a notification provisioned" do
+    should "sign in and reach their tenant" do
+      newcomer = ActsAsTenant.with_tenant(@tenant) do
+        create(:person, tenant: @tenant, email: "newcomer@example.com", status: "active")
+      end
+      account = newcomer.ensure_user!
+      account.update!(password: PASSWORD)
+
+      post user_session_path, params: { user: { email: account.email, password: PASSWORD } }
+      get root_path
+
+      assert_response :success
+      assert_equal @tenant.id, session[:current_tenant_id]
+      assert account.admitted_to?(@tenant)
+    end
+  end
+
   context "Google sign-in" do
     should "not create an account for a person who has left" do
       newcomer = ActsAsTenant.with_tenant(@tenant) do
