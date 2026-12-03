@@ -101,10 +101,15 @@ class Person < ApplicationRecord
   def ensure_user!
     return nil unless admitted?
 
-    # Unlocked: a copy loaded before the person left or was forgotten still
-    # returns the account they hold. Every caller loads the row just before.
+    # The caller's copy may predate a leave or a forgetting, so admission is
+    # read again by id, outside the tenant scope, which may not be set here.
+    # Someone who leaves after this read and before delivery is still told:
+    # only a lock held until delivery would close that, and it isn't worth one.
     existing = user
-    return (existing unless existing.address_held_by_another?(tenant:)) if existing
+    if existing
+      return unless Person.unscoped.admitted.exists?(id:)
+      return (existing unless existing.address_held_by_another?(tenant:))
+    end
 
     ActsAsTenant.with_tenant(tenant) do
       User.transaction do

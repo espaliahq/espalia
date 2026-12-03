@@ -146,6 +146,24 @@ class PersonTest < ActiveSupport::TestCase
       assert_nil person.ensure_user!
     end
 
+    should "return no account from a copy loaded before they left, though they have one" do
+      person = create(:person, tenant: @tenant)
+      create(:tenant_user, tenant: @tenant, user: create(:user), person:)
+      stale = Person.find(person.id).tap(&:user)
+      person.update_columns(status: "inactive")
+
+      assert_nil stale.ensure_user!
+    end
+
+    should "return the account a person here holds when no tenant is set" do
+      person = create(:person, tenant: @tenant)
+      user = create(:user)
+      create(:tenant_user, tenant: @tenant, user:, person:)
+      ActsAsTenant.current_tenant = nil
+
+      assert_equal user, person.reload.ensure_user!
+    end
+
     should "not provision from a copy loaded before they left" do
       person = create(:person, tenant: @tenant)
       stale = Person.find(person.id)
