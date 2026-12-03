@@ -11,14 +11,14 @@
 # Returns a single hash with `own:`, `direct_reports:`, and
 # `skip_level_reports:` arrays so an MCP client can present them as
 # separate lists without re-grouping, plus `explorations:` — the open
-# declared explorations (ADR-22) on the caller's own assessments and their
-# team's, never a cohort's. Each row includes enough identity,
+# declared explorations (ADR-22) on the caller's own assessments, and on
+# those of everyone below them in the line, never a cohort's. Each row includes enough identity,
 # framework, and open-cycle context to pick the next drill-in
 # (assessments_get) without an extra round trip.
 class Operations::Assessments::Mine < Operations::Base
   include Operations::Assessments::ExplorationPayload
 
-  description "List the caller's own assessment assignments plus the ones they review: their team's (direct reports and active rating delegations) and, view-only, their skip-level reports' assignments. explorations lists the open explorations of other roles on the caller's own assessments and their team's."
+  description "List the caller's own assessment assignments plus the ones they review: their team's (direct reports and active rating delegations) and, view-only, their skip-level reports' assignments. explorations lists the open explorations of other roles on the caller's own assessments and, read only, on those of everyone below them in the line."
   category :read
   approval :none
 
@@ -38,8 +38,9 @@ class Operations::Assessments::Mine < Operations::Base
   #   - `:skip_level_reports` — same shape as `:direct_reports`, for people
   #     deeper in the caller's org subtree (viewable, not ratable).
   #   - `:explorations` — `{ own:, team: }`, each an array of open
-  #     explorations ({ExplorationPayload}) with `:assignment_id`, the team's
-  #     also with `:assessee{id,name,email}`.
+  #     explorations ({ExplorationPayload}) with `:assignment_id`; `team:`
+  #     covers everyone below the caller in the line and delegated
+  #     assignments, each also with `:assessee{id,name,email}`.
   def perform
     own = PersonFrameworkAssignment.for_person(context.person.id)
       .includes(:framework, :role, :level).to_a
@@ -55,7 +56,7 @@ class Operations::Assessments::Mine < Operations::Base
       skip_level_reports: skip_levels.map { |a| serialize(a, open_cycles, assessee: people_by_id[a.person_id]) },
       explorations: {
         own: open_explorations(own),
-        team: open_explorations(reports, people_by_id: people_by_id)
+        team: open_explorations(reviewable.exploring(reports + skip_levels), people_by_id: people_by_id)
       }
     }
   end
