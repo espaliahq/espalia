@@ -33,6 +33,83 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     post tenant_org_unit_structure_declaration_path(@org[key]), params: { start: "fresh", names: }
   end
 
+  should "open the move step when the parent or date isn't a plain value" do
+    [ { x: "y" }, [ "zz9" ] ].each do |value|
+      get new_tenant_org_unit_structure_move_path(@org[:platform]), params: { parent_id: value, on: value }
+
+      assert_response :success
+      assert_not_includes response.body, "zz9"
+    end
+  end
+
+  should "refuse a structure step's write when its conversion isn't a set of choices, and write nothing" do
+    declare_fresh(:checkout, { @org[:squad] => "Group" })
+    events = -> { Rails.configuration.event_store.read.count }
+    [ "x", [ "x" ], { @org[:team] => { x: "y" } }, { @org[:squad] => [ "x" ] } ].each do |value|
+      [ [ tenant_org_unit_structure_declaration_path(@org[:platform]), { start: "copy", conversion: value } ],
+        [ tenant_org_unit_structure_move_path(@org[:platform]), { parent_id: @org[:checkout], conversion: value } ],
+        [ tenant_org_unit_structure_withdrawal_path(@org[:checkout]), { conversion: value } ] ].each do |path, params|
+        before = events.call
+        post path, params: params
+
+        assert_response :redirect
+        assert_equal "Conversion must be a set of choices", flash[:drawer_alert], "#{path} #{value.inspect}"
+        assert_equal before, events.call
+      end
+    end
+  end
+
+  should "refuse a move whose date isn't a plain value, and leave the unit where it is" do
+    [ { x: "y" }, [ "zz9" ] ].each do |value|
+      post tenant_org_unit_structure_move_path(@org[:platform]), params: { parent_id: @org[:checkout], effective_on: value }
+
+      assert_redirected_to new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout])
+      assert_match(/must be a String/, flash[:drawer_alert], "#{value.inspect} was not refused")
+      assert_equal @org[:engineering], overview.unit(@org[:platform]).parent_id
+    end
+  end
+
+  should "send a move whose parent isn't a plain value back to the unit, not to a move to the top" do
+    declare_fresh(:checkout, { @org[:squad] => "Group" })
+
+    [ { x: "y" }, [ "zz9" ] ].each do |value|
+      post tenant_org_unit_structure_move_path(@org[:payments]), params: { parent_id: value }
+
+      assert_redirected_to edit_tenant_org_unit_path(@org[:payments])
+      assert_equal "Choose a unit to move Payments into.", flash[:drawer_alert]
+      assert_equal @org[:checkout], overview.unit(@org[:payments]).parent_id
+
+      follow_redirect!
+      assert_equal "Choose a unit to move Payments into.", drawer.at_css("#org-unit-alert").text.strip
+      assert_not_includes drawer.text, "to the top of the organisation's structure"
+      assert_nil drawer.at_css("form[action='#{tenant_org_unit_structure_move_path(@org[:payments])}']")
+    end
+  end
+
+  should "keep the date a move with a malformed parent was made on" do
+    declare_fresh(:checkout, { @org[:squad] => "Group" })
+    yesterday = Date.current.prev_day.iso8601
+
+    post tenant_org_unit_structure_move_path(@org[:payments]), params: { parent_id: { x: "y" }, effective_on: yesterday }
+
+    assert_redirected_to edit_tenant_org_unit_path(@org[:payments], on: yesterday)
+    assert_equal "Choose a unit to move Payments into.", flash[:drawer_alert]
+  end
+
+  should "keep a refused move to the top on its step" do
+    declare_fresh(:checkout, { @org[:squad] => "Group" })
+    group = overview.structures.fetch(@org[:checkout]).sole
+
+    refused(Operations::OrgGraph::MoveUnit) do
+      post tenant_org_unit_structure_move_path(@org[:payments]), params: { parent_id: "", conversion: { group.id => @org[:squad] } }
+    end
+
+    assert_redirected_to new_tenant_org_unit_structure_move_path(@org[:payments], conversion: { group.id => @org[:squad] })
+    follow_redirect!
+    assert_equal "Refused for the test", drawer.at_css("#org-unit-alert").text.strip
+    assert_includes drawer.text, "Moving Payments to the top of the organisation's structure"
+  end
+
   should "say which structure is in force in the drawer, and offer an admin their own" do
     get edit_tenant_org_unit_path(@org[:checkout])
 
@@ -192,6 +269,17 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
 
     assert_includes drawer.text, "Payments can't move into another structure from here."
     assert_nil drawer.at_css("input[name='parent_id']")
+  end
+
+  should "not turn a parent that isn't a plain value into a move to the top" do
+    declare_fresh(:checkout, { @org[:squad] => "Group" })
+
+    [ { x: "y" }, [ @org[:platform] ] ].each do |value|
+      get new_tenant_org_unit_structure_move_path(@org[:payments]), params: { parent_id: value }
+
+      assert_includes drawer.text, "Payments can't move into another structure from here."
+      assert_nil drawer.at_css("input[name='parent_id']")
+    end
   end
 
   should "move a unit that declares a structure into another, saying it keeps its own (#521)" do

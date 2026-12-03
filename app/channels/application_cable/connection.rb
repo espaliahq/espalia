@@ -5,8 +5,8 @@
 class ApplicationCable::Connection < ActionCable::Connection::Base
   identified_by :current_user
 
-  # Closes the open connections of every listed account that no longer holds a
-  # membership, or no longer exists; the rule in {#connect} then refuses the
+  # Closes the open connections of every listed account that no longer holds an
+  # admitted membership, or no longer exists; the rule in {#connect} then refuses the
   # reconnect. Call it after
   # the commit that removed the membership. A failure is logged and swallowed,
   # since the change it follows has already happened.
@@ -15,7 +15,7 @@ class ApplicationCable::Connection < ActionCable::Connection::Base
   # @return [void]
   def self.disconnect_nonmembers(user_ids)
     ids = user_ids.compact.uniq
-    members = ActsAsTenant.without_tenant { TenantUser.where(user_id: ids).distinct.pluck(:user_id) }
+    members = ActsAsTenant.without_tenant { TenantUser.admitted.where(user_id: ids).distinct.pluck(:user_id) }
     disconnect(ids - members)
   rescue => e
     Rails.logger.warn("[#{name}] Disconnect failed: #{e.class}")

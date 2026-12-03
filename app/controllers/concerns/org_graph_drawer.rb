@@ -5,6 +5,7 @@
 # allocation parse. The including concern supplies `drawer_path`.
 module OrgGraphDrawer
   extend ActiveSupport::Concern
+  include PlainParam
 
   # What every drawer write can raise: a refusal, a bad parameter, or a guard
   # in the aggregate such as another provider holding the fact.
@@ -30,18 +31,20 @@ module OrgGraphDrawer
 
   # The date a change takes effect, kept across the redirect so a run of
   # changes back-dated to one day needs choosing once.
-  def effective_on = params[:effective_on].presence
+  def effective_on = plain_param(:effective_on)
 
   # The `on` a drawer path carries: none for today.
   def drawer_on = (effective_on unless effective_on == Tenant.today.iso8601)
 
-  def with_date(params) = effective_on ? params.merge(effective_on:) : params
+  # The raw value, so the operation refuses one that isn't a date rather than
+  # the write quietly taking today.
+  def with_date(attrs) = params[:effective_on].presence.then { it ? attrs.merge(effective_on: it) : attrs }
 
   # The form asks for a percentage; the Org Graph stores a fraction.
   def allocation
     percent = params[:allocation].presence or return
     Float(percent) / 100
-  rescue ArgumentError
+  rescue ArgumentError, TypeError
     raise Operations::Base::ParameterError, "Allocation must be a number, got #{percent.inspect}"
   end
 end

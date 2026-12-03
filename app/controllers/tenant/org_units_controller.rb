@@ -22,7 +22,7 @@ class Tenant::OrgUnitsController < ApplicationController
         overview:,
         rights: OrgGraphPolicy::UnitRights.new(policy(:org_graph), @unit, overview),
         confirmations:,
-        effective_on: params[:on].presence || Tenant.today.iso8601,
+        effective_on: plain_param(:on) || Tenant.today.iso8601,
         alert: flash[:drawer_alert],
         sync_issues: policy(:integrations).show? ? HrisSyncIssue.rows(HrisSyncIssue.where(unit_id: @unit.id)) : []
       ),
@@ -44,8 +44,8 @@ class Tenant::OrgUnitsController < ApplicationController
     end
     render Views::Shared::PersonPickerCandidatesFrame.new(
       frame_id: params[:frame].presence_in(%w[owner-candidates member-candidates]) || "member-candidates",
-      entries: OrgGraph::PersonCandidates.new.search(params[:q], titles: org_graph.edit_structure?, among:),
-      query: params[:q].presence
+      entries: OrgGraph::PersonCandidates.new.search(plain_param(:q), titles: org_graph.edit_structure?, among:),
+      query: plain_param(:q)
     ), layout: false
   end
 

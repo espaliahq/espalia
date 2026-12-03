@@ -9,11 +9,13 @@
 #
 class Tenant::OrgGraphsController < ApplicationController
   include OrgGraphComparison
+  include PlainParam
 
   # GET /tenant/org_graph
   def show
     authorize :org_graph, :show_units?
-    overview = OrgGraph::UnitsOverview.new(selected_unit_id: params[:unit])
+    unit_id = plain_param(:unit)
+    overview = OrgGraph::UnitsOverview.new(selected_unit_id: unit_id)
     render Views::Tenant::OrgGraph::ShowView.new(
       overview:,
       user: current_user,
@@ -26,7 +28,7 @@ class Tenant::OrgGraphsController < ApplicationController
         cookie: cookies[Views::Tenant::OrgGraph::ShowView.sidebar_cookie(current_user)], default: true
       ),
       confirmations: OrgGraphPolicy::Confirmations.for_cards(policy(:org_graph), overview),
-      **comparison_slots(unit_id: params[:unit].presence)
+      **comparison_slots(unit_id:)
     )
   end
 
@@ -50,8 +52,6 @@ class Tenant::OrgGraphsController < ApplicationController
     tenant_org_graph_path(unit: plain_param(:unit), activity: plain_param(:activity),
                           activity_page: (page if page.to_i <= OrgGraph::ActivityFeed::MAX_PAGE), **comparison_params)
   end
-
-  def plain_param(key) = params[key].then { it if it.is_a?(String) && it.present? }
 
   def activity_page_param = plain_param(:activity_page)&.then { it if it.match?(/\A\d+\z/) }
 

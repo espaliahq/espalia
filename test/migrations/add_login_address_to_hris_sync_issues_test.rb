@@ -2,12 +2,16 @@
 
 require "test_helper"
 require Rails.root.join("db/migrate/20261130210143_add_login_address_to_hris_sync_issues")
+require Rails.root.join("db/migrate/20261203020459_allow_no_admin_hris_sync_issues")
 
 class AddLoginAddressToHrisSyncIssuesTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
 
   teardown do
     migrate(:up) unless HrisSyncIssue.connection.column_exists?(:hris_sync_issues, :user_id)
+    unless HrisSyncIssue.connection.check_constraint_exists?(:hris_sync_issues, name: AllowNoAdminHrisSyncIssues::NEW)
+      ActiveRecord::Migration.suppress_messages { AllowNoAdminHrisSyncIssues.new.migrate(:up) }
+    end
     HrisSyncIssue.reset_column_information
     HrisSyncIssue.unscoped.where(tenant_id: @tenant.id).delete_all if @tenant
     TenantSettingChange.unscoped.where(tenant_id: @tenant.id).delete_all if @tenant
@@ -37,6 +41,9 @@ class AddLoginAddressToHrisSyncIssuesTest < ActiveSupport::TestCase
   end
 
   def migrate(direction)
-    ActiveRecord::Migration.suppress_messages { AddLoginAddressToHrisSyncIssues.new.migrate(direction) }
+    ActiveRecord::Migration.suppress_messages do
+      AllowNoAdminHrisSyncIssues.new.migrate(:down) if direction == :down
+      AddLoginAddressToHrisSyncIssues.new.migrate(direction)
+    end
   end
 end

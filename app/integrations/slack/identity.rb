@@ -35,7 +35,7 @@ class Slack::Identity
     return new(tenant: nil) if tenant.nil? || !tenant.slack_connected?
 
     ActsAsTenant.with_tenant(tenant) do
-      membership = TenantUser.find_by(slack_user_id: slack_user_id)
+      membership = TenantUser.admitted.find_by(slack_user_id: slack_user_id)
       return new(tenant: tenant, tenant_user: membership, person: person_of(membership)) if membership
 
       email = (client || Slack::Client.new(bot_token: tenant.slack_bot_token)).user_email(slack_user_id)
@@ -46,7 +46,7 @@ class Slack::Identity
         membership.update_column(:slack_user_id, slack_user_id)
         new(tenant: tenant, tenant_user: membership, person: person_of(membership), email: email)
       else
-        new(tenant: tenant, person: Person.where("LOWER(email) = ?", email.downcase).first, email: email)
+        new(tenant: tenant, person: Person.admitted.where("LOWER(email) = ?", email.downcase).first, email: email)
       end
     end
   end
@@ -63,7 +63,7 @@ class Slack::Identity
 
   def self.membership_for(email)
     user = User.find_by("LOWER(email) = ?", email.downcase)
-    user && TenantUser.find_by(user_id: user.id)
+    user && TenantUser.admitted.find_by(user_id: user.id)
   end
   private_class_method :membership_for
 
