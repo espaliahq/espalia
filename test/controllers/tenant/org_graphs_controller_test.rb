@@ -230,6 +230,20 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       assert_response :success
     end
 
+    should "open the first unit, and carry no unit, when the unit in the address isn't a plain value" do
+      build_org_graph(@tenant)
+
+      [ { unit: { x: "y" } }, { unit: [ "a" ] } ].each do |params|
+        get tenant_org_graph_path, params: params
+
+        assert_response :success
+        page = Nokogiri::HTML5(response.body)
+        assert_equal "Engineering", page.at_css("#org-graph-unit").text
+        assert_empty page.css("input[name='unit']")
+        assert_empty page.css("a[href]").map { it["href"] }.grep(/[?&]unit=a(&|\z)/)
+      end
+    end
+
     context "with nested values where the page, unit, activity and dates go" do
       setup do
         org = build_org_graph(@tenant)

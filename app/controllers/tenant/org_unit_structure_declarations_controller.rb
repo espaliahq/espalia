@@ -58,6 +58,6 @@ class Tenant::OrgUnitStructureDeclarationsController < ApplicationController
         { name: kind.name, parent_names: kind.parent_ids.map { names.fetch(it) },
           top: kind.top? || kind.parent_ids.include?(@unit.level_id), copied_from_level_id: kind.id }
       end,
-      conversion: params.fetch(:conversion, {}).to_unsafe_h.transform_values { names.fetch(it.to_s, it.to_s) } }
+      conversion: conversion.transform_values { names.fetch(it.to_s, it.to_s) } }
   end
 end
