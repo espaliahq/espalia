@@ -56,6 +56,73 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     end
   end
 
+  should "refuse a change beneath a nested structure dated before its first declaration, naming that day" do
+    x, y = Array.new(2) { SecureRandom.uuid_v7 }
+    pocket = create_unit("Pocket", @squad, parent_id: @core)
+    as_tenant do
+      @admin.declare_structure(@core, levels: [ { level_id: x, name: "X", parent_level_ids: [], top: true },
+                                                { level_id: y, name: "Y", parent_level_ids: [ x ], top: false } ],
+                                      conversion: { @squad => x, @pod => y }, effective_on: @today + 5)
+      @admin.move_unit(@core, @payments, effective_on: @today + 8, conversion: { @tribe => @group })
+    end
+
+    refused = "Core's structure begins on #{@today + 5}, so date the change then or later"
+    assert_equal refused, assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, pocket, effective_on: @today + 3) } }.message
+    assert_equal refused, assert_raises(RuntimeError) { create_unit("Crew", y, parent_id: @ledger, on: @today + 3) }.message
+  end
+
+  context "a change dated while a nested structure stands withdrawn" do
+    setup do
+      @pocket = create_unit("Pocket", @squad, parent_id: @core)
+      x, y, x2, y2 = Array.new(4) { SecureRandom.uuid_v7 }
+      as_tenant do
+        @admin.declare_structure(@core, levels: [ { level_id: x, name: "X", parent_level_ids: [], top: true },
+                                                  { level_id: y, name: "Y", parent_level_ids: [ x ], top: false } ],
+                                        conversion: { @squad => x, @pod => y }, effective_on: @today + 2)
+        @admin.withdraw_structure(@core, conversion: { x => @squad, y => @pod }, effective_on: @today + 3)
+        @admin.declare_structure(@core, levels: [ { level_id: x2, name: "X2", parent_level_ids: [], top: true },
+                                                  { level_id: y2, name: "Y2", parent_level_ids: [ x2 ], top: false } ],
+                                        conversion: { @squad => x2, @pod => y2 }, effective_on: @today + 5)
+      end
+    end
+
+    should "answer to the organisation's rules on that day" do
+      as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 4) }
+      assert_equal @pocket, structure.unit(@till).parent_id
+    end
+
+    should "be refused once the declaring unit has left and come back, naming the later join" do
+      as_tenant do
+        @admin.move_unit(@core, @payments, effective_on: @today + 6, conversion: { @tribe => @group })
+        @admin.move_unit(@core, nil, effective_on: @today + 7, conversion: { @group => @tribe })
+      end
+
+      error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 4) } }
+      assert_equal "Core joined the organisation's structure on #{@today + 7}, so date the change then or later", error.message
+    end
+
+    should "be refused once the declaring unit has since moved into another structure, naming the day it joined" do
+      as_tenant { @admin.move_unit(@core, @payments, effective_on: @today + 6, conversion: { @tribe => @group }) }
+
+      error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 4) } }
+      assert_equal "Core joined Payments's structure on #{@today + 6}, so date the change then or later", error.message
+    end
+  end
+
+  should "refuse a move straight beneath a declaring unit dated before its first declaration, naming that day" do
+    x, y = Array.new(2) { SecureRandom.uuid_v7 }
+    lone = create_unit("Lone", @squad)
+    as_tenant do
+      @admin.declare_structure(@core, levels: [ { level_id: x, name: "X", parent_level_ids: [], top: true },
+                                                { level_id: y, name: "Y", parent_level_ids: [ x ], top: false } ],
+                                      conversion: { @squad => x, @pod => y }, effective_on: @today + 3)
+      @admin.move_unit(@core, @payments, effective_on: @today + 6, conversion: { @tribe => @group })
+    end
+
+    error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(lone, @core, effective_on: @today + 2, conversion: { @squad => x }) } }
+    assert_equal "Core's structure begins on #{@today + 3}, so date the change then or later", error.message
+  end
+
   should "date a move no earlier than the day an HRIS handed its units back" do
     as_tenant do
       matches = { @region => {}, @tribe => { @payments => "t-1", @core => "t-2" }, @squad => { @ledger => "s-1" }, @pod => { @till => "p-1" } }
@@ -112,7 +179,7 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
 
   should "refuse a unit that wouldn't fit, or a held type the conversion leaves out" do
     error = assert_raises(RuntimeError) { move_in(conversion: { @squad => @stream, @pod => @stream }) }
-    assert_equal "These units wouldn't fit Payments's structure: Ledger (Stream at the top), Till (Stream under Stream)", error.message
+    assert_equal "These units wouldn't fit Payments's structure on #{@today + 1}: Ledger (Stream at the top), Till (Stream under Stream)", error.message
 
     error = assert_raises(RuntimeError) { move_in(conversion: { @squad => @group }) }
     assert_equal "Say what Pod units become", error.message
@@ -131,15 +198,15 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     lending = create_unit("Lending", @squad, parent_id: @core)
 
     error = assert_raises(RuntimeError) { move_in(unit: lending, parent_id: wallet, conversion: { @squad => @stream, @stream => @group }) }
-    assert_equal "These units wouldn't fit Payments's structure: Lending (Stream under Stream)", error.message
+    assert_equal "These units wouldn't fit Payments's structure on #{@today + 1}: Lending (Stream under Stream)", error.message
 
     move_in(unit: lending, parent_id: cards, conversion: { @squad => @stream, @stream => @group })
     assert_equal [ cards, @stream ], [ structure.unit(lending).parent_id, structure.unit(lending).level_id ]
   end
 
-  should "date the move no earlier than the structure's last change or a change beneath, and no later than today" do
+  should "date the move no earlier than the types it converts into or a change beneath, and no later than today" do
     error = assert_raises(RuntimeError) { move_in(on: @today) }
-    assert_equal "Payments's structure last changed on #{(@today + 1).iso8601}, so date the change then or later", error.message
+    assert_equal "Payments's structure begins on #{(@today + 1).iso8601}, so date the change then or later", error.message
 
     create_unit("Basket", @pod, parent_id: @ledger, on: @today + 3)
     error = assert_raises(RuntimeError) { move_in(on: @today + 2) }
@@ -161,7 +228,7 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     move_in(on: @today + 3)
 
     error = assert_raises(RuntimeError) { create_unit("Basket", @stream, parent_id: @ledger, on: @today + 2) }
-    assert_equal "Payments's structure last changed on #{(@today + 3).iso8601}, so date the change then or later", error.message
+    assert_equal "Ledger joined Payments's structure on #{(@today + 3).iso8601}, so date the change then or later", error.message
     basket = create_unit("Basket", @stream, parent_id: @ledger, on: @today + 3)
     assert_equal @payments, structure.structure_in_force(basket)
   end

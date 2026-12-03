@@ -72,7 +72,7 @@ class OrgGraph::StructureAggregate
     @kinds_change_dates = []
     @kind_timelines = {}
     @structures = {}
-    @structure_since = {}
+    @structure_timelines = {}
     @structure_levels = {}
     @structure_changed_on = {}
   end
@@ -583,7 +583,8 @@ class OrgGraph::StructureAggregate
     effective_on = structure_dated!(unit, governed, effective_on)
     above = structure_in_force(unit.unit_id)
     conversion = converted!(governed, conversion, into: kinds_at(above), label: structure_label(above), &:itself)
-    above ? ensure_within_structure!(above, effective_on) : ensure_converted_since!(governed, conversion, effective_on)
+    ensure_joined!(unit.unit_id, above, effective_on)
+    ensure_converted_since!(governed, conversion, effective_on, structure_unit_id: above)
     apply(withdrawal(unit, conversion:, effective_on:, withdrawn_by_id:))
     apply_conversion(governed, conversion, effective_on, withdrawn_by_id)
   end
@@ -609,12 +610,9 @@ class OrgGraph::StructureAggregate
     effective_on = structure_dated!(unit, governed, effective_on)
     above = structure_in_force(unit.unit_id)
     ensure_restorable!(governed, kind_of, into: kinds_at(above), label: structure_label(above), &:itself)
-    if above
-      ensure_within_structure!(above, effective_on)
-    else
-      ensure_fits_since!(governed.map(&kind_of).uniq, effective_on) do |rules, label|
-        ensure_fits!(governed, into: rules, label:, kind_of:, &:itself)
-      end
+    ensure_joined!(unit.unit_id, above, effective_on)
+    ensure_fits_since!(governed.map(&kind_of).uniq, effective_on, structure_unit_id: above) do |rules, label|
+      ensure_fits!(governed, into: rules, label:, kind_of:, &:itself)
     end
     apply(withdrawal(unit, conversion: restored_conversion(governed, kind_of), effective_on:,
                            withdrawn_by_id:, changed_back_id:))
@@ -681,10 +679,8 @@ class OrgGraph::StructureAggregate
     seated = parent_id == into ? nil : parent_id
     seat = ->(above_id) { above_id == unit.parent_id ? seated : above_id }
     ensure_restorable!(moved, kind_of, into: kinds_at(into), label: structure_label(into), &seat)
-    unless into
-      ensure_fits_since!(moved.map(&kind_of).uniq, on) do |rules, label|
-        ensure_fits!(moved, into: rules, label:, kind_of:, &seat)
-      end
+    ensure_fits_since!(moved.map(&kind_of).uniq, on, structure_unit_id: into) do |rules, label|
+      ensure_fits!(moved, into: rules, label:, kind_of:, &seat)
     end
 
     apply(OrgGraph::Events::UnitMoved.new(data: {
@@ -865,7 +861,8 @@ class OrgGraph::StructureAggregate
   end
 
   # A move into another structure changes the structure it leaves and the one
-  # it joins, so nothing in either can be dated before the move.
+  # it joins, so neither structure's own rules, nor its retirement, can be
+  # dated before the move. Changes to their units answer to the dated rules.
   on OrgGraph::Events::UnitMoved do |event|
     unit = @units.fetch(event.data[:unit_id])
     if event.data[:conversion]
@@ -1009,15 +1006,20 @@ class OrgGraph::StructureAggregate
   end
 
   # Withdrawing a structure defines it with no types.
+  # Each declared structure keeps its rules by date, nil while it stands
+  # withdrawn, so a back-dated change answers to the rules of its day.
   def define_declared_structure(unit_id, levels, effective_on)
     @structure_changed_on[unit_id] = effective_on.to_s if effective_on
     if levels.empty?
-      [ @structures, @structure_since, @structure_levels ].each { it.delete(unit_id) }
+      [ @structures, @structure_levels ].each { it.delete(unit_id) }
     else
-      @structure_since[unit_id] ||= effective_on.to_s
       @structure_levels[unit_id] = levels
       @structures[unit_id] = OrgGraph::Taxonomy.new(levels.map { it.slice(:level_id, :name, :parent_level_ids, :top) })
     end
+    points = (@structure_timelines[unit_id] ||= [])
+    from = [ effective_on.to_s.presence || "0000-01-01", points.last&.first ].compact.max
+    points.reject! { it.first == from }
+    points << [ from, @structures[unit_id] ]
   end
 
   def withdrawal(unit, conversion:, effective_on:, withdrawn_by_id:, changed_back_id: nil)
@@ -1177,25 +1179,31 @@ class OrgGraph::StructureAggregate
     raise "These units wouldn't fit #{label}: #{misfits.sort.join(', ')}" if misfits.any?
   end
 
-  # The top structure keeps dated rules, so a conversion into it must fit on
+  # Every structure keeps dated rules, so a conversion into one must fit on
   # its date and on every later change to them.
-  def ensure_converted_since!(governed, conversion, from)
-    ensure_fits_since!(conversion.values.uniq, from) do |rules, label|
+  def ensure_converted_since!(governed, conversion, from, structure_unit_id: nil)
+    ensure_fits_since!(conversion.values.uniq, from, structure_unit_id:) do |rules, label|
       converted!(governed, conversion, into: rules, label:, &:itself)
     end
   end
 
-  # Yields the top structure's rules on `from` and on each later change to
-  # them, once each type in `targets` exists on that day.
-  def ensure_fits_since!(targets, from)
-    [ from, *@kind_timelines.values.flatten(1).map(&:first).select { it > from } ].uniq.sort.each do |day|
-      rules = rules_on(day)
+  # Yields a structure's rules on `from` and on each later change to any
+  # structure's, once each type in `targets` exists on that day.
+  def ensure_fits_since!(targets, from, structure_unit_id: nil)
+    days = [ from, *rule_days.select { it > from } ].uniq.sort
+    ensure_ruled_from_above!(structure_unit_id, days)
+    days.each do |day|
+      rules = dated_rules(structure_unit_id, day)
       if (absent = targets.find { !rules.kind(it) })
-        raise "#{any_kind_name(absent)} begins on #{@kind_timelines.fetch(absent).first.first}, so date this then or later"
+        raise "#{any_kind_name(absent)} begins on #{kind_begins_on(absent, structure_unit_id, day)}, so date this then or later"
       end
 
-      yield rules, "the structure on #{day}"
+      yield rules, "#{structure_unit_id ? structure_label(structure_unit_id) : 'the structure'} on #{day}"
     end
+  end
+
+  def kind_begins_on(level_id, structure_unit_id, from)
+    [ from, *rule_days.select { it > from } ].uniq.sort.find { dated_rules(structure_unit_id, it).kind(level_id) }
   end
 
   # Every unit governed now must be one the change being reversed retyped.
@@ -1324,10 +1332,7 @@ class OrgGraph::StructureAggregate
     on = moved_across_dated!(moved, parent_id, from, into, effective_on)
     seated = parent_id == into ? nil : parent_id
     seat = ->(above_id) { above_id == unit.parent_id ? seated : above_id }
-    conversion =
-      if into then converted!(moved, conversion, into: kinds_at(into), label: structure_label(into), &seat)
-      else converted_since!(moved, conversion, on, &seat)
-      end
+    conversion = converted_since!(moved, conversion, on, into:, &seat)
 
     apply(OrgGraph::Events::UnitMoved.new(data: {
       unit_id: unit.unit_id, parent_id:, previous_parent_id: unit.parent_id, provider: unit.provider,
@@ -1336,16 +1341,15 @@ class OrgGraph::StructureAggregate
     apply_conversion(moved, conversion, on, moved_by_id)
   end
 
-  # The organisation's structure keeps dated rules, so a conversion into it
-  # must fit on the move's date and on every later change to them, today's
-  # included.
-  def converted_since!(moved, conversion, on, &seat)
-    held = kinds_at(nil)
+  # A structure keeps dated rules, so a conversion into it must fit on the
+  # move's date and on every later change to them, today's included.
+  def converted_since!(moved, conversion, on, into:, &seat)
+    held = kinds_at(into)
     targets = conversion.to_h.values.map { require_id(it, "Converted level id") }.uniq
-    raise ArgumentError, "The conversion names a unit type #{structure_label(nil)} doesn't hold" unless targets.all? { held.kind(it) }
+    raise ArgumentError, "The conversion names a unit type #{structure_label(into)} doesn't hold" unless targets.all? { held.kind(it) }
 
     checked = nil
-    ensure_fits_since!(targets, on) { |rules, label| checked = converted!(moved, conversion, into: rules, label:, &seat) }
+    ensure_fits_since!(targets, on, structure_unit_id: into) { |rules, label| checked = converted!(moved, conversion, into: rules, label:, &seat) }
     checked
   end
 
@@ -1356,10 +1360,8 @@ class OrgGraph::StructureAggregate
     raise "#{supplied.provider} supplies #{supplied.name}, so it can't move into #{structure_label(into)}"
   end
 
-  # A declared structure keeps no dated rules ([#498](https://github.com/espaliahq/espalia/issues/498)), and its units entered it
-  # when their types changed, so the move can't predate a change to the
-  # structure it leaves or the one it joins. Nor can it predate a change to
-  # any unit it moves.
+  # The move can't predate the unit joining the structure it leaves, the
+  # parent joining the one it enters, or a change to any unit it moves.
   def moved_across_dated!(moved, parent_id, from, into, effective_on)
     on = iso_date(effective_on)
     raise "A move into another structure can't be dated after today" if on > today
@@ -1370,7 +1372,9 @@ class OrgGraph::StructureAggregate
       entered = parent_id == into ? [] : [ *@parents.fetch(parent_id, {}).keys, *@unit_kinds.fetch(parent_id, {}).keys ]
       raise "#{parent.name} last changed on #{entered.max}, so date the move then or later" if entered.any? { it > on }
     end
-    [ from, into ].compact.each { ensure_within_structure!(it, on) }
+    ensure_joined!(moved.first.unit_id, from, on)
+    ensure_joined!(parent_id, into, on)
+    ensure_declared_by!(into, on)
 
     day, changed = last_change_after(on, moved)
     if (later = moved.select { it.changed_on > (day || on) }.max_by { [ it.changed_on, it.name ] })
@@ -1396,13 +1400,74 @@ class OrgGraph::StructureAggregate
     raise "A split, or a succession that retires nothing, can't cross structures: these units sit in #{structures.map { structure_label(it) }.to_sentence}"
   end
 
-  # A declared structure keeps no dated rules ([#498](https://github.com/espaliahq/espalia/issues/498)), so a change to a unit
-  # in one can't predate the structure's last change.
-  def ensure_within_structure!(structure_unit_id, on)
-    last = @structure_changed_on[structure_unit_id] || @structure_since[structure_unit_id]
-    return unless last && on < last
+  # One check judges by one structure, so a change can't predate the unit joining it.
+  def ensure_joined!(unit_id, structure_unit_id, on, until_on: nil)
+    return if @structure_timelines.empty? || unit_id.nil? || unit_id == structure_unit_id
 
-    raise "#{structure_label(structure_unit_id).upcase_first} last changed on #{last}, so date the change then or later"
+    all_days = structure_change_days(unit_id)
+    days = all_days.select { until_on.nil? || it < until_on }
+    checked = [ days.select { it <= on }.max, *days.select { it > on } ].compact
+    return ensure_declared_by!(structure_unit_id, on) if checked.all? { beneath_on?(unit_id, structure_unit_id, it) }
+
+    name = @units[unit_id].name
+    joined = joined_on(unit_id, structure_unit_id, all_days)
+    # Not known to be reachable: a unit checked against a structure sits in it today.
+    raise "#{name} wasn't in #{structure_label(structure_unit_id)} on #{on}, so the change can't be dated then" unless joined
+
+    raise "#{name} joined #{structure_label(structure_unit_id)} on #{joined}, so date the change then or later"
+  end
+
+  # A day without rules of its own is judged by today's structure above, which the declaring unit must have joined.
+  def ensure_ruled_from_above!(structure_unit_id, days)
+    gaps = structure_unit_id ? days.reject { declared_on?(structure_unit_id, it) } : []
+    return if gaps.empty?
+
+    above = structure_in_force(structure_unit_id)
+    ensure_joined!(structure_unit_id, above, gaps.min)
+    ensure_ruled_from_above!(above, gaps)
+  end
+
+  # Before its first declaration a structure has no rules to judge a change by.
+  def ensure_declared_by!(structure_unit_id, on)
+    first = structure_unit_id && @structure_timelines.fetch(structure_unit_id, []).first&.first
+    return unless first && on < first
+
+    raise "#{structure_label(structure_unit_id).upcase_first} begins on #{first}, so date the change then or later"
+  end
+
+  # The start of the unit's latest stay in the structure; the declaring unit's own withdrawals don't end one.
+  def joined_on(unit_id, structure_unit_id, days)
+    days.reverse.take_while { beneath_on?(unit_id, structure_unit_id, it) }.last
+  end
+
+  # Only a move of the unit or an ancestor, or a declaration or withdrawal, changes its structure.
+  def structure_change_days(unit_id)
+    seen = Set.new
+    queue = [ unit_id ]
+    moves = []
+    while (id = queue.shift)
+      next unless seen.add?(id)
+
+      history = @parents.fetch(id, {})
+      moves.concat(history.keys)
+      queue.concat(history.values.compact)
+    end
+    [ *moves, *@structure_timelines.values.flatten(1).map(&:first) ].uniq.sort
+  end
+
+  def beneath_on?(unit_id, structure_unit_id, day)
+    seen = [ unit_id ]
+    while (unit_id = parent_on(unit_id, day)) && !seen.include?(unit_id)
+      return true if unit_id == structure_unit_id
+      return false if declared_on?(unit_id, day)
+
+      seen << unit_id
+    end
+    structure_unit_id.nil?
+  end
+
+  def declared_on?(unit_id, day)
+    @structure_timelines.fetch(unit_id, []).select { it.first <= day }.last&.last.present?
   end
 
   def write_taxonomy(levels, effective_on:, defined_by_id:, rules: {})
@@ -1667,11 +1732,13 @@ class OrgGraph::StructureAggregate
   # count too, since a move can be dated ahead.
   def ensure_kind_fitted_since!(unit, level_id, from:)
     structure_unit_id = structure_in_force(unit.unit_id)
-    ensure_within_structure!(structure_unit_id, from) if structure_unit_id
+    ensure_joined!(unit.unit_id, structure_unit_id, from)
+    days = [ from, *kind_fit_days(unit.unit_id).select { it > from } ].uniq.sort
+    ensure_ruled_from_above!(structure_unit_id, days)
 
-    [ from, *kind_fit_days(unit.unit_id).select { it > from } ].uniq.sort.each do |day|
+    days.each do |day|
       rules = dated_rules(structure_unit_id, day)
-      raise "#{level_name(level_id)} didn't exist on #{day}, so date the change later" unless rules.kind(level_id)
+      raise "#{any_kind_name(level_id)} didn't exist on #{day}, so date the change later" unless rules.kind(level_id)
 
       misfits = kind_misfits_on(unit, level_id, day, rules, structure_unit_id:)
       next if misfits.empty?
@@ -1688,14 +1755,14 @@ class OrgGraph::StructureAggregate
   def kind_fit_days(unit_id)
     children = @parents.select { |_, points| points.value?(unit_id) }.keys
     related = [ unit_id, *@parents.fetch(unit_id, {}).values.compact, *children ].uniq
-    [ *@kind_timelines.values.flatten(1).map(&:first),
+    [ *rule_days,
       *related.flat_map { [ *@parents.fetch(it, {}).keys, *@unit_kinds.fetch(it, {}).keys ] },
       *children.filter_map { (retired_on = @units[it]&.retired_on) && (Date.iso8601(retired_on) + 1).iso8601 } ]
   end
 
   def kind_misfits_on(unit, level_id, day, rules, structure_unit_id: nil)
     parent_id = parent_on(unit.unit_id, day)
-    parent_id = nil if parent_id == structure_unit_id
+    parent_id = nil if parent_id == structure_unit_id && declared_on?(parent_id, day)
     parent_kind = parent_id && kind_on(parent_id, day)
     kind = rules.kind(level_id).name
     misfits = []
@@ -1744,7 +1811,8 @@ class OrgGraph::StructureAggregate
       raise "#{rules.kind(level_id).name} can't sit under #{rules.kind(parent_kind).name}"
     end
     raise "A mirrored unit can't sit beneath a unit Espalia holds" if parent && provider != ESPALIA && parent.provider == ESPALIA
-    ensure_within_structure!(structure_unit_id, on) if structure_unit_id
+    ensure_joined!(unit_id, structure_unit_id, on, until_on:)
+    ensure_joined!(parent_id, structure_unit_id, on, until_on:)
 
     ensure_placeable_while_held!(level_id, parent_id, unit_id:, on:, until_on:, structure_unit_id:)
   end
@@ -1752,13 +1820,21 @@ class OrgGraph::StructureAggregate
   # Each day reads the kinds the unit and its parent held then, so a back-dated
   # move answers to a type either has since changed.
   def ensure_placeable_while_held!(level_id, parent_id, unit_id:, on:, until_on:, structure_unit_id: nil)
-    days = [ *@kind_timelines.values.flatten(1).map(&:first), *kind_change_days(unit_id, parent_id) ]
-           .select { it > on && (until_on.nil? || it < until_on) }
-    [ on, *days ].uniq.sort.each do |day|
+    later = [ *rule_days, *kind_change_days(unit_id, parent_id) ]
+            .select { it > on && (until_on.nil? || it < until_on) }
+    days = [ on, *later ].uniq.sort
+    ensure_ruled_from_above!(structure_unit_id, days)
+    days.each do |day|
       level_id = kind_on(unit_id, day) if unit_id
-      parent_level_id = parent_id && parent_id != structure_unit_id ? kind_on(parent_id, day) : nil
+      seated = parent_id && !(parent_id == structure_unit_id && declared_on?(parent_id, day))
+      parent_level_id = seated ? kind_on(parent_id, day) : nil
       rules = dated_rules(structure_unit_id, day)
-      next unless rules.kind(level_id) && (parent_level_id.nil? || rules.kind(parent_level_id))
+      unless rules.kind(level_id)
+        next unless structure_unit_id
+
+        raise "#{any_kind_name(level_id)} wasn't a unit type in #{structure_label(structure_unit_id)} on #{day}, so date the change later"
+      end
+      next unless parent_level_id.nil? || rules.kind(parent_level_id)
       next if parent_level_id ? rules.allows?(level_id, beneath: parent_level_id) : rules.may_be_top?(level_id)
 
       where = parent_level_id ? "under #{rules.kind(parent_level_id).name}" : "at the top"
@@ -1766,9 +1842,16 @@ class OrgGraph::StructureAggregate
     end
   end
 
-  # A declared structure keeps no dated rules, so its current ones govern
-  # every day since it last changed.
-  def dated_rules(structure_unit_id, day) = structure_unit_id ? kinds_at(structure_unit_id) : rules_on(day)
+  # A structure's rules on a day. Before a declared structure's first rules,
+  # and while it stands withdrawn, its units answer to the structure above.
+  def dated_rules(structure_unit_id, day)
+    return rules_on(day) unless structure_unit_id
+
+    @structure_timelines.fetch(structure_unit_id, []).select { it.first <= day }.last&.last ||
+      dated_rules(structure_in_force(structure_unit_id), day)
+  end
+
+  def rule_days = [ *@kind_timelines.values.flatten(1), *@structure_timelines.values.flatten(1) ].map(&:first)
 
   # The kinds of unit as they stood on a day, each with the rules it had then.
   def rules_on(day)
