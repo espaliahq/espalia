@@ -29,6 +29,7 @@ class OrgGraph::ForgetDueLeaversJob < ApplicationJob
     Rails.logger.info("[OrgGraph::Forgetting] scheduled tenant=#{tenant.id} reason=retention " \
                       "count=#{report.count} held_back=#{report.held_back} person_ids=#{report.person_ids.join(',')}")
     report_held_back(tenant, report.held_back) if report.held_back.positive?
+    ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.check_no_admin }
   rescue => e
     Rails.error.report(e, context: { tenant_id: tenant.id, job: self.class.name })
     Rails.logger.error("[OrgGraph::Forgetting] scheduled tenant=#{tenant.id} failed: #{e.class}")

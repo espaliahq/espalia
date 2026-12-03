@@ -120,8 +120,12 @@ class Tenant::UsersController < ApplicationController
     FrameworkState::Collaborator.where(person_id: person_ids).group(:person_id).count
   end
 
+  # Would changing this row leave the tenant no admitted admin? A leaver's
+  # row never would, so its role stays changeable.
   def last_admin?(tenant_user)
-    tenant_user.admin? && TenantUser.where(role: :admin).count <= 1
+    admitted_admins = TenantUser.admitted.where(role: :admin)
+    tenant_user.admin? && admitted_admins.exists?(id: tenant_user.id) &&
+      !admitted_admins.where.not(id: tenant_user.id).exists?
   end
 
   # @return [Array<Tenant>]

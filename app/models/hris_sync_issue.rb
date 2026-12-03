@@ -10,6 +10,9 @@
 # - +login_address+: a person's address changed and their login couldn't
 #   move with it ({LoginFollowsAddress}). It names the login and the person by
 #   id only, and stands until the login's address is its person's again.
+# - +no_admin+: the tenant has members and none is an admitted admin, so no
+#   one can manage it. It names nothing, one row per tenant, and stands until
+#   an admitted admin exists again ({.check_no_admin}).
 # Nothing projects these rows.
 #
 class HrisSyncIssue < ApplicationRecord
@@ -17,7 +20,7 @@ class HrisSyncIssue < ApplicationRecord
 
   belongs_to :tenant
 
-  KINDS = %w[in_structure login_address].freeze
+  KINDS = %w[in_structure login_address no_admin].freeze
 
   # An issue with the units it names, loaded for display.
   Row = Data.define(:issue, :unit, :parent, :structure_unit)
@@ -38,6 +41,49 @@ class HrisSyncIssue < ApplicationRecord
   validates :kind, inclusion: { in: KINDS }
   validates :unit_id, presence: true, if: -> { kind == "in_structure" }
   validates :user_id, :person_id, presence: true, if: -> { kind == "login_address" }
+
+  # Reported to the error tracker, handled, when a tenant is first found with
+  # no admitted admin. It carries no one's name; the report adds the tenant id.
+  class NoAdmin < StandardError
+    def initialize(message = "the tenant has members and no admitted admin") = super
+  end
+
+  # Records the day the tenant came to have members and no admitted admin, or
+  # clears that once an admitted admin exists again. It reports only when it
+  # first records, so a state that lasts across syncs is reported once.
+  #
+  # It reads state alone, never what the caller just changed: a role change
+  # and a leaver that cross, each under its own lock, are caught by
+  # whichever checks last.
+  #
+  # It never fails its caller, whose change has already committed: an error is
+  # reported, handled, and the next check records what this one missed. Its own
+  # savepoint means a failure inside a caller's transaction rolls back only the check.
+  #
+  # @param today [Date, nil] the tenant's today when nil
+  # @return [void]
+  def self.check_no_admin(today: nil)
+    transaction(requires_new: true) do
+      today ||= ActsAsTenant.current_tenant.today
+      if TenantUser.exists? && !TenantUser.admitted.where(role: :admin).exists?
+        issue = create_or_find_by!(kind: "no_admin") do
+          it.assign_attributes(provider: "espalia", first_seen_on: today, last_seen_on: today)
+        end
+        if issue.previously_new_record?
+          ActiveRecord.after_all_transactions_commit do
+            Rails.error.report(NoAdmin.new, handled: true, context: { tenant_id: issue.tenant_id })
+          end
+        else
+          issue.update!(last_seen_on: today)
+        end
+      else
+        where(kind: "no_admin").delete_all
+      end
+    end
+  rescue => e
+    Rails.error.report(e, handled: true, context: { tenant_id: ActsAsTenant.current_tenant&.id })
+    nil
+  end
 
   # The login_address issues still standing: the login is still linked here to
   # the person the issue names, and its address isn't that person's.

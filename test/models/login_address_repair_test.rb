@@ -142,6 +142,17 @@ class LoginAddressRepairTest < ActiveSupport::TestCase
       assert_equal @person.id, @membership.reload.person_id
     end
 
+    should "refuse when its only admin membership is linked to a person who has left" do
+      @other_admin.update_columns(role: "member")
+      @person.update_columns(status: "inactive")
+
+      assert_equal [ :last_admin ], repair.map(&:outcome)
+
+      assert_equal @person.id, @membership.reload.person_id
+      in_tenant { HrisSyncIssue.check_no_admin }
+      assert in_tenant { HrisSyncIssue.exists?(kind: "no_admin") }
+    end
+
     should "count an admin whose own login is disputed as unable to sign in" do
       other = @other_admin.user
       @other_admin.update_columns(person_id: in_tenant { create(:person, tenant: @tenant, email: "elsewhere@example.com") }.id)

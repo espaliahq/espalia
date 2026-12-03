@@ -33,6 +33,7 @@ class Mcp::ApprovalsController < ApplicationController
         @approval = locked
         return redirect_to mcp_approval_path(@approval), alert: stale_alert
       end
+      return redirect_to mcp_approval_path(@approval), alert: CHOOSE_TENANT_MESSAGE unless current_user.admitted_to?(locked.tenant_id)
 
       ActsAsTenant.with_tenant(locked.tenant) do
         result = locked.operation.call(context: approval_context(locked), params: locked.arguments)
@@ -107,7 +108,7 @@ class Mcp::ApprovalsController < ApplicationController
   # from the user's currently-active web session tenant.
   def approval_context(approval)
     tenant_user = ActsAsTenant.without_tenant do
-      TenantUser.find_by(tenant_id: approval.tenant_id, user_id: current_user.id)
+      TenantUser.admitted.find_by(tenant_id: approval.tenant_id, user_id: current_user.id)
     end
     AuthorizationContext.new(
       user: current_user,

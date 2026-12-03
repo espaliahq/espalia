@@ -14,7 +14,12 @@ class User < ApplicationRecord
   has_typeid :usr
 
   has_many :tenant_users, dependent: :destroy
-  has_many :tenants, through: :tenant_users
+  has_many :admitted_tenant_users, -> { admitted }, class_name: "TenantUser", inverse_of: :user
+  # The tenants this login may act in. Every access check reads this.
+  has_many :tenants, through: :admitted_tenant_users
+  # Every live membership, the left ones too. Only for decisions about the
+  # login itself, such as whether forgetting may clear it; never for access.
+  has_many :tenants_including_left, through: :tenant_users, source: :tenant
 
   # In-app notifications addressed to this user (Noticed). The record is the
   # cross-channel anchor: it always exists and its read state drives the
@@ -190,6 +195,7 @@ class User < ApplicationRecord
   # @return [User]
   def reload(*)
     @address_held_by_another = nil
+    @access_ended = nil
     super.tap { self.global_admin_source = nil }
   end
 
@@ -225,12 +231,33 @@ class User < ApplicationRecord
   #
   # @return [Boolean]
   def active_for_authentication?
-    super && !address_held_by_another?
+    super && !address_held_by_another? && !access_ended?
   end
 
   # @return [Symbol]
   def inactive_message
-    address_held_by_another? ? :account_needs_attention : super
+    return :account_needs_attention if address_held_by_another?
+    return :access_ended if access_ended?
+
+    super
+  end
+
+  # Whether every tenant this login belongs to has recorded its person as
+  # left. A login with no membership yet, and a global admin, keep their
+  # access. Asked on every request, so it is one query, held for the life of
+  # this object.
+  #
+  # @return [Boolean]
+  def access_ended?
+    return false if global_admin?
+    return @access_ended unless @access_ended.nil?
+
+    @access_ended = ActsAsTenant.without_tenant do
+      User.where(id: id)
+        .where(TenantUser.where(user_id: id).arel.exists)
+        .where.not(TenantUser.admitted.where(user_id: id).arel.exists)
+        .exists?
+    end
   end
 
   # Sends nothing, and says so, while the address is disputed.
@@ -299,7 +326,7 @@ class User < ApplicationRecord
   # - Existing User by email → backfill `provider`/`uid`; one with no membership
   #   first gets fresh credentials ({#replace_credentials!}). One whose address
   #   is disputed ({#address_disputed?}) is refused.
-  # - No User but a Person matches across any tenant → create both User and
+  # - No User but an admitted Person matches across any tenant → create both User and
   #   the linking TenantUser so the new identity lands in a usable tenant. A
   #   forgotten person rolls both back, and the lookup runs again without them.
   # - Otherwise refuse.
@@ -329,7 +356,7 @@ class User < ApplicationRecord
     return [ by_email, nil ] if by_email
 
     person = ActsAsTenant.without_tenant do
-      Person.where("LOWER(email) = ?", email).where.not(id: refused).order(:created_at).first
+      Person.admitted.where("LOWER(email) = ?", email).where.not(id: refused).order(:created_at).first
     end
     return [ nil, :no_matching_account ] if person.nil?
 
@@ -339,7 +366,7 @@ class User < ApplicationRecord
       # A concurrent Google sign-in for the same email won the race;
       # re-resolve and link instead of failing.
       from_google_omniauth(auth, refused:)
-    rescue AccountGrants::Aggregate::PersonForgotten
+    rescue AccountGrants::Aggregate::PersonForgotten, AccountGrants::Aggregate::PersonLeft
       # The account and its membership roll back. Leaving this person out
       # makes each pass try a different one, so the lookup ends.
       from_google_omniauth(auth, refused: [ *refused, person.id ])

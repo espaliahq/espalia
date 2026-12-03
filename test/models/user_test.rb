@@ -7,7 +7,8 @@ class UserTest < ActiveSupport::TestCase
 
   context "associations" do
     should have_many(:tenant_users).dependent(:destroy)
-    should have_many(:tenants).through(:tenant_users)
+    should have_many(:tenants).through(:admitted_tenant_users)
+    should have_many(:tenants_including_left).through(:tenant_users)
   end
 
   context "notification preferences" do
@@ -281,6 +282,62 @@ class UserTest < ActiveSupport::TestCase
     should "answer false for no tenant, or one the account is not a member of" do
       assert_not @account.admitted_to?(nil)
       assert_not @account.admitted_to?(create(:tenant))
+    end
+  end
+
+  context "tenants, loaded through a preload or a join" do
+    setup do
+      @account = create(:user)
+      @stayed, @left = create(:tenant), create(:tenant)
+      { @stayed => "active", @left => "inactive" }.each do |tenant, status|
+        ActsAsTenant.with_tenant(tenant) do
+          person = create(:person, tenant:, email: @account.email, status:)
+          create(:tenant_user, tenant:, user: @account, person:)
+        end
+      end
+    end
+
+    should "hold only the tenants that still admit the account" do
+      ActsAsTenant.without_tenant do
+        assert_equal [ @stayed.id ], User.includes(:tenants).find(@account.id).tenants.map(&:id)
+        assert_equal [ @stayed.id ], User.eager_load(:tenants).find(@account.id).tenants.map(&:id)
+        assert_equal [ @stayed.id ], User.joins(:tenants).where(id: @account.id).pluck("tenants.id")
+      end
+    end
+  end
+
+  context "#access_ended?" do
+    setup do
+      @account = create(:user)
+      @tenant = create(:tenant)
+      ActsAsTenant.with_tenant(@tenant) do
+        @person = create(:person, tenant: @tenant, email: @account.email, status: "active")
+        create(:tenant_user, tenant: @tenant, user: @account, person: @person)
+      end
+    end
+
+    should "cost one query, asked on every request, and none when asked again" do
+      assert_queries_count(1) { assert_not @account.access_ended? }
+      assert_no_queries { @account.access_ended? }
+    end
+
+    should "be true once every tenant has recorded the person as left" do
+      @person.update_column(:status, "inactive")
+
+      assert @account.reload.access_ended?
+      assert_equal :access_ended, @account.inactive_message
+      assert_not @account.active_for_authentication?
+    end
+
+    should "be false for a login with no membership yet" do
+      assert_not create(:user).access_ended?
+    end
+
+    should "be false while a membership has no person yet" do
+      other = create(:user)
+      ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: other) }
+
+      assert_not other.access_ended?
     end
   end
 

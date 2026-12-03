@@ -159,9 +159,23 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     assert_match(/@forgotten\.invalid\z/, @account.reload.email)
   end
 
-  # Sign-in admits a login to a tenant through its tenant_users rows, and the
-  # default scope's forgotten_at is the only state that bars one. A new column
-  # that could bar entry must be checked by the forget's member_elsewhere? too.
+  should "keep the password of a login whose person has left another tenant, so it can return there" do
+    other = create(:tenant)
+    gone = ActsAsTenant.with_tenant(other) { create(:person, tenant: other, email: "colleague@example.com", status: "inactive") }
+    member(other, @account, person: gone)
+    member(@tenant, @account, person: @leaver)
+
+    forget_due
+
+    assert @account.reload.valid_password?("old-password-1")
+    assert_equal "colleague@example.com", @account.email
+  end
+
+  # A forgotten membership leaves the login for good, so the default scope's
+  # forgotten_at is the only tenant_users state the forget's member_elsewhere?
+  # must honour. A left person bars entry too, but only until they return, so
+  # member_elsewhere? counts those memberships. A new column that could bar
+  # entry for good must be checked there too.
   should "find no tenant_users state but forgotten_at that bars entry" do
     assert_equal({ "forgotten_at" => nil }, TenantUser.where(nil).where_values_hash)
     assert_equal %w[created_at forgotten_at id org_graph_editor person_id role slack_user_id
