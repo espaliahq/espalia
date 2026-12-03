@@ -515,6 +515,18 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
       assert_includes lines(scenario, @seat).map { [ it.currency, it.held ] }, [ "NZD", Date.new(2026, 7, 1)..Date.new(2026, 9, 30) ]
     end
 
+    should "price a placeholder in a position with no leaver to take a country from at none, as no command gives it one" do
+      as_tenant { band(@e5, "NZD", "year", 150_000, location: "Mu") }
+      fresh = open_position
+      beside = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 0.6)[:placeholder_id]
+      operation(Operations::TeamPlanning::SetAssignment, person_id: @ada.id, placements: [ { position_id: @seat, allocation: 0.4 } ])
+      operation(Operations::TeamPlanning::SetAssignment, person_id: beside, placements: [ { position_id: @seat, allocation: 1 } ])
+      hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+      operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: fresh, allocation: 1 } ])
+
+      assert_equal [ [ "EUR" ], [ "EUR" ] ], [ currencies(hire), currencies(beside) ], "Ada, in post beside it, is in Mu"
+    end
+
     should "price the open part of a seat a person is in post in at none, as before" do
       operation(Operations::TeamPlanning::SetAssignment, person_id: @ada.id, placements: [ { position_id: @seat, allocation: 0.4 } ])
 

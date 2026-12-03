@@ -447,7 +447,7 @@ class TeamPlanning::Cost
       level_id, source = own_level_id || !position ? [ own_level_id, own_source ] : [ position.level_id, "position" ]
       unit_id = live_unit(placement.unit_id)
       line(**seat, **person_cost_centre(member, position, changed:, unit_id:, level_id:), unit_id:, position_id: placement.position_id, level_id:,
-                   level_source: level_id && source, country: member.placeholder? ? leaver_country(position) : member.country,
+                   level_source: level_id && source, country: member.placeholder? ? (leaver_country(position) || member.country) : member.country,
                    fraction:, held:, reason: unpriced,
                    pay: pay && !pay.removed? ? pay.reveal : nil)
     end
