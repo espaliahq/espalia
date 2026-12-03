@@ -100,7 +100,7 @@ class OrgGraph::PersonDevelopmentFeed
   def espalia_held(person, stream)
     return [] if person.forgotten? || stream.forgotten? || stream.left?
 
-    managers(person, stream, source: "org_graph")
+    managers(person, stream)
   end
 
   # Every open cycle and every framework, as the sync's own sweep did, not
@@ -141,18 +141,19 @@ class OrgGraph::PersonDevelopmentFeed
   # Runs after placement, so someone assigned just now gets their manager in
   # the same pass: `also` names that framework while the assignment it
   # writes is still on its way, or never written in a preview.
-  def managers(person, stream, also: nil, source: "hris")
+  def managers(person, stream, also: nil)
     framework_ids = (PersonFrameworkAssignment.where(person_id: person.id).order(:framework_id).pluck(:framework_id) + [ also ]).compact.uniq
     framework_ids.flat_map do |id|
       held = @person_development.load(person.id, id)
       next [] unless held.assigned? || id == also
 
-      manager(person, stream, held, id, source:)
+      manager(person, stream, held, id)
     end
   end
 
-  def manager(person, stream, held, framework_id, source:)
+  def manager(person, stream, held, framework_id)
     manager_id = stream.fact(:manager_id)
+    source = person.hris_source && stream.fact_supplier(:manager_id) == person.hris_source ? "hris" : "org_graph"
     if manager_id.present?
       return [] if manager_id == held.manager_id
 

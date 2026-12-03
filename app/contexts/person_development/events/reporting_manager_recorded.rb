@@ -18,8 +18,8 @@
 #     reporting manager, or nil when whoever supplies the fact says the person has none
 #   @option data [String, nil] :previous_manager_id UUID of the prior recorded
 #     manager, or nil when this is the first recording
-#   @option data [String] :source "hris" (routine sync), "org_graph" (the Org Graph,
-#     for someone Espalia holds) or "backfill" (one-off)
+#   @option data [String] :source "hris" (routine sync), "org_graph" (a manager the HRIS
+#     did not supply) or "backfill" (one-off)
 #
 class PersonDevelopment::Events::ReportingManagerRecorded < RubyEventStore::Event
 end

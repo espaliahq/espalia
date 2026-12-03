@@ -15,7 +15,8 @@
 # reconcile, and those it skips are counted under `skipped_while_rebuilding`;
 # the next sync's sweep takes them up. Refused whole, it cannot tell who takes
 # part, so it counts everyone it might have taken: every person the HRIS
-# holds, and every inactive person Espalia holds. The log holds counts and person ids only.
+# holds, every active person Espalia holds, and every inactive person
+# Espalia holds. The log holds counts and person ids only.
 #
 # @example
 #   OrgGraph::PersonDevelopmentSweepJob.perform_later(tenant)
