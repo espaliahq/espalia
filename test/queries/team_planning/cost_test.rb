@@ -471,6 +471,84 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
     end
   end
 
+  def currencies(seat_id = @seat) = lines(cost.scenario, seat_id).map(&:currency).uniq
+
+  context "the country an open seat is priced at" do
+    setup do
+      @seat = open_position(basis: "backfill")
+      operation(Operations::TeamPlanning::SetDeparture, person_id: @dee.id, position_id: @seat, leaves_on: "2026-06-30")
+    end
+
+    should "price a backfill no one is in post in at its leaver's country, before a band for any location" do
+      backfill = lines(cost.scenario, @seat).sole
+
+      assert_equal [ "NZD", "Atlantis", Date.new(2026, 7, 1)..Date.new(2026, 12, 31) ], [ backfill.currency, backfill.band.location, backfill.held ]
+    end
+
+    should "price a backfill whose leaver has no country, and a new seat, at a band for any location" do
+      other = open_position(basis: "backfill")
+      operation(Operations::TeamPlanning::SetDeparture, person_id: @cy.id, position_id: other, leaves_on: "2026-06-30")
+
+      assert_equal [ [ "EUR" ], [ "EUR" ] ], [ currencies(other), currencies(open_position) ]
+    end
+
+    should "take the country of the leaver with the largest FTE when several leave it" do
+      as_tenant do
+        OrgGraph::CommandHandler.new(actor: SYSTEM).change_employment(@ada.id, fte: 0.5, employment_type: "part_time", **ESPALIA)
+      end
+      operation(Operations::TeamPlanning::SetDeparture, person_id: @ada.id, position_id: @seat, leaves_on: "2026-03-31")
+
+      assert_equal [ "NZD" ], currencies, "Ada leaves first at 0.5 FTE in Mu, Dee after her full-time in Atlantis"
+    end
+
+    should "price a placeholder hired into it, and the part it bridges before the hire starts, at its leaver's country" do
+      as_tenant do
+        people = OrgGraph::CommandHandler.new(actor: SYSTEM)
+        [ @dee, @cy ].each { people.change_employment(it.id, fte: 0.5, employment_type: "part_time", **ESPALIA) }
+      end
+      operation(Operations::TeamPlanning::SetDeparture, person_id: @cy.id, position_id: @seat, leaves_on: "2026-09-30")
+      hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+      operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: @seat, allocation: 1 } ])
+      scenario = cost.scenario
+
+      assert_equal [ [ "NZD", Date.new(2026, 10, 1)..Date.new(2026, 12, 31) ] ], lines(scenario, hire).map { [ it.currency, it.held ] }
+      assert_includes lines(scenario, @seat).map { [ it.currency, it.held ] }, [ "NZD", Date.new(2026, 7, 1)..Date.new(2026, 9, 30) ]
+    end
+
+    should "price the open part of a seat a person is in post in at none, as before" do
+      operation(Operations::TeamPlanning::SetAssignment, person_id: @ada.id, placements: [ { position_id: @seat, allocation: 0.4 } ])
+
+      assert_equal [ "EUR" ], currencies
+    end
+
+    should "read its on-cost at its leaver's country" do
+      operation(Operations::TeamPlanning::SetRule, unit_id: @engineering, rule: "on_cost",
+                                                   value: { model: "by_country", params: { percents: { "Atlantis" => "20" }, otherwise: "10" } })
+      backfill = lines(cost.scenario, @seat).sole
+
+      assert_equal backfill.base / 5, backfill.on_cost.amount
+    end
+
+    should "list it as unpriced when no band covers its leaver's country or any location, and never count it as zero" do
+      as_tenant { PayBand.where(level_id: @e5.level_id).destroy_all }
+      scenario = cost.scenario
+
+      assert_equal [ [ "no_band", nil ] ], lines(scenario, @seat).map { [ it.reason, it.amount ] }
+      assert_includes scenario.unpriced.map(&:seat_id), @seat
+    end
+
+    should "price an archived plan's backfill at its leaver's country from the plan's own copy of the bands" do
+      operation(Operations::TeamPlanning::ArchivePlan, scenario_id: nil)
+      as_tenant do
+        atlantis = PayBand.find_by(level_id: @e5.level_id, location_key: "atlantis")
+        save_planning_input!(:pay_bands, atlantis.tap { it.midpoint = 20_000 })
+      end
+      backfill = lines(cost.scenario, @seat).sole
+
+      assert_equal [ "NZD", 10_000 ], [ backfill.currency, backfill.band.midpoint ]
+    end
+  end
+
   should "price a position with no FTE recorded as a full-time seat" do
     seat = TeamPlanning::Events::PositionSet.stub(:fte!, nil) { open_position(basis: "backfill") }
     operation(Operations::TeamPlanning::SetDeparture, person_id: @ada.id, position_id: seat, leaves_on: "2026-07-01")

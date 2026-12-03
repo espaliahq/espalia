@@ -864,8 +864,12 @@ it once, for the scenario and the baseline together.
   takes its position's level.
 - **Its band** is the last band in the tenant's list that matches the seat's role, role
   family, level number and country, as [Pay bands as built](#pay-bands-as-built) describes.
-  An open seat has no country, so only a band for any location matches it. The working
-  names the band and its place in the list.
+  An open seat takes the country `team_planning_funding` matches it on
+  (`TeamPlanning::SeatLocation`): a backfill no one is in post in, and a placeholder hire
+  in it, take the leaver's country, so its price, budget lines and cost centre all read
+  one location. Any other open seat has no country, so only a band for any location
+  matches it. An archived plan prices its open seats the same way, from its own copy of
+  the bands. The working names the band and its place in the list.
 - **Its figure** is the band's midpoint for a full-time year (`working_hours` for an hourly
   band), times FTE, times its place's share of the seat, times the days held out of 365.
   The `on_cost` rule at its unit adds on-cost. A person's places always share their whole
