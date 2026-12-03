@@ -136,7 +136,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       end
       screenshot("later_page_unavailable")
 
-      within(SIDEBAR) { click_link "Go back to the first page" }
+      click_with_retry(expect_text: LINE) { within(SIDEBAR) { click_link "Go back to the first page" } }
 
       within(SIDEBAR) { assert_text LINE }
       assert_no_text Views::Tenant::OrgGraph::ActivitySidebar::PAGE_UNAVAILABLE
