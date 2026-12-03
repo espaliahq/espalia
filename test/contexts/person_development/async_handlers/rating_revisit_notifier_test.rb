@@ -30,11 +30,11 @@ class PersonDevelopment::AsyncHandlers::RatingRevisitNotifierTest < ActiveSuppor
   teardown { ActsAsTenant.current_tenant = nil }
 
   def request_revisit!(requested_by: @facilitator, note: "Compare against the two peers we discussed",
-                       calibration_session_id: SecureRandom.uuid_v7)
+                       calibration_session_id: SecureRandom.uuid_v7, rater: @rater)
     @handler.request_rating_revisit(@assessee.id, @framework_id,
       capability_stable_id: @cap_stable, level_ordinal: 3,
       calibration_session_id: calibration_session_id,
-      rater_id: @rater.id, note: note,
+      rater_id: rater.id, note: note,
       session_name: "Engineering calibration", requested_by_id: requested_by.id)
   end
 
@@ -109,6 +109,30 @@ class PersonDevelopment::AsyncHandlers::RatingRevisitNotifierTest < ActiveSuppor
       perform_enqueued_jobs
 
       assert_equal 1, @rater_user.notifications.reload.size
+    end
+  end
+
+  context "a rater" do
+    should "not be asked once they have left, signed in or not" do
+      @rater.update!(status: "inactive")
+      gone = create(:person, tenant: @tenant, name: "Gone", email: "gone@example.com", status: "inactive")
+
+      assert_no_difference [ "User.count", "TenantUser.count" ] do
+        perform_enqueued_jobs do
+          request_revisit!
+          request_revisit!(rater: gone)
+        end
+      end
+
+      assert_empty @rater_user.notifications.reload
+    end
+
+    should "be provisioned and asked when they have never signed in" do
+      newcomer = create(:person, tenant: @tenant, name: "Newcomer", email: "newcomer@example.com")
+
+      perform_enqueued_jobs { request_revisit!(rater: newcomer) }
+
+      assert_equal 1, newcomer.reload.user.notifications.size
     end
   end
 end
