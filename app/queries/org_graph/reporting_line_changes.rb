@@ -12,13 +12,17 @@
 # anyone who ever owned the unit or a unit ever above it. That walk visits
 # each unit and person once, so a bulk change elsewhere in the organisation
 # costs only an index scan. One pass over those people's manager periods finds
-# each change, the manager before it and when it was first learned. The dated
-# walk then runs once a day, not once a change: the units above, their owners
-# and each owner's line as held that day, which a change reached when its
-# person is on the line. So a reorganisation on one day is one walk. The first
-# statement walks the days of the newest {limit} changes; another walks later
-# days only for a reader who reads past them. A walk stops at a cycle and at
-# {MAX_DEPTH} steps.
+# each change, the manager before it and when it was first learned. A
+# statement keeps the next {limit} of those candidates after the last one the
+# one before it kept, so each returns at most {limit} rows. A change learned
+# between two of them sorts ahead of both, so the read neither repeats nor
+# skips a change. Each statement reads the knowledge current when it runs, so
+# a backdated correction committed mid-read can move an older change across
+# the cursor; it shows correctly on the next load. The dated walk then runs
+# once a day of those candidates, not once a change: the units above, their
+# owners and each owner's line as held that day, which a change reached when
+# its person is on the line. So a reorganisation on one day is one walk a
+# statement. A walk stops at a cycle and at {MAX_DEPTH} steps.
 #
 # A change is a new manager, or none where there was one: a person's first
 # named manager, even after periods recorded with none, or the same manager
@@ -79,15 +83,7 @@ class OrgGraph::ReportingLineChanges
 
   REACHED = "SELECT day, person_id, array_agg(DISTINCT owner_id ORDER BY owner_id) AS owner_ids FROM line GROUP BY day, person_id"
 
-  # The days the first statement left unwalked, when its changes ran out
-  # before the reader's page did.
-  WALK = <<~SQL.freeze
-    WITH RECURSIVE
-    days(day) AS (SELECT unnest(CAST(:days AS date[]))),
-    #{LINES}
-    SELECT day, person_id, array_to_string(owner_ids, ',') AS owner_ids FROM (#{REACHED}) reached
-  SQL
-  private_constant :LINES, :REACHED, :WALK
+  private_constant :LINES, :REACHED
 
   STATEMENT = <<~SQL.freeze
     WITH RECURSIVE
@@ -132,24 +128,32 @@ class OrgGraph::ReportingLineChanges
       WINDOW by_date AS (PARTITION BY subject_id ORDER BY effective_from)
     ),
     changes AS (
-      SELECT f.event_id, h.subject_id, h.effective_from, f.learned_at, f.provider,
-        row_number() OVER (ORDER BY f.learned_at DESC, h.effective_from DESC, f.event_id, h.subject_id) AS position
+      SELECT f.event_id, h.subject_id, h.effective_from, f.learned_at, f.provider
       FROM held h
       JOIN first_learned f ON f.subject_id = h.subject_id AND f.effective_from = h.effective_from
         AND f.manager_id IS NOT DISTINCT FROM h.manager_id
       WHERE h.had_named AND h.manager_before IS DISTINCT FROM h.manager_id
+        AND (f.learned_at < CAST(:learned AS timestamp)
+          OR (f.learned_at = CAST(:learned AS timestamp) AND (h.effective_from < CAST(:effective AS date)
+            OR (h.effective_from = CAST(:effective AS date) AND (f.event_id > CAST(:event AS uuid)
+              OR (f.event_id = CAST(:event AS uuid) AND h.subject_id > CAST(:subject AS uuid)))))))
+      ORDER BY f.learned_at DESC, h.effective_from DESC, f.event_id, h.subject_id
+      LIMIT :window
     ),
-    days(day) AS (SELECT DISTINCT effective_from FROM changes WHERE position <= :window),
+    days(day) AS (SELECT DISTINCT effective_from FROM changes),
     #{LINES},
     reached AS (#{REACHED})
     SELECT c.event_id, c.subject_id AS person_id, array_to_string(r.owner_ids, ',') AS owner_ids,
-      c.effective_from AS effective_on, c.learned_at, c.provider, d.day IS NOT NULL AS walked
+      c.effective_from AS effective_on, CAST(c.effective_from AS text) AS effective_key, c.learned_at,
+      CAST(c.learned_at AS text) AS learned_key, c.provider
     FROM changes c
-    LEFT JOIN days d ON d.day = c.effective_from
     LEFT JOIN reached r ON r.day = c.effective_from AND r.person_id = c.subject_id
-    ORDER BY c.position
+    ORDER BY c.learned_at DESC, c.effective_from DESC, c.event_id, c.subject_id
   SQL
-  private_constant :STATEMENT
+
+  # Before the first candidate: every candidate was learned before infinity.
+  FIRST = { learned: "infinity", effective: nil, event: nil, subject: nil }.freeze
+  private_constant :STATEMENT, :FIRST
 
   # @!attribute event_id [String] the event that first recorded it, which
   #   names the change across History rebuilds
@@ -161,8 +165,8 @@ class OrgGraph::ReportingLineChanges
   Change = Data.define(:event_id, :person_id, :owner_ids, :effective_on, :learned_at, :provider)
 
   # @param unit [OrgUnit]
-  # @param limit [Integer] the newest changes {#to_a} reads, and the changes
-  #   whose days each statement walks
+  # @param limit [Integer] the newest changes {#to_a} reads, and the
+  #   candidates each statement reads and walks
   # @param before_statement [#call, nil] called before each statement, so a
   #   caller can give each one what is left of a single time budget
   def initialize(unit:, limit:, before_statement: nil)
@@ -175,32 +179,28 @@ class OrgGraph::ReportingLineChanges
   def to_a = @to_a ||= each.first(@limit)
 
   # Every change, newest learned first, then latest in effect, then by event
-  # and person. The first statement walks the days of the newest {limit}
-  # candidates; a day further down is walked, with the days of the next
-  # {limit} candidates, only when the reader reads that far.
+  # and person. Each statement reads the next {limit} candidates after the
+  # last one the one before it read, and walks only their days, so a reader
+  # who stops early runs one.
   #
   # @yieldparam change [Change]
   def each
     return enum_for(:each) unless block_given?
 
-    rows = run(STATEMENT, window: @limit).to_a
-    walked = rows.select { it["walked"] }.to_set { it["effective_on"] }
-    reached = rows.filter_map { [ [ it["effective_on"], it["person_id"] ], it["owner_ids"] ] if it["owner_ids"] }.to_h
-    rows.each_with_index do |row, index|
-      unless walked.include?(row["effective_on"])
-        days = rows[index, @limit].map { it["effective_on"] }.uniq - walked.to_a
-        reached.merge!(walk(days))
-        walked.merge(days)
-      end
-      owner_ids = reached[[ row["effective_on"], row["person_id"] ]]
-      yield change(row, owner_ids) if owner_ids
+    cursor = FIRST
+    loop do
+      rows = run(STATEMENT, window: @limit, **cursor).to_a
+      rows.each { yield change(it) if it["owner_ids"] }
+      break if rows.size < @limit
+
+      cursor = after(rows.last)
     end
   end
 
   private
 
-  def walk(days)
-    run(WALK, days: "{#{days.join(',')}}").to_h { [ [ it["day"], it["person_id"] ], it["owner_ids"] ] }
+  def after(row)
+    { learned: row["learned_key"], effective: row["effective_key"], event: row["event_id"], subject: row["person_id"] }
   end
 
   def run(statement, **binds)
@@ -208,8 +208,8 @@ class OrgGraph::ReportingLineChanges
     OrgFactPeriod.connection.select_all(sql(statement, **binds))
   end
 
-  def change(row, owner_ids)
-    Change.new(event_id: row["event_id"], person_id: row["person_id"], owner_ids: owner_ids.split(","),
+  def change(row)
+    Change.new(event_id: row["event_id"], person_id: row["person_id"], owner_ids: row["owner_ids"].split(","),
                effective_on: row["effective_on"].to_date, learned_at: row["learned_at"].in_time_zone,
                provider: row["provider"])
   end
