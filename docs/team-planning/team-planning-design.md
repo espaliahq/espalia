@@ -1794,8 +1794,15 @@ states, the more specific. Two choices fill gaps the plan doesn't record:
   someone is held from the day the cost read first holds it: the day after a leaver goes, or
   the period's start when a leaver has no date or leaves part of it open. Any other open one is
   held from the period's start.
-- **Where a position is.** An occupant's country, the largest allocation first, else the
-  country of a person it replaces.
+- **Where a position is.** The country of the person in post with the largest allocation
+  that has one. A backfill no one is in post in (empty, or held only by placeholder hires)
+  takes its leaver's country, as the budget it draws on is the leaver's
+  ([#728](https://github.com/espaliahq/espalia/issues/728)). Of several leavers, the one
+  with the largest FTE that has a country wins, ties falling to the map's order.
+  A leaver's country never stands in for a person in post who has none. The cost centre rules
+  read the same country (`TeamPlanning::SeatLocation`), so a position's cost centre and the
+  lines it matches never disagree. Role, level and unit stay the position's own. The read names
+  whose country it took as `location_source`.
 
 Each line lists its positions in draw order: filled first, then open positions replacing a
 leaver, as that budget is already committed, then other open positions, each group by the day
@@ -1803,6 +1810,9 @@ it is first held, then by id. A seat held only by placeholder hires is not yet f
 draws as open, or as backfill when it replaces a leaver. Each position names its `draw_reason`.
 `PositionFundingSet` is the `funding` facet, written by `team_planning_set_position_funding`
 with shares summing to 1.
+The Budget tab says under a drawn position why it draws there when that isn't plain: a funding
+set in this step or an earlier one, or a match on the leaver's country. It names the country,
+never the leaver.
 A draw on a line the scenario no longer holds funds nothing, and the checks flag it, as they
 do a funding on a closed position. Funded counts the positions funded whole and the FTE each
 draw funds, so funded and unfunded always add up to the scenario's positions and FTE. That

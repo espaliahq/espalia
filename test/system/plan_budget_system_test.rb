@@ -92,6 +92,10 @@ class PlanBudgetSystemTest < ApplicationSystemTestCase
       assert_selector "[data-budget-line='#{field_sales.id}']"
       assert_no_text "Totals cover the budget lines"
     end
+
+    should "say a backfill drew on a line by its leaver's country, and never whose" do
+      read_backfill
+    end
   end
 
   context "on a phone" do
@@ -129,6 +133,11 @@ class PlanBudgetSystemTest < ApplicationSystemTestCase
       assert_no_sideways_overflow
       clear_funding
       cut_line(growth_line_id)
+      assert_no_sideways_overflow
+    end
+
+    should "say a backfill drew on a line by its leaver's country, and never whose" do
+      read_backfill
       assert_no_sideways_overflow
     end
   end
@@ -221,6 +230,32 @@ class PlanBudgetSystemTest < ApplicationSystemTestCase
       js_fill_in find("input[name^='funding[parts]']:not([name$='[#{@line.id}]'])"), with: "50"
     end
     click_button_with_js_fallback("Save funding", expect_text: "Funding set.")
+    assert_selector "[data-budget-draw-how]", text: "Set in this step", visible: :all
+  end
+
+  def read_backfill
+    mu = nil
+    ActsAsTenant.with_tenant(@tenant) do
+      ada = create(:person, tenant: @tenant, name: "Ada Quill")
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .record_person(ada.id, provider: "espalia", effective_on: "2025-01-01", employment_status: "employed",
+                                                     title: "Engineer", fte: 1.0, country: "Mu")
+      mu = BudgetLine.create!(starts_on: @line.starts_on, ends_on: @line.ends_on, origin: "new", amount: 73_000, currency: "EUR",
+                              period: "year", head_count: 1, location: "Mu")
+      @leaver = ada
+    end
+    seat = call(UndatedSeat, @planner, plan_id: @plan_id, scenario_id: @q1, role_id: @e2.role_id, level_id: @e2.level_id,
+                                       unit_id: SecureRandom.uuid_v7, fte: 1, basis: "backfill")[:position_id]
+    call(Operations::TeamPlanning::SetDeparture, @planner, plan_id: @plan_id, scenario_id: @q1, person_id: @leaver.id, position_id: seat,
+                                                           leaves_on: (@line.starts_on + 30).iso8601)
+
+    sign_in_as(@planner.user)
+    visit budget_plan_path(@plan_id, scenario: @q1)
+    within("[data-budget-line='#{mu.id}']") do
+      find("[data-budget-draws] summary").click
+      assert_selector "[data-budget-draw='#{seat}'] [data-budget-draw-how]", text: "Matched on the leaver's country, Mu"
+    end
+    assert_no_text "Ada Quill"
   end
 
   def cut_line(budget_line_id)

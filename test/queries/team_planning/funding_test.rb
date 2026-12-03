@@ -109,7 +109,7 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
       assert_cost_centres_add_up(priced)
     end
 
-    should "read the entries at a filled position's occupant's country, as their cost line does, and an open one at none" do
+    should "read the entries at a filled position's occupant's country, as their cost line does, and an open new position at none" do
       cost_centre_entries({ unit_id: @payments, cost_centre: "Payments" }, { location: "Mu", cost_centre: "Mu" })
       mu = line(cost_centre: "Mu")
       seat, empty = open_position, open_position
@@ -195,6 +195,127 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
       assert_equal "CC-1", of(report, seat).cost_centre.cost_centre, "the position is funded as it is today"
       assert_equal [ [ @lines["CC-1"] ], nil ], drawn_on(report, seat)
       assert_cost_centres_add_up(priced)
+    end
+  end
+
+  def located(report, position_id) = of(report, position_id).then { [ it.location, it.location_source ] }
+
+  def assert_cost_centre_agrees(report, position_id, seat_id = position_id)
+    priced = cost.lines.select { it.position_id == position_id && it.seat_id == seat_id }.map(&:cost_centre).uniq
+    assert_equal [ of(report, position_id).cost_centre.cost_centre ], priced, "the cost read and the funding read agree"
+  end
+
+  context "the country a backfill matches on" do
+    setup do
+      cost_centre_entries({ unit_id: @payments, cost_centre: "Payments" }, { location: "Mu", cost_centre: "Mu" })
+      @mu = line(cost_centre: "Mu", location: "Mu")
+      @seat = open_position(basis: "backfill")
+      operation(Operations::TeamPlanning::SetDeparture, person_id: @ada.id, position_id: @seat, leaves_on: "2026-06-30")
+    end
+
+    should "match on its leaver's country while it stands open, and read the cost centre entries there too" do
+      report = funding
+
+      assert_equal [ "Mu", "leaver" ], located(report, @seat)
+      assert_equal "Mu", of(report, @seat).cost_centre.cost_centre
+      assert_equal [ [ @mu ], nil ], drawn_on(report, @seat)
+      assert_cost_centre_agrees(report, @seat)
+    end
+
+    should "keep its leaver's country while only a placeholder hire holds it" do
+      placeholder = hire(@seat)
+      report = funding
+
+      assert_equal [ "Mu", "leaver" ], located(report, @seat)
+      assert_equal [ [ @mu ], nil ], drawn_on(report, @seat)
+      assert_cost_centre_agrees(report, @seat, placeholder)
+    end
+
+    should "take the country of the leaver with the largest FTE when several leave it" do
+      as_tenant do
+        OrgGraph::CommandHandler.new(actor: SYSTEM).change_employment(@ada.id, fte: 0.5, employment_type: "part_time", **ESPALIA)
+      end
+      operation(Operations::TeamPlanning::SetDeparture, person_id: @brook.id, position_id: @seat, leaves_on: "2026-06-30")
+
+      assert_equal [ "Atlantis", "leaver" ], located(funding, @seat), "Ada leaves first at 0.5 FTE in Mu, Brook after her at 0.8 in Atlantis"
+    end
+
+    should "rank a leaver by the FTE the plan gives them" do
+      operation(Operations::TeamPlanning::SetPlanValue, person_id: @ada.id, field: "fte", value: "0.3")
+      operation(Operations::TeamPlanning::SetDeparture, person_id: @brook.id, position_id: @seat, leaves_on: "2026-06-30")
+
+      assert_equal [ "Atlantis", "leaver" ], located(funding, @seat), "the plan puts Ada at 0.3 FTE, below Brook's 0.8"
+    end
+
+    should "take the country of a person in post, the leaver's no longer counting" do
+      fill(@seat, @brook)
+      report = funding
+
+      assert_equal [ "Atlantis", "occupant" ], located(report, @seat)
+      assert_not_equal "Mu", of(report, @seat).cost_centre.cost_centre
+      assert_not_includes of(report, @seat).draws.map(&:budget_line_id), @mu
+      assert_cost_centre_agrees(report, @seat, @brook.id)
+    end
+
+    should "match on no country when the person in post has none, as their cost line reads the entries at none" do
+      fill(@seat, @cy)
+      report = funding
+
+      assert_equal [ nil, nil ], located(report, @seat)
+      assert_equal [ [], "no_line" ], drawn_on(report, @seat)
+      assert_cost_centre_agrees(report, @seat, @cy.id)
+    end
+
+    should "match on no country when it has no leaver, or a leaver with none" do
+      unled = open_position(basis: "backfill")
+      blank = open_position(basis: "backfill")
+      operation(Operations::TeamPlanning::SetDeparture, person_id: @cy.id, position_id: blank, leaves_on: "2026-06-30")
+      report = funding
+
+      [ unled, blank ].each do |seat|
+        assert_equal [ nil, nil ], located(report, seat)
+        assert_equal "Payments", of(report, seat).cost_centre.cost_centre
+        assert_equal [ [], "no_line" ], drawn_on(report, seat)
+        assert_cost_centre_agrees(report, seat)
+      end
+    end
+
+    should "keep a forgotten leaver's country" do
+      as_tenant { @ada.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current) }
+      report = funding
+
+      assert_equal [ "Mu", "leaver" ], located(report, @seat)
+      assert_equal [ [ @mu ], nil ], drawn_on(report, @seat)
+    end
+
+    should "find no line once the scenario cuts its line, and leave a pin on the cut line drawing nothing" do
+      pinned = open_position(basis: "backfill")
+      operation(Operations::TeamPlanning::SetDeparture, person_id: @brook.id, position_id: pinned, leaves_on: "2026-06-30")
+      operation(Operations::TeamPlanning::SetPositionFunding, position_id: pinned, draws: [ { budget_line_id: @mu } ])
+      operation(Operations::TeamPlanning::CutBudgetLine, budget_line_id: @mu)
+      report = funding
+
+      assert_equal [ [], "no_line" ], drawn_on(report, @seat)
+      assert_equal [ [ @mu ], "line_gone" ], drawn_on(report, pinned)
+      assert_equal [ "Atlantis", "leaver" ], located(report, pinned)
+    end
+
+    should "add funded and unfunded up to the total, and list a line's backfills after its filled seats and before its open ones" do
+      wide = line(head_count: 5)
+      filled, open = open_position, open_position
+      fill(filled, @cy)
+      operation(Operations::TeamPlanning::CutBudgetLine, budget_line_id: @mu)
+      report = funding
+
+      assert_equal report.total, TeamPlanning::Funding::Count.new(positions: report.funded.positions + report.unfunded.positions,
+                                                                  fte: report.funded.fte + report.unfunded.fte)
+      assert_equal [ filled, @seat, open ], report.by_line.fetch(wide).map { |funded, _| funded.position.id }
+    end
+
+    should "draw on the line on its leaver's country before a wider one that states no location" do
+      line(head_count: 5)
+
+      assert_equal [ [ @mu ], nil ], drawn_on(funding, @seat)
     end
   end
 
@@ -299,7 +420,7 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
     assert report.positions.flat_map(&:draws).all? { it.differs_on.empty? }
   end
 
-  should "match a location on the country of an occupant, else of the leaver a backfill replaces, ignoring case and spacing" do
+  should "match a location on the country of the person in post, else of the leaver a backfill replaces, ignoring case and spacing" do
     atlantis = line(location: " atlantis ")
     filled = open_position
     fill(filled, @brook)

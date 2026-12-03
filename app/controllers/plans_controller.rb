@@ -196,13 +196,11 @@ class PlansController < ApplicationController
     render plan_page(plan, scenarios:, open_tab: :budget, body: tab, undo_in: scenario_id)
   end
 
-  # The positions whose funding this scenario sets itself, which are the only
-  # ones `team_planning_clear_change` will hand back.
+  # The positions whose funding this scenario sets itself: every reader is
+  # told so, and only these can `team_planning_clear_change` hand back.
   #
   # @return [Set<String>]
   def funded_here(scenario_id)
-    return Set.new unless can_edit?
-
     read(Operations::TeamPlanning::Overrides, scenario_id:)[:overrides].filter_map { it[:subject_id] if it[:facet] == "funding" }.to_set
   end
 
