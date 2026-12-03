@@ -76,6 +76,22 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_nil issue.user_id
     end
 
+    should "leave no row and no report when the caller's transaction rolls back" do
+      @admin.person.update!(status: "inactive")
+      reported = []
+
+      Rails.error.stub(:report, ->(error, **) { reported << error }) do
+        HrisSyncIssue.transaction do
+          HrisSyncIssue.check_no_admin
+          assert HrisSyncIssue.exists?(kind: "no_admin")
+          raise ActiveRecord::Rollback
+        end
+      end
+
+      assert_not HrisSyncIssue.exists?(kind: "no_admin")
+      assert_empty reported
+    end
+
     should "clear once an admitted admin exists again, and report afresh if it recurs" do
       @admin.person.update!(status: "inactive")
       reported = []

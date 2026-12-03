@@ -70,7 +70,9 @@ class HrisSyncIssue < ApplicationRecord
           it.assign_attributes(provider: "espalia", first_seen_on: today, last_seen_on: today)
         end
         if issue.previously_new_record?
-          Rails.error.report(NoAdmin.new, handled: true, context: { tenant_id: issue.tenant_id })
+          ActiveRecord.after_all_transactions_commit do
+            Rails.error.report(NoAdmin.new, handled: true, context: { tenant_id: issue.tenant_id })
+          end
         else
           issue.update!(last_seen_on: today)
         end
