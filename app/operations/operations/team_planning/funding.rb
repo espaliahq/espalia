@@ -25,7 +25,8 @@ class Operations::TeamPlanning::Funding < Operations::Base
               "unfunded with a reason: no_line, ambiguous (matching_ids lists the lines that tie; none is picked) or " \
               "line_gone (its funding names a line the scenario no longer holds). Each line lists its positions in " \
               "draw order, filled first, then open positions replacing a leaver, then other open positions, each by " \
-              "starts_on then id, with draw_reason saying which. Totals count positions and FTE: funded counts the " \
+              "starts_on then id, with draw_reason saying which. A seat held only by placeholder hires draws as open, " \
+              "or as backfill when it replaces a leaver. Totals count positions and FTE: funded counts the " \
               "positions funded whole and the FTE every draw funds, each position at its whole FTE, and funded plus unfunded is always " \
               "the total, over the positions team_planning_cost reads. A set funding is taken as given, whatever the line. " \
               "FTE and shares are decimal strings. The baseline has no period, so it can't be the scenario. " \
