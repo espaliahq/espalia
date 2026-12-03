@@ -2,7 +2,7 @@
 
 # Recent assessment activity across a set of people, assembled cheaply from
 # read models. Powers the Home "Recent activity" card — for an IC, their own
-# assessment activity; for a manager, their direct reports'.
+# assessment activity; for a manager, everyone below them in the line.
 #
 # Deliberately does NOT use {Assessments::ActivityFeedQuery}: that replays the
 # full PersonDevelopment event stream per assignment (O(people × stream)), which

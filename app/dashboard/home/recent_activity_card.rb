@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # "Recent activity" — a feed of recent assessment activity. For an IC, their
-# own assessment's activity; for a manager, their direct reports'. Awareness,
+# own assessment's activity; for a manager, everyone below them in the line. Awareness,
 # not action, so it sits below the actionable cards.
 #
 # Backed by {Assessments::RecentActivityQuery} (read-model only), never the
