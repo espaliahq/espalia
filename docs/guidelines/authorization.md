@@ -107,6 +107,7 @@ Access to person development streams is based on the person/manager relationship
 | View assessment | Person, **anyone in their manager chain** (direct, skip-level, …), **an active delegate**, **or a tenant/global admin** (HR view). Chain ancestors above the reporting manager and admins view read-only (static rating pills); delegates see alignment read-only |
 | Start / complete / re-open alignment | Reporting manager only — never a delegate, the assessee, or an admin outside the chain. **Per role** (ADR-22): `start_alignment?(role_id:)`, `complete_alignment?(role_id:)`, `reopen_alignment?(role_id:)`; `role_id: nil` is the home role |
 | Record an agreed value | Assessee or reporting manager, while some alignment is in progress (`create_alignment_rating?`); the cell must be one an in-progress alignment reads (checked per cell by the Operation) |
+| Read comments and evidence (`PersonDevelopmentCommentPolicy#index?`/`show?`, `EvidencePolicy#index?`/`show?`, and the MCP `comments_list` and `evidence_list`) | Everyone who views the assessment, plus the recorded reporting manager (`RecordedRaterRead`) while they are employed. The recorded manager outside the chain reads only: posting a comment, managing links and changing evidence keep their own rules |
 | Grant / revoke a rating delegation | Any ancestor manager (`Person#managed_by?`) or a tenant admin |
 | Unassign from framework (`unassign?`) | Tenant admin only — a destructive org-structure change, not the assessee or their manager |
 | Declare / close an exploration of another role (`start_exploration?` / `close_exploration?`) | The assessee, the reporting manager or an active delegate (`rating_participant?`) — no open cycle needed. View-only ancestors and admins outside the chain read it but can't declare or close |
@@ -115,8 +116,8 @@ Access to person development streams is based on the person/manager relationship
 | Report on a cycle (`AssessmentCyclePolicy#cohort?`, `attainment?`, `evidence_report?`) and list the cycles to report on (`report_index?` + `AssessmentCyclePolicy::Scope`) | Tenant admins see every cycle; anyone else the cycles with a non-withdrawn participant in their subtree. The scope and `cohort?` must agree, and a policy test holds them together |
 
 **A forgotten person's record is closed to everyone, admins included.**
-`AssessmentPolicy#show?`, `EvidencePolicy#view_assessment?` and
-`PersonDevelopmentCommentPolicy#view_assessment?` ask `ForgottenSubjectRefusal`
+`AssessmentPolicy#show?`, `EvidencePolicy#index?` and
+`PersonDevelopmentCommentPolicy#index?` ask `ForgottenSubjectRefusal`
 before their own rules. The author of feedback about them can still withdraw it
 (`EvidencePolicy#withdraw?`). The lists follow the policy:
 

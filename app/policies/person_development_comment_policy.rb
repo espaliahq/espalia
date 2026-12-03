@@ -4,9 +4,10 @@
 #
 # Permission model:
 # - Index/show on the assessment: assessee + everyone in their manager
-#   hierarchy + tenant admin.
-# - Post (create): same as view — only viewers of the assessment may
-#   comment on it. Commenting on someone else's development without
+#   hierarchy + an active rating delegate + the recorded reporting manager
+#   while employed + tenant admin.
+# - Post (create): the same, less the recorded reporting manager outside
+#   the hierarchy, who reads only. Commenting on someone else's development without
 #   visibility into the assessment is not a valid scenario in the
 #   domain; conversation context follows the assessment's audience.
 # - Update: original author only. Admins do NOT override — editing
@@ -24,12 +25,13 @@
 #
 class PersonDevelopmentCommentPolicy < ApplicationPolicy
   include ForgottenSubjectRefusal
+  include RecordedRaterRead
 
   # @return [Boolean]
-  def index? = view_assessment?
+  def index? = read_comments?
 
   # @return [Boolean]
-  def show? = view_assessment?
+  def show? = read_comments?
 
   # @return [Boolean]
   def create? = view_assessment?
@@ -58,6 +60,10 @@ class PersonDevelopmentCommentPolicy < ApplicationPolicy
   end
 
   private
+
+  def read_comments?
+    view_assessment? || (person.present? && !subject_forgotten? && recorded_rater?)
+  end
 
   # The record may be a {PersonFrameworkAssignment} (collection-level) or
   # a {PersonDevelopmentComment} (member-level). Both expose `person_id` and

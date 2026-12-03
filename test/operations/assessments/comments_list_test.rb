@@ -159,5 +159,39 @@ class Operations::Assessments::CommentsListTest < ActiveSupport::TestCase
         end
       end
     end
+
+    context "as the recorded reporting manager outside the line" do
+      setup do
+        @rater_user = create(:user)
+        ActsAsTenant.with_tenant(@tenant) do
+          @rater = create(:person, tenant: @tenant, email: @rater_user.email, name: "Rater")
+          @rater_tu = create(:tenant_user, tenant: @tenant, user: @rater_user, person: @rater, role: :member)
+          create(:recorded_reporting_manager, tenant: @tenant, person_id: @person.id,
+            framework_id: @assignment.framework_id, manager_id: @rater.id)
+        end
+      end
+
+      should "list them" do
+        result = call_as_rater
+        assert_equal [ @parent_id, @l3_id ].sort, result[:comments].map { |c| c[:id] }.sort
+      end
+
+      should "refuse once they have left" do
+        ActsAsTenant.with_tenant(@tenant) { @rater.update!(status: "inactive") }
+        assert_raises(Pundit::NotAuthorizedError) { call_as_rater }
+      end
+    end
+  end
+
+  private
+
+  def call_as_rater
+    ActsAsTenant.with_tenant(@tenant) do
+      ctx = AuthorizationContext.new(user: @rater_user, tenant_user: @rater_tu, person: @rater)
+      Operations::Assessments::CommentsList.call(
+        context: ctx,
+        params: { assignment_id: @assignment.id, capability_stable_id: @cap.stable_id }
+      )
+    end
   end
 end
