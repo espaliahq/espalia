@@ -127,6 +127,24 @@ class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
       assert publication.reload.succeeded?
       assert_nil latest_notification
     end
+
+    should "not notify them when they leave while it publishes" do
+      publication = request_publication
+      person_id = @person.id
+      handler = Frameworks::CommandHandler.new
+      leave_then_publish = Object.new
+      leave_then_publish.define_singleton_method(:publish_version) do |*args|
+        Person.unscoped.where(id: person_id).update_all(status: "inactive")
+        handler.publish_version(*args)
+      end
+
+      Frameworks::CommandHandler.stub(:new, leave_then_publish) do
+        Frameworks::PublishVersionJob.perform_now(publication)
+      end
+
+      assert publication.reload.succeeded?
+      assert_nil latest_notification
+    end
   end
 
   context "a request that is no longer queued" do
