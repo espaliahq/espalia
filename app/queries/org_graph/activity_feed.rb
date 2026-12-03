@@ -150,7 +150,8 @@ class OrgGraph::ActivityFeed
   end
 
   # @return [Boolean] whether the reporting-line changes took too long to
-  #   read, so the page holds only the unit's groups
+  #   read, so page 1 holds only the unit's groups and a later page is
+  #   {#page_unavailable?}
   def lines_unavailable?
     return false if organisation?
 

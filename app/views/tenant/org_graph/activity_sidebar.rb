@@ -21,7 +21,6 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
   # Shown when the reporting-line changes took too long to read.
   LINES_UNAVAILABLE = "Reporting-line changes couldn't be loaded just now, so only this unit's own changes are listed."
 
-  # Shown in place of a later page when the reporting-line changes took too long to read.
   PAGE_UNAVAILABLE = "The reporting-line changes couldn't be read in time, so this page can't be shown."
 
   # @param feed [OrgGraph::ActivityFeed]

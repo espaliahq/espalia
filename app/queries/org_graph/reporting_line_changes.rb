@@ -142,7 +142,8 @@ class OrgGraph::ReportingLineChanges
     #{LINES},
     reached AS (#{REACHED})
     SELECT c.event_id, c.subject_id AS person_id, array_to_string(r.owner_ids, ',') AS owner_ids,
-      c.effective_from AS effective_on, c.learned_at, CAST(c.learned_at AS text) AS learned_key, c.provider
+      c.effective_from AS effective_on, CAST(c.effective_from AS text) AS effective_key, c.learned_at,
+      CAST(c.learned_at AS text) AS learned_key, c.provider
     FROM changes c
     LEFT JOIN reached r ON r.day = c.effective_from AND r.person_id = c.subject_id
     ORDER BY c.learned_at DESC, c.effective_from DESC, c.event_id, c.subject_id
@@ -197,7 +198,7 @@ class OrgGraph::ReportingLineChanges
   private
 
   def after(row)
-    { learned: row["learned_key"], effective: row["effective_on"].to_s, event: row["event_id"], subject: row["person_id"] }
+    { learned: row["learned_key"], effective: row["effective_key"], event: row["event_id"], subject: row["person_id"] }
   end
 
   def run(statement, **binds)
