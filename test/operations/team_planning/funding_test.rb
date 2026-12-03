@@ -55,6 +55,15 @@ class Operations::TeamPlanning::FundingTest < ActiveSupport::TestCase
                  read.values_at(:total, :funded, :unfunded)
   end
 
+  should "list a seat only a placeholder holds as open (#721)" do
+    hire = call(Operations::TeamPlanning::SetPlaceholderHire, plan_id: @plan_id, scenario_id: @q1, label: "Engineer", fte: 0.5)[:placeholder_id]
+    call(Operations::TeamPlanning::SetAssignment, plan_id: @plan_id, scenario_id: @q1, person_id: hire, placements: [ { position_id: @seat, allocation: 1 } ])
+    read = funding
+
+    assert_equal "open", read[:positions].sole[:draw_reason]
+    assert_equal [ "open" ], read[:budget_lines].flat_map { it[:positions] }.map { it[:draw_reason] }
+  end
+
   should "say it matched under position control until the plan sets budget_strictness" do
     assert_equal({ preset: "position_control", match: %w[role level cost_centre location], limit: "both", scope: "line" }, funding[:strictness])
   end
