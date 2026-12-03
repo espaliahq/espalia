@@ -433,8 +433,11 @@ class McpServerTest < ActionDispatch::IntegrationTest
       assert_includes listed.call, "assessment://#{grand_assignment.id}"
 
       @person.update!(status: "inactive")
+      post_mcp({ jsonrpc: "2.0", id: 303, method: "resources/list" })
 
-      assert_not_includes listed.call, "assessment://#{grand_assignment.id}"
+      assert_response :unauthorized
+      assert_equal({ "jsonrpc" => "2.0", "id" => nil,
+                     "error" => { "code" => -32603, "message" => "token error: membership_revoked" } }, json_body)
     end
 
     should "read a framework:// resource and return the Frameworks::Get payload" do

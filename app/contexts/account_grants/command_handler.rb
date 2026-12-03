@@ -70,12 +70,17 @@ class AccountGrants::CommandHandler
   # @return [AccountGrants::Aggregate]
   # @raise [AccountGrants::Aggregate::LastAdmin] when it would demote the last admin
   def set_role(account, role, set_by_id: nil, effective_on: nil)
-    @repository.with_grants do |grants|
+    grants = @repository.with_grants do |grants|
       hold_live_accounts
       AccountGrants::RoleReconciliation.new(ActsAsTenant.current_tenant, repository: @repository).reconcile(grants)
+      # Read without the people lock, so a person can leave as this commits.
+      # HrisSyncIssue.check_no_admin, after this and after every sync and
+      # sweep, finds a tenant left with no admitted admin from its state.
       grants.set_role(tenant_user_id: account.id, person_id: account.person_id, role:,
-                      effective_on: effective_on || today, set_by_id:)
+                      effective_on: effective_on || today, set_by_id:, admitted: TenantUser.admitted.pluck(:id))
     end
+    HrisSyncIssue.check_no_admin
+    grants
   end
 
   # Records the role of an account just inserted, in the transaction that
@@ -102,12 +107,14 @@ class AccountGrants::CommandHandler
   # @return [AccountGrants::Aggregate]
   # @raise [AccountGrants::Aggregate::LinkTaken] when the account or the person is linked elsewhere
   # @raise [AccountGrants::Aggregate::PersonForgotten] when the person was forgotten
+  # @raise [AccountGrants::Aggregate::PersonLeft] when the person has left
   def link_account(account, person, match:, linked_by_id: nil)
     ActiveRecord::Base.transaction do
       hold_person(person.id)
       @repository.with_grants do |grants|
         release_destroyed_links(grants, account.id, person.id)
         raise AccountGrants::Aggregate::PersonForgotten, "a forgotten person can't be linked" if forgotten?(person.id)
+        raise AccountGrants::Aggregate::PersonLeft, "a person who has left can't be linked" if left?(person.id)
 
         grants.link_account(tenant_user_id: account.id, person_id: person.id, effective_on: today,
                             linked_by_id:, match: match.to_s)
@@ -132,7 +139,7 @@ class AccountGrants::CommandHandler
       hold_live_accounts
       AccountGrants::RoleReconciliation.new(ActsAsTenant.current_tenant, repository: @repository).reconcile(grants)
       linked = TenantUser.where(person_id:).order(:id).pluck(:id)
-      grants.ensure_an_admin_outlives!(linked)
+      grants.ensure_an_admin_outlives!(linked, admitted: admitted_before_forgetting(person_id, linked))
       ids = (linked | grants.accounts_of(person_id)).sort
       linked.each do |id|
         next if grants.person_of(id) == person_id
@@ -167,6 +174,15 @@ class AccountGrants::CommandHandler
   end
 
   private
+
+  # The caller stamps the person forgotten before unlinking, so their own
+  # accounts are judged by whether they had left, as before that stamp.
+  def admitted_before_forgetting(person_id, linked)
+    # Other people's rows aren't locked here, as {#set_role}'s read isn't;
+    # HrisSyncIssue.check_no_admin catches what that lets through.
+    admitted = TenantUser.admitted.pluck(:id)
+    Person.unscoped.where(id: person_id, status: "active").exists? ? admitted | linked : admitted
+  end
 
   # Lock order: the person's row, then the grants stream, then tenant_users
   # rows. A forget takes the person's row, then the grants lock in
@@ -213,6 +229,8 @@ class AccountGrants::CommandHandler
   end
 
   def forgotten?(person_id) = Person.unscoped.where(id: person_id).where.not(forgotten_at: nil).exists?
+
+  def left?(person_id) = Person.unscoped.where(id: person_id).where.not(status: Person::ADMITTED[:status]).exists?
 
   def today
     ActsAsTenant.current_tenant.today

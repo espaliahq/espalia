@@ -47,7 +47,7 @@ module Impersonatable
 
     tenant = ActsAsTenant.current_tenant
     @real_tenant_user = ActsAsTenant.without_tenant do
-      tu = current_user&.tenant_users&.find_by(tenant: tenant)
+      tu = current_user&.admitted_tenant_users&.find_by(tenant: tenant)
       begin
         auto_link_person(tu) if tu&.person_id.nil?
       rescue StandardError => e

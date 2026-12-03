@@ -117,9 +117,12 @@ class LoginAddressRepair
     Person.unscoped.where(forgotten_at: nil).where("lower(email) = ?", login.email).where.not(id: linked.map(&:person_id)).exists?
   end
 
+  # Would clearing this login leave a tenant with no admin who can act? Every
+  # admin membership of the login counts, since a clear leaves its role behind
+  # with no person; the other admins count only when admitted.
   def leaves_no_admin?(login)
     TenantUser.where(user_id: login.id, role: :admin).pluck(:tenant_id).any? do |tenant_id|
-      TenantUser.where(tenant_id:, role: :admin).where.not(user_id: login.id).includes(:user)
+      TenantUser.admitted.where(tenant_id:, role: :admin).where.not(user_id: login.id).includes(:user)
         .none? { usable?(it.user) }
     end
   end

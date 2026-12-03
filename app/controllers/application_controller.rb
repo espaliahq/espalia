@@ -320,7 +320,7 @@ class ApplicationController < ActionController::Base
   # @return [String] redirect path
   def after_sign_in_path_for(resource)
     # Use without_tenant — no tenant is set yet at sign-in time.
-    first_membership = ActsAsTenant.without_tenant { resource.tenant_users.first }
+    first_membership = ActsAsTenant.without_tenant { resource.admitted_tenant_users.first }
     session[:current_tenant_id] = first_membership.tenant_id if first_membership
     stored_location_for(resource) || root_path
   end

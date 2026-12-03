@@ -38,7 +38,7 @@ class SlackDeliveryMethod < Noticed::DeliveryMethod
   # @return [String, nil]
   def resolve_slack_user_id(tenant)
     membership = ActsAsTenant.with_tenant(tenant) do
-      TenantUser.find_by(user_id: recipient.id)
+      TenantUser.admitted.find_by(user_id: recipient.id)
     end
     return nil if membership.nil?
     return membership.slack_user_id if membership.slack_user_id.present?
