@@ -231,6 +231,17 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     assert_nil drawer.at_css("input[name='parent_id']")
   end
 
+  should "not turn a parent that isn't a plain value into a move to the top" do
+    declare_fresh(:checkout, { @org[:squad] => "Group" })
+
+    [ { x: "y" }, [ @org[:platform] ] ].each do |value|
+      get new_tenant_org_unit_structure_move_path(@org[:payments]), params: { parent_id: value }
+
+      assert_includes drawer.text, "Payments can't move into another structure from here."
+      assert_nil drawer.at_css("input[name='parent_id']")
+    end
+  end
+
   should "move a unit that declares a structure into another, saying it keeps its own (#521)" do
     declare_fresh(:checkout, { @org[:squad] => "Group" })
     declare_fresh(:platform, [ "Tribe" ])

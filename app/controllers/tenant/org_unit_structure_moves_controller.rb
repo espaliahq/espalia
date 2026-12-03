@@ -24,7 +24,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
     render_drawer do |overview, rights|
       Views::Tenant::OrgGraph::StructureMoveStep.new(unit: @unit, overview:, rights:, effective_on: step_date,
                                                      alert: flash[:drawer_alert], parent: overview.unit(parent_id),
-                                                     to_top: parent_id.nil?, carried: carried_choices)
+                                                     to_top: params[:parent_id].blank?, carried: carried_choices)
     end
   end
 
