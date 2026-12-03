@@ -86,6 +86,16 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  should "keep the date a move with a malformed parent was made on" do
+    declare_fresh(:checkout, { @org[:squad] => "Group" })
+    yesterday = Date.current.prev_day.iso8601
+
+    post tenant_org_unit_structure_move_path(@org[:payments]), params: { parent_id: { x: "y" }, effective_on: yesterday }
+
+    assert_redirected_to edit_tenant_org_unit_path(@org[:payments], on: yesterday)
+    assert_equal "Choose a unit to move Payments into.", flash[:drawer_alert]
+  end
+
   should "keep a refused move to the top on its step" do
     declare_fresh(:checkout, { @org[:squad] => "Group" })
     group = overview.structures.fetch(@org[:checkout]).sole

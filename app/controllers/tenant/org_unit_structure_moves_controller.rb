@@ -40,8 +40,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   rescue *FAILURES => e
     # Back on the move step, a parent read as absent would offer a move to the top.
     if parent_id.nil? && params[:parent_id].present?
-      return redirect_to edit_tenant_org_unit_path(@unit, on: drawer_on, **comparison_params),
-                         flash: { drawer_alert: "Choose a unit to move #{@unit.name} into." }
+      return redirect_to drawer_path, flash: { drawer_alert: "Choose a unit to move #{@unit.name} into." }
     end
 
     redirect_to new_tenant_org_unit_structure_move_path(@unit, parent_id:, on: effective_on,

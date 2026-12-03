@@ -151,7 +151,7 @@ class Tenant::OrgGraphWriteParamsTest < ActionDispatch::IntegrationTest
       get tenant_org_graph_path
     end
 
-    should "refuse a write before reading its values, plain or not, and write nothing" do
+    should "refuse a member's writes, and write nothing" do
       before = events
       [ [ :post, tenant_org_unit_structure_move_path(@org[:platform]), { parent_id: { x: "y" }, effective_on: today } ],
         [ :post, tenant_org_unit_members_path(@org[:checkout]), { person_ids: [ @org[:ezra].id ], effective_on: [ "zz9" ] } ],
