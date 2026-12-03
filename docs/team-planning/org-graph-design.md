@@ -466,10 +466,12 @@ that takes over restates it. Before the dated walk, it narrows the changes to pe
 above anyone who ever owned the unit or a unit ever above it, visiting each once. The dated
 walk runs once a day, not once a change: the units above, their owners and each owner's line
 as held that day. So a reorganisation that changes thousands of managers on one day is one
-walk a statement. Each statement reads the next candidates the page needs, as many as the page holds, after
-the last one the statement before it read, and walks only their days. A change learned
-between two statements sorts ahead of both, so none is read twice or skipped. The dated walks stop at
-a cycle and at 64 steps. The statements share 2 seconds, each getting what is left, and none
+walk a statement. Each statement reads the next candidates the page needs, as many as the
+page holds, after the last one the statement before it read, and walks only their days. A
+change learned between two statements sorts ahead of both, so the read neither repeats nor
+skips a change. Each statement reads the knowledge current when it runs, so a backdated
+correction committed mid-read can move an older change across the cursor; it shows correctly
+on the next load. The dated walks stop at a cycle and at 64 steps. The statements share 2 seconds, each getting what is left, and none
 starts once they are spent. Past that, the first page lists the unit's groups without
 reporting-line changes, says they couldn't be loaded and offers no older page; over MCP,
 `reporting_lines_unavailable` is true and `next_page` false. A later page can't be cut without them, so it shows no entries, only that notice and a

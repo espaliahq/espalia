@@ -14,13 +14,15 @@
 # costs only an index scan. One pass over those people's manager periods finds
 # each change, the manager before it and when it was first learned. A
 # statement keeps the next {limit} of those candidates after the last one the
-# one before it kept, so each returns at most {limit} rows, and a manager
-# change learned between two of them sorts ahead of both and is neither read
-# twice nor skipped over. The dated walk then runs once a day of those
-# candidates, not once a change: the units above, their owners and each
-# owner's line as held that day, which a change reached when its person is on
-# the line. So a reorganisation on one day is one walk a statement. A walk
-# stops at a cycle and at {MAX_DEPTH} steps.
+# one before it kept, so each returns at most {limit} rows. A change learned
+# between two of them sorts ahead of both, so the read neither repeats nor
+# skips a change. Each statement reads the knowledge current when it runs, so
+# a backdated correction committed mid-read can move an older change across
+# the cursor; it shows correctly on the next load. The dated walk then runs
+# once a day of those candidates, not once a change: the units above, their
+# owners and each owner's line as held that day, which a change reached when
+# its person is on the line. So a reorganisation on one day is one walk a
+# statement. A walk stops at a cycle and at {MAX_DEPTH} steps.
 #
 # A change is a new manager, or none where there was one: a person's first
 # named manager, even after periods recorded with none, or the same manager
