@@ -2,7 +2,7 @@
 
 Use this to move a tenant's framework assignments, role and level moves, offboarding and reporting managers from the HRIS sync to the Org Graph (story 9.1). Afterwards `OrgGraph::SyncHandlers::PersonDevelopmentFeed` reconciles a person's Person Development stream on every change to their title, level, manager or employment, and `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone after each sync and once a day. The sync itself assigns, moves and offboards no one, and refuses a tenant that is not fed.
 
-Only HRIS-held people are placed. Someone Espalia holds keeps the assignment people gave them, and the feed records their reporting manager from the Org Graph.
+Only HRIS-held people are placed. Someone Espalia holds keeps the assignment people gave them, and the feed records their reporting manager from the Org Graph. The cut-over neither lists them nor issues anything for them: the sweep that follows it brings their reporting managers into line, as it does in every fed tenant.
 
 ## Before you start
 
