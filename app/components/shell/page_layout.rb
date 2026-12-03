@@ -207,7 +207,7 @@ class Components::Shell::PageLayout < Components::Base
   end
 
   # Returns an assessment nav link if the current user has an open assessment cycle
-  # or has direct reports with framework assignments (manager view).
+  # or has anyone below them in the line with a framework assignment.
   # Links directly to the assessment when exactly one own cycle exists and no
   # report assignments, otherwise to the index.
   #
@@ -229,7 +229,7 @@ class Components::Shell::PageLayout < Components::Base
              "AND assessment_cycle_enrollments.person_id = person_framework_assignments.person_id " \
              "AND assessment_cycle_enrollments.status <> 'withdrawn'")
       .distinct
-    has_report_assignments = person.direct_reports.remembered
+    has_report_assignments = person.line_below
       .where(id: PersonFrameworkAssignment.select(:person_id))
       .exists?
 

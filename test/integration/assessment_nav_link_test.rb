@@ -29,6 +29,20 @@ class AssessmentNavLinkTest < ActionDispatch::IntegrationTest
     assert_select "nav a[href='/assessments']", text: "Assessments"
   end
 
+  should "lead a skip-level manager with a report's assessment to the index" do
+    skip_level_user = create(:user)
+    ActsAsTenant.with_tenant(@tenant) do
+      skip_level = create(:person, tenant: @tenant, email: skip_level_user.email)
+      create(:tenant_user, tenant: @tenant, user: skip_level_user, person: skip_level)
+      @report.manager.update!(manager: skip_level)
+    end
+    sign_in skip_level_user
+
+    get root_path
+
+    assert_select "nav a[href='/assessments']", text: "Assessments"
+  end
+
   should "lead straight to the manager's own assessment once their only report is forgotten" do
     @report.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
 
