@@ -1418,13 +1418,13 @@ class OrgGraph::StructureAggregate
   end
 
   # A day without rules of its own is judged by today's structure above, which the declaring unit must have joined.
-  def ensure_ruled_from_above!(structure_unit_id, days)
+  def ensure_ruled_from_above!(structure_unit_id, days, until_on: nil)
     gaps = structure_unit_id ? days.reject { declared_on?(structure_unit_id, it) } : []
     return if gaps.empty?
 
     above = structure_in_force(structure_unit_id)
-    ensure_joined!(structure_unit_id, above, gaps.min)
-    ensure_ruled_from_above!(above, gaps)
+    ensure_joined!(structure_unit_id, above, gaps.min, until_on:)
+    ensure_ruled_from_above!(above, gaps, until_on:)
   end
 
   # Before its first declaration a structure has no rules to judge a change by.
@@ -1823,7 +1823,7 @@ class OrgGraph::StructureAggregate
     later = [ *rule_days, *kind_change_days(unit_id, parent_id) ]
             .select { it > on && (until_on.nil? || it < until_on) }
     days = [ on, *later ].uniq.sort
-    ensure_ruled_from_above!(structure_unit_id, days)
+    ensure_ruled_from_above!(structure_unit_id, days, until_on:)
     days.each do |day|
       level_id = kind_on(unit_id, day) if unit_id
       seated = parent_id && !(parent_id == structure_unit_id && declared_on?(parent_id, day))

@@ -74,6 +74,7 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
   context "a change dated while a nested structure stands withdrawn" do
     setup do
       @pocket = create_unit("Pocket", @squad, parent_id: @core)
+      @nook = create_unit("Nook", @squad, parent_id: @core)
       x, y, x2, y2 = Array.new(4) { SecureRandom.uuid_v7 }
       as_tenant do
         @admin.declare_structure(@core, levels: [ { level_id: x, name: "X", parent_level_ids: [], top: true },
@@ -107,6 +108,34 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
       error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 4) } }
       assert_equal "Core joined Payments's structure on #{@today + 6}, so date the change then or later", error.message
     end
+
+    context "for a placement a later move ends" do
+      should "not answer to where the declaring unit went after the placement ended" do
+        as_tenant do
+          @admin.move_unit(@till, @nook, effective_on: @today + 5)
+          leave_and_come_back
+          @admin.move_unit(@till, @pocket, effective_on: @today + 4)
+        end
+
+        moved = event_store.read.of_type(OrgGraph::Events::UnitMoved).backward.first
+        assert_equal [ @till, @pocket, (@today + 4).iso8601 ], moved.data.values_at(:unit_id, :parent_id, :effective_on)
+      end
+
+      should "be refused while the declaring unit sat in another structure during the placement" do
+        as_tenant do
+          @admin.move_unit(@till, @nook, effective_on: @today + 7)
+          leave_and_come_back
+        end
+
+        error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 4) } }
+        assert_equal "Core joined the organisation's structure on #{@today + 8}, so date the change then or later", error.message
+      end
+    end
+  end
+
+  def leave_and_come_back
+    @admin.move_unit(@core, @payments, effective_on: @today + 6, conversion: { @tribe => @group })
+    @admin.move_unit(@core, nil, effective_on: @today + 8, conversion: { @group => @tribe })
   end
 
   should "refuse a move straight beneath a declaring unit dated before its first declaration, naming that day" do
