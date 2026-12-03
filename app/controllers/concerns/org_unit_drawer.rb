@@ -40,6 +40,10 @@ module OrgUnitDrawer
   # refused, so every choice stays made ([#526](https://github.com/espaliahq/espalia/issues/526)).
   def carried_choices = params.to_unsafe_h.slice("conversion", "names")
 
+  # The type each held type becomes, keyed by the held type. Anything but a
+  # set of choices (`conversion=x`) reads as none.
+  def conversion = params[:conversion].then { it.is_a?(ActionController::Parameters) ? it.to_unsafe_h : {} }
+
   def drawer_path = edit_tenant_org_unit_path(@unit, on: drawer_on, **comparison_params)
 
   # The date a drawer step opens with: the one carried in, or today.

@@ -31,8 +31,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   # POST /tenant/org_graph/units/:org_unit_id/structure_move
   def create
     authorize :org_graph, :show_units?
-    conversion = params.fetch(:conversion, {}).to_unsafe_h
-    notice = moved_notice(OrgGraph::UnitsOverview.new(selected_unit_id: @unit.id), conversion)
+    notice = moved_notice(OrgGraph::UnitsOverview.new(selected_unit_id: @unit.id))
     # Raw, so a malformed parent is refused: a nil one moves the unit to the top.
     Operations::OrgGraph::MoveUnit.call(context: pundit_user, params: with_date(
       unit_id: @unit.id, parent_id: params[:parent_id].presence, conversion:
@@ -49,7 +48,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   def parent_id = plain_param(:parent_id)
 
   # Read before the move, so it names the structure and the types it moved into.
-  def moved_notice(overview, conversion)
+  def moved_notice(overview)
     parent = overview.unit(parent_id)
     return "Moved." if parent_id && parent.nil?
 

@@ -42,6 +42,20 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  should "answer a structure step's write when its conversion isn't a set of choices" do
+    declare_fresh(:checkout, { @org[:squad] => "Group" })
+    [ "x", [ "x" ] ].each do |value|
+      post tenant_org_unit_structure_declaration_path(@org[:platform]), params: { start: "copy", conversion: value }
+      assert_response :redirect
+
+      post tenant_org_unit_structure_move_path(@org[:platform]), params: { parent_id: @org[:checkout], conversion: value }
+      assert_response :redirect
+
+      post tenant_org_unit_structure_withdrawal_path(@org[:checkout]), params: { conversion: value }
+      assert_response :redirect
+    end
+  end
+
   should "refuse a move whose parent or date isn't a plain value, and leave the unit where it is" do
     [ { x: "y" }, [ "zz9" ] ].product([ { parent_id: @org[:checkout] }, {} ]).each do |value, base|
       params = base.key?(:parent_id) ? base.merge(effective_on: value) : { parent_id: value }

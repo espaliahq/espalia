@@ -24,8 +24,4 @@ class Tenant::OrgUnitStructureWithdrawalsController < ApplicationController
     redirect_to new_tenant_org_unit_structure_withdrawal_path(@unit, on: effective_on, **comparison_params),
                 flash: { drawer_alert: readable(e.message) }
   end
-
-  private
-
-  def conversion = params.fetch(:conversion, {}).to_unsafe_h
 end
