@@ -162,10 +162,13 @@ class Views::Plans::BudgetTabTest < ActiveSupport::TestCase
     assert_no_match(/\bOver\b/, total.at_css("[data-budget-line='#{PLATFORM}'] .flex").text)
   end
 
+  def drew(differs_on: []) = [ { budget_line_id: PLATFORM, share: "1", held: true, differs_on:, variance: [] } ]
+
   should "say under a drawn position how its line was chosen: set in this step or an earlier one, or on its leaver's country alone" do
     tab = render_tab(budget: budget(lines: [ line(PLATFORM, remaining: "27000") ]), map: MAP, funded_here: Set[SEAT],
+                     lines: [ described(PLATFORM, cost_centre: "Platform").merge(location: "Mu") ],
                      funding: funding(draws: { PLATFORM => [ SEAT, SHORT ] },
-                                      located: { SEAT => { source: "set" }, SHORT => { location: "Mu", location_source: "leaver" } }))
+                                      located: { SEAT => { source: "set" }, SHORT => { location: "Mu", location_source: "leaver", draws: drew } }))
     earlier = render_tab(budget: budget(lines: [ line(PLATFORM, remaining: "27000") ]), map: MAP,
                          funding: funding(located: { SEAT => { source: "set", location: "Mu", location_source: "leaver" } }))
     matched = render_tab(budget: budget(lines: [ line(PLATFORM, remaining: "27000") ]), map: MAP,
@@ -175,5 +178,16 @@ class Views::Plans::BudgetTabTest < ActiveSupport::TestCase
     assert_equal "Matched on the leaver's country, Mu", tab.at_css("[data-budget-draw='#{SHORT}'] [data-budget-draw-how]").text
     assert_equal "Set in an earlier step", earlier.at_css("[data-budget-draw='#{SEAT}'] [data-budget-draw-how]").text
     assert_nil matched.at_css("[data-budget-draw-how]"), "a match on the person in post needs no saying"
+  end
+
+  should "not credit the leaver's country for a line that states no location, or one whose location the strictness rule let differ" do
+    leaver = { SEAT => { location: "Mu", location_source: "leaver", draws: drew } }
+    anywhere = render_tab(budget: budget(lines: [ line(PLATFORM, remaining: "27000") ]), map: MAP, funding: funding(located: leaver))
+    elsewhere = render_tab(budget: budget(lines: [ line(PLATFORM, remaining: "27000") ]), map: MAP,
+                           lines: [ described(PLATFORM, cost_centre: "Platform").merge(location: "Atlantis") ],
+                           funding: funding(located: { SEAT => { location: "Mu", location_source: "leaver", draws: drew(differs_on: %w[location]) } }))
+
+    assert_nil anywhere.at_css("[data-budget-draw-how]")
+    assert_nil elsewhere.at_css("[data-budget-draw-how]")
   end
 end
