@@ -173,13 +173,14 @@ class PersonTest < ActiveSupport::TestCase
       assert_nil stale.ensure_user!
     end
 
-    should "return the account a person here holds when no tenant is set" do
+    should "return the account a person here holds from a copy read before another tenant was set" do
       person = create(:person, tenant: @tenant)
       user = create(:user)
       create(:tenant_user, tenant: @tenant, user:, person:)
-      ActsAsTenant.current_tenant = nil
+      loaded = Person.find(person.id).tap(&:user)
+      ActsAsTenant.current_tenant = create(:tenant)
 
-      assert_equal user, person.reload.ensure_user!
+      assert_equal user, loaded.ensure_user!
     end
 
     should "not provision from a copy loaded before they left" do
