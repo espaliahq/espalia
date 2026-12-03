@@ -24,6 +24,34 @@ class Slack::IdentityTest < ActiveSupport::TestCase
     assert_equal "U_NEW", @giver_tu.reload.slack_user_id
   end
 
+  context "once the person has left" do
+    setup { ActsAsTenant.with_tenant(@tenant) { @giver.update_column(:status, "inactive") } }
+
+    should "act as no one by the cached Slack id" do
+      identity = Slack::Identity.resolve(team_id: TEAM_ID, slack_user_id: "U_JORDAN", client: SlackFixture::FakeClient.new(emails: { "U_JORDAN" => "jordan@example.com" }))
+
+      assert_not identity.member?
+      assert_not identity.can_give?
+    end
+
+    should "act as no one by email" do
+      ActsAsTenant.with_tenant(@tenant) { @giver_tu.update_column(:slack_user_id, nil) }
+      identity = Slack::Identity.resolve(team_id: TEAM_ID, slack_user_id: "U_NEW", client: SlackFixture::FakeClient.new(emails: { "U_NEW" => "jordan@example.com" }))
+
+      assert_not identity.member?
+      assert_not identity.can_give?
+      assert_nil @giver_tu.reload.slack_user_id
+    end
+  end
+
+  should "act as no one for a Person without an account who has left" do
+    ActsAsTenant.with_tenant(@tenant) { @newcomer.update_column(:status, "inactive") }
+    identity = Slack::Identity.resolve(team_id: TEAM_ID, slack_user_id: "U_NIA", client: SlackFixture::FakeClient.new(emails: { "U_NIA" => "newcomer@example.com" }))
+
+    assert_not identity.person_only?
+    assert_not identity.can_give?
+  end
+
   should "never match a membership on a blank Slack id" do
     create(:tenant_user, tenant: @tenant, user: create(:user), role: :member, slack_user_id: nil) # a member with no cached id
     with_fake_slack do
