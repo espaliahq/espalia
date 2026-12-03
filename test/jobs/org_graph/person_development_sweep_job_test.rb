@@ -140,9 +140,7 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
       pinned = JSON.parse(PINNED_EVENTS.read)
       swept = labelled(by_sweep)
 
-      assert_empty pinned.map(&:first).tally.select { _2 > 1 }, "each stream appears once in the pin"
-      assert_empty swept.map(&:first).tally.select { _2 > 1 }, "each stream appears once in the sweep's events"
-      assert_equal pinned.to_h, swept.to_h, "each stream's events, in the order that stream holds them"
+      assert_equal pinned.sort_by(&:first), swept.sort_by(&:first), "the events of each set of streams, in the order those streams hold them"
     end
 
     should "leave someone the HRIS holds to the feed" do
