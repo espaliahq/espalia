@@ -204,4 +204,37 @@ class PersonDevelopment::AsyncHandlers::EvidenceRequestNotifierTest < ActiveSupp
     titles = @peer_user.notifications.reload.map(&:inbox_title)
     assert_not titles.any? { |t| t.start_with?("Reminder:") }, "reminder should be dropped: #{titles}"
   end
+
+  context "a person who has left" do
+    should "not be asked as the requestee, signed in or not" do
+      gone = create(:person, tenant: @tenant, name: "Gone", email: "gone@example.com", status: "inactive")
+      @peer.update!(status: "inactive")
+
+      assert_no_difference [ "User.count", "TenantUser.count", "Noticed::Notification.count" ] do
+        perform_enqueued_jobs do
+          [ @peer, gone ].each do |requestee|
+            @handler.request_evidence(@assessee.id, @framework_id, SecureRandom.uuid_v7,
+              requested_by_id: @assessee.id, requestee_person_id: requestee.id,
+              capability_stable_id: SecureRandom.uuid_v7, level_ordinal: 2)
+          end
+        end
+      end
+    end
+
+    should "not be told as the requester that the request was answered" do
+      id = request!
+      evidence_id = SecureRandom.uuid_v7
+      @handler.record_evidence(@assessee.id, @framework_id, evidence_id,
+        capability_stable_id: SecureRandom.uuid_v7, level_ordinal: 2, source: "peer",
+        evidence_type: "peer_feedback", content: "Paired on the incident", author_id: @peer.id, valence: "demonstrated")
+      @assessee.update!(status: "inactive")
+
+      perform_enqueued_jobs do
+        @handler.respond_to_evidence_request(@assessee.id, @framework_id, id,
+          evidence_id: evidence_id, responded_by_id: @peer.id)
+      end
+
+      assert_empty @assessee_user.notifications.reload
+    end
+  end
 end

@@ -203,7 +203,8 @@ shared by web, MCP and Slack:
   cell.
   Both notifiers share `AssessmentNotificationRecipients` with the comment
   notifier (manager side, dedup on retry, provisioning a never-signed-in
-  recipient).
+  recipient). `Person#ensure_user!` gives no account for a person who has
+  left, so no notifier reaches them, whether recipient, manager or delegate.
 
 **On the web**:
 
