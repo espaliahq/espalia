@@ -131,6 +131,16 @@ class Plans::FundingsControllerTest < ActionDispatch::IntegrationTest
       assert_redirected_to root_path
       assert_equal "derived", funding[:source]
     end
+
+    should "read that a funding was set in this step, as an editor does" do
+      ActsAsTenant.with_tenant(@tenant) do
+        call(Operations::TeamPlanning::SetPositionFunding, @editor, plan_id: @plan_id, scenario_id: @q1, position_id: @position,
+                                                                    draws: [ { budget_line_id: @platform } ])
+      end
+      get budget_plan_path(@plan_id, scenario: @q1)
+
+      assert_select "[data-budget-draw-how]", text: "Set in this step"
+    end
   end
 
   should "give someone outside the plan a 404, even a tenant admin" do
