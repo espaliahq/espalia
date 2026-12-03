@@ -69,14 +69,15 @@ class TeamPlanning::Funding
   # @!attribute position [TeamPlanning::Baseline::Position]
   # @!attribute fte [Rational]
   # @!attribute cost_centre [TeamPlanning::PositionCostCentres::Resolved]
-  # @!attribute location [String, nil] the country it matched on: an occupant's, else a leaver's it replaces
+  # @!attribute location [String, nil] the country it matched on, by {TeamPlanning::SeatLocation}
+  # @!attribute location_source [String, nil] whose country that is: "leaver", "occupant", or nil with none
   # @!attribute draw_reason [String] a {DRAW_ORDER} entry, why it draws where it does in each line
   # @!attribute starts_on [Date] the first day it is held in the period
   # @!attribute source [String] "set" by a PositionFundingSet, or "derived"
   # @!attribute draws [Array<Draw>]
   # @!attribute matching_ids [Array<String>] for a derived position, the lines that tied for most specific
   # @!attribute reason [String, nil] a {REASONS} key when any of it is unfunded
-  Funded = Data.define(:position, :fte, :cost_centre, :location, :draw_reason, :starts_on, :source, :draws, :matching_ids, :reason) do
+  Funded = Data.define(:position, :fte, :cost_centre, :location, :location_source, :draw_reason, :starts_on, :source, :draws, :matching_ids, :reason) do
     # @return [Rational] the part of the position its held draws fund
     def funded_share = draws.select(&:held).sum(0r, &:share)
 
@@ -165,7 +166,9 @@ class TeamPlanning::Funding
     first_held = first_held(position)
     return if first_held > @period.end
 
-    funded = Funded.new(position:, fte: Rational(position.fte.to_s), cost_centre: @cost_centres.of(position), location: location_of(position),
+    located = seat_locations.of(position)
+    funded = Funded.new(position:, fte: Rational(position.fte.to_s), cost_centre: @cost_centres.of(position), location: located.country,
+                        location_source: located.source,
                         draw_reason: draw_reason(position), starts_on: first_held.clamp(@period.begin, @period.end), source: "derived",
                         draws: [], matching_ids: [], reason: nil)
     set = @map.fundings[position.id]
@@ -217,13 +220,7 @@ class TeamPlanning::Funding
 
   def key(dimension, value) = dimension == "location" ? PayBand.location_key(value) : value
 
-  def occupants = @occupants ||= @map.occupants
-
   def backfills = @backfills ||= @map.backfills
-
-  def people = @people ||= @map.people.index_by(&:id)
-
-  def departed_countries = @departed_countries ||= @map.departed.to_h { [ it.person_id, it.country ] }
 
   def draw_reason(position)
     return "filled" if in_post?(position)
@@ -242,17 +239,13 @@ class TeamPlanning::Funding
     parts.map { |_, _, start| start.counts_from || @period.begin }.min || @period.begin
   end
 
-  def in_post?(position) = occupants.fetch(position.id, []).any? { |person, _| !person.placeholder? }
+  def in_post?(position) = seat_locations.in_post?(position)
+
+  def seat_locations = @seat_locations ||= TeamPlanning::SeatLocation.new(@map)
 
   # A placeholder is a planned hire, so a seat it holds takes its head as the
   # open seat it is until then.
   def openings
     @openings ||= TeamPlanning::SeatStart.openings(@map.with(people: @map.people.reject(&:placeholder?))).group_by { |position, _, _| position.id }
-  end
-
-  def location_of(position)
-    held = occupants.fetch(position.id, []).sort_by { |person, place| [ -place.allocation.to_f, person.id ] }.map(&:first)
-    replaced = backfills.fetch(position.id, []).map { people[it]&.country || departed_countries[it] }
-    (held.map(&:country) + replaced).find(&:present?)
   end
 end
