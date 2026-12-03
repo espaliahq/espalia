@@ -19,7 +19,7 @@ class RecordedManagerFollowsTheLineTest < ActiveSupport::TestCase
       FROM person_framework_assignments a
       JOIN people p ON p.id = a.person_id AND p.tenant_id = a.tenant_id
       JOIN tenants t ON t.id = a.tenant_id
-      JOIN recorded_reporting_managers r ON r.tenant_id = a.tenant_id AND r.person_id = a.person_id AND r.framework_id = a.framework_id
+      LEFT JOIN recorded_reporting_managers r ON r.tenant_id = a.tenant_id AND r.person_id = a.person_id AND r.framework_id = a.framework_id
       WHERE p.status = 'active' AND p.forgotten_at IS NULL AND r.manager_id IS DISTINCT FROM p.manager_id
     ) x GROUP BY reason ORDER BY reason
   SQL
@@ -47,12 +47,14 @@ class RecordedManagerFollowsTheLineTest < ActiveSupport::TestCase
       end
       @ada = hris_held("ada")
       @eve = hris_held("eve")
+      @fay = hris_held("fay")
       @carol = espalia_held(manager_id: @lead.id)
       @dee = espalia_held(manager_id: @lead.id)
 
       assign(@ada, @framework, @e5)
       assign(@ada, @other, @d1, manager: @former)
       assign(@eve, @framework, @e5)
+      assign(@fay, @framework, @e5, manager: nil)
       assign(@carol, @framework, @e5, manager: @former)
       assign(@dee, @framework, @e5)
       @people.change_manager(@dee.id, nil, **ESPALIA)
@@ -64,10 +66,10 @@ class RecordedManagerFollowsTheLineTest < ActiveSupport::TestCase
   end
 
   should "find every recorded manager matching the row after the date and one sweep, and a second sweep does nothing" do
-    assert_equal({ "awaiting_date_or_sweep" => 1, "espalia_held" => 2, "outside_mapped_framework" => 1 }, differing)
+    assert_equal({ "awaiting_date_or_sweep" => 2, "espalia_held" => 2, "outside_mapped_framework" => 1 }, differing)
 
     travel_to(Date.current + 10) do
-      assert_equal({ @tenant.id => { record_manager: 3, clear_manager: 1 } }, OrgGraph::PersonDevelopmentDailySweepJob.perform_now)
+      assert_equal({ @tenant.id => { record_manager: 4, clear_manager: 1 } }, OrgGraph::PersonDevelopmentDailySweepJob.perform_now)
       assert_empty differing
       assert_equal({ @tenant.id => {} }, OrgGraph::PersonDevelopmentDailySweepJob.perform_now)
     end
@@ -91,7 +93,7 @@ class RecordedManagerFollowsTheLineTest < ActiveSupport::TestCase
 
   def assign(person, framework, level, manager: @lead)
     @development.assign_to_framework(person.id, framework.framework_id, level.role_id, level.level_id)
-    @development.record_reporting_manager(person.id, framework.framework_id, manager.id)
+    @development.record_reporting_manager(person.id, framework.framework_id, manager.id) if manager
   end
 
   def as_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
