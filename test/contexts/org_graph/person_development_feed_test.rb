@@ -109,10 +109,79 @@ class OrgGraph::PersonDevelopmentFeedTest < ActiveSupport::TestCase
     end
   end
 
-  should "leave someone Espalia holds alone" do
-    as_tenant { @ada.update_columns(hris_source: nil) }
+  should "record the manager in every framework the person is assigned in, placing them only in the mapped one" do
+    reconcile(@ada)
+    other = as_tenant do
+      create(:framework_state).tap do |framework|
+        role = create(:framework_role, code: "D", name: "Designer")
+        level = create(:framework_level, role_id: role.role_id, ordinal: 1, code: "D1", title: "Designer")
+        @development.assign_to_framework(@ada.id, framework.framework_id, role.role_id, level.level_id)
+        @other_level = level.level_id
+      end
+    end
+    as_tenant { @people.change_level(@ada.id, "6", **HIBOB) }
 
+    assert_equal %i[change_level record_manager], reconcile(@ada)
+    assert_equal [ @e6.level_id, @lead.id ], [ held(@ada).level_id, held(@ada).manager_id ]
+    in_other = as_tenant { @development.load(@ada.id, other.framework_id) }
+    assert_equal [ @other_level, @lead.id ], [ in_other.level_id, in_other.manager_id ]
     assert_empty reconcile(@ada)
+  end
+
+  context "for someone Espalia holds" do
+    setup do
+      as_tenant do
+        @carol = create(:person, tenant: @tenant, hris_source: nil)
+        @people.record_person(@carol.id, provider: "espalia", effective_on: "2026-02-01", employment_status: "employed",
+                                         title: "Software Engineer", level: "5", manager_id: @lead.id)
+        @development.assign_to_framework(@carol.id, @framework.framework_id, @e_role.role_id, @e5.level_id)
+      end
+    end
+
+    should "record and clear the manager, and never place or offboard them" do
+      assert_equal %i[record_manager], reconcile(@carol)
+      assert_equal "org_graph", as_tenant { RecordedReportingManager.find_by!(person_id: @carol.id).source }
+      as_tenant { @people.change_level(@carol.id, "6", provider: "espalia", effective_on: "2026-03-01") }
+      assert_empty reconcile(@carol)
+      as_tenant { @people.change_manager(@carol.id, nil, provider: "espalia", effective_on: "2026-03-01") }
+      assert_equal %i[clear_manager], reconcile(@carol)
+
+      assert_equal [ @e5.level_id, nil ], [ held(@carol).level_id, held(@carol).manager_id ]
+      assert as_tenant { PersonFrameworkAssignment.exists?(person_id: @carol.id) }
+    end
+
+    should "leave someone unassigned with nothing" do
+      as_tenant { @development.offboard_from_framework(@carol.id, @framework.framework_id) }
+
+      assert_empty reconcile(@carol)
+      assert_not held(@carol).assigned?
+    end
+
+    should "keep the manager on record once they leave" do
+      reconcile(@carol)
+      as_tenant { @people.leave(@carol.id, provider: "espalia", effective_on: "2026-06-30") }
+
+      assert_empty reconcile(@carol)
+      assert_equal @lead.id, held(@carol).manager_id
+      assert as_tenant { PersonFrameworkAssignment.exists?(person_id: @carol.id) }
+    end
+
+    should "record the manager Espalia changes as it happens, once the tenant is fed" do
+      @tenant.update!(person_development_fed_at: Time.current)
+      counts = OrgGraph::SyncHandlers::PersonDevelopmentFeed.tally do
+        as_tenant { @people.change_manager(@carol.id, @ada.id, provider: "espalia", effective_on: "2026-03-01") }
+      end
+
+      assert_equal({ record_manager: 1 }, counts)
+      assert_equal @ada.id, held(@carol).manager_id
+    end
+
+    should "give someone forgotten nothing" do
+      as_tenant { @carol.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current) }
+
+      assert_empty reconcile(@carol)
+      assert_nil held(@carol).manager_id
+    end
   end
 
   should "withdraw and unassign a leaver the Org Graph has since forgotten, then find nothing more to do" do

@@ -58,6 +58,28 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
       end
     end
 
+    should "cut over with an assigned person Espalia holds, leaving their manager for the next sweep" do
+      framework_id = as_tenant { FrameworkState::Framework.sole.framework_id }
+      as_tenant do
+        e4 = FrameworkState::Level.find_by!(code: "E4")
+        Rails.configuration.event_store.with_metadata(tenant_id: @tenant.id) do
+          PersonDevelopment::CommandHandler.new.assign_to_framework(@dora.id, framework_id, e4.role_id, e4.level_id)
+        end
+      end
+      dora_events = -> { as_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_development_stream(@dora.id, framework_id)).map(&:event_id) } }
+      before = dora_events.call
+
+      assert_empty sync[:errors]
+
+      assert @tenant.reload.person_development_fed?
+      assert_equal before, dora_events.call
+      as_tenant { assert_nil RecordedReportingManager.find_by(person_id: @dora.id, framework_id:) }
+
+      OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant)
+
+      as_tenant { assert_equal @bob.id, RecordedReportingManager.find_by!(person_id: @dora.id, framework_id:).manager_id }
+    end
+
     should "write nothing when the people cut-over refuses, and sync once the runbook is followed" do
       as_tenant { @dora.update_columns(manager_id: @dora.id) }
       before = Rails.configuration.event_store.read.backward.limit(1).first.event_id
