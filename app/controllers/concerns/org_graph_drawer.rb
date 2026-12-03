@@ -36,13 +36,15 @@ module OrgGraphDrawer
   # The `on` a drawer path carries: none for today.
   def drawer_on = (effective_on unless effective_on == Tenant.today.iso8601)
 
-  def with_date(params) = effective_on ? params.merge(effective_on:) : params
+  # The raw value, so the operation refuses one that isn't a date rather than
+  # the write quietly taking today.
+  def with_date(attrs) = params[:effective_on].presence.then { it ? attrs.merge(effective_on: it) : attrs }
 
   # The form asks for a percentage; the Org Graph stores a fraction.
   def allocation
-    percent = plain_param(:allocation) or return
+    percent = params[:allocation].presence or return
     Float(percent) / 100
-  rescue ArgumentError
+  rescue ArgumentError, TypeError
     raise Operations::Base::ParameterError, "Allocation must be a number, got #{percent.inspect}"
   end
 end

@@ -33,8 +33,9 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
     authorize :org_graph, :show_units?
     conversion = params.fetch(:conversion, {}).to_unsafe_h
     notice = moved_notice(OrgGraph::UnitsOverview.new(selected_unit_id: @unit.id), conversion)
+    # Raw, so a malformed parent is refused: a nil one moves the unit to the top.
     Operations::OrgGraph::MoveUnit.call(context: pundit_user, params: with_date(
-      unit_id: @unit.id, parent_id:, conversion:
+      unit_id: @unit.id, parent_id: params[:parent_id].presence, conversion:
     ))
     redirect_to edit_tenant_org_unit_path(@unit, on: drawer_on, **comparison_params), status: :see_other, notice:
   rescue *FAILURES => e

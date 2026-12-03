@@ -95,7 +95,7 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
-    should "open the drawer, a step and the search, and add members, when the date or search isn't a plain value" do
+    should "open the drawer, a step and the search when the date or search isn't a plain value" do
       unit = @org[:checkout]
       [ { x: "y" }, [ "zz9" ] ].each do |value|
         [ edit_tenant_org_unit_path(unit), new_tenant_org_unit_merge_path(unit), candidates_tenant_org_unit_path(unit) ].each do |path|
@@ -104,10 +104,17 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
           assert_response :success
           assert_not_includes response.body, "zz9"
         end
+      end
+    end
 
-        post tenant_org_unit_members_path(unit), params: { person_ids: [ @org[:ezra].id ], effective_on: value, allocation: value }
+    should "refuse to add a member whose date or allocation isn't a plain value, and add no one" do
+      unit = @org[:checkout]
+      [ { x: "y" }, [ "zz9" ] ].product(%i[effective_on allocation]).each do |value, key|
+        post tenant_org_unit_members_path(unit), params: { person_ids: [ @org[:ezra].id ], key => value }
 
         assert_redirected_to edit_tenant_org_unit_path(unit)
+        assert flash[:drawer_alert].present?, "#{key} #{value.inspect} was not refused"
+        assert_not ActsAsTenant.with_tenant(@tenant) { OrgMembership.exists?(person_id: @org[:ezra].id, unit_id: unit) }
       end
     end
 

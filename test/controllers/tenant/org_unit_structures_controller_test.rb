@@ -33,17 +33,23 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     post tenant_org_unit_structure_declaration_path(@org[key]), params: { start: "fresh", names: }
   end
 
-  should "open and submit the move step when the parent or date isn't a plain value" do
+  should "open the move step when the parent or date isn't a plain value" do
     [ { x: "y" }, [ "zz9" ] ].each do |value|
       get new_tenant_org_unit_structure_move_path(@org[:platform]), params: { parent_id: value, on: value }
 
       assert_response :success
       assert_not_includes response.body, "zz9"
+    end
+  end
 
-      post tenant_org_unit_structure_move_path(@org[:platform]), params: { parent_id: value, effective_on: value }
+  should "refuse a move whose parent or date isn't a plain value, and leave the unit where it is" do
+    [ { x: "y" }, [ "zz9" ] ].product([ { parent_id: @org[:checkout] }, {} ]).each do |value, base|
+      params = base.key?(:parent_id) ? base.merge(effective_on: value) : { parent_id: value }
+      post tenant_org_unit_structure_move_path(@org[:platform]), params: params
 
       assert_response :redirect
-      assert_not_includes response.location, "zz9"
+      assert_match(/must be a String/, flash[:drawer_alert], "#{params.inspect} was not refused")
+      assert_equal @org[:engineering], overview.unit(@org[:platform]).parent_id
     end
   end
 
