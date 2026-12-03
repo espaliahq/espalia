@@ -132,7 +132,9 @@ before their own rules. The author of feedback about them can still withdraw it
 
 **Recorded-authoritative manager.** `manages_assessee?` reads the reporting
 manager captured on the PersonDevelopment stream
-(`RecordedReportingManager.manager_id_for(person, framework)`) and falls back to
+(`RecordedReportingManager.manager_id_for(person, framework)`), held while that
+manager is employed and remembered (`RecordedRaterRead.still_here?`, the same
+check the recorded manager's reads use), and falls back to
 the live `Person.manager_id` only when nothing is recorded yet (manual /
 non-HRIS tenant, or pre-backfill). This keeps Pundit and the aggregate's
 manager-rating invariant deriving authority from one source so they can't

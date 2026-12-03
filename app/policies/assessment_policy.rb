@@ -267,7 +267,9 @@ class AssessmentPolicy < ApplicationPolicy
   # Recorded-authoritative: reads the reporting manager captured on the
   # PersonDevelopment stream ({RecordedReportingManager}). Falls back to the
   # live `Person.manager_id` only when nothing has been recorded yet (manual /
-  # non-HRIS tenant, or pre-backfill), so those tenants keep working.
+  # non-HRIS tenant, or pre-backfill), so those tenants keep working. The
+  # recorded manager holds it while employed and remembered
+  # ({RecordedRaterRead.still_here?}).
   #
   # Alignment-related actions remain manager-only (a 1:1 conversation);
   # delegates and manager-chain ancestors are excluded from them.
@@ -277,7 +279,7 @@ class AssessmentPolicy < ApplicationPolicy
     return false unless person.present?
 
     recorded = RecordedReportingManager.manager_id_for(record.person_id, record.framework_id)
-    return recorded == person.id if recorded.present?
+    return recorded == person.id && RecordedRaterRead.still_here?(person) if recorded.present?
 
     assessee = Person.find_by(id: record.person_id)
     assessee&.manager_id == person.id
