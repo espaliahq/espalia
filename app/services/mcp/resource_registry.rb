@@ -80,7 +80,7 @@ class Mcp::ResourceRegistry
 
     def own_and_reports(context)
       own = PersonFrameworkAssignment.for_person(context.person.id).includes(:framework).to_a
-      report_ids = context.person.direct_reports.remembered.pluck(:id)
+      report_ids = context.person.line_below.pluck(:id)
       reports = report_ids.empty? ? [] : PersonFrameworkAssignment.where(person_id: report_ids).includes(:framework).to_a
       own + reports
     end
@@ -90,7 +90,7 @@ class Mcp::ResourceRegistry
         "My assessment — #{assignment.framework&.name}"
       else
         person = report_people[assignment.person_id]
-        "#{person&.name || 'Direct report'} — #{assignment.framework&.name}"
+        "#{person&.name || 'Report'} — #{assignment.framework&.name}"
       end
     end
   end

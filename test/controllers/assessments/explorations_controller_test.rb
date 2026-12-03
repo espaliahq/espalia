@@ -191,13 +191,13 @@ class Assessments::ExplorationsControllerTest < ActionDispatch::IntegrationTest
       assert_select "a[data-exploration=PM3][href=?]", assessment_path(@assignment, @pm_lens), text: "Exploring PM3"
     end
 
-    should "leave it off a skip-level card" do
+    should "chip the report's skip-level card for the manager above" do
       sign_out @report_user
       sign_in @skip_user
       get assessments_path
 
-      assert_select "#skip-level-assessments", text: /Alex Kim/
-      assert_select "a[data-exploration]", count: 0
+      assert_select "#skip-level-assessments a[data-exploration=PM3][href=?]",
+                    assessment_path(@assignment, @pm_lens), text: "Exploring PM3"
     end
 
     should "drop a closed exploration" do

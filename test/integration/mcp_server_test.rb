@@ -419,6 +419,24 @@ class McpServerTest < ActionDispatch::IntegrationTest
       assert_not_includes listed.call, "assessment://#{report_assignment.id}"
     end
 
+    should "list the assessment of a report further down the line, and none once the caller has left" do
+      grand_assignment = ActsAsTenant.with_tenant(@tenant) do
+        report = create(:person, tenant: @tenant, manager: @person, status: "inactive")
+        grandreport = create(:person, tenant: @tenant, manager: report)
+        create(:person_framework_assignment, tenant: @tenant, person_id: grandreport.id, framework_id: @resource_framework_id)
+      end
+      listed = lambda do
+        post_mcp({ jsonrpc: "2.0", id: 303, method: "resources/list" })
+        json_body.dig("result", "resources").map { |r| r["uri"] }
+      end
+
+      assert_includes listed.call, "assessment://#{grand_assignment.id}"
+
+      @person.update!(status: "inactive")
+
+      assert_not_includes listed.call, "assessment://#{grand_assignment.id}"
+    end
+
     should "read a framework:// resource and return the Frameworks::Get payload" do
       post_mcp({
         jsonrpc: "2.0", id: 301, method: "resources/read",
