@@ -201,7 +201,7 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
     assert_equal [ @org[:brook].id ], found.map(&:person_id)
   end
 
-  should "walk a day once, however many changes took effect on it" do
+  should "walk a day once a statement, however many changes took effect on it" do
     owners = tenant { Array.new(30) { create(:person, tenant: @tenant) } }
     tenant do
       owners.each do |person|
@@ -212,36 +212,86 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
     end
     unit = tenant { OrgUnit.find(@org[:payments]) }
 
-    found = tenant { assert_queries_count(1) { OrgGraph::ReportingLineChanges.new(unit:, limit: 26).each.to_a } }
-
-    assert_equal owners.map(&:id).sort, found.map(&:person_id).sort
-  end
-
-  should "walk a later day only for a reader who reads that far, and each day once" do
-    %w[2026-03-01 2026-04-01 2026-05-01 2026-06-01].zip(%i[ada cyril dot faye]).each do |on, manager|
-      manage(:brook, manager, on)
-      travel 1.hour
-    end
-    every = changes
-    unit = tenant { OrgUnit.find(@org[:payments]) }
-
-    newest, walked = ActiveRecord::Base.uncached do
+    newest, every = ActiveRecord::Base.uncached do
       tenant do
-        [ assert_queries_count(1) { OrgGraph::ReportingLineChanges.new(unit:, limit: 2).to_a },
-          assert_queries_count(2) { OrgGraph::ReportingLineChanges.new(unit:, limit: 2).each.to_a } ]
+        [ assert_queries_count(1) { OrgGraph::ReportingLineChanges.new(unit:, limit: 26).to_a },
+          assert_queries_count(2) { OrgGraph::ReportingLineChanges.new(unit:, limit: 26).each.to_a } ]
       end
     end
 
-    assert_equal 4, every.size
-    assert_equal every.first(2), newest
-    assert_equal every, walked
+    assert_equal 26, newest.size
+    assert_equal owners.map(&:id).sort, every.map(&:person_id).sort
+  end
+
+  should "read the next candidates only for a reader who reads past the first, about limit rows a statement" do
+    manage_many(:brook, 7)
+    unit = tenant { OrgUnit.find(@org[:payments]) }
+    rows = []
+    count = ->(event) { rows << event.payload[:row_count] if event.payload[:sql].include?("first_learned") }
+
+    newest, every = ActiveRecord::Base.uncached do
+      ActiveSupport::Notifications.subscribed(count, "sql.active_record") do
+        tenant { [ OrgGraph::ReportingLineChanges.new(unit:, limit: 3).to_a, OrgGraph::ReportingLineChanges.new(unit:, limit: 3).each.to_a ] }
+      end
+    end
+
+    assert_equal [ 3, 3, 3, 1 ], rows, "one statement for the newest three, then three for all seven"
+    assert_equal every.first(3), newest
+    assert_equal 7, every.size
+  end
+
+  should "read the same changes a statement at a time as in one" do
+    manage(:ezra, :dot, "2026-02-01")
+    manage(:dot, :faye, "2026-01-05")
+    own(:payments, :dot, "2026-01-05")
+    manage_many(:brook, 4)
+    freeze_time
+    manage(:ezra, :ada, "2026-03-01")
+    manage(:dot, :cyril, "2026-03-01")
+    manage(:cyril, :ada, "2026-03-01")
+    disown(:payments, :dot, "2026-04-01")
+    manage(:dot, :ezra, "2026-05-01")
+
+    whole = changes(limit: 100)
+    assert_operator whole.size, :>, 4
+    [ 1, 2, 3 ].each { |limit| assert_equal whole, read_all(limit:), "#{limit} a statement" }
+  end
+
+  should "neither repeat nor skip a candidate when a manager change is learned between two statements" do
+    manage_many(:brook, 4)
+    before = changes
+    unit = tenant { OrgUnit.find(@org[:payments]) }
+    calls = 0
+    late = lambda do
+      calls += 1
+      next unless calls == 2
+
+      travel 1.hour
+      manage(:brook, :ezra, "2026-12-01")
+    end
+
+    found = ActiveRecord::Base.uncached { tenant { OrgGraph::ReportingLineChanges.new(unit:, limit: 2, before_statement: late).each.to_a } }
+
+    assert_equal before, found
+    assert_equal [ "2026-12-01", *before.map { it.effective_on.iso8601 } ], changes.map { it.effective_on.iso8601 },
+                 "the late change counts on the next read"
+  end
+
+  should "finish a deep read where most candidates reach no owner" do
+    manage(:brook, :ada, "2026-01-20")
+    disown(:checkout, :brook, "2026-02-01")
+    travel 1.hour
+    manage_many(:brook, 30, from: Date.new(2026, 3, 1))
+    calls = 0
+
+    found = tenant { OrgGraph::ReportingLineChanges.new(unit: OrgUnit.find(@org[:payments]), limit: 4, before_statement: -> { calls += 1 }).to_a }
+
+    assert_equal [ "2026-01-20" ], found.map { it.effective_on.iso8601 }
+    assert_equal 8, calls, "31 candidates, four a statement"
   end
 
   should "call before_statement before each statement it runs" do
-    %w[2026-03-01 2026-04-01 2026-05-01 2026-06-01].zip(%i[ada cyril dot faye]).each do |on, manager|
-      manage(:brook, manager, on)
-      travel 1.hour
-    end
+    manage_many(:brook, 4)
     unit = tenant { OrgUnit.find(@org[:payments]) }
     calls = 0
 
@@ -249,6 +299,17 @@ class OrgGraph::ReportingLineChangesTest < ActiveSupport::TestCase
       tenant { OrgGraph::ReportingLineChanges.new(unit:, limit: 2, before_statement: -> { calls += 1 }).each.to_a }
     end
 
-    assert_equal 2, calls, "the first statement and one walk of the later days"
+    assert_equal 3, calls, "two full statements, then one that finds nothing left"
   end
+
+  # A new manager for the person every day from `from`, each learned an hour after the one before.
+  def manage_many(person, count, from: Date.new(2026, 3, 1))
+    managers = %i[ada cyril dot faye].reject { it == person }
+    count.times do |i|
+      manage(person, managers[i % managers.size], (from + i).iso8601)
+      travel 1.hour
+    end
+  end
+
+  def read_all(limit:) = tenant { OrgGraph::ReportingLineChanges.new(unit: OrgUnit.find(@org[:payments]), limit:).each.to_a }
 end
