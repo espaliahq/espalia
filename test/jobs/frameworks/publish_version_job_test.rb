@@ -117,6 +117,18 @@ class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
     end
   end
 
+  context "a requester who has left" do
+    should "publish without notifying them" do
+      publication = request_publication
+      @person.update!(status: "inactive")
+
+      Frameworks::PublishVersionJob.perform_now(publication)
+
+      assert publication.reload.succeeded?
+      assert_nil latest_notification
+    end
+  end
+
   context "a request that is no longer queued" do
     should "do nothing" do
       publication = request_publication(status: :running)

@@ -23,7 +23,12 @@ class Person < ApplicationRecord
   has_one :tenant_user, dependent: :nullify
   has_one :user, through: :tenant_user
 
+  # Who a tenant still admits: not left, not forgotten. TenantUser.admitted
+  # reads the same columns, so the two never disagree.
+  ADMITTED = { status: "active", forgotten_at: nil }.freeze
+
   scope :active, -> { where(status: "active") }
+  scope :admitted, -> { where(ADMITTED) }
   scope :inactive, -> { where(status: "inactive") }
   scope :hris_managed, -> { where.not(hris_source: nil) }
   scope :forgotten, -> { where.not(forgotten_at: nil) }
@@ -68,18 +73,23 @@ class Person < ApplicationRecord
 
   # @return [Boolean] whether {OrgGraph::Forgetting} erased this person's identifiers
   def forgotten? = forgotten_at.present?
+
+  # @return [Boolean] whether this person is one {ADMITTED} holds: still here and not forgotten
+  def admitted? = ADMITTED.all? { |attribute, value| self[attribute] == value }
+
   validates :status, inclusion: { in: %w[active inactive] }
 
   # The User used to deliver a notification directed at this person, lazily
   # provisioning one (with the linking TenantUser) when none exists yet — so a
-  # notification reaches an HRIS-imported person who has never logged in. The
+  # notification reaches an HRIS-imported person who has never logged in. A
+  # person who has left gets none, whether or not they have an account. The
   # account starts with a random password; the person claims it later via
   # password reset or Google SSO (both match on email), and an existing-but-
   # unlinked membership is adopted rather than duplicated. An existing account
   # with no membership gets fresh credentials ({User#replace_credentials!})
   # before it is linked. Idempotent and safe under concurrent provisioning.
   #
-  # @return [User, nil] nil for a forgotten person, who has no address; when
+  # @return [User, nil] nil for a person who has left or been forgotten; when
   #   another person here holds the linked account's address; and when the
   #   account for this person's address is another person's here or its
   #   address is disputed ({User#address_disputed?})
@@ -87,10 +97,12 @@ class Person < ApplicationRecord
   #   fails. Inside a caller's transaction it raises at once. Outside one, for an
   #   address another provision took it looks once more; after any other
   #   collision it returns the account a concurrent provision linked, or nil for
-  #   a person forgotten meanwhile, and raises only when neither holds.
+  #   a person who left or was forgotten meanwhile, and raises only when neither holds.
   def ensure_user!
-    return nil if forgotten?
+    return nil unless admitted?
 
+    # Unlocked: a copy loaded before the person left or was forgotten still
+    # returns the account they hold. Every caller loads the row just before.
     existing = user
     return (existing unless existing.address_held_by_another?(tenant:)) if existing
 
@@ -99,7 +111,7 @@ class Person < ApplicationRecord
         # Forgetting locks this row too, so the email read here is never one
         # it has just erased.
         lock!
-        next if forgotten?
+        next unless admitted?
 
         address = email.to_s.downcase
         found = User.lock_by_email(address)
@@ -128,7 +140,7 @@ class Person < ApplicationRecord
 
     # A concurrent provision won the race; re-resolve the now-linked user.
     reload
-    return nil if forgotten?
+    return nil unless admitted?
 
     linked = user || raise
     linked unless linked.address_held_by_another?(tenant:)

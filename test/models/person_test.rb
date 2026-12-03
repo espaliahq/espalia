@@ -131,6 +131,44 @@ class PersonTest < ActiveSupport::TestCase
         assert_equal first, person.ensure_user!
       end
     end
+
+    should "provision no account for a person who has left" do
+      person = create(:person, tenant: @tenant, status: "inactive")
+      assert_no_difference [ "User.count", "TenantUser.count" ] do
+        assert_nil person.ensure_user!
+      end
+    end
+
+    should "return no account for a person who has left, though they have one" do
+      person = create(:person, tenant: @tenant, status: "inactive")
+      create(:tenant_user, tenant: @tenant, user: create(:user), person:)
+
+      assert_nil person.ensure_user!
+    end
+
+    should "not provision from a copy loaded before they left" do
+      person = create(:person, tenant: @tenant)
+      stale = Person.find(person.id)
+      person.update_columns(status: "inactive")
+
+      assert_no_difference [ "User.count", "TenantUser.count" ] do
+        assert_nil stale.ensure_user!
+      end
+    end
+  end
+
+  context "admitted" do
+    should "hold the same people as admitted? does" do
+      tenant = create(:tenant)
+      ActsAsTenant.with_tenant(tenant) do
+        here = create(:person, tenant:)
+        left = create(:person, tenant:, status: "inactive")
+        forgotten = create(:person, tenant:).tap { it.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current) }
+
+        assert_equal [ here ], Person.admitted.to_a
+        assert_equal [ true, false, false ], [ here, left, forgotten ].map { Person.find(it.id).admitted? }
+      end
+    end
   end
 
   context "tenant scoping" do
