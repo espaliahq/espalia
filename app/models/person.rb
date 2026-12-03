@@ -23,7 +23,12 @@ class Person < ApplicationRecord
   has_one :tenant_user, dependent: :nullify
   has_one :user, through: :tenant_user
 
+  # Who a tenant still admits: not left, not forgotten. TenantUser.admitted
+  # reads the same columns, so the two never disagree.
+  ADMITTED = { status: "active", forgotten_at: nil }.freeze
+
   scope :active, -> { where(status: "active") }
+  scope :admitted, -> { where(ADMITTED) }
   scope :inactive, -> { where(status: "inactive") }
   scope :hris_managed, -> { where.not(hris_source: nil) }
   scope :forgotten, -> { where.not(forgotten_at: nil) }

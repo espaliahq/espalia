@@ -432,9 +432,10 @@ class OrgGraph::Forgetting
     end
   end
 
-  # The tenants sign-in admits the login to, as ApplicationController#set_tenant reads them.
+  # Does the login still belong anywhere else, left or not? A login that left
+  # another tenant keeps its password, so it can sign in there on return.
   def member_elsewhere?(account)
-    ActsAsTenant.without_tenant { account.tenants.where.not(id: @tenant.id).exists? }
+    ActsAsTenant.without_tenant { account.tenants_including_left.where.not(id: @tenant.id).exists? }
   end
 
   # Their own inbox in this tenant. A login still a member elsewhere keeps

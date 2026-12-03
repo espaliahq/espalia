@@ -29,6 +29,6 @@ class Evidence::DraftsController < ApplicationController
   # The session switches tenant only to one the account belongs to; the hub
   # would otherwise answer 403 with no person in that tenant.
   def member_of?(tenant_id)
-    ActsAsTenant.without_tenant { current_user.tenant_users.exists?(tenant_id: tenant_id) }
+    ActsAsTenant.without_tenant { current_user.admitted_tenant_users.exists?(tenant_id: tenant_id) }
   end
 end

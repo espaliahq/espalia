@@ -30,6 +30,15 @@ class TenantUser < ApplicationRecord
 
   enum :role, ROLES, default: :member
 
+  # Memberships whose person the tenant still admits (see Person::ADMITTED),
+  # or that have no person yet. A subquery, never a join: the association's
+  # join would carry the current tenant and drop other tenants' people, and
+  # through an eager_load or joins Rails moves a joined table's conditions
+  # into its ON clause, which would let every membership through.
+  scope :admitted, lambda {
+    where(person_id: nil).or(where(person_id: Person.unscoped.where(Person::ADMITTED).select(:id)))
+  }
+
   validates_uniqueness_to_tenant :user_id
   validates :role, presence: true
   validates :user, presence: true, unless: -> { forgotten_at.present? }

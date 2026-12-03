@@ -46,7 +46,7 @@ class AuthorizationContext
   # @return [AuthorizationContext]
   def reread
     ActsAsTenant.without_tenant do
-      fresh_tenant_user = tenant_user && TenantUser.find_by(id: tenant_user.id)
+      fresh_tenant_user = tenant_user && TenantUser.admitted.find_by(id: tenant_user.id)
       still_linked = person && (tenant_user.nil? || fresh_tenant_user&.person_id == person.id)
       self.class.new(user: user && User.find_by(id: user.id),
                      tenant_user: fresh_tenant_user,
