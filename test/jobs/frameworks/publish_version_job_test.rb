@@ -29,6 +29,21 @@ class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
     end
   end
 
+  # Runs the job, doing the given change inside the publish, after the job has
+  # loaded the requester.
+  def publish_after(&change)
+    publication = request_publication
+    handler = Frameworks::CommandHandler.new
+    change_then_publish = Object.new
+    change_then_publish.define_singleton_method(:publish_version) do |*args|
+      change.call
+      handler.publish_version(*args)
+    end
+
+    Frameworks::CommandHandler.stub(:new, change_then_publish) { Frameworks::PublishVersionJob.perform_now(publication) }
+    publication
+  end
+
   def latest_notification
     Noticed::Notification.where(recipient: @user).order(:created_at).last
   end
@@ -129,21 +144,28 @@ class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
     end
 
     should "not notify them when they leave while it publishes" do
-      publication = request_publication
       person_id = @person.id
-      handler = Frameworks::CommandHandler.new
-      leave_then_publish = Object.new
-      leave_then_publish.define_singleton_method(:publish_version) do |*args|
-        Person.unscoped.where(id: person_id).update_all(status: "inactive")
-        handler.publish_version(*args)
-      end
-
-      Frameworks::CommandHandler.stub(:new, leave_then_publish) do
-        Frameworks::PublishVersionJob.perform_now(publication)
-      end
+      publication = publish_after { Person.unscoped.where(id: person_id).update_all(status: "inactive") }
 
       assert publication.reload.succeeded?
       assert_nil latest_notification
+    end
+
+    should "not notify them when their account is linked to someone who has left while it publishes" do
+      left = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, status: "inactive") }
+      tenant_user_id = @tenant_user.id
+      publication = publish_after { TenantUser.unscoped.where(id: tenant_user_id).update_all(person_id: left.id) }
+
+      assert publication.reload.succeeded?
+      assert_nil latest_notification
+    end
+
+    should "notify them as any member without a person when their account is unlinked while it publishes" do
+      tenant_user_id = @tenant_user.id
+      publication = publish_after { TenantUser.unscoped.where(id: tenant_user_id).update_all(person_id: nil) }
+
+      assert publication.reload.succeeded?
+      assert_not_nil latest_notification
     end
   end
 

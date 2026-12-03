@@ -79,9 +79,10 @@ class Frameworks::PublishVersionJob < ApplicationJob
 
   # A notification failure must not mask the outcome already recorded. A
   # requester who has left hears nothing, as {Person#ensure_user!} has it. The
-  # person is read afresh, as they may have left while the publish ran.
+  # membership and its person are read afresh, as either may have changed
+  # while the publish ran.
   def notify(publication, framework, requester)
-    person = requester.person&.reload
+    person = requester.reload.person
     return unless person.nil? || person.admitted?
 
     FrameworkPublishedNotifier.with(
