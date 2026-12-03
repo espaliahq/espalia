@@ -1,8 +1,8 @@
 # Runbook: Feed a tenant's Person Development from the Org Graph
 
-Use this to move a tenant's framework assignments, role and level moves, offboarding and reporting managers from the HRIS sync to the Org Graph (story 9.1). Afterwards `OrgGraph::SyncHandlers::PersonDevelopmentFeed` reconciles a person's Person Development stream on every change to their title, level, manager or employment, and `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone after each sync. The sync itself assigns, moves and offboards no one, and refuses a tenant that is not fed.
+Use this to move a tenant's framework assignments, role and level moves, offboarding and reporting managers from the HRIS sync to the Org Graph (story 9.1). Afterwards `OrgGraph::SyncHandlers::PersonDevelopmentFeed` reconciles a person's Person Development stream on every change to their title, level, manager or employment, and `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone after each sync and once a day. The sync itself assigns, moves and offboards no one, and refuses a tenant that is not fed.
 
-Only HRIS-held people are fed. Someone Espalia holds keeps the assignment people gave them.
+Only HRIS-held people are placed. Someone Espalia holds keeps the assignment people gave them, and the feed records their reporting manager from the Org Graph. The cut-over neither lists them nor issues anything for them: the sweep that follows it brings their reporting managers into line, as it does in every fed tenant.
 
 ## Before you start
 
@@ -42,7 +42,7 @@ No deploy step: the change adds one nullable column and no projection.
 
 ## When Person Development has drifted since the last sync
 
-Person Development can drift from the HRIS between a tenant's last sync and its cut-over. A title mapping edited since then gives a **change level** or **change role**. A title mapped since then gives an **assign**. Someone assigned without the reporting manager the HRIS names gives a **record manager**. The strict cut-over refuses each of these, and its refusal names `ACCEPT_FEED=1`.
+Person Development can drift from the HRIS between a tenant's last sync and its cut-over. A title mapping edited since then gives a **change level** or **change role**. A title mapped since then gives an **assign**. Someone assigned without the reporting manager the HRIS names, in any framework they are assigned in, gives a **record manager**. The strict cut-over refuses each of these, and its refusal names `ACCEPT_FEED=1`.
 
 With `ACCEPT_FEED=1`, the cut-over lists those four kinds under their own headings, with counts and ids, and the apply makes them through the feed, reading each person again inside the same locked transaction. Its confirmation covers every listed kind and id.
 

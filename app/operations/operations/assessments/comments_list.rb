@@ -6,7 +6,8 @@
 # active replies nested, so an LLM sees the conversation structure.
 #
 # Read-only; scoped by {PersonDevelopmentCommentPolicy#index?} (assessee +
-# their manager chain + active rating delegate + tenant admin). Peers — who
+# their manager chain + active rating delegate + the recorded reporting
+# manager while employed + tenant admin). Peers — who
 # can record evidence but cannot see the assessment — are denied, matching
 # the web comment surface (conversation context follows the assessment's
 # audience).

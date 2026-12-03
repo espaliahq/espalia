@@ -104,9 +104,11 @@ Access to person development streams is based on the person/manager relationship
 |--------|-----|
 | Self-rating | Person themselves (`record.person_id == person.id`) |
 | Manager rating | Recorded reporting manager **OR an active rating delegate** |
-| View assessment | Person, **anyone in their manager chain** (direct, skip-level, …), **an active delegate**, **or a tenant/global admin** (HR view). Chain ancestors above the reporting manager and admins view read-only (static rating pills); delegates see alignment read-only |
+| View assessment | Person, **anyone in their manager chain** (direct, skip-level, …), **the recorded reporting manager while employed and remembered** (`RecordedRaterRead.still_here?`), **an active delegate**, **or a tenant/global admin** (HR view). Chain ancestors above the reporting manager and admins view read-only (static rating pills); delegates see alignment read-only |
+| List the assessments below you: home recent activity, the Assessments nav link, MCP `resources/list`, and open explorations on `/assessments` and in `assessments_mine` | Everyone below the viewer in the line (`Person#line_below`, the one walk the Org Graph's `report_ids` also uses). It runs through managers who have left or were forgotten, keeps reports who have left and drops forgotten ones; a viewer who has left or was forgotten lists no one. "Awaiting you" on the home page stays the direct manager's own to-do list; the cohort card shows the subtree |
 | Start / complete / re-open alignment | Reporting manager only — never a delegate, the assessee, or an admin outside the chain. **Per role** (ADR-22): `start_alignment?(role_id:)`, `complete_alignment?(role_id:)`, `reopen_alignment?(role_id:)`; `role_id: nil` is the home role |
 | Record an agreed value | Assessee or reporting manager, while some alignment is in progress (`create_alignment_rating?`); the cell must be one an in-progress alignment reads (checked per cell by the Operation) |
+| Read comments and evidence (`PersonDevelopmentCommentPolicy#index?`/`show?`, `EvidencePolicy#index?`/`show?`, the MCP `comments_list` and `evidence_list`, and the assessment page's `AssessmentVisibility#viewer_sees_all_evidence?`) | Everyone who views the assessment, plus the recorded reporting manager (`RecordedRaterRead`) while they are employed and remembered. The recorded manager outside the chain reads only: posting a comment, managing links and changing evidence keep their own rules |
 | Grant / revoke a rating delegation | Any ancestor manager (`Person#managed_by?`) or a tenant admin |
 | Unassign from framework (`unassign?`) | Tenant admin only — a destructive org-structure change, not the assessee or their manager |
 | Declare / close an exploration of another role (`start_exploration?` / `close_exploration?`) | The assessee, the reporting manager or an active delegate (`rating_participant?`) — no open cycle needed. View-only ancestors and admins outside the chain read it but can't declare or close |
@@ -115,8 +117,8 @@ Access to person development streams is based on the person/manager relationship
 | Report on a cycle (`AssessmentCyclePolicy#cohort?`, `attainment?`, `evidence_report?`) and list the cycles to report on (`report_index?` + `AssessmentCyclePolicy::Scope`) | Tenant admins see every cycle; anyone else the cycles with a non-withdrawn participant in their subtree. The scope and `cohort?` must agree, and a policy test holds them together |
 
 **A forgotten person's record is closed to everyone, admins included.**
-`AssessmentPolicy#show?`, `EvidencePolicy#view_assessment?` and
-`PersonDevelopmentCommentPolicy#view_assessment?` ask `ForgottenSubjectRefusal`
+`AssessmentPolicy#show?`, `EvidencePolicy#index?` and
+`PersonDevelopmentCommentPolicy#index?` ask `ForgottenSubjectRefusal`
 before their own rules. The author of feedback about them can still withdraw it
 (`EvidencePolicy#withdraw?`). The lists follow the policy:
 
@@ -131,7 +133,9 @@ before their own rules. The author of feedback about them can still withdraw it
 
 **Recorded-authoritative manager.** `manages_assessee?` reads the reporting
 manager captured on the PersonDevelopment stream
-(`RecordedReportingManager.manager_id_for(person, framework)`) and falls back to
+(`RecordedReportingManager.manager_id_for(person, framework)`), held while that
+manager is employed and remembered (`RecordedRaterRead.still_here?`, the same
+check the recorded manager's reads use), and falls back to
 the live `Person.manager_id` only when nothing is recorded yet (manual /
 non-HRIS tenant, or pre-backfill). This keeps Pundit and the aggregate's
 manager-rating invariant deriving authority from one source so they can't

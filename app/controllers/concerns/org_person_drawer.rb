@@ -31,7 +31,7 @@ module OrgPersonDrawer
   end
 
   # The unit open behind the drawer, kept so closing returns to it.
-  def unit_param = params[:unit].presence
+  def unit_param = plain_param(:unit)
 
   # "edit" when the person was opened from the unit drawer, so closing reopens it.
   def back_param = ("edit" if params[:back] == "edit" && unit_param)

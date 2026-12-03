@@ -115,6 +115,23 @@ class OrgGraph::ForgettingLastAdminTest < ActiveSupport::TestCase
     end
   end
 
+  context "a tenant whose only admin has left" do
+    setup { @leaver.update!(status: "inactive") }
+
+    should "forget them in a scheduled run, as no admitted admin is kept alive by them" do
+      report = forgetting.forget_due(on: TODAY, scheduled: true)
+
+      assert_equal [ [ @leaver.id ], 0 ], [ report.person_ids, report.held_back ]
+      assert @leaver.reload.forgotten?
+    end
+
+    should "forget them when asked by hand" do
+      forgetting.forget(@leaver.id, requested_by: @requester, on: TODAY)
+
+      assert @leaver.reload.forgotten?
+    end
+  end
+
   should "hold back the second of two due admins in the dry run and the scheduled run alike" do
     second = leaver("hb-3", left_on: "2026-09-01")
     create(:tenant_user, tenant: @tenant, person: second, role: :admin)

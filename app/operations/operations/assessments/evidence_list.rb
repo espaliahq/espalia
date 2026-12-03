@@ -12,7 +12,8 @@
 # then loads the items, mirroring `Assessments::EvidenceController#evidence_items_for`.
 #
 # Read-only; scoped by {EvidencePolicy#index?} (assessee + their manager
-# chain + active rating delegate + tenant admin). That set is exactly the
+# chain + active rating delegate + the recorded reporting manager while
+# employed + tenant admin). That set is exactly the
 # set that may see ALL of the assessee's evidence, so no per-author
 # filtering is needed here — anyone who passes the policy sees every
 # active item. Withdrawn items and removed links are omitted (matching the

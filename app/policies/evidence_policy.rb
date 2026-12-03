@@ -7,7 +7,8 @@
 # yet) and an {EvidenceItem} for actions on an existing record.
 #
 # Permission model (V1):
-# - View: assessee + everyone in their manager hierarchy + tenant admin.
+# - View: assessee + everyone in their manager hierarchy + an active rating
+#   delegate + the recorded reporting manager while employed + tenant admin.
 # - Record self evidence: the assessee on themselves.
 # - Record manager evidence: anyone in the assessee's manager hierarchy.
 # - Record peer evidence: any tenant member with a Person record.
@@ -25,12 +26,13 @@
 #
 class EvidencePolicy < ApplicationPolicy
   include ForgottenSubjectRefusal
+  include RecordedRaterRead
 
   # @return [Boolean]
-  def index? = view_assessment?
+  def index? = read_evidence?
 
   # @return [Boolean]
-  def show? = view_evidence?
+  def show? = read_evidence?
 
   # Whether the viewer can record any evidence at all on this assessment.
   # The specific source ("self" / "manager" / "peer") is inferred at the
@@ -124,7 +126,9 @@ class EvidencePolicy < ApplicationPolicy
     assessee&.managed_by?(person) || false
   end
 
-  alias_method :view_evidence?, :view_assessment?
+  def read_evidence?
+    view_assessment? || (person.present? && !subject_forgotten? && recorded_rater?)
+  end
 
   def owns_assessment?
     person.present? && record.person_id == person.id
