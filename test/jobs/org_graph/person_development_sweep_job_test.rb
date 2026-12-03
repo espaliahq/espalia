@@ -169,7 +169,7 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
     should "skip them while the enrollments rebuild, then withdraw them" do
       skipped = while_rebuilding(@tenant, AssessmentCycles::Projections::CurrentState) { sweep }
 
-      assert_equal({ skipped_while_rebuilding: 3 }, skipped, "both loops wait: Ada and Dan for the HRIS, Carol for Espalia")
+      assert_equal({ skipped_while_rebuilding: 4 }, skipped, "both loops wait: Ada and Dan for the HRIS, Erin for the manager, Carol for Espalia")
       replay(@tenant, AssessmentCycles::Projections::CurrentState)
       assert_equal({ withdraw: 2, unassign: 2 }, sweep)
     end
