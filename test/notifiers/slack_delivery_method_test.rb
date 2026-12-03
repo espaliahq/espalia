@@ -118,6 +118,13 @@ class SlackDeliveryMethodTest < ActiveSupport::TestCase
     assert_not_nil fake.posted.first[:blocks].find { |b| b[:type] == "context" }
   end
 
+  should "send no DM to a recipient who has left the tenant" do
+    @membership.update_column(:slack_user_id, "U123")
+    ActsAsTenant.with_tenant(@tenant) { @membership.person.update!(status: "inactive") }
+
+    assert_empty deliver_with_fake_slack.posted
+  end
+
   should "skip delivery when the tenant has no Slack connection" do
     @tenant.disconnect_slack!
     fake = deliver_with_fake_slack
