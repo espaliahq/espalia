@@ -8,6 +8,8 @@ Espalia notices this from the tenant's own state at the end of every HRIS sync, 
 
 The tenant named by `tenant_id` has members and no admitted admin. Nobody in it can change roles, settings or permissions until an operator makes someone an admin.
 
+A global admin doesn't count as the tenant's admin, so a tenant run only by a global admin raises this report too, by design.
+
 ## Steps
 
 Running this against production needs the operator's own go-ahead. Get it before step 3, along with the organisation's request naming the person to promote.
