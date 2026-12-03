@@ -23,7 +23,9 @@ class Operations::OrgGraph::Activity < Operations::Base
               "reporting line the change reached and who supplied it; anyone else sees only that who " \
               "may change this structure changed, and when, with no person or provider, one entry for " \
               "the changes in a row that took effect on the same day. When the reporting-line changes take " \
-              "too long to read, reporting_lines_unavailable is true and the page holds only the unit's groups."
+              "too long to read, reporting_lines_unavailable is true, page 1 holds only the unit's groups and " \
+              "next_page is false. A later page can't be cut without them, so page_unavailable is true and it " \
+              "holds no groups: read page 1, or try again shortly."
   category :read
   approval :none
 
@@ -35,14 +37,14 @@ class Operations::OrgGraph::Activity < Operations::Base
   end
 
   # @return [Hash] `:unit_id` (nil for the organisation), `:page`, `:next_page`,
-  #   `:reporting_lines_unavailable` and `:groups`
+  #   `:reporting_lines_unavailable`, `:page_unavailable` and `:groups`
   # @raise [Operations::Base::ParameterError] for a unit the Org Graph doesn't
   #   hold, or a page past {OrgGraph::ActivityFeed::MAX_PAGE}
   def perform
     feed = ::OrgGraph::ActivityFeed.new(unit:, actor: context, page:)
 
     { unit_id: feed.unit&.id, page: feed.page, next_page: feed.next_page?,
-      reporting_lines_unavailable: feed.lines_unavailable?, groups: feed.items.map { group_payload(it) } }
+      reporting_lines_unavailable: feed.lines_unavailable?, page_unavailable: feed.page_unavailable?, groups: feed.items.map { group_payload(it) } }
   end
 
   private
