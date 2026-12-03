@@ -301,10 +301,16 @@ with a structure of its own takes a type like any other, and its structure goes 
 nested in the one it joins; the units beneath it keep their types. A unit an HRIS supplies
 keeps the HRIS's type, so a move that would convert it is refused either way.
 
-The move can't be dated after today, before the last change to the structure it leaves or
-the one it joins, or before any change to the units it moves. A move into the organisation's
-structure must also fit its dated rules on the move's date and on every later change, and
-the refusal names the day that doesn't fit. The move needs the right to change both
+The move can't be dated after today, or before any change to the units it moves. Each
+structure keeps its rules by date, and a change inside one answers to the rules it had on the
+change's date ([#498](https://github.com/espaliahq/espalia/issues/498)). So the move can't be
+dated before the unit, or its new parent, joined its structure: the day it moved in beneath
+the declaring unit, or was created there, or the later day if it left and came back. The
+refusal names that day, as it does for a move dated before the structure's first
+declaration. While a structure stands withdrawn its units answer to the structure above its
+declaring unit, so a change dated then can't predate that unit joining it. The move must also fit the rules on its date and on every later change,
+and the refusal names the day that doesn't fit. The views still show each structure's
+current rules. The move needs the right to change both
 structures, and the refusal names neither. A conversion on a move that crosses no structure
 is refused, and a move that crosses one without a conversion is asked for one.
 
