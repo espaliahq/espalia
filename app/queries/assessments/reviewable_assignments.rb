@@ -59,12 +59,15 @@ class Assessments::ReviewableAssignments
   # @param assignments [Array<PersonFrameworkAssignment>]
   # @return [Array<PersonFrameworkAssignment>]
   def exploring(assignments)
-    line_ids = @person.line_below.pluck(:id).to_set
     delegated = delegated_assignment_ids.to_set
     assignments.select { |a| line_ids.include?(a.person_id) || delegated.include?(a.id) }
   end
 
   private
+
+  def line_ids
+    @line_ids ||= @person.line_below.pluck(:id).to_set
+  end
 
   def preload(scope)
     scope.includes(:framework, :role, :level)
