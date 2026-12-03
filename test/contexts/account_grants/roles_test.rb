@@ -112,6 +112,17 @@ class AccountGrants::RolesTest < ActiveSupport::TestCase
       assert_equal [ "member", "member", "admin" ], [ column(@ada), column(@bo), column(@cy) ]
     end
 
+    should "record the tenant as having no admitted admin at a role change, and clear it once one is promoted" do
+      as_tenant do
+        reconcile
+        handler.set_role(@ada, :member)
+        assert HrisSyncIssue.exists?(kind: "no_admin")
+
+        handler.set_role(@cy, :admin)
+        assert_not HrisSyncIssue.exists?(kind: "no_admin")
+      end
+    end
+
     should "let any account go, since none is an admitted admin" do
       as_tenant { reconcile }
 
