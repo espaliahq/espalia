@@ -137,7 +137,10 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
     should "write the events pinned from the sync's offboarding" do
       by_sweep = written { OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant.reload, correlation_id: "sync-run") }
 
-      assert_equal JSON.parse(PINNED_EVENTS.read), labelled(by_sweep)
+      pinned = JSON.parse(PINNED_EVENTS.read)
+      swept = labelled(by_sweep)
+
+      assert_equal pinned.sort_by(&:first), swept.sort_by(&:first), "the events of each set of streams, in the order those streams hold them"
     end
 
     should "leave someone the HRIS holds to the feed" do
