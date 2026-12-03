@@ -8,12 +8,16 @@
 # running it twice does nothing the second time. With `apply: false` it
 # reports the same changes without issuing them.
 #
-# Only HRIS-held people are fed: someone Espalia holds keeps the assignment
-# people gave them until they are inactive, when {#offboard_espalia_held}
-# withdraws them. A leaver is withdrawn and unassigned whether or not they
-# have since been forgotten; a forgotten person gets nothing more. An
-# unmapped title keeps the assignment they have. A manager is cleared only
-# when the HRIS itself recorded that they have none.
+# Only HRIS-held people are placed: someone Espalia holds keeps the
+# assignment people gave them until they are inactive, when
+# {#offboard_espalia_held} withdraws them. A leaver is withdrawn and
+# unassigned whether or not they have since been forgotten; a forgotten
+# person gets nothing more. An unmapped title keeps the assignment they have.
+#
+# Placement reads the framework the title mapping resolves into. The
+# reporting manager is recorded in every framework the person is assigned
+# in, for HRIS-held and Espalia-held people alike, and is cleared only when
+# whoever supplies the fact recorded that they have none.
 #
 # @example
 #   OrgGraph::PersonDevelopmentFeed.new(tenant).reconcile(person_id) # => [:change_level]
@@ -78,19 +82,25 @@ class OrgGraph::PersonDevelopmentFeed
   private
 
   def reconcile_unguarded(person_id)
-    person = Person.hris_managed.find_by(id: person_id)
+    person = Person.find_by(id: person_id)
     return [] if person.nil?
 
     stream = @org_graph.load_person(person_id)
     return [] unless stream.recorded?
+    return espalia_held(person, stream) if person.hris_source.nil?
     return offboard(person_id) if stream.left?
     return [] if stream.forgotten?
-    return [] if framework.nil?
 
-    held = @person_development.load(person_id, framework_id)
+    placed = framework ? place(person_id, stream, @person_development.load(person_id, framework_id)) : []
+    placed + managers(person, stream, also: placed.include?(:assign) ? framework_id : nil)
+  end
 
-    placed = place(person_id, stream, held)
-    placed + manager(person, stream, held, assigned: held.assigned? || placed.include?(:assign))
+  # A leaver keeps the manager on record, as an HRIS-held leaver does, and
+  # {#offboard_espalia_held} withdraws them.
+  def espalia_held(person, stream)
+    return [] if person.forgotten? || stream.forgotten? || stream.left?
+
+    managers(person, stream, source: "org_graph")
   end
 
   # Every open cycle and every framework, as the sync's own sweep did, not
@@ -128,27 +138,32 @@ class OrgGraph::PersonDevelopmentFeed
     end
   end
 
-  # Runs after placement, so someone assigned just now gets their manager
-  # in the same pass. A leaver keeps theirs on record.
-  def manager(person, stream, held, assigned:)
-    return [] unless assigned
+  # Runs after placement, so someone assigned just now gets their manager in
+  # the same pass: `also` names that framework while the assignment it
+  # writes is still on its way, or never written in a preview.
+  def managers(person, stream, also: nil, source: "hris")
+    framework_ids = (PersonFrameworkAssignment.where(person_id: person.id).order(:framework_id).pluck(:framework_id) + [ also ]).compact.uniq
+    framework_ids.flat_map do |id|
+      held = @person_development.load(person.id, id)
+      next [] unless held.assigned? || id == also
 
+      manager(person, stream, held, id, source:)
+    end
+  end
+
+  def manager(person, stream, held, framework_id, source:)
     manager_id = stream.fact(:manager_id)
     if manager_id.present?
       return [] if manager_id == held.manager_id
 
-      issue { @person_development.record_reporting_manager(person.id, framework_id, manager_id, source: "hris") }
+      issue { @person_development.record_reporting_manager(person.id, framework_id, manager_id, source:) }
       planned(person.id, :record_manager, framework_id:, manager_id:)
-    elsif held.manager_id && hris_recorded_none?(person, stream)
-      issue { @person_development.clear_reporting_manager(person.id, framework_id, source: "hris") }
+    elsif held.manager_id && stream.fact_supplier(:manager_id).present?
+      issue { @person_development.clear_reporting_manager(person.id, framework_id, source:) }
       [ :clear_manager ]
     else
       []
     end
-  end
-
-  def hris_recorded_none?(person, stream)
-    stream.fact_supplier(:manager_id) == person.hris_source
   end
 
   def issue
