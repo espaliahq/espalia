@@ -447,6 +447,47 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
     assert_equal %w[filled backfill backfill open open], drawn.map(&:draw_reason)
   end
 
+  should "list a seat only a placeholder holds with the open seats, and one a person shares with a placeholder as filled (#721)" do
+    budget = line
+    hired, open = [ open_position, open_position ].tap { hire(it.first) }
+    backfill = open_position(basis: "backfill")
+    operation(Operations::TeamPlanning::SetDeparture, person_id: @ada.id, position_id: backfill, leaves_on: "2026-03-31")
+    shared = open_position
+    fill(shared, @brook)
+    hire(shared, fte: 0.2)
+
+    drawn = funding.by_line.fetch(budget).map(&:first)
+    assert_equal [ shared, backfill, *[ hired, open ].sort ], drawn.map { it.position.id }
+    assert_equal %w[filled backfill open open], drawn.map(&:draw_reason)
+  end
+
+  should "list a seat a placeholder holds in place of a leaver as a backfill (#721)" do
+    line
+    seat = open_position(basis: "backfill")
+    operation(Operations::TeamPlanning::SetDeparture, person_id: @cy.id, position_id: seat, leaves_on: "2026-03-31")
+    hire(seat)
+
+    assert_equal "backfill", of(funding, seat).draw_reason
+  end
+
+  should "move no funded, unfunded or over figure when a seat only a placeholder holds draws as open (#721)" do
+    line
+    [ open_position, open_position(fte: 0.5) ].each { hire(it) }
+    open_position(basis: "backfill")
+    open_position(level: @e6)
+    figures = lambda do
+      report, by_line = budget, funding.by_line
+      [ report.totals, report.lines.map { [ it.funded_heads, it.remaining_head_count, it.over ] }, report.cost_centres, report.units,
+        by_line.transform_values { |drawn| drawn.map { |funded, draw| [ funded.position.id, funded.funded?, draw.share ] }.sort } ]
+    end
+    as_filled = TeamPlanning::Funding.method(:new)
+    as_before = ->(**reads) { as_filled.(**reads).tap { it.define_singleton_method(:draw_reason) { |_| "filled" } } }
+
+    before = TeamPlanning::Funding.stub(:new, as_before) { figures.() }
+    assert before.second.sole.last&.heads, "the line has more FTE than heads, so the order would matter if it allocated any"
+    assert_equal before, figures.()
+  end
+
   should "let a set funding win over the derived line, and fund nothing from a line the scenario has cut" do
     derived = line(role_id: @engineer.role_id)
     other = line(cost_centre: "Elsewhere")
