@@ -172,6 +172,28 @@ class Operations::Assessments::ExplorationOperationsTest < ActiveSupport::TestCa
 
       assert_empty Operations::Assessments::Mine.call(context: context_for(@person))[:explorations][:own]
     end
+
+    should "list a report's open exploration for everyone above them in the line" do
+      id = start[:id]
+
+      team = Operations::Assessments::Mine.call(context: context_for(@skip_level))[:explorations][:team]
+      assert_equal [ id ], team.pluck(:id)
+      assert_equal "Alex Kim", team.first[:assessee][:name]
+    end
+
+    should "list nothing below someone who has left" do
+      start
+      @skip_level.update!(status: "inactive")
+
+      assert_empty Operations::Assessments::Mine.call(context: context_for(@skip_level))[:explorations][:team]
+    end
+
+    should "list nothing for a report who was forgotten" do
+      start
+      @person.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+
+      assert_empty Operations::Assessments::Mine.call(context: context_for(@skip_level))[:explorations][:team]
+    end
   end
 
   context "assessments_get" do

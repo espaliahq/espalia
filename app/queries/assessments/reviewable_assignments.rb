@@ -53,6 +53,17 @@ class Assessments::ReviewableAssignments
     end
   end
 
+  # Of the given assignments, those whose open explorations the person reads:
+  # everyone's below them in the line, and any they hold a delegation for.
+  #
+  # @param assignments [Array<PersonFrameworkAssignment>]
+  # @return [Array<PersonFrameworkAssignment>]
+  def exploring(assignments)
+    line_ids = @person.line_below.pluck(:id).to_set
+    delegated = delegated_assignment_ids.to_set
+    assignments.select { |a| line_ids.include?(a.person_id) || delegated.include?(a.id) }
+  end
+
   private
 
   def preload(scope)
@@ -71,6 +82,10 @@ class Assessments::ReviewableAssignments
 
   # Assignment ids the person holds an active manager-rating delegation for.
   def delegated_assignment_ids
+    @delegated_assignment_ids ||= find_delegated_assignment_ids
+  end
+
+  def find_delegated_assignment_ids
     pairs = ManagerAssessmentDelegation.active.for_delegate(@person.id)
       .where.not(person_id: Person.forgotten.select(:id))
       .pluck(:person_id, :framework_id)
