@@ -111,10 +111,13 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
 
     should "refuse a no_admin row that names a unit or a login" do
       [ { unit_id: SecureRandom.uuid_v7 }, { user_id: SecureRandom.uuid_v7 } ].each do |named|
-        assert_raises(ActiveRecord::StatementInvalid) do
-          HrisSyncIssue.insert!({ tenant_id: @tenant.id, kind: "no_admin", provider: "espalia",
-                                  first_seen_on: Date.current, last_seen_on: Date.current, **named })
+        error = assert_raises(ActiveRecord::CheckViolation) do
+          HrisSyncIssue.transaction(requires_new: true) do
+            HrisSyncIssue.insert!({ id: SecureRandom.uuid_v7, tenant_id: @tenant.id, kind: "no_admin", provider: "espalia",
+                                    first_seen_on: Date.current, last_seen_on: Date.current, **named })
+          end
         end
+        assert_match "hris_sync_issues_names_what_its_kind_needs", error.message
       end
     end
   end
