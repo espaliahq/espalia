@@ -4,6 +4,15 @@
 # every fed tenant, with or without an HRIS, so a reporting manager whose
 # change takes effect today is recorded as the rater without waiting for a
 # sync. A tenant whose cut-over is running is skipped until the next run.
+#
+# The guard is the sweep's own per-person hold (PersonDevelopmentSweepJob#sweep
+# holds PeopleCutover.hold_off and re-checks the tenant is fed under it), so a
+# cut-over that starts after the probe only makes the next person wait.
+# {PeopleCutover.clear_to_hold?} is a courtesy skip, not the guard.
+#
+# It runs the sweep inline, outside that job's concurrency limit, so it can
+# overlap a post-sync sweep of the same tenant; the second reconcile of a
+# person finds nothing to do.
 class OrgGraph::PersonDevelopmentDailySweepJob < ApplicationJob
   queue_as :default
   limits_concurrency to: 1, key: "org_graph_person_development_daily_sweep", duration: 6.hours
