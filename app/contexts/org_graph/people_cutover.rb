@@ -44,6 +44,21 @@ class OrgGraph::PeopleCutover
     connection&.select_value(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_unlock_shared(?)", lock_key(tenant) ]))
   end
 
+  # Whether {hold_off} would start at once: false while a cut-over or
+  # revert of the tenant holds the lock. Holds nothing once it answers.
+  # Uncached, as a job's query cache would replay the first answer.
+  #
+  # @param tenant [Tenant]
+  # @return [Boolean]
+  def self.clear_to_hold?(tenant)
+    ActiveRecord::Base.uncached do
+      connection = ActiveRecord::Base.connection
+      held = connection.select_value(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_try_advisory_lock_shared(?)", lock_key(tenant) ]))
+      held && connection.select_value(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_unlock_shared(?)", lock_key(tenant) ]))
+      held
+    end
+  end
+
   # @param tenant [Tenant]
   # @return [Integer]
   def self.lock_key(tenant)

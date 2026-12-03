@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
-# Reconciles every HRIS-held person in a fed tenant after its HRIS sync, so
-# a title mapping edited since, or a reconcile the domain refused, catches
-# up without waiting for that person's next Org Graph change. It then
-# withdraws every inactive person Espalia holds who still takes part, as no
-# Org Graph change ever reaches them.
+# Reconciles every HRIS-held person in a fed tenant, and the manager of
+# every assigned person Espalia holds, so a title mapping edited since, a
+# reconcile the domain refused, or a manager change whose date has come,
+# catches up without waiting for that person's next Org Graph change. It
+# then withdraws every inactive person Espalia holds who still takes part,
+# as no Org Graph change ever reaches them. It runs after each HRIS sync and
+# once a day ({OrgGraph::PersonDevelopmentDailySweepJob}).
 #
 # Each person is one short transaction under their stream lock and the
 # cut-over hold, so the run never holds the sync's lock and a revert waits
@@ -13,7 +15,8 @@
 # reconcile, and those it skips are counted under `skipped_while_rebuilding`;
 # the next sync's sweep takes them up. Refused whole, it cannot tell who takes
 # part, so it counts everyone it might have taken: every person the HRIS
-# holds, and every inactive person Espalia holds. The log holds counts and person ids only.
+# holds, every active person Espalia holds, and every inactive person
+# Espalia holds. The log holds counts and person ids only.
 #
 # @example
 #   OrgGraph::PersonDevelopmentSweepJob.perform_later(tenant)
@@ -23,12 +26,13 @@ class OrgGraph::PersonDevelopmentSweepJob < ApplicationJob
 
   # @param tenant [Tenant]
   # @param correlation_id [String, nil] the sync run it follows
+  # @param acting_via [Symbol] :hris after a sync, :system for the daily run
   # @return [Hash{Symbol => Integer}] a count for each change kind made,
   #   `skipped_while_rebuilding` and `errors`
-  def perform(tenant, correlation_id: nil)
+  def perform(tenant, correlation_id: nil, acting_via: :hris)
     counts = Hash.new(0)
     ActsAsTenant.with_tenant(tenant) do
-      AuditMetadata.with(acting_via: :hris, correlation_id: correlation_id || job_id) do
+      AuditMetadata.with(acting_via:, correlation_id: correlation_id || job_id) do
         AuditMetadata.wrap_event_store do
           sweepable(counts).each { |person_id| sweep(tenant, person_id, counts, :reconcile) }
           espalia_held_leavers(counts).each { |person_id| sweep(tenant, person_id, counts, :offboard_espalia_held) }
@@ -43,15 +47,19 @@ class OrgGraph::PersonDevelopmentSweepJob < ApplicationJob
   private
 
   # A leaver with no assignment has nothing left to reconcile until they
-  # return. A rebuild empties the assignments first, so it skips everyone.
+  # return. Someone Espalia holds is reconciled for their manager only, so
+  # only while they are assigned. A rebuild empties the assignments first,
+  # so it skips everyone.
   def sweepable(counts)
     ProjectionVersion.unless_rebuilding(*OrgGraph::PersonDevelopmentFeed::PLANNED_FROM) do
+      assigned = PersonFrameworkAssignment.select(:person_id)
       Person.hris_managed.where(status: "active")
-        .or(Person.hris_managed.where(id: PersonFrameworkAssignment.select(:person_id)))
+        .or(Person.hris_managed.where(id: assigned))
+        .or(Person.where(hris_source: nil, status: "active", id: assigned))
         .ids
     end
   rescue ProjectionVersion::Rebuilding
-    counts[:skipped_while_rebuilding] = Person.hris_managed.count
+    counts[:skipped_while_rebuilding] = Person.hris_managed.count + Person.where(hris_source: nil, status: "active").count
     []
   end
 

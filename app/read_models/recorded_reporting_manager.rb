@@ -14,7 +14,7 @@
 #
 # @see PersonDevelopment::Projections::AssessmentAuthority
 class RecordedReportingManager < ApplicationRecord
-  SOURCES = %w[hris backfill].freeze
+  SOURCES = %w[hris org_graph backfill].freeze
 
   acts_as_tenant :tenant
 

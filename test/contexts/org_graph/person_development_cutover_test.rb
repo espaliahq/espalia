@@ -196,6 +196,25 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
       assert_equal @lead.id, manager_of(bea)
     end
 
+    should "list a stale manager in a second framework as acceptable, and record it once accepted" do
+      other = as_tenant do
+        create(:framework_state).tap do |framework|
+          role = create(:framework_role, code: "D", name: "Designer")
+          level = create(:framework_level, role_id: role.role_id, ordinal: 1, code: "D1", title: "Designer")
+          development = PersonDevelopment::CommandHandler.new
+          development.assign_to_framework(@ada.id, framework.framework_id, role.role_id, level.level_id)
+          development.record_reporting_manager(@ada.id, framework.framework_id, create(:person, tenant: @tenant).id)
+        end
+      end
+
+      report = @cutover.run(apply: true)
+      assert_equal({ record_manager: [ @ada.id ] }, report.changes)
+      assert_match "ACCEPT_FEED=1", report.refusal
+      accept_and_apply(record_manager: [ @ada.id ])
+
+      assert_equal @lead.id, as_tenant { PersonDevelopment::CommandHandler.new.load(@ada.id, other.framework_id).manager_id }
+    end
+
     should "refuse a confirmation from a dry run that did not accept the feed" do
       as_tenant { @people.change_manager(@ada.id, nil, **HIBOB) }
       confirmation = @cutover.run(apply: false).confirmation
