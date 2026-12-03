@@ -1795,8 +1795,10 @@ states, the more specific. Two choices fill gaps the plan doesn't record:
   the period's start when a leaver has no date or leaves part of it open. Any other open one is
   held from the period's start.
 - **Where a position is.** The country of the person in post with the largest allocation
-  that has one. A backfill only placeholder hires hold takes its leaver's country, as the
-  budget it draws on is the leaver's ([#728](https://github.com/espaliahq/espalia/issues/728)).
+  that has one. A backfill no one is in post in (empty, or held only by placeholder hires)
+  takes its leaver's country, as the budget it draws on is the leaver's
+  ([#728](https://github.com/espaliahq/espalia/issues/728)). Of several leavers, the one
+  with the largest FTE that has a country wins, ties falling to the map's order.
   A leaver's country never stands in for a person in post who has none. The cost centre rules
   read the same country (`TeamPlanning::SeatLocation`), so a position's cost centre and the
   lines it matches never disagree. Role, level and unit stay the position's own. The read names

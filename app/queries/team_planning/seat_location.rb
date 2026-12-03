@@ -8,7 +8,8 @@
 # A backfill no one is really in post in takes its leaver's country, as the
 # budget it draws on is the leaver's. Once someone is in post, it takes theirs,
 # as their own cost line reads the cost centre entries there, and a leaver's
-# country never stands in for one they lack.
+# country never stands in for one they lack. Of several leavers, the one with
+# the largest FTE that has a country wins, ties falling to the map's order.
 #
 # @example
 #   TeamPlanning::SeatLocation.new(map).of(position) # => Located(country: "GB", source: "leaver")
@@ -53,8 +54,8 @@ class TeamPlanning::SeatLocation
 
   def leaver_country(position)
     @backfills ||= @map.backfills
-    @people ||= @map.people.index_by(&:id)
-    @departed ||= @map.departed.to_h { [ it.person_id, it.country ] }
-    @backfills.fetch(position.id, []).map { @people[it]&.country || @departed[it] }.find(&:present?)
+    @leavers ||= @map.departed.index_by(&:person_id).merge(@map.people.index_by(&:id))
+    @backfills.fetch(position.id, []).filter_map { @leavers[it] }.each_with_index
+              .sort_by { |leaver, order| [ -(leaver.fte || 1r).to_r, order ] }.map { it.first.country }.find(&:present?)
   end
 end

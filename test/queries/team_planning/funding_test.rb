@@ -231,6 +231,15 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
       assert_cost_centre_agrees(report, @seat, placeholder)
     end
 
+    should "take the country of the leaver with the largest FTE when several leave it" do
+      as_tenant do
+        OrgGraph::CommandHandler.new(actor: SYSTEM).change_employment(@ada.id, fte: 0.5, employment_type: "part_time", **ESPALIA)
+      end
+      operation(Operations::TeamPlanning::SetDeparture, person_id: @brook.id, position_id: @seat, leaves_on: "2026-06-30")
+
+      assert_equal [ "Atlantis", "leaver" ], located(funding, @seat), "Ada leaves first at 0.5 FTE in Mu, Brook after her at 0.8 in Atlantis"
+    end
+
     should "take the country of a person in post, the leaver's no longer counting" do
       fill(@seat, @brook)
       report = funding
