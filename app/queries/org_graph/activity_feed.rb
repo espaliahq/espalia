@@ -131,6 +131,8 @@ class OrgGraph::ActivityFeed
   # @return [Array<Item>] the page's groups and reporting-line changes, newest
   #   first, {PER_PAGE} of them together
   def items
+    return [] if page_unavailable?
+
     @items ||= begin
       lines = line_items(slice.grep(LineKey)).index_by { it.group.cause_id }
       loaded = groups(slice.grep(CauseKey))
@@ -140,21 +142,28 @@ class OrgGraph::ActivityFeed
     end
   end
 
-  # @return [Boolean] false on {MAX_PAGE}, which no reader may page past
+  # @return [Boolean] false on {MAX_PAGE}, which no reader may page past,
+  #   and while the reporting-line changes can't be read, as no later page
+  #   could be shown
   def next_page?
-    return false if page >= MAX_PAGE
+    return false if page >= MAX_PAGE || lines_unavailable?
 
     organisation? ? organisation_keys.size > PER_PAGE : merged.size > page * PER_PAGE
   end
 
   # @return [Boolean] whether the reporting-line changes took too long to
-  #   read, so the page holds only the unit's groups
+  #   read, so page 1 holds only the unit's groups and a later page is
+  #   {#page_unavailable?}
   def lines_unavailable?
     return false if organisation?
 
     merged
     @lines_unavailable == true
   end
+
+  # @return [Boolean] whether a page past the first can't be shown, as
+  #   without the reporting-line changes it would be cut in the wrong place
+  def page_unavailable? = page > 1 && lines_unavailable?
 
   # @return [Boolean] whether this is the organisation's own activity
   def organisation? = unit.nil?

@@ -466,11 +466,16 @@ that takes over restates it. Before the dated walk, it narrows the changes to pe
 above anyone who ever owned the unit or a unit ever above it, visiting each once. The dated
 walk runs once a day, not once a change: the units above, their owners and each owner's line
 as held that day. So a reorganisation that changes thousands of managers on one day is one
-walk. One statement reads the changes and walks the days of the newest ones the page needs; a
-reader who reads past those gets another statement for the next days. The dated walks stop at
-a cycle and at 64 steps. The statements share 2 seconds, each getting what is left, and none
-starts once they are spent. Past that, the page lists the unit's groups without reporting-line
-changes and says they couldn't be loaded; over MCP, `reporting_lines_unavailable` is true.
+walk a statement. Each statement reads the next candidates the page needs, as many as the
+page holds, after the last one the statement before it read, and walks only their days. A
+change learned between two statements sorts ahead of both, so the read neither repeats nor
+skips a change. Each statement reads the knowledge current when it runs, so a backdated
+correction committed mid-read can move an older change across the cursor; it shows correctly
+on the next load. The dated walks stop at a cycle and at 64 steps. The statements share 2 seconds, each getting what is left, and none
+starts once they are spent. Past that, the first page lists the unit's groups without
+reporting-line changes, says they couldn't be loaded and offers no older page; over MCP,
+`reporting_lines_unavailable` is true and `next_page` false. A later page can't be cut without them, so it shows no entries, only that notice and a
+link back to the first page; over MCP, `page_unavailable` is true too.
 
 The entry has no activity row. The feed derives it when it is read and merges it with the
 groups by when the Org Graph learned it, newest first, then cuts the page: 25 entries a page,
