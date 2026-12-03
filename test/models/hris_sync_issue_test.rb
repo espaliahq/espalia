@@ -34,6 +34,18 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       create(:tenant_user, tenant: @tenant, person: create(:person, tenant: @tenant))
     end
 
+    should "report a failure handled, without raising, when no tenant is set" do
+      reported = []
+      ActsAsTenant.current_tenant = nil
+      Rails.error.stub(:report, ->(error, **options) { reported << [ error, options ] }) do
+        assert_nil HrisSyncIssue.check_no_admin
+      end
+
+      error, options = reported.sole
+      assert_instance_of NoMethodError, error
+      assert_equal [ true, { tenant_id: nil } ], options.values_at(:handled, :context)
+    end
+
     should "record nothing while an admitted admin remains, or for a tenant with no members" do
       HrisSyncIssue.check_no_admin
       assert_not HrisSyncIssue.exists?(kind: "no_admin")

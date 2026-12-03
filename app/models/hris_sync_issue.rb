@@ -60,10 +60,11 @@ class HrisSyncIssue < ApplicationRecord
   # reported, handled, and the next check records what this one missed. Its own
   # savepoint means a failure inside a caller's transaction rolls back only the check.
   #
-  # @param today [Date]
+  # @param today [Date, nil] the tenant's today when nil
   # @return [void]
-  def self.check_no_admin(today: ActsAsTenant.current_tenant.today)
+  def self.check_no_admin(today: nil)
     transaction(requires_new: true) do
+      today ||= ActsAsTenant.current_tenant.today
       if TenantUser.exists? && !TenantUser.admitted.where(role: :admin).exists?
         issue = create_or_find_by!(kind: "no_admin") do
           it.assign_attributes(provider: "espalia", first_seen_on: today, last_seen_on: today)
