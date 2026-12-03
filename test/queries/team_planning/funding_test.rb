@@ -297,12 +297,18 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
       wide = line(head_count: 5)
       filled, open = open_position, open_position
       fill(filled, @cy)
+      operation(Operations::TeamPlanning::CutBudgetLine, budget_line_id: @mu)
       report = funding
 
       assert_equal report.total, TeamPlanning::Funding::Count.new(positions: report.funded.positions + report.unfunded.positions,
                                                                   fte: report.funded.fte + report.unfunded.fte)
-      assert_equal [ filled, open ], report.by_line.fetch(wide).map { |funded, _| funded.position.id }
-      assert_equal [ [ @mu ], nil ], drawn_on(report, @seat), "the Mu line, which states more, wins the backfill"
+      assert_equal [ filled, @seat, open ], report.by_line.fetch(wide).map { |funded, _| funded.position.id }
+    end
+
+    should "draw on the line on its leaver's country before a wider one that states no location" do
+      line(head_count: 5)
+
+      assert_equal [ [ @mu ], nil ], drawn_on(funding, @seat)
     end
   end
 
