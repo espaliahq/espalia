@@ -43,4 +43,22 @@ class PersonDevelopment::AsyncHandlers::LensAlignmentNotifierTest < ActiveSuppor
 
     assert_empty @user.notifications.reload
   end
+
+  should "not tell an assessee who has left" do
+    @person.update!(status: "inactive")
+
+    perform_enqueued_jobs { start(@fx.pm) }
+
+    assert_empty @user.notifications.reload
+  end
+
+  should "provision and tell an assessee who has never signed in" do
+    @person.tenant_user.destroy!
+
+    assert_difference -> { TenantUser.count } => 1 do
+      perform_enqueued_jobs { start(@fx.pm) }
+    end
+
+    assert_equal 1, @person.reload.user.notifications.size
+  end
 end

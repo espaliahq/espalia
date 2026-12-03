@@ -184,4 +184,21 @@ class PersonDevelopment::AsyncHandlers::CommentNotifierTest < ActiveSupport::Tes
     assert_not_nil user, "a user should have been provisioned to receive the notification"
     assert_equal 1, user.notifications.reload.size
   end
+
+  should "address no manager or delegate who has left, signed in or not, and still the delegate who hasn't" do
+    gone = create(:person, tenant: @tenant, name: "Gone", email: "gone@example.com")
+    staying_user = create(:user)
+    staying = create(:person, tenant: @tenant, name: "Devon")
+    create(:tenant_user, tenant: @tenant, user: staying_user, person: staying, role: :member)
+    [ gone, staying ].each { @handler.delegate_manager_rating(@assessee.id, @framework_id, it.id, granted_by_id: @manager.id) }
+    [ @manager, gone ].each { it.update!(status: "inactive") }
+
+    assert_no_difference [ "User.count", "TenantUser.count" ] do
+      perform_enqueued_jobs { post!(author: @assessee) }
+    end
+
+    assert_empty @manager_user.notifications.reload
+    assert_nil gone.reload.user
+    assert_equal 1, staying_user.notifications.reload.size
+  end
 end
