@@ -11,9 +11,9 @@
 # resolves to none; the working names which. An open seat is the FTE a
 # position's occupants leave, priced at the position's level, under its
 # position's cost centre ({TeamPlanning::PositionCostCentres}). A backfill
-# no one is in post in, and a placeholder hire in it, are priced at its
-# leaver's country, the one {TeamPlanning::SeatLocation} gives the budget
-# lines and cost centres it matches; any other open seat has no country.
+# no one is in post in, and a placeholder hire in it, are priced at the one
+# leaver's country {TeamPlanning::SeatLocation} gives the whole position for
+# its budget lines and cost centre; any other open seat has no country.
 # A person's seat keeps their real
 # cost centre unless the plan changes their unit, role, level or location,
 # judged against the organisation the step stands on, the day after a closed
