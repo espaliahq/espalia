@@ -25,7 +25,8 @@
 #
 # Each line lists its positions in draw order: filled positions first, then
 # open ones replacing a leaver, as that budget is already committed, then
-# other open ones, each group by the day it is first held, then by id.
+# other open ones, each group by the day it is first held, then by id. A
+# seat only placeholders hold draws as the open seat or backfill it is.
 #
 # Positions are the resolved map's that take a head in the period, each at
 # its whole FTE, so funded and unfunded always add up to its positions and
@@ -225,7 +226,7 @@ class TeamPlanning::Funding
   def departed_countries = @departed_countries ||= @map.departed.to_h { [ it.person_id, it.country ] }
 
   def draw_reason(position)
-    return "filled" if occupants.key?(position.id)
+    return "filled" if in_post?(position)
 
     position.basis == "backfill" || backfills.key?(position.id) ? "backfill" : "open"
   end
