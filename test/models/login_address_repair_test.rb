@@ -149,6 +149,8 @@ class LoginAddressRepairTest < ActiveSupport::TestCase
       assert_equal [ :last_admin ], repair.map(&:outcome)
 
       assert_equal @person.id, @membership.reload.person_id
+      in_tenant { HrisSyncIssue.check_no_admin }
+      assert in_tenant { HrisSyncIssue.exists?(kind: "no_admin") }
     end
 
     should "count an admin whose own login is disputed as unable to sign in" do
