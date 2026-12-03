@@ -4,7 +4,9 @@
 #
 # The record is a {PersonFrameworkAssignment}. Viewing is granted to the
 # person themselves, anyone in their manager chain (direct, skip-level, …),
-# an active rating delegate, and tenant/global admins (HR view, read-only —
+# the recorded reporting manager while employed and remembered
+# ({RecordedRaterRead.still_here?}), an active rating delegate, and
+# tenant/global admins (HR view, read-only —
 # they already see manager-perspective activity and evidence via
 # {AssessmentVisibility#viewer_sees_all_evidence?}, and unsuppressed
 # whole-cycle attainment aggregates). Rating and alignment authority stay
