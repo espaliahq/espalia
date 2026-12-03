@@ -46,9 +46,14 @@ class Tenant::OrgGraphsController < ApplicationController
   private
 
   def activity_path
-    tenant_org_graph_path(unit: params[:unit], activity: params[:activity].presence,
-                          activity_page: params[:activity_page].presence, **comparison_params)
+    page = activity_page_param
+    tenant_org_graph_path(unit: plain_param(:unit), activity: plain_param(:activity),
+                          activity_page: (page if page.to_i <= OrgGraph::ActivityFeed::MAX_PAGE), **comparison_params)
   end
+
+  def plain_param(key) = params[key].then { it if it.is_a?(String) && it.present? }
+
+  def activity_page_param = plain_param(:activity_page)&.then { it if it.match?(/\A\d+\z/) }
 
   # The organisation's activity is for admins and editors, so anyone else
   # sees the opened unit's, or no sidebar while none is open.
@@ -57,7 +62,7 @@ class Tenant::OrgGraphsController < ApplicationController
     organisation = overview.selected.nil? || (allowed && params[:activity] == Views::Tenant::OrgGraph::ActivitySidebar::ORGANISATION)
     return if organisation && !allowed
 
-    page = params[:activity_page].then { it.is_a?(String) && it.match?(/\A\d+\z/) ? it.to_i : 1 }
+    page = activity_page_param&.to_i || 1
     raise ActionController::BadRequest, "activity_page must be at most #{OrgGraph::ActivityFeed::MAX_PAGE}" if page > OrgGraph::ActivityFeed::MAX_PAGE
 
     feed = OrgGraph::ActivityFeed.new(unit: (overview.selected unless organisation), actor: pundit_user, page:)
