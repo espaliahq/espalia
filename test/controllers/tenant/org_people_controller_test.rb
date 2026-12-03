@@ -63,9 +63,9 @@ class Tenant::OrgPeopleControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
-    should "open the drawer when the unit in its address isn't a plain value" do
+    should "open the drawer when the unit or date in its address isn't a plain value" do
       [ { x: "y" }, [ "zz9" ] ].each do |value|
-        get tenant_org_person_path(@org[:dot]), params: { unit: value, back: "edit" }
+        get tenant_org_person_path(@org[:dot]), params: { unit: value, on: value, back: "edit" }
 
         assert_response :success
         assert_not_includes response.body, "zz9"

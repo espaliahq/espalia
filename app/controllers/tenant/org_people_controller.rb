@@ -48,7 +48,7 @@ class Tenant::OrgPeopleController < ApplicationController
   def teams_only = [ OrgGraph::PersonProfile.new(@person), OrgGraph::StaleFacts.new(person_ids: []) ]
 
   def chosen_day
-    Date.iso8601(params[:on].to_s).iso8601
+    plain_param(:on)&.then { Date.iso8601(it).iso8601 }
   rescue Date::Error
     nil
   end
