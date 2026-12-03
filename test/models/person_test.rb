@@ -313,4 +313,42 @@ class PersonTest < ActiveSupport::TestCase
       end
     end
   end
+
+  context "#line_below" do
+    setup do
+      @tenant = create(:tenant)
+    end
+
+    should "walk through people who have left or were forgotten, and list only the remembered" do
+      ActsAsTenant.with_tenant(@tenant) do
+        manager = create(:person)
+        left = create(:person, manager: manager, status: "inactive")
+        under_left = create(:person, manager: left)
+        gone = create(:person, manager: manager)
+        under_gone = create(:person, manager: gone)
+        gone.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+
+        assert_equal [ left.id, under_left.id, under_gone.id ].sort, manager.line_below.pluck(:id).sort
+      end
+    end
+
+    should "be empty for someone who has left" do
+      ActsAsTenant.with_tenant(@tenant) do
+        manager = create(:person, status: "inactive")
+        create(:person, manager: manager)
+
+        assert_empty manager.line_below
+      end
+    end
+
+    should "be empty for someone who was forgotten" do
+      ActsAsTenant.with_tenant(@tenant) do
+        manager = create(:person)
+        create(:person, manager: manager)
+        manager.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+
+        assert_empty manager.line_below
+      end
+    end
+  end
 end

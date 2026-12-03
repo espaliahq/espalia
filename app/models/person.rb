@@ -194,6 +194,19 @@ class Person < ApplicationRecord
     self.class.where(id: ids)
   end
 
+  # Everyone below this person in the line whom a manager can still see:
+  # direct reports, their reports, and so on. The walk runs through a manager
+  # who has left or was forgotten, so the people under them stay in the line.
+  # Someone who has left, or was forgotten, sees no one.
+  #
+  # @return [ActiveRecord::Relation<Person>] remembered people below; empty
+  #   unless this person is active and remembered
+  def line_below
+    return self.class.none unless status == "active" && !forgotten?
+
+    all_reports.remembered
+  end
+
   # Whether anyone in this person's org subtree has reports of their own —
   # the "manager of managers" shape that qualifies someone to facilitate
   # calibration sessions. all_reports is transitive, so any person managed

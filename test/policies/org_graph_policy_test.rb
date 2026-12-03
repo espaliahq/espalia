@@ -288,6 +288,22 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
       assert policy.edit_membership?(grandreport, unit(@product_id))
     end
 
+    should "decide each person as the walk it replaced did" do
+      everyone = as_tenant do
+        left = create(:person, tenant: @tenant, manager: @lead, status: "inactive")
+        gone = create(:person, tenant: @tenant, manager: @lead)
+        below = [ create(:person, tenant: @tenant, manager: left),
+                  create(:person, tenant: @tenant, manager: left, status: "inactive"),
+                  create(:person, tenant: @tenant, manager: gone) ]
+        gone.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+        [ @report, @other, left, gone, *below ]
+      end
+      before = as_tenant { @lead.all_reports.active.remembered.pluck(:id).to_set }
+      policy = policy_for(context_for(@lead))
+
+      everyone.each { |person| assert_equal before.include?(person.id), policy.show_person?(person), person.id }
+    end
+
     should "not admit someone who manages nobody" do
       assert_not policy_for(context_for(@other)).manages_someone?
       assert_not policy_for(context_for(@other)).show_units?
