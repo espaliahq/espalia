@@ -103,6 +103,12 @@ class TeamPlanning::PositionCostCentres
   # @return [String, nil] the role they hold in the position, else their own
   def role_at(member, position) = position&.role_id || member.own_target(@titles).role&.role_id
 
+  # The countries this read matched the rules on, for {TeamPlanning::Funding}
+  # to match budget lines on the same.
+  #
+  # @return [TeamPlanning::SeatLocation]
+  def seat_locations = @seat_locations ||= TeamPlanning::SeatLocation.new(@map)
+
   private
 
   def occupants = @occupants ||= @map.occupants
@@ -132,10 +138,10 @@ class TeamPlanning::PositionCostCentres
 
   def ruled(position)
     by_rules(unit_id: (position.unit_id if live.include?(position.unit_id)), role_id: position.role_id, level_id: position.level_id,
-             location: (@locations ||= TeamPlanning::SeatLocation.new(@map)).of(position).country)
+             location: seat_locations.of(position).country)
   end
 
-  def by_allocation(held) = held.sort_by { |person, place| [ -place.allocation.to_f, person.id ] }.map(&:first)
+  def by_allocation(held) = TeamPlanning::SeatLocation.by_allocation(held)
 
   def by_rules(unit_id:, role_id:, level_id:, location:)
     (@by_rules ||= {}).fetch([ unit_id, role_id, level_id, location ]) do |key|

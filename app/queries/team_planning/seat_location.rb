@@ -24,6 +24,10 @@ class TeamPlanning::SeatLocation
   # @return [Boolean] whether a person, not a placeholder hire, holds it
   def self.in_post?(held) = held.any? { |person, _| !person.placeholder? }
 
+  # @param held [Array<Array(TeamPlanning::Baseline::Person, TeamPlanning::Baseline::Membership)>] a position's occupants
+  # @return [Array<TeamPlanning::Baseline::Person>] the largest allocation first
+  def self.by_allocation(held) = held.sort_by { |person, place| [ -place.allocation.to_f, person.id ] }.map(&:first)
+
   # @param map [TeamPlanning::Baseline::Map]
   def initialize(map)
     @map = map
@@ -49,7 +53,7 @@ class TeamPlanning::SeatLocation
   def occupants = @occupants ||= @map.occupants
 
   def occupant_country(held)
-    held.sort_by { |person, place| [ -place.allocation.to_f, person.id ] }.map { it.first.country }.find(&:present?)
+    self.class.by_allocation(held).map(&:country).find(&:present?)
   end
 
   def leaver_country(position)

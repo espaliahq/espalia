@@ -241,7 +241,7 @@ class TeamPlanning::Funding
 
   def in_post?(position) = seat_locations.in_post?(position)
 
-  def seat_locations = @seat_locations ||= TeamPlanning::SeatLocation.new(@map)
+  def seat_locations = @cost_centres.seat_locations
 
   # A placeholder is a planned hire, so a seat it holds takes its head as the
   # open seat it is until then.
