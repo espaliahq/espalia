@@ -152,7 +152,6 @@ class LeaverAccessTest < ActionDispatch::IntegrationTest
     should "refuse a linked Google identity once the person has left, and say access has ended" do
       @account.update!(provider: "google_oauth2", uid: "google-uid-leaver")
       leave!
-      OmniAuth.config.test_mode = true
       OmniAuth.config.mock_auth[:google_oauth2] = google_auth(@account.email, uid: "google-uid-leaver")
 
       post user_google_oauth2_omniauth_authorize_path
@@ -162,7 +161,6 @@ class LeaverAccessTest < ActionDispatch::IntegrationTest
       assert_match I18n.t("devise.failure.access_ended"), response.body
     ensure
       OmniAuth.config.mock_auth[:google_oauth2] = nil
-      OmniAuth.config.test_mode = false
     end
   end
 

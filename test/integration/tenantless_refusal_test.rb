@@ -18,9 +18,9 @@ class TenantlessRefusalTest < ActionDispatch::IntegrationTest
     devise/sessions_controller.rb devise/omniauth_callbacks_controller.rb
   ].freeze
 
-  # Tables a refused request may read: the account, and its memberships and tenants, which
-  # decide whether it has a tenant at all.
-  LOOKUP_TABLES = %w[users tenant_users tenants].freeze
+  # Tables a refused request may read: the account, and its memberships, their people and
+  # tenants, which decide whether it has a tenant at all.
+  LOOKUP_TABLES = %w[users tenant_users people tenants].freeze
 
   setup do
     @account = create(:user, password: "password-123", password_confirmation: "password-123")
