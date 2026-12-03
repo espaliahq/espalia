@@ -125,11 +125,14 @@ class Assessments::RecordedRaterVisibilityTest < ActionDispatch::IntegrationTest
       assert_equal [ "Rater elsewhere" ], cards.values
     end
 
-    should "show a recorded manager who has left only the evidence they wrote" do
+    should "send a recorded manager who has left to sign in, and record nothing" do
       ActsAsTenant.with_tenant(@tenant) { @rater.update!(status: "inactive") }
-      cards = post_evidence_as(@rater_user, "Rater after leaving")
+      sign_in @rater_user
 
-      assert_equal [ "Rater after leaving" ], cards.values
+      assert_no_difference -> { ActsAsTenant.without_tenant { EvidenceItem.count } } do
+        post assessment_evidence_index_path(@assignment), params: evidence_params("Rater after leaving"), headers: ACCEPT_STREAM
+      end
+      assert_redirected_to new_user_session_path
     end
 
     should "show the recorded manager none of a forgotten report's evidence" do
