@@ -133,11 +133,6 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     end
   end
 
-  def leave_and_come_back
-    @admin.move_unit(@core, @payments, effective_on: @today + 6, conversion: { @tribe => @group })
-    @admin.move_unit(@core, nil, effective_on: @today + 8, conversion: { @group => @tribe })
-  end
-
   should "refuse a move straight beneath a declaring unit dated before its first declaration, naming that day" do
     x, y = Array.new(2) { SecureRandom.uuid_v7 }
     lone = create_unit("Lone", @squad)
@@ -371,6 +366,11 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
   end
 
   private
+
+  def leave_and_come_back
+    @admin.move_unit(@core, @payments, effective_on: @today + 6, conversion: { @tribe => @group })
+    @admin.move_unit(@core, nil, effective_on: @today + 8, conversion: { @group => @tribe })
+  end
 
   def move_in(unit: @ledger, parent_id: @payments, conversion: { @squad => @group, @pod => @stream }, on: @today + 1)
     as_tenant { @admin.move_unit(unit, parent_id, effective_on: on, conversion:) }

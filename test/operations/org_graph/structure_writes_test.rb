@@ -347,8 +347,10 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
       end
 
       should "refuse a misfit as a parameter error, and the move to an owner of both units who holds one structure only" do
-        error = assert_raises(Operations::Base::ParameterError) { move_in(conversion: { @org[:team] => @lane }) }
-        assert_equal "These units wouldn't fit Checkout's structure on #{ActsAsTenant.with_tenant(@tenant) { Tenant.today }}: Platform (Lane at the top)", error.message
+        travel_to Time.find_zone(@tenant.working_zone).now.noon do
+          error = assert_raises(Operations::Base::ParameterError) { move_in(conversion: { @org[:team] => @lane }) }
+          assert_equal "These units wouldn't fit Checkout's structure on #{ActsAsTenant.with_tenant(@tenant) { Tenant.today }}: Platform (Lane at the top)", error.message
+        end
 
         error = assert_raises(OrgGraph::Authorization::Refused) { move_in(as: owner_of_both) }
         assert_equal "You need the right to change both structures to move a unit between them", error.message
