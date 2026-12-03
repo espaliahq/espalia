@@ -142,9 +142,11 @@ class OrgGraph::ActivityFeed
     end
   end
 
-  # @return [Boolean] false on {MAX_PAGE}, which no reader may page past
+  # @return [Boolean] false on {MAX_PAGE}, which no reader may page past,
+  #   and while the reporting-line changes can't be read, as no later page
+  #   could be shown
   def next_page?
-    return false if page >= MAX_PAGE || page_unavailable?
+    return false if page >= MAX_PAGE || lines_unavailable?
 
     organisation? ? organisation_keys.size > PER_PAGE : merged.size > page * PER_PAGE
   end

@@ -188,6 +188,18 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     assert_equal 3, html.css("ol > li").size
   end
 
+  should "offer no older page when reporting-line changes couldn't be loaded" do
+    as_tenant do
+      structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      25.times { |i| structure.rename_unit(@org[:platform], "Platform #{i}", effective_on: "2026-02-01") }
+    end
+
+    html = with_slow_reporting_lines { render_sidebar(@org[:platform]) }
+
+    assert_equal 25, html.css("ol > li").size
+    assert_not_includes html.css("a").map(&:text), "Older"
+  end
+
   should "show no entries on a later page when reporting-line changes couldn't be loaded, only a way back to the first" do
     html = with_slow_reporting_lines { render_sidebar(@org[:platform], page: 2) }
 
@@ -195,7 +207,7 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     assert_not_includes html.text, Views::Tenant::OrgGraph::ActivitySidebar::LINES_UNAVAILABLE
     assert_empty html.css("ol > li")
     assert_nil html.at_css("nav[aria-label='Activity pages']")
-    back = html.at_css("a", text: "Go back to the first page")
+    back = html.css("a").find { it.text == "Go back to the first page" }
     assert_includes back["href"], "activity_page=1"
   end
 

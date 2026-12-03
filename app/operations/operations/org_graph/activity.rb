@@ -23,9 +23,9 @@ class Operations::OrgGraph::Activity < Operations::Base
               "reporting line the change reached and who supplied it; anyone else sees only that who " \
               "may change this structure changed, and when, with no person or provider, one entry for " \
               "the changes in a row that took effect on the same day. When the reporting-line changes take " \
-              "too long to read, reporting_lines_unavailable is true and page 1 holds only the unit's groups. A later " \
-              "page can't be cut without them, so page_unavailable is true and it holds no groups and no next " \
-              "page: read page 1, or try again shortly."
+              "too long to read, reporting_lines_unavailable is true, page 1 holds only the unit's groups and " \
+              "next_page is false. A later page can't be cut without them, so page_unavailable is true and it " \
+              "holds no groups: read page 1, or try again shortly."
   category :read
   approval :none
 

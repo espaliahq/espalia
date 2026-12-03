@@ -471,8 +471,8 @@ the last one the statement before it read, and walks only their days. A change l
 between two statements sorts ahead of both, so none is read twice or skipped. The dated walks stop at
 a cycle and at 64 steps. The statements share 2 seconds, each getting what is left, and none
 starts once they are spent. Past that, the first page lists the unit's groups without
-reporting-line changes and says they couldn't be loaded; over MCP, `reporting_lines_unavailable`
-is true. A later page can't be cut without them, so it shows no entries, only that notice and a
+reporting-line changes, says they couldn't be loaded and offers no older page; over MCP,
+`reporting_lines_unavailable` is true and `next_page` false. A later page can't be cut without them, so it shows no entries, only that notice and a
 link back to the first page; over MCP, `page_unavailable` is true too.
 
 The entry has no activity row. The feed derives it when it is read and merges it with the

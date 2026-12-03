@@ -467,12 +467,12 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
       assert_equal 1, connection.select_value("SELECT 1"), "the transaction around it is still usable"
     end
 
-    should "show no later page when the reporting-line changes take too long to read" do
+    should "offer no later page, and show none, when the reporting-line changes take too long to read" do
       ActsAsTenant.with_tenant(@tenant) { 26.times { |i| @structure.rename_unit(@org[:payments], "Payments #{i}", effective_on: "2026-04-01") } }
       first = with_slow_reporting_lines { Rails.error.stub(:report, nil) { call({ unit_id: @org[:payments] }) } }
       second = with_slow_reporting_lines { Rails.error.stub(:report, nil) { call({ unit_id: @org[:payments], page: 2 }) } }
 
-      assert_equal [ false, true ], [ first[:page_unavailable], first[:next_page] ]
+      assert_equal [ true, false, false ], first.values_at(:reporting_lines_unavailable, :page_unavailable, :next_page)
       assert_equal 25, first[:groups].size
       assert_equal [ true, true, false, [] ], second.values_at(:reporting_lines_unavailable, :page_unavailable, :next_page, :groups)
     end
