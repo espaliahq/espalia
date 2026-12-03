@@ -132,7 +132,7 @@ class Plans::FundingsControllerTest < ActionDispatch::IntegrationTest
       assert_equal "derived", funding[:source]
     end
 
-    should "read that a funding was set in this step, as an editor does" do
+    should "read that a funding was set in this step, as an editor does, with no way to change or clear it" do
       ActsAsTenant.with_tenant(@tenant) do
         call(Operations::TeamPlanning::SetPositionFunding, @editor, plan_id: @plan_id, scenario_id: @q1, position_id: @position,
                                                                     draws: [ { budget_line_id: @platform } ])
@@ -140,6 +140,9 @@ class Plans::FundingsControllerTest < ActionDispatch::IntegrationTest
       get budget_plan_path(@plan_id, scenario: @q1)
 
       assert_select "[data-budget-draw-how]", text: "· Set in this step"
+      assert_select "[data-funding-action]", count: 0
+      assert_select "#funding-modal", count: 0
+      assert_select "button", text: "Clear the funding", count: 0
     end
   end
 
