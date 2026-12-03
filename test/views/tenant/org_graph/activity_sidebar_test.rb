@@ -188,6 +188,17 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     assert_equal 3, html.css("ol > li").size
   end
 
+  should "show no entries on a later page when reporting-line changes couldn't be loaded, only a way back to the first" do
+    html = with_slow_reporting_lines { render_sidebar(@org[:platform], page: 2) }
+
+    assert_includes html.text, Views::Tenant::OrgGraph::ActivitySidebar::PAGE_UNAVAILABLE
+    assert_not_includes html.text, Views::Tenant::OrgGraph::ActivitySidebar::LINES_UNAVAILABLE
+    assert_empty html.css("ol > li")
+    assert_nil html.at_css("nav[aria-label='Activity pages']")
+    back = html.at_css("a", text: "Go back to the first page")
+    assert_includes back["href"], "activity_page=1"
+  end
+
   should "not claim a unit has no activity when reporting-line changes couldn't be loaded" do
     as_tenant { OrgUnitActivity.where(unit_id: @org[:platform]).delete_all }
 

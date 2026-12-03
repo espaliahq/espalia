@@ -123,6 +123,25 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       screenshot("reporting_lines_unavailable")
     end
 
+    should "show no later page when reporting-line changes couldn't be loaded, and lead back to the first" do
+      change_brooks_line
+      sign_in_as(@admin_user)
+
+      with_slow_reporting_lines { visit tenant_org_graph_path(unit: @org[:payments], activity_page: 2) }
+
+      within(SIDEBAR) do
+        assert_text Views::Tenant::OrgGraph::ActivitySidebar::PAGE_UNAVAILABLE
+        assert_no_selector "li"
+        assert_no_link "Newer"
+      end
+      screenshot("later_page_unavailable")
+
+      within(SIDEBAR) { click_link "Go back to the first page" }
+
+      within(SIDEBAR) { assert_text LINE }
+      assert_no_text Views::Tenant::OrgGraph::ActivitySidebar::PAGE_UNAVAILABLE
+    end
+
     should "close the panel to give the unit the width, and keep it closed on the next visit" do
       sign_in_as(@admin_user)
       visit tenant_org_graph_path(unit: @org[:platform])
@@ -169,6 +188,20 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
 
       assert_selector SIDEBAR, visible: true, text: Views::Tenant::OrgGraph::ActivitySidebar::LINES_UNAVAILABLE
       screenshot("reporting_lines_unavailable_phone")
+      assert_no_sideways_overflow
+    end
+
+    should "show no later page when reporting-line changes couldn't be loaded, with no sideways scroll" do
+      sign_in_as(@admin_user)
+
+      with_slow_reporting_lines do
+        visit tenant_org_graph_path(unit: @org[:payments], activity_page: 2)
+        assert_selector "#org-graph-unit", text: "Payments"
+      end
+      toggle_activity_panel
+
+      assert_selector SIDEBAR, visible: true, text: Views::Tenant::OrgGraph::ActivitySidebar::PAGE_UNAVAILABLE
+      screenshot("later_page_unavailable_phone")
       assert_no_sideways_overflow
     end
 

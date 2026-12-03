@@ -21,6 +21,9 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
   # Shown when the reporting-line changes took too long to read.
   LINES_UNAVAILABLE = "Reporting-line changes couldn't be loaded just now, so only this unit's own changes are listed."
 
+  # Shown in place of a later page when the reporting-line changes took too long to read.
+  PAGE_UNAVAILABLE = "The reporting-line changes couldn't be read in time, so this page can't be shown."
+
   # @param feed [OrgGraph::ActivityFeed]
   # @param open_unit [OrgUnit, nil] the unit open beside it, which the organisation's feed links back to
   # @param organisation [Boolean] whether the reader may open the organisation's activity
@@ -35,17 +38,12 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
 
   def view_template
     div do
-      if @feed.lines_unavailable?
-        div(class: "mb-3") { render Components::Kit::Alert.new(tone: :warning, size: :sm) { LINES_UNAVAILABLE } }
-      end
-      if @feed.items.empty?
-        render Components::Kit::EmptyState.new(title: @feed.lines_unavailable? ? "No stored activity on this page" : "No activity yet", size: :panel) { empty_text }
+      if @feed.page_unavailable?
+        page_unavailable
       else
-        ol(class: "divide-y divide-subtle", aria: { label: "#{list_name}, newest first" }) do
-          @feed.items.each { |item| group_row(item) }
-        end
+        entries
+        pages
       end
-      pages
       switch_link
     end
   end
@@ -59,6 +57,27 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
   end
 
   def list_name = @feed.organisation? ? "Organisation activity" : "Activity in #{@feed.unit.name}"
+
+  def entries
+    if @feed.lines_unavailable?
+      div(class: "mb-3") { render Components::Kit::Alert.new(tone: :warning, size: :sm) { LINES_UNAVAILABLE } }
+    end
+    if @feed.items.empty?
+      render Components::Kit::EmptyState.new(title: @feed.lines_unavailable? ? "No stored activity on this page" : "No activity yet", size: :panel) { empty_text }
+    else
+      ol(class: "divide-y divide-subtle", aria: { label: "#{list_name}, newest first" }) do
+        @feed.items.each { |item| group_row(item) }
+      end
+    end
+  end
+
+  def page_unavailable
+    render Components::Kit::Alert.new(tone: :warning, size: :sm) do
+      plain "#{PAGE_UNAVAILABLE} "
+      page_link("Go back to the first page", 1)
+      plain ", or try again shortly."
+    end
+  end
 
   def switch_link
     return unless @open_unit && @organisation
