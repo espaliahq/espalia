@@ -86,6 +86,38 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
         assert_equal "admin", @admin_tu.reload.role
       end
 
+      should "count only admins who haven't left, and still list and change a leaver's row" do
+        leaver = ActsAsTenant.with_tenant(@tenant) do
+          create(:tenant_user, tenant: @tenant, user: create(:user), role: :admin,
+                               person: create(:person, tenant: @tenant, status: "inactive"))
+        end
+
+        get tenant_users_path
+        assert_includes response.body, leaver.user.email
+
+        patch tenant_user_path(@admin_tu), params: { tenant_user: { role: "member" } }
+        follow_redirect!
+        assert_includes response.body, "last tenant administrator"
+        assert_equal "admin", @admin_tu.reload.role
+
+        patch tenant_user_path(leaver), params: { tenant_user: { role: "member" } }
+        assert_redirected_to tenant_user_path(leaver)
+        assert_equal "member", leaver.reload.role
+      end
+
+      should "keep a leaver admin's role changeable when no admitted admin remains" do
+        @member_user.update!(global_admin: true, global_admin_source: "console")
+        delete destroy_user_session_path
+        sign_in @member_user
+        ActsAsTenant.with_tenant(@tenant) { @admin_tu.ensure_person!.update!(status: "inactive") }
+
+        get tenant_user_path(@admin_tu)
+
+        assert_response :success
+        assert_not_includes response.body, "last tenant administrator"
+        assert_select "button[type=submit]:not([disabled])", text: "Demote to member"
+      end
+
       should "refuse when the person holds two accounts, rather than change the wrong one" do
         person = @member_tu.ensure_person!
         ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: create(:user), person:) }

@@ -94,10 +94,13 @@ class AccountGrants::Aggregate
     @links.filter_map { |id, linked| id if linked == person_id.to_s }
   end
 
+  # Only admins the tenant still admits count: one who has left can't use the role.
+  #
   # @param tenant_user_ids [Array<String>] the accounts about to stop signing in
-  # @raise [LastAdmin] when the tenant has an admin and every one is among them
-  def ensure_an_admin_outlives!(tenant_user_ids)
-    admins = roles.filter_map { |id, role| id if role == "admin" }
+  # @param admitted [Array<String>] the tenant's admitted accounts ({TenantUser.admitted})
+  # @raise [LastAdmin] when the tenant has an admitted admin and every one is among them
+  def ensure_an_admin_outlives!(tenant_user_ids, admitted:)
+    admins = admitted_admins(admitted)
     raise LastAdmin, "the organisation must keep an admin" if admins.any? && (admins - tenant_user_ids.map(&:to_s)).empty?
   end
 
@@ -167,15 +170,17 @@ class AccountGrants::Aggregate
   # @param effective_on [Date, String]
   # @param set_by_id [String, nil] person_id of the actor
   # @param already_held [Boolean] true when recording a role held before it was an event
+  # @param admitted [Array<String>, nil] the tenant's admitted accounts, so only they count as
+  #   admins; nil where no admin can be demoted, as for an account just inserted
   # @raise [ArgumentError] for an unknown role
-  # @raise [LastAdmin] when it would demote the tenant's last admin
-  def set_role(tenant_user_id:, person_id:, role:, effective_on:, set_by_id: nil, already_held: false)
+  # @raise [LastAdmin] when it would demote the tenant's last admitted admin
+  def set_role(tenant_user_id:, person_id:, role:, effective_on:, set_by_id: nil, already_held: false, admitted: nil)
     role = role.to_s
     raise ArgumentError, "unknown role: #{role}" unless ROLES.include?(role)
 
     id = tenant_user_id.to_s
     return if role_of(id) == role
-    raise LastAdmin, "the organisation must keep an admin" if !already_held && last_admin?(id)
+    raise LastAdmin, "the organisation must keep an admin" if !already_held && last_admin?(id, admitted)
 
     apply(AccountGrants::Events::AccountRoleSet.new(data: {
       tenant_user_id: id, person_id: person_id, role: role, effective_on: effective_on.to_date.iso8601,
@@ -273,7 +278,13 @@ class AccountGrants::Aggregate
 
   private
 
-  def last_admin?(tenant_user_id)
-    role_of(tenant_user_id) == "admin" && roles.count { |_, role| role == "admin" } == 1
+  def last_admin?(tenant_user_id, admitted)
+    admins = admitted ? admitted_admins(admitted) : roles.filter_map { |id, role| id if role == "admin" }
+    admins == [ tenant_user_id ]
+  end
+
+  def admitted_admins(admitted)
+    admitted = admitted.map(&:to_s)
+    roles.filter_map { |id, role| id if role == "admin" && admitted.include?(id) }
   end
 end

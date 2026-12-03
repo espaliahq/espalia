@@ -74,7 +74,7 @@ class AccountGrants::CommandHandler
       hold_live_accounts
       AccountGrants::RoleReconciliation.new(ActsAsTenant.current_tenant, repository: @repository).reconcile(grants)
       grants.set_role(tenant_user_id: account.id, person_id: account.person_id, role:,
-                      effective_on: effective_on || today, set_by_id:)
+                      effective_on: effective_on || today, set_by_id:, admitted: TenantUser.admitted.pluck(:id))
     end
   end
 
@@ -132,7 +132,7 @@ class AccountGrants::CommandHandler
       hold_live_accounts
       AccountGrants::RoleReconciliation.new(ActsAsTenant.current_tenant, repository: @repository).reconcile(grants)
       linked = TenantUser.where(person_id:).order(:id).pluck(:id)
-      grants.ensure_an_admin_outlives!(linked)
+      grants.ensure_an_admin_outlives!(linked, admitted: admitted_before_forgetting(person_id, linked))
       ids = (linked | grants.accounts_of(person_id)).sort
       linked.each do |id|
         next if grants.person_of(id) == person_id
@@ -167,6 +167,13 @@ class AccountGrants::CommandHandler
   end
 
   private
+
+  # The caller stamps the person forgotten before unlinking, so their own
+  # accounts are judged by whether they had left, as before that stamp.
+  def admitted_before_forgetting(person_id, linked)
+    admitted = TenantUser.admitted.pluck(:id)
+    Person.unscoped.where(id: person_id, status: "active").exists? ? admitted | linked : admitted
+  end
 
   # Lock order: the person's row, then the grants stream, then tenant_users
   # rows. A forget takes the person's row, then the grants lock in

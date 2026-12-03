@@ -324,7 +324,7 @@ class OrgGraph::Forgetting
 
           next false
         end
-        raise LastAdmin if holds_every_admin?(TenantUser.where(person_id:).pluck(:id), TenantUser.where(role: "admin").pluck(:id))
+        raise LastAdmin if holds_every_admin?(TenantUser.where(person_id:).pluck(:id), admitted_admins)
 
         logins = lock_logins(person_id)
         scrub_notifications(person.id, person.name)
@@ -348,7 +348,7 @@ class OrgGraph::Forgetting
   # takes them: each person forgotten takes their accounts out of the count.
   def without_the_last_admin(person_ids)
     within_tenant do
-      admins = TenantUser.where(role: "admin").pluck(:id)
+      admins = admitted_admins
       accounts = TenantUser.where(person_id: person_ids).pluck(:person_id, :id).group_by(&:first)
       held_back = 0
       forgotten = person_ids.select do |person_id|
@@ -369,6 +369,10 @@ class OrgGraph::Forgetting
   # AccountGrants::CommandHandler#unlink_forgotten counts again under the
   # grants lock and decides.
   def holds_every_admin?(theirs, admins) = admins.any? && (admins - theirs).empty?
+
+  # Would forgetting them leave the tenant no admin who can act? Only admitted
+  # admins count, as AccountGrants counts them.
+  def admitted_admins = TenantUser.admitted.where(role: "admin").pluck(:id)
 
   def due?(person_id, on)
     cutoff = TenantRetentionSetting.forget_left_on_or_before(@tenant, on)
