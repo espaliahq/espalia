@@ -5,7 +5,8 @@
 # Mirrors {AssessmentPolicy#show?} — tenant/global admin, the person
 # themselves, the live manager chain ({Person#all_reports} is the downward
 # walk of the same chart {Person#managed_by?} walks upward), the recorded
-# reporting manager, and active rating delegates, and no one for a forgotten
+# reporting manager while employed and remembered
+# ({RecordedRaterRead.still_here?}), and active rating delegates, and no one for a forgotten
 # person (ForgottenSubjectRefusal) — but answers it for a whole
 # participant list in a fixed number of queries instead of one policy walk per
 # row. Used by list surfaces (cycle participants, cohort drill-down) to decide
@@ -56,6 +57,8 @@ class Assessments::ViewableAssessments
   # where the recorded manager is no longer the live-chart manager (the
   # recorded fact stays authoritative for view/rating until the next sync).
   def recorded_report_ids
+    return [] unless RecordedRaterRead.still_here?(@viewer.person)
+
     RecordedReportingManager
       .for_framework(@framework_id)
       .where(manager_id: @viewer.person.id)
