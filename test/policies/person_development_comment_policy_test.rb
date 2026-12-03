@@ -146,6 +146,41 @@ class PersonDevelopmentCommentPolicyTest < ActiveSupport::TestCase
     end
   end
 
+  context "as the recorded reporting manager (not in the chain)" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        @rater = create(:person, tenant: @tenant, name: "Rater")
+        create(:recorded_reporting_manager, tenant: @tenant, person_id: @assessee.id,
+          framework_id: @framework.framework_id, manager_id: @rater.id)
+        @comment = create(:person_development_comment, tenant: @tenant, person_id: @assessee.id,
+          framework_id: @framework.framework_id, author: @assessee)
+        @ctx = ctx_for(@rater)
+      end
+    end
+
+    should "read the comments" do
+      assert policy(@assignment).index?
+      assert policy(@comment).show?
+    end
+
+    should "not post, edit or delete" do
+      assert_not policy(@assignment).create?
+      assert_not policy(@comment).update?
+      assert_not policy(@comment).destroy?
+    end
+
+    should "read nothing once they have left" do
+      ActsAsTenant.with_tenant(@tenant) { @rater.update!(status: "inactive") }
+      assert_not policy(@assignment).index?
+      assert_not policy(@comment).show?
+    end
+
+    should "read nothing about someone forgotten" do
+      ActsAsTenant.with_tenant(@tenant) { @assessee.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current) }
+      assert_not policy(@assignment).index?
+    end
+  end
+
   context "deleted comments" do
     setup { @ctx = ctx_for(@assessee) }
 

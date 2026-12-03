@@ -222,6 +222,53 @@ class EvidencePolicyTest < ActiveSupport::TestCase
     end
   end
 
+  context "as the recorded reporting manager (outside the chain)" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        @rater = create(:person, tenant: @tenant, name: "Rater")
+        create(:recorded_reporting_manager, tenant: @tenant, person_id: @assessee.id,
+          framework_id: @assignment.framework_id, manager_id: @rater.id)
+        @item = create(:evidence_item, tenant: @tenant, person_id: @assessee.id,
+          framework_id: @assignment.framework_id, author: @manager)
+        @ctx = ctx_for(@rater)
+      end
+    end
+
+    should "read the assessee's evidence" do
+      assert policy(@assignment).index?
+      assert policy(@item).show?
+    end
+
+    should "manage no links and change no one else's evidence" do
+      assert_not policy(@item).add_link?
+      assert_not policy(@item).remove_link?
+      assert_not policy(@item).update?
+      assert_not policy(@item).withdraw?
+    end
+
+    should "read nothing in a framework where someone else is recorded" do
+      ActsAsTenant.with_tenant(@tenant) do
+        other_framework_id = create(:framework_state, name: "Other").framework_id
+        other = create(:person_framework_assignment, tenant: @tenant, person_id: @assessee.id,
+          framework_id: other_framework_id)
+        create(:recorded_reporting_manager, tenant: @tenant, person_id: @assessee.id,
+          framework_id: other_framework_id, manager_id: create(:person, tenant: @tenant, name: "Other Rater").id)
+        assert_not policy(other).index?
+      end
+    end
+
+    should "read nothing once they have left" do
+      ActsAsTenant.with_tenant(@tenant) { @rater.update!(status: "inactive") }
+      assert_not policy(@assignment).index?
+      assert_not policy(@item).show?
+    end
+
+    should "read nothing about someone forgotten" do
+      ActsAsTenant.with_tenant(@tenant) { @assessee.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current) }
+      assert_not policy(@assignment).index?
+    end
+  end
+
   context "edit?" do
     setup do
       ActsAsTenant.with_tenant(@tenant) do
