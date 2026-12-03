@@ -1799,7 +1799,9 @@ states, the more specific. Two choices fill gaps the plan doesn't record:
 
 Each line lists its positions in draw order: filled first, then open positions replacing a
 leaver, as that budget is already committed, then other open positions, each group by the day
-it is first held, then by id. Each position names its `draw_reason`. `PositionFundingSet` is
+it is first held, then by id. A seat only placeholder hires hold is not yet filled, so it draws
+as the open seat it is, or as the backfill when it replaces a leaver. Each position names its
+`draw_reason`. `PositionFundingSet` is
 the `funding` facet, written by `team_planning_set_position_funding` with shares summing to 1.
 A draw on a line the scenario no longer holds funds nothing, and the checks flag it, as they
 do a funding on a closed position. Funded counts the positions funded whole and the FTE each
