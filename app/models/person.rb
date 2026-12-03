@@ -101,13 +101,15 @@ class Person < ApplicationRecord
   def ensure_user!
     return nil unless admitted?
 
-    # The caller's copy may predate a leave or a forgetting, so admission is
-    # read again by id, outside the tenant scope, which may not be set here.
+    # The caller's copy may predate a leave, a forgetting or a relink, so one
+    # query reads again that this account's membership here still links to
+    # this person, and that they are admitted. The tenant may not be set here,
+    # so it drops the default scopes and states their conditions itself.
     # Someone who leaves after this read and before delivery is still told:
     # only a lock held until delivery would close that, and it isn't worth one.
     existing = user
     if existing
-      return unless Person.unscoped.admitted.exists?(id:)
+      return unless still_linked?(existing)
       return (existing unless existing.address_held_by_another?(tenant:))
     end
 
@@ -223,6 +225,13 @@ class Person < ApplicationRecord
   end
 
   private
+
+  # `unscoped` drops TenantUser's tenant and forgotten conditions and Person's
+  # tenant condition; the tenant and "not forgotten" are restated here.
+  def still_linked?(account)
+    TenantUser.unscoped.where(tenant_id:, person_id: id, user_id: account.id, forgotten_at: nil)
+      .exists?(person_id: Person.unscoped.admitted.where(tenant_id:, id:).select(:id))
+  end
 
   # Only the account's own address taken: by Devise's uniqueness validation, or
   # by the unique index when the other account committed after that check.

@@ -155,6 +155,24 @@ class PersonTest < ActiveSupport::TestCase
       assert_nil stale.ensure_user!
     end
 
+    should "return no account from a copy loaded before it was linked to someone else" do
+      person = create(:person, tenant: @tenant)
+      membership = create(:tenant_user, tenant: @tenant, user: create(:user), person:)
+      stale = Person.find(person.id).tap(&:user)
+      membership.update_columns(person_id: create(:person, tenant: @tenant).id)
+
+      assert_nil stale.ensure_user!
+    end
+
+    should "return no account from a copy loaded before its membership was forgotten" do
+      person = create(:person, tenant: @tenant)
+      membership = create(:tenant_user, tenant: @tenant, user: create(:user), person:)
+      stale = Person.find(person.id).tap(&:user)
+      membership.update_columns(forgotten_at: Time.current)
+
+      assert_nil stale.ensure_user!
+    end
+
     should "return the account a person here holds when no tenant is set" do
       person = create(:person, tenant: @tenant)
       user = create(:user)
