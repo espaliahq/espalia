@@ -109,7 +109,7 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
       assert_cost_centres_add_up(priced)
     end
 
-    should "read the entries at a filled position's occupant's country, as their cost line does, and an open one at none" do
+    should "read the entries at a filled position's occupant's country, as their cost line does, and an open new position at none" do
       cost_centre_entries({ unit_id: @payments, cost_centre: "Payments" }, { location: "Mu", cost_centre: "Mu" })
       mu = line(cost_centre: "Mu")
       seat, empty = open_position, open_position
