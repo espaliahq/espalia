@@ -228,12 +228,22 @@ class Views::Plans::BudgetTab < Views::Base
           li(class: "flex flex-wrap items-baseline gap-x-2", data: { budget_draw: draw[:position_id] }) do
             span(class: "text-default break-words") { position_name(draw[:position_id]) }
             span(class: "text-xs text-muted") { "#{DRAWS.fetch(draw[:draw_reason], draw[:draw_reason])} · #{share(draw[:share])} of it · #{decimal(draw[:fte])} FTE" }
+            how = drawn_how(draw[:position_id])
+            span(class: "text-xs text-muted", data: { budget_draw_how: "" }) { how } if how
             render Components::Kit::Badge.new("Partly unfunded", tone: :warning) if short.include?(draw)
             funding_button(draw[:position_id]) if @can_edit
           end
         end
       end
     end
+  end
+
+  # A country only, never whose: a leaver's name stays off the budget tab.
+  def drawn_how(position_id)
+    position = funding_by_position.fetch(position_id)
+    return @funded_here.include?(position_id) ? "Set in this step" : "Set in an earlier step" if position[:source] == "set"
+
+    "Matched on the leaver's country, #{position[:location]}" if position[:location_source] == "leaver"
   end
 
   def unfunded_positions

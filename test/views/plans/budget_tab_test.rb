@@ -41,10 +41,10 @@ class Views::Plans::BudgetTabTest < ActiveSupport::TestCase
       forecast: money({}, "0"), budget_lines: lines, cost_centres: [], units: [], unpriced: [] }
   end
 
-  def funding(draws: { PLATFORM => [ SEAT ] }, unfunded: [])
+  def funding(draws: { PLATFORM => [ SEAT ] }, unfunded: [], located: {})
     positions = [ SEAT, SHORT ].map do |id|
       { position_id: id, unit_id: UNIT, fte: "0.5", state: unfunded.include?(id) ? "unfunded" : "funded", reason: nil, reason_text: nil,
-        draws: [], matching_ids: [] }
+        source: "derived", location: nil, location_source: nil, draws: [], matching_ids: [], **located.fetch(id, {}) }
     end
     { plan_id: PLAN, scenario_id: Q1, positions:,
       budget_lines: draws.map { |id, ids| { budget_line_id: id, positions: ids.map { { position_id: it, share: "1", fte: "0.5", draw_reason: "open", starts_on: nil } } } } }
@@ -160,5 +160,20 @@ class Views::Plans::BudgetTabTest < ActiveSupport::TestCase
     assert_nil unjudged.at_css("[data-budget-total='remaining'] [data-budget-over]")
     assert total.at_css("[data-budget-total='remaining'] [data-budget-over]")
     assert_no_match(/\bOver\b/, total.at_css("[data-budget-line='#{PLATFORM}'] .flex").text)
+  end
+
+  should "say under a drawn position how its line was chosen: set in this step or an earlier one, or on its leaver's country alone" do
+    tab = render_tab(budget: budget(lines: [ line(PLATFORM, remaining: "27000") ]), map: MAP, funded_here: Set[SEAT],
+                     funding: funding(draws: { PLATFORM => [ SEAT, SHORT ] },
+                                      located: { SEAT => { source: "set" }, SHORT => { location: "Mu", location_source: "leaver" } }))
+    earlier = render_tab(budget: budget(lines: [ line(PLATFORM, remaining: "27000") ]), map: MAP,
+                         funding: funding(located: { SEAT => { source: "set", location: "Mu", location_source: "leaver" } }))
+    matched = render_tab(budget: budget(lines: [ line(PLATFORM, remaining: "27000") ]), map: MAP,
+                         funding: funding(located: { SEAT => { location: "Atlantis", location_source: "occupant" } }))
+
+    assert_equal "Set in this step", tab.at_css("[data-budget-draw='#{SEAT}'] [data-budget-draw-how]").text
+    assert_equal "Matched on the leaver's country, Mu", tab.at_css("[data-budget-draw='#{SHORT}'] [data-budget-draw-how]").text
+    assert_equal "Set in an earlier step", earlier.at_css("[data-budget-draw='#{SEAT}'] [data-budget-draw-how]").text
+    assert_nil matched.at_css("[data-budget-draw-how]"), "a match on the person in post needs no saying"
   end
 end

@@ -1808,6 +1808,9 @@ it is first held, then by id. A seat held only by placeholder hires is not yet f
 draws as open, or as backfill when it replaces a leaver. Each position names its `draw_reason`.
 `PositionFundingSet` is the `funding` facet, written by `team_planning_set_position_funding`
 with shares summing to 1.
+The Budget tab says under a drawn position why it draws there when that isn't plain: a funding
+set in this step or an earlier one, or a match on the leaver's country. It names the country,
+never the leaver.
 A draw on a line the scenario no longer holds funds nothing, and the checks flag it, as they
 do a funding on a closed position. Funded counts the positions funded whole and the FTE each
 draw funds, so funded and unfunded always add up to the scenario's positions and FTE. That
