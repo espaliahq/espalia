@@ -55,7 +55,7 @@ class Operations::TeamPlanning::FundingTest < ActiveSupport::TestCase
                  read.values_at(:total, :funded, :unfunded)
   end
 
-  should "list a seat only a placeholder holds as open (#721)" do
+  should "list a seat only a placeholder holds as open" do
     hire = call(Operations::TeamPlanning::SetPlaceholderHire, plan_id: @plan_id, scenario_id: @q1, label: "Engineer", fte: 0.5)[:placeholder_id]
     call(Operations::TeamPlanning::SetAssignment, plan_id: @plan_id, scenario_id: @q1, person_id: hire, placements: [ { position_id: @seat, allocation: 1 } ])
     read = funding

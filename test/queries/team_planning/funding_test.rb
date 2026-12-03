@@ -447,7 +447,7 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
     assert_equal %w[filled backfill backfill open open], drawn.map(&:draw_reason)
   end
 
-  should "list a seat only a placeholder holds with the open seats, and one a person shares with a placeholder as filled (#721)" do
+  should "list a seat only a placeholder holds with the open seats, and one a person shares with a placeholder as filled" do
     budget = line
     hired, open = [ open_position, open_position ].tap { hire(it.first) }
     backfill = open_position(basis: "backfill")
@@ -461,7 +461,7 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
     assert_equal %w[filled backfill open open], drawn.map(&:draw_reason)
   end
 
-  should "list a seat a placeholder holds in place of a leaver as a backfill (#721)" do
+  should "list a seat a placeholder holds in place of a leaver as a backfill" do
     line
     seat = open_position(basis: "backfill")
     operation(Operations::TeamPlanning::SetDeparture, person_id: @cy.id, position_id: seat, leaves_on: "2026-03-31")
@@ -470,7 +470,7 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
     assert_equal "backfill", of(funding, seat).draw_reason
   end
 
-  should "move no funded, unfunded or over figure when a seat only a placeholder holds draws as open (#721)" do
+  should "move no funded, unfunded or over figure when a seat only a placeholder holds draws as open" do
     line
     [ open_position, open_position(fte: 0.5) ].each { hire(it) }
     open_position(basis: "backfill")
@@ -484,6 +484,8 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
     as_before = ->(**reads) { as_filled.(**reads).tap { it.define_singleton_method(:draw_reason) { |_| "filled" } } }
 
     before = TeamPlanning::Funding.stub(:new, as_before) { figures.() }
+    assert_equal %w[filled], TeamPlanning::Funding.stub(:new, as_before) { funding.by_line.values.flatten(1).map { it.first.draw_reason }.uniq }
+    assert_includes funding.by_line.values.flatten(1).map { it.first.draw_reason }, "open"
     assert before.second.sole.last&.heads, "the line has more FTE than heads, so the order would matter if it allocated any"
     assert_equal before, figures.()
   end
