@@ -174,9 +174,9 @@ class Views::Plans::BudgetTabTest < ActiveSupport::TestCase
     matched = render_tab(budget: budget(lines: [ line(PLATFORM, remaining: "27000") ]), map: MAP,
                          funding: funding(located: { SEAT => { location: "Atlantis", location_source: "occupant" } }))
 
-    assert_equal "Set in this step", tab.at_css("[data-budget-draw='#{SEAT}'] [data-budget-draw-how]").text
-    assert_equal "Matched on the leaver's country, Mu", tab.at_css("[data-budget-draw='#{SHORT}'] [data-budget-draw-how]").text
-    assert_equal "Set in an earlier step", earlier.at_css("[data-budget-draw='#{SEAT}'] [data-budget-draw-how]").text
+    assert_equal "· Set in this step", tab.at_css("[data-budget-draw='#{SEAT}'] [data-budget-draw-how]").text
+    assert_equal "· Matched on the leaver's country, Mu", tab.at_css("[data-budget-draw='#{SHORT}'] [data-budget-draw-how]").text
+    assert_equal "· Set in an earlier step", earlier.at_css("[data-budget-draw='#{SEAT}'] [data-budget-draw-how]").text
     assert_nil matched.at_css("[data-budget-draw-how]"), "a match on the person in post needs no saying"
   end
 

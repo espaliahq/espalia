@@ -139,7 +139,7 @@ class Plans::FundingsControllerTest < ActionDispatch::IntegrationTest
       end
       get budget_plan_path(@plan_id, scenario: @q1)
 
-      assert_select "[data-budget-draw-how]", text: "Set in this step"
+      assert_select "[data-budget-draw-how]", text: "· Set in this step"
     end
   end
 
