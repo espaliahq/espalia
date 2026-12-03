@@ -59,15 +59,45 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  should "refuse a move whose parent or date isn't a plain value, and leave the unit where it is" do
-    [ { x: "y" }, [ "zz9" ] ].product([ { parent_id: @org[:checkout] }, {} ]).each do |value, base|
-      params = base.key?(:parent_id) ? base.merge(effective_on: value) : { parent_id: value }
-      post tenant_org_unit_structure_move_path(@org[:platform]), params: params
+  should "refuse a move whose date isn't a plain value, and leave the unit where it is" do
+    [ { x: "y" }, [ "zz9" ] ].each do |value|
+      post tenant_org_unit_structure_move_path(@org[:platform]), params: { parent_id: @org[:checkout], effective_on: value }
 
-      assert_response :redirect
-      assert_match(/must be a String/, flash[:drawer_alert], "#{params.inspect} was not refused")
+      assert_redirected_to new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout])
+      assert_match(/must be a String/, flash[:drawer_alert], "#{value.inspect} was not refused")
       assert_equal @org[:engineering], overview.unit(@org[:platform]).parent_id
     end
+  end
+
+  should "send a move whose parent isn't a plain value back to the unit, not to a move to the top" do
+    declare_fresh(:checkout, { @org[:squad] => "Group" })
+
+    [ { x: "y" }, [ "zz9" ] ].each do |value|
+      post tenant_org_unit_structure_move_path(@org[:payments]), params: { parent_id: value }
+
+      assert_redirected_to edit_tenant_org_unit_path(@org[:payments])
+      assert_equal "Choose a unit to move Payments into.", flash[:drawer_alert]
+      assert_equal @org[:checkout], overview.unit(@org[:payments]).parent_id
+
+      follow_redirect!
+      assert_equal "Choose a unit to move Payments into.", drawer.at_css("#org-unit-alert").text.strip
+      assert_not_includes drawer.text, "to the top of the organisation's structure"
+      assert_nil drawer.at_css("form[action='#{tenant_org_unit_structure_move_path(@org[:payments])}']")
+    end
+  end
+
+  should "keep a refused move to the top on its step" do
+    declare_fresh(:checkout, { @org[:squad] => "Group" })
+    group = overview.structures.fetch(@org[:checkout]).sole
+
+    refused(Operations::OrgGraph::MoveUnit) do
+      post tenant_org_unit_structure_move_path(@org[:payments]), params: { parent_id: "", conversion: { group.id => @org[:squad] } }
+    end
+
+    assert_redirected_to new_tenant_org_unit_structure_move_path(@org[:payments], conversion: { group.id => @org[:squad] })
+    follow_redirect!
+    assert_equal "Refused for the test", drawer.at_css("#org-unit-alert").text.strip
+    assert_includes drawer.text, "Moving Payments to the top of the organisation's structure"
   end
 
   should "say which structure is in force in the drawer, and offer an admin their own" do
