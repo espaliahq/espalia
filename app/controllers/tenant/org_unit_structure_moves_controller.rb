@@ -23,7 +23,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
 
     render_drawer do |overview, rights|
       Views::Tenant::OrgGraph::StructureMoveStep.new(unit: @unit, overview:, rights:, effective_on: step_date,
-                                                     alert: flash[:drawer_alert], parent: overview.unit(params[:parent_id]),
+                                                     alert: flash[:drawer_alert], parent: overview.unit(parent_id),
                                                      to_top: params[:parent_id].blank?, carried: carried_choices)
     end
   end
@@ -31,24 +31,31 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   # POST /tenant/org_graph/units/:org_unit_id/structure_move
   def create
     authorize :org_graph, :show_units?
-    conversion = params.fetch(:conversion, {}).to_unsafe_h
-    notice = moved_notice(OrgGraph::UnitsOverview.new(selected_unit_id: @unit.id), conversion)
+    notice = moved_notice(OrgGraph::UnitsOverview.new(selected_unit_id: @unit.id))
+    # Raw, so a malformed parent is refused: a nil one moves the unit to the top.
     Operations::OrgGraph::MoveUnit.call(context: pundit_user, params: with_date(
       unit_id: @unit.id, parent_id: params[:parent_id].presence, conversion:
     ))
     redirect_to edit_tenant_org_unit_path(@unit, on: drawer_on, **comparison_params), status: :see_other, notice:
   rescue *FAILURES => e
-    redirect_to new_tenant_org_unit_structure_move_path(@unit, parent_id: params[:parent_id], on: effective_on,
+    # Back on the move step, a parent read as absent would offer a move to the top.
+    if parent_id.nil? && params[:parent_id].present?
+      return redirect_to drawer_path, flash: { drawer_alert: "Choose a unit to move #{@unit.name} into." }
+    end
+
+    redirect_to new_tenant_org_unit_structure_move_path(@unit, parent_id:, on: effective_on,
                                                               **carried_choices.symbolize_keys, **comparison_params),
                 flash: { drawer_alert: readable(e.message) }
   end
 
   private
 
+  def parent_id = plain_param(:parent_id)
+
   # Read before the move, so it names the structure and the types it moved into.
-  def moved_notice(overview, conversion)
-    parent = overview.unit(params[:parent_id])
-    return "Moved." if params[:parent_id].present? && parent.nil?
+  def moved_notice(overview)
+    parent = overview.unit(parent_id)
+    return "Moved." if parent_id && parent.nil?
 
     into = Views::Tenant::OrgGraph::StructureStep.structure_name(overview, overview.structure_beneath(parent))
     moved = "Moved #{@unit.name} into #{into}."

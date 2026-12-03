@@ -63,6 +63,25 @@ class Tenant::OrgPeopleControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    should "open the drawer when the unit or date in its address isn't a plain value" do
+      [ { x: "y" }, [ "zz9" ] ].each do |value|
+        get tenant_org_person_path(@org[:dot]), params: { unit: value, on: value, back: "edit" }
+
+        assert_response :success
+        assert_not_includes response.body, "zz9"
+      end
+    end
+
+    should "refuse a membership whose date or allocation isn't a plain value, and save nothing" do
+      [ { x: "y" }, [ "zz9" ] ].product(%i[effective_on allocation]).each do |value, key|
+        post tenant_org_person_memberships_path(@org[:dot]), params: { unit_id: @org[:platform], unit: value, key => value }
+
+        assert_redirected_to tenant_org_person_path(@org[:dot])
+        assert flash[:drawer_alert].present?, "#{key} #{value.inspect} was not refused"
+        assert_nil membership(:dot, :platform)
+      end
+    end
+
     should "open a person's drawer over the unit they were opened from" do
       get tenant_org_person_path(@org[:brook], unit: @org[:checkout])
 
