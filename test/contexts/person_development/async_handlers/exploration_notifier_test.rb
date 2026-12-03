@@ -90,4 +90,35 @@ class PersonDevelopment::AsyncHandlers::ExplorationNotifierTest < ActiveSupport:
     assert_equal "The exploration of Product Manager · PM3 closed: moved into the role",
                  @manager_user.notifications.reload.sole.inbox_title
   end
+
+  should "tell no manager or delegate who has left, signed in or not" do
+    gone = create(:person, tenant: @tenant, name: "Gone", email: "gone@example.com")
+    create(:manager_assessment_delegation, tenant: @tenant, person_id: @person.id,
+           framework_id: @fx.framework_id, delegate_person_id: gone.id)
+    [ @manager, @delegate, gone ].each { it.update!(status: "inactive") }
+
+    assert_no_difference [ "User.count", "TenantUser.count" ] do
+      perform_enqueued_jobs { start(by: @person) }
+    end
+
+    assert_empty @manager_user.notifications.reload
+    assert_empty @delegate_user.notifications.reload
+  end
+
+  should "not tell an assessee who has left when the manager shares it" do
+    @person.update!(status: "inactive")
+
+    perform_enqueued_jobs { start(by: @manager) }
+
+    assert_empty @user.notifications.reload
+  end
+
+  should "provision and tell a manager who has never signed in" do
+    newcomer = create(:person, tenant: @tenant, name: "Newcomer", email: "new-manager@example.com")
+    @person.update!(manager: newcomer)
+
+    perform_enqueued_jobs { start(by: @person) }
+
+    assert_equal 1, newcomer.reload.user.notifications.size
+  end
 end
