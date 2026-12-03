@@ -58,6 +58,7 @@ class HrisSyncJob < ApplicationJob
     )
     OrgGraph::PersonDevelopmentSweepJob.perform_later(tenant, correlation_id: job_id) if tenant.reload.person_development_fed?
     log_skipped_assignments(tenant)
+    ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.check_no_admin }
   end
 
   private

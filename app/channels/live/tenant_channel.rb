@@ -8,7 +8,7 @@ class Live::TenantChannel < Live::Channel
 
   def entitled?
     tenant_id, *record_ids = @parts
-    membership = ActsAsTenant.without_tenant { listener.tenant_users.find_by(tenant_id:) }
+    membership = ActsAsTenant.without_tenant { listener.admitted_tenant_users.find_by(tenant_id:) }
     return false unless membership
 
     ActsAsTenant.with_tenant(membership.tenant) do

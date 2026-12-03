@@ -96,7 +96,7 @@ class Mcp::ServerController < ActionController::Base
     return nil if user.nil?
 
     tenant_user = ActsAsTenant.without_tenant do
-      TenantUser.find_by(user_id: user.id, tenant_id: doorkeeper_token.tenant_id)
+      TenantUser.admitted.find_by(user_id: user.id, tenant_id: doorkeeper_token.tenant_id)
     end
 
     AuthorizationContext.new(

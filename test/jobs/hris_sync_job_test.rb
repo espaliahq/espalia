@@ -77,6 +77,23 @@ class HrisSyncJobTest < ActiveSupport::TestCase
       end
     end
 
+    should "report a tenant left with no admitted admin once, by tenant id, and not again on the next sync" do
+      tenant = create(:tenant, :with_hibob_config)
+      ActsAsTenant.with_tenant(tenant) do
+        create(:tenant_user, tenant:, role: :admin, person: create(:person, tenant:, status: "inactive"))
+      end
+      adapter = Struct.new(:sync_people).new({ created: 0, updated: 0, deactivated: 0, errors: [] })
+      reported = []
+      report = ->(error, **options) { reported << [ error, options ] if error.is_a?(HrisSyncIssue::NoAdmin) }
+
+      Hris::Hibob::Adapter.stub(:new, adapter) do
+        Rails.error.stub(:report, report) { 2.times { HrisSyncJob.new.perform(tenant) } }
+      end
+
+      assert_equal({ tenant_id: tenant.id }, reported.sole.last[:context])
+      assert ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.exists?(kind: "no_admin") }
+    end
+
     should "still sweep, and say so, when it cannot list the unassignable titles" do
       tenant = create(:tenant, :with_hibob_config, person_development_fed_at: Time.current)
       log = StringIO.new

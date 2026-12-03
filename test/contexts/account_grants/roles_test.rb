@@ -32,6 +32,11 @@ class AccountGrants::RolesTest < ActiveSupport::TestCase
 
   def reconcile = AccountGrants::RoleReconciliation.new(@tenant).call
 
+  def outlives!(ids) = as_tenant do
+    admitted = TenantUser.admitted.pluck(:id)
+    AccountGrants::Repository.new.reading_locked { it.ensure_an_admin_outlives!(ids, admitted:) }
+  end
+
   context "set_role" do
     should "record the roles the table holds before the change, then the change with its actor" do
       as_tenant { handler.set_role(@cy, :admin, set_by_id: @actor.id) }
@@ -71,6 +76,15 @@ class AccountGrants::RolesTest < ActiveSupport::TestCase
       assert_equal "admin", column(@cy), "a forgotten account's row is left as it is"
     end
 
+    should "count only the admins the tenant still admits" do
+      as_tenant { @ada.person.update!(status: "inactive") }
+
+      assert_raises(AccountGrants::Aggregate::LastAdmin) { as_tenant { handler.set_role(@bo, :member) } }
+
+      as_tenant { handler.set_role(@ada, :member) }
+      assert_equal [ "member", "admin" ], [ column(@ada), column(@bo) ]
+    end
+
     should "act on a role the previous release wrote straight to the column" do
       as_tenant { handler.set_role(@cy, :member) }
       @bo.update_columns(role: "member")
@@ -81,6 +95,65 @@ class AccountGrants::RolesTest < ActiveSupport::TestCase
 
     should "refuse a role it doesn't know" do
       assert_raises(ArgumentError) { as_tenant { handler.set_role(@cy, :owner) } }
+    end
+  end
+
+  context "a tenant whose admins have all left" do
+    setup { as_tenant { [ @ada, @bo ].each { it.person.update!(status: "inactive") } } }
+
+    should "demote a leaver admin and promote a member" do
+      as_tenant do
+        reconcile
+        handler.set_role(@ada, :member)
+        handler.set_role(@cy, :admin)
+        handler.set_role(@bo, :member)
+      end
+
+      assert_equal [ "member", "member", "admin" ], [ column(@ada), column(@bo), column(@cy) ]
+    end
+
+    should "record the tenant as having no admitted admin at a role change, and clear it once one is promoted" do
+      as_tenant do
+        reconcile
+        handler.set_role(@ada, :member)
+        assert HrisSyncIssue.exists?(kind: "no_admin")
+
+        handler.set_role(@cy, :admin)
+        assert_not HrisSyncIssue.exists?(kind: "no_admin")
+      end
+    end
+
+    should "keep a role change that stands when checking for an admitted admin fails" do
+      reported = []
+      failing = ->(*) { raise ActiveRecord::StatementInvalid, "the check failed" }
+
+      as_tenant do
+        reconcile
+        HrisSyncIssue.stub(:create_or_find_by!, failing) do
+          Rails.error.stub(:report, ->(error, **options) { reported << [ error, options ] }) do
+            handler.set_role(@ada, :member)
+          end
+        end
+      end
+
+      assert_equal "member", column(@ada)
+      error, options = reported.sole
+      assert_instance_of ActiveRecord::StatementInvalid, error
+      assert_equal [ true, { tenant_id: @tenant.id } ], [ options[:handled], options[:context] ]
+    end
+
+    should "let any account go, since none is an admitted admin" do
+      as_tenant { reconcile }
+
+      assert_nil outlives!([ @ada.id, @bo.id ])
+      assert_nil outlives!([ @cy.id ])
+    end
+
+    should "hold back only the accounts that take the last admitted admin" do
+      as_tenant { reconcile && handler.set_role(@cy, :admin) }
+
+      assert_nil outlives!([ @ada.id, @bo.id ])
+      assert_raises(AccountGrants::Aggregate::LastAdmin) { outlives!([ @ada.id, @cy.id ]) }
     end
   end
 

@@ -31,6 +31,28 @@ class AccountGrants::LinksTest < ActiveSupport::TestCase
 
   def today = @tenant.today.iso8601
 
+  context "ensure_person!" do
+    setup { @account.user.update_columns(email: "ada@example.com") }
+
+    should "link an active person found by email who has never signed in" do
+      @ada.update_columns(email: "ada@example.com")
+
+      assert_equal @ada, as_tenant { @account.ensure_person! }
+      assert_equal @ada.id, column(@account)
+      assert_equal "sign_in", link_events.sole.data[:match]
+    end
+
+    should "refuse a person found by email who has left, and create no other" do
+      @ada.update_columns(email: "ada@example.com", status: "inactive")
+
+      assert_no_difference -> { Person.unscoped.count } do
+        assert_raises(AccountGrants::Aggregate::PersonLeft) { as_tenant { @account.ensure_person! } }
+      end
+      assert_nil column(@account)
+      assert_empty link_events
+    end
+  end
+
   context "link_to!" do
     should "record the link with its match and actor, and write the column" do
       as_tenant { @account.link_to!(@ada, match: :admin, linked_by_id: @actor.id) }
@@ -63,6 +85,15 @@ class AccountGrants::LinksTest < ActiveSupport::TestCase
 
       assert_raises(AccountGrants::Aggregate::PersonForgotten) { as_tenant { @account.link_to!(@bo, match: :sign_in) } }
       assert_nil column(@account)
+    end
+
+    should "refuse a person who has left, as the database holds them" do
+      stale = Person.find(@bo.id)
+      @bo.update_columns(status: "inactive")
+
+      assert_raises(AccountGrants::Aggregate::PersonLeft) { as_tenant { @account.link_to!(stale, match: :sign_in) } }
+      assert_nil column(@account)
+      assert_empty link_events
     end
 
     should "refuse a match it doesn't know" do
