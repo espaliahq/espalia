@@ -56,6 +56,8 @@ class TeamPlanning::SeatLocation
     @backfills ||= @map.backfills
     @leavers ||= @map.departed.index_by(&:person_id).merge(@map.people.index_by(&:id))
     @backfills.fetch(position.id, []).filter_map { @leavers[it] }.each_with_index
-              .sort_by { |leaver, order| [ -(leaver.fte || 1r).to_r, order ] }.map { it.first.country }.find(&:present?)
+              .sort_by { |leaver, order| [ -fte_of(leaver), order ] }.map { it.first.country }.find(&:present?)
   end
+
+  def fte_of(leaver) = leaver.is_a?(TeamPlanning::Baseline::Departed) ? leaver.fte : TeamPlanning::SeatStart.fte_of(leaver)
 end

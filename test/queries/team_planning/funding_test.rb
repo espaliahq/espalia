@@ -240,6 +240,13 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
       assert_equal [ "Atlantis", "leaver" ], located(funding, @seat), "Ada leaves first at 0.5 FTE in Mu, Brook after her at 0.8 in Atlantis"
     end
 
+    should "rank a leaver by the FTE the plan gives them" do
+      operation(Operations::TeamPlanning::SetPlanValue, person_id: @ada.id, field: "fte", value: "0.3")
+      operation(Operations::TeamPlanning::SetDeparture, person_id: @brook.id, position_id: @seat, leaves_on: "2026-06-30")
+
+      assert_equal [ "Atlantis", "leaver" ], located(funding, @seat), "the plan puts Ada at 0.3 FTE, below Brook's 0.8"
+    end
+
     should "take the country of a person in post, the leaver's no longer counting" do
       fill(@seat, @brook)
       report = funding
