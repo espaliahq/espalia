@@ -140,8 +140,8 @@ class OrgGraph::PersonDevelopmentSweepJobTest < ActiveSupport::TestCase
       pinned = JSON.parse(PINNED_EVENTS.read)
       swept = labelled(by_sweep)
 
-      assert_equal pinned.map(&:first).tally.select { _2 > 1 }, {}, "each stream appears once in the pin"
-      assert_equal swept.map(&:first).tally.select { _2 > 1 }, {}, "each stream appears once in the sweep's events"
+      assert_empty pinned.map(&:first).tally.select { _2 > 1 }, "each stream appears once in the pin"
+      assert_empty swept.map(&:first).tally.select { _2 > 1 }, "each stream appears once in the sweep's events"
       assert_equal pinned.to_h, swept.to_h, "each stream's events, in the order that stream holds them"
     end
 
