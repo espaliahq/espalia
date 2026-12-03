@@ -23,6 +23,10 @@
 # assignments, moves and manager records the feed would. It never accepts an
 # offboarding for someone who has not left, nor anyone it could not read.
 #
+# People Espalia holds are not listed and the apply issues nothing for them.
+# Once the tenant is fed, the rest of the same sync feeds people as any later
+# sync does, and the sweep after it brings their reporting managers into line.
+#
 # @example
 #   cutover = OrgGraph::PersonDevelopmentCutover.new(tenant)
 #   report = cutover.run(apply: false)
