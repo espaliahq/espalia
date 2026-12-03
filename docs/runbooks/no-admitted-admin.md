@@ -14,14 +14,14 @@ A global admin doesn't count as the tenant's admin, so a tenant run only by a gl
 
 Running this against production needs the operator's own go-ahead. Get it before step 3, along with the organisation's request naming the person to promote.
 
-1. Confirm the issue still stands. In a Rails console:
+1. Confirm the tenant still has no admitted admin. In a Rails console:
 
    ```ruby
    tenant = Tenant.find("<tenant id>")
-   ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.find_by(kind: "no_admin") }
+   ActsAsTenant.with_tenant(tenant) { TenantUser.admitted.where(role: :admin).exists? }
    ```
 
-   `nil` means an admin is back, and there is nothing to do.
+   `true` means an admin is back, and there is nothing to do. Ask the tenant itself, not the issue row: a check that failed leaves no row, while the tenant still has no admin.
 
 2. Find the account of the person the organisation named. It must belong to someone the tenant admits, and the person must hold exactly one account:
 
@@ -41,7 +41,11 @@ Running this against production needs the operator's own go-ahead. Get it before
    end
    ```
 
-4. Repeat step 1. It now prints `nil`: the role command checks the tenant's state when it finishes and clears the issue.
+4. Repeat step 1. It now prints `true`. The role command also checks the tenant's state when it finishes, so the issue row is gone:
+
+   ```ruby
+   ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.find_by(kind: "no_admin") }
+   ```
 
 ## Never update the row
 
