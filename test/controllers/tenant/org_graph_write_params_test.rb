@@ -142,4 +142,27 @@ class Tenant::OrgGraphWriteParamsTest < ActionDispatch::IntegrationTest
     entry = ActsAsTenant.with_tenant(@tenant) { OrgUnitActivity.for_unit(@org[:platform]).first }
     [ :post, change_back_tenant_org_graph_path, { entry_id: entry.id } ]
   end
+
+  context "as a tenant member" do
+    setup do
+      member = create(:user)
+      ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: member, role: :member) }
+      sign_in member
+      get tenant_org_graph_path
+    end
+
+    should "refuse a write before reading its values, plain or not, and write nothing" do
+      before = events
+      [ [ :post, tenant_org_unit_structure_move_path(@org[:platform]), { parent_id: { x: "y" }, effective_on: today } ],
+        [ :post, tenant_org_unit_members_path(@org[:checkout]), { person_ids: [ @org[:ezra].id ], effective_on: [ "zz9" ] } ],
+        [ :patch, tenant_org_unit_path(@org[:payments]), { org_unit: { parent_id: @org[:platform] }, effective_on: today } ] ]
+        .each do |verb, path, params|
+          send(verb, path, params:)
+
+          assert_redirected_to root_path
+          assert_equal "You are not authorized to perform this action.", flash[:alert]
+        end
+      assert_equal before, events
+    end
+  end
 end
