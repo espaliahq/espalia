@@ -94,7 +94,7 @@ class PersonDevelopment::CommandHandler
   # @param person_id [String] UUID of the person
   # @param framework_id [String] UUID of the framework
   # @param manager_id [String, nil] UUID of the reporting manager
-  # @param source [String] "hris" or "backfill"
+  # @param source [String] "hris", "org_graph" or "backfill"
   def record_reporting_manager(person_id, framework_id, manager_id, source: "hris")
     @repository.with_person_development(person_id, framework_id) do |aggregate|
       aggregate.record_reporting_manager(manager_id, source: source)
@@ -105,7 +105,7 @@ class PersonDevelopment::CommandHandler
   #
   # @param person_id [String] UUID of the person
   # @param framework_id [String] UUID of the framework
-  # @param source [String] "hris"
+  # @param source [String] "hris" or "org_graph"
   def clear_reporting_manager(person_id, framework_id, source: "hris")
     @repository.with_person_development(person_id, framework_id) do |aggregate|
       aggregate.clear_reporting_manager(source: source)

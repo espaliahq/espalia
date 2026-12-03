@@ -25,6 +25,9 @@ production:
   evidence_request_reminders:
     class: EvidenceRequestReminderSweepJob
     schedule: every hour at minute 40
+  org_graph_person_development_daily_sweep:
+    class: OrgGraph::PersonDevelopmentDailySweepJob
+    schedule: every day at 0:23
   org_graph_forget_due_leavers:
     class: OrgGraph::ForgetDueLeaversJob
     schedule: at 2:17am every day

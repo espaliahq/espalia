@@ -190,7 +190,7 @@ class PersonDevelopment::Aggregate
   # invariant (see {#rate_as_manager}) and for {AssessmentPolicy}.
   #
   # @param manager_id [String, nil] UUID of the reporting manager (skipped when nil)
-  # @param source [String] "hris" or "backfill"
+  # @param source [String] "hris", "org_graph" or "backfill"
   def record_reporting_manager(manager_id, source: "hris")
     return if manager_id.nil?
     return if manager_id == @manager_id
@@ -203,10 +203,11 @@ class PersonDevelopment::Aggregate
   end
 
   # Records that the person no longer has a reporting manager. Only the Org
-  # Graph feed calls it, and only for an explicit "no manager" from the HRIS.
+  # Graph feed calls it, and only for an explicit "no manager" from whoever
+  # supplies the fact.
   # A no-op when none is recorded.
   #
-  # @param source [String] "hris"
+  # @param source [String] "hris" or "org_graph"
   def clear_reporting_manager(source: "hris")
     return if @manager_id.nil?
 

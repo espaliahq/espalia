@@ -42,11 +42,11 @@ No global singleton. The adapter reads both fields per tenant and constructs a f
 3. **Deactivation** — HRIS-sourced people not in the current response are marked `status: "inactive"`. Does not touch people from other HRIS sources.
 4. **Auto-link TenantUsers** — `TenantUser.where(person_id: nil)` is scanned; each is linked to a `Person` matching the user's email. This bridges Devise auth → Person domain entity.
 
-The sync assigns and offboards no one. It refuses a tenant whose Person Development the Org Graph does not feed (`Hris::SyncRefused`), and `OrgGraph::PersonDevelopmentFeed` places, moves and offboards people from the Org Graph's events. After each sync, `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone and offboards inactive people Espalia holds ([runbook](../runbooks/org-graph-person-development-cutover.md)).
+The sync assigns and offboards no one. It refuses a tenant whose Person Development the Org Graph does not feed (`Hris::SyncRefused`), and `OrgGraph::PersonDevelopmentFeed` places, moves and offboards people from the Org Graph's events. After each sync, and once a day, `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone and offboards inactive people Espalia holds ([runbook](../runbooks/org-graph-person-development-cutover.md)).
 
 **Reactivation (seasonal / boomerang returnees)** is the normal new-hire path, not a special case: when the person reappears in the response, Pass 2b writes `PersonReturned` and the feed re-assigns them (their assignment row was removed at offboarding, so it fires a second `PersonAssignedToFramework` on the same PersonDevelopment stream), and `AutoEnrollNewAssignments` enrolls them into any open cycle with a fresh progress slate (plus prior-aligned-cycle rating seeds, if any).
 
-**Reporting-manager recording.** The feed records the reporting manager onto the person's stream (`ReportingManagerRecorded` → `RecordedReportingManager`), the authoritative source for manager-rating authority, and clears it when the HRIS says there is none.
+**Reporting-manager recording.** The feed records the reporting manager onto the person's stream (`ReportingManagerRecorded` → `RecordedReportingManager`), the authoritative source for manager-rating authority, in every framework the person is assigned in, and clears it when whoever supplies the fact says there is none.
 
 ### Role/level mapping
 
