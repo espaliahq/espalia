@@ -11,7 +11,7 @@ class Views::Integrations::HrisMappingModal < Views::Base
   FIELD_CLASSES = "#{Components::Kit::Field::INPUT} read-only:bg-subtle"
   LABEL_CLASSES = "block text-sm font-medium text-default mb-1"
   HINT_CLASSES = "mt-1 text-xs text-muted [overflow-wrap:anywhere]"
-  FROM_EACH_PERSON = "From each person's level"
+  FROM_EACH_PERSON = "From each person’s level"
 
   # @param roles [Array<FrameworkState::Role>]
   # @param level_ordinals_by_role_code [Hash{String => Array<Integer>}]

@@ -80,9 +80,9 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
       should "offer only fixed levels, and say what each person's level needs" do
         get tenant_integration_path("hris")
 
-        assert_select "#hris-mapping-level option", text: "From each person's level", count: 0
+        assert_select "#hris-mapping-level option", text: "From each person’s level", count: 0
         assert_select "#hris-mapping-level-hint",
-                      text: /“From each person's level” needs a level field set on the HRIS connection\. Until one is set, each title needs a fixed level\./
+                      text: /“From each person’s level” needs a level field set on the HRIS connection\. Until one is set, each title needs a fixed level\./
       end
     end
 
