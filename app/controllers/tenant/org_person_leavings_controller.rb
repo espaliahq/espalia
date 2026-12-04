@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Marks someone as left, or back, from the person drawer (#700), through the
+# Marks someone as left, or back, from the person drawer ([#700](https://github.com/espaliahq/espalia/issues/700)), through the
 # same operations as MCP. Each takes its own date, so the drawer's date for
 # team changes doesn't move a leaving.
 class Tenant::OrgPersonLeavingsController < ApplicationController

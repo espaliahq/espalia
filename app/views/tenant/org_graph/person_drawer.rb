@@ -4,7 +4,7 @@
 # history of both. Teams the viewer may change carry their own forms, which
 # post on their own and come back here; the date at the top applies to
 # whichever is sent. Employment changes where it is held, except that an
-# admin or editor can mark someone Espalia holds as left, or back (#700).
+# admin or editor can mark someone Espalia holds as left, or back ([#700](https://github.com/espaliahq/espalia/issues/700)).
 # A membership or fact nobody has checked lately carries a stale flag (#142).
 # A manager who isn't an admin or an editor sees only their report's teams,
 # without allocations ([#632](https://github.com/espaliahq/espalia/issues/632)).

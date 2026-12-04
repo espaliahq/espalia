@@ -2,7 +2,7 @@
 
 require "application_system_test_case"
 
-# Marking someone Espalia holds as left, and back, from the person drawer (#700).
+# Marking someone Espalia holds as left, and back, from the person drawer ([#700](https://github.com/espaliahq/espalia/issues/700)).
 class Tenant::OrgPersonLeavingSystemTest < ApplicationSystemTestCase
   include OrgGraphFixture
 

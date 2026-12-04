@@ -162,7 +162,7 @@ Rails.application.routes.draw do
     resources :org_people, only: :show, path: "org_graph/people" do
       resources :memberships, only: [ :create, :update, :destroy ], controller: "org_person_memberships"
       resources :confirmations, only: :create, controller: "org_fact_confirmations"
-      # Marks someone Espalia holds as left, and back again (#700).
+      # Marks someone Espalia holds as left, and back again ([#700](https://github.com/espaliahq/espalia/issues/700)).
       resource :leaving, only: [ :create, :destroy ], controller: "org_person_leavings"
     end
 

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Marks someone Espalia holds as back after a leaving (#700), for an admin or
+# Marks someone Espalia holds as back after a leaving ([#700](https://github.com/espaliahq/espalia/issues/700)), for an admin or
 # Org Graph editor: the undo of {Operations::OrgGraph::RecordLeaving}.
 class Operations::OrgGraph::RecordReturn < Operations::Base
   include Operations::OrgGraph::UnitWrite

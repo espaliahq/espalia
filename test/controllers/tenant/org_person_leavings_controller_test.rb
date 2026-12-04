@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-# Marking someone as left, or back, from the person drawer (#700).
+# Marking someone as left, or back, from the person drawer ([#700](https://github.com/espaliahq/espalia/issues/700)).
 class Tenant::OrgPersonLeavingsControllerTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
   include OrgGraphFixture

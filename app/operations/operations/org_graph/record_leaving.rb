@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Marks someone whose employment status Espalia holds as having left (#700),
+# Marks someone whose employment status Espalia holds as having left ([#700](https://github.com/espaliahq/espalia/issues/700)),
 # for an admin or Org Graph editor. It writes the same leaving a sync does,
 # so their access ends at once and they leave their units and cycles.
 class Operations::OrgGraph::RecordLeaving < Operations::Base

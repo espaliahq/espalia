@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-# Marking someone Espalia holds as left, and as back (#700): one PersonLeft
+# Marking someone Espalia holds as left, and as back ([#700](https://github.com/espaliahq/espalia/issues/700)): one PersonLeft
 # or PersonReturned through the same command a sync uses, with the refusals
 # that keep an organisation from locking itself out.
 class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
