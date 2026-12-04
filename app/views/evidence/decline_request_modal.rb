@@ -49,7 +49,7 @@ class Views::Evidence::DeclineRequestModal < Views::Base
       return "#{name || "The requester"} will see your reason."
     end
 
-    name ? "#{name} and #{name}'s managers will see your reason." : "The requester and their managers will see your reason."
+    "#{name || "The requester"} and their managers will see your reason."
   end
 
   def reason_id
