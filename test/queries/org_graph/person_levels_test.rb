@@ -57,9 +57,24 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
       end
     end
 
-    should "say whether the tenant's levels are withheld for a rebuild" do
-      assert_not OrgGraph::PersonLevels.rebuilding?(@tenant)
-      while_rebuilding(@tenant, OrgGraph::Projections::History) { assert OrgGraph::PersonLevels.rebuilding?(@tenant) }
+    should "run a block only while the history projection isn't being rebuilt" do
+      assert_equal :ran, OrgGraph::PersonLevels.while_readable(@tenant) { :ran }
+      while_rebuilding(@tenant, OrgGraph::Projections::History) do
+        assert_raises(ProjectionVersion::Rebuilding) { OrgGraph::PersonLevels.while_readable(@tenant) { flunk } }
+      end
+    end
+
+    should "keep a rebuild of the history projection from starting while a block runs" do
+      config = ActiveRecord::Base.connection_db_config.configuration_hash
+      rebuild = PG.connect({ dbname: config[:database], user: config[:username], password: config[:password],
+                             host: config[:host], port: config[:port] }.compact)
+      key = ProjectionVersion.lock_key(OrgGraph::Projections::History::PROJECTION_NAME)
+      started = OrgGraph::PersonLevels.while_readable(@tenant) { rebuild.exec("SELECT pg_try_advisory_lock(#{key})").getvalue(0, 0) }
+
+      assert_equal "f", started
+    ensure
+      rebuild&.exec("SELECT pg_advisory_unlock_all()")
+      rebuild&.close
     end
 
     should "read a zero-padded label as its decimal number, as the feed does" do

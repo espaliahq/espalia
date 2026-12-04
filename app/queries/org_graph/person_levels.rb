@@ -19,10 +19,17 @@ class OrgGraph::PersonLevels
     @tenant = tenant
   end
 
+  # Runs the block while a fed tenant's history projection can't start a
+  # rebuild, so levels read inside it stay readable to the end.
+  #
   # @param tenant [Tenant]
-  # @return [Boolean] whether the tenant's levels are withheld while the
-  #   history projection is being rebuilt
-  def self.rebuilding?(tenant) = new([], tenant:).rebuilding?
+  # @raise [ProjectionVersion::Rebuilding] when the history projection is being rebuilt
+  # @return [Object] the block's result
+  def self.while_readable(tenant, &)
+    return yield unless tenant.person_development_fed?
+
+    ProjectionVersion.unless_rebuilding(OrgGraph::Projections::History::PROJECTION_NAME, &)
+  end
 
   # @param person_id [String]
   # @return [Integer, nil]
