@@ -50,6 +50,19 @@ class Tenant::OrgPersonLeavingsControllerTest < ActionDispatch::IntegrationTest
       assert_equal "active", @org[:brook].reload.status
     end
 
+    should "offer no return for someone who left before the Org Graph recorded them, and refuse a forged one" do
+      gone = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, name: "Hal Verne", status: "inactive") }
+
+      get tenant_org_person_path(gone)
+      assert_response :success
+      assert_nil control
+
+      delete tenant_org_person_leaving_path(gone), params: { returned_on: @tenant.today.iso8601 }
+      follow_redirect!
+      assert_equal "Their leaving isn't held in the Org Graph, so it can't be undone here", page.at_css("#org-person-alert").text.strip
+      assert_equal "inactive", gone.reload.status
+    end
+
     should "offer no control for themselves, for someone an HRIS holds, or before the Org Graph holds people" do
       get tenant_org_person_path(@admin.person)
       assert_nil control

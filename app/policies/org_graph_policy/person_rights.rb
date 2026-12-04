@@ -50,7 +50,7 @@ class OrgGraphPolicy::PersonRights
     return @status if defined?(@status)
 
     @status = !@person.forgotten? && @policy.edit_structure? && ActsAsTenant.current_tenant.org_graph_people_projected? &&
-              !viewer? && espalia_holds_status?
+              !viewer? && espalia_holds_status? && (@person.status == "active" || leaving_held?)
   end
 
   private
@@ -59,6 +59,9 @@ class OrgGraphPolicy::PersonRights
     context = @policy.context
     @person.id == context.person&.id || @person.reaches_login?(context.user)
   end
+
+  # Someone who left before the Org Graph recorded them has no leaving here to undo.
+  def leaving_held? = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id)).limit(1).to_a.any?
 
   def espalia_holds_status?
     kind = OrgGraph::PersonAggregate::FACT_KINDS.fetch(:employment_status)

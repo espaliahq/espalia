@@ -39,6 +39,17 @@ class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
     assert_equal "They haven't left", error.message
   end
 
+  should "refuse to return someone whose leaving the Org Graph doesn't hold, by the operation and over MCP" do
+    gone = in_tenant { create(:person, tenant: @tenant, status: "inactive") }
+    words = "Their leaving isn't held in the Org Graph, so it can't be undone here"
+
+    error = assert_raises(Operations::Base::ParameterError) { call(Operations::OrgGraph::RecordReturn, { person_id: gone.id }) }
+    assert_equal words, error.message
+
+    assert_equal words, over_mcp(@admin, "org_graph_record_return", person_id: gone.id)[:message]
+    assert_equal "inactive", gone.reload.status
+  end
+
   should "refuse a date that isn't one" do
     assert_raises(Operations::Base::ParameterError, match: /effective_on must be a date/) do
       call(Operations::OrgGraph::RecordLeaving, { person_id: @org[:brook].id, effective_on: "soon" })

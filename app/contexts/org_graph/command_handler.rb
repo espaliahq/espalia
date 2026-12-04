@@ -211,7 +211,10 @@ class OrgGraph::CommandHandler
   # @raise [OrgGraph::Authorization::Refused] for an actor without the right
   # @raise [RuntimeError] with the reason, for anything else it refuses
   def mark_returned(person_id, effective_on:)
-    marking(person_id) do |person, _row|
+    marking(person_id) do |person, row|
+      if !person.recorded? && row.status != "active"
+        raise "Their leaving isn't held in the Org Graph, so it can't be undone here"
+      end
       raise "They haven't left" unless person.recorded? && person.left?
       raise "A return date can't be after today, #{today.iso8601}" if effective_on > today
       raise "They left on #{person.left_on.iso8601}, the earliest return date" if effective_on < person.left_on
