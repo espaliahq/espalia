@@ -3,7 +3,9 @@
 # Each person's level as a number, read the way the Org Graph feed reads it:
 # the level fact in effect today, from whichever provider supplies it. A
 # tenant the feed doesn't place people for yet still assigns by the HRIS
-# level column, so its people read that.
+# level column, so its people read that. While the history projection is
+# being rebuilt a fed tenant's people have no level, and {#rebuilding?} says
+# so, rather than show a level the feed wouldn't use.
 #
 #   levels = OrgGraph::PersonLevels.new(people)
 #   levels[ada.id] # => 3, or nil when the label isn't a number
@@ -21,10 +23,8 @@ class OrgGraph::PersonLevels
   # @return [Integer, nil]
   def [](person_id) = ordinals[person_id]
 
-  # Mid-rebuild the history projection holds part of the facts, so the HRIS
-  # level column stands in until it is whole again.
-  #
-  # @return [Boolean]
+  # @return [Boolean] whether the levels are missing because the history
+  #   projection is being rebuilt
   def rebuilding?
     ordinals
     @rebuilding
@@ -46,7 +46,8 @@ class OrgGraph::PersonLevels
     @rebuilding = false
     @people.to_h { [ it.id, Integer(labels[it.id], exception: false) ] }
   rescue ProjectionVersion::Rebuilding
-    from_column.tap { @rebuilding = true }
+    @rebuilding = true
+    {}
   end
 
   def current_labels

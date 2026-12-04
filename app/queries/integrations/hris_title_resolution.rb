@@ -52,13 +52,16 @@ class Integrations::HrisTitleResolution
 
   # @param people [Enumerable<Person>, nil] defaults to every HRIS-managed person
   # @return [Array<Integrations::HrisPersonRow>]
+  # @raise [ProjectionVersion::Rebuilding] while the people's levels are being rebuilt
   def rows(people = nil)
     people = (people || default_people).to_a
     return [] if people.empty?
 
+    levels = OrgGraph::PersonLevels.new(people, tenant: @tenant)
+    raise ProjectionVersion::Rebuilding if levels.rebuilding?
+
     assignments = PersonFrameworkAssignment.where(person_id: people.map(&:id), framework_id: framework&.framework_id)
       .includes(:role, :level).index_by(&:person_id)
-    levels = OrgGraph::PersonLevels.new(people, tenant: @tenant)
 
     people.map do |person|
       target = target(person.job_title, levels[person.id])

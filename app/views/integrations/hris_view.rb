@@ -36,6 +36,8 @@ class Views::Integrations::HrisView < Views::Base
   # @param person_units [OrgGraph::PersonUnits] the teams each row's person is in
   # @param role_mapping_rows [Array<Hash>] each entry: { mapping:, role:, status_label:, status_variant: }
   # @param unmapped_titles [Array<Integrations::HrisTitleResolution::Title>]
+  # @param people_rebuilding [Boolean] whether the people and titles are
+  #   held back because the Org Graph's levels are being rebuilt
   # @param mapping_options [Hash] roles, level ordinals by role code, HRIS
   #   titles, and whether a level column is configured — see
   #   {Views::Integrations::HrisMappingModal}
@@ -50,7 +52,7 @@ class Views::Integrations::HrisView < Views::Base
   def initialize(hris_config:, hris_secrets_stored:, person_rows:, person_units:, role_mapping_rows:,
                  form_config: nil, can_edit_connection: false, errors: [],
                  unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, login_issues: [], mapping_options: {}, can_edit_mappings: false,
-                 hris_connected: false, user: nil, current_tenant: nil, tenants: [])
+                 hris_connected: false, people_rebuilding: false, user: nil, current_tenant: nil, tenants: [])
     @hris_config = hris_config
     @hris_secrets_stored = hris_secrets_stored
     @form_config = form_config || hris_config
@@ -66,6 +68,7 @@ class Views::Integrations::HrisView < Views::Base
     @mapping_options = mapping_options
     @can_edit_mappings = can_edit_mappings
     @hris_connected = hris_connected
+    @people_rebuilding = people_rebuilding
     @user = user
     @current_tenant = current_tenant
     @tenants = tenants
@@ -569,7 +572,11 @@ class Views::Integrations::HrisView < Views::Base
 
   # ── People ──
 
+  PEOPLE_REBUILDING = "People and their titles aren't shown: the Org Graph is being rebuilt. Try again in a minute."
+
   def people_section
+    return people_rebuilding if @people_rebuilding
+
     div do
       render Components::Kit::SectionHeading.new(
         "Imported People",
@@ -585,6 +592,13 @@ class Views::Integrations::HrisView < Views::Base
           end
         end
       end
+    end
+  end
+
+  def people_rebuilding
+    div do
+      render Components::Kit::SectionHeading.new("Imported People")
+      render(Components::Kit::Alert.new(tone: :warning, role: "status", data: { people_rebuilding: true })) { PEOPLE_REBUILDING }
     end
   end
 

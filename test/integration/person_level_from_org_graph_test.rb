@@ -83,30 +83,38 @@ class PersonLevelFromOrgGraphTest < ActionDispatch::IntegrationTest
     assert_select "#unit-#{@team}", text: /L5/, count: 0
   end
 
-  context "while the history and members projections are being rebuilt" do
-    should "still show the HRIS page" do
+  context "while the history projection is being rebuilt" do
+    should "show no level on the HRIS page, and say why" do
       while_rebuilding(@tenant, OrgGraph::Projections::History, OrgGraph::Projections::Members) do
         get tenant_integration_path("hris")
 
         assert_response :success
-        assert_select "tr[data-unmapped-title='Data Wrangler'] td", text: "L2"
+        assert_select "[data-people-rebuilding]", text: /the Org Graph is being rebuilt/
+        assert_select "tr[data-unmapped-title]", count: 0
+        assert_select "td", text: /\AL\d+\z/, count: 0
       end
     end
 
-    should "still answer the three title tools" do
+    should "refuse the three title tools, as other Org Graph reads do" do
       while_rebuilding(@tenant, OrgGraph::Projections::History) do
-        assert_equal [ 2 ], run_tool(Operations::Integrations::HrisTitles)[:titles].find { it[:title] == "Data Wrangler" }[:hris_levels]
-        assert_equal [ 2 ], run_tool(Operations::Integrations::MapHrisTitle, title: "Data Wrangler", framework_role_code: "E")[:people].pluck(:hris_level)
-        assert_equal [ 5 ], run_tool(Operations::Integrations::UnmapHrisTitle, title: "Software Engineer")[:people].pluck(:hris_level)
+        [
+          [ Operations::Integrations::HrisTitles, {} ],
+          [ Operations::Integrations::MapHrisTitle, { title: "Data Wrangler", framework_role_code: "E" } ],
+          [ Operations::Integrations::UnmapHrisTitle, { title: "Software Engineer" } ]
+        ].each do |operation, params|
+          error = assert_raises(Operations::Base::ParameterError) { run_tool(operation, **params) }
+          assert_equal "The Org Graph is being rebuilt; try again in a minute.", error.message
+        end
       end
     end
 
-    should "still show the Org Graph page" do
+    should "badge no level on the Org Graph page, and say why" do
       while_rebuilding(@tenant, OrgGraph::Projections::History) do
         get tenant_org_graph_path(unit: @team)
 
         assert_response :success
-        assert_select "#unit-#{@team}", text: /L5/
+        assert_select "[data-levels-rebuilding]", text: /Levels aren't shown/
+        assert_select "#unit-#{@team}", text: /L[56]/, count: 0
       end
     end
   end

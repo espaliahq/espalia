@@ -51,11 +51,11 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
       assert_queries_match(/FROM "org_fact_periods"/, count: 1) { as_tenant { [ levels[@ada.id], levels[@lin.id] ] } }
     end
 
-    should "read the HRIS level column while the history projection is being rebuilt" do
+    should "give no level, not the HRIS level column, while the history projection is being rebuilt" do
       while_rebuilding(@tenant, OrgGraph::Projections::History) do
         levels = levels_of(@ada, @lin)
 
-        assert_equal [ 5, 2 ], [ levels[@ada.id], levels[@lin.id] ]
+        assert_equal [ nil, nil ], [ levels[@ada.id], levels[@lin.id] ]
         assert levels.rebuilding?
       end
     end
