@@ -11,7 +11,7 @@ class DesignTokens::RolesPreview < Lookbook::Preview
   # Brand inputs for the helper: adversarial fills, the tie mid-tone, and greys either side of the tie.
   HELPER_FILLS = [
     [ "Default teal", "#32c8c8" ], [ "Default teal, light", "#5ee0e0" ],
-    [ "me&u", "#00362F" ], [ "me&u, light", "#5ee0a0" ],
+    [ "Deep green", "#00362F" ], [ "Deep green, light", "#5ee0a0" ],
     [ "Testco", "#6366f1" ], [ "Lime", "#dbfc45" ], [ "Yellow", "#facc15" ], [ "Pink", "#ec4899" ],
     [ "Tie mid-tone", "#c2541e" ], [ "Grey below the tie", "#757575" ], [ "Grey above the tie", "#767676" ]
   ].freeze

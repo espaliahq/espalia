@@ -9,7 +9,7 @@ module SlackFixture
 
   def build_slack_fixture
     @tenant = create(:tenant)
-    @tenant.connect_slack!(bot_token: "xoxb-test", team_id: TEAM_ID, team_name: "me&u")
+    @tenant.connect_slack!(bot_token: "xoxb-test", team_id: TEAM_ID, team_name: "Acme")
     @giver_user = create(:user, password: "password123", email: "jordan@example.com")
     @recipient_user = create(:user, password: "password123", email: "alex@example.com")
 
