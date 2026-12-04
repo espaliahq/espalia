@@ -46,4 +46,22 @@ class EvidenceDeclineAudienceTest < ActionDispatch::IntegrationTest
   should "name only the requester when they asked about someone else" do
     assert_equal "Morgan Manager will see your reason.", audience_for(ask(from: @manager, about: @report))
   end
+
+  should "refuse someone who wasn't asked, and show them no decline dialog" do
+    request = ask(from: @report, about: @report)
+    outsider_user = create(:user, password: "password123")
+    ActsAsTenant.with_tenant(@tenant) do
+      outsider = create(:person, tenant: @tenant, email: outsider_user.email, name: "Sam Outsider")
+      create(:tenant_user, tenant: @tenant, user: outsider_user, person: outsider, role: :member)
+    end
+    sign_in outsider_user
+
+    post decline_evidence_request_path(request), params: { evidence_request: { reason: "Not me." } }
+    assert_equal "pending", ActsAsTenant.with_tenant(@tenant) { request.reload.status }
+
+    get evidence_conversation_path(request.requested_by_id)
+    follow_redirect! while response.redirect?
+    assert_response :success
+    assert_select "##{Views::Evidence::DeclineRequestModal.dom_id_for(request)}", count: 0
+  end
 end
