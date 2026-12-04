@@ -47,6 +47,20 @@ class EvidenceDeclineAudienceTest < ActionDispatch::IntegrationTest
     assert_equal "Morgan Manager will see your reason.", audience_for(ask(from: @manager, about: @report))
   end
 
+  should "name only the requester when everyone above them has left or been forgotten" do
+    ActsAsTenant.with_tenant(@tenant) { @manager.update!(status: "inactive") }
+    assert_equal "Alex Report will see your reason.", audience_for(ask(from: @report, about: @report))
+  end
+
+  should "name the managers when someone active sits above a manager who has left" do
+    ActsAsTenant.with_tenant(@tenant) do
+      skip_level = create(:person, tenant: @tenant, name: "Casey Skip")
+      @manager.update!(manager: skip_level)
+      @manager.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+    end
+    assert_equal "Alex Report and their managers will see your reason.", audience_for(ask(from: @report, about: @report))
+  end
+
   should "refuse someone who wasn't asked, and show them no decline dialog" do
     request = ask(from: @report, about: @report)
     outsider_user = create(:user, password: "password123")

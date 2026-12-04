@@ -41,15 +41,19 @@ class Views::Evidence::DeclineRequestModal < Views::Base
     end
   end
 
-  # A request someone made about themselves also opens to their manager line
-  # (EvidenceRequestPolicy#show?).
   def audience
-    name = @request.requester&.name
-    unless @request.requested_by_id == @request.person_id && @request.assessee&.manager_id.present?
-      return "#{name || "The requester"} will see your reason."
-    end
+    name = @request.requester&.name || "The requester"
+    return "#{name} will see your reason." unless line_reads?
 
-    "#{name || "The requester"} and their managers will see your reason."
+    "#{name} and their managers will see your reason."
+  end
+
+  # A request someone made about themselves opens to whoever above them is
+  # active and remembered (EvidenceRequestPolicy#show?, Person#line_below).
+  def line_reads?
+    @request.requested_by_id == @request.person_id &&
+      @request.assessee.present? &&
+      @request.assessee.manager_chain.any? { |manager| manager.status == "active" && !manager.forgotten? }
   end
 
   def reason_id
