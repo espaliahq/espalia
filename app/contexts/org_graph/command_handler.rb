@@ -402,16 +402,32 @@ class OrgGraph::CommandHandler
   ESPALIA = OrgGraph::StructureAggregate::ESPALIA
   private_constant :ESPALIA
 
+  # The ending each marking writes reaches the last-admin check of the next,
+  # as the markings take turns. A role change, a sync or a forgetting can
+  # still land beside one, so once the ending is written the same check a
+  # sync runs raises the no-admin issue rather than leaving it unseen.
   def marking(person_id)
     authorize_structure!
     raise "This organisation's people aren't held in the Org Graph yet" unless ActsAsTenant.current_tenant.org_graph_people_projected?
 
-    with_facts(person_id, OrgGraph::PlanReference.new, ESPALIA, :employment_status) do |person|
-      row = Person.find_by(id: person_id) or raise "Person not found"
-      raise "This person has been forgotten" if person.forgotten? || row.forgotten?
+    ActiveRecord::Base.transaction do
+      lock_markings
+      with_facts(person_id, OrgGraph::PlanReference.new, ESPALIA, :employment_status) do |person|
+        row = Person.find_by(id: person_id) or raise "Person not found"
+        raise "This person has been forgotten" if person.forgotten? || row.forgotten?
 
-      yield person, row
+        yield person, row
+      end
+      HrisSyncIssue.check_no_admin
     end
+  end
+
+  # Always the first lock a marking takes, before the structure's, the
+  # person's and any login's. Only leavings and returns marked here take it,
+  # so it can't close a cycle with any other lock.
+  def lock_markings
+    key = "tenant-#{ActsAsTenant.current_tenant.id}/org-graph-markings"
+    ActiveRecord::Base.connection.execute(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", key ]))
   end
 
   def ensure_leaving_date!(person, left_on)

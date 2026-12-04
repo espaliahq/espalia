@@ -138,6 +138,34 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_raises(RuntimeError, match: /no admin/) { mark_left_as(@editor, @sole.person.id, effective_on: Date.current) }
     end
 
+    should "read the admins from the database each time, even inside a query cache" do
+      cached = []
+      record = ->(*, payload) { cached << payload[:sql] if payload[:cached] && payload[:sql].include?("tenant_users") }
+
+      in_tenant do
+        ActiveRecord::Base.cache do
+          ActiveSupport::Notifications.subscribed(record, "sql.active_record") { 2.times { @sole.person.leaving_ends_every_admin? } }
+        end
+      end
+
+      assert_empty cached
+    end
+
+    should "raise the no-admin issue when a role change lands beside the leaving" do
+      other = in_tenant { create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant)) }
+      demote = ->(_event) { other.update_columns(role: "member") }
+      unsubscribe = Rails.configuration.event_store.subscribe(demote, to: [ OrgGraph::Events::PersonLeft ])
+
+      begin
+        mark_left_as(@editor, @sole.person.id, effective_on: Date.current)
+      ensure
+        unsubscribe.call
+      end
+
+      assert_equal "inactive", @sole.person.reload.status
+      assert in_tenant { HrisSyncIssue.exists?(kind: "no_admin") }
+    end
+
     should "let them leave while another admin stays admitted" do
       in_tenant { create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant)) }
 
