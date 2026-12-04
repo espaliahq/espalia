@@ -2069,9 +2069,15 @@ Leavers go evenly through the step. With a rate r, F filled FTE, a step of L day
 time to hire of T, the empty FTE-days are r × F / 365 × (T × L − T² / 2), or L² / 2 in place
 of the bracket once T reaches L. A row per unit and cost centre takes away:
 
-- **Cost:** the unit's average yearly cost of a filled FTE, times the empty FTE-days over 365.
-- **Capacity:** the unit's average capacity of a filled FTE, times the empty FTE-days over L.
+- **Cost:** the average yearly cost of a filled FTE in that unit and cost centre, in its own
+  currencies, times the empty FTE-days over 365.
+- **Capacity:** the average capacity of a filled FTE in that unit and cost centre, times the
+  empty FTE-days over L.
 - **Headcount:** r × F × min(T, L) / 365, the FTE still empty at the end of the step.
+
+F is the row's own filled FTE, so each row's cost is its empty FTE-days over 365 times what
+its own seats cost a year per FTE, and the unit's rows add up to the same figure for the whole
+unit.
 
 A seat a forecast leaver empties late in one step can stay empty into the next, and
 [#381](https://github.com/espaliahq/espalia/issues/381) carries it there. A step takes away
@@ -2092,10 +2098,10 @@ The rules for the carry:
   one step, even where two steps overlap. Days between two steps that leave a gap, and days
   past the last step's end, count in no step.
 - **Priced as it emptied.** Each earlier step's leavers use that step's own map: its filled
-  FTE, its rate and time to hire at the unit, and its average filled FTE priced under the
-  caller's pay view. A rate set only in step 1 still reaches step 2, and a carried day costs
-  what the seat cost in the step it emptied. Capacity divides by the later step's days, as a
-  step's own capacity does.
+  FTE, its rate and time to hire at the unit, and the average filled FTE of each of its cost
+  centres, priced under the caller's pay view. A rate set only in step 1 still reaches step 2,
+  and a carried day costs what the seat cost in the step it emptied. Capacity divides by the
+  later step's days, as a step's own capacity does.
 - **One row per unit.** The carried days join the step's own row for the unit and cost
   centre, so the row's shape is the same. A unit missing from the later step's map keeps its
   id, and cost counts it under no unit, as it would any place outside a live unit.

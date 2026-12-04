@@ -3,7 +3,7 @@
 require "test_helper"
 
 # Attrition takes away the empty days of filled seats, per unit and cost
-# centre, priced at the unit's average filled seat
+# centre, priced at the average filled seat of that unit and cost centre
 # ([#362](https://github.com/espaliahq/espalia/issues/362)). A year-long step
 # of 365 days keeps the figures easy to follow.
 class TeamPlanning::AttritionTest < ActiveSupport::TestCase
@@ -135,7 +135,7 @@ class TeamPlanning::AttritionTest < ActiveSupport::TestCase
     end
 
     should "take away a year of each seat still empty on the last day from the run rate at the end" do
-      # The steady share of seats waiting to be filled: Ada's CC-1 has 0.02 FTE empty, at the unit's average of EUR 100k.
+      # The steady share of seats waiting to be filled: Ada's CC-1 has 0.02 FTE empty, at CC-1's average of EUR 100k.
       assert_equal({ [ @engineering, "CC-1" ] => decimal("-2000"), [ @engineering, "CC-2" ] => decimal("-1000"), [ @platform, nil ] => decimal("-20000") },
                    rows.transform_values { decimal(it.run_rate.fetch("EUR")) })
       assert_equal decimal("-23000"), decimal(cost.at_end_parts.forecast.converted)
@@ -158,9 +158,45 @@ class TeamPlanning::AttritionTest < ActiveSupport::TestCase
       assert_equal({ "per_fte" => Rational(-127, 1000) }, split.parts.forecast)
     end
 
-    should "price at the average of a unit's filled seats, on-cost and all" do
+    should "price at the average of a cost centre's filled seats, on-cost and all" do
       rule(@plan_id, "on_cost", { model: "flat", params: { percent: "10" } })
       assert_equal({ "EUR" => decimal("-11000") }, rows.fetch([ @platform, nil ]).cost.transform_values { decimal(it) })
+    end
+
+    should "price each cost centre at its own average pay, and keep the unit's total" do
+      operation(Operations::TeamPlanning::SetActualPay, scenario_id: @plan_id, person_id: @cy.id, amount: "200000", currency: "EUR",
+                                                        period: "year", basis: "full_time")
+
+      # Cy's half FTE costs EUR 100k, so CC-2 runs at EUR 200k an FTE: 3.285 empty FTE-days are EUR 1,800.
+      assert_equal({ [ @engineering, "CC-1" ] => decimal("-1800"), [ @engineering, "CC-2" ] => decimal("-1800") },
+                   rows.slice([ @engineering, "CC-1" ], [ @engineering, "CC-2" ]).transform_values { decimal(it.cost.fetch("EUR")) })
+      assert_equal({ "EUR" => -3600r }, cost.parts(:units, @engineering).forecast.native)
+    end
+
+    should "keep the unit's capacity and run-rate totals when its cost centres deliver and cost differently" do
+      operation(Operations::TeamPlanning::SetActualPay, scenario_id: @plan_id, person_id: @cy.id, amount: "200000", currency: "EUR",
+                                                        period: "year", basis: "full_time")
+      operation(Operations::TeamPlanning::SetCapacityOverride, scenario_id: @plan_id, person_id: @cy.id, unit_id: @engineering, amount: "0.1")
+
+      # Over the whole unit, 1.5 filled FTE deliver 1.1 and cost EUR 200k: 9.855 empty FTE-days take away 0.0198
+      # of capacity, and the 0.03 FTE still empty at the end EUR 4,000 of run rate. The rows split those figures.
+      assert_equal({ [ @engineering, "CC-1" ] => { "per_fte" => decimal("-0.018") }, [ @engineering, "CC-2" ] => { "per_fte" => decimal("-0.0018") } },
+                   capacities.slice([ @engineering, "CC-1" ], [ @engineering, "CC-2" ]))
+      assert_equal({ "per_fte" => Rational(-198, 10_000) }, capacity.parts(@engineering).forecast)
+      run_rates = rows.slice([ @engineering, "CC-1" ], [ @engineering, "CC-2" ]).transform_values { decimal(it.run_rate.fetch("EUR")) }
+      assert_equal({ [ @engineering, "CC-1" ] => decimal("-2000"), [ @engineering, "CC-2" ] => decimal("-2000") }, run_rates)
+      assert_equal decimal("-4000"), run_rates.values.sum
+    end
+
+    should "price each cost centre in the currencies of its own filled seats" do
+      as_tenant { ExchangeRate.create!(from_currency: "USD", to_currency: "EUR", rate: "0.5", applies_from: "2025-01-01") }
+      operation(Operations::TeamPlanning::SetActualPay, scenario_id: @plan_id, person_id: @cy.id, amount: "200000", currency: "USD",
+                                                        period: "year", basis: "full_time")
+
+      assert_equal({ "EUR" => decimal("-1800") }, rows.fetch([ @engineering, "CC-1" ]).cost.transform_values { decimal(it) })
+      assert_equal({ "USD" => decimal("-1800") }, rows.fetch([ @engineering, "CC-2" ]).cost.transform_values { decimal(it) })
+      assert_equal({ "USD" => decimal("-2000") }, rows.fetch([ @engineering, "CC-2" ]).run_rate.transform_values { decimal(it) })
+      assert_equal({ "EUR" => -1800r, "USD" => -1800r }, cost.parts(:units, @engineering).forecast.native)
     end
 
     should "leave out anyone a planned change covers, and forecast nothing for Today" do
