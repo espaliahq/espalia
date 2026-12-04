@@ -11,6 +11,7 @@ class Views::Integrations::HrisMappingModal < Views::Base
   FIELD_CLASSES = "#{Components::Kit::Field::INPUT} read-only:bg-subtle"
   LABEL_CLASSES = "block text-sm font-medium text-default mb-1"
   HINT_CLASSES = "mt-1 text-xs text-muted [overflow-wrap:anywhere]"
+  FROM_EACH_PERSON = "From each person's level"
 
   # @param roles [Array<FrameworkState::Role>]
   # @param level_ordinals_by_role_code [Hash{String => Array<Integer>}]
@@ -100,7 +101,7 @@ class Views::Integrations::HrisMappingModal < Views::Base
         data: { hris_mapping_form_target: "level" }
       ) do
         if @level_column_configured
-          option(value: "") { "From each person's level" }
+          option(value: "") { FROM_EACH_PERSON }
         else
           option(value: "") { "Choose a level…" }
         end
@@ -114,9 +115,10 @@ class Views::Integrations::HrisMappingModal < Views::Base
 
   def level_source_sentence
     if !@level_column_configured
-      "Without an HRIS level field, each title needs a fixed level."
+      "“#{FROM_EACH_PERSON}” needs a level field set on the HRIS connection. Until one is set, each title needs a fixed level."
     elsif @levels_from_org_graph
       "Each person’s level comes from the Org Graph, supplied by the HRIS unless the workspace set another provider. " \
+        "“#{FROM_EACH_PERSON}” is offered while the HRIS connection has a level field. " \
         "A fixed level suits a title that names one."
     else
       "Each person’s level comes from the HRIS level field. A fixed level suits a title that names one."

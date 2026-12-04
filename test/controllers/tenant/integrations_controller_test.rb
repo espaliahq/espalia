@@ -71,6 +71,21 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    context "GET /integrations/hris without an HRIS level field" do
+      setup do
+        @tenant.hris_config.level_field_id = nil
+        @tenant.save!
+      end
+
+      should "offer only fixed levels, and say what each person's level needs" do
+        get tenant_integration_path("hris")
+
+        assert_select "#hris-mapping-level option", text: "From each person's level", count: 0
+        assert_select "#hris-mapping-level-hint",
+                      text: /“From each person's level” needs a level field set on the HRIS connection\. Until one is set, each title needs a fixed level\./
+      end
+    end
+
     context "GET /integrations/hris with a title nobody mapped" do
       setup do
         ActsAsTenant.with_tenant(@tenant) do
