@@ -173,11 +173,14 @@ class LeaverAccessTest < ActionDispatch::IntegrationTest
       end
     end
 
-    should "link no one on a web request, and create no other person" do
+    should "refuse a proven password, link no one, and create no other person" do
       assert_no_difference -> { Person.unscoped.count } do
         sign_in_with(PASSWORD)
         get root_path
       end
+
+      assert_redirected_to new_user_session_path
+      assert_not @account.admitted_to?(@tenant)
 
       assert_nil @membership.reload.person_id
       assert_empty Rails.configuration.event_store.read
