@@ -67,43 +67,21 @@ class CalibrationSessions::PopulationSeeds
   private
 
   def report_ids_for(participant_id)
-    recorded = recorded_report_ids[participant_id] || []
-    live = live_report_ids[participant_id] || []
-    delegated = delegated_ids[participant_id] || []
-    (recorded + live + delegated).uniq & assigned_person_ids
+    ((managed_report_ids[participant_id] || []) + (delegated_ids[participant_id] || [])).uniq & assigned_person_ids
   end
 
   def excluded_ids
     @excluded_ids ||= @participant_ids + [ @facilitator_id ].compact
   end
 
-  # person_ids with a recorded reporting manager among the participants,
-  # grouped by that manager. Recorded rows are authoritative.
-  def recorded_report_ids
-    @recorded_report_ids ||= RecordedReportingManager
-      .for_framework(@framework_id)
-      .where(manager_id: @participant_ids)
-      .pluck(:manager_id, :person_id)
-      .group_by(&:first)
-      .transform_values { |pairs| pairs.map(&:last) }
-  end
-
-  # Live org-chart reports of the participants whose stream has never
-  # recorded a manager for this framework: a recorded manager overrides
-  # live, even when it points elsewhere, and so does a recorded "no manager".
-  def live_report_ids
-    @live_report_ids ||= begin
-      recorded_person_ids = RecordedReportingManager
-        .for_framework(@framework_id)
-        .pluck(:person_id)
-      scope = Person.where(manager_id: @participant_ids)
-      scope = scope.where.not(id: recorded_person_ids) if recorded_person_ids.any?
-      pairs = scope.pluck(:manager_id, :id)
-      effective = RecordedReportingManager.effective_manager_ids_for(pairs.map(&:last), @framework_id)
-      pairs.select { |manager_id, id| effective[id] == manager_id }
-        .group_by(&:first)
-        .transform_values { |kept| kept.map(&:last) }
-    end
+  # Assigned people grouped by their effective reporting manager, where that
+  # manager is a participant.
+  def managed_report_ids
+    @managed_report_ids ||= RecordedReportingManager
+      .effective_manager_ids_for(assigned_person_ids, @framework_id)
+      .select { |_, manager_id| @participant_ids.include?(manager_id) }
+      .group_by(&:last)
+      .transform_values { |pairs| pairs.map(&:first) }
   end
 
   # Active manager-rating delegations held by the participants on this
@@ -126,7 +104,7 @@ class CalibrationSessions::PopulationSeeds
 
   def people
     @people ||= begin
-      all_ids = (recorded_report_ids.values + live_report_ids.values + delegated_ids.values)
+      all_ids = (managed_report_ids.values + delegated_ids.values)
         .flatten.uniq
       Person.where(id: all_ids).index_by(&:id)
     end

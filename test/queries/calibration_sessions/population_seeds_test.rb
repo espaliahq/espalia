@@ -71,6 +71,15 @@ class CalibrationSessions::PopulationSeedsTest < ActiveSupport::TestCase
       assert_equal [], result[@em_1.id].map(&:id)
       assert_equal [ @report_1.id, @report_2.id ].sort, result[@em_2.id].map(&:id).sort
     end
+
+    should "follow the stream's manager while a rebuild has dropped the rows" do
+      record_manager(@report_1, @framework_id, @em_2)
+      RecordedReportingManager.delete_all
+
+      result = seeds.call
+      assert_equal [], result[@em_1.id].map(&:id)
+      assert_equal [ @report_1.id, @report_2.id ].sort, result[@em_2.id].map(&:id).sort
+    end
   end
 
   context "delegations" do
