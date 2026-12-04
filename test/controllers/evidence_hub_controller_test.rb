@@ -436,6 +436,24 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    should "keep the give step shut and the thread short for a nested give or all" do
+      ActsAsTenant.with_tenant(@tenant) do
+        (EvidenceHubController::THREAD_LIMIT + 1).times do |n|
+          create(:evidence_item, tenant: @tenant, author: @peer, person_id: @assessee.id, framework_id: @framework_id,
+                                 source: "peer", recorded_at: (n + 1).minutes.from_now)
+        end
+      end
+      poisons.each do |value|
+        sign_in @peer_user
+        get evidence_hub_path, params: { give: value }
+        assert_select "[data-evidence-hub-auto-open-value='false']", 1, "give=#{value.inspect}"
+
+        sign_in @assessee_user
+        get evidence_conversation_path(@peer.id), params: { all: value }
+        assert_select "a", { text: /Show \d+ earlier message/ }, "all=#{value.inspect}"
+      end
+    end
+
     should "open a manager's list rather than a thread for a nested person" do
       sign_in @manager_user
       poisons.each do |person_id|

@@ -40,7 +40,7 @@ class EvidenceHubController < ApplicationController
       explicit: plain_param(:person_id).present?, new_keys: new_keys,
       thread: thread_details(conversations, shown, (selected&.messages&.size || 0) - shown.size, partner),
       needs: needs_you(conversations),
-      open_give_step: params[:give].present? || draft.present?, draft: draft,
+      open_give_step: plain_param(:give).present? || draft.present?, draft: draft,
       user: current_user, current_tenant: ActsAsTenant.current_tenant, tenants: current_user_tenants
     )
   end
@@ -257,7 +257,7 @@ class EvidenceHubController < ApplicationController
   # The thread's latest messages, or all of them for `?all=1`.
   def shown_messages(selected)
     messages = selected&.messages || []
-    params[:all].present? ? messages : messages.last(THREAD_LIMIT)
+    plain_param(:all) ? messages : messages.last(THREAD_LIMIT)
   end
 
   def thread_details(conversations, shown, hidden_count, partner)
