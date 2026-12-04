@@ -26,6 +26,8 @@ module LoginFollowsAddress
 
   included do
     before_save { @logins_locked_on_save = nil }
+    after_commit { @logins_locked_on_save = nil }
+    after_rollback { @logins_locked_on_save = nil }
     before_update :hold_stored_address, if: :will_save_change_to_email?
     after_save :settle_logins_for_address, if: -> { saved_change_to_email? && email.present? }
     after_commit :close_settled_logins_connections

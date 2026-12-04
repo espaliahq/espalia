@@ -128,6 +128,17 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
       assert_equal [ @stray.id, own.id ].sort.map { [ "users", it ] }, locks
     end
 
+    should "check a later call against no batch once the save that locked one has committed" do
+      in_tenant { @person.update!(email: NEW) }
+      newcomer = create(:user, email: NEW)
+      member(newcomer, person: nil)
+      token = Mcp::AccessToken.create!(application: @client, resource_owner_id: newcomer.id, tenant_id: @tenant.id, scopes: "read", expires_in: 3600)
+
+      in_tenant { Person.transaction { @person.end_mcp_access_of_logins! } }
+
+      assert_predicate token.reload, :revoked?
+    end
+
     should "refuse to end them outside a transaction, where the locks would end at once" do
       assert_raises(User::NoTransaction) { PersonlessMemberships.new(@tenant).end!(OLD, [ @stray ]) }
 
