@@ -1420,9 +1420,11 @@ class OrgGraph::StructureAggregate
     raise "#{name} joined #{structure_label(structure_unit_id)} on #{joined}, so date the change then or later"
   end
 
-  # A day without rules of its own is judged by today's structure above, which the declaring unit must have joined.
+  # A day before a structure's first rules is judged by today's structure above, which the declaring unit must have joined.
+  # A day it stood withdrawn is refused by dated_rules instead.
   def ensure_ruled_from_above!(structure_unit_id, days, until_on: nil)
-    gaps = structure_unit_id ? days.reject { declared_on?(structure_unit_id, it) } : []
+    first = structure_unit_id && @structure_timelines.fetch(structure_unit_id, []).first&.first
+    gaps = structure_unit_id ? days.select { first.nil? || it < first } : []
     return if gaps.empty?
 
     above = structure_in_force(structure_unit_id)

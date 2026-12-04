@@ -95,21 +95,27 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
       assert_equal @pocket, structure.unit(@till).parent_id
     end
 
-    should "be refused once the declaring unit has left and come back, naming the later join" do
+    should "name the day it was declared again, though the declaring unit has since left and come back" do
       as_tenant do
         @admin.move_unit(@core, @payments, effective_on: @today + 6, conversion: { @tribe => @group })
         @admin.move_unit(@core, nil, effective_on: @today + 7, conversion: { @group => @tribe })
       end
 
       error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 4) } }
-      assert_equal "Core joined the organisation's structure on #{@today + 7}, so date the change then or later", error.message
+      assert_equal "Core's structure stood withdrawn on #{@today + 4}, so date the change #{@today + 5} or later", error.message
+
+      as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 5) }
+      assert_equal @pocket, structure.unit(@till).parent_id
     end
 
-    should "be refused once the declaring unit has since moved into another structure, naming the day it joined" do
+    should "name the day it was declared again, though the declaring unit has since moved into another structure" do
       as_tenant { @admin.move_unit(@core, @payments, effective_on: @today + 6, conversion: { @tribe => @group }) }
 
       error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 4) } }
-      assert_equal "Core joined Payments's structure on #{@today + 6}, so date the change then or later", error.message
+      assert_equal "Core's structure stood withdrawn on #{@today + 4}, so date the change #{@today + 5} or later", error.message
+
+      as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 5) }
+      assert_equal @pocket, structure.unit(@till).parent_id
     end
 
     context "for a placement a later move ends" do
@@ -123,14 +129,17 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
         assert_equal "Core's structure stood withdrawn on #{@today + 4}, so date the change #{@today + 5} or later", error.message
       end
 
-      should "be refused while the declaring unit sat in another structure during the placement" do
+      should "name the day it was declared again, though the declaring unit sat in another structure during the placement" do
         as_tenant do
           @admin.move_unit(@till, @nook, effective_on: @today + 7)
           leave_and_come_back
         end
 
         error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 4) } }
-        assert_equal "Core joined the organisation's structure on #{@today + 8}, so date the change then or later", error.message
+        assert_equal "Core's structure stood withdrawn on #{@today + 4}, so date the change #{@today + 5} or later", error.message
+
+        as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 5) }
+        assert_equal @nook, structure.unit(@till).parent_id
       end
     end
   end
