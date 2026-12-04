@@ -2,11 +2,21 @@
 
 require "test_helper"
 
-# Rebuilds a projection one committed step at a time, as a rebuild writes it:
-# its reset, then each event its replay applies. After every step it asks whom
-# the tenant admits, and fails if anyone is admitted whom the end state refuses.
+# Rebuilds a projection one step at a time, as a rebuild writes it: each
+# person its reset writes, then each event its replay applies. After every
+# step it asks whom the tenant admits, and fails if anyone is admitted whom
+# the end state refuses.
 class Projections::RebuildAdmissionGuardTest < ActiveSupport::TestCase
   PROVENANCE = { provider: "espalia", effective_on: "2026-02-01" }.freeze
+
+  module ObserveEachRewrite
+    private
+
+    def rewrite(person_id, **)
+      super.tap { Thread.current[:after_rewrite]&.call(person_id) }
+    end
+  end
+  OrgGraph::Projections::PeopleColumns.prepend(ObserveEachRewrite)
 
   setup do
     @tenant = create(:tenant, org_graph_people_projected_at: Time.current)
@@ -14,7 +24,7 @@ class Projections::RebuildAdmissionGuardTest < ActiveSupport::TestCase
   end
 
   context "org_graph/people_columns" do
-    should "admit no one a rebuild ends by refusing, at any step" do
+    setup do
       ActsAsTenant.with_tenant(@tenant) do
         recorded_as_left, left, returned, staying = create_list(:person, 4, tenant: @tenant)
         [ recorded_as_left, left, returned, staying ].each { create(:tenant_user, tenant: @tenant, person: it) }
@@ -26,16 +36,21 @@ class Projections::RebuildAdmissionGuardTest < ActiveSupport::TestCase
         @handler.return_to_work(returned.id, provider: "espalia", effective_on: "2026-04-01")
         @handler.record_person(staying.id, **PROVENANCE, employment_status: "employed")
       end
-      admitted_at_end = admitted
+      @admitted_at_end = admitted
+    end
 
-      steps = rebuild_one_step_at_a_time(OrgGraph::Projections::PeopleColumns)
+    OrgGraph::Projections::PeopleColumns::LOCKS.each do |lock|
+      should "admit no one a rebuild ends by refusing, at any step, locking #{lock}" do
+        steps = rebuild_one_step_at_a_time(OrgGraph::Projections::PeopleColumns, lock:)
 
-      assert_equal 2, admitted_at_end[:people].size
-      steps.each do |step, seen|
-        assert_empty seen[:people] - admitted_at_end[:people], "#{step} admitted a person the rebuild ends by refusing"
-        assert_empty seen[:accounts] - admitted_at_end[:accounts], "#{step} admitted an account the rebuild ends by refusing"
+        assert_equal 2, @admitted_at_end[:people].size
+        assert_equal 4, steps.count { |step, _| step.start_with?("writing") }
+        steps.each do |step, seen|
+          assert_empty seen[:people] - @admitted_at_end[:people], "#{step} admitted a person the rebuild ends by refusing"
+          assert_empty seen[:accounts] - @admitted_at_end[:accounts], "#{step} admitted an account the rebuild ends by refusing"
+        end
+        assert_equal @admitted_at_end, steps.last.last
       end
-      assert_equal admitted_at_end, steps.last.last
     end
   end
 
@@ -47,9 +62,19 @@ class Projections::RebuildAdmissionGuardTest < ActiveSupport::TestCase
     end
   end
 
-  def rebuild_one_step_at_a_time(projection_class)
-    projection_class.reset!(tenant: @tenant)
-    steps = [ [ "the reset", admitted ] ]
+  def rebuild_one_step_at_a_time(projection_class, lock:)
+    steps = []
+    Thread.current[:after_rewrite] = ->(person_id) { steps << [ "writing #{person_id}", admitted ] }
+    ActiveRecord::Base.transaction do
+      ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.lock_structure } if lock == :structure_held
+      projection_class.fold!(tenant: @tenant, lock:)
+    end
+    replay_one_event_at_a_time(projection_class, steps)
+  ensure
+    Thread.current[:after_rewrite] = nil
+  end
+
+  def replay_one_event_at_a_time(projection_class, steps)
     projection = projection_class.new
     events = Rails.configuration.event_store.read.of_type(projection_class.handled_events).to_a
                   .select { it.metadata[:tenant_id] == @tenant.id }
