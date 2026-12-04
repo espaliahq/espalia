@@ -265,6 +265,14 @@ class Person < ApplicationRecord
     admitted? != (status_before_last_save == "active" && forgotten_at_before_last_save.nil?)
   end
 
+  # The logins with no person that {#end_mcp_access_of_logins!} goes on to
+  # lock, so LoginFollowsAddress locks them in its one batch.
+  def logins_reached_on_save
+    return [] unless admission_changed?
+
+    reached_logins.where(person_id: nil).pluck(:user_id)
+  end
+
   # `unscoped`, since the HRIS sync and the Org Graph call this with whatever
   # tenant is current.
   def reached_logins

@@ -71,17 +71,22 @@ class LeaverReturnTest < ActionDispatch::IntegrationTest
       assert_mcp_accepts fresh_token(@account)
     end
 
-    should "be linked to a newcomer once the HRIS moves the leaver to another address" do
+    should "end when the HRIS moves the leaver to another address, so a newcomer reusing it signs up afresh" do
       sync(employees(alice: { "isActive" => false, "email" => "alice.before@example.com" }))
-      sync(employees(alice: { "isActive" => false, "email" => "alice.before@example.com" }) + [ newcomer("bob-099", ADDRESS) ])
-      arrival = ActsAsTenant.with_tenant(@tenant) { Person.find_by!(external_id: "bob-099") }
 
-      sign_in_and_visit(ADDRESS)
+      assert_not_nil TenantUser.unscoped.find(@membership.id).forgotten_at
+      assert_not_equal ADDRESS, @account.reload.email
 
-      assert_response :success
-      assert_equal arrival.id, @membership.reload.person_id
-      assert_equal "inactive", @alice.reload.status
-      assert_mcp_accepts fresh_token(@account)
+      arrival = arrive_with_no_admin_step("bob-099")
+      assert_not_equal @account.id, arrival.user.id, "the old login keeps none of the newcomer's access"
+    end
+
+    should "leave the address free for a newcomer with no login of their own" do
+      @membership.destroy!
+      @account.destroy!
+      sync(employees(alice: { "isActive" => false, "email" => "alice.before@example.com" }))
+
+      arrive_with_no_admin_step("bob-099")
     end
   end
 
@@ -153,6 +158,21 @@ class LeaverReturnTest < ActionDispatch::IntegrationTest
   end
 
   def account_for(email) = create(:user, email:, password: PASSWORD)
+
+  def arrive_with_no_admin_step(id)
+    sign_in_and_visit(ADDRESS)
+    assert_redirected_to new_user_session_path, "the old password opens nothing"
+
+    sync(employees(alice: { "isActive" => false, "email" => "alice.before@example.com" }) + [ newcomer(id, ADDRESS) ])
+    arrival = ActsAsTenant.with_tenant(@tenant) { Person.find_by!(external_id: id) }
+    arrival.ensure_user!.update!(password: PASSWORD)
+    sign_in_and_visit(ADDRESS)
+
+    assert_response :success
+    assert_equal arrival.id, ActsAsTenant.with_tenant(@tenant) { TenantUser.find_by!(user: arrival.reload.user).person_id }
+    assert_mcp_accepts fresh_token(arrival.user)
+    arrival
+  end
 
   def member(account, person:)
     ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: account, person:) }

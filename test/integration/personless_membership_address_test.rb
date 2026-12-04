@@ -1,0 +1,227 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A login with no person doesn't outlive the address that tied it to someone:
+# when a person's address changes, admitted or not, each membership with no
+# person whose login carries the old address ends, whichever writer changed it.
+class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
+  PASSWORD = "password123"
+  OLD = "alice@example.com"
+  NEW = "alice.after@example.com"
+
+  setup do
+    @client = Mcp::Application.create!(name: "Client", redirect_uri: "https://client.example/cb", scopes: "read", confidential: false)
+  end
+
+  teardown { ActsAsTenant.current_tenant = nil }
+
+  context "a person saved with a new address" do
+    setup do
+      @tenant = create(:tenant)
+      @person = in_tenant { create(:person, tenant: @tenant, email: OLD, status: "inactive") }
+      stray
+    end
+
+    should "end the membership of a login with no person that carries the old one" do
+      in_tenant { @person.update!(email: NEW) }
+
+      assert_stray_ended
+    end
+
+    should "use the old address when the leaving and the new address are one save" do
+      in_tenant { @person.update_columns(status: "active") }
+
+      in_tenant { @person.update!(status: "inactive", email: NEW) }
+
+      assert_stray_ended
+    end
+
+    should "end it while the person is still admitted" do
+      in_tenant { @person.update_columns(status: "active") }
+
+      in_tenant { @person.update!(email: NEW) }
+
+      assert_stray_ended
+    end
+
+    should "leave a linked login's membership alone and move the login with the address" do
+      @membership.destroy!
+      @stray.update_columns(email: "someone.else@example.com")
+      in_tenant { @person.update_columns(status: "active") }
+      own = create(:user, email: OLD, password: PASSWORD)
+      linked = member(own, person: @person)
+
+      in_tenant { @person.update!(email: NEW) }
+
+      assert_equal @person.id, linked.reload.person_id
+      assert_nil linked.forgotten_at
+      assert_equal NEW, own.reload.email
+      assert own.admitted_to?(@tenant)
+    end
+
+    should "keep the password and address of a login still a member elsewhere, refused here only" do
+      elsewhere = create(:tenant)
+      ActsAsTenant.with_tenant(elsewhere) { create(:tenant_user, tenant: elsewhere, user: @stray) }
+
+      in_tenant { @person.update!(email: NEW) }
+
+      assert_not_nil TenantUser.unscoped.find(@membership.id).forgotten_at
+      assert_equal OLD, @stray.reload.email
+      assert @stray.valid_password?(PASSWORD)
+      assert_not @stray.admitted_to?(@tenant)
+      assert_predicate @token.reload, :revoked?
+    end
+
+    should "record that the tenant has no admin when the login was its only one, and save all the same" do
+      @membership.update_columns(role: "admin")
+      member(create(:user), person: nil)
+
+      in_tenant { @person.update!(email: NEW) }
+
+      assert_equal NEW, @person.reload.email
+      assert_stray_ended
+      assert in_tenant { HrisSyncIssue.exists?(kind: "no_admin") }
+    end
+
+    should "roll the save back when such a login appears after the locks were taken" do
+      @person.define_singleton_method(:locked_logins) { |ids| User.where(id: ids).where.not(email: OLD).lock.order(:id).to_a }
+
+      assert_raises(PersonlessMemberships::LoginAppeared) { in_tenant { @person.update!(email: NEW) } }
+
+      assert_equal OLD, @person.reload.email
+      assert_nil TenantUser.unscoped.find(@membership.id).forgotten_at
+      assert_equal OLD, @stray.reload.email
+    end
+
+    should "take the grants lock only when such a membership exists" do
+      assert_no_grants_lock { in_tenant { @person.update!(name: "Alice Renamed") } }
+
+      @membership.destroy!
+      assert_no_grants_lock { in_tenant { @person.update!(email: NEW) } }
+    end
+
+    should "take the grants lock when the address changes over such a membership" do
+      assert_operator grants_locks { in_tenant { @person.update!(email: NEW) } }, :>, 0
+    end
+  end
+
+  context "the HiBob sync in a tenant whose people it saves itself" do
+    setup do
+      @tenant = create(:tenant, :with_hibob_config)
+      sync(employees)
+      @tenant.update_columns(org_graph_people_projected_at: nil)
+      stray
+    end
+
+    should "end the membership when it saves a leaver with a new address" do
+      sync(employees(isActive: false))
+      sync(employees(isActive: false, email: NEW))
+
+      assert_stray_ended
+    end
+
+    should "end it in the run that changes the address, before a later run reads the leaving" do
+      sync(employees(email: NEW))
+      assert_stray_ended
+
+      sync(employees(isActive: false, email: NEW))
+      assert_stray_ended
+    end
+
+    should "fail only that person's row when such a login appears after the locks" do
+      result = with_login_appearing { sync(employees(email: NEW, others: { "title" => "Renamed" })) }
+
+      assert_equal [ [ "bob-001", "PersonlessMemberships::LoginAppeared" ] ],
+                   result[:errors].select { it.key?(:external_id) }.map { it.values_at(:external_id, :error) }
+      assert_equal OLD, in_tenant { Person.find_by!(external_id: "bob-001") }.email
+      assert_nil TenantUser.unscoped.find(@membership.id).forgotten_at
+      assert_equal "Renamed", in_tenant { Person.find_by!(external_id: "bob-002") }.job_title
+    end
+  end
+
+  context "the HiBob sync in a tenant the Org Graph projects" do
+    setup do
+      @tenant = create(:tenant, :with_hibob_config)
+      in_tenant do
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          .claim_facts(OrgGraph::StructureAggregate::FACTS, "hibob", effective_on: "2020-01-01")
+      end
+      sync(employees)
+      assert @tenant.reload.org_graph_people_projected?
+      stray
+    end
+
+    should "end the membership when the leaving and the new address come in one run" do
+      sync(employees(isActive: false, email: NEW))
+
+      assert_equal "inactive", in_tenant { Person.find_by!(external_id: "bob-001") }.status
+      assert_stray_ended
+    end
+
+    should "end it when the address changes while the person is still active" do
+      sync(employees(email: NEW))
+
+      assert_equal "active", in_tenant { Person.find_by!(external_id: "bob-001") }.status
+      assert_stray_ended
+    end
+  end
+
+  private
+
+  def in_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
+
+  def stray
+    @stray = create(:user, email: OLD, password: PASSWORD)
+    @membership = member(@stray, person: nil)
+    @token = Mcp::AccessToken.create!(application: @client, resource_owner_id: @stray.id, tenant_id: @tenant.id, scopes: "read", expires_in: 3600)
+  end
+
+  def member(account, person:)
+    in_tenant { create(:tenant_user, tenant: @tenant, user: account, person:) }
+  end
+
+  def assert_stray_ended
+    assert_not_nil TenantUser.unscoped.find(@membership.id).forgotten_at
+    assert_not @stray.reload.admitted_to?(@tenant)
+    assert_predicate @token.reload, :revoked?
+
+    post user_session_path, params: { user: { email: OLD, password: PASSWORD } }
+    get root_path
+    assert_redirected_to new_user_session_path
+
+    post mcp_server_path, params: { jsonrpc: "2.0", id: 1, method: "initialize" }.to_json,
+                          headers: { "Content-Type" => "application/json", "Authorization" => "Bearer #{@token.token}" }
+    assert_response :unauthorized
+  end
+
+  def grants_locks(&)
+    count = 0
+    counter = ->(*, payload) { count += 1 if payload[:sql].include?("hashtextextended") }
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record", &)
+    count
+  end
+
+  def assert_no_grants_lock(&) = assert_equal(0, grants_locks(&))
+
+  def with_login_appearing(&)
+    real = PersonlessMemberships.method(:new)
+    appearing = lambda do |tenant|
+      real.(tenant).tap { it.define_singleton_method(:end!) { |*, **| raise PersonlessMemberships::LoginAppeared } }
+    end
+    PersonlessMemberships.stub(:new, appearing, &)
+  end
+
+  def employees(others: {}, **alice)
+    list = JSON.parse(Rails.root.join("test/fixtures/files/hibob/people_search_response.json").read)["employees"]
+    list.each { it["id"] == "bob-001" ? it.merge!(alice.stringify_keys) : [ it["work"], it.dig("humanReadable", "work") ].compact.each { _1.merge!(others) } }
+  end
+
+  def sync(list)
+    adapter = Hris::Hibob::Adapter.new(@tenant)
+    client = Minitest::Mock.new
+    client.expect(:search_people, list, show_inactive: true)
+    adapter.instance_variable_set(:@client, client)
+    in_tenant { adapter.sync_people }
+  end
+end

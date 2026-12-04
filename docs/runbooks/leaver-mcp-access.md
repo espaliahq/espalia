@@ -10,6 +10,15 @@ that carries their address. So does creating someone as a leaver, or moving
 a leaver's address onto such a login. Taking a person back ends them again, so a token
 from before they left never returns with them: they grant the client afresh.
 
+A login with no person doesn't outlive the address that tied it to someone.
+When a person's address changes, admitted or not, each membership in that
+tenant with no person whose login carries the old address ends, as
+forgetting ends one: the membership is forgotten, and the login loses its
+MCP access here. A login still a member elsewhere, or a global admin, keeps
+its password and address; any other gets new credentials and a cleared
+address. Someone who later takes the old address signs up afresh, with no
+admin step. Logins linked to the person move with the address, as before.
+
 Tokens issued before this was so may still be live. The tenant refuses them
 at each call, and this task ends them.
 

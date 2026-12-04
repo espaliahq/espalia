@@ -13,8 +13,14 @@
 # only, and never loses a membership or a role here. When a person takes an address a login linked here to another
 # person holds, that login's credentials are replaced too, and it is recorded.
 #
+# A login with no person doesn't outlive the address that tied it to
+# someone: when the address changes, admitted or not, each membership in the
+# tenant with no person whose login carries the old one ends
+# ({PersonlessMemberships#end!}), as forgetting ends them.
+#
 # Locks the person, then the logins in id order, the order provisioning and
-# forgetting take them.
+# forgetting take them, and then, only when such a membership exists, the
+# grants lock, so no link lands on one as it ends.
 module LoginFollowsAddress
   extend ActiveSupport::Concern
 
@@ -39,7 +45,11 @@ module LoginFollowsAddress
     from = email_before_last_save
     settled = ActsAsTenant.without_tenant do
       own_ids = TenantUser.where(person_id: id).pluck(:user_id)
-      logins = locked_logins(own_ids + holder_candidate_ids(except: own_ids))
+      left_behind_ids = left_behind(from).pluck(:user_id)
+      reached_ids = logins_reached_on_save
+      logins = locked_logins(own_ids + left_behind_ids + reached_ids + holder_candidate_ids(except: own_ids))
+      end_left_behind(from, logins.select { left_behind_ids.include?(it.id) }) if left_behind_ids.any?
+      logins -= logins.select { (left_behind_ids + reached_ids).include?(it.id) && own_ids.exclude?(it.id) }
       own, holders = logins.partition { own_ids.include?(it.id) }
       there, elsewhere = own.partition { it.email == email }
       moved = elsewhere.select { move_login(it, from:) }
@@ -52,7 +62,25 @@ module LoginFollowsAddress
   end
 
   def locked_logins(ids)
-    User.lock(User::CREDENTIALS_LOCK).where(id: ids).order(:id).to_a
+    User.lock(User::CREDENTIALS_LOCK).where(id: ids.uniq).order(:id).to_a
+  end
+
+  def left_behind(from)
+    return TenantUser.none if from.blank? || from.casecmp?(email)
+
+    PersonlessMemberships.new(tenant).carrying(from)
+  end
+
+  # Any other logins this save goes on to lock, taken here so every login
+  # lock of the save is one batch in id order.
+  def logins_reached_on_save = []
+
+  # Under the grants lock, which a link takes before it writes a membership.
+  def end_left_behind(from, locked)
+    ActsAsTenant.with_tenant(tenant) do
+      AccountGrants::Repository.new.reading_locked { nil }
+      PersonlessMemberships.new(tenant).end!(from, locked)
+    end
   end
 
   def linked_here_to_others
