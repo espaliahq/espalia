@@ -676,11 +676,9 @@ class OrgGraph::StructureAggregate
     end
     kind_of = restored_kinds!(moved, kinds, unit)
     on = moved_across_dated!(moved, parent_id, from, into, effective_on)
-    seated = parent_id == into ? nil : parent_id
-    seat = ->(above_id) { above_id == unit.parent_id ? seated : above_id }
-    ensure_restorable!(moved, kind_of, into: kinds_at(into), label: structure_label(into), &seat)
-    ensure_fits_since!(moved.map(&kind_of).uniq, on, structure_unit_id: into) do |rules, label|
-      ensure_fits!(moved, into: rules, label:, kind_of:, &seat)
+    ensure_restorable!(moved, kind_of, into: kinds_at(into), label: structure_label(into), &moved_seat(unit, parent_id, into, today))
+    ensure_fits_since!(moved.map(&kind_of).uniq, on, structure_unit_id: into) do |rules, label, day|
+      ensure_fits!(moved, into: rules, label:, kind_of:, day:, &moved_seat(unit, parent_id, into, day))
     end
 
     apply(OrgGraph::Events::UnitMoved.new(data: {
@@ -1142,7 +1140,7 @@ class OrgGraph::StructureAggregate
   # Checks a conversion against the units it covers and the structure they
   # move into, and keeps only the types they hold. The block gives the parent
   # whose type a unit answers to, nil for one at the top of the structure.
-  def converted!(governed, conversion, into:, label:)
+  def converted!(governed, conversion, into:, label:, day: nil)
     pairs = conversion.to_h.map { |from, to| [ require_id(from, "Converted level id"), require_id(to, "Converted level id") ] }
     if (clash = pairs.group_by(&:first).find { |_, given| given.map(&:last).uniq.size > 1 })
       raise ArgumentError, "The conversion says two things #{any_kind_name(clash.first)} units become"
@@ -1159,18 +1157,19 @@ class OrgGraph::StructureAggregate
     missing = governed.map(&:level_id).uniq - conversion.keys
     raise "Say what #{missing.map { any_kind_name(it) }.sort.to_sentence} units become" if missing.any?
 
-    ensure_fits!(governed, into:, label:, kind_of: ->(child) { conversion.fetch(child.level_id) }) { yield(it) }
+    ensure_fits!(governed, into:, label:, day:, kind_of: ->(child) { conversion.fetch(child.level_id) }) { yield(it) }
     conversion.slice(*governed.map(&:level_id).uniq)
   end
 
   # Checks that each unit, at the type `kind_of` gives it, may sit where it
-  # does in `into`. The block gives the parent whose type a unit answers to.
-  def ensure_fits!(governed, into:, label:, kind_of:)
+  # does in `into`. The block gives the parent whose type a unit answers to,
+  # read as it stood on `day` when given.
+  def ensure_fits!(governed, into:, label:, kind_of:, day: nil)
     converting = governed.to_h { [ it.unit_id, it ] }
     misfits = governed.filter_map do |child|
       kind = kind_of.(child)
       parent_id = yield(child.parent_id)
-      parent_kind = parent_id && (converting.key?(parent_id) ? kind_of.(converting[parent_id]) : @units[parent_id].level_id)
+      parent_kind = parent_id && (converting.key?(parent_id) ? kind_of.(converting[parent_id]) : day ? kind_on(parent_id, day) : @units[parent_id].level_id)
       next if parent_kind ? into.allows?(kind, beneath: parent_kind) : into.may_be_top?(kind)
 
       where = parent_kind ? "under #{into.kind(parent_kind)&.name || any_kind_name(parent_kind)}" : "at the top"
@@ -1198,7 +1197,7 @@ class OrgGraph::StructureAggregate
         raise "#{any_kind_name(absent)} begins on #{kind_begins_on(absent, structure_unit_id, day)}, so date this then or later"
       end
 
-      yield rules, "#{structure_unit_id ? structure_label(structure_unit_id) : 'the structure'} on #{day}"
+      yield rules, "#{structure_unit_id ? structure_label(structure_unit_id) : 'the structure'} on #{day}", day
     end
   end
 
@@ -1282,6 +1281,19 @@ class OrgGraph::StructureAggregate
     parent_id && !@structures.key?(parent_id) ? @units[parent_id]&.level_id : nil
   end
 
+  # The parent a unit straight beneath `parent_id` answers to on a day: none
+  # while the parent's own structure rules, the parent while it stands withdrawn.
+  def seated_on(parent_id, structure_unit_id, day)
+    parent_id unless parent_id == structure_unit_id && declared_on?(parent_id, day)
+  end
+
+  # Where each moved unit sits on a day: the unit itself beneath its new
+  # parent, the units beneath it where they are.
+  def moved_seat(unit, parent_id, into, day)
+    seated = seated_on(parent_id, into, day)
+    ->(above_id) { above_id == unit.parent_id ? seated : above_id }
+  end
+
   def kinds_at(structure_unit_id) = structure_taxonomy(structure_unit_id, taxonomy)
 
   # :top for a type of the top structure, the declaring unit's id for a
@@ -1330,9 +1342,7 @@ class OrgGraph::StructureAggregate
     moved = @structures.key?(unit.unit_id) ? [ unit ] : [ unit, *governed_by(unit.unit_id) ]
     ensure_movable_across!(moved, into)
     on = moved_across_dated!(moved, parent_id, from, into, effective_on)
-    seated = parent_id == into ? nil : parent_id
-    seat = ->(above_id) { above_id == unit.parent_id ? seated : above_id }
-    conversion = converted_since!(moved, conversion, on, into:, &seat)
+    conversion = converted_since!(moved, conversion, on, into:) { |day| moved_seat(unit, parent_id, into, day) }
 
     apply(OrgGraph::Events::UnitMoved.new(data: {
       unit_id: unit.unit_id, parent_id:, previous_parent_id: unit.parent_id, provider: unit.provider,
@@ -1343,13 +1353,15 @@ class OrgGraph::StructureAggregate
 
   # A structure keeps dated rules, so a conversion into it must fit on the
   # move's date and on every later change to them, today's included.
-  def converted_since!(moved, conversion, on, into:, &seat)
+  def converted_since!(moved, conversion, on, into:, &seat_on)
     held = kinds_at(into)
     targets = conversion.to_h.values.map { require_id(it, "Converted level id") }.uniq
     raise ArgumentError, "The conversion names a unit type #{structure_label(into)} doesn't hold" unless targets.all? { held.kind(it) }
 
     checked = nil
-    ensure_fits_since!(targets, on, structure_unit_id: into) { |rules, label| checked = converted!(moved, conversion, into: rules, label:, &seat) }
+    ensure_fits_since!(targets, on, structure_unit_id: into) do |rules, label, day|
+      checked = converted!(moved, conversion, into: rules, label:, day:, &seat_on.(day))
+    end
     checked
   end
 
@@ -1761,8 +1773,7 @@ class OrgGraph::StructureAggregate
   end
 
   def kind_misfits_on(unit, level_id, day, rules, structure_unit_id: nil)
-    parent_id = parent_on(unit.unit_id, day)
-    parent_id = nil if parent_id == structure_unit_id && declared_on?(parent_id, day)
+    parent_id = seated_on(parent_on(unit.unit_id, day), structure_unit_id, day)
     parent_kind = parent_id && kind_on(parent_id, day)
     kind = rules.kind(level_id).name
     misfits = []
@@ -1827,8 +1838,8 @@ class OrgGraph::StructureAggregate
     ensure_ruled_from_above!(structure_unit_id, days, until_on:)
     days.each do |day|
       level_id = kind_on(unit_id, day) if unit_id
-      seated = parent_id && !(parent_id == structure_unit_id && declared_on?(parent_id, day))
-      parent_level_id = seated ? kind_on(parent_id, day) : nil
+      seated = seated_on(parent_id, structure_unit_id, day)
+      parent_level_id = seated && kind_on(seated, day)
       rules = dated_rules(structure_unit_id, day)
       unless rules.kind(level_id)
         next unless structure_unit_id
