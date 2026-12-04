@@ -9,8 +9,9 @@
 # or a planned hire, nor to anyone a planned change covers, such as a leaver
 # with a `DepartureSet`. People who have left are on no map.
 #
-# Leavers go evenly through the step. With a rate r, F filled FTE, a step of L
-# days and a time to hire of T, the empty FTE-days are r × F / 365 times
+# Leavers go evenly through the step. With a rate r, F filled FTE in the row's
+# unit and cost centre, a step of L days and a time to hire of T, the empty
+# FTE-days are r × F / 365 times
 # T × L − T² / 2, or L² / 2 when T is at least L, as a seat emptied late in the
 # step is still empty at its end. Cost takes away the average yearly cost of
 # a filled FTE in the row's unit and cost centre, in its own currencies, for
