@@ -1412,10 +1412,13 @@ class OrgGraph::StructureAggregate
   def ensure_joined!(unit_id, structure_unit_id, on, until_on: nil)
     return if @structure_timelines.empty? || unit_id.nil? || unit_id == structure_unit_id
 
-    return ensure_declared_by!(structure_unit_id, on) if stayed_beneath?(unit_id, structure_unit_id, on, until_on:)
+    all_days = structure_change_days(unit_id)
+    days = all_days.select { until_on.nil? || it < until_on }
+    checked = [ days.select { it <= on }.max, *days.select { it > on } ].compact
+    return ensure_declared_by!(structure_unit_id, on) if checked.all? { beneath_on?(unit_id, structure_unit_id, it) }
 
     name = @units[unit_id].name
-    joined = joined_on(unit_id, structure_unit_id, structure_change_days(unit_id))
+    joined = joined_on(unit_id, structure_unit_id, all_days)
     # Not known to be reachable: a unit checked against a structure sits in it today.
     raise "#{name} wasn't in #{structure_label(structure_unit_id)} on #{on}, so the change can't be dated then" unless joined
 
@@ -1430,25 +1433,8 @@ class OrgGraph::StructureAggregate
     return if gaps.empty?
 
     above = structure_in_force(structure_unit_id)
-    ensure_declared_by!(structure_unit_id, gaps.min) unless first.nil? || joined_before?(structure_unit_id, above, first, gaps.min, until_on:)
     ensure_joined!(structure_unit_id, above, gaps.min, until_on:)
     ensure_ruled_from_above!(above, gaps, until_on:)
-  end
-
-  # Whether the unit stays beneath the structure from `on`, or joins it before `by`,
-  # so that naming the day it joined beats naming `by`.
-  def joined_before?(unit_id, structure_unit_id, by, on, until_on: nil)
-    return true if stayed_beneath?(unit_id, structure_unit_id, on, until_on:)
-
-    joined = joined_on(unit_id, structure_unit_id, structure_change_days(unit_id))
-    joined.present? && joined < by
-  end
-
-  # Whether the unit sits beneath the structure on `on` and on each later change to it.
-  def stayed_beneath?(unit_id, structure_unit_id, on, until_on: nil)
-    days = structure_change_days(unit_id).select { until_on.nil? || it < until_on }
-    checked = [ days.select { it <= on }.max, *days.select { it > on } ].compact
-    checked.all? { beneath_on?(unit_id, structure_unit_id, it) }
   end
 
   # Before its first declaration a structure has no rules to judge a change by.
@@ -1838,9 +1824,10 @@ class OrgGraph::StructureAggregate
     ensure_not_withdrawn_since!(parent_id, on, until_on:)
     ensure_joined!(unit_id, structure_unit_id, on, until_on:)
     ensure_joined!(parent_id, structure_unit_id, on, until_on:)
+    # Ahead of the days judged from above, whose refusal can name a later day.
+    ensure_declared_by!(structure_unit_id, on)
 
     ensure_placeable_while_held!(level_id, parent_id, unit_id:, on:, until_on:, structure_unit_id:)
-    ensure_declared_by!(structure_unit_id, on)
   end
 
   # A withdrawal retyped the units beneath to the rules above it, so a change
