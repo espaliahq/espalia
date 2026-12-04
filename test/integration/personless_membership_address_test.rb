@@ -163,7 +163,7 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
       ActiveSupport::Notifications.subscribed(log, "sql.active_record") { in_tenant { @person.update!(email: NEW) } }
 
       move = statements.index { |sql, binds| sql.start_with?('UPDATE "users"') && binds.include?(NEW) }
-      grants = statements.index { |sql, _| sql.include?("hashtextextended") }
+      grants = statements.index { |sql, _| grants_lock?(sql) }
       assert move && grants, "expected both the address write and the grants lock"
       assert_operator move, :<, grants
       assert_stray_ended
@@ -266,12 +266,14 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
 
   def grants_locks(&)
     count = 0
-    counter = ->(*, payload) { count += 1 if payload[:sql].include?("hashtextextended") }
+    counter = ->(*, payload) { count += 1 if grants_lock?(payload[:sql]) }
     ActiveSupport::Notifications.subscribed(counter, "sql.active_record", &)
     count
   end
 
   def assert_no_grants_lock(&) = assert_equal(0, grants_locks(&))
+
+  def grants_lock?(sql) = sql.include?("hashtextextended('#{EventStreamNaming.account_grants_stream(tenant: @tenant)}'")
 
   # Each row lock or advisory lock the block takes, in order, as [table, id].
   def row_locks(&)
