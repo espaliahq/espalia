@@ -123,7 +123,10 @@ class Views::Evidence::ConversationList < Views::Base
       r = message.request
       return "Request cancelled" if r.status == "cancelled"
 
-      r.requested_by_id == @viewer_id ? "You asked for feedback" : "#{first_name(r.requester)} asked you for feedback"
+      if r.requested_by_id == @viewer_id then "You asked for feedback"
+      elsif r.requestee_person_id == @viewer_id then "#{first_name(r.requester)} asked you for feedback"
+      else "#{first_name(r.requester)} asked #{first_name(r.requestee)} for feedback"
+      end
     when :declined then "#{who(message.request.requestee_person_id, message.request.requestee)} declined"
     else "#{who(message.item.author_id, message.item.author)}: #{Prose.to_plain(message.item.content).truncate(90)}"
     end
