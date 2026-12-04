@@ -147,6 +147,32 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     assert_equal "These units wouldn't fit Payments's structure on #{@today + 4}: Till (Quay under Tribe)", error.message
   end
 
+  should "refuse changing back a move out to a day the structure stands withdrawn, answering to the declaring unit's type" do
+    quay = SecureRandom.uuid_v7
+    as_tenant do
+      @system.add_level(quay, "Quay", parent_ids: [], top: true, effective_on: @today)
+      @admin.withdraw_structure(@payments, conversion: {}, effective_on: @today + 2)
+      @system.remove_level(quay, effective_on: @today + 3)
+      @admin.declare_structure(@payments, levels: [ { level_id: quay, name: "Quay", parent_level_ids: [], top: true }, *groups_and_streams ],
+                                          conversion: {}, effective_on: @today + 3)
+    end
+    pier = create_unit("Pier", quay, parent_id: @payments, on: @today + 3)
+    as_tenant do
+      @admin.move_unit(pier, nil, effective_on: @today + 4, conversion: { quay => @region })
+      @admin.withdraw_structure(@payments, conversion: {}, effective_on: @today + 5)
+      @system.add_level(quay, "Quay", parent_ids: [], top: true, effective_on: @today + 5)
+      @system.remove_level(quay, effective_on: @today + 7)
+      @admin.declare_structure(@payments, levels: [ { level_id: quay, name: "Quay", parent_level_ids: [], top: true }, *groups_and_streams ],
+                                          conversion: {}, effective_on: @today + 7)
+    end
+    cause = as_tenant { OrgUnitActivity.where(unit_id: pier, event_type: "UnitMoved").order(:position).last.cause_id }
+
+    error = assert_raises(RuntimeError) do
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin_context).change_back_group(cause, effective_on: @today + 6) }
+    end
+    assert_equal "These units wouldn't fit Payments's structure on #{@today + 6}: Pier (Quay under Tribe)", error.message
+  end
+
   should "refuse a move straight beneath a declaring unit dated before its first declaration, naming that day" do
     x, y = Array.new(2) { SecureRandom.uuid_v7 }
     lone = create_unit("Lone", @squad)
