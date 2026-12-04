@@ -79,6 +79,21 @@ class Person < ApplicationRecord
 
   validates :status, inclusion: { in: %w[active inactive] }
 
+  # Inside the save's transaction, so no crash can leave a leaver's token live.
+  after_update :end_mcp_access_of_logins!, if: :admission_changed?
+
+  # Ends the MCP access in this tenant of each login this person reaches:
+  # their own, and any with no person that carries their address. Runs both
+  # when they stop being admitted and when they are admitted again, so a token
+  # that outlived a leaving never returns with them. Ends only live tokens,
+  # grants and approvals, so a second call writes nothing.
+  #
+  # @return [void]
+  # @raise [User::NoTransaction] outside a transaction
+  def end_mcp_access_of_logins!
+    User.where(id: reached_logins).order(:id).each { it.end_mcp_access!(tenant:) }
+  end
+
   # The User used to deliver a notification directed at this person, lazily
   # provisioning one (with the linking TenantUser) when none exists yet — so a
   # notification reaches an HRIS-imported person who has never logged in. A
@@ -240,6 +255,23 @@ class Person < ApplicationRecord
   end
 
   private
+
+  def admission_changed?
+    return false unless saved_change_to_status? || saved_change_to_forgotten_at?
+
+    admitted? != (status_before_last_save == "active" && forgotten_at_before_last_save.nil?)
+  end
+
+  # `unscoped`, since the HRIS sync and the Org Graph call this with whatever
+  # tenant is current.
+  def reached_logins
+    memberships = TenantUser.unscoped.where(tenant_id:, forgotten_at: nil).where.not(user_id: nil)
+    reached = memberships.where(person_id: id)
+    return reached.select(:user_id) if email.blank?
+
+    reached.or(memberships.where(person_id: nil, user_id: User.where("LOWER(email) = ?", email.downcase).select(:id)))
+           .select(:user_id)
+  end
 
   # `unscoped` drops TenantUser's tenant and forgotten conditions and Person's
   # tenant condition; the tenant and "not forgotten" are restated here.
