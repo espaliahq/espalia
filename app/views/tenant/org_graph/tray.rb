@@ -47,8 +47,12 @@ class Views::Tenant::OrgGraph::Tray < Views::Base
       else
         span(class: "font-medium text-default") { person.name }
       end
-      details = [ person.job_title.presence, @levels[person.id] && "L#{@levels[person.id]}" ].compact
-      span(class: "text-muted") { details.join(" ") } if @editor && details.any?
+      editor_details(person) if @editor
     end
+  end
+
+  def editor_details(person)
+    details = [ person.job_title.presence, @levels[person.id] && "L#{@levels[person.id]}" ].compact
+    span(class: "text-muted") { details.join(" ") } if details.any?
   end
 end
