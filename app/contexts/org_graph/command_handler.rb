@@ -217,7 +217,7 @@ class OrgGraph::CommandHandler
       end
       raise "They haven't left" unless person.recorded? && person.left?
       raise "A return date can't be after today, #{today.iso8601}" if effective_on > today
-      raise "They left on #{person.left_on.iso8601}, the earliest return date" if effective_on < person.left_on
+      raise "They left on #{person.left_on.iso8601}, the earliest return date" if person.left_on && effective_on < person.left_on
 
       person.return_to_work(provider: ESPALIA, effective_on:, marked_by_id: @actor.person&.id)
     end

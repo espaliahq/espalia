@@ -241,6 +241,19 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       end
     end
 
+    should "return someone whose leaving the Org Graph holds with no date" do
+      leaver = in_tenant { create(:person, tenant: @tenant) }
+      in_tenant do
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                .record_person(leaver.id, provider: "espalia", effective_on: Date.current.iso8601, employment_status: "left")
+      end
+      assert_nil in_tenant { OrgGraph::Repository.new.load_person(leaver.id) }.left_on
+
+      mark_returned_as(@admin, leaver.id, effective_on: Date.current)
+
+      assert_equal "active", leaver.reload.status
+    end
+
     should "refuse someone whose status an HRIS supplies" do
       hold_status_in_hibob(:brook)
 
