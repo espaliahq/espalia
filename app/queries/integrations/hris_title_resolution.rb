@@ -59,7 +59,6 @@ class Integrations::HrisTitleResolution
     assignments = PersonFrameworkAssignment.where(person_id: people.map(&:id), framework_id: framework&.framework_id)
       .includes(:role, :level).index_by(&:person_id)
     levels = OrgGraph::PersonLevels.new(people, tenant: @tenant)
-    @levels_rebuilding ||= levels.rebuilding?
 
     people.map do |person|
       target = target(person.job_title, levels[person.id])
@@ -69,12 +68,6 @@ class Integrations::HrisTitleResolution
       )
     end
   end
-
-  # Whether a read stood in the HRIS level column for the Org Graph's level
-  # facts, because the history projection was being rebuilt.
-  #
-  # @return [Boolean]
-  def levels_rebuilding? = @levels_rebuilding || false
 
   # The role and level a title and level resolve to, through the
   # tenant's mapping. The rows and the Org Graph feed both resolve here.
