@@ -10,7 +10,8 @@
 #
 # This is the authoritative input for the aggregate's manager-rating invariant
 # and for {AssessmentPolicy}'s `manages_assessee?` — both read the projected
-# value and fall back to live `Person.manager_id` only when nothing is recorded.
+# value and fall back to live `Person.manager_id` only when the stream has never
+# recorded one. A nil `manager_id` records that the person has no manager.
 #
 # @!attribute [r] data
 #   @return [Hash] event data
