@@ -181,7 +181,7 @@ class EvidenceHubSystemTest < ApplicationSystemTestCase
     assert_no_field "Reason for declining (optional)"
 
     open_decline_modal(request_id)
-    within("##{decline_modal_id(request_id)}") { assert_text "Rep will see your reason." }
+    within("##{decline_modal_id(request_id)}") { assert_text "Rep and Rep's managers will see your reason." }
     js_fill_in "Reason for declining (optional)", with: "Haven't worked with Rep this quarter"
     click_selector_with_js_fallback("##{decline_modal_id(request_id)} input[type='submit']",
                                     expect_text: "Request declined.")
