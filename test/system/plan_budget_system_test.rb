@@ -3,7 +3,8 @@
 require "application_system_test_case"
 
 class PlanBudgetSystemTest < ApplicationSystemTestCase
-  # Files its saving under a cost centre no seat sits in, so no seat can take it.
+  # Only a filled seat takes a saving, and every seat here is open, so this one
+  # goes unbooked.
   class SavingNoSeatTakes < TeamPlanning::ForecastKind
     def self.rule_name = "test_budget_saving_no_seat"
     def self.description = "A saving filed where no seat sits"
@@ -68,19 +69,22 @@ class PlanBudgetSystemTest < ApplicationSystemTestCase
       assert_no_selector "[data-budget-unbooked]"
     end
 
-    should "show a forecast saving no seat can take beside the totals, never inside them" do
-      TeamPlanning::RuleKinds.register(SavingNoSeatTakes)
-      call(Operations::TeamPlanning::SetRule, @planner, plan_id: @plan_id, scenario_id: @plan_id, rule: SavingNoSeatTakes.rule_name,
-                                                        value: { amount: "5000" })
-      sign_in_as(@planner.user)
-      visit budget_plan_path(@plan_id, scenario: @q1)
-      assert_text "Budget on Q1 hires"
+    context "with a forecast saving no seat can take" do
+      setup { TeamPlanning::RuleKinds.register(SavingNoSeatTakes) }
+      teardown { TeamPlanning::RuleKinds.unregister(SavingNoSeatTakes) }
 
-      assert_selector "[data-budget-unbooked]", text: "Forecast saving with no seat to take it from: EUR 5k"
-      within("[data-budget-total='unfunded']") { assert_text "EUR 0" }
-      within("[data-budget-tab]") { assert_no_text(/-[A-Z]{3} \d/) }
-    ensure
-      TeamPlanning::RuleKinds.unregister(SavingNoSeatTakes)
+      should "show it beside the totals, and leave every total as it was" do
+        sign_in_as(@planner.user)
+        visit budget_plan_path(@plan_id, scenario: @q1)
+        assert_text "Budget on Q1 hires"
+        totals = all("[data-budget-total]").map(&:text)
+
+        call(Operations::TeamPlanning::SetRule, @planner, plan_id: @plan_id, scenario_id: @plan_id, rule: SavingNoSeatTakes.rule_name,
+                                                          value: { amount: "5000" })
+        visit budget_plan_path(@plan_id, scenario: @q1)
+        assert_selector "[data-budget-unbooked]", text: "Forecast saving with no seat to take it from: EUR 5k"
+        assert_equal totals, all("[data-budget-total]").map(&:text)
+      end
     end
 
     should "add and change a line, split a position's funding, send it back to the derived line, then cut the line" do
