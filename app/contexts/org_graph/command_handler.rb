@@ -453,7 +453,7 @@ class OrgGraph::CommandHandler
 
   def ensure_leaving_date!(person, left_on)
     raise "A leaving date can't be after today, #{today.iso8601}" if left_on > today
-    if person.started? && person.started_on && left_on < person.started_on
+    if person.leaves_after_start? && person.started_on && left_on < person.started_on
       raise "They started on #{person.started_on.iso8601}, the earliest leaving date"
     end
 

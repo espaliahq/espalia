@@ -139,6 +139,34 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
     assert in_tenant { OrgGraph::Repository.new.load_person(hire.id) }.left?
   end
 
+  should "move a hire's leaving before starting to another day before their start" do
+    hire = in_tenant { create(:person, tenant: @tenant) }
+    in_tenant do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .record_person(hire.id, provider: "espalia", effective_on: (Date.current - 5).iso8601,
+                                                      employment_status: "pending", started_on: (Date.current + 14).iso8601)
+    end
+    mark_left_as(@admin, hire.id, effective_on: Date.current)
+
+    mark_left_as(@admin, hire.id, effective_on: Date.current - 2)
+
+    assert_equal Date.current - 2, in_tenant { OrgGraph::Repository.new.load_person(hire.id) }.left_on
+  end
+
+  should "refuse to move the leaving of someone first recorded as left to before their start" do
+    leaver = in_tenant { create(:person, tenant: @tenant, status: "inactive") }
+    in_tenant do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .record_person(leaver.id, provider: "espalia", effective_on: (Date.current - 5).iso8601,
+                                                        employment_status: "left", started_on: (Date.current - 100).iso8601,
+                                                        left_on: (Date.current - 10).iso8601)
+    end
+
+    assert_raises(RuntimeError, match: "They started on #{(Date.current - 100).iso8601}, the earliest leaving date") do
+      mark_left_as(@admin, leaver.id, effective_on: Date.current - 200)
+    end
+  end
+
   # Only a platform admin can be the one to mark the last admin: a tenant
   # admin is an admin the leaving leaves, and an editor can't mark an admin.
   context "the last admin" do

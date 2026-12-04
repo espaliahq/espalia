@@ -438,6 +438,11 @@ class OrgGraph::PersonAggregate
   #   A hire who never started may drop out on any date.
   def started? = @employment_status == "employed" || @left_from == "employed"
 
+  # @return [Boolean] whether a leaving must fall on or after their start date:
+  #   for anyone but a hire yet to start, or one who left before starting.
+  #   Someone first recorded as left counts as having started.
+  def leaves_after_start? = @employment_status != "pending" && !left_before_starting?
+
   # @return [Boolean] whether they left as a hire who never started
   def left_before_starting? = left? && @left_from == "pending"
 
