@@ -639,9 +639,14 @@ access, memberships and cycles, and the activity read shows who marked whom. The
   the leaving.
 
 Someone a projected tenant never recorded is first recorded from their row, as the cut-over
-records it, then left, in one transaction; a refused leaving records nothing. A return brings
-back their access but not their memberships or cycles, and no token from before. Once an HRIS
-adopts their row and holds the fact, its sync overrules the marking.
+records it, then left, in one transaction; a refused leaving records nothing. Only someone
+active whom no HRIS carries is recorded this way; anyone else is refused. Marking a leaver
+again with another date corrects the date, whoever wrote the leaving. Both operations return
+the date the Org Graph now holds, never the one asked for, and say when nothing changed.
+
+A return brings back their access but not their memberships or cycles, and no token from
+before. A hire who left before starting can't be returned; they are recorded again as a hire.
+Once an HRIS adopts their row and holds the fact, its sync overrules the marking.
 
 The first sync after this ships writes `PersonRecorded` for everyone. Nothing earlier can
 be reconstructed.
