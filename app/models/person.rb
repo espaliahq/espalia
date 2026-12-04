@@ -88,10 +88,18 @@ class Person < ApplicationRecord
   # that outlived a leaving never returns with them. Ends only live tokens,
   # grants and approvals, so a second call writes nothing.
   #
+  # When the same save changed the address, the logins were locked in one
+  # batch already, so a login found here outside it raises rather than being
+  # locked out of order.
+  #
   # @return [void]
   # @raise [User::NoTransaction] outside a transaction
+  # @raise [PersonlessMemberships::LoginAppeared] when a login outside that batch is found
   def end_mcp_access_of_logins!
-    User.where(id: reached_logins).order(:id).each { it.end_mcp_access!(tenant:) }
+    ids = reached_logins.pluck(:user_id)
+    raise PersonlessMemberships::LoginAppeared if @logins_locked_on_save && (ids - @logins_locked_on_save).any?
+
+    User.where(id: ids).order(:id).each { it.end_mcp_access!(tenant:) }
   end
 
   # The User used to deliver a notification directed at this person, lazily

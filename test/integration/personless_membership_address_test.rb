@@ -94,6 +94,28 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
       assert_equal OLD, @stray.reload.email
     end
 
+    should "roll the save back when a login with no person at the new address appears after the batch" do
+      in_tenant { @person.update_columns(status: "active") }
+      newcomer = create(:user, email: NEW)
+      member(newcomer, person: nil)
+      @person.define_singleton_method(:logins_reached_on_save) { [] }
+
+      assert_raises(PersonlessMemberships::LoginAppeared) { in_tenant { @person.update!(status: "inactive", email: NEW) } }
+
+      assert_equal [ OLD, "active" ], @person.reload.values_at(:email, :status)
+      assert_nil TenantUser.unscoped.find(@membership.id).forgotten_at
+    end
+
+    should "lock each login it reaches in id order, and nothing else, when only the status changes" do
+      own = create(:user, email: "alice.own@example.com")
+      member(own, person: @person)
+      in_tenant { @person.update_columns(status: "active") }
+
+      locks = row_locks { in_tenant { @person.update!(status: "inactive") } }
+
+      assert_equal [ @stray.id, own.id ].sort.map { [ "users", it ] }, locks
+    end
+
     should "take the grants lock only when such a membership exists" do
       assert_no_grants_lock { in_tenant { @person.update!(name: "Alice Renamed") } }
 
@@ -203,6 +225,22 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
   end
 
   def assert_no_grants_lock(&) = assert_equal(0, grants_locks(&))
+
+  # Each row lock or advisory lock the block takes, in order, as [table, id].
+  def row_locks(&)
+    locks = []
+    counter = lambda do |*, payload|
+      sql = payload[:sql]
+      next locks << [ "advisory", nil ] if sql.include?("pg_advisory")
+      next unless sql.match?(/\bFOR (NO KEY |KEY )?(UPDATE|SHARE)\b/)
+
+      table = sql[/FROM "(\w+)"/, 1]
+      ids = Array(payload[:type_casted_binds]).grep(String)
+      locks << [ table, ids.first ]
+    end
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record", &)
+    locks
+  end
 
   def with_login_appearing(&)
     real = PersonlessMemberships.method(:new)

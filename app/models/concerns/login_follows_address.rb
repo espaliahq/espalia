@@ -25,6 +25,7 @@ module LoginFollowsAddress
   extend ActiveSupport::Concern
 
   included do
+    before_save { @logins_locked_on_save = nil }
     before_update :hold_stored_address, if: :will_save_change_to_email?
     after_save :settle_logins_for_address, if: -> { saved_change_to_email? && email.present? }
     after_commit :close_settled_logins_connections
@@ -48,6 +49,7 @@ module LoginFollowsAddress
       left_behind_ids = left_behind(from).pluck(:user_id)
       reached_ids = logins_reached_on_save
       logins = locked_logins(own_ids + left_behind_ids + reached_ids + holder_candidate_ids(except: own_ids))
+      @logins_locked_on_save = logins.map(&:id)
       end_left_behind(from, logins.select { left_behind_ids.include?(it.id) }) if left_behind_ids.any?
       logins -= logins.select { (left_behind_ids + reached_ids).include?(it.id) && own_ids.exclude?(it.id) }
       own, holders = logins.partition { own_ids.include?(it.id) }
