@@ -19,6 +19,11 @@ class OrgGraph::PersonLevels
     @tenant = tenant
   end
 
+  # @param tenant [Tenant]
+  # @return [Boolean] whether the tenant's levels are withheld while the
+  #   history projection is being rebuilt
+  def self.rebuilding?(tenant) = new([], tenant:).rebuilding?
+
   # @param person_id [String]
   # @return [Integer, nil]
   def [](person_id) = ordinals[person_id]
@@ -53,7 +58,7 @@ class OrgGraph::PersonLevels
   def current_labels
     return {} if @people.empty?
 
-    OrgFactPeriod.current.in_effect_on(@tenant.today)
+    OrgFactPeriod.current.in_effect_on(Date.current)
       .where(subject_type: OrgGraph::Projections::History::PERSON, subject_id: @people.map(&:id), fact: LEVEL)
       .pluck(:subject_id, Arel.sql("value->>'level'")).to_h
   end

@@ -40,6 +40,12 @@ module Operations::Integrations::HrisTitlePreview
     Integrations::HrisTitleResolution.new(tenant).title(title)&.rows || []
   end
 
+  # Refuses before a change is saved, so a mapping is never saved behind a
+  # preview that can't be read.
+  def ensure_levels_readable!(tenant)
+    raise ProjectionVersion::Rebuilding if OrgGraph::PersonLevels.rebuilding?(tenant)
+  end
+
   # Saves the tenant's HRIS config under a row lock. A validation failure
   # is the caller's input, so it leaves as a ParameterError (-32602 over MCP)
   # rather than an internal error.

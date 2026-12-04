@@ -41,6 +41,27 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
       assert_equal 6, levels_of(@ada)[@ada.id]
     end
 
+    should "read the level on the day the feed places people by, whatever the tenant's time zone" do
+      @tenant.update!(time_zone: "Pacific/Auckland")
+      travel_to Time.utc(2026, 12, 4, 21) do
+        as_tenant do
+          OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+            .set_fact_provider("level", "espalia", effective_on: Date.current)
+          @people.change_level(@ada.id, "6", provider: "espalia", effective_on: Date.current)
+          @people.change_level(@ada.id, "7", provider: "espalia", effective_on: Date.current + 1)
+        end
+        feed_level = as_tenant { OrgGraph::Repository.new.load_person(@ada.id).fact(:level) }
+
+        assert_equal Date.new(2026, 12, 5), @tenant.today
+        assert_equal [ 6, 6 ], [ levels_of(@ada)[@ada.id], Integer(feed_level, 10) ]
+      end
+    end
+
+    should "say whether the tenant's levels are withheld for a rebuild" do
+      assert_not OrgGraph::PersonLevels.rebuilding?(@tenant)
+      while_rebuilding(@tenant, OrgGraph::Projections::History) { assert OrgGraph::PersonLevels.rebuilding?(@tenant) }
+    end
+
     should "give no level for a label that isn't a number" do
       assert_nil levels_of(@lin)[@lin.id]
     end

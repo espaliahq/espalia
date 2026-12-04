@@ -41,6 +41,7 @@ class Operations::Integrations::MapHrisTitle < Operations::Base
     validate_level!(role)
 
     tenant = ActsAsTenant.current_tenant
+    ensure_levels_readable!(tenant)
     save_hris_config!(tenant) do |config|
       config.map_title(title, framework_role_code: role.code, level_ordinal: params[:level_ordinal])
     end
