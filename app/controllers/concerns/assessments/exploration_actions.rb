@@ -5,6 +5,7 @@
 # the words for whoever the declaration is shared with.
 module Assessments::ExplorationActions
   extend ActiveSupport::Concern
+  include PlainParam
 
   included do
     before_action :require_person
@@ -14,7 +15,7 @@ module Assessments::ExplorationActions
   private
 
   def lens_assessment_path
-    assessment_path(@assignment, { as_role: params[:as_role].presence, as_level: params[:as_level].presence }.compact)
+    assessment_path(@assignment, { as_role: plain_param(:as_role), as_level: plain_param(:as_level) }.compact)
   end
 
   # "Morgan" to the assessee, "Alex" to the manager side — the person who

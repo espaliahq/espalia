@@ -127,6 +127,28 @@ class Assessments::ExplorationsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "with a nested or repeated value (#735)" do
+    setup { sign_in @report_user }
+
+    should "refuse a lens that isn't a plain value, record nothing and return to the home role" do
+      [ { x: "y" }, [ "zz9" ] ].product(%i[as_role as_level]).each do |value, key|
+        post assessment_explorations_path(@assignment), params: @pm_lens.merge(key => value)
+        assert_redirected_to assessment_path(@assignment, @pm_lens.except(key)), "#{key}=#{value.inspect}"
+        assert flash[:alert].present?, "#{key}=#{value.inspect}"
+      end
+      assert_nil exploration
+    end
+
+    should "refuse an outcome that isn't a plain value and keep the exploration open" do
+      post assessment_explorations_path(@assignment), params: @pm_lens
+      [ { x: "y" }, [ "zz9" ] ].each do |outcome|
+        post assessment_exploration_closure_path(@assignment, exploration.id), params: { outcome: }
+        assert flash[:alert].present?, "outcome=#{outcome.inspect}"
+      end
+      assert_equal "open", exploration.status
+    end
+  end
+
   context "the lens banner" do
     should "offer the assessee Keep exploring this until they declare, then name it and offer Stop" do
       sign_in @report_user
