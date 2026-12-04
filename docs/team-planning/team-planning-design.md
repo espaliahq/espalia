@@ -1913,8 +1913,9 @@ gives the four numbers for a scenario, never the baseline.
 - **The identities.** On an inclusive basis, funded plus unfunded plus unbooked is the cost
   read's total, per currency. On base_only, a seat takes its saving scaled to its base, and a
   row no seat takes is reported at its base share, so funded plus unfunded plus unbooked is
-  base pay plus the forecast's base share. A row whose kind gives no base counts whole, on-cost
-  included, and the read says so with `forecast_on_cost`.
+  base pay plus the forecast's base share. A row's money in a currency it gives no base for
+  counts whole, on-cost included, and the read says so with `forecast_on_cost`. A seat whose
+  on-cost is refused has base pay alone, so a row's base can name a currency its cost doesn't.
 - **Remaining** is approved less funded, in the line's own currency, and head count less the
   FTE drawn. A line drawn on in another currency lists it as mismatched, never converts
   it, and has no remaining amount, as approved less only the part in its own currency would

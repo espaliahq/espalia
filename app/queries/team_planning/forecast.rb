@@ -35,7 +35,8 @@ class TeamPlanning::Forecast
   # @!attribute capacity [Hash{String => Rational}] capacity model => amount
   # @!attribute run_rate [Hash{String => Rational}] currency => what the headcount
   #   still changed on the step's last day costs a year
-  # @!attribute base [Hash{String => Rational}, nil] the base pay inside cost, with no on-cost; nil when the kind gives none
+  # @!attribute base [Hash{String => Rational}, nil] the base pay, with no on-cost, of the seats in cost and of those
+  #   cost leaves out because their on-cost is refused; nil when the kind gives none
   # @!attribute parts [Array<Part>] the open seats the row's cost comes from, when a kind names them
   Row = Data.define(:kind, :unit_id, :cost_centre, :starts_on, :ends_on, :headcount, :cost, :capacity, :run_rate, :base, :parts) do
     def initialize(base: nil, parts: [], **) = super
@@ -48,7 +49,7 @@ class TeamPlanning::Forecast
   # @!attribute held [Range<Date>] the days the seat is held in the step, as cost prices it
   # @!attribute fills [Date] the first day the seat is forecast to be filled
   # @!attribute cost [Hash{String => Rational}] currency => what its empty days take away
-  # @!attribute base [Hash{String => Rational}] the base pay inside cost
+  # @!attribute base [Hash{String => Rational}] its base pay, as {Row#base} counts it
   Part = Data.define(:position_id, :fte, :held, :fills, :cost, :base)
 
   # One person's place in a unit, in a seat they fill.
@@ -63,7 +64,7 @@ class TeamPlanning::Forecast
   #
   # @!attribute cost [Hash{String => Rational}] currency => yearly amount
   # @!attribute capacity [Hash{String => Rational}] capacity model => amount
-  # @!attribute base [Hash{String => Rational}] currency => yearly base pay inside cost
+  # @!attribute base [Hash{String => Rational}] currency => yearly base pay, as {Row#base} counts it
   Average = Data.define(:cost, :capacity, :base) do
     def initialize(base: {}, **) = super
   end
@@ -74,7 +75,7 @@ class TeamPlanning::Forecast
   # @!attribute cost_centre [String, nil]
   # @!attribute cost [Hash{String => Rational}] currency => yearly amount per FTE
   # @!attribute capacity [Hash{String => Rational}] model => what an FTE of it delivers
-  # @!attribute base [Hash{String => Rational}] currency => yearly base pay per FTE inside cost
+  # @!attribute base [Hash{String => Rational}] currency => yearly base pay per FTE, as {Row#base} counts it
   Open = Data.define(:cost_centre, :cost, :capacity, :base) do
     def initialize(cost_centre: nil, cost: {}, capacity: {}, base: {}) = super
   end
@@ -86,7 +87,8 @@ class TeamPlanning::Forecast
   # @!attribute cost [Hash{Array(String, String) => Hash{String => Rational}}] currency => yearly amount per FTE
   # @!attribute capacity [Hash{Array(String, String) => Hash{String => Rational}}] model => what the place delivers
   # @!attribute open [Hash{String => Open}] by position id
-  # @!attribute base [Hash{Array(String, String) => Hash{String => Rational}}] currency => yearly base pay per FTE
+  # @!attribute base [Hash{Array(String, String) => Hash{String => Rational}}] currency => yearly base pay per FTE,
+  #   as {Row#base} counts it
   Pricing = Data.define(:cost, :capacity, :open, :base) do
     def initialize(cost: {}, capacity: {}, open: {}, base: {}) = super
   end

@@ -26,8 +26,8 @@ class Operations::TeamPlanning::Budget < Operations::Base
               "as spent; a screen labels it 'Forecast saving with no seat to take it from'. On an inclusive basis, funded " \
               "plus unfunded plus unbooked is team_planning_cost's scenario total, per currency. On base_only, a seat " \
               "takes its saving scaled to its base and unbooked is the base share, so the three add to base pay plus the " \
-              "forecast's base share; forecast_on_cost is true when a forecast row gave no base and counts whole, on-cost " \
-              "included, and null without see-pay. Remaining is approved less funded in the line's own currency, and " \
+              "forecast's base share; forecast_on_cost is true when a forecast row gave no base in a currency and counts " \
+              "whole there, on-cost included, and null without see-pay. Remaining is approved less funded in the line's own currency, and " \
               "head_count less the FTE drawn. Money stays per currency: a line drawn on in another currency lists it in " \
               "mismatched_currencies, never converted, and its remaining amount is null, as approved less only the part in " \
               "its own currency would overstate it; a remaining total leaves such lines out and lists their ids under " \
