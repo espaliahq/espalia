@@ -15,7 +15,8 @@ class Operations::Integrations::MapHrisTitle < Operations::Base
   include Operations::Integrations::HrisTitlePreview
 
   description "Map an HRIS job title to a framework role, replacing any mapping it had. Omit " \
-              "level_ordinal to use each person's current level, from whichever provider supplies it; that " \
+              "level_ordinal to use each person's current level (the Org Graph level fact once the " \
+              "workspace's people are fed to it, else the HRIS level field); that " \
               "needs a level field set on the workspace's HRIS connection. Pass one to fix the level for everyone with that title. Applied by the next HRIS " \
               "sync; the result previews what that sync will do to each person holding the title, " \
               "with hris_level as their current level."

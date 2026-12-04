@@ -12,8 +12,8 @@ class Operations::Integrations::HrisTitles < Operations::Base
   description "List the job titles active HRIS people hold, each with the framework role mapping it " \
               "resolves to (nil = unmapped, so the sync skips those people) and the people the next " \
               "sync would change. Also lists the framework's roles and their levels as mapping targets. " \
-              "hris_levels and each person's hris_level are their current level, from whichever " \
-              "provider supplies it."
+              "hris_levels and each person's hris_level are their current level: the Org Graph level " \
+              "fact once the workspace's people are fed to it, else the HRIS level field."
   category :read
   approval :none
 

@@ -13,6 +13,7 @@
 # @example
 #   row = Integrations::HrisPersonRow.new(
 #     person: person,
+#     level_ordinal: levels[person.id], # an OrgGraph::PersonLevels; nil reads as a missing level
 #     mapping: mapping,
 #     role: role,
 #     level: level,
