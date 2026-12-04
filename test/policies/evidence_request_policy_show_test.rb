@@ -114,4 +114,14 @@ class EvidenceRequestPolicyShowTest < ActiveSupport::TestCase
     assert_not show?(@m, @own)
     assert_not show?(@g, @own)
   end
+
+  should "refuse the requester and the requestee once the person it is about is forgotten" do
+    about_k = ask(by: @m, of: @y, about: @k)
+    @k.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+    assert_not show?(@m, about_k)
+    assert_not show?(@y, about_k)
+
+    @r.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+    assert_not show?(@y, @own)
+  end
 end

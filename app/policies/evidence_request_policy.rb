@@ -13,7 +13,8 @@
 # - cancel: the original requester or a tenant admin.
 # - show: the requester and the requestee, and, for a request someone made
 #   about themselves, everyone above them in the line. Delegates, recorded
-#   raters and admins who are not a party are refused.
+#   raters and admins who are not a party are refused, and so is everyone,
+#   parties included, once the person it is about is forgotten.
 class EvidenceRequestPolicy < ApplicationPolicy
   # GET hub list — any signed-in person sees their own incoming/outgoing
   # (the controller scopes the query to current_person).
@@ -25,6 +26,7 @@ class EvidenceRequestPolicy < ApplicationPolicy
   # reason. Read only for anyone who is not a party.
   def show?
     return false unless person.present? && record.is_a?(EvidenceRequest)
+    return false unless about_remembered?
     return true if party?
 
     asked_about_themselves? && person.line_below.exists?(id: record.person_id)
@@ -66,6 +68,12 @@ class EvidenceRequestPolicy < ApplicationPolicy
 
   def party?
     record.requested_by_id == person.id || record.requestee_person_id == person.id
+  end
+
+  # A forgotten person's record is closed to everyone, parties included,
+  # as in {EvidenceRequest.about_remembered}.
+  def about_remembered?
+    !Person.forgotten.exists?(id: record.person_id)
   end
 
   def asked_about_themselves?
