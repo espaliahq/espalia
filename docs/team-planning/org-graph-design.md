@@ -549,24 +549,22 @@ stream.
 In practice that means `job_title`, `manager_id` and `status`, one tenant at a time. A
 tenant is cut over once every person has a stream that starts with `PersonRecorded` and a
 rebuild reproduces every row ([runbook](../runbooks/org-graph-people-cutover.md)). Until
-then the sync writes those columns itself. The other non-identifier columns stay with the
-sync for now: `department` until a level is mirrored from an HRIS field (6.7), and
-`level_id`, `role_id` and `hris_level_ordinal` until E9 moves the framework mapping. Story
-9.1 starts that move: once a tenant is fed, Person Development's assignments, role and level
-moves, offboarding and reporting managers follow the Org Graph
-([runbook](../runbooks/org-graph-person-development-cutover.md)).
+then the sync writes those columns itself. The sync also writes `department` and
+`hris_level_ordinal` to the row itself. Nothing writes `level_id` or `role_id`: a person's
+role and level in a framework live in Person Development. Once a tenant is fed, Person
+Development's assignments, role and level moves, offboarding and reporting managers follow
+the Org Graph ([runbook](../runbooks/org-graph-person-development-cutover.md)).
 
 The existing Person Development events (`PersonRoleChanged`, `PersonLevelChanged`,
 `ReportingManagerRecorded`) are about a person's place in a framework and stay. They
 exist only for people mapped to a framework role, which is why they cannot serve as the
 Org Graph.
 
-In a first version the sync writes both: the Org Graph, and Person Development as it
-does today. Later the flow becomes HRIS, then Org Graph, then Person Development: a
-handler on the Org Graph's events applies the title mapping and issues the Person
-Development commands. That gives one write path, serves any future provider, and records
-the loss of a manager, which today is dropped. It is its own step because assessments
-depend on the logic it replaces.
+The flow is HRIS, then Org Graph, then Person Development. The sync writes the Org Graph
+and issues no Person Development commands. A handler on the Org Graph's events applies the
+title mapping and issues them, so there is one write path whichever provider supplies a
+fact. A sync for a tenant whose Person Development the Org Graph doesn't feed yet refuses
+to write until the tenant is cut over.
 
 ## How the sync writes
 
