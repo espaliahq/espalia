@@ -41,6 +41,12 @@ class TeamPlanning::BudgetTest < ActiveSupport::TestCase
     def self.check(value) = value
   end
 
+  class SavingWithEmptyBase < Saving
+    def self.rule_name = "test_budget_saving_empty_base"
+
+    def self.forecast(frame) = super.map { it.with(base: {}) }
+  end
+
   setup do
     @tenant = create(:tenant, :with_hibob_config)
     people = OrgGraph::CommandHandler.new(actor: SYSTEM)
@@ -671,6 +677,19 @@ class TeamPlanning::BudgetTest < ActiveSupport::TestCase
 
         assert_equal [ { "EUR" => -35_000r }, true ], [ plus(left.totals.unbooked.native), left.forecast_on_cost ], "165,000 taken, the rest whole"
         assert_books left
+      end
+    end
+
+    should "count a saving with on-cost in a currency its base leaves out, as if it gave no base" do
+      with_kinds(SavingWithEmptyBase) do
+        operation(Operations::TeamPlanning::SetRule, unit_id: @payments, rule: "on_cost", value: { model: "flat", params: { percent: "10" } })
+        operation(Operations::TeamPlanning::SetRule, rule: "budget_basis", value: { basis: "base_only" })
+        operation(Operations::TeamPlanning::SetRule, unit_id: @payments, rule: "test_budget_saving_empty_base", value: { amount: "200000", cost_centre: "Platform" })
+        report = budget
+
+        assert_equal [ {}, { "EUR" => -35_000r }, true ], [ of(report, @platform).funded, plus(report.totals.unbooked.native), report.forecast_on_cost ],
+                     "the seats' 165,000 with on-cost taken, the rest whole"
+        assert_books report
       end
     end
 

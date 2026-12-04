@@ -24,8 +24,8 @@
 # read's total, per currency. On a base-only one, a seat takes its saving
 # scaled to its base, and a row's saving is reported at its base share, so
 # funded plus unfunded plus unbooked is base pay plus the forecast's base
-# share; a row whose kind gives no base counts whole and sets
-# `forecast_on_cost`. A seat no band prices counts in head count and is listed
+# share; a row's money in a currency it gives no base for counts whole and
+# sets `forecast_on_cost`. A seat no band prices counts in head count and is listed
 # under `unpriced`, with no money.
 #
 # Approved is a line's amount, made yearly, over the days its period overlaps
@@ -139,7 +139,7 @@ class TeamPlanning::Budget
   # @!attribute totals [Totals]
   # @!attribute forecast [TeamPlanning::Cost::Sum] what forecast rows add to unfunded; a saving is booked on seats instead
   # @!attribute forecast_on_cost [Boolean] whether a base_only budget counts some forecast money with its
-  #   on-cost, as a forecast kind gave no base pay to count instead
+  #   on-cost, as a forecast row gave no base pay in that currency to count instead
   # @!attribute unpriced [Array<Unpriced>]
   # @!attribute funding [TeamPlanning::Funding::Report] the funding read these figures rest on
   # @!attribute seats [Array<TeamPlanning::Cost::Line>] the scenario's seat lines, priced as the viewer
@@ -279,24 +279,33 @@ class TeamPlanning::Budget
   # A forecast row adds to unfunded, or takes a saving off the seats it
   # names: a lag its open seat, attrition the filled seats of its unit and
   # cost centre. What no seat takes is unbooked, never unfunded. A base_only
-  # budget reads the row's base, which can name a currency its cost doesn't:
-  # a seat whose on-cost is refused has base pay alone.
+  # budget reads the row's base in each currency it gives one, which can be a
+  # currency its cost doesn't name, as a seat whose on-cost is refused has
+  # base pay alone; in a currency it gives no base, it reads the cost.
   def book(row)
-    measured = !@inclusive && row.base ? row.base : row.cost
-    (row.cost.keys | measured.keys).each do |currency|
-      amount = measured.fetch(currency, 0r)
+    currencies = @inclusive || row.base.nil? ? row.cost.keys : row.cost.keys | row.base.keys
+    currencies.each do |currency|
+      amount, base = measured(row, currency)
       next if amount.zero?
 
       if amount.positive?
-        money = basis_of(row, currency, amount)
-        @added[row.cost_centre][currency] += money
-        @added_by_unit[row.unit_id][currency] += money
+        @on_cost = true unless @inclusive || base
+        @added[row.cost_centre][currency] += amount
+        @added_by_unit[row.unit_id][currency] += amount
       elsif row.parts.any?
         row.parts.each { lag(row, it, currency) }
       else
-        spread(row, currency, -amount)
+        spread(row, currency, -amount, base:)
       end
     end
+  end
+
+  # A row's or a part's money in one currency on the budget's basis, and
+  # whether it is base pay alone.
+  def measured(figures, currency)
+    return [ figures.base[currency], true ] if !@inclusive && figures.base&.key?(currency)
+
+    [ figures.cost.fetch(currency, 0r), false ]
   end
 
   # A lag stays on its own seat, from the day the seat is held to the day
@@ -304,8 +313,8 @@ class TeamPlanning::Budget
   # Two parts of one position can open the same day, so each takes a seat
   # no earlier part took.
   def lag(row, part, currency)
-    base = !@inclusive
-    saving = -(base ? part.base : part.cost).fetch(currency, 0r)
+    amount, base = measured(part, currency)
+    saving = -amount
     return unless saving.positive?
 
     booked = @seats.find do
@@ -314,28 +323,23 @@ class TeamPlanning::Budget
     end
     @lagged << booked if booked
     taken = booked ? booked.take(saving, fills: part.fills, base:) : 0r
-    unbooked(row, currency, saving - taken)
+    unbooked(row, currency, saving - taken, base:)
   end
 
   # Attrition names a unit and its leavers' own cost centre, not a seat, so
   # the saving goes over the filled seats there in proportion to what is left
   # of each. A seat never takes more than what is left of it, and only when
-  # the saving passes them all does any go unbooked. On a base_only budget a
-  # row's base goes over the seats' base pay, so what they take adds up to it
-  # exactly; a row that gives no base goes over their money with on-cost, and
-  # each seat takes its own base share of what it books, as {Booked#take} does.
-  def spread(row, currency, saving)
-    base = !@inclusive && row.base
-    saving = -row.base.fetch(currency, 0r) if base
-    return unless saving.positive?
-
+  # the saving passes them all does any go unbooked. A base saving goes over
+  # the seats' base pay, so what they take adds up to it exactly; any other
+  # goes over their money with on-cost, and each seat takes its own base share
+  # of what it books, as {Booked#take} does.
+  def spread(row, currency, saving, base:)
     held = base ? :money : :inclusive
     seats = @seats.select { filled_by?(it, row, currency) && it.public_send(held).positive? }
     left = seats.sum(0r, &held)
     shares = seats.map { [ it, saving >= left ? it.public_send(held) : saving * it.public_send(held) / left ] }
     taken = shares.sum(0r) { |seat, share| seat.take(share, base:) }
-    @on_cost = true unless @inclusive || base || taken == saving
-    unbooked(row, currency, saving - taken)
+    unbooked(row, currency, saving - taken, base:)
   end
 
   def filled_by?(booked, row, currency)
@@ -345,23 +349,14 @@ class TeamPlanning::Budget
       person.cost_centre.presence == row.cost_centre
   end
 
-  # What is left of a saving, on the basis it was booked on.
-  def unbooked(row, currency, left)
+  # What is left of a saving, on the basis it was booked on: with on-cost,
+  # on a base_only budget, when it gave no base.
+  def unbooked(row, currency, left, base:)
     return unless left.positive?
 
+    @on_cost = true unless @inclusive || base
     @unbooked_by_unit[row.unit_id][currency] -= left
     @unbooked_by_cost_centre[row.cost_centre][currency] -= left
-  end
-
-  # What a row adds, on the budget's basis: its base pay alone on a
-  # base_only budget, when the kind gives it.
-  def basis_of(row, currency, amount)
-    return amount if @inclusive
-
-    return row.base.fetch(currency, 0r) if row.base
-
-    @on_cost = true
-    amount
   end
 
   def draw(booked)
