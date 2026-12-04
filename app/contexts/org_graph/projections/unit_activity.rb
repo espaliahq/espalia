@@ -4,8 +4,9 @@
 # itself and to its memberships, from the structure and person streams. A
 # unit's own structure (#494), declared, edited or withdrawn, is an entry in
 # the declaring unit; the top structure belongs to no unit and has none.
-# Org Graph editor grants, from the TenantAccountGrants stream, are entries of the
-# whole organisation: they belong to no unit.
+# Org Graph editor grants, from the TenantAccountGrants stream, and a leaving or
+# return someone marked in Espalia are entries of the whole organisation: they
+# belong to no unit. A leaving or return a provider supplied has no entry.
 #
 # Writes `org_unit_activities`, and nothing else writes it. Rows are only ever
 # added, except that an entry someone changes back is marked with the change
@@ -22,7 +23,7 @@ class OrgGraph::Projections::UnitActivity
   CODE_VERSION = 3
 
   ACTOR_KEYS = %i[created_by_id renamed_by_id moved_by_id retired_by_id stated_by_id added_by_id removed_by_id
-                  set_by_id ended_by_id handed_over_by_id kind_changed_by_id defined_by_id].freeze
+                  set_by_id ended_by_id handed_over_by_id kind_changed_by_id defined_by_id marked_by_id].freeze
   private_constant :ACTOR_KEYS
 
   # @return [Array<Class>]
@@ -33,7 +34,7 @@ class OrgGraph::Projections::UnitActivity
       OrgGraph::Events::UnitOwnerRemoved, OrgGraph::Events::MembershipSet, OrgGraph::Events::MembershipEnded,
       OrgGraph::Events::MembershipMoved, OrgGraph::Events::UnitHandedOver, OrgGraph::Events::UnitKindChanged,
       OrgGraph::Events::TaxonomyDefined, AccountGrants::Events::OrgGraphEditorAdded,
-      AccountGrants::Events::OrgGraphEditorRemoved
+      AccountGrants::Events::OrgGraphEditorRemoved, OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned
     ]
   end
 
@@ -85,6 +86,7 @@ class OrgGraph::Projections::UnitActivity
       [ [ nil, editor(data, after: { editor: true, already_held: data[:already_held] == true }) ] ]
     when AccountGrants::Events::OrgGraphEditorRemoved
       [ [ nil, editor(data, before: { editor: true }) ] ]
+    when OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned then status_entries(data)
     when OrgGraph::Events::MembershipMoved
       [ [ data[:from_unit_id], membership(data, data[:from_unit_id], position, after: nil, other_unit_id: data[:unit_id]) ],
         [ data[:unit_id], membership(data, data[:unit_id], position, after: terms(data), other_unit_id: data[:from_unit_id]) ] ]
@@ -118,6 +120,12 @@ class OrgGraph::Projections::UnitActivity
 
   def editor(data, **values)
     { subject: "editor:#{data[:tenant_user_id]}", person_id: data[:person_id], **values }
+  end
+
+  def status_entries(data)
+    return [] unless data[:marked_by_id]
+
+    [ [ nil, { subject: "status:#{data[:person_id]}", person_id: data[:person_id] } ] ]
   end
 
   def membership(data, unit_id, position, after:, other_unit_id: nil)

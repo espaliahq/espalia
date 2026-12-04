@@ -176,6 +176,23 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     end
   end
 
+  context "with someone marked as left" do
+    setup do
+      @tenant.update_columns(org_graph_people_projected_at: Time.current)
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgGraph::CommandHandler.new(actor: context_for(@admin)).mark_left(@org[:brook].id, effective_on: Date.new(2026, 12, 1))
+      end
+    end
+
+    should "say who marked whom as left in the organisation's activity, which marking them again undoes" do
+      group = call({})[:groups].sole
+
+      assert_equal [ "Marked Brook Tamsin as left on 1 Dec 2026", "Ada Quill" ], group.values_at(:summary, :by)
+      assert_not group[:can_change_back]
+      assert_equal OrgGraph::ChangeBackHandler::STATUS, group[:cannot_change_back_because]
+    end
+  end
+
   context "with a reporting-line change above an owner" do
     setup do
       ActsAsTenant.with_tenant(@tenant) do

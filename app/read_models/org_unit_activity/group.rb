@@ -107,7 +107,9 @@ class OrgUnitActivity::Group
       structure_phrase,
       ("retired the unit" if types["UnitRetired"]),
       editors_phrase("made", types["OrgGraphEditorAdded"]),
-      editors_phrase("removed", types["OrgGraphEditorRemoved"])
+      editors_phrase("removed", types["OrgGraphEditorRemoved"]),
+      statuses_phrase("left", types["PersonLeft"]),
+      statuses_phrase("returned", types["PersonReturned"])
     ].compact
   end
 
@@ -136,6 +138,10 @@ class OrgUnitActivity::Group
 
   def editors_phrase(verb, count)
     "#{verb} #{count} Org Graph #{'editor'.pluralize(count)}" if count
+  end
+
+  def statuses_phrase(status, count)
+    "marked #{count} #{'person'.pluralize(count)} as #{status}" if count
   end
 
   def owners_phrase(verb, count)
