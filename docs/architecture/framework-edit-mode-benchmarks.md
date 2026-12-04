@@ -11,7 +11,7 @@ stream on each request, without a persistent draft read model.
 - Ruby 4.0.1, Rails 8, RailsEventStore
 - Measurement: `Process.clock_gettime(CLOCK_MONOTONIC)` around the relevant
   operation
-- Frameworks: one real (the seeded me&u framework) plus two synthetic ones
+- Frameworks: one real (a seeded production-sized framework) plus two synthetic ones
   built via `bin/rails bench:fatten_framework SIZE=medium|large`
 - Pass 2 iterations: 25, with 3 warmup runs ignored
 
