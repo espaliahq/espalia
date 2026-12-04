@@ -39,8 +39,8 @@ class OrgGraph::Forgetting
   # The tenant turned scheduled forgetting off while a scheduled run was going.
   class ScheduleTurnedOff < StandardError; end
 
-  # The grants lock found an account linked to the person that the erase had
-  # not locked. The erase rolls back rather than lock it out of order.
+  # The grants lock found an account linked to the person, or one carrying
+  # their address, that the erase had not locked. The erase rolls back rather than lock it out of order.
   class AccountsChanged < Refused
     # @param msg [String] what to tell the operator who ran it
     def initialize(msg = "This person's accounts changed while they were being forgotten. " \
@@ -326,7 +326,7 @@ class OrgGraph::Forgetting
         end
         raise LastAdmin if holds_every_admin?(TenantUser.where(person_id:).pluck(:id), admitted_admins)
 
-        logins = lock_logins(person_id)
+        logins = lock_logins(person)
         scrub_notifications(person.id, person.name)
         drop_notifications_to(person)
         scrub_exchange_ledger(person.email)
@@ -400,14 +400,20 @@ class OrgGraph::Forgetting
   end
 
   # A person's link can't change while their row is held, so these are the
-  # logins the grants lock will unlink.
-  def lock_logins(person_id)
-    User.where(id: TenantUser.where(person_id:).where.not(user_id: nil).select(:user_id))
+  # logins the grants lock will unlink, with those
+  # {PersonlessMemberships#end!} ends: once the address is erased nothing would
+  # tie them to the leaver.
+  def lock_logins(person)
+    User.where(id: TenantUser.where(person_id: person.id).where.not(user_id: nil).select(:user_id))
+      .or(User.where(id: personless.carrying(person.email).select(:user_id)))
       .order(:id).lock(User::CREDENTIALS_LOCK).to_a
   end
 
+  def personless = @personless ||= PersonlessMemberships.new(@tenant)
+
   def erase_identifiers(person, locked)
     now = Time.current
+    address = person.email
     digest = self.class.digest(@tenant, person.hris_source, person.external_id) if person.external_id.present?
     person.update_columns(name: Person::FORMER_MEMBER, email: nil, external_id: nil, hris_raw_data: nil,
                           forgotten_external_id_digest: digest, forgotten_at: now, updated_at: now)
@@ -417,35 +423,24 @@ class OrgGraph::Forgetting
     raise AccountsChanged unless (logins - locked.map(&:id)).empty?
 
     TenantUser.where(id: accounts).update_all(user_id: nil, slack_user_id: nil, forgotten_at: now, updated_at: now)
-    locked.select { logins.include?(it.id) }.each { close_login(it) }
+    locked.select { logins.include?(it.id) }.each { personless.close_login(it) }
+    personless.end!(address, locked, now:)
     ActiveRecord.after_all_transactions_commit { ApplicationCable::Connection.disconnect_nonmembers(logins) }
+  rescue PersonlessMemberships::LoginAppeared
+    raise AccountsChanged
   rescue AccountGrants::Aggregate::LastAdmin
     # Raised inside erase's transaction, so it rolls back everything before
     # it: the scrubs, the events, the plan keys and the role reconcile.
     raise LastAdmin
   end
 
-  # A login that is still a member of another tenant, or a global admin,
-  # keeps its password, address and sessions and loses only this tenant's MCP
-  # access. Any other login gets new credentials and a cleared address.
-  def close_login(account)
-    if account.global_admin? || member_elsewhere?(account)
-      account.end_mcp_access!(tenant: @tenant)
-    else
-      account.clear_identity!
-    end
-  end
-
-  # Does the login still belong anywhere else, left or not? A login that left
-  # another tenant keeps its password, so it can sign in there on return.
-  def member_elsewhere?(account)
-    ActsAsTenant.without_tenant { account.tenants_including_left.where.not(id: @tenant.id).exists? }
-  end
-
-  # Their own inbox in this tenant. A login still a member elsewhere keeps
-  # working, so notifications would otherwise tie it to the former member.
+  # Their own inbox in this tenant, and that of each login with no person that
+  # carries their address, read before the address is erased. A login still a
+  # member elsewhere keeps working, so notifications would otherwise tie it to
+  # the former member.
   def drop_notifications_to(person)
-    user_ids = TenantUser.where(person_id: person.id).where.not(user_id: nil).select(:user_id)
+    user_ids = TenantUser.where(person_id: person.id).where.not(user_id: nil).pluck(:user_id) +
+               personless.carrying(person.email).pluck(:user_id)
     Noticed::Notification.where(recipient_type: "User", recipient_id: user_ids)
       .where(event_id: tenant_events.select(:id)).delete_all
   end
