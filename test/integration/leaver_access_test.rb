@@ -111,7 +111,7 @@ class LeaverAccessTest < ActionDispatch::IntegrationTest
     end
 
     should "get no access in the tenant it left" do
-      approval = call_held_before_leaving
+      approval = call_that_outlived_leaving
       sign_in_with(PASSWORD)
 
       post approve_mcp_approval_path(approval)
@@ -231,7 +231,7 @@ class LeaverAccessTest < ActionDispatch::IntegrationTest
     end
 
     should "not reach the leaver's held calls" do
-      approval = call_held_before_leaving
+      approval = call_that_outlived_leaving
 
       get mcp_approval_path(approval)
 
@@ -253,15 +253,17 @@ class LeaverAccessTest < ActionDispatch::IntegrationTest
     ActsAsTenant.with_tenant(@tenant) { @person.update!(status: "inactive") }
   end
 
-  def call_held_before_leaving
-    ActsAsTenant.with_tenant(@tenant) { @person.update!(status: "active") }
+  # Leaving rejects a held call, so this one skips the callback, as one from
+  # before that did.
+  def call_that_outlived_leaving
+    @person.update_columns(status: "active")
     application = mcp_application
     approval = as_mcp_call_by(@account, application, tenant: @tenant) do
       Mcp::PendingApproval.create!(user: @account, tenant: @tenant, client_application: application,
                                    operation_class: "Operations::System::Whoami", arguments: {},
                                    expires_at: 1.hour.from_now)
     end
-    leave!
+    @person.update_columns(status: "inactive")
     approval
   end
 

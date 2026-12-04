@@ -5,6 +5,8 @@
 # back. The people columns projection writes the status with update_all, so
 # no Person callback sees it. Reads only the person's link and address, never
 # their status, so it holds whether it runs before or after that projection.
+# A tenant whose people the Org Graph doesn't project keeps the status the
+# HRIS writes, and the Person callback covers it.
 #
 # NEVER replayed on projection rebuild: a rebuild would end the access a
 # returner has since been given. It is subscribed, not registered in
@@ -20,7 +22,10 @@ class OrgGraph::SyncHandlers::LeaverMcpAccess
   def call(event)
     return if event.is_a?(OrgGraph::Events::PersonRecorded) && event.data[:employment_status] != "left"
 
-    ActsAsTenant.with_tenant(Tenant.find(event.metadata[:tenant_id])) do
+    tenant = Tenant.find(event.metadata[:tenant_id])
+    return unless tenant.org_graph_people_projected?
+
+    ActsAsTenant.with_tenant(tenant) do
       Person.find_by(id: event.data[:person_id])&.end_mcp_access_of_logins!
     end
   end

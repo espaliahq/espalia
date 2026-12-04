@@ -61,6 +61,31 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
       assert_not_predicate token.reload, :revoked?
     end
 
+    should "end the token of a login with no person when a leaver is created with its address" do
+      token = token_for(member(create(:user, email: "gone@example.com"), person: nil))
+
+      in_tenant { create(:person, tenant: @tenant, email: "gone@example.com", status: "inactive") }
+
+      assert_predicate token.reload, :revoked?
+    end
+
+    should "leave alone the token of a login with no person when an arrival is created with its address" do
+      token = token_for(member(create(:user, email: "new@example.com"), person: nil))
+
+      in_tenant { create(:person, tenant: @tenant, email: "new@example.com", status: "active") }
+
+      assert_not_predicate token.reload, :revoked?
+    end
+
+    should "end the token of a login with no person when a leaver's address moves onto it" do
+      stray = token_for(member(create(:user, email: "pat.new@example.com"), person: nil))
+      @person.update_columns(status: "inactive")
+
+      in_tenant { @person.update!(email: "pat.new@example.com") }
+
+      assert_predicate stray.reload, :revoked?
+    end
+
     should "write nothing on a second revocation" do
       token = token_for(@account)
       in_tenant { @person.update!(status: "inactive") }
@@ -165,6 +190,17 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
 
       assert_equal "active", @person.reload.status
       assert_predicate survivor.reload, :revoked?
+    end
+
+    should "end nothing in a tenant whose people it doesn't project" do
+      employ
+      token = token_for(@account)
+      @tenant.update_columns(org_graph_people_projected_at: nil)
+
+      sync_person("left", left_on: "2026-10-01")
+
+      assert_equal "active", @person.reload.status
+      assert_not_predicate token.reload, :revoked?
     end
 
     should "end nothing on a rebuild" do

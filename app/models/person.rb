@@ -80,7 +80,7 @@ class Person < ApplicationRecord
   validates :status, inclusion: { in: %w[active inactive] }
 
   # Inside the save's transaction, so no crash can leave a leaver's token live.
-  after_update :end_mcp_access_of_logins!, if: :admission_changed?
+  after_save :end_mcp_access_of_logins!, if: :admission_changed?
 
   # Ends the MCP access in this tenant of each login this person reaches:
   # their own, and any with no person that carries their address. Runs both
@@ -256,7 +256,10 @@ class Person < ApplicationRecord
 
   private
 
+  # A leaver created as one, or whose address moves onto a stray login, takes
+  # that login out of admission too.
   def admission_changed?
+    return true if saved_change_to_email? && !admitted?
     return false unless saved_change_to_status? || saved_change_to_forgotten_at?
 
     admitted? != (status_before_last_save == "active" && forgotten_at_before_last_save.nil?)
