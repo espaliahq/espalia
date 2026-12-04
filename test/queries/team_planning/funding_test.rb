@@ -222,6 +222,18 @@ class TeamPlanning::FundingTest < ActiveSupport::TestCase
       assert_cost_centre_agrees(report, @seat)
     end
 
+    should "price it, fund it and give it a cost centre at the one location, its leaver's, for it and a placeholder hired into it" do
+      as_tenant { add_pay_band!(level: @e5, location: "Mu", currency: "NZD", period: "year", minimum: 0, midpoint: 150_000, maximum: 300_000) }
+      placeholder = hire(@seat)
+      report = funding
+      priced = cost.lines.select { it.position_id == @seat }
+
+      assert_equal [ "Mu", "leaver" ], located(report, @seat)
+      assert_equal [ [ placeholder, "Mu", "NZD" ] ], priced.map { [ it.seat_id, it.band.location, it.currency ] }.uniq
+      assert_equal [ [ @mu ], nil ], drawn_on(report, @seat)
+      assert_cost_centre_agrees(report, @seat, placeholder)
+    end
+
     should "keep its leaver's country while only a placeholder hire holds it" do
       placeholder = hire(@seat)
       report = funding

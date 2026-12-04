@@ -23,7 +23,11 @@ class Operations::TeamPlanning::Cost < Operations::Base
               "role family, role, level number and location each band sets, or a framework level's level_id and location, the last in tenants_pay_bands order. The midpoint is made yearly (a month is 1/12, an hour takes the working_hours rule), scaled by FTE and by " \
               "the days it is held out of the year (365, or the run rate's own year: 366 across a 29 February), plus the on_cost rule of its unit. A person is priced at their own " \
               "level, a planned one winning, and at their position's level only when theirs resolves to none; " \
-              "level_source says which. A leaver costs up to their leaving date and their backfill from the day after. " \
+              "level_source says which. An open seat is priced at its position's level. A backfill no one is in post in, and a " \
+              "placeholder hire in it, are priced at the leaver's country team_planning_funding matches it on, the largest-FTE " \
+              "leaver with a country when several leave it, ties falling to the map's order; any other open seat at none, so only a band for any location prices it. An archived " \
+              "plan prices them the same way, from its own bands. " \
+              "A leaver costs up to their leaving date and their backfill from the day after. " \
               "Totals are per currency in `native`, and `converted` is the same in the reference currency at the " \
               "period's start, null with `missing` saying why when a rate is missing. Units count their own places, " \
               "with null for no unit; `with_below` adds the units below. Cost centres use null for no cost centre. " \

@@ -9,9 +9,12 @@
 # the on-cost its unit's rule adds. A person is priced at their own level,
 # a planned one winning, and at their position's level only when theirs
 # resolves to none; the working names which. An open seat is the FTE a
-# position's occupants leave, priced at the position's level with no
-# country, under its position's cost centre
-# ({TeamPlanning::PositionCostCentres}). A person's seat keeps their real
+# position's occupants leave, priced at the position's level, under its
+# position's cost centre ({TeamPlanning::PositionCostCentres}). A backfill
+# no one is in post in, and a placeholder hire in it, are priced at the one
+# leaver's country {TeamPlanning::SeatLocation} gives the whole position for
+# its budget lines and cost centre; any other open seat has no country.
+# A person's seat keeps their real
 # cost centre unless the plan changes their unit, role, level or location,
 # judged against the organisation the step stands on, the day after a closed
 # step for the steps after it;
@@ -444,7 +447,8 @@ class TeamPlanning::Cost
       level_id, source = own_level_id || !position ? [ own_level_id, own_source ] : [ position.level_id, "position" ]
       unit_id = live_unit(placement.unit_id)
       line(**seat, **person_cost_centre(member, position, changed:, unit_id:, level_id:), unit_id:, position_id: placement.position_id, level_id:,
-                   level_source: level_id && source, country: member.country, fraction:, held:, reason: unpriced,
+                   level_source: level_id && source, country: member.placeholder? ? (leaver_country(position) || member.country) : member.country,
+                   fraction:, held:, reason: unpriced,
                    pay: pay && !pay.removed? ? pay.reveal : nil)
     end
   end
@@ -479,8 +483,14 @@ class TeamPlanning::Cost
     (@seats.openings + @seats.bridges).map do |position, fte, start|
       line(seat_id: position.id, kind: "position", unit_id: live_unit(position.unit_id), position_id: position.id,
            **cost_centre_working(@cost_centres.of(position)),
-           level_id: position.level_id, level_source: nil, country: nil, fte:, fraction: 1r, held: start.held_in(@period), reason: nil)
+           level_id: position.level_id, level_source: nil, country: leaver_country(position), fte:, fraction: 1r,
+           held: start.held_in(@period), reason: nil)
     end
+  end
+
+  def leaver_country(position)
+    located = position && @cost_centres.seat_locations.of(position)
+    located.country if located&.source == "leaver"
   end
 
   def line(country:, reason:, pay: nil, **seat)
