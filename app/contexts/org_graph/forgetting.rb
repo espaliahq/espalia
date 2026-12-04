@@ -434,10 +434,13 @@ class OrgGraph::Forgetting
     raise LastAdmin
   end
 
-  # Their own inbox in this tenant. A login still a member elsewhere keeps
-  # working, so notifications would otherwise tie it to the former member.
+  # Their own inbox in this tenant, and that of each login with no person that
+  # carries their address, read before the address is erased. A login still a
+  # member elsewhere keeps working, so notifications would otherwise tie it to
+  # the former member.
   def drop_notifications_to(person)
-    user_ids = TenantUser.where(person_id: person.id).where.not(user_id: nil).select(:user_id)
+    user_ids = TenantUser.where(person_id: person.id).where.not(user_id: nil).pluck(:user_id) +
+               personless.carrying(person.email).pluck(:user_id)
     Noticed::Notification.where(recipient_type: "User", recipient_id: user_ids)
       .where(event_id: tenant_events.select(:id)).delete_all
   end
