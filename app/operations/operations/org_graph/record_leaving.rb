@@ -12,14 +12,17 @@ class Operations::OrgGraph::RecordLeaving < Operations::Base
               "period after their leaving date passes. Marking them as returned gives back their access, but " \
               "not their units or cycles. Marking them again with another date corrects the date. Refused " \
               "for yourself, for the organisation's last admin, and for a date after today, before they " \
-              "started, or so early they would be forgotten at once. Admins and Org Graph editors only."
+              "started, or so early they would be forgotten at once. Admins and Org Graph editors only, and only " \
+              "an admin for someone with admin access."
   approval :mcp_client
 
   parameter :person_id, String, required: true
 
-  # Checked before the person is read, so a refusal says nothing of whether the id names anyone.
+  # The base right is checked before the person is read, so a refusal says
+  # nothing of whether the id names anyone.
   def policy_check
     authorize :org_graph, :edit_structure?
+    person_handler.check_marking!(person_id!(:person_id))
   end
 
   # @return [Hash] `{ person_id, status, effective_on, changed }`, read back from the Org Graph after the write

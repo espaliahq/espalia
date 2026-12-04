@@ -625,6 +625,10 @@ access, memberships and cycles, and the activity read shows who marked whom. The
 - a tenant whose people the Org Graph doesn't hold yet;
 - someone whose status an HRIS supplies, and someone forgotten;
 - marking yourself, or a login with no person that carries your address;
+- an editor marking someone whose leaving would end an admin's access, admitted or not.
+  Only a tenant admin can. `Person#reaches_admin?` reads the same logins the last-admin check
+  counts. The operations check it before reading anything else about the person, once the
+  caller holds the base right, and the handler checks it again under its lock;
 - a leaving that would leave the tenant with no admitted admin, counted as
   `HrisSyncIssue.check_no_admin` counts them, inside the leaving's transaction. Marked
   leavings and returns take turns on one lock per tenant, so each sees the last one's ending.

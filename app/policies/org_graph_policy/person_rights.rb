@@ -7,7 +7,8 @@
 # moved and ended here. Only someone active can join a team, since the Units
 # view shows active people only. A forgotten person has nothing left to change.
 # Someone whose employment status Espalia holds can be marked as left, or back,
-# by an admin or editor other than themselves ([#700](https://github.com/espaliahq/espalia/issues/700)).
+# by an admin or editor other than themselves, and only by an admin when their
+# leaving ends an admin's access ([#700](https://github.com/espaliahq/espalia/issues/700)).
 class OrgGraphPolicy::PersonRights
   # @param policy [OrgGraphPolicy]
   # @param person [Person]
@@ -49,7 +50,7 @@ class OrgGraphPolicy::PersonRights
   def status?
     return @status if defined?(@status)
 
-    @status = !@person.forgotten? && @policy.edit_structure? && ActsAsTenant.current_tenant.org_graph_people_projected? &&
+    @status = !@person.forgotten? && @policy.mark_status?(@person) && ActsAsTenant.current_tenant.org_graph_people_projected? &&
               !viewer? && espalia_holds_status? && (recorded? || recordable?)
   end
 

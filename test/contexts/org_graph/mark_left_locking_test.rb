@@ -3,7 +3,8 @@
 require "test_helper"
 
 # Two leavings marked at once, on two connections, each of one of the
-# organisation's two admins.
+# organisation's two admins, by two platform admins: an editor can't mark an
+# admin, and a tenant admin marking one is an admin the leavings leave.
 class OrgGraph::MarkLeftLockingTest < ActiveSupport::TestCase
   include OrgGraphFixture
   include TwoConnectionRace
@@ -17,8 +18,9 @@ class OrgGraph::MarkLeftLockingTest < ActiveSupport::TestCase
       @admins = %w[first second].map do |name|
         create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant, email: "#{name}@example.com"))
       end
-      @editors = 2.times.map do
-        create(:tenant_user, tenant: @tenant, role: :member, org_graph_editor: true, person: create(:person, tenant: @tenant))
+      @markers = 2.times.map do
+        create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant),
+                             user: create(:user, global_admin: true))
       end
     end
   end
@@ -35,8 +37,8 @@ class OrgGraph::MarkLeftLockingTest < ActiveSupport::TestCase
   private
 
   def mark_left(index)
-    editor = @editors[index]
-    OrgGraph::CommandHandler.new(actor: AuthorizationContext.new(user: editor.user, tenant_user: editor, person: editor.person))
+    marker = @markers[index]
+    OrgGraph::CommandHandler.new(actor: AuthorizationContext.new(user: marker.user, tenant_user: marker, person: marker.person))
                             .mark_left(@admins[index].person.id, effective_on: Date.current)
   end
 end

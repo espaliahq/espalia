@@ -8,14 +8,17 @@ class Operations::OrgGraph::RecordReturn < Operations::Base
   description "Mark someone who left as having returned, on effective_on (today by default), which can't be " \
               "before the day they left or after today. Only for someone whose employment status Espalia " \
               "holds. Their access comes back; their units and cycles don't. Refused for someone who hasn't " \
-              "left or has been forgotten. Admins and Org Graph editors only."
+              "left or has been forgotten. Admins and Org Graph editors only, and only an admin for " \
+              "someone with admin access."
   approval :mcp_client
 
   parameter :person_id, String, required: true
 
-  # Checked before the person is read, so a refusal says nothing of whether the id names anyone.
+  # The base right is checked before the person is read, so a refusal says
+  # nothing of whether the id names anyone.
   def policy_check
     authorize :org_graph, :edit_structure?
+    person_handler.check_marking!(person_id!(:person_id))
   end
 
   # @return [Hash] `{ person_id, status, effective_on, changed }`, read back from the Org Graph after the write

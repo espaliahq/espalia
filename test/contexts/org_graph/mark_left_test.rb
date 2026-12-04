@@ -139,16 +139,19 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
     assert in_tenant { OrgGraph::Repository.new.load_person(hire.id) }.left?
   end
 
+  # Only a platform admin can be the one to mark the last admin: a tenant
+  # admin is an admin the leaving leaves, and an editor can't mark an admin.
   context "the last admin" do
     setup do
       in_tenant do
         @sole = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant, email: "sole@example.com"))
         @admin.update!(role: :member)
+        @admin.user.update!(global_admin: true, global_admin_source: "seed")
       end
     end
 
     should "refuse a leaving that leaves no admitted admin" do
-      error = assert_raises(RuntimeError) { mark_left_as(@editor, @sole.person.id, effective_on: Date.current) }
+      error = assert_raises(RuntimeError) { mark_left_as(@admin, @sole.person.id, effective_on: Date.current) }
 
       assert_match(/no admin/, error.message)
       assert_equal "active", @sole.person.reload.status
@@ -159,7 +162,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
         create(:tenant_user, tenant: @tenant, role: :admin, person: nil, user: create(:user, email: "sole@example.com"))
       end
 
-      assert_raises(RuntimeError, match: /no admin/) { mark_left_as(@editor, @sole.person.id, effective_on: Date.current) }
+      assert_raises(RuntimeError, match: /no admin/) { mark_left_as(@admin, @sole.person.id, effective_on: Date.current) }
     end
 
     should "read the admins from the database each time, even inside a query cache" do
@@ -181,7 +184,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       unsubscribe = Rails.configuration.event_store.subscribe(demote, to: [ OrgGraph::Events::PersonLeft ])
 
       begin
-        mark_left_as(@editor, @sole.person.id, effective_on: Date.current)
+        mark_left_as(@admin, @sole.person.id, effective_on: Date.current)
       ensure
         unsubscribe.call
       end
@@ -193,9 +196,49 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
     should "let them leave while another admin stays admitted" do
       in_tenant { create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant)) }
 
-      mark_left_as(@editor, @sole.person.id, effective_on: Date.current)
+      mark_left_as(@admin, @sole.person.id, effective_on: Date.current)
 
       assert_equal "inactive", @sole.person.reload.status
+    end
+  end
+
+  context "someone with admin access" do
+    setup do
+      in_tenant do
+        @other_admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant, email: "other@example.com"))
+      end
+    end
+
+    should "refuse an editor marking them as left or returned, and write nothing" do
+      words = "Only a tenant admin can mark someone with admin access as left or returned"
+
+      assert_no_difference -> { status_events_of(@other_admin.person).count } do
+        assert_raises(OrgGraph::Authorization::Refused, match: words) do
+          mark_left_as(@editor, @other_admin.person.id, effective_on: Date.current)
+        end
+      end
+
+      mark_left_as(@admin, @other_admin.person.id, effective_on: Date.current - 1)
+      assert_raises(OrgGraph::Authorization::Refused, match: words) do
+        mark_returned_as(@editor, @other_admin.person.id, effective_on: Date.current)
+      end
+      assert_equal "inactive", @other_admin.person.reload.status
+    end
+
+    should "count an admin login with no person that carries their address, as the last-admin check does" do
+      ella = in_tenant { create(:person, tenant: @tenant, email: "ella@example.com") }
+      in_tenant { create(:tenant_user, tenant: @tenant, role: :admin, person: nil, user: create(:user, email: "ella@example.com")) }
+
+      assert_raises(OrgGraph::Authorization::Refused) { mark_left_as(@editor, ella.id, effective_on: Date.current) }
+      assert_equal "active", ella.reload.status
+    end
+
+    should "let a tenant admin mark another admin as left, and back" do
+      mark_left_as(@admin, @other_admin.person.id, effective_on: Date.current - 1)
+      assert_equal "inactive", @other_admin.person.reload.status
+
+      mark_returned_as(@admin, @other_admin.person.id, effective_on: Date.current)
+      assert_equal "active", @other_admin.person.reload.status
     end
   end
 
@@ -332,6 +375,13 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
   end
 
   def last_status_event(person) = status_events(person).last
+
+  def status_events_of(row)
+    in_tenant do
+      Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(row.id))
+           .of_type([ OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned ]).to_a
+    end
+  end
 
   def employment(person) = in_tenant { OrgGraph::Repository.new.load_person(@org[person].id) }.left? ? "left" : "employed"
 

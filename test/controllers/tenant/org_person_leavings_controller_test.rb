@@ -116,6 +116,38 @@ class Tenant::OrgPersonLeavingsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "someone with admin access" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        @other_admin = create(:tenant_user, tenant: @tenant, role: :admin,
+                                            person: create(:person, tenant: @tenant, name: "Ola Brant"))
+        @editor = create(:tenant_user, tenant: @tenant, org_graph_editor: true, person: create(:person, tenant: @tenant))
+      end
+    end
+
+    should "offer an admin the control" do
+      sign_in @admin_user
+      get tenant_org_person_path(@other_admin.person)
+
+      assert_equal "Mark as left…", control.at_css("summary").text.strip
+    end
+
+    should "offer an editor no control, and refuse a forged post with the reason, while they can still mark others" do
+      sign_in @editor.user
+      get tenant_org_person_path(@other_admin.person)
+      assert_nil control
+
+      post tenant_org_person_leaving_path(@other_admin.person), params: { left_on: @tenant.today.iso8601 }
+      follow_redirect!
+      assert_equal "Only a tenant admin can mark someone with admin access as left or returned",
+                   page.at_css("#org-person-alert").text.strip
+      assert_equal "active", @other_admin.person.reload.status
+
+      get tenant_org_person_path(@org[:brook])
+      assert control
+    end
+  end
+
   context "a unit owner and a manager who are neither admin nor editor" do
     setup do
       ActsAsTenant.with_tenant(@tenant) do

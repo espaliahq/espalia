@@ -75,6 +75,17 @@ module OrgGraph::Authorization
   # @see #check_membership!
   def check_structure! = authorize_structure!
 
+  # The marking's own check, for an Operation to run once the caller holds
+  # the right to change people's facts, so only they learn whether the id
+  # names someone with admin access.
+  #
+  # @param person_id [String]
+  # @raise [Refused]
+  def check_marking!(person_id)
+    authorize_structure!
+    Person.find_by(id: person_id)&.then { authorize_marking!(it) }
+  end
+
   private
 
   def actor!(actor)
@@ -178,6 +189,10 @@ module OrgGraph::Authorization
       refused = units.find { |unit| !checked.edit_unit?(unit) }
       "#{only_owners_of(refused)} can name #{unit_name(refused)} in a succession"
     end
+  end
+
+  def authorize_marking!(person)
+    authorize!(:mark_status?, person) { "Only a tenant admin can mark someone with admin access as left or returned" }
   end
 
   def authorize_membership!(person_id, unit_id)

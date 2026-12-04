@@ -433,6 +433,7 @@ class OrgGraph::CommandHandler
       with_facts(person_id, OrgGraph::PlanReference.new, ESPALIA, :employment_status) do |person|
         row = Person.find_by(id: person_id) or raise "Person not found"
         raise "This person has been forgotten" if person.forgotten? || row.forgotten?
+        with_actor_reread { authorize_marking!(row) }
 
         marked = yield person, row
       end

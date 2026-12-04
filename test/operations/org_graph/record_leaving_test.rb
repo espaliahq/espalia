@@ -83,6 +83,28 @@ class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
                  repeat.slice(:effective_on, :changed, :note))
   end
 
+  context "someone with admin access" do
+    setup do
+      in_tenant { @other_admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant)) }
+    end
+
+    should "be marked by an admin, but refused to an editor by both operations and over MCP" do
+      words = "Only a tenant admin can mark someone with admin access as left or returned"
+      id = @other_admin.person.id
+
+      [ Operations::OrgGraph::RecordLeaving, Operations::OrgGraph::RecordReturn ].each do |operation|
+        assert_equal words, assert_raises(Pundit::NotAuthorizedError) { call(operation, { person_id: id }, as: @editor) }.message
+      end
+      %w[org_graph_record_leaving org_graph_record_return].each do |tool|
+        assert_equal "not authorized: #{words}", over_mcp(@editor, tool, person_id: id)[:message]
+      end
+      assert_equal "active", @other_admin.person.reload.status
+
+      call(Operations::OrgGraph::RecordLeaving, { person_id: id })
+      assert_equal "inactive", @other_admin.person.reload.status
+    end
+  end
+
   should "refuse a date that isn't one" do
     assert_raises(Operations::Base::ParameterError, match: /effective_on must be a date/) do
       call(Operations::OrgGraph::RecordLeaving, { person_id: @org[:brook].id, effective_on: "soon" })
@@ -97,9 +119,9 @@ class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
       end
     end
 
-    should "be refused by both operations, in the same words for a real id and an unknown one" do
+    should "be refused by both operations, in the same words for a real id, an admin's and an unknown one" do
       messages = [ @owner, @manager ].product([ Operations::OrgGraph::RecordLeaving, Operations::OrgGraph::RecordReturn ],
-                                             [ @org[:brook].id, SecureRandom.uuid_v7 ]).map do |actor, operation, id|
+                                             [ @org[:brook].id, @admin.person.id, SecureRandom.uuid_v7 ]).map do |actor, operation, id|
         assert_raises(Pundit::NotAuthorizedError) { call(operation, { person_id: id }, as: actor) }.message
       end
 
@@ -107,9 +129,9 @@ class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
       assert_equal "active", @org[:brook].reload.status
     end
 
-    should "be refused over MCP, in the same words for a real id and an unknown one" do
+    should "be refused over MCP, in the same words for a real id, an admin's and an unknown one" do
       errors = [ @owner, @manager ].product(%w[org_graph_record_leaving org_graph_record_return],
-                                            [ @org[:brook].id, SecureRandom.uuid_v7 ]).map do |actor, tool, id|
+                                            [ @org[:brook].id, @admin.person.id, SecureRandom.uuid_v7 ]).map do |actor, tool, id|
         over_mcp(actor, tool, person_id: id)
       end
 

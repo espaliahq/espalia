@@ -116,6 +116,12 @@ class Person < ApplicationRecord
     end
   end
 
+  # Whether any login their leaving would end holds this tenant's admin role,
+  # admitted or not, so a returning admin counts too.
+  #
+  # @return [Boolean]
+  def reaches_admin? = TenantUser.uncached { TenantUser.where(role: :admin).exists?(user_id: reached_logins) }
+
   # @param user [User, nil]
   # @return [Boolean] whether this person's leaving would end that login's access here
   def reaches_login?(user) = user.present? && TenantUser.uncached { reached_logins.where(user_id: user.id).exists? }
