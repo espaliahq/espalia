@@ -12,7 +12,7 @@ class DesignTokens::RolesPreview < Lookbook::Preview
   HELPER_FILLS = [
     [ "Default teal", "#32c8c8" ], [ "Default teal, light", "#5ee0e0" ],
     [ "Deep green", "#1f4d3a" ], [ "Deep green, light", "#7fd6a8" ],
-    [ "Testco", "#6366f1" ], [ "Lime", "#dbfc45" ], [ "Yellow", "#facc15" ], [ "Pink", "#ec4899" ],
+    [ "Testco", "#6366f1" ], [ "Lime", "#c6f04a" ], [ "Yellow", "#facc15" ], [ "Pink", "#ec4899" ],
     [ "Tie mid-tone", "#c2541e" ], [ "Grey below the tie", "#757575" ], [ "Grey above the tie", "#767676" ]
   ].freeze
 
