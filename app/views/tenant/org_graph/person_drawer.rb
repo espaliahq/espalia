@@ -3,7 +3,8 @@
 # The person drawer (#132): someone's teams, their employment facts and the
 # history of both. Teams the viewer may change carry their own forms, which
 # post on their own and come back here; the date at the top applies to
-# whichever is sent. Employment is read-only: it changes where it is held.
+# whichever is sent. Employment changes where it is held, except that an
+# admin or editor can mark someone Espalia holds as left, or back (#700).
 # A membership or fact nobody has checked lately carries a stale flag (#142).
 # A manager who isn't an admin or an editor sees only their report's teams,
 # without allocations ([#632](https://github.com/espaliahq/espalia/issues/632)).
@@ -201,6 +202,42 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
         end
         p(class: "text-xs text-muted") { employment_note(facts) }
       end
+      status_change if @rights.status?
+    end
+  end
+
+  def status_change
+    if @person.status == "active"
+      status_form(
+        summary: "Mark as left…", field: :left_on, label: "Leaving date", submit: "Mark #{@person.name} as left",
+        tone: :danger, method: "post",
+        explanation: "#{@person.name} loses access to Espalia at once and leaves their teams and cycles. They are " \
+                     "forgotten once the retention period after their leaving date passes. Marking them as returned " \
+                     "gives back their access, but not their teams or cycles."
+      )
+    else
+      status_form(
+        summary: "Mark as returned…", field: :returned_on, label: "Return date", submit: "Mark #{@person.name} as returned",
+        tone: :brand, method: "delete",
+        explanation: "#{@person.name} gets their access to Espalia back. Their teams and cycles don't come back: " \
+                     "add them again by hand."
+      )
+    end
+  end
+
+  def status_form(summary:, field:, label:, submit:, tone:, method:, explanation:)
+    id = "org-person-#{field.to_s.dasherize}"
+    details(id: "org-person-status", class: "rounded-md border border-subtle p-3 text-sm") do
+      summary(class: "cursor-pointer font-medium text-link hover:text-link-hover") { summary }
+      drawer_form(tenant_org_person_leaving_path(@person), method:, class: "mt-3 space-y-3") do
+        p(id: "#{id}-hint", class: "text-muted") { explanation }
+        div do
+          label(for: id, class: "block text-xs text-muted") { label }
+          input(type: "date", id: id, name: field.to_s, value: Tenant.today.iso8601, max: Tenant.today.iso8601, required: true,
+                class: "#{Components::Kit::Field::INPUT} mt-1 sm:w-48", aria: { describedby: "#{id}-hint" })
+        end
+        submit(submit, tone:)
+      end
     end
   end
 
@@ -217,7 +254,8 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
 
   def employment_note(facts)
     hris = "An HRIS confirms the facts it holds every sync, so they never go stale." if facts.any? { |fact| fact.provider != ESPALIA }
-    [ "Read-only here. Change each fact where it is held.", hris ].compact.join(" ")
+    held = @rights.status? ? "Change the other facts where each is held." : "Read-only here. Change each fact where it is held."
+    [ held, hris ].compact.join(" ")
   end
 
   # -- History ---------------------------------------------------------------

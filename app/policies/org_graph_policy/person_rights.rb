@@ -6,6 +6,8 @@
 # A membership an HRIS supplies stays with the HRIS; one added by hand can be
 # moved and ended here. Only someone active can join a team, since the Units
 # view shows active people only. A forgotten person has nothing left to change.
+# Someone whose employment status Espalia holds can be marked as left, or back,
+# by an admin or editor other than themselves (#700).
 class OrgGraphPolicy::PersonRights
   # @param policy [OrgGraphPolicy]
   # @param person [Person]
@@ -43,7 +45,27 @@ class OrgGraphPolicy::PersonRights
   # @return [Boolean]
   def join? = join_choices.any?
 
+  # @return [Boolean] whether the viewer may mark the person as left, or as back
+  def status?
+    return @status if defined?(@status)
+
+    @status = !@person.forgotten? && @policy.edit_structure? && ActsAsTenant.current_tenant.org_graph_people_projected? &&
+              !viewer? && espalia_holds_status?
+  end
+
   private
+
+  def viewer?
+    context = @policy.context
+    @person.id == context.person&.id || @person.reaches_login?(context.user)
+  end
+
+  def espalia_holds_status?
+    kind = OrgGraph::PersonAggregate::FACT_KINDS.fetch(:employment_status)
+    source = @person.hris_source if @person.external_id
+    OrgGraph::CommandHandler.holder(kind, source:, providers: OrgGraph::Repository.new.fact_providers) ==
+      OrgGraph::StructureAggregate::ESPALIA
+  end
 
   def open_units
     @open_units ||= begin

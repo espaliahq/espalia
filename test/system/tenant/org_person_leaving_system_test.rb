@@ -1,0 +1,110 @@
+# frozen_string_literal: true
+
+require "application_system_test_case"
+
+# Marking someone Espalia holds as left, and back, from the person drawer (#700).
+class Tenant::OrgPersonLeavingSystemTest < ApplicationSystemTestCase
+  include OrgGraphFixture
+
+  setup do
+    @tenant = FactoryBot.create(:tenant, org_graph_people_projected_at: Time.current)
+    @admin_user = FactoryBot.create(:user, password: "password123")
+    ActsAsTenant.with_tenant(@tenant) do
+      FactoryBot.create(:tenant_user, tenant: @tenant, user: @admin_user, role: :admin)
+    end
+    @org = build_org_graph(@tenant)
+  end
+
+  def status_of(person) = @org[person].reload.status
+
+  def last_leaving_date(person)
+    ActsAsTenant.with_tenant(@tenant) do
+      Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@org[person].id))
+           .of_type(OrgGraph::Events::PersonLeft).last.data[:effective_on]
+    end
+  end
+
+  def open_brook
+    sign_in_as(@admin_user)
+    visit tenant_org_graph_path(unit: @org[:checkout])
+    assert_selector "#org-graph-unit", text: "Checkout"
+    click_link_with_js_fallback "Brook Tamsin", expect_selector: "#org-graph-drawer-title"
+  end
+
+  def mark_left(on:)
+    find("#org-person-status summary", text: "Mark as left…").click
+    within("#org-person-status") { assert_text "loses access to Espalia at once" }
+    js_fill_in "Leaving date", with: on
+    click_button_with_js_fallback "Mark Brook Tamsin as left", expect_text: "Marked Brook Tamsin as left."
+  end
+
+  context "at desktop width" do
+    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+
+    should "mark someone as left on a chosen date, then as returned" do
+      open_brook
+      within("#org-graph-drawer") { assert_text "Employment" }
+      screenshot("leaving_closed")
+      find("#org-person-status summary", text: "Mark as left…").click
+      screenshot("leaving_open")
+      find("#org-person-status summary").click
+
+      mark_left(on: (@tenant.today - 3).iso8601)
+      assert_equal "inactive", status_of(:brook)
+      assert_equal (@tenant.today - 3).iso8601, last_leaving_date(:brook)
+
+      find("#org-person-status summary", text: "Mark as returned…").click
+      within("#org-person-status") { assert_text "Their teams and cycles don't come back" }
+      screenshot("return_open")
+      click_button_with_js_fallback "Mark Brook Tamsin as returned", expect_text: "Marked Brook Tamsin as returned."
+      assert_equal "active", status_of(:brook)
+    end
+
+    should "show the reason a leaving is refused in the drawer" do
+      open_brook
+      find("#org-person-status summary", text: "Mark as left…").click
+      js_fill_in "Leaving date", with: (@tenant.today - 8.years).iso8601
+      click_button_with_js_fallback "Mark Brook Tamsin as left", expect_selector: "#org-person-alert"
+      within("#org-person-alert") { assert_text "the earliest leaving date is" }
+      assert_equal "active", status_of(:brook)
+    end
+
+    should "offer a manager who isn't an admin or editor no control" do
+      manager_user = FactoryBot.create(:user, password: "password123")
+      ActsAsTenant.with_tenant(@tenant) do
+        manager = FactoryBot.create(:person, tenant: @tenant, name: "Hale Brindle")
+        FactoryBot.create(:tenant_user, tenant: @tenant, user: manager_user, person: manager, role: :member)
+        @org[:dot].update!(manager:)
+      end
+      sign_in_as(manager_user)
+      visit tenant_org_graph_path(unit: @org[:payments])
+      click_link_with_js_fallback "Dot Fennick", expect_selector: "#org-graph-drawer-title"
+
+      within("#org-graph-drawer") do
+        assert_text "Teams"
+        assert_no_text "Mark as left"
+      end
+    end
+  end
+
+  context "at phone width" do
+    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+
+    should "mark someone as left and back from the drawer" do
+      open_brook
+      wait_for_stimulus "drawer-isolation"
+      find("#org-person-status summary", text: "Mark as left…").click
+      assert_no_sideways_overflow
+      screenshot("leaving_phone")
+      find("#org-person-status summary").click
+
+      mark_left(on: @tenant.today.iso8601)
+      assert_equal "inactive", status_of(:brook)
+
+      find("#org-person-status summary", text: "Mark as returned…").click
+      assert_no_sideways_overflow
+      click_button_with_js_fallback "Mark Brook Tamsin as returned", expect_text: "Marked Brook Tamsin as returned."
+      assert_equal "active", status_of(:brook)
+    end
+  end
+end

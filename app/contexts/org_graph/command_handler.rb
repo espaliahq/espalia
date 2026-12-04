@@ -163,6 +163,18 @@ class OrgGraph::CommandHandler
     with_facts(person_id, OrgGraph::PlanReference.new(**plan), provider, :employment_status) { |person| person.return_to_work(provider:, effective_on:) }
   end
 
+  # Who supplies one kind of fact about a person: the HRIS that holds that
+  # kind, when it is the one the person came from, and Espalia otherwise.
+  #
+  # @param kind [String] a value of {OrgGraph::PersonAggregate::FACT_KINDS}
+  # @param source [String, nil] the person's `hris_source`, when they carry an external id
+  # @param providers [Hash{String => String}] as {OrgGraph::Repository#fact_providers} reads them
+  # @return [String]
+  def self.holder(kind, source:, providers:)
+    holder = providers.fetch(kind, OrgGraph::StructureAggregate::ESPALIA)
+    holder == source ? holder : OrgGraph::StructureAggregate::ESPALIA
+  end
+
   # Marks someone whose employment status Espalia holds as having left, for
   # an admin or Org Graph editor. It writes the same PersonLeft a sync does,
   # so the same handlers end their access, memberships and cycles. Someone
@@ -448,8 +460,7 @@ class OrgGraph::CommandHandler
     source = Person.where(id: person_id).where.not(external_id: nil).pick(:hris_source)
     providers = @fact_providers || @repository.fact_providers
     kinds.each do |kind|
-      holder = providers.fetch(kind, OrgGraph::StructureAggregate::ESPALIA)
-      holder = OrgGraph::StructureAggregate::ESPALIA unless holder == source
+      holder = self.class.holder(kind, source:, providers:)
       raise "#{holder} supplies #{kind}; change it there" unless holder == provider.to_s
     end
   end
