@@ -277,6 +277,17 @@ class TeamPlanning::AttritionTest < ActiveSupport::TestCase
       [ @second, third ].each { assert_vacancy step_row(it), headcount: "-0.06", empty_days: "5.4" }
     end
 
+    should "count step 1's carried leavers under no unit in step 2's budget, as cost does, once step 2 retires their unit" do
+      rule(@platform, "time_to_hire", { days: "180" })
+      operation(Operations::TeamPlanning::RetireUnit, scenario_id: @second, unit_id: @platform)
+      budget = as_tenant { TeamPlanning::Budget.new(context:, plan:, scenario_id: @second).call }
+
+      assert_includes cost_in(@second).forecast.units.keys, nil
+      assert_not_includes cost_in(@second).forecast.units.keys, @platform
+      assert_not_includes budget.units.keys, @platform, "a retired unit is no bucket of its own"
+      assert_predicate budget.units.fetch(nil).unbooked.native.values.sum, :negative?
+    end
+
     should "carry step 1's leavers into a step 2 that sets no rate of its own" do
       rule(@platform, "time_to_hire", { days: "180" })
       rule(@platform, "attrition", { yearly_rate: "0" }, scenario_id: @second)

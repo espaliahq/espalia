@@ -196,6 +196,7 @@ class TeamPlanning::Budget
     @budget_lines = funding.map.budget_lines.index_by(&:id)
     @by_line = funding.by_line
     @people = cost.scenario.map.people.index_by(&:id)
+    @live = funding.map.units.to_set(&:id)
     split(cost.scenario.lines, cost.forecast.rows)
     lines = funding.map.budget_lines.sort_by(&:id).map { line(it, @by_line.fetch(it.id, [])) }
     report = Report.new(basis: @inclusive ? "inclusive" : "base_only", strictness: @strictness, period: @period, open_ended: funding.open_ended,
@@ -291,7 +292,7 @@ class TeamPlanning::Budget
       if amount.positive?
         @on_cost = true unless @inclusive || base
         @added[row.cost_centre][currency] += amount
-        @added_by_unit[row.unit_id][currency] += amount
+        @added_by_unit[live_unit(row)][currency] += amount
       elsif row.parts.any?
         row.parts.each { lag(row, it, currency) }
       else
@@ -355,9 +356,13 @@ class TeamPlanning::Budget
     return unless left.positive?
 
     @on_cost = true unless @inclusive || base
-    @unbooked_by_unit[row.unit_id][currency] -= left
+    @unbooked_by_unit[live_unit(row)][currency] -= left
     @unbooked_by_cost_centre[row.cost_centre][currency] -= left
   end
+
+  # A row carried from an earlier step keeps the id of a unit this step
+  # no longer has; cost counts it under no unit, and so does this.
+  def live_unit(row) = (row.unit_id if @live.include?(row.unit_id))
 
   def draw(booked)
     seat = booked.seat
