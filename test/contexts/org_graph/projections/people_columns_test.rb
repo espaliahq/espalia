@@ -114,6 +114,15 @@ class OrgGraph::Projections::PeopleColumnsTest < ActiveSupport::TestCase
       assert_equal [ "Analyst", @grace.id, "inactive" ], columns(@recorded_as_left)
     end
 
+    should "read the reset tenant's streams while another tenant is current" do
+      as_tenant { @handler.record_person(@ada.id, **PROVENANCE, employment_status: "left", title: "Designer") }
+      as_tenant { Person.where(id: @ada.id).update_all(job_title: "Stale", status: "active") }
+
+      ActsAsTenant.with_tenant(create(:tenant)) { OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant) }
+
+      assert_equal [ "Designer", nil, "inactive" ], columns(@ada)
+    end
+
     should "leave a replay with nothing to write" do
       as_tenant { @handler.record_person(@ada.id, **PROVENANCE, employment_status: "left", title: "Designer") }
       as_tenant { Person.where(id: @ada.id).update_all(job_title: "Stale") }
