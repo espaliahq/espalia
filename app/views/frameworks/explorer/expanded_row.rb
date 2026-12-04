@@ -16,7 +16,7 @@
 #   `<tr>` with the per-level cells.
 #
 # Why on demand: the expanded rows were 81% of the edit-mode matrix payload
-# (6.2 of 7.6 MB on the real me&u framework — 850 illustration frames, 1,131
+# (6.2 of 7.6 MB on a real production-sized framework — 850 illustration frames, 1,131
 # "+ Add example" frames, each with its own form and Stimulus mount) even
 # though the accordion only ever shows one at a time. See
 # docs/guidelines/framework-explorer.md, Hard-Won Lesson 23 and the lazy-row

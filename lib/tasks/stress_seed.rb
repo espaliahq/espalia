@@ -281,7 +281,7 @@ class StressSeed
     framework
   end
 
-  # The same single unit of work the me&u seed uses: one replay, one append.
+  # The same single unit of work the framework seed uses: one replay, one append.
   def build_framework
     framework_id = SecureRandom.uuid_v7
     role_ids = {}

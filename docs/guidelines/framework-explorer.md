@@ -269,7 +269,7 @@ The matrix reads from the `Frameworks::ExplorerGraph` snapshot — a persistent 
   pending-suggestion read to that capability's own entity ids
   (`ExplorerMatrix#capability_suggestion_scope`).
 
-Measured on the seeded me&u framework (38 capabilities, 995 illustrations,
+Measured on a seeded production-sized framework (38 capabilities, 995 illustrations,
 11 roles × 8 levels): full build 3.63 ms with illustrations, 2.48 ms without,
 **0.17 ms** for one capability.
 

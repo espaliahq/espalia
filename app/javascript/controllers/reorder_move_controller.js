@@ -2,7 +2,7 @@
 // node(s) in place.
 //
 // It used to dispatch `org-structure:updated` → matrix#refresh instead — a full
-// re-fetch of the edit-mode matrix frame (~950 KB of HTML on the real me&u
+// re-fetch of the edit-mode matrix frame (~950 KB of HTML on a real production-sized
 // framework) for a move that changes the order of two table rows. That threw
 // away every loaded expanded row and the scroll position on every click.
 //
