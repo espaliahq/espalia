@@ -111,6 +111,33 @@ class Views::Plans::BudgetTabTest < ActiveSupport::TestCase
     assert_nil render_tab(budget: budget(lines: [ line(PLATFORM, remaining: "27000") ]).merge(money: true), funding:, map: MAP).at_css("[data-budget-no-money]")
   end
 
+  context "on a base_only basis" do
+    setup { @read = budget(lines: [ line(PLATFORM, remaining: "27000") ]).merge(basis: "base_only") }
+
+    should "say base pay alone while every forecast amount has base pay behind it" do
+      [ false, nil ].each do |flag|
+        text = render_tab(budget: @read.merge(forecast_on_cost: flag), funding:, map: MAP).at_css("[data-budget-basis]").text
+
+        assert_includes text, "on base pay alone."
+        assert_not_includes text, "on-cost"
+      end
+    end
+
+    should "name the forecast amounts that include on-cost" do
+      text = render_tab(budget: @read.merge(forecast_on_cost: true), funding:, map: MAP).at_css("[data-budget-basis]").text
+
+      assert_includes text, "on base pay alone, except forecast amounts with no base pay behind them, which include on-cost."
+    end
+
+    should "leave the sentence unchanged for a member without the see-pay right" do
+      lines = [ described(PLATFORM, cost_centre: "Platform").merge(amount: nil, currency: nil, period: nil) ]
+      shown = ->(flag) { render_tab(budget: without_money(@read).merge(forecast_on_cost: flag), funding:, map: MAP, lines:, money: false).at_css("[data-budget-basis]").text }
+
+      assert_equal shown.(nil), shown.(true), "even a flag that leaked past the read changes nothing"
+      [ "base pay", "on-cost", "forecast" ].each { assert_not_includes shown.(nil), it }
+    end
+  end
+
   should "show a scenario's four numbers as the read gives them" do
     html = render_tab(budget: budget(lines: [ line(PLATFORM, remaining: "27000") ]), funding: funding, map: MAP)
 
