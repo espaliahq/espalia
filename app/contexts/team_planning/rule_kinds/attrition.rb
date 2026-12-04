@@ -12,8 +12,9 @@
 # Leavers go evenly through the step. With a rate r, F filled FTE, a step of L
 # days and a time to hire of T, the empty FTE-days are r × F / 365 times
 # T × L − T² / 2, or L² / 2 when T is at least L, as a seat emptied late in the
-# step is still empty at its end. Cost takes away the unit's average yearly
-# cost of a filled FTE for those days over a 365-day year; capacity takes away
+# step is still empty at its end. Cost takes away the average yearly cost of
+# a filled FTE in the row's unit and cost centre, in its own currencies, for
+# those days over a 365-day year; capacity takes away
 # its average capacity of a filled FTE, over the step's days; headcount is the
 # FTE still empty when the step ends, r × F × min(T, L) / 365, and the run rate
 # takes away a year of that FTE's average cost
@@ -101,7 +102,7 @@ class TeamPlanning::RuleKinds::Attrition < TeamPlanning::ForecastKind
 
   # The seats a step's leavers leave empty between two dates, by unit and
   # cost centre: the empty FTE-days, the FTE still empty on the last date, and
-  # the step's average filled FTE.
+  # the average filled FTE of the step's unit and cost centre.
   #
   # @param source [TeamPlanning::Forecast::Frame] the step the leavers leave in
   # @param from [Date]
@@ -122,7 +123,7 @@ class TeamPlanning::RuleKinds::Attrition < TeamPlanning::ForecastKind
       empty_days = leaving * (emptied(ends, length, hire) - emptied(starts, length, hire))
       next if empty_days.zero?
 
-      [ [ unit_id, cost_centre ], empty_days, leaving * ([ ends, length ].min - [ ends - hire, 0 ].max).clamp(0..), source.average(unit_id) ]
+      [ [ unit_id, cost_centre ], empty_days, leaving * ([ ends, length ].min - [ ends - hire, 0 ].max).clamp(0..), source.average(unit_id, cost_centre) ]
     end
   end
 

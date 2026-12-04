@@ -2064,9 +2064,14 @@ Leavers go evenly through the step. With a rate r, F filled FTE, a step of L day
 time to hire of T, the empty FTE-days are r × F / 365 × (T × L − T² / 2), or L² / 2 in place
 of the bracket once T reaches L. A row per unit and cost centre takes away:
 
-- **Cost:** the unit's average yearly cost of a filled FTE, times the empty FTE-days over 365.
-- **Capacity:** the unit's average capacity of a filled FTE, times the empty FTE-days over L.
+- **Cost:** the average yearly cost of a filled FTE in that unit and cost centre, in its own
+  currencies, times the empty FTE-days over 365.
+- **Capacity:** the average capacity of a filled FTE in that unit and cost centre, times the
+  empty FTE-days over L.
 - **Headcount:** r × F × min(T, L) / 365, the FTE still empty at the end of the step.
+
+F is the row's own filled FTE, so each row's cost is r / 365 × the bracket × what its own seats
+cost a year, and the unit's rows add up to the same figure for the whole unit.
 
 A seat a forecast leaver empties late in one step can stay empty into the next, and
 [#381](https://github.com/espaliahq/espalia/issues/381) carries it there. A step takes away
