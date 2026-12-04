@@ -178,10 +178,12 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
 
   context "a change beneath a structure declared inside one since withdrawn" do
     setup do
-      @x = SecureRandom.uuid_v7
+      @x, @y = Array.new(2) { SecureRandom.uuid_v7 }
       @hub = create_unit("Hub", @group, parent_id: @payments, on: @today + 1)
       as_tenant do
-        @admin.declare_structure(@hub, levels: [ { level_id: @x, name: "X", parent_level_ids: [], top: true } ], conversion: {}, effective_on: @today + 2)
+        @admin.declare_structure(@hub, levels: [ { level_id: @x, name: "X", parent_level_ids: [], top: true },
+                                                 { level_id: @y, name: "Y", parent_level_ids: [ @x ], top: false } ],
+                                       conversion: {}, effective_on: @today + 2)
         @admin.withdraw_structure(@payments, conversion: { @group => @squad }, effective_on: @today + 3)
       end
     end
@@ -190,6 +192,25 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
       crew = create_unit("Crew", @x, parent_id: @hub, on: @today + 2)
 
       assert_equal [ @hub, @x ], [ structure.unit(crew).parent_id, structure.unit(crew).level_id ]
+    end
+
+    should "accept a move dated back beneath the inner structure, while it still stands" do
+      pocket = create_unit("Pocket", @squad, parent_id: @core)
+      move_in(unit: pocket, parent_id: @hub, conversion: { @squad => @x }, on: @today + 2)
+
+      assert_equal [ @hub, @x ], [ structure.unit(pocket).parent_id, structure.unit(pocket).level_id ]
+    end
+
+    should "accept a placement dated back beneath a unit inside the inner structure" do
+      nook = create_unit("Nook", @x, parent_id: @hub, on: @today + 2)
+      crew = create_unit("Crew", @y, parent_id: nook, on: @today + 2)
+
+      assert_equal [ nook, @y ], [ structure.unit(crew).parent_id, structure.unit(crew).level_id ]
+    end
+
+    should "still refuse a change dated before the inner structure began, without naming the outer withdrawal" do
+      error = assert_raises(RuntimeError) { create_unit("Crew", @x, parent_id: @hub, on: @today + 1) }
+      assert_no_match(/Payments's structure was withdrawn/, error.message)
     end
 
     should "name the inner structure's withdrawal when it governed the day of the change" do

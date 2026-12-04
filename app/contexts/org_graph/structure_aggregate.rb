@@ -1841,7 +1841,7 @@ class OrgGraph::StructureAggregate
     withdrawn = @structure_timelines.filter_map do |structure_unit_id, points|
       withdrawn_on = points.last.first
       next if points.last.last
-      next unless parent_id == structure_unit_id || beneath_on?(parent_id, structure_unit_id, withdrawn_on)
+      next unless parent_id == structure_unit_id || (!declared_on?(parent_id, withdrawn_on) && beneath_on?(parent_id, structure_unit_id, withdrawn_on))
       next unless days.any? { governs_children_on?(structure_unit_id, parent_id, it) }
 
       [ withdrawn_on, structure_unit_id ]
