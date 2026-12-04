@@ -66,6 +66,9 @@ class OrgGraph::PersonProfile
     end
   end
 
+  # @return [Boolean] whether they are a hire who hasn't started yet
+  def pending? = in_effect(STATUS)&.then { status_of(it) } == "pending"
+
   # @return [Array<Change>] newest first
   def history
     @history ||= begin

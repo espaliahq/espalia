@@ -115,6 +115,19 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
     end
   end
 
+  should "let a hire who hasn't started yet be marked as left today, before their start" do
+    hire = in_tenant { create(:person, tenant: @tenant) }
+    in_tenant do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .record_person(hire.id, provider: "espalia", effective_on: Date.current.iso8601,
+                                                      employment_status: "pending", started_on: (Date.current + 14).iso8601)
+    end
+
+    mark_left_as(@admin, hire.id, effective_on: Date.current)
+
+    assert in_tenant { OrgGraph::Repository.new.load_person(hire.id) }.left?
+  end
+
   context "the last admin" do
     setup do
       in_tenant do

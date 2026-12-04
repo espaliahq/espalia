@@ -211,9 +211,9 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
       status_form(
         summary: "Mark as left…", field: :left_on, label: "Leaving date", submit: "Mark #{@person.name} as left",
         tone: :danger, method: "post",
-        explanation: "#{@person.name} loses access to Espalia at once and leaves their teams and cycles. They are " \
-                     "forgotten once the retention period after their leaving date passes. Marking them as returned " \
-                     "gives back their access, but not their teams or cycles."
+        explanation: "#{pending_note}#{@person.name} loses access to Espalia at once and leaves their teams and cycles. " \
+                     "They are forgotten once the retention period after their leaving date passes. Marking them as " \
+                     "returned gives back their access, but not their teams or cycles."
       )
     else
       status_form(
@@ -224,6 +224,8 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
       )
     end
   end
+
+  def pending_note = @profile.pending? ? "#{@person.name} hasn't started yet, so this marks them as left before starting. " : ""
 
   def status_form(summary:, field:, label:, submit:, tone:, method:, explanation:)
     id = "org-person-#{field.to_s.dasherize}"

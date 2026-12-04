@@ -421,6 +421,10 @@ class OrgGraph::PersonAggregate
   # @return [Date, nil] their start date, as the stream holds it
   def started_on = @started_on&.then { it.to_date }
 
+  # @return [Boolean] whether they had started work, or had before they left.
+  #   A hire who never started may drop out on any date.
+  def started? = @employment_status == "employed" || @left_from == "employed"
+
   # @return [Date, nil] their latest leaving date, as the stream holds it
   def left_on = @left_on&.then { it.to_date }
 
@@ -493,8 +497,7 @@ class OrgGraph::PersonAggregate
 
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)
-    had_started = @employment_status == "employed" || @left_from == "employed"
-    raise "A person can't leave before they start" if had_started && @started_on && left_on < @started_on
+    raise "A person can't leave before they start" if started? && @started_on && left_on < @started_on
   end
 
   # A value the person already holds, from the same provider, writes nothing.
