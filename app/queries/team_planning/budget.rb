@@ -346,7 +346,7 @@ class TeamPlanning::Budget
   def filled_by?(booked, row, currency)
     seat = booked.seat
     person = @people[seat.seat_id] if seat.kind == "person"
-    person && !person.leaving? && !person.placeholder? && seat.currency == currency && seat.unit_id == row.unit_id &&
+    person && !person.leaving? && !person.placeholder? && seat.currency == currency && seat.unit_id == live_unit(row) &&
       person.cost_centre.presence == row.cost_centre
   end
 
