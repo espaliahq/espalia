@@ -589,6 +589,56 @@ class CalibrationSessions::CapabilitiesControllerTest < ActionDispatch::Integrat
       assert_response :redirect
       assert_not_includes response.redirect_url, "pins"
     end
+
+    context "with a nested or repeated value (#735)" do
+      setup do
+        start_session_stream
+        @poisons = [ { x: "y" }, [ "zz9" ] ]
+      end
+
+      should "load each calibration page as though the value were never sent" do
+        keys = %i[archived q pins compare person cohort_person since view person_action rater person_level wall_level wall_valence wall_rater]
+        pages = [ calibration_sessions_path, calibration_session_path(@session), freshness_calibration_session_path(@session),
+                  participant_candidates_calibration_sessions_path, calibration_session_capability_path(@session, @cap.stable_id) ]
+        pages.product(keys, @poisons).each do |path, key, value|
+          get path, params: { key => value }
+          assert_response :success, "#{path} with #{key}=#{value.inspect}"
+        end
+      end
+
+      should "return a flag to the drill-in with no person or filter open" do
+        @poisons.each do |person|
+          post calibration_session_expectation_flags_path(@session), params: {
+            capability_stable_id: @cap.stable_id, level_ordinal: 3, reason: "Scope or altitude?", person:,
+            wall_level: person, wall_rater: person, rater: person, person_level: person
+          }
+          assert_response :redirect
+          assert_equal calibration_session_capability_path(@session, @cap.stable_id), URI(response.redirect_url).path
+          assert_no_match(/person|wall_|rater/, URI(response.redirect_url).query.to_s)
+        end
+      end
+
+      should "refuse a note about a person who isn't a plain value, and write nothing" do
+        @poisons.each do |person|
+          assert_no_difference -> { Rails.configuration.event_store.read.count } do
+            post calibration_session_notes_path(@session), params: { body: "Calibrated.", from: "drill_in",
+                                                                     capability_stable_id: @cap.stable_id, person: }
+          end
+          assert_redirected_to calibration_session_capability_path(@session, @cap.stable_id, activity: "open")
+          assert flash[:alert].present?
+        end
+      end
+
+      should "refuse a note on a capability that isn't a plain value, and return to the session" do
+        @poisons.each do |capability_stable_id|
+          assert_no_difference -> { Rails.configuration.event_store.read.count } do
+            post calibration_session_notes_path(@session), params: { body: "Calibrated.", from: "drill_in", capability_stable_id: }
+          end
+          assert_redirected_to calibration_session_path(@session, anchor: "session-log", activity: "open")
+          assert flash[:alert].present?
+        end
+      end
+    end
   end
 
   context "as a participant EM (v1 facilitator-only)" do

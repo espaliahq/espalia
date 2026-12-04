@@ -11,6 +11,7 @@
 # route helper (an array/hash `pins` otherwise raises out of the action).
 module CalibrationSessions::DrillInReturnPath
   extend ActiveSupport::Concern
+  include PlainParam
 
   private
 
@@ -20,18 +21,18 @@ module CalibrationSessions::DrillInReturnPath
   # @return [String]
   def drill_in_return_path(session_record, person_id: nil, extra: {})
     query = extra.merge(
-      person: person_id.presence,
+      person: (person_id if person_id.is_a?(String)).presence,
       pins: Array.wrap(params[:pins]).grep(String).select(&:present?).presence,
       view: params[:view].presence_in(CalibrationSessions::CapabilitiesController::VIEWS),
-      wall_level: params[:wall_level].to_s.presence,
+      wall_level: plain_param(:wall_level),
       wall_valence: params[:wall_valence].presence_in(EvidenceLink::VALENCES),
-      wall_rater: params[:wall_rater].to_s.presence,
-      rater: (params[:rater] if params[:rater].is_a?(String)).presence,
+      wall_rater: plain_param(:wall_rater),
+      rater: plain_param(:rater),
       # The focused strip level survives an outcome POST; the open form
       # (person_action) deliberately does NOT — the submit finished it.
-      person_level: params[:person_level].to_s.presence
+      person_level: plain_param(:person_level)
     ).compact
 
-    calibration_session_capability_path(session_record, params[:capability_stable_id], query)
+    calibration_session_capability_path(session_record, plain_param(:capability_stable_id), query)
   end
 end
