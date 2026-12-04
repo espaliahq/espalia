@@ -110,8 +110,11 @@ class OrgGraph::Projections::PeopleColumns
         repository.lock_structure(shared: true)
         repository.lock_person(person_id)
       end
+      latest = {}
       folded = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person_id))
-                    .of_type(self.class.handled_events).each.reduce({}) { |held, event| held.merge(columns(event)) }
+                    .of_type(self.class.handled_events).each.reduce({}) do |held, event|
+        held.merge(columns(event, latest)).tap { note_dates(event, latest) }
+      end
       Person.where(id: person_id).update_all(folded.merge(updated_at: Time.current)) if folded.any?
     end
   end
@@ -119,28 +122,39 @@ class OrgGraph::Projections::PeopleColumns
   FACT_EVENTS = { job_title: OrgGraph::Events::TitleChanged, manager_id: OrgGraph::Events::ManagerChanged }.freeze
   private_constant :FACT_EVENTS
 
-  def columns(event)
+  # @param latest [Hash, nil] the latest date the stream held for each column
+  #   before this event, when the caller folds the stream itself; read from
+  #   the stream when nil.
+  def columns(event, latest = nil)
     data = event.data
     case event
     when OrgGraph::Events::PersonRecorded
       { status: STATUS.fetch(data[:employment_status]),
-        **current(event, job_title: data[:title], manager_id: data[:manager_id]) }
-    when OrgGraph::Events::TitleChanged then current(event, job_title: data[:title])
-    when OrgGraph::Events::ManagerChanged then current(event, manager_id: data[:manager_id])
+        **current(event, latest, job_title: data[:title], manager_id: data[:manager_id]) }
+    when OrgGraph::Events::TitleChanged then current(event, latest, job_title: data[:title])
+    when OrgGraph::Events::ManagerChanged then current(event, latest, manager_id: data[:manager_id])
     when OrgGraph::Events::PersonLeft then { status: "inactive" }
     when OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonReturned then { status: "active" }
     end
   end
 
-  def current(event, **columns)
-    columns.reject { |column, _| dated_later?(event, FACT_EVENTS.fetch(column)) }
-  end
-
   # Events on the same date resolve by the order learned, so only a strictly
   # later date holds its ground.
-  def dated_later?(event, event_class)
+  def current(event, latest, **columns)
+    columns.reject do |column, _|
+      held = latest ? latest[column] : latest_before(event, FACT_EVENTS.fetch(column))
+      held.to_s > event.data[:effective_on].to_s
+    end
+  end
+
+  def latest_before(event, event_class)
     stream = EventStreamNaming.person_stream(event.data[:person_id], tenant: ActsAsTenant.current_tenant)
     Rails.configuration.event_store.read.stream(stream).of_type([ OrgGraph::Events::PersonRecorded, event_class ])
-         .to(event.event_id).each.any? { it.data[:effective_on].to_s > event.data[:effective_on].to_s }
+         .to(event.event_id).each.map { it.data[:effective_on].to_s }.max
+  end
+
+  def note_dates(event, latest)
+    dated = event.is_a?(OrgGraph::Events::PersonRecorded) ? FACT_EVENTS.keys : FACT_EVENTS.select { |_, klass| event.is_a?(klass) }.keys
+    dated.each { latest[it] = [ latest[it].to_s, event.data[:effective_on].to_s ].max }
   end
 end
