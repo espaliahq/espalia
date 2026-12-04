@@ -206,6 +206,7 @@ class OrgGraph::CommandHandler
       raise "You can't mark yourself as left" if row.id == @actor.person&.id || row.reaches_login?(@actor.user)
 
       ensure_leaving_date!(person, effective_on)
+      # Stands in case the actor's recheck under the lock changes: only that recheck keeps a marking tenant admin admitted.
       raise "This would leave the organisation with no admin. Make someone else an admin first" if row.leaving_ends_every_admin?
 
       written = person.unpublished_events.count
