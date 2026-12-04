@@ -50,6 +50,7 @@ module LoginFollowsAddress
       reached_ids = logins_reached_on_save
       logins = locked_logins(own_ids + left_behind_ids + reached_ids + holder_candidate_ids(except: own_ids))
       @logins_locked_on_save = logins.map(&:id)
+      refuse_left_behind_since(from, logins)
       end_left_behind(from, logins.select { left_behind_ids.include?(it.id) }) if left_behind_ids.any?
       logins -= logins.select { (left_behind_ids + reached_ids).include?(it.id) && own_ids.exclude?(it.id) }
       own, holders = logins.partition { own_ids.include?(it.id) }
@@ -76,6 +77,12 @@ module LoginFollowsAddress
   # Any other logins this save goes on to lock, taken here so every login
   # lock of the save is one batch in id order.
   def logins_reached_on_save = []
+
+  # One that commits after this read is the same as someone signing up at
+  # the old address a moment after the change, which the design allows.
+  def refuse_left_behind_since(from, locked)
+    raise PersonlessMemberships::LoginAppeared if (left_behind(from).pluck(:user_id) - locked.map(&:id)).any?
+  end
 
   def end_left_behind(from, locked) = PersonlessMemberships.new(tenant).end!(from, locked)
 

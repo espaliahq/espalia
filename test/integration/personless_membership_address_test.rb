@@ -94,6 +94,18 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
       assert_equal OLD, @stray.reload.email
     end
 
+    should "roll the save back when such a membership appears between the first read and the locks" do
+      @membership.destroy!
+      appear = -> { @membership = member(@stray, person: nil) }
+      @person.define_singleton_method(:locked_logins) { |ids| appear.call && super(ids) }
+
+      assert_raises(PersonlessMemberships::LoginAppeared) { in_tenant { @person.update!(email: NEW) } }
+
+      assert_equal OLD, @person.reload.email
+      assert_not TenantUser.unscoped.exists?(@membership.id)
+      assert_equal OLD, @stray.reload.email
+    end
+
     should "roll the save back when a login with no person at the new address appears after the batch" do
       in_tenant { @person.update_columns(status: "active") }
       newcomer = create(:user, email: NEW)
