@@ -62,8 +62,10 @@ class EvidenceHubLineRequestsTest < ActionDispatch::IntegrationTest
   end
 
   should "write nothing and mark nothing read for the report" do
-    event = Noticed::Event.create!(type: "FeedbackReceivedNotifier", record: @pending, params: { tenant_id: @tenant.id })
-    reports_own = Noticed::Notification.create!(type: "FeedbackReceivedNotifier::Notification", event: event, recipient: @report_user)
+    event = Noticed::Event.create!(type: "EvidenceRequestDeclinedNotifier",
+                                   params: { tenant_id: @tenant.id, request_id: @declined.id })
+    reports_own = Noticed::Notification.create!(type: "EvidenceRequestDeclinedNotifier::Notification", event: event,
+                                                recipient: @report_user)
 
     assert_no_difference [ "Noticed::Event.count", "Noticed::Notification.count" ] do
       get evidence_report_conversation_path(@report.id)
