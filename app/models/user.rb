@@ -420,7 +420,7 @@ class User < ApplicationRecord
   # again under that lock, so a change to their address or a leaving that
   # committed meanwhile is seen before anything is created.
   def self.provision_from_person!(person, auth)
-    address = auth.info.email.to_s.downcase
+    address = normalised_email(auth.info.email)
     transaction do
       current = ActsAsTenant.with_tenant(person.tenant) { Person.lock.find_by(id: person.id) }
       raise PersonChanged unless current&.admitted? && current.email.to_s.casecmp?(address)

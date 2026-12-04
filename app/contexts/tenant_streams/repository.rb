@@ -13,6 +13,7 @@
 #     def stream_name(tenant) = EventStreamNaming.tenant_account_grants_stream(tenant:)
 #   end
 class TenantStreams::Repository
+  # {#hold} raises it outside a transaction, where the lock would end at once.
   class NoTransaction < StandardError; end
 
   # @param event_store [RubyEventStore::Client]
