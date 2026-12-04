@@ -75,7 +75,8 @@ class TeamPlanning::RuleKinds::Attrition < TeamPlanning::ForecastKind
       frame.row(unit_id:, cost_centre:, headcount: -parts.sum(0r) { it[2] },
                 cost: add(parts.map { |_, empty_days, _, average| average.cost.transform_values { -(it * empty_days / YEAR_DAYS) } }),
                 capacity: add(parts.map { |_, empty_days, _, average| average.capacity.transform_values { -(it * empty_days / days) } }),
-                run_rate: add(parts.map { |_, _, empty, average| average.cost.transform_values { -(it * empty) } }))
+                run_rate: add(parts.map { |_, _, empty, average| average.cost.transform_values { -(it * empty) } }),
+                base: add(parts.map { |_, empty_days, _, average| average.base.transform_values { -(it * empty_days / YEAR_DAYS) } }))
     end
   end
 

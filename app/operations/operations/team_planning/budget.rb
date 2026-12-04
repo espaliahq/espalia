@@ -17,17 +17,28 @@ class Operations::TeamPlanning::Budget < Operations::Base
               "head_count; a line with no amount approves null, never zero. Funded is what the seats team_planning_cost " \
               "prices for this caller cost, each at the share its position draws on a line (as team_planning_funding " \
               "derives or sets it), for the days of the seat the line's period covers, so it follows pay_view. Unfunded is " \
-              "the rest: the share and days no held draw funds, seats in no position, and forecast rows, which count as " \
-              "their kind prices them on either basis. Funded plus unfunded is team_planning_cost's scenario total, per " \
-              "currency, on an inclusive basis. Remaining is approved less funded in the line's own currency, and " \
+              "the rest: the share and days no held draw funds, seats in no position, and forecast rows that add money, " \
+              "which count as their kind prices them; forecast is their sum. A forecast saving is booked on seats, so it " \
+              "lowers funded or unfunded and never makes either negative: a hiring lag shrinks its own open seat, which " \
+              "draws only from the day it fills, and attrition spreads over the filled, priced seats of its unit whose " \
+              "holders sit in its cost centre and currency, in proportion to their money, each taking at most what it " \
+              "costs. unbooked is the FORECAST saving no seat could take, zero or less, never inside unfunded or counted " \
+              "as spent; a screen labels it 'Forecast saving with no seat to take it from'. On an inclusive basis, funded " \
+              "plus unfunded plus unbooked is team_planning_cost's scenario total, per currency. On base_only, a forecast " \
+              "row is weighed in each currency on the base it gives there, and a hiring lag on each part's own. A seat " \
+              "takes a saving scaled to its base, and what no seat takes is unbooked at that base. So when every row and " \
+              "part gives a base in a currency, the three add up there to base pay plus the forecast's base share. A row " \
+              "or part with no base in a currency is weighed there with on-cost. A seat still books its saving at the " \
+              "seat's own base share. Only what such a row adds, and what no seat takes of its saving, counts whole, " \
+              "on-cost included, and sets forecast_on_cost true. forecast_on_cost is null without see-pay. Remaining is approved less funded in the line's own currency, and " \
               "head_count less the FTE drawn. Money stays per currency: a line drawn on in another currency lists it in " \
               "mismatched_currencies, never converted, and its remaining amount is null, as approved less only the part in " \
               "its own currency would overstate it; a remaining total leaves such lines out and lists their ids under " \
               "remaining.left_out.mismatched_currencies, so a total with any listed is not complete. Only the scenario-wide total and forecast carry `converted` and `missing`, in the " \
               "reference currency at the period's start; every group sum is `native` alone. cost_centres (by the cost " \
               "centre a line was approved for, null for none; unfunded money by the seat's cost centre, unfunded head " \
-              "count by the position's) carry all four; budget_lines carry approved, funded and remaining; units carry " \
-              "funded and unfunded. Head counts are positions and FTE: a line or cost centre counts " \
+              "count by the position's) carry all four and unbooked; budget_lines carry approved, funded and remaining; units carry " \
+              "funded, unfunded and unbooked. Head counts are positions and FTE: a line or cost centre counts " \
               "each position drawing on it once, at the FTE it draws, while units and the total count the positions " \
               "funded whole, as team_planning_funding does, so funded and unfunded add up to every position. A position with a seat no pay band prices still counts in head count and is listed under " \
               "unpriced with no money; so is one whose on-cost is refused, unless the basis is base_only, which funds its base. Figures are decimal strings. The baseline has no period, so it can't be the " \
@@ -39,14 +50,14 @@ class Operations::TeamPlanning::Budget < Operations::Base
               "total spends its unfunded money and heads too. Nothing is converted to judge it: a currency no line " \
               "approves goes in over.mismatched_currencies, never counted. A budget line's amount is pay: money is false for a " \
               "caller without the plan's see-pay right, who gets every head count and no money, so every amount, currency, " \
-              "native, converted and missing is null, over.money is null and nothing is mismatched. #{PRICED_AS_ARCHIVED} #{OPEN_ENDED} Refused, as an unknown plan, unless the caller is a member."
+              "native, converted and missing (unbooked's among them) is null, over.money is null and nothing is mismatched. #{PRICED_AS_ARCHIVED} #{OPEN_ENDED} Refused, as an unknown plan, unless the caller is a member."
   category :read
   approval :none
 
   parameter :plan_id, String, required: true
   parameter :scenario_id, String, required: true, schema: { description: "A scenario of the plan; not the plan's id, as the baseline has no period." }
 
-  # @return [Hash] `{ plan_id, scenario_id, basis, strictness, period, pay_view, money, reference_currency, total, forecast,
+  # @return [Hash] `{ plan_id, scenario_id, basis, strictness, period, pay_view, money, reference_currency, total, forecast, forecast_on_cost,
   #   budget_lines, cost_centres, units, unpriced }`
   def perform
     plan = plan!
@@ -55,6 +66,7 @@ class Operations::TeamPlanning::Budget < Operations::Base
     @money = report.money
     { plan_id: plan.id, **priced_as_archived(plan), scenario_id:, basis: report.basis, strictness: ::TeamPlanning::RuleKinds::BudgetStrictness.describe(report.strictness), period: period(report), pay_view: report.pay_view,
       money: report.money, reference_currency: report.reference_currency, total: totals(report.totals), forecast: money(report.forecast),
+      forecast_on_cost: report.forecast_on_cost,
       budget_lines: report.lines.map { line(it) },
       cost_centres: report.cost_centres.map { |cost_centre, totals| { cost_centre:, **totals(totals, money: method(:native_money)) } },
       units: report.units.map { |unit_id, totals| { unit_id:, **unit(totals) } },
@@ -73,6 +85,7 @@ class Operations::TeamPlanning::Budget < Operations::Base
   end
 
   def unit(totals)
-    { funded: { **native_money(totals.funded), **heads(totals.funded_heads) }, unfunded: { **native_money(totals.unfunded), **heads(totals.unfunded_heads) } }
+    { funded: { **native_money(totals.funded), **heads(totals.funded_heads) }, unfunded: { **native_money(totals.unfunded), **heads(totals.unfunded_heads) },
+      unbooked: native_money(totals.unbooked) }
   end
 end
