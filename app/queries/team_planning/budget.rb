@@ -278,9 +278,13 @@ class TeamPlanning::Budget
 
   # A forecast row adds to unfunded, or takes a saving off the seats it
   # names: a lag its open seat, attrition the filled seats of its unit and
-  # cost centre. What no seat takes is unbooked, never unfunded.
+  # cost centre. What no seat takes is unbooked, never unfunded. A base_only
+  # budget reads the row's base, which can name a currency its cost doesn't:
+  # a seat whose on-cost is refused has base pay alone.
   def book(row)
-    row.cost.each do |currency, amount|
+    measured = !@inclusive && row.base ? row.base : row.cost
+    (row.cost.keys | measured.keys).each do |currency|
+      amount = measured.fetch(currency, 0r)
       next if amount.zero?
 
       if amount.positive?

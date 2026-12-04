@@ -673,5 +673,33 @@ class TeamPlanning::BudgetTest < ActiveSupport::TestCase
         assert_books left
       end
     end
+
+    should "book attrition on the base of a filled seat whose on-cost is refused, and add up exactly under base_only" do
+      as_tenant do
+        add_pay_band!(level: @e6, currency: "USD", period: "year", minimum: 0, midpoint: 150_000, maximum: 200_000)
+        dee = create(:person, tenant: @tenant, name: "Dee Quill")
+        people = OrgGraph::CommandHandler.new(actor: SYSTEM)
+        people.record_person(dee.id, **ESPALIA, employment_status: "employed", title: "Software Engineer", level: "6", fte: 1.0,
+                                                country: "Atlantis", cost_centre: "Platform")
+        people.set_membership(dee.id, @payments, **ESPALIA, allocation: 1.0)
+      end
+      laptop = { model: "itemised", params: { items: [ { name: "Laptop", amount: "2000", currency: "EUR" } ] } }
+      operation(Operations::TeamPlanning::SetRule, unit_id: @payments, rule: "on_cost", value: laptop)
+      operation(Operations::TeamPlanning::SetRule, rule: "attrition", value: { yearly_rate: "0.2" })
+      operation(Operations::TeamPlanning::SetRule, rule: "time_to_hire", value: { days: "73" })
+      operation(Operations::TeamPlanning::SetRule, rule: "budget_basis", value: { basis: "base_only" })
+      priced = cost
+      saving = priced.forecast.rows.find { it.unit_id == @payments && it.cost_centre == "Platform" }
+      report = budget
+      totals = report.totals
+      base_pay = plus(*priced.scenario.lines.filter_map { { it.currency => it.base } if it.base })
+
+      assert_equal({ "USD" => 150_000r }, plus(*priced.scenario.lines.select { it.reason == "on_cost_refused" }.map { { it.currency => it.base } }), "Dee alone is refused")
+      assert_predicate saving.base.fetch("USD"), :negative?
+      assert_equal 150_000r + saving.base.fetch("USD"), plus(totals.funded.native, totals.unfunded.native).fetch("USD"), "Dee's seat takes its share of the saving"
+      assert_equal [ {}, false ], [ plus(totals.unbooked.native), report.forecast_on_cost ]
+      assert_equal plus(base_pay, *priced.forecast.rows.map(&:base)), plus(totals.funded.native, totals.unfunded.native, totals.unbooked.native)
+      assert_books report
+    end
   end
 end
