@@ -421,6 +421,30 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "with a nested or repeated query value (#735)" do
+    poisons = [ { x: "y" }, [ "zz9" ] ]
+
+    should "open each page as though the value were never sent" do
+      [ @manager_user, @peer_user ].each do |user|
+        sign_in user
+        [ evidence_hub_path, evidence_conversation_path(@assessee.id), evidence_report_conversation_path(@assessee.id) ]
+          .product(%i[view group place all give draft], poisons).each do |path, key, value|
+            get path, params: { key => value }
+            assert_includes [ 200, 302 ], response.status, "#{path} with #{key}=#{value.inspect}"
+          end
+        sign_out user
+      end
+    end
+
+    should "open a manager's list rather than a thread for a nested person" do
+      sign_in @manager_user
+      poisons.each do |person_id|
+        get evidence_hub_path, params: { person_id: }
+        assert_response :success
+      end
+    end
+  end
+
   context "read state" do
     should "mark a thread's notifications read when it is opened by its URL" do
       notification = notify!(@assessee_user, record: unplaced_item)
