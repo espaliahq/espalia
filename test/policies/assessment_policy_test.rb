@@ -282,6 +282,12 @@ class AssessmentPolicyTest < ActiveSupport::TestCase
       assert_not policy.create_manager_rating?
     end
 
+    should "refuse the row's manager while a rebuild has dropped every row" do
+      ActsAsTenant.with_tenant(@tenant) { RecordedReportingManager.delete_all }
+
+      assert_not policy.create_manager_rating?
+    end
+
     should "give the right back once a manager is recorded again" do
       record_manager(@person, @framework.framework_id, @manager)
       enroll("started")
@@ -298,6 +304,14 @@ class AssessmentPolicyTest < ActiveSupport::TestCase
     end
 
     should "rate and start alignment" do
+      enroll("started")
+
+      assert policy.create_manager_rating?
+      assert policy.start_alignment?
+    end
+
+    should "keep the right while a rebuild has dropped the row" do
+      ActsAsTenant.with_tenant(@tenant) { RecordedReportingManager.delete_all }
       enroll("started")
 
       assert policy.create_manager_rating?

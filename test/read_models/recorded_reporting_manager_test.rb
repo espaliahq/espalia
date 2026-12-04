@@ -36,6 +36,20 @@ class RecordedReportingManagerTest < ActiveSupport::TestCase
       assert_equal @hris_manager.id, RecordedReportingManager.effective_manager_id_for(@never.id, @framework_id)
     end
 
+    should "answer from the stream while a rebuild has dropped the rows" do
+      RecordedReportingManager.delete_all
+
+      assert_equal @recorded.id, RecordedReportingManager.effective_manager_id_for(@kept.id, @framework_id)
+      assert_nil RecordedReportingManager.effective_manager_id_for(@none.id, @framework_id)
+    end
+
+    should "answer the latest record once a manager is recorded again" do
+      record_manager(@none, @framework_id, @recorded)
+      RecordedReportingManager.delete_all
+
+      assert_equal @recorded.id, RecordedReportingManager.effective_manager_id_for(@none.id, @framework_id)
+    end
+
     should "read another framework's stream on its own" do
       assert_equal @hris_manager.id, RecordedReportingManager.effective_manager_id_for(@none.id, SecureRandom.uuid_v7)
     end

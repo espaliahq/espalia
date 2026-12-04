@@ -282,12 +282,14 @@ class AssessmentPolicy < ApplicationPolicy
     return false unless person.present?
     return @manages_assessee if defined?(@manages_assessee)
 
-    recorded = RecordedReportingManager.manager_id_for(record.person_id, record.framework_id)
+    recorded = RecordedReportingManager.recorded_manager_ids_for(
+      [ record.person_id ], record.framework_id, tenant: ActsAsTenant.current_tenant || record.tenant
+    )
     @manages_assessee =
-      if recorded.present?
-        recorded == person.id && RecordedRaterRead.still_here?(person)
+      if recorded.key?(record.person_id)
+        recorded[record.person_id] == person.id && RecordedRaterRead.still_here?(person)
       else
-        RecordedReportingManager.effective_manager_id_for(record.person_id, record.framework_id, tenant: record.tenant) == person.id
+        Person.where(id: record.person_id).pick(:manager_id) == person.id
       end
   end
 

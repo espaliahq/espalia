@@ -79,8 +79,9 @@ class PersonDevelopment::AsyncHandlers::ExplorationNotifier < ApplicationJob
     RecordedReportingManager.effective_manager_id_for(exploration.person_id, exploration.framework_id)
   end
 
-  # The recorded reporting manager (live org chart fallback) plus active
-  # rating delegates — the manager side of the conversation.
+  # The effective reporting manager
+  # ({RecordedReportingManager.effective_manager_id_for}) plus active rating
+  # delegates — the manager side of the conversation.
   #
   # @return [Array<String>]
   def manager_side_ids(exploration)
