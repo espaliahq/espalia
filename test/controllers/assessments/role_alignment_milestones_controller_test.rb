@@ -121,9 +121,9 @@ class Assessments::RoleAlignmentMilestonesControllerTest < ActionDispatch::Integ
       paths.product([ { x: "y" }, [ "zz9" ] ], %i[as_role as_level]).each do |path, value, key|
         post path, params: @pm_lens.merge(key => value)
         assert_redirected_to assessment_path(@assignment, @pm_lens.except(key)), "#{path} with #{key}=#{value.inspect}"
-        assert flash[:alert].present?, "#{path} with #{key}=#{value.inspect}"
+        assert_match(/#{key}|Could not re-open/, flash[:alert], "#{path} with #{key}=#{value.inspect}")
+        assert_nil pm_row, "#{path} with #{key}=#{value.inspect}"
       end
-      assert_nil pm_row
     end
   end
 
