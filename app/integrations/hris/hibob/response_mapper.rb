@@ -193,7 +193,7 @@ class Hris::Hibob::ResponseMapper
   #
   # Reads the level field's path under humanReadable, which
   # (with humanReadable=APPEND) contains the display value of the list item.
-  # me&u's level list uses the ordinal number as the display value.
+  # The tenant's level list uses the ordinal number as the display value.
   #
   # @return [Integer, nil]
   def extract_level_ordinal
