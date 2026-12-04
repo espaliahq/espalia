@@ -111,11 +111,9 @@ class OrgGraph::PeopleCutover
   end
 
   # @param tenant [Tenant]
-  # @param event_store [RailsEventStore::Client]
   # @param correlation_id [String, nil] the run the events belong to, such as a first sync's
-  def initialize(tenant, event_store: Rails.configuration.event_store, correlation_id: nil)
+  def initialize(tenant, correlation_id: nil)
     @tenant = tenant
-    @event_store = event_store
     @correlation_id = correlation_id
   end
 
@@ -179,7 +177,7 @@ class OrgGraph::PeopleCutover
   def rebuild = OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant)
 
   def record_unrecorded(on:)
-    handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, repository: OrgGraph::Repository.new(event_store: @event_store))
+    handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
     recorded = []
     failed = {}
     left_on_sources = Hash.new(0)
