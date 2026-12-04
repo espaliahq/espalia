@@ -7,7 +7,9 @@ class Live::AssessmentChannelTest < ActionCable::Channel::TestCase
   include LiveTenantChannelFailures
 
   # The eighth is ForgottenSubjectRefusal's lookup of the assessee, in AssessmentPolicy#show?.
-  QUERIES_PER_MESSAGE = 8
+  # The ninth reads the stream of an assessment with no recorded-manager row, which tells
+  # "never recorded" from "recorded as having no manager".
+  QUERIES_PER_MESSAGE = 9
 
   setup do
     @tenant = create(:tenant)
