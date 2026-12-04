@@ -719,7 +719,7 @@ class TeamPlanningPayPrivacyTest < ActiveSupport::TestCase
         who = account == @holder ? "holder" : "non-holder"
         budget = call(Operations::TeamPlanning::Budget, account, plan_id: @plan_id, scenario_id: @q1)[:total]
         figures = call(Operations::TeamPlanning::TimelineFigures, account, plan_id: @plan_id, scenario_id: @q1)
-        assert_equal budget.slice(:approved, :funded, :unfunded, :over), figures[:steps].last[:budget], who
+        assert_equal budget.slice(:approved, :funded, :unfunded, :unbooked, :over), figures[:steps].last[:budget], who
         if account == @holder
           assert_equal held, figures[:steps].last[:budget][:funded][:native]["AUD"]
         else

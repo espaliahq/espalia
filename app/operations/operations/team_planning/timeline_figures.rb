@@ -14,7 +14,8 @@ class Operations::TeamPlanning::TimelineFigures < Operations::Base
               "team_planning_cost's: for Today (basis run_rate) the yearly run rate of its seats, for a step (basis " \
               "period) its seats and forecast over its period. unpriced counts the seats left out of cost, for any " \
               "reason; team_planning_cost lists each with its reason. budget is team_planning_budget's total: approved, " \
-              "funded and unfunded, each with its money and head count. Its over is set when any figure the plan's budget " \
+              "funded and unfunded, each with its money and head count, and unbooked, the forecast saving no seat could take, " \
+              "zero or less, money alone. Its over is set when any figure the plan's budget " \
               "strictness judges is over, a line, a cost centre or the total as the rule's scope says, with the currencies " \
               "and heads any is over in, and null otherwise. Today has no budget, as it has no period. " \
               "capacity is team_planning_capacity's total per capacity model, the step's own and its forecast. Figures " \
@@ -48,5 +49,5 @@ class Operations::TeamPlanning::TimelineFigures < Operations::Base
       capacity: step.capacity.transform_values { decimal(it) } }
   end
 
-  def budget(totals) = totals(totals).slice(:approved, :funded, :unfunded)
+  def budget(totals) = totals(totals).slice(:approved, :funded, :unfunded, :unbooked)
 end
