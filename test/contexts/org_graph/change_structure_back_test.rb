@@ -53,7 +53,7 @@ class OrgGraph::ChangeStructureBackTest < ActiveSupport::TestCase
     assert_equal "Group", as_tenant { OrgFactPeriod.current.where(subject_id: @group, fact: "kind").pick(Arel.sql("value ->> 'name'")) }
   end
 
-  should "name the day a type is held again once a withdrawal is changed back" do
+  should "name the day the structure is declared again once a withdrawal is changed back" do
     declare
     as_tenant { @admin.withdraw_structure(@payments, conversion: { @group => @squad, @stream => @pod }, effective_on: @today + 2) }
     as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(structure_cause, effective_on: @today + 4) }
@@ -63,7 +63,7 @@ class OrgGraph::ChangeStructureBackTest < ActiveSupport::TestCase
     error = assert_raises(RuntimeError) do
       as_tenant { @admin.move_unit(pocket, @payments, effective_on: @today + 3, conversion: { @squad => @group }) }
     end
-    assert_equal "Group begins on #{@today + 4}, so date this then or later", error.message
+    assert_equal "Payments's structure stood withdrawn on #{@today + 3}, so date the change #{@today + 4} or later", error.message
   end
 
   should "change back only the whole change, never its structure or one of its units alone" do

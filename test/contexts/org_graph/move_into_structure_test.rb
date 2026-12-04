@@ -87,8 +87,11 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
       end
     end
 
-    should "answer to the organisation's rules on that day" do
-      as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 4) }
+    should "be refused, naming the day the structure was declared again" do
+      error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 4) } }
+      assert_equal "Core's structure stood withdrawn on #{@today + 4}, so date the change #{@today + 5} or later", error.message
+
+      as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 5) }
       assert_equal @pocket, structure.unit(@till).parent_id
     end
 
@@ -110,15 +113,14 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     end
 
     context "for a placement a later move ends" do
-      should "not answer to where the declaring unit went after the placement ended" do
+      should "be refused while the placement holds on a day the structure stood withdrawn" do
         as_tenant do
           @admin.move_unit(@till, @nook, effective_on: @today + 5)
           leave_and_come_back
-          @admin.move_unit(@till, @pocket, effective_on: @today + 4)
         end
 
-        moved = event_store.read.of_type(OrgGraph::Events::UnitMoved).backward.first
-        assert_equal [ @till, @pocket, (@today + 4).iso8601 ], moved.data.values_at(:unit_id, :parent_id, :effective_on)
+        error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @pocket, effective_on: @today + 4) } }
+        assert_equal "Core's structure stood withdrawn on #{@today + 4}, so date the change #{@today + 5} or later", error.message
       end
 
       should "be refused while the declaring unit sat in another structure during the placement" do
@@ -133,7 +135,7 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     end
   end
 
-  should "refuse a move straight beneath a declaring unit whose type rules on a day its structure stands withdrawn" do
+  should "refuse a move straight beneath a declaring unit dated on a day its structure stood withdrawn, naming the day it was declared again" do
     quay = SecureRandom.uuid_v7
     as_tenant do
       @system.add_level(quay, "Quay", parent_ids: [], top: true, effective_on: @today)
@@ -144,10 +146,10 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     end
 
     error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @payments, effective_on: @today + 4, conversion: { @pod => quay }) } }
-    assert_equal "These units wouldn't fit Payments's structure on #{@today + 4}: Till (Quay under Tribe)", error.message
+    assert_equal "Payments's structure stood withdrawn on #{@today + 4}, so date the change #{@today + 5} or later", error.message
   end
 
-  should "refuse changing back a move out to a day the structure stands withdrawn, answering to the declaring unit's type" do
+  should "refuse changing back a move out to a day the structure stood withdrawn, naming the day it was declared again" do
     quay = SecureRandom.uuid_v7
     as_tenant do
       @system.add_level(quay, "Quay", parent_ids: [], top: true, effective_on: @today)
@@ -170,7 +172,48 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     error = assert_raises(RuntimeError) do
       as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin_context).change_back_group(cause, effective_on: @today + 6) }
     end
-    assert_equal "These units wouldn't fit Payments's structure on #{@today + 6}: Pier (Quay under Tribe)", error.message
+    assert_equal "Payments's structure stood withdrawn on #{@today + 6}, so date the change #{@today + 7} or later", error.message
+  end
+
+  should "refuse a move into a structure retyped while withdrawn, from that day or the day before, and accept one once it's declared again" do
+    quay = SecureRandom.uuid_v7
+    as_tenant do
+      @system.add_level(quay, "Quay", parent_ids: [ @tribe ], top: false, effective_on: @today)
+      @admin.withdraw_structure(@payments, conversion: {}, effective_on: @today + 3)
+      @admin.change_unit_kind(@payments, @region, effective_on: @today + 4)
+      @system.remove_level(quay, effective_on: @today + 6)
+      @admin.declare_structure(@payments, levels: [ { level_id: quay, name: "Quay", parent_level_ids: [], top: true }, *groups_and_streams ],
+                                          conversion: {}, effective_on: @today + 6)
+    end
+
+    [ @today + 3, @today + 2 ].each do |on|
+      error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @payments, effective_on: on, conversion: { @pod => quay }) } }
+      assert_equal "Payments's structure stood withdrawn on #{@today + 3}, so date the change #{@today + 6} or later", error.message
+    end
+
+    as_tenant { @admin.move_unit(@till, @payments, effective_on: @today + 6, conversion: { @pod => quay }) }
+    assert_equal [ @payments, quay ], [ structure.unit(@till).parent_id, structure.unit(@till).level_id ]
+  end
+
+  should "accept a back-dated placement that a later move ends before its structure was withdrawn" do
+    pocket = create_unit("Pocket", @squad, parent_id: @core)
+    nook = create_unit("Nook", @squad, parent_id: @core)
+    x, y, x2, y2 = Array.new(4) { SecureRandom.uuid_v7 }
+    as_tenant do
+      @admin.declare_structure(@core, levels: [ { level_id: x, name: "X", parent_level_ids: [], top: true },
+                                                { level_id: y, name: "Y", parent_level_ids: [ x ], top: false } ],
+                                      conversion: { @squad => x, @pod => y }, effective_on: @today + 2)
+      @admin.move_unit(@till, nook, effective_on: @today + 3)
+      @admin.withdraw_structure(@core, conversion: { x => @squad, y => @pod }, effective_on: @today + 5)
+      @admin.declare_structure(@core, levels: [ { level_id: x2, name: "X2", parent_level_ids: [], top: true },
+                                                { level_id: y2, name: "Y2", parent_level_ids: [ x2 ], top: false } ],
+                                      conversion: { @squad => x2, @pod => y2 }, effective_on: @today + 6)
+      @admin.move_unit(@till, pocket, effective_on: @today + 2)
+    end
+
+    moved = event_store.read.of_type(OrgGraph::Events::UnitMoved).backward.first
+    assert_equal [ @till, pocket, (@today + 2).iso8601 ], moved.data.values_at(:unit_id, :parent_id, :effective_on)
+    assert_equal nook, structure.unit(@till).parent_id
   end
 
   should "refuse a move straight beneath a declaring unit dated before its first declaration, naming that day" do

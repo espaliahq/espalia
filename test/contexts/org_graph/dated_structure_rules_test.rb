@@ -83,13 +83,13 @@ class OrgGraph::DatedStructureRulesTest < ActiveSupport::TestCase
       assert_equal LEADS, structure.unit(FIELD).parent_id
     end
 
-    should "answer to the organisation's rules while the structure stands withdrawn" do
-      assert_equal "On 2026-11-15, Team couldn't sit under Team, so the change can't be dated before its rules allowed it",
+    should "be refused while it holds across a day the structure stood withdrawn, naming the day it was declared again" do
+      assert_equal "Retail's structure stood withdrawn on 2026-11-15, so date the change 2026-11-17 or later",
                    refusal { @handler.move_unit(FIELD, LEADS, effective_on: "2026-11-13") }
-      assert_equal "On 2026-11-16, Team couldn't sit under Team, so the change can't be dated before its rules allowed it",
+      assert_equal "Retail's structure stood withdrawn on 2026-11-16, so date the change 2026-11-17 or later",
                    refusal { @handler.move_unit(FIELD, LEADS, effective_on: "2026-11-16") }
 
-      as_tenant { @handler.move_unit(FIELD, OPS, effective_on: "2026-11-16") }
+      as_tenant { @handler.move_unit(FIELD, OPS, effective_on: "2026-11-17") }
       assert_equal OPS, structure.unit(FIELD).parent_id
     end
   end

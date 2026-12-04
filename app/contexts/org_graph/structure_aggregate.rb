@@ -1843,13 +1843,21 @@ class OrgGraph::StructureAggregate
     end
   end
 
-  # A structure's rules on a day. Before a declared structure's first rules,
-  # and while it stands withdrawn, its units answer to the structure above.
+  # A structure's rules on a day. Before a declared structure's first rules
+  # its units answer to the structure above. A day it stood withdrawn has no
+  # rules to judge by, so a change can't hold across one.
   def dated_rules(structure_unit_id, day)
     return rules_on(day) unless structure_unit_id
 
-    @structure_timelines.fetch(structure_unit_id, []).select { it.first <= day }.last&.last ||
-      dated_rules(structure_in_force(structure_unit_id), day)
+    point = @structure_timelines.fetch(structure_unit_id, []).select { it.first <= day }.last
+    return dated_rules(structure_in_force(structure_unit_id), day) unless point
+
+    point.last or raise "#{structure_label(structure_unit_id).upcase_first} stood withdrawn on #{day}, " \
+                        "so date the change #{declared_again_after(structure_unit_id, day)} or later"
+  end
+
+  def declared_again_after(structure_unit_id, day)
+    @structure_timelines.fetch(structure_unit_id).find { it.first > day && it.last }&.first
   end
 
   def rule_days = [ *@kind_timelines.values.flatten(1), *@structure_timelines.values.flatten(1) ].map(&:first)
