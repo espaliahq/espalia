@@ -29,7 +29,10 @@ module Operations::Integrations::HrisLevelHandoverSupport
   rescue Hris::Hibob::Errors::RateLimitError
     raise Operations::Base::ParameterError, "The HRIS is limiting requests just now. Try again in a minute."
   rescue RuntimeError => e
-    # The Org Graph aggregates refuse a change with a RuntimeError that says why.
+    # The Org Graph aggregates refuse a change with a plain RuntimeError that
+    # says why. A subclass is a bug, and its message may carry a record.
+    raise unless e.instance_of?(RuntimeError)
+
     raise Operations::Base::ParameterError, e.message
   end
 
