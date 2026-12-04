@@ -1,0 +1,122 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require_relative "../support/rebuild_lock"
+
+# A workspace that set Espalia as the provider of people's levels, while its
+# HRIS still sends another level: every surface that shows or resolves a
+# person's level reads the Org Graph's, as the feed assigns by it.
+class PersonLevelFromOrgGraphTest < ActionDispatch::IntegrationTest
+  include Devise::Test::IntegrationHelpers
+  include RebuildLock
+
+  HIBOB = { provider: "hibob", effective_on: "2026-02-01" }.freeze
+
+  setup do
+    @tenant = create(:tenant, :with_hibob_config, person_development_fed_at: Time.current)
+    @tenant.claim_hris_facts!
+    @admin = create(:user, password: "password123")
+    people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+    structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+
+    as_tenant do
+      @admin_tenant_user = create(:tenant_user, tenant: @tenant, user: @admin, role: :admin)
+      @framework = create(:framework_state)
+      @e_role = create(:framework_role, code: "E", name: "Software Engineer")
+      [ 5, 6 ].each { create(:framework_level, role_id: @e_role.role_id, ordinal: it, code: "E#{it}", title: "E#{it}") }
+      @ada = create(:person, tenant: @tenant, name: "Ada Quill", job_title: "Software Engineer", hris_source: "hibob",
+                             external_id: "hb-ada", status: "active", hris_level_ordinal: 5)
+      @kit = create(:person, tenant: @tenant, name: "Kit Lark", job_title: "Data Wrangler", hris_source: "hibob",
+                             external_id: "hb-kit", status: "active", hris_level_ordinal: 2)
+      people.record_person(@ada.id, **HIBOB, employment_status: "employed", title: "Software Engineer", level: "5")
+      people.record_person(@kit.id, **HIBOB, employment_status: "employed", title: "Data Wrangler", level: "2")
+
+      structure.set_fact_provider("level", "espalia", effective_on: Date.current)
+      people.change_level(@ada.id, "6", provider: "espalia", effective_on: Date.current)
+      people.change_level(@kit.id, "4", provider: "espalia", effective_on: Date.current)
+
+      @team = SecureRandom.uuid_v7
+      team_type = SecureRandom.uuid_v7
+      structure.define_taxonomy([ { level_id: team_type, name: "Team" } ], effective_on: "2026-01-01")
+      structure.create_unit(@team, "Platform", level_id: team_type, effective_on: "2026-01-01")
+      people.set_membership(@ada.id, @team, provider: "espalia", effective_on: "2026-02-01")
+
+      OrgGraph::PersonDevelopmentFeed.new(@tenant).reconcile(@ada.id)
+    end
+    sign_in @admin
+  end
+
+  should "assign by the level fact, and resolve the same assignment the feed made" do
+    held = as_tenant { PersonDevelopment::CommandHandler.new.load(@ada.id, @framework.framework_id) }
+    row = as_tenant { Integrations::HrisTitleResolution.new(@tenant).rows([ @ada ]).sole }
+
+    assert_equal [ "E L6", "E L6", 6 ], [ row.assigned_label, row.target_label, row.level_ordinal ]
+    assert_equal held.level_id, row.level.level_id
+    assert_equal :assigned, row.status
+  end
+
+  should "show the fact's level on the HRIS page, its titles table and its mapping modal" do
+    get tenant_integration_path("hris")
+
+    assert_response :success
+    assert_select "tr[data-unmapped-title='Data Wrangler'] td", text: "L4"
+    assert_select "td span", text: "Assigned"
+    assert_select "td", text: "Platform"
+    assert_select "#hris-mapping-level-hint", text: /comes from the Org Graph, supplied by the HRIS unless the workspace set another provider/
+  end
+
+  should "give the fact's level in all three title tools" do
+    titles = run_tool(Operations::Integrations::HrisTitles)
+    assert_equal [ 4 ], titles[:titles].find { it[:title] == "Data Wrangler" }[:hris_levels]
+
+    mapped = run_tool(Operations::Integrations::MapHrisTitle, title: "Data Wrangler", framework_role_code: "E")
+    assert_equal [ 4 ], mapped[:people].pluck(:hris_level)
+
+    unmapped = run_tool(Operations::Integrations::UnmapHrisTitle, title: "Software Engineer")
+    assert_equal [ 6 ], unmapped[:people].pluck(:hris_level)
+  end
+
+  should "badge the fact's level on the Org Graph page" do
+    get tenant_org_graph_path(unit: @team)
+
+    assert_select "#unit-#{@team}", text: /L6/
+    assert_select "#unit-#{@team}", text: /L5/, count: 0
+  end
+
+  context "while the history and members projections are being rebuilt" do
+    should "still show the HRIS page" do
+      while_rebuilding(@tenant, OrgGraph::Projections::History, OrgGraph::Projections::Members) do
+        get tenant_integration_path("hris")
+
+        assert_response :success
+        assert_select "tr[data-unmapped-title='Data Wrangler'] td", text: "L2"
+      end
+    end
+
+    should "still answer the three title tools" do
+      while_rebuilding(@tenant, OrgGraph::Projections::History) do
+        assert_equal [ 2 ], run_tool(Operations::Integrations::HrisTitles)[:titles].find { it[:title] == "Data Wrangler" }[:hris_levels]
+        assert_equal [ 2 ], run_tool(Operations::Integrations::MapHrisTitle, title: "Data Wrangler", framework_role_code: "E")[:people].pluck(:hris_level)
+        assert_equal [ 5 ], run_tool(Operations::Integrations::UnmapHrisTitle, title: "Software Engineer")[:people].pluck(:hris_level)
+      end
+    end
+
+    should "still show the Org Graph page" do
+      while_rebuilding(@tenant, OrgGraph::Projections::History) do
+        get tenant_org_graph_path(unit: @team)
+
+        assert_response :success
+        assert_select "#unit-#{@team}", text: /L5/
+      end
+    end
+  end
+
+  private
+
+  def run_tool(operation, **params)
+    context = AuthorizationContext.new(user: @admin, tenant_user: @admin_tenant_user, person: nil)
+    as_tenant { operation.call(context:, params:) }
+  end
+
+  def as_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
+end
