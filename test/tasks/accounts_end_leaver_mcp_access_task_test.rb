@@ -52,6 +52,16 @@ class AccountsEndLeaverMcpAccessTaskTest < ActiveSupport::TestCase
     assert_not_predicate @tokens.first.reload, :revoked?
   end
 
+  should "say a login is gone, not admitted, when its membership is forgotten meanwhile" do
+    sweep = LeaverMcpAccessSweep.new(write: true)
+    refused = sweep.send(:candidates)
+    ActsAsTenant.without_tenant { TenantUser.find_by!(user: @leaver_login) }.update_columns(user_id: nil, forgotten_at: Time.current)
+
+    results = sweep.stub(:candidates, refused) { sweep.call }
+
+    assert_equal %i[ended gone], results.map(&:outcome).sort
+  end
+
   private
 
   def in_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)

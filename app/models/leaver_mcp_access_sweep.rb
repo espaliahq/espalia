@@ -9,7 +9,8 @@
 #   LeaverMcpAccessSweep.new(write: true).call
 class LeaverMcpAccessSweep
   # @!attribute outcome
-  #   @return [Symbol] :ended, :would_end or :admitted
+  #   @return [Symbol] :ended, :would_end, :admitted, or :gone when the
+  #     membership was forgotten or removed meanwhile
   Result = Data.define(:tenant_id, :user_id, :linked, :tokens, :outcome)
 
   # @param write [Boolean] false to report without changing anything
@@ -24,7 +25,8 @@ class LeaverMcpAccessSweep
         account = User.lock(User::CREDENTIALS_LOCK).find(user_id)
         tokens = live(Mcp::AccessToken, user_id, tenant_id).count
         result = Result.new(tenant_id:, user_id:, linked: person_id.present?, tokens:, outcome: :would_end)
-        next result.with(outcome: :admitted) if refused_ids.where(id:).none?
+        next result.with(outcome: :gone) unless memberships.where(id:, user_id:).exists?
+        next result.with(outcome: :admitted) if memberships.admitted.where(id:).exists?
         next result unless @write
 
         account.end_mcp_access!(tenant: Tenant.find(tenant_id))
@@ -46,8 +48,10 @@ class LeaverMcpAccessSweep
   end
 
   def refused_ids
-    ActsAsTenant.without_tenant { TenantUser.where.not(user_id: nil).where.not(id: TenantUser.admitted.select(:id)) }
+    memberships.where.not(user_id: nil).where.not(id: TenantUser.admitted.select(:id))
   end
+
+  def memberships = ActsAsTenant.without_tenant { TenantUser.all }
 
   def live(model, user_id = nil, tenant_id = nil)
     scope = model.where("revoked_at IS NULL OR revoked_at > ?", Time.current)

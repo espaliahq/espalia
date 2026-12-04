@@ -31,7 +31,7 @@ namespace :accounts do
     write = ENV["WRITE"] == "1"
     results = AuditMetadata.with(acting_via: :system) { LeaverMcpAccessSweep.new(write:).call }
 
-    puts write ? "Ended:" : "Dry run, nothing changed. Would end:"
+    puts write ? "Results:" : "Dry run, nothing changed. Would end:"
     results.group_by(&:outcome).sort.each do |outcome, rows|
       puts "  #{outcome}: #{rows.size} login(s), #{rows.sum(&:tokens)} live token(s)"
     end
