@@ -1,7 +1,7 @@
 // ONE inline editor for the whole Framework Explorer.
 //
 // Every editable text used to ship its own hidden <form> + <textarea> +
-// Stimulus mount — 374 of each in the seeded me&u edit matrix, a third of the
+// Stimulus mount — 374 of each in a seeded production-sized edit matrix, a third of the
 // frame's bytes. Now the display markup carries DATA only and this controller,
 // mounted once on the explorer root, clones a <template> into place when a
 // pencil is clicked. Event delegation via Stimulus actions means editors
