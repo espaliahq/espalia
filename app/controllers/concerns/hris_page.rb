@@ -22,12 +22,14 @@ module HrisPage
     tenant = ActsAsTenant.current_tenant
     saved = errors.empty? ? tenant : Tenant.find(tenant.id)
     resolution = Integrations::HrisTitleResolution.new(saved)
+    person_rows = resolution.rows
 
     render Views::Integrations::HrisView.new(
       hris_config: saved.hris_config,
       form_config: tenant.hris_config, # after a rejected save this holds what was typed
       hris_secrets_stored: saved.hris_secrets.stored,
-      person_rows: resolution.rows,
+      person_rows: person_rows,
+      person_units: OrgGraph::PersonUnits.new(person_rows.map(&:person), tenant: saved),
       role_mapping_rows: build_role_mapping_rows(saved),
       unmapped_titles: unmapped_titles(resolution),
       sync_issues: HrisSyncIssue.rows,
@@ -82,7 +84,8 @@ module HrisPage
       roles: resolution.roles,
       level_ordinals_by_role_code: resolution.level_ordinals_by_role_code,
       hris_titles: resolution.titles.map(&:title),
-      level_column_configured: tenant.hris_config.level_field_id.present?
+      level_column_configured: tenant.hris_config.level_field_id.present?,
+      levels_from_org_graph: tenant.person_development_fed?
     }
   end
 end

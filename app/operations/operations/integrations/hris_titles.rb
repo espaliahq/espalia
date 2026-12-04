@@ -11,7 +11,9 @@ class Operations::Integrations::HrisTitles < Operations::Base
 
   description "List the job titles active HRIS people hold, each with the framework role mapping it " \
               "resolves to (nil = unmapped, so the sync skips those people) and the people the next " \
-              "sync would change. Also lists the framework's roles and their levels as mapping targets."
+              "sync would change. Also lists the framework's roles and their levels as mapping targets. " \
+              "hris_levels and each person's hris_level are their current level, from whichever " \
+              "provider supplies it."
   category :read
   approval :none
 
@@ -21,8 +23,8 @@ class Operations::Integrations::HrisTitles < Operations::Base
     authorize :integrations, :show?
   end
 
-  # @return [Hash] titles, the roles a title can map to, and whether levels
-  #   can come from the HRIS level column
+  # @return [Hash] titles, the roles a title can map to, and whether a
+  #   mapping can take each person's own level
   def perform
     tenant = ActsAsTenant.current_tenant
     resolution = Integrations::HrisTitleResolution.new(tenant)

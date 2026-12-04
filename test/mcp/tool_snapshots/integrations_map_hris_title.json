@@ -1,6 +1,6 @@
 {
   "name": "integrations_map_hris_title",
-  "description": "Map an HRIS job title to a framework role, replacing any mapping it had. Omit level_ordinal to take each person's level from the HRIS level column, or pass one to fix the level for everyone with that title. Applied by the next HRIS sync; the result previews what that sync will do to each person holding the title.",
+  "description": "Map an HRIS job title to a framework role, replacing any mapping it had. Omit level_ordinal to use each person's current level, from whichever provider supplies it, or pass one to fix the level for everyone with that title. Applied by the next HRIS sync; the result previews what that sync will do to each person holding the title, with hris_level as their current level.",
   "inputSchema": {
     "type": "object",
     "properties": {

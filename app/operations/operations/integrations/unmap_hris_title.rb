@@ -8,7 +8,8 @@ class Operations::Integrations::UnmapHrisTitle < Operations::Base
   include Operations::Integrations::HrisTitlePreview
 
   description "Remove an HRIS job title from the role mappings. The next sync skips people holding " \
-              "it, and they keep their current framework assignment (listed in the result)."
+              "it, and they keep their current framework assignment (listed in the result, with " \
+              "hris_level as each person's current level, from whichever provider supplies it)."
   category :write
   approval :in_app
 

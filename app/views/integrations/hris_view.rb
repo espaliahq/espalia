@@ -33,6 +33,7 @@ class Views::Integrations::HrisView < Views::Base
   # @param can_edit_connection [Boolean]
   # @param errors [Array<String>] validation messages from a failed save
   # @param person_rows [Array<Integrations::HrisPersonRow>]
+  # @param person_units [OrgGraph::PersonUnits] the teams each row's person is in
   # @param role_mapping_rows [Array<Hash>] each entry: { mapping:, role:, status_label:, status_variant: }
   # @param unmapped_titles [Array<Integrations::HrisTitleResolution::Title>]
   # @param mapping_options [Hash] roles, level ordinals by role code, HRIS
@@ -46,7 +47,7 @@ class Views::Integrations::HrisView < Views::Base
   # @param user [User, nil]
   # @param current_tenant [Tenant, nil]
   # @param tenants [Array<Tenant>]
-  def initialize(hris_config:, hris_secrets_stored:, person_rows:, role_mapping_rows:,
+  def initialize(hris_config:, hris_secrets_stored:, person_rows:, person_units:, role_mapping_rows:,
                  form_config: nil, can_edit_connection: false, errors: [],
                  unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, login_issues: [], mapping_options: {}, can_edit_mappings: false,
                  hris_connected: false, user: nil, current_tenant: nil, tenants: [])
@@ -56,6 +57,7 @@ class Views::Integrations::HrisView < Views::Base
     @can_edit_connection = can_edit_connection
     @errors = errors
     @person_rows = person_rows
+    @person_units = person_units
     @role_mapping_rows = role_mapping_rows
     @unmapped_titles = unmapped_titles
     @sync_issues = sync_issues
@@ -383,7 +385,7 @@ class Views::Integrations::HrisView < Views::Base
                 tr do
                   th_cell("HRIS title")
                   th_cell("People")
-                  th_cell("HRIS level")
+                  th_cell("Level")
                   th_cell("Needs attention", hide_below_sm: true)
                   th_cell("Action", sr_only: true, hide_below_sm: true) if @can_edit_mappings
                 end
@@ -592,7 +594,7 @@ class Views::Integrations::HrisView < Views::Base
         thead(class: "bg-subtle") do
           tr do
             th_cell("Person")
-            th_cell("Department")
+            th_cell(@person_units.from_org_graph? ? "Teams" : "Department")
             th_cell("Job title")
             th_cell("Mapped role")
             th_cell("Assigned")
@@ -610,7 +612,7 @@ class Views::Integrations::HrisView < Views::Base
   def person_row(row)
     tr do
       td_cell { person_identity(row.person) }
-      td_cell { row.person.department.presence || "\u2014" }
+      td_cell { @person_units[row.person.id].join(", ").presence || "\u2014" }
       td_cell { row.person.job_title.presence || "\u2014" }
       td_cell { mapped_role_cell(row) }
       td_cell { span(class: "font-mono") { row.assigned_label } }
