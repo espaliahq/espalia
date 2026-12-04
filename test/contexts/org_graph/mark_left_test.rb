@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/rebuild_lock"
 
 # Marking someone Espalia holds as left, and as back ([#700](https://github.com/espaliahq/espalia/issues/700)): one PersonLeft
 # or PersonReturned through the same command a sync uses, with the refusals
 # that keep an organisation from locking itself out.
 class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
   include OrgGraphFixture
+  include RebuildLock
 
   setup do
     @tenant = create(:tenant, org_graph_people_projected_at: Time.current)
@@ -283,6 +285,31 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       mark_returned_as(@admin, @other_admin.person.id, effective_on: Date.current)
       assert_equal "active", @other_admin.person.reload.status
     end
+
+    should "refuse an admin who left, while the people columns are rebuilt and read them as admitted" do
+      mark_left_as(@other_admin, @admin.person.id, effective_on: Date.current - 1)
+
+      while_rebuilding(@tenant, OrgGraph::Projections::PeopleColumns) do
+        assert_equal "active", @admin.person.reload.status
+        assert_no_difference -> { status_events_of(@other_admin.person).count } do
+          assert_raises(ProjectionVersion::Rebuilding) { mark_left_as(@admin, @other_admin.person.id, effective_on: Date.current) }
+        end
+      end
+      assert_equal "active", @other_admin.person.reload.status
+    end
+  end
+
+  should "refuse both markings while the people columns are rebuilt, and write nothing" do
+    mark_left(:cyril, on: Date.current - 1)
+
+    while_rebuilding(@tenant, OrgGraph::Projections::PeopleColumns) do
+      assert_no_difference -> { status_events(:brook).count + status_events(:cyril).count } do
+        error = assert_raises(ProjectionVersion::Rebuilding) { mark_left(:brook) }
+        assert_equal "The Org Graph is being rebuilt; try again in a minute.", error.message
+        assert_raises(ProjectionVersion::Rebuilding) { mark_returned_as(@admin, @org[:cyril].id, effective_on: Date.current) }
+      end
+    end
+    assert_equal %w[employed left], [ employment(:brook), employment(:cyril) ]
   end
 
   context "someone the Org Graph never recorded" do

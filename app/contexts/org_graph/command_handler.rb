@@ -427,22 +427,32 @@ class OrgGraph::CommandHandler
   # as the markings take turns. A role change, a sync or a forgetting can
   # still land beside one, so once the ending is written the same check a
   # sync runs raises the no-admin issue rather than leaving it unseen.
+  #
+  # Every check reads admission from people's status, which a rebuild of the
+  # people columns resets before replaying, so a marking refuses while one
+  # runs. The guard is a try-lock: it never waits, so it can't close a cycle.
+  # It comes before {#lock_markings} so a marking refuses at once rather than
+  # queueing behind another, and it holds until the commit.
+  #
+  # @raise [ProjectionVersion::Rebuilding] while the people columns are rebuilt
   def marking(person_id)
     authorize_structure!
     raise "This organisation's people aren't held in the Org Graph yet" unless ActsAsTenant.current_tenant.org_graph_people_projected?
 
     ActiveRecord::Base.transaction do
-      lock_markings
-      marked = nil
-      with_facts(person_id, OrgGraph::PlanReference.new, ESPALIA, :employment_status) do |person|
-        row = Person.find_by(id: person_id) or raise "Person not found"
-        raise "This person has been forgotten" if person.forgotten? || row.forgotten?
-        with_actor_reread { authorize_marking!(row) }
+      ProjectionVersion.unless_rebuilding(OrgGraph::Projections::PeopleColumns::PROJECTION_NAME) do
+        lock_markings
+        marked = nil
+        with_facts(person_id, OrgGraph::PlanReference.new, ESPALIA, :employment_status) do |person|
+          row = Person.find_by(id: person_id) or raise "Person not found"
+          raise "This person has been forgotten" if person.forgotten? || row.forgotten?
+          with_actor_reread { authorize_marking!(row) }
 
-        marked = yield person, row
+          marked = yield person, row
+        end
+        HrisSyncIssue.check_no_admin
+        marked
       end
-      HrisSyncIssue.check_no_admin
-      marked
     end
   end
 
