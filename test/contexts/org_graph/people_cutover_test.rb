@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/advisory_lock_spy"
 
 class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
+  include AdvisoryLockSpy
+
   setup do
     @tenant = create(:tenant)
     @handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
@@ -30,6 +33,21 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
       assert_not @tenant.reload.org_graph_people_projected?
       assert_empty stream(@by_hand)
     end
+  end
+
+  should "hold one lock, the structure's, however many people it folds" do
+    as_tenant do
+      [ @by_hand, *create_list(:person, 25, tenant: @tenant) ].each do |person|
+        @handler.record_person(person.id, **OrgGraph::PeopleCutover.row_facts(person))
+      end
+    end
+
+    report = nil
+    taken = locks_taken { report = @cutover.run(apply: true) }
+
+    assert report.applied
+    assert_empty report.recorded
+    assert_equal [ [ as_tenant { EventStreamNaming.org_structure_stream }, false ] ], taken
   end
 
   should "record an HRIS person as their HRIS's while a Structure rebuild has emptied the fact providers" do

@@ -2,9 +2,11 @@
 
 require "test_helper"
 require_relative "../../../support/projection_replay"
+require_relative "../../../support/advisory_lock_spy"
 
 class OrgGraph::Projections::PeopleColumnsTest < ActiveSupport::TestCase
   include ProjectionReplayHelpers
+  include AdvisoryLockSpy
 
   PROVENANCE = { provider: "espalia", effective_on: "2026-02-01" }.freeze
 
@@ -81,37 +83,39 @@ class OrgGraph::Projections::PeopleColumnsTest < ActiveSupport::TestCase
       assert_equal "Stale", columns(@grace).first
     end
 
-    should "reset each person to what resetting and replaying every event wrote" do
-      as_tenant do
-        @recorded_as_left, @returned, @corrected, @forgotten, @unrecorded = create_list(:person, 5, tenant: @tenant, job_title: "Engineer")
-        @handler.record_person(@ada.id, **PROVENANCE, employment_status: "employed", title: "Designer", manager_id: @grace.id)
-        @handler.change_title(@ada.id, "Junior designer", provider: "espalia", effective_on: "2026-01-01")
-        @handler.record_person(@grace.id, **PROVENANCE, employment_status: "employed", title: "Lead")
-        @handler.record_person(@recorded_as_left.id, **PROVENANCE, employment_status: "left", title: "Analyst", manager_id: @grace.id)
-        @handler.record_person(@returned.id, **PROVENANCE, employment_status: "employed")
-        @handler.leave(@returned.id, provider: "espalia", effective_on: "2026-03-01")
-        @handler.return_to_work(@returned.id, provider: "espalia", effective_on: "2026-04-01")
-        @handler.sync_person(@corrected.id, **PROVENANCE, employment_status: "employed", title: "Tester")
-        @handler.sync_person(@corrected.id, **PROVENANCE, employment_status: "left", left_on: "2026-05-01")
-        @handler.sync_person(@corrected.id, **PROVENANCE, employment_status: "left", left_on: "2026-04-15")
-        @handler.record_person(@forgotten.id, **PROVENANCE, employment_status: "employed", title: "Writer")
-        @handler.leave(@forgotten.id, provider: "espalia", effective_on: "2026-03-01")
+    OrgGraph::Projections::PeopleColumns::LOCKS.each do |lock|
+      should "fold each person to what resetting and replaying every event wrote, locking #{lock}" do
+        as_tenant do
+          @recorded_as_left, @returned, @corrected, @forgotten, @unrecorded = create_list(:person, 5, tenant: @tenant, job_title: "Engineer")
+          @handler.record_person(@ada.id, **PROVENANCE, employment_status: "employed", title: "Designer", manager_id: @grace.id)
+          @handler.change_title(@ada.id, "Junior designer", provider: "espalia", effective_on: "2026-01-01")
+          @handler.record_person(@grace.id, **PROVENANCE, employment_status: "employed", title: "Lead")
+          @handler.record_person(@recorded_as_left.id, **PROVENANCE, employment_status: "left", title: "Analyst", manager_id: @grace.id)
+          @handler.record_person(@returned.id, **PROVENANCE, employment_status: "employed")
+          @handler.leave(@returned.id, provider: "espalia", effective_on: "2026-03-01")
+          @handler.return_to_work(@returned.id, provider: "espalia", effective_on: "2026-04-01")
+          @handler.sync_person(@corrected.id, **PROVENANCE, employment_status: "employed", title: "Tester")
+          @handler.sync_person(@corrected.id, **PROVENANCE, employment_status: "left", left_on: "2026-05-01")
+          @handler.sync_person(@corrected.id, **PROVENANCE, employment_status: "left", left_on: "2026-04-15")
+          @handler.record_person(@forgotten.id, **PROVENANCE, employment_status: "employed", title: "Writer")
+          @handler.leave(@forgotten.id, provider: "espalia", effective_on: "2026-03-01")
+        end
+        forget(@forgotten)
+        live = people_rows
+        assert_equal 2, stream(@corrected).count { it.is_a?(OrgGraph::Events::PersonLeft) }
+        assert_predicate Person.unscoped.find(@forgotten.id), :forgotten?
+
+        reset_and_replay_every_event
+        replayed = people_rows
+        as_tenant { Person.unscoped.where(tenant_id: @tenant.id).update_all(job_title: "Stale", manager_id: nil, status: "active") }
+        fold(lock)
+
+        assert_equal live, replayed
+        assert_equal replayed.except(@unrecorded.id), people_rows.except(@unrecorded.id)
+        assert_equal [ "Stale", nil, "active", nil ], people_rows.fetch(@unrecorded.id)
+        assert_equal [ "Designer", @grace.id, "active" ], columns(@ada)
+        assert_equal [ "Analyst", @grace.id, "inactive" ], columns(@recorded_as_left)
       end
-      forget(@forgotten)
-      live = people_rows
-      assert_equal 2, stream(@corrected).count { it.is_a?(OrgGraph::Events::PersonLeft) }
-      assert_predicate Person.unscoped.find(@forgotten.id), :forgotten?
-
-      reset_and_replay_every_event
-      replayed = people_rows
-      as_tenant { Person.unscoped.where(tenant_id: @tenant.id).update_all(job_title: "Stale", manager_id: nil, status: "active") }
-      OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant)
-
-      assert_equal live, replayed
-      assert_equal replayed.except(@unrecorded.id), people_rows.except(@unrecorded.id)
-      assert_equal [ "Stale", nil, "active", nil ], people_rows.fetch(@unrecorded.id)
-      assert_equal [ "Designer", @grace.id, "active" ], columns(@ada)
-      assert_equal [ "Analyst", @grace.id, "inactive" ], columns(@recorded_as_left)
     end
 
     should "read the reset tenant's streams while another tenant is current" do
@@ -121,6 +125,22 @@ class OrgGraph::Projections::PeopleColumnsTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(create(:tenant)) { OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant) }
 
       assert_equal [ "Designer", nil, "inactive" ], columns(@ada)
+    end
+
+    should "share the structure's lock before each person's, one person at a time, on reset" do
+      as_tenant do
+        @handler.record_person(@ada.id, **PROVENANCE, employment_status: "employed")
+        @handler.record_person(@grace.id, **PROVENANCE, employment_status: "employed")
+      end
+
+      taken = locks_taken { OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant) }
+
+      expected = [ @ada.id, @grace.id ].sort.flat_map { [ [ structure_stream, true ], [ person_stream(it), false ] ] }
+      assert_equal expected, taken
+    end
+
+    should "refuse a fold that names no lock it knows" do
+      assert_raises(ArgumentError) { OrgGraph::Projections::PeopleColumns.fold!(tenant: @tenant, lock: :none) }
     end
 
     should "leave a replay with nothing to write" do
@@ -158,6 +178,17 @@ class OrgGraph::Projections::PeopleColumnsTest < ActiveSupport::TestCase
   def columns(person)
     as_tenant { person.reload.slice(*OrgGraph::Projections::PeopleColumns::COLUMNS).values }
   end
+
+  def fold(lock)
+    ActiveRecord::Base.transaction do
+      as_tenant { OrgGraph::Repository.new.lock_structure } if lock == :structure_held
+      OrgGraph::Projections::PeopleColumns.fold!(tenant: @tenant, lock:)
+    end
+  end
+
+  def structure_stream = as_tenant { EventStreamNaming.org_structure_stream }
+
+  def person_stream(id) = EventStreamNaming.person_stream(id, tenant: @tenant)
 
   def people_rows
     Person.unscoped.where(tenant_id: @tenant.id).pluck(:id, *OrgGraph::Projections::PeopleColumns::COLUMNS, :forgotten_at)

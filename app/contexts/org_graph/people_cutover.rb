@@ -128,6 +128,9 @@ class OrgGraph::PeopleCutover
       raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
 
       ActsAsTenant.with_tenant(@tenant) do
+        # Held until the cut-over commits, so no write to anyone's stream
+        # lands while the columns are folded from them.
+        OrgGraph::Repository.new.lock_structure
         before = snapshot
         recorded, failed, left_on_sources = record_unrecorded(on: Date.current)
         @tenant.update!(org_graph_people_projected_at: Time.current)
@@ -174,7 +177,7 @@ class OrgGraph::PeopleCutover
     differences.to_h { |column, ids| [ column, ids.sort ] }
   end
 
-  def rebuild = OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant)
+  def rebuild = OrgGraph::Projections::PeopleColumns.fold!(tenant: @tenant, lock: :structure_held)
 
   def record_unrecorded(on:)
     handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)

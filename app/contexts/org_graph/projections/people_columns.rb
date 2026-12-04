@@ -53,32 +53,32 @@ class OrgGraph::Projections::PeopleColumns
       OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned ]
   end
 
+  # How {.fold!} keeps a write to a person's stream from landing between the
+  # read and the write. Every such write shares the structure's lock before
+  # it takes the person's.
+  # - `:each_person` shares the structure's lock, then takes the person's, in
+  #   a short transaction per person, releasing both as it goes.
+  # - `:structure_held` takes none: the caller holds the structure's lock
+  #   exclusively until it commits.
+  LOCKS = %i[each_person structure_held].freeze
+
+  # @param tenant [Tenant]
+  def self.reset!(tenant:) = fold!(tenant:, lock: :each_person)
+
   # Writes each recorded person of a cut-over tenant the columns their stream
   # ends on. A replay then has nothing to write, so no one passes through an
   # earlier state: a leaver never reads as active. Leaves anyone without a
   # stream, a tenant the sync still writes, and `forgotten_at`, alone.
   #
   # @param tenant [Tenant]
-  def self.reset!(tenant:)
+  # @param lock [Symbol] one of {LOCKS}
+  def self.fold!(tenant:, lock:)
+    raise ArgumentError, "lock must be one of #{LOCKS.join(', ')}" unless LOCKS.include?(lock)
     return unless tenant.reload.org_graph_people_projected?
 
     ActsAsTenant.with_tenant(tenant) do
       projection = new
-      recorded_person_ids(tenant).sort.each { projection.rewrite(it) }
-    end
-  end
-
-  # Folds the person's stream through the handlers' own {#columns} and writes
-  # the result in one statement, holding the lock a write to the stream
-  # takes, so no event lands between the read and the write.
-  #
-  # @param person_id [String]
-  def rewrite(person_id)
-    ActiveRecord::Base.transaction do
-      OrgGraph::Repository.new.lock_person(person_id)
-      folded = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person_id))
-                    .of_type(self.class.handled_events).each.reduce({}) { |held, event| held.merge(columns(event)) }
-      Person.where(id: person_id).update_all(folded.merge(updated_at: Time.current)) if folded.any?
+      recorded_person_ids(tenant).sort.each { projection.send(:rewrite, it, lock:) }
     end
   end
 
@@ -100,6 +100,21 @@ class OrgGraph::Projections::PeopleColumns
   end
 
   private
+
+  # Folds the person's stream through the handlers' own {#columns} and writes
+  # the result in one statement.
+  def rewrite(person_id, lock:)
+    ActiveRecord::Base.transaction do
+      if lock == :each_person
+        repository = OrgGraph::Repository.new
+        repository.lock_structure(shared: true)
+        repository.lock_person(person_id)
+      end
+      folded = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person_id))
+                    .of_type(self.class.handled_events).each.reduce({}) { |held, event| held.merge(columns(event)) }
+      Person.where(id: person_id).update_all(folded.merge(updated_at: Time.current)) if folded.any?
+    end
+  end
 
   FACT_EVENTS = { job_title: OrgGraph::Events::TitleChanged, manager_id: OrgGraph::Events::ManagerChanged }.freeze
   private_constant :FACT_EVENTS
