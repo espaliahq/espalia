@@ -3,8 +3,8 @@
 # Resolves the seed population for a calibration session: for each
 # participant rater, the people whose ratings that participant owns on
 # the session's framework — reports per the recorded reporting manager
-# (live `Person.manager_id` fallback when nothing is recorded, mirroring
-# AssessmentPolicy's authority rule) plus active manager-rating
+# (live `Person.manager_id` fallback when the stream has never recorded one,
+# mirroring AssessmentPolicy's authority rule) plus active manager-rating
 # delegations. Limited to people actually assigned to the framework
 # (someone with no assignment has no ratings to calibrate).
 #
@@ -88,9 +88,9 @@ class CalibrationSessions::PopulationSeeds
       .transform_values { |pairs| pairs.map(&:last) }
   end
 
-  # Live org-chart reports of the participants, EXCLUDING anyone who has
-  # a recorded reporting manager for this framework (recorded overrides
-  # live, even when it points elsewhere).
+  # Live org-chart reports of the participants whose stream has never
+  # recorded a manager for this framework: a recorded manager overrides
+  # live, even when it points elsewhere, and so does a recorded "no manager".
   def live_report_ids
     @live_report_ids ||= begin
       recorded_person_ids = RecordedReportingManager
@@ -98,9 +98,11 @@ class CalibrationSessions::PopulationSeeds
         .pluck(:person_id)
       scope = Person.where(manager_id: @participant_ids)
       scope = scope.where.not(id: recorded_person_ids) if recorded_person_ids.any?
-      scope.pluck(:manager_id, :id)
+      pairs = scope.pluck(:manager_id, :id)
+      effective = RecordedReportingManager.effective_manager_ids_for(pairs.map(&:last), @framework_id)
+      pairs.select { |manager_id, id| effective[id] == manager_id }
         .group_by(&:first)
-        .transform_values { |pairs| pairs.map(&:last) }
+        .transform_values { |kept| kept.map(&:last) }
     end
   end
 
