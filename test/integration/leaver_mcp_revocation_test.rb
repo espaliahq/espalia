@@ -297,6 +297,22 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
       assert_equal %w[PersonLeft PersonReturned PersonLeft PersonReturned], status_activity
     end
 
+    should "wait for approval in the app when an MCP client marks someone, either way" do
+      writer = Mcp::AccessToken.create!(application: @client, resource_owner_id: @admin.user.id, tenant_id: @tenant.id,
+                                        scopes: "read write", expires_in: 3600)
+      %w[org_graph_record_leaving org_graph_record_return].each do |tool|
+        assert_difference -> { Mcp::PendingApproval.count }, 1 do
+          post mcp_server_path, params: { jsonrpc: "2.0", id: 1, method: "tools/call",
+                                           params: { name: tool, arguments: { person_id: @person.id } } }.to_json,
+                                headers: { "Content-Type" => "application/json", "Authorization" => "Bearer #{writer.token}" }
+        end
+        assert_match(/Approval required/, response.parsed_body.dig("result", "content", 0, "text"))
+      end
+
+      assert_equal "active", @person.reload.status
+      assert_empty status_activity
+    end
+
     should "let the HRIS overrule the leaving once a sync adopts their row and says they're employed" do
       in_tenant do
         OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)

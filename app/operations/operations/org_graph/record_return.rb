@@ -11,7 +11,7 @@ class Operations::OrgGraph::RecordReturn < Operations::Base
               "effect, so it undoes the leaving; effective_on in the result is the date recorded. Their " \
               "access comes back; their units and cycles don't. Refused for someone who hasn't left or has " \
               "been forgotten. Admins and Org Graph editors only, and only an admin for someone with admin access."
-  approval :mcp_client
+  approval :in_app
 
   parameter :person_id, String, required: true
 

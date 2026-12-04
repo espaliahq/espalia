@@ -14,7 +14,7 @@ class Operations::OrgGraph::RecordLeaving < Operations::Base
               "their unit memberships ended. Refused for yourself, for the organisation's last admin, and for a " \
               "date after today, before they started, or so early they would be forgotten at once. Admins and " \
               "Org Graph editors only, and only an admin for someone with admin access."
-  approval :mcp_client
+  approval :in_app
 
   parameter :person_id, String, required: true
 

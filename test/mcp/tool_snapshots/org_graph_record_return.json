@@ -23,5 +23,5 @@
     "destructiveHint": false,
     "idempotentHint": false
   },
-  "approval": "mcp_client"
+  "approval": "in_app"
 }
