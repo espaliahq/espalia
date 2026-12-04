@@ -8,7 +8,8 @@
 # view shows active people only. A forgotten person has nothing left to change.
 # Someone whose employment status Espalia holds can be marked as left, or back,
 # by an admin or editor other than themselves, and only by an admin when their
-# leaving ends an admin's access ([#700](https://github.com/espaliahq/espalia/issues/700)).
+# leaving ends an admin's access. A hire who left before starting can't be
+# marked back ([#700](https://github.com/espaliahq/espalia/issues/700)).
 class OrgGraphPolicy::PersonRights
   # @param policy [OrgGraphPolicy]
   # @param person [Person]
@@ -51,7 +52,7 @@ class OrgGraphPolicy::PersonRights
     return @status if defined?(@status)
 
     @status = !@person.forgotten? && @policy.mark_status?(@person) && ActsAsTenant.current_tenant.org_graph_people_projected? &&
-              !viewer? && espalia_holds_status? && (recorded? || recordable?)
+              !viewer? && espalia_holds_status? && (recorded? || recordable?) && !left_before_starting?
   end
 
   private
@@ -60,6 +61,9 @@ class OrgGraphPolicy::PersonRights
     context = @policy.context
     @person.id == context.person&.id || @person.reaches_login?(context.user)
   end
+
+  # A hire who left before starting is recorded again as a hire, not returned.
+  def left_before_starting? = @person.status != "active" && OrgGraph::Repository.new.load_person(@person.id).left_before_starting?
 
   def recorded? = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id)).limit(1).to_a.any?
 

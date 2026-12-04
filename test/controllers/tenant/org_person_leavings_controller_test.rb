@@ -68,6 +68,25 @@ class Tenant::OrgPersonLeavingsControllerTest < ActionDispatch::IntegrationTest
       assert_equal "inactive", hire.reload.status
     end
 
+    should "offer no return for a hire who left before starting, and refuse a forged one" do
+      hire = ActsAsTenant.with_tenant(@tenant) do
+        create(:person, tenant: @tenant, name: "Ivo Rask").tap do |person|
+          OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                  .record_person(person.id, provider: "espalia", effective_on: Date.current.iso8601,
+                                                            employment_status: "pending", started_on: (Date.current + 14).iso8601)
+        end
+      end
+      post tenant_org_person_leaving_path(hire), params: { left_on: @tenant.today.iso8601 }
+
+      follow_redirect!
+      assert_nil control
+
+      delete tenant_org_person_leaving_path(hire), params: { returned_on: @tenant.today.iso8601 }
+      follow_redirect!
+      assert_equal "They left before starting; record them again as a hire", page.at_css("#org-person-alert").text.strip
+      assert_equal "inactive", hire.reload.status
+    end
+
     should "offer no return for someone who left before the Org Graph recorded them, and refuse a forged one" do
       gone = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, name: "Hal Verne", status: "inactive") }
 
