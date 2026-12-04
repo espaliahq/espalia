@@ -109,9 +109,13 @@ end
 
 ### Access when a person leaves
 
-An account reaches a tenant only while the tenant admits its person: the person hasn't left and hasn't been forgotten (`Person::ADMITTED`). `User#tenants` goes through `TenantUser.admitted`, so it lists only those tenants. `User#tenants_including_left` lists every membership, for screens that must show where the account once belonged.
+An account reaches a tenant only while the tenant admits its person: the person hasn't left and hasn't been forgotten (`Person::ADMITTED`). A membership with no person is admitted unless its login's address names someone who has left the tenant. A person's address is unique in their tenant, so no one admitted can share it. The check reads the database at each request, so a returner, or a newcomer who takes the address once the leaver's row no longer carries it, is admitted with no admin step. `User#tenants` goes through `TenantUser.admitted`, so it lists only those tenants. `User#tenants_including_left` lists every membership, for screens that must show where the account once belonged.
 
 The link command refuses a person who has left with `AccountGrants::Aggregate::PersonLeft`, as it refuses a forgotten one with `PersonForgotten`. It reads their status inside its own transaction. So `TenantUser#ensure_person!`, finding such a person by address, links nothing and creates no other person, and every caller handles the refusal as it handles a forgotten person.
+
+Taking a person out of admission ends the MCP tokens, grants and calls awaiting approval of their login, and of any login with no person that carries their address: a `Person` save does it inside its transaction, and `OrgGraph::SyncHandlers::LeaverMcpAccess` does it for the Org Graph's leavings, which the people columns projection writes without callbacks. Both run again when the person is taken back, so a token from before they left never returns with them. A rebuild replays no handler, so it ends nothing.
+
+A login with no person doesn't outlive the address that tied it to someone. When a person's address changes, admitted or not, each membership in that tenant with no person whose login carries the old address ends through `PersonlessMemberships#end!`, the same ending forgetting uses: the membership is forgotten, the login is closed (`close_login`), a `no_admin` issue is recorded if it was the last admin, and its connections drop after commit. A `no_admin` result never holds the save off. `LoginFollowsAddress` locks the person, then those logins in the same id-ordered batch as the person's own, then writes the logins' addresses, and only then takes the grants lock, and only when such a membership exists. Provisioning and forgetting take them in the same order, and nothing that holds the grants lock writes an address another transaction could be writing too. A login found after the logins are locked rolls the save back with `PersonlessMemberships::LoginAppeared`; the HiBob sync records that as the one row's error. Logins linked to the person are untouched and move with the address. Someone who later takes the old address signs up afresh with no admin step.
 
 `User#access_ended?` is true when the account has at least one membership and none of them is admitted. It costs one query, asked on every request. A global admin, and an account with no membership yet, keep their access. When access has ended, sign-in with a proven password or Google identity is refused with "access has ended". A wrong password and a reset request get the same answer as for an unknown address.
 
@@ -161,7 +165,7 @@ class TenantUser < ApplicationRecord
 end
 ```
 
-`TenantUser.admitted` holds the memberships whose person the tenant still admits, plus those with no person yet. It is a subquery, never a join, so it holds through `includes`, `eager_load` and `joins`. Only admitted admins count as a tenant's last admin.
+`TenantUser.admitted` holds the memberships whose person the tenant still admits, plus those with no person whose address names no leaver. It is a subquery, never a join, so it holds through `includes`, `eager_load` and `joins`. Only admitted admins count as a tenant's last admin.
 
 TenantUser carries the user's role within a tenant and optionally links to a Person domain entity. The `person_id` association is the bridge between authentication (User → TenantUser) and domain (Person). The link is recorded on the grants stream and written by its projection; change it with `TenantUser#link_to!` (see [authorization.md → Where the tenant role lives](../guidelines/authorization.md#where-the-tenant-role-lives)).
 

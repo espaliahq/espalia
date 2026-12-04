@@ -41,6 +41,20 @@ class TenantUserTest < ActiveSupport::TestCase
     end
   end
 
+  context ".admitted" do
+    # LEAVER_ADDRESS asks only whether a leaver holds a login's address. It
+    # can skip asking whether someone admitted holds it too because this index
+    # makes that impossible. Drop or loosen the index and the rule must ask.
+    should "rely on one person per address in a tenant, ignoring case" do
+      index = ActiveRecord::Base.connection.indexes(:people).find { it.name == "index_people_on_tenant_id_and_lower_email" }
+
+      assert index, "TenantUser.admitted depends on index_people_on_tenant_id_and_lower_email"
+      assert index.unique, "TenantUser.admitted depends on that index being unique"
+      assert_equal "tenant_id, lower((email)::text)", index.columns
+      assert_nil index.where, "TenantUser.admitted depends on that index covering every person"
+    end
+  end
+
   context "role enum" do
     should "default to member" do
       ActsAsTenant.with_tenant(@tenant) do
