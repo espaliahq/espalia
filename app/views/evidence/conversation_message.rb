@@ -146,7 +146,9 @@ class Views::Evidence::ConversationMessage < Views::Base
   def respond_actions
     unless @request.person_id == @viewer_id
       p(class: "text-xs text-muted", data: { testid: "visibility-note" }) do
-        "#{first_name(@request.assessee)}, their managers or their delegates and workspace admins can read it."
+        assessee = first_name(@request.assessee)
+        "Your response is added to #{assessee}'s assessment. " \
+          "#{assessee}, their managers or their delegates and workspace admins can read it."
       end
     end
     div(class: "pt-2 border-t border-subtle flex flex-wrap items-center gap-2") do

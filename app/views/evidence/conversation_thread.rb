@@ -120,7 +120,7 @@ class Views::Evidence::ConversationThread < Views::Base
     div(class: "border-t border-default bg-default px-4 py-3 space-y-2", data: { conversation_thread_target: "composer" }) do
       unless c[:closed]
         p(class: "text-xs text-muted") do
-          "Not a private chat. The person it's about, their managers or their delegates and workspace admins can read it."
+          "Not a private chat. When you give feedback, the person it's about, their managers or their delegates and workspace admins can read it."
         end
       end
       div(class: "flex flex-wrap gap-2") do

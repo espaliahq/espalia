@@ -29,7 +29,7 @@ class Slack::CommandsControllerTest < ActionDispatch::IntegrationTest
       assert_equal "great incident call", content[:element][:initial_value]
       assert view[:blocks].any? { |b| b[:block_id] == Slack::FeedbackModal::BLOCKS[:capability] }, "offers the framework's capabilities"
       context_text = view[:blocks].find { |b| b[:type] == "context" }[:elements].first[:text]
-      assert context_text.start_with?("The person, their managers or their delegates and workspace admins can read it.")
+      assert context_text.start_with?("Your feedback is added to their assessment. The person, their managers or their delegates and workspace admins can read it.")
     end
   end
 

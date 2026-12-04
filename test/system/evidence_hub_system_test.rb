@@ -68,7 +68,7 @@ class EvidenceHubSystemTest < ApplicationSystemTestCase
     visit evidence_hub_path
     assert_text "Rep asked you for feedback"
     # The card is upfront that the response won't be private to the requester.
-    assert_text "Rep, their managers or their delegates and workspace admins can read it."
+    assert_text "Your response is added to Rep's assessment. Rep, their managers or their delegates and workspace admins can read it."
 
     # Open the unified modal in respond mode, fill it, and submit. JS-dispatch
     # the click so a starved CI event loop can't silently drop it (the trigger is
