@@ -8,19 +8,6 @@ require "test_helper"
 class Projections::RebuildAdmissionGuardTest < ActiveSupport::TestCase
   PROVENANCE = { provider: "espalia", effective_on: "2026-02-01" }.freeze
 
-  # Projections whose steps this test doesn't walk yet, with the change that adds them.
-  PENDING = {
-    "person_development/assessment_authority" => "the per-tenant replayer change",
-    "org_graph/structure" => "the per-tenant replayer change",
-    "org_graph/members" => "the per-tenant replayer change",
-    "person_development/current_assessment" => "the per-tenant replayer change",
-    "person_development/evidence_requests" => "the per-tenant replayer change",
-    "assessment_cycles/current_state" => "the per-tenant replayer change",
-    "assessment_cycles/calibration_sessions" => "the per-tenant replayer change",
-    "frameworks/published_state" => "the per-tenant replayer change",
-    "team_planning/plan_members" => "the per-tenant replayer change"
-  }.freeze
-
   setup do
     @tenant = create(:tenant, org_graph_people_projected_at: Time.current)
     @handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
@@ -49,16 +36,6 @@ class Projections::RebuildAdmissionGuardTest < ActiveSupport::TestCase
         assert_empty seen[:accounts] - admitted_at_end[:accounts], "#{step} admitted an account the rebuild ends by refusing"
       end
       assert_equal admitted_at_end, steps.last.last
-    end
-  end
-
-  should "name only registered projections as pending" do
-    assert_empty PENDING.keys - Projections::Registry.names
-  end
-
-  PENDING.each do |name, change|
-    context name do
-      should("admit no one a rebuild ends by refusing, at any step") { skip "Pending: #{change}" }
     end
   end
 
