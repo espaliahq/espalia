@@ -107,16 +107,19 @@ class Views::Integrations::HrisMappingModal < Views::Base
         all_ordinals.each { |ordinal| option(value: ordinal) { "Everyone at L#{ordinal}" } }
       end
       p(id: "hris-mapping-level-hint", class: HINT_CLASSES) do
-        "#{level_source_sentence} A fixed level suits a title that names one. Only the chosen role’s levels are offered."
+        "#{level_source_sentence} Only the chosen role’s levels are offered."
       end
     end
   end
 
   def level_source_sentence
-    if @levels_from_org_graph
-      "Each person’s level comes from the Org Graph, supplied by the HRIS unless the workspace set another provider."
+    if !@level_column_configured
+      "Without an HRIS level field, each title needs a fixed level."
+    elsif @levels_from_org_graph
+      "Each person’s level comes from the Org Graph, supplied by the HRIS unless the workspace set another provider. " \
+        "A fixed level suits a title that names one."
     else
-      "Each person’s level comes from the HRIS level field."
+      "Each person’s level comes from the HRIS level field. A fixed level suits a title that names one."
     end
   end
 
