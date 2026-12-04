@@ -361,7 +361,9 @@ class TeamPlanning::Budget
   end
 
   # A row carried from an earlier step keeps the id of a unit this step
-  # no longer has; cost counts it under no unit, and so does this.
+  # no longer has; cost counts it under no unit, and so does this. A row with
+  # no live unit is booked over the filled seats the step counts under no
+  # unit, in its cost centre and currency.
   def live_unit(row) = (row.unit_id if @live.include?(row.unit_id))
 
   def draw(booked)
