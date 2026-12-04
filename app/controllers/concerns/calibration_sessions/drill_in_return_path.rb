@@ -18,8 +18,12 @@ module CalibrationSessions::DrillInReturnPath
   # @param session_record [CalibrationSession]
   # @param person_id [String, nil] the person card to re-open
   # @param extra [Hash] additional query params (e.g. forcing the log panel open)
-  # @return [String]
+  # @return [String] the session itself when no capability is named
+  #   (the illustration flag doesn't require one)
   def drill_in_return_path(session_record, person_id: nil, extra: {})
+    capability_stable_id = plain_param(:capability_stable_id)
+    return calibration_session_path(session_record, extra) unless capability_stable_id
+
     query = extra.merge(
       person: (person_id if person_id.is_a?(String)).presence,
       pins: Array.wrap(params[:pins]).grep(String).select(&:present?).presence,
@@ -33,6 +37,6 @@ module CalibrationSessions::DrillInReturnPath
       person_level: plain_param(:person_level)
     ).compact
 
-    calibration_session_capability_path(session_record, plain_param(:capability_stable_id), query)
+    calibration_session_capability_path(session_record, capability_stable_id, query)
   end
 end

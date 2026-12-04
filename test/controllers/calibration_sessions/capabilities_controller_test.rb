@@ -618,6 +618,15 @@ class CalibrationSessions::CapabilitiesControllerTest < ActionDispatch::Integrat
         end
       end
 
+      should "return a refused example flag to the session when the capability isn't a plain value" do
+        @poisons.each do |capability_stable_id|
+          post calibration_session_illustration_flags_path(@session), params: { illustration_id: "not-a-uuid",
+                                                                                capability_stable_id: }
+          assert_redirected_to calibration_session_path(@session)
+          assert flash[:alert].present?
+        end
+      end
+
       should "refuse a note about a person who isn't a plain value, and write nothing" do
         @poisons.each do |person|
           assert_no_difference -> { Rails.configuration.event_store.read.count } do
