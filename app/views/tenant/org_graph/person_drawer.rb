@@ -221,7 +221,8 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
         summary: "Mark as returned…", field: :returned_on, label: "Return date", submit: "Mark #{@person.name} as returned",
         tone: :brand, method: "delete",
         explanation: "#{@person.name} gets their access to Espalia back. Their teams and cycles don't come back: " \
-                     "add them again by hand."
+                     "add them again by hand. A return on their leaving date is recorded for the next day, the " \
+                     "day their leaving took effect, so it undoes the leaving."
       )
     end
   end

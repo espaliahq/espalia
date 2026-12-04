@@ -9,7 +9,7 @@ class Tenant::OrgPersonLeavingsController < ApplicationController
   # POST /tenant/org_graph/people/:org_person_id/leaving
   def create
     authorize :org_graph, :edit_structure?
-    write(notice: "Marked #{@person.name} as left.") do
+    write(notice: ->(marked) { "Marked #{@person.name} as left on #{day(marked)}." }) do
       Operations::OrgGraph::RecordLeaving.call(context: pundit_user, params: dated(:left_on))
     end
   end
@@ -17,12 +17,15 @@ class Tenant::OrgPersonLeavingsController < ApplicationController
   # DELETE /tenant/org_graph/people/:org_person_id/leaving
   def destroy
     authorize :org_graph, :edit_structure?
-    write(notice: "Marked #{@person.name} as returned.", status: :see_other) do
+    write(notice: ->(marked) { "Marked #{@person.name} as returned on #{day(marked)}." }, status: :see_other) do
       Operations::OrgGraph::RecordReturn.call(context: pundit_user, params: dated(:returned_on))
     end
   end
 
   private
+
+  # The date the Org Graph recorded, which for a return on the leaving date is the next day.
+  def day(marked) = I18n.l(Date.iso8601(marked[:effective_on]), format: "%-d %b %Y")
 
   def dated(name) = params[name].presence.then { { person_id: @person.id, effective_on: it }.compact }
 end

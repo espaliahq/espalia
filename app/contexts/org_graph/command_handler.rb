@@ -234,6 +234,8 @@ class OrgGraph::CommandHandler
       raise "A return date can't be after today, #{today.iso8601}" if effective_on > today
       raise "They left on #{person.left_on.iso8601}, the earliest return date" if person.left_on && effective_on < person.left_on
 
+      # A leaving takes effect the day after its date, so a return on that date waits a day to undo it.
+      effective_on = person.left_on + 1 if effective_on == person.left_on
       person.return_to_work(provider: ESPALIA, effective_on:, **marker)
       Marked.new(on: person.status_changed_on, changed: true)
     end

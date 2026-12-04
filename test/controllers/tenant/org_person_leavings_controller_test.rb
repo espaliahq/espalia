@@ -32,7 +32,7 @@ class Tenant::OrgPersonLeavingsControllerTest < ActionDispatch::IntegrationTest
 
       post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: (@tenant.today - 2).iso8601 }
       assert_redirected_to tenant_org_person_path(@org[:brook])
-      assert_equal "Marked Brook Tamsin as left.", flash[:notice]
+      assert_equal "Marked Brook Tamsin as left on #{I18n.l(@tenant.today - 2, format: '%-d %b %Y')}.", flash[:notice]
       assert_equal "inactive", @org[:brook].reload.status
 
       follow_redirect!
@@ -40,6 +40,17 @@ class Tenant::OrgPersonLeavingsControllerTest < ActionDispatch::IntegrationTest
 
       delete tenant_org_person_leaving_path(@org[:brook]), params: { returned_on: @tenant.today.iso8601 }
       assert_response :see_other
+      assert_equal "active", @org[:brook].reload.status
+    end
+
+    should "say a return on the leaving date is recorded for the next day" do
+      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: @tenant.today.iso8601 }
+      get tenant_org_person_path(@org[:brook])
+      assert_includes control.text, "A return on their leaving date is recorded for the next day"
+
+      delete tenant_org_person_leaving_path(@org[:brook]), params: { returned_on: @tenant.today.iso8601 }
+
+      assert_equal "Marked Brook Tamsin as returned on #{I18n.l(@tenant.today + 1, format: '%-d %b %Y')}.", flash[:notice]
       assert_equal "active", @org[:brook].reload.status
     end
 

@@ -646,7 +646,10 @@ first leaving ended keep their end dates, and the tool and the drawer both say s
 the date the Org Graph now holds, never the one asked for, and say when nothing changed.
 
 A return brings back their access but not their memberships or cycles, and no token from
-before. A hire who left before starting can't be returned; they are recorded again as a hire.
+before. A leaving takes effect the day after its date, so a return dated on the leaving date
+is recorded for that next day: History holds both on one day, and the later write wins, so
+every read shows them as never having left, while History and activity keep both entries.
+The drawer's notice and the tool's result give the date recorded. A hire who left before starting can't be returned; they are recorded again as a hire.
 Once an HRIS adopts their row and holds the fact, its sync overrules the marking.
 
 The first sync after this ships writes `PersonRecorded` for everyone. Nothing earlier can

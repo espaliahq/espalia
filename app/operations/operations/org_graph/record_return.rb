@@ -7,9 +7,10 @@ class Operations::OrgGraph::RecordReturn < Operations::Base
 
   description "Mark someone who left as having returned, on effective_on (today by default), which can't be " \
               "before the day they left or after today. Only for someone whose employment status Espalia " \
-              "holds. Their access comes back; their units and cycles don't. Refused for someone who hasn't " \
-              "left or has been forgotten. Admins and Org Graph editors only, and only an admin for " \
-              "someone with admin access."
+              "holds. A return on their leaving date is recorded for the next day, when the leaving took " \
+              "effect, so it undoes the leaving; effective_on in the result is the date recorded. Their " \
+              "access comes back; their units and cycles don't. Refused for someone who hasn't left or has " \
+              "been forgotten. Admins and Org Graph editors only, and only an admin for someone with admin access."
   approval :mcp_client
 
   parameter :person_id, String, required: true

@@ -35,7 +35,7 @@ class Tenant::OrgPersonLeavingSystemTest < ApplicationSystemTestCase
     find("#org-person-status summary", text: "Mark as left…").click
     within("#org-person-status") { assert_text "loses access to Espalia at once" }
     js_fill_in "Leaving date", with: on
-    click_button_with_js_fallback "Mark Brook Tamsin as left", expect_text: "Marked Brook Tamsin as left."
+    click_button_with_js_fallback "Mark Brook Tamsin as left", expect_text: "Marked Brook Tamsin as left on"
   end
 
   context "at desktop width" do
@@ -56,7 +56,7 @@ class Tenant::OrgPersonLeavingSystemTest < ApplicationSystemTestCase
       find("#org-person-status summary", text: "Mark as returned…").click
       within("#org-person-status") { assert_text "Their teams and cycles don't come back" }
       screenshot("return_open")
-      click_button_with_js_fallback "Mark Brook Tamsin as returned", expect_text: "Marked Brook Tamsin as returned."
+      click_button_with_js_fallback "Mark Brook Tamsin as returned", expect_text: "Marked Brook Tamsin as returned on"
       assert_equal "active", status_of(:brook)
     end
 
@@ -136,7 +136,7 @@ class Tenant::OrgPersonLeavingSystemTest < ApplicationSystemTestCase
 
       find("#org-person-status summary", text: "Mark as returned…").click
       assert_no_sideways_overflow
-      click_button_with_js_fallback "Mark Brook Tamsin as returned", expect_text: "Marked Brook Tamsin as returned."
+      click_button_with_js_fallback "Mark Brook Tamsin as returned", expect_text: "Marked Brook Tamsin as returned on"
       assert_equal "active", status_of(:brook)
     end
   end

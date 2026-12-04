@@ -251,6 +251,30 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
       assert_not_predicate token_for(@account), :revoked?
     end
 
+    should "undo a leaving marked today by a return marked today, recorded for tomorrow, without restoring access" do
+      token = token_for(@account)
+      today = @tenant.today
+      left = record(Operations::OrgGraph::RecordLeaving)
+
+      returned = record(Operations::OrgGraph::RecordReturn)
+
+      assert_equal [ today.iso8601, (today + 1).iso8601 ], [ left, returned ].map { it[:effective_on] }
+      assert_equal "active", @person.reload.status
+      assert_predicate token.reload, :revoked?
+      context = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)
+      started = [ today, today + 1 ].map do |day|
+        in_tenant do
+          snapshot = OrgGraph::AsOf.new(context:, date: day).call
+          assert_includes snapshot.people.map(&:id), @person.id
+          assert_not_includes snapshot.left_ids, @person.id
+          OrgGraph::PersonProfile.new(@person, today: day).employment.find { it.fact == "started" }&.since
+        end
+      end
+      assert_equal 1, started.compact.uniq.size, "the drawer shows one unbroken spell, today and tomorrow"
+      assert_equal %w[PersonLeft PersonReturned],
+                   in_tenant { OrgUnitActivity.where(unit_id: nil, subject: "status:#{@person.id}").order(:position).pluck(:event_type) }
+    end
+
     should "let the HRIS overrule the leaving once a sync adopts their row and says they're employed" do
       in_tenant do
         OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
