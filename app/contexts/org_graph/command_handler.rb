@@ -439,7 +439,7 @@ class OrgGraph::CommandHandler
       raise "They started on #{person.started_on.iso8601}, the earliest leaving date"
     end
 
-    forgotten_through = TenantRetentionSetting.forget_left_on_or_before(ActsAsTenant.current_tenant, [ today, Date.current ].max)
+    forgotten_through = TenantRetentionSetting.forget_left_on_or_before(ActsAsTenant.current_tenant, [ today, OrgGraph::Forgetting.run_on ].max)
     return unless forgotten_through && left_on <= forgotten_through
 
     raise "A leaving that early would be forgotten at once; the earliest leaving date is #{(forgotten_through + 1).iso8601}"
