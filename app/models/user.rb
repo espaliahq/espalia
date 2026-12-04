@@ -132,6 +132,10 @@ class User < ApplicationRecord
   # Raised by {#end_mcp_access!} outside a transaction, where its lock would end at once.
   class NoTransaction < StandardError; end
 
+  # The person a Google sign-in matched has left, or no longer carries its
+  # address, since the lookup.
+  class PersonChanged < StandardError; end
+
   # Revokes the account's MCP grants and tokens and rejects its calls awaiting
   # approval, in every tenant or in one. Takes {CREDENTIALS_LOCK} on the account
   # first, so the revocation queues behind a grant or token insert, and must run
@@ -329,12 +333,15 @@ class User < ApplicationRecord
   # - No User but an admitted Person matches across any tenant → create both User and
   #   the linking TenantUser so the new identity lands in a usable tenant. A
   #   forgotten person rolls both back, and the lookup runs again without them.
+  #   Provisioning locks the person and checks the address again before it
+  #   creates a login.
   # - Otherwise refuse.
   #
   # @param auth [OmniAuth::AuthHash]
   # @param refused [Array<String>] ids of people already found forgotten, left out of the lookup
+  # @param changed [Array<String>] ids of people found changed once already
   # @return [Array(User, nil), Array(nil, Symbol)]
-  def self.from_google_omniauth(auth, refused: [])
+  def self.from_google_omniauth(auth, refused: [], changed: [])
     return [ nil, :invalid_payload ] if auth.blank? || auth.uid.blank? || auth.info&.email.blank?
     return [ nil, :email_unverified ] unless google_email_verified?(auth)
 
@@ -365,11 +372,17 @@ class User < ApplicationRecord
     rescue ActiveRecord::RecordNotUnique
       # A concurrent Google sign-in for the same email won the race;
       # re-resolve and link instead of failing.
-      from_google_omniauth(auth, refused:)
+      from_google_omniauth(auth, refused:, changed:)
     rescue AccountGrants::Aggregate::PersonForgotten, AccountGrants::Aggregate::PersonLeft
       # The account and its membership roll back. Leaving this person out
       # makes each pass try a different one, so the lookup ends.
-      from_google_omniauth(auth, refused: [ *refused, person.id ])
+      from_google_omniauth(auth, refused: [ *refused, person.id ], changed:)
+    rescue PersonChanged
+      # The person may still be found, or another may now carry the address,
+      # so the lookup runs once more. A second change ends it.
+      return [ nil, :no_matching_account ] if changed.include?(person.id)
+
+      from_google_omniauth(auth, refused:, changed: [ *changed, person.id ])
     end
   end
 
@@ -402,10 +415,18 @@ class User < ApplicationRecord
     [ info_flag, raw_flag ].any? { |f| f == true || f == "true" }
   end
 
+  # Locks the person, then creates the login, then links it under the grants
+  # lock, and takes no login's lock before the person's. The person is read
+  # again under that lock, so a change to their address or a leaving that
+  # committed meanwhile is seen before anything is created.
   def self.provision_from_person!(person, auth)
+    address = auth.info.email.to_s.downcase
     transaction do
+      current = ActsAsTenant.with_tenant(person.tenant) { Person.lock.find_by(id: person.id) }
+      raise PersonChanged unless current&.admitted? && current.email.to_s.casecmp?(address)
+
       user = create!(
-        email: auth.info.email.to_s.downcase,
+        email: address,
         password: SecureRandom.hex(24),
         provider: auth.provider,
         uid: auth.uid
