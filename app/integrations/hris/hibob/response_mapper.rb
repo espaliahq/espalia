@@ -193,16 +193,13 @@ class Hris::Hibob::ResponseMapper
   #
   # Reads the level field's path under humanReadable, which
   # (with humanReadable=APPEND) contains the display value of the list item.
-  # me&u's level list uses the ordinal number as the display value.
+  # The tenant's level list uses the ordinal number as the display value.
   #
   # @return [Integer, nil]
   def extract_level_ordinal
     return nil if level_field_id.blank?
 
-    raw = level_label
-    return nil if raw.nil?
-
-    Integer(raw, exception: false)
+    OrgGraph::LevelLabel.ordinal(level_label)
   end
 
   # HiBob returns a list field either nested (`work.department`) or flat

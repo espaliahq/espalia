@@ -13,6 +13,8 @@
 #     def stream_name(tenant) = EventStreamNaming.tenant_account_grants_stream(tenant:)
 #   end
 class TenantStreams::Repository
+  class NoTransaction < StandardError; end
+
   # @param event_store [RubyEventStore::Client]
   def initialize(event_store: Rails.configuration.event_store)
     @event_store = event_store
@@ -49,6 +51,17 @@ class TenantStreams::Repository
     end
   end
 
+  # Takes the lock {#reading_locked} takes, without loading the aggregate,
+  # and holds it until the caller's transaction ends.
+  #
+  # @return [void]
+  # @raise [NoTransaction] outside a transaction, where the lock would end at once
+  def hold
+    raise NoTransaction, "hold must run inside a transaction" unless ActiveRecord::Base.connection.current_transaction.joinable?
+
+    take_lock(current_tenant!)
+  end
+
   # @return [AggregateRoot] the aggregate as it stands, read without the lock
   def load_aggregate
     @repository.load(new_aggregate, stream_name(current_tenant!))
@@ -69,7 +82,9 @@ class TenantStreams::Repository
 
   # The expected version only catches a write between load and store; the
   # lock also holds the no-op checks the aggregate makes, such as a duplicate add.
-  def lock_stream(tenant)
+  def lock_stream(tenant) = take_lock(tenant)
+
+  def take_lock(tenant)
     sql = ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", lock_key(tenant) ])
     ActiveRecord::Base.connection.execute(sql)
   end

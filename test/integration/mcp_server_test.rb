@@ -432,7 +432,9 @@ class McpServerTest < ActionDispatch::IntegrationTest
 
       assert_includes listed.call, "assessment://#{grand_assignment.id}"
 
-      @person.update!(status: "inactive")
+      # Leaving revokes the token; skipping that leaves one that outlived it,
+      # which the per-call check still refuses.
+      @person.update_columns(status: "inactive")
       post_mcp({ jsonrpc: "2.0", id: 303, method: "resources/list" })
 
       assert_response :unauthorized

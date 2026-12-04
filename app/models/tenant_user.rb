@@ -30,13 +30,25 @@ class TenantUser < ApplicationRecord
 
   enum :role, ROLES, default: :member
 
+  # A membership with no person whose login's address names a person who has
+  # left its tenant. Without it, the leaver would keep their access through
+  # it. The unique index on a tenant's addresses means no one admitted there
+  # can hold the same one.
+  LEAVER_ADDRESS = <<~SQL.squish.freeze
+    EXISTS (SELECT 1 FROM users login JOIN people leaver ON LOWER(leaver.email) = LOWER(login.email)
+            WHERE login.id = tenant_users.user_id AND leaver.tenant_id = tenant_users.tenant_id
+              AND leaver.status = 'inactive' AND leaver.forgotten_at IS NULL)
+  SQL
+
   # Memberships whose person the tenant still admits (see Person::ADMITTED),
-  # or that have no person yet. A subquery, never a join: the association's
-  # join would carry the current tenant and drop other tenants' people, and
-  # through an eager_load or joins Rails moves a joined table's conditions
-  # into its ON clause, which would let every membership through.
+  # or that have no person yet and no leaver's address. Subqueries, never a
+  # join: the association's join would carry the current tenant and drop
+  # other tenants' people, and through an eager_load or joins Rails moves a
+  # joined table's conditions into its ON clause, which would let every
+  # membership through.
   scope :admitted, lambda {
-    where(person_id: nil).or(where(person_id: Person.unscoped.where(Person::ADMITTED).select(:id)))
+    where(person_id: nil).where.not(Arel.sql(LEAVER_ADDRESS))
+      .or(where(person_id: Person.unscoped.where(Person::ADMITTED).select(:id)))
   }
 
   validates_uniqueness_to_tenant :user_id
