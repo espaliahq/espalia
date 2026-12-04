@@ -50,6 +50,21 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
     assert_equal (Date.current - 5).iso8601, last_status_event(:brook).data[:effective_on]
   end
 
+  should "keep the membership end of a leaving marked by an admin with no person from being changed back" do
+    account = in_tenant { create(:tenant_user, tenant: @tenant, role: :admin, person: nil, user: create(:user, email: "ops@example.com")) }
+    mark_left(:brook, as: account)
+
+    in_tenant do
+      cause = OrgUnitActivity.find_by!(event_id: last_status_event(:brook).event_id, unit_id: nil)
+      assert_equal [ "status:#{@org[:brook].id}", nil, "Espalia" ], [ cause.subject, cause.actor_id, OrgGraph::ActivityFeed.by(cause) ]
+      ended = OrgUnitActivity.where(event_type: "MembershipEnded", person_id: @org[:brook].id)
+      assert_equal 2, ended.count
+      change_back = OrgGraph::ChangeBackHandler.new(actor: AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person))
+      ended.each { assert_equal OrgGraph::ChangeBackHandler::STATUS, change_back.refusal(it) }
+    end
+    assert_equal [ account.user.id ], status_events(:brook).map { it.data[:marked_by_user_id] }
+  end
+
   context "refusals" do
     should "refuse a unit owner or manager who is neither admin nor editor, with the same words for any id" do
       owner = in_tenant { create(:tenant_user, tenant: @tenant, role: :member, person: owner_of(:platform)) }

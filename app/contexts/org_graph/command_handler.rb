@@ -210,7 +210,7 @@ class OrgGraph::CommandHandler
       raise "This would leave the organisation with no admin. Make someone else an admin first" if row.leaving_ends_every_admin?
 
       written = person.unpublished_events.count
-      person.mark_leaving(provider: ESPALIA, effective_on:, marked_by_id: @actor.person&.id)
+      person.mark_leaving(provider: ESPALIA, effective_on:, **marker)
       Marked.new(on: person.left_on, changed: person.unpublished_events.count > written)
     end
   end
@@ -234,7 +234,7 @@ class OrgGraph::CommandHandler
       raise "A return date can't be after today, #{today.iso8601}" if effective_on > today
       raise "They left on #{person.left_on.iso8601}, the earliest return date" if person.left_on && effective_on < person.left_on
 
-      person.return_to_work(provider: ESPALIA, effective_on:, marked_by_id: @actor.person&.id)
+      person.return_to_work(provider: ESPALIA, effective_on:, **marker)
       Marked.new(on: person.status_changed_on, changed: true)
     end
   end
@@ -451,6 +451,9 @@ class OrgGraph::CommandHandler
     key = "tenant-#{ActsAsTenant.current_tenant.id}/org-graph-markings"
     ActiveRecord::Base.connection.execute(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", key ]))
   end
+
+  # Who marked a leaving or return: their person, or their account when they have none.
+  def marker = @actor.person ? { marked_by_id: @actor.person.id } : { marked_by_user_id: @actor.user&.id }
 
   # Yourself is the actor's own person, or anyone whose reached logins
   # include the actor's, so a login with no person carrying their address counts.

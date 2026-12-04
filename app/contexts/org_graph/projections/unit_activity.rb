@@ -123,7 +123,7 @@ class OrgGraph::Projections::UnitActivity
   end
 
   def status_entries(data)
-    return [] unless data[:marked_by_id]
+    return [] unless data[:marked_by_id] || data[:marked_by_user_id]
 
     [ [ nil, { subject: "status:#{data[:person_id]}", person_id: data[:person_id] } ] ]
   end

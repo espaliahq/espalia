@@ -110,10 +110,10 @@ class OrgGraph::PersonAggregate
   #
   # @param provider [String] one of {PROVIDERS}
   # @param effective_on [Date, String] their leaving date
-  # @param marked_by_id [String, nil] person_id of whoever marked them as left in Espalia
+  # @param marker [Hash] who marked them as left in Espalia: :marked_by_id, or :marked_by_user_id for an account with no person
   # @raise [RuntimeError] unless the person has been recorded
-  def leave(provider:, effective_on:, marked_by_id: nil)
-    move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:, marked_by_id:)
+  def leave(provider:, effective_on:, **marker)
+    move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:, **marker)
   end
 
   # Marks a leaving in Espalia. For someone already left it writes the new
@@ -121,12 +121,12 @@ class OrgGraph::PersonAggregate
   #
   # @param provider [String] one of {PROVIDERS}
   # @param effective_on [Date, String] their leaving date
-  # @param marked_by_id [String, nil] person_id of whoever marked them as left
+  # @param marker [Hash] who marked them as left, as for {#leave}
   # @raise [RuntimeError] unless the person has been recorded
-  def mark_leaving(provider:, effective_on:, marked_by_id: nil)
-    return leave(provider:, effective_on:, marked_by_id:) unless left?
+  def mark_leaving(provider:, effective_on:, **marker)
+    return leave(provider:, effective_on:, **marker) unless left?
 
-    correct_leaving_date(effective_on, provider, marked_by_id:)
+    correct_leaving_date(effective_on, provider, **marker)
   end
 
   # A person the provider stopped returning has left, from the first sync
@@ -177,10 +177,10 @@ class OrgGraph::PersonAggregate
   #
   # @param provider [String] one of {PROVIDERS}
   # @param effective_on [Date, String] their return date
-  # @param marked_by_id [String, nil] person_id of whoever marked them as returned in Espalia
+  # @param marker [Hash] who marked them as returned, as for {#leave}
   # @raise [RuntimeError] unless the person has left or is employed
-  def return_to_work(provider:, effective_on:, marked_by_id: nil)
-    move_status(OrgGraph::Events::PersonReturned, to: "employed", from: %w[left], provider:, effective_on:, marked_by_id:)
+  def return_to_work(provider:, effective_on:, **marker)
+    move_status(OrgGraph::Events::PersonReturned, to: "employed", from: %w[left], provider:, effective_on:, **marker)
   end
 
   # @param title [String, nil] the new title, or nil for none
@@ -495,7 +495,7 @@ class OrgGraph::PersonAggregate
   # Already in the target status, the call writes nothing, unless it repeats the
   # last status event with a different date or provider: a corrected date or a
   # handover, written as a new event rather than lost.
-  def move_status(event_class, to:, from:, provider:, effective_on:, marked_by_id: nil)
+  def move_status(event_class, to:, from:, provider:, effective_on:, **marker)
     ensure_recorded!
     data = provenance(provider, effective_on)
 
@@ -507,16 +507,18 @@ class OrgGraph::PersonAggregate
     end
     ensure_leaves_after_start!(data[:effective_on]) if to == "left"
 
-    apply(event_class.new(data: marked_by_id ? data.merge(marked_by_id:) : data))
+    apply(event_class.new(data: data.merge(marked(**marker))))
   end
 
-  def correct_leaving_date(left_on, provider, marked_by_id: nil)
+  def correct_leaving_date(left_on, provider, **marker)
     data = provenance(provider, left_on)
     return if data[:effective_on] == @left_on
 
     ensure_leaves_after_start!(data[:effective_on])
-    apply(OrgGraph::Events::PersonLeft.new(data: marked_by_id ? data.merge(marked_by_id:) : data))
+    apply(OrgGraph::Events::PersonLeft.new(data: data.merge(marked(**marker))))
   end
+
+  def marked(marked_by_id: nil, marked_by_user_id: nil) = { marked_by_id:, marked_by_user_id: }.compact
 
   def return_date(started_on)
     started_on = normalize_date(started_on, :started_on)
