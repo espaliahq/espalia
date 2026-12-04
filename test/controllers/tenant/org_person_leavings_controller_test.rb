@@ -28,6 +28,7 @@ class Tenant::OrgPersonLeavingsControllerTest < ActionDispatch::IntegrationTest
       get tenant_org_person_path(@org[:brook])
       assert_equal "Mark as left…", control.at_css("summary").text.strip
       assert_equal @tenant.today.iso8601, control.at_css("input#org-person-left-on")["max"]
+      assert_includes control.text, "Correcting the leaving date later doesn't change when they left their teams."
 
       post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: (@tenant.today - 2).iso8601 }
       assert_redirected_to tenant_org_person_path(@org[:brook])

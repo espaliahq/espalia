@@ -641,7 +641,8 @@ access, memberships and cycles, and the activity read shows who marked whom. The
 Someone a projected tenant never recorded is first recorded from their row, as the cut-over
 records it, then left, in one transaction; a refused leaving records nothing. Only someone
 active whom no HRIS carries is recorded this way; anyone else is refused. Marking a leaver
-again with another date corrects the date, whoever wrote the leaving. Both operations return
+again with another date corrects the date, whoever wrote the leaving; the memberships the
+first leaving ended keep their end dates, and the tool and the drawer both say so. Both operations return
 the date the Org Graph now holds, never the one asked for, and say when nothing changed.
 
 A return brings back their access but not their memberships or cycles, and no token from
