@@ -18,11 +18,11 @@ class Operations::OrgGraph::RecordReturn < Operations::Base
     authorize :org_graph, :edit_structure?
   end
 
-  # @return [Hash] `{ person_id, status, effective_on }`
+  # @return [Hash] `{ person_id, status, effective_on, changed }`, read back from the Org Graph after the write
   def perform
     person_id = person_id!(:person_id)
     on = Date.iso8601(effective_on)
-    refusing_as_parameter_errors { person_handler.mark_returned(person_id, effective_on: on) }
-    { person_id:, status: "returned", effective_on: on.iso8601 }
+    marked = refusing_as_parameter_errors { person_handler.mark_returned(person_id, effective_on: on) }
+    { person_id:, status: "returned", effective_on: marked.on&.iso8601, changed: marked.changed }
   end
 end

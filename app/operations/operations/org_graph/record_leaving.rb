@@ -22,11 +22,12 @@ class Operations::OrgGraph::RecordLeaving < Operations::Base
     authorize :org_graph, :edit_structure?
   end
 
-  # @return [Hash] `{ person_id, status, effective_on }`
+  # @return [Hash] `{ person_id, status, effective_on, changed }`, read back from the Org Graph after the write
   def perform
     person_id = person_id!(:person_id)
     on = Date.iso8601(effective_on)
-    refusing_as_parameter_errors { person_handler.mark_left(person_id, effective_on: on) }
-    { person_id:, status: "left", effective_on: on.iso8601 }
+    marked = refusing_as_parameter_errors { person_handler.mark_left(person_id, effective_on: on) }
+    held = { person_id:, status: "left", effective_on: marked.on&.iso8601, changed: marked.changed }
+    marked.changed ? held : held.merge(note: "Already marked as left on #{held[:effective_on]}; nothing changed")
   end
 end

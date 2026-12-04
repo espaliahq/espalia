@@ -115,6 +115,19 @@ class OrgGraph::PersonAggregate
     move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:, marked_by_id:)
   end
 
+  # Marks a leaving in Espalia. For someone already left it writes the new
+  # date, whether the date held came from a leaving or from their record.
+  #
+  # @param provider [String] one of {PROVIDERS}
+  # @param effective_on [Date, String] their leaving date
+  # @param marked_by_id [String, nil] person_id of whoever marked them as left
+  # @raise [RuntimeError] unless the person has been recorded
+  def mark_leaving(provider:, effective_on:, marked_by_id: nil)
+    return leave(provider:, effective_on:, marked_by_id:) unless left?
+
+    correct_leaving_date(effective_on, provider, marked_by_id:)
+  end
+
   # A person the provider stopped returning has left, from the first sync
   # that missed them. Someone already left, or never recorded, is left alone,
   # since each sync dates the absence afresh and would otherwise move the
@@ -428,6 +441,9 @@ class OrgGraph::PersonAggregate
   # @return [Date, nil] their latest leaving date, as the stream holds it
   def left_on = @left_on&.then { it.to_date }
 
+  # @return [Date, nil] the date of their latest leaving or return
+  def status_changed_on = @last_status_change&.last&.first&.then { it.to_date }
+
   # Supplies or corrects the start date of someone already recorded. Blank or
   # unchanged writes nothing.
   #
@@ -482,12 +498,12 @@ class OrgGraph::PersonAggregate
     apply(event_class.new(data: marked_by_id ? data.merge(marked_by_id:) : data))
   end
 
-  def correct_leaving_date(left_on, provider)
+  def correct_leaving_date(left_on, provider, marked_by_id: nil)
     data = provenance(provider, left_on)
     return if data[:effective_on] == @left_on
 
     ensure_leaves_after_start!(data[:effective_on])
-    apply(OrgGraph::Events::PersonLeft.new(data: data))
+    apply(OrgGraph::Events::PersonLeft.new(data: marked_by_id ? data.merge(marked_by_id:) : data))
   end
 
   def return_date(started_on)

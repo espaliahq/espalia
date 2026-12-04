@@ -175,6 +175,10 @@ class OrgGraph::CommandHandler
     holder == source ? holder : OrgGraph::StructureAggregate::ESPALIA
   end
 
+  # A leaving or return as the Org Graph holds it after {#mark_left} or
+  # {#mark_returned}: its date, and whether the call wrote it.
+  Marked = Data.define(:on, :changed)
+
   # Marks someone whose employment status Espalia holds as having left, for
   # an admin or Org Graph editor. It writes the same PersonLeft a sync does,
   # so the same handlers end their access, memberships and cycles. Someone
@@ -186,6 +190,7 @@ class OrgGraph::CommandHandler
   #
   # @param person_id [String]
   # @param effective_on [Date] their leaving date
+  # @return [Marked] the leaving date now held, and whether this call wrote it
   # @raise [OrgGraph::Authorization::Refused] for an actor without the right
   # @raise [RuntimeError] with the reason, for anything else it refuses
   def mark_left(person_id, effective_on:)
@@ -203,7 +208,9 @@ class OrgGraph::CommandHandler
       ensure_leaving_date!(person, effective_on)
       raise "This would leave the organisation with no admin. Make someone else an admin first" if row.leaving_ends_every_admin?
 
-      person.leave(provider: ESPALIA, effective_on:, marked_by_id: @actor.person&.id)
+      written = person.unpublished_events.count
+      person.mark_leaving(provider: ESPALIA, effective_on:, marked_by_id: @actor.person&.id)
+      Marked.new(on: person.left_on, changed: person.unpublished_events.count > written)
     end
   end
 
@@ -212,6 +219,7 @@ class OrgGraph::CommandHandler
   #
   # @param person_id [String]
   # @param effective_on [Date] their return date
+  # @return [Marked] the return date now held
   # @raise [OrgGraph::Authorization::Refused] for an actor without the right
   # @raise [RuntimeError] with the reason, for anything else it refuses
   def mark_returned(person_id, effective_on:)
@@ -224,6 +232,7 @@ class OrgGraph::CommandHandler
       raise "They left on #{person.left_on.iso8601}, the earliest return date" if person.left_on && effective_on < person.left_on
 
       person.return_to_work(provider: ESPALIA, effective_on:, marked_by_id: @actor.person&.id)
+      Marked.new(on: person.status_changed_on, changed: true)
     end
   end
 
@@ -419,13 +428,15 @@ class OrgGraph::CommandHandler
 
     ActiveRecord::Base.transaction do
       lock_markings
+      marked = nil
       with_facts(person_id, OrgGraph::PlanReference.new, ESPALIA, :employment_status) do |person|
         row = Person.find_by(id: person_id) or raise "Person not found"
         raise "This person has been forgotten" if person.forgotten? || row.forgotten?
 
-        yield person, row
+        marked = yield person, row
       end
       HrisSyncIssue.check_no_admin
+      marked
     end
   end
 

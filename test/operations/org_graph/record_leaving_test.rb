@@ -15,7 +15,7 @@ class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
   end
 
   should "mark someone as left, today by default, and back again" do
-    assert_equal({ person_id: @org[:brook].id, status: "left", effective_on: @tenant.today.iso8601 },
+    assert_equal({ person_id: @org[:brook].id, status: "left", effective_on: @tenant.today.iso8601, changed: true },
                  call(Operations::OrgGraph::RecordLeaving, { person_id: @org[:brook].id }))
     assert_equal "inactive", @org[:brook].reload.status
 
@@ -60,6 +60,27 @@ class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
       assert_equal words, error.message
       assert_equal words, over_mcp(@admin, "org_graph_record_leaving", person_id: person.id)[:message]
     end
+  end
+
+  should "return the leaving the Org Graph holds after a first leaving, a correction and a repeat" do
+    leaver = in_tenant { create(:person, tenant: @tenant) }
+    in_tenant do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .record_person(leaver.id, provider: "espalia", effective_on: Date.current.iso8601,
+                                                        employment_status: "left", left_on: (Date.current - 20).iso8601)
+    end
+    held = ->(person) { in_tenant { OrgGraph::Repository.new.load_person(person.id) }.left_on.iso8601 }
+
+    first = call(Operations::OrgGraph::RecordLeaving, { person_id: @org[:brook].id, effective_on: (Date.current - 3).iso8601 })
+    assert_equal({ status: "left", effective_on: held.(@org[:brook]), changed: true }, first.slice(:status, :effective_on, :changed))
+
+    corrected = call(Operations::OrgGraph::RecordLeaving, { person_id: leaver.id, effective_on: (Date.current - 5).iso8601 })
+    assert_equal({ effective_on: (Date.current - 5).iso8601, changed: true }, corrected.slice(:effective_on, :changed))
+    assert_equal held.(leaver), corrected[:effective_on]
+
+    repeat = call(Operations::OrgGraph::RecordLeaving, { person_id: leaver.id, effective_on: (Date.current - 5).iso8601 })
+    assert_equal({ effective_on: held.(leaver), changed: false, note: "Already marked as left on #{held.(leaver)}; nothing changed" },
+                 repeat.slice(:effective_on, :changed, :note))
   end
 
   should "refuse a date that isn't one" do
