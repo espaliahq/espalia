@@ -1,0 +1,106 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
+  include OrgGraphFixture
+
+  setup do
+    @tenant = create(:tenant, org_graph_people_projected_at: Time.current)
+    @org = build_org_graph(@tenant)
+    in_tenant do
+      @admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant))
+      @editor = create(:tenant_user, tenant: @tenant, org_graph_editor: true, person: create(:person, tenant: @tenant))
+    end
+  end
+
+  should "mark someone as left, today by default, and back again" do
+    assert_equal({ person_id: @org[:brook].id, status: "left", effective_on: @tenant.today.iso8601 },
+                 call(Operations::OrgGraph::RecordLeaving, { person_id: @org[:brook].id }))
+    assert_equal "inactive", @org[:brook].reload.status
+
+    result = call(Operations::OrgGraph::RecordReturn, { person_id: @org[:brook].id, effective_on: @tenant.today.iso8601 })
+
+    assert_equal "returned", result[:status]
+    assert_equal "active", @org[:brook].reload.status
+  end
+
+  should "let an Org Graph editor mark someone as left" do
+    call(Operations::OrgGraph::RecordLeaving, { person_id: @org[:brook].id }, as: @editor)
+
+    assert_equal "inactive", @org[:brook].reload.status
+  end
+
+  should "give the handler's reason as a parameter error" do
+    error = assert_raises(Operations::Base::ParameterError) do
+      call(Operations::OrgGraph::RecordReturn, { person_id: @org[:brook].id })
+    end
+
+    assert_equal "They haven't left", error.message
+  end
+
+  should "refuse a date that isn't one" do
+    assert_raises(Operations::Base::ParameterError, match: /effective_on must be a date/) do
+      call(Operations::OrgGraph::RecordLeaving, { person_id: @org[:brook].id, effective_on: "soon" })
+    end
+  end
+
+  context "a unit owner and a manager who are neither admin nor editor" do
+    setup do
+      in_tenant do
+        @owner = create(:tenant_user, tenant: @tenant, person: owner_of(:platform))
+        @manager = create(:tenant_user, tenant: @tenant, person: manager_of(:brook))
+      end
+    end
+
+    should "be refused by both operations, in the same words for a real id and an unknown one" do
+      messages = [ @owner, @manager ].product([ Operations::OrgGraph::RecordLeaving, Operations::OrgGraph::RecordReturn ],
+                                             [ @org[:brook].id, SecureRandom.uuid_v7 ]).map do |actor, operation, id|
+        assert_raises(Pundit::NotAuthorizedError) { call(operation, { person_id: id }, as: actor) }.message
+      end
+
+      assert_equal 1, messages.uniq.size
+      assert_equal "active", @org[:brook].reload.status
+    end
+
+    should "be refused over MCP, in the same words for a real id and an unknown one" do
+      errors = [ @owner, @manager ].product(%w[org_graph_record_leaving org_graph_record_return],
+                                            [ @org[:brook].id, SecureRandom.uuid_v7 ]).map do |actor, tool, id|
+        over_mcp(actor, tool, person_id: id)
+      end
+
+      assert errors.all?, "every call is refused"
+      assert_match(/not authorized/i, errors.first[:message])
+      assert_equal 1, errors.map { it.except(:data) }.uniq.size
+      assert_equal "active", @org[:brook].reload.status
+    end
+  end
+
+  private
+
+  def in_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
+
+  def context_for(tenant_user) = AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: tenant_user.person)
+
+  def call(operation, params, as: @admin) = in_tenant { operation.call(context: context_for(as), params:) }
+
+  def over_mcp(actor, tool, **arguments)
+    payload = { "jsonrpc" => "2.0", "id" => 1, "method" => "tools/call",
+                "params" => { "name" => tool, "arguments" => arguments.stringify_keys } }
+    in_tenant { Mcp::RequestHandler.new(context: context_for(actor), scopes: %w[read write]).call(payload)[:error] }
+  end
+
+  def owner_of(unit)
+    person = create(:person, tenant: @tenant)
+    OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).add_unit_owner(@org[unit], person.id, effective_on: Date.current)
+    person
+  end
+
+  def manager_of(person)
+    manager = create(:person, tenant: @tenant)
+    OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                            .change_manager(@org[person].id, manager.id, provider: "espalia", effective_on: Date.current)
+    @org[person].update_columns(manager_id: manager.id)
+    manager
+  end
+end

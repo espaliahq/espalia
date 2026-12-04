@@ -1,0 +1,27 @@
+{
+  "name": "org_graph_record_return",
+  "description": "Mark someone who left as having returned, on effective_on (today by default), which can't be before the day they left or after today. Only for someone whose employment status Espalia holds. Their access comes back; their units and cycles don't. Refused for someone who hasn't left or has been forgotten. Admins and Org Graph editors only.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "effective_on": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "person_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "person_id"
+    ],
+    "additionalProperties": false
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false
+  },
+  "approval": "mcp_client"
+}
