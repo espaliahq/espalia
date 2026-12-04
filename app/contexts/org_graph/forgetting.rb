@@ -400,37 +400,16 @@ class OrgGraph::Forgetting
   end
 
   # A person's link can't change while their row is held, so these are the
-  # logins the grants lock will unlink, with those {#end_unlinked_logins} ends.
+  # logins the grants lock will unlink, with those
+  # {PersonlessMemberships#end!} ends: once the address is erased nothing would
+  # tie them to the leaver.
   def lock_logins(person)
     User.where(id: TenantUser.where(person_id: person.id).where.not(user_id: nil).select(:user_id))
-      .or(User.where(id: unlinked_logins(person.email).select(:user_id)))
+      .or(User.where(id: personless.carrying(person.email).select(:user_id)))
       .order(:id).lock(User::CREDENTIALS_LOCK).to_a
   end
 
-  # Memberships with no person whose login carries the person's address.
-  # Once the address is erased nothing would tie them to the leaver, and
-  # they would be admitted again.
-  def unlinked_logins(address)
-    return TenantUser.none if address.blank?
-
-    TenantUser.where(person_id: nil).where.not(user_id: nil)
-      .where(user_id: User.where("LOWER(email) = ?", address.downcase).select(:id))
-  end
-
-  # Ends those memberships as the person's own are ended, under the grants
-  # lock. An admin among them may leave the tenant none, which the no_admin
-  # issue reports; it never holds off the forgetting.
-  def end_unlinked_logins(address, locked, now)
-    memberships = unlinked_logins(address).pluck(:id, :user_id, :role)
-    logins = memberships.map(&:second)
-    raise AccountsChanged unless (logins - locked.map(&:id)).empty?
-    return [] if memberships.empty?
-
-    TenantUser.where(id: memberships.map(&:first)).update_all(user_id: nil, slack_user_id: nil, forgotten_at: now, updated_at: now)
-    locked.select { logins.include?(it.id) }.each { close_login(it) }
-    HrisSyncIssue.check_no_admin if memberships.any? { it.third == "admin" }
-    logins
-  end
+  def personless = @personless ||= PersonlessMemberships.new(@tenant)
 
   def erase_identifiers(person, locked)
     now = Time.current
@@ -444,30 +423,15 @@ class OrgGraph::Forgetting
     raise AccountsChanged unless (logins - locked.map(&:id)).empty?
 
     TenantUser.where(id: accounts).update_all(user_id: nil, slack_user_id: nil, forgotten_at: now, updated_at: now)
-    locked.select { logins.include?(it.id) }.each { close_login(it) }
-    logins += end_unlinked_logins(address, locked, now)
+    locked.select { logins.include?(it.id) }.each { personless.close_login(it) }
+    personless.end!(address, locked, now:)
     ActiveRecord.after_all_transactions_commit { ApplicationCable::Connection.disconnect_nonmembers(logins) }
+  rescue PersonlessMemberships::LoginAppeared
+    raise AccountsChanged
   rescue AccountGrants::Aggregate::LastAdmin
     # Raised inside erase's transaction, so it rolls back everything before
     # it: the scrubs, the events, the plan keys and the role reconcile.
     raise LastAdmin
-  end
-
-  # A login that is still a member of another tenant, or a global admin,
-  # keeps its password, address and sessions and loses only this tenant's MCP
-  # access. Any other login gets new credentials and a cleared address.
-  def close_login(account)
-    if account.global_admin? || member_elsewhere?(account)
-      account.end_mcp_access!(tenant: @tenant)
-    else
-      account.clear_identity!
-    end
-  end
-
-  # Does the login still belong anywhere else, left or not? A login that left
-  # another tenant keeps its password, so it can sign in there on return.
-  def member_elsewhere?(account)
-    ActsAsTenant.without_tenant { account.tenants_including_left.where.not(id: @tenant.id).exists? }
   end
 
   # Their own inbox in this tenant. A login still a member elsewhere keeps
