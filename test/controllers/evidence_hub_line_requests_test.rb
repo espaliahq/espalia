@@ -85,6 +85,7 @@ class EvidenceHubLineRequestsTest < ActionDispatch::IntegrationTest
     follow_redirect! while response.redirect?
 
     assert_response :success
+    assert_equal evidence_conversation_path(@report.id), path
     assert_select "##{@pending.dom_id}", count: 0
     assert_select "##{@declined.dom_id}", count: 0
     assert_no_match(/I haven't worked with Alex this quarter/, response.body)

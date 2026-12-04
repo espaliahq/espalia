@@ -54,6 +54,13 @@ class EvidenceDeclineAudienceTest < ActionDispatch::IntegrationTest
 
   should "name the managers when someone active sits above a manager who has left" do
     ActsAsTenant.with_tenant(@tenant) do
+      @manager.update!(manager: create(:person, tenant: @tenant, name: "Casey Skip"), status: "inactive")
+    end
+    assert_equal "Alex Report and their managers will see your reason.", audience_for(ask(from: @report, about: @report))
+  end
+
+  should "name the managers when someone active sits above a forgotten manager" do
+    ActsAsTenant.with_tenant(@tenant) do
       skip_level = create(:person, tenant: @tenant, name: "Casey Skip")
       @manager.update!(manager: skip_level)
       @manager.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
@@ -86,11 +93,13 @@ class EvidenceDeclineAudienceTest < ActionDispatch::IntegrationTest
     sign_in outsider_user
 
     post decline_evidence_request_path(request), params: { evidence_request: { reason: "Not me." } }
+    assert_response :redirect
     assert_equal "pending", ActsAsTenant.with_tenant(@tenant) { request.reload.status }
 
     get evidence_conversation_path(request.requested_by_id)
     follow_redirect! while response.redirect?
     assert_response :success
+    assert_equal evidence_conversation_path(@report.id), path
     assert_select "##{Views::Evidence::DeclineRequestModal.dom_id_for(request)}", count: 0
   end
 end
