@@ -307,8 +307,9 @@ change's date ([#498](https://github.com/espaliahq/espalia/issues/498)). So the 
 dated before the unit, or its new parent, joined its structure: the day it moved in beneath
 the declaring unit, or was created there, or the later day if it left and came back. The
 refusal names that day, as it does for a move dated before the structure's first
-declaration. While a structure stands withdrawn its units answer to the structure above its
-declaring unit, so a change dated then can't predate that unit joining it. The move must also fit the rules on its date and on every later change,
+declaration. A change that would hold on a day its structure stood withdrawn is refused, and
+the refusal names the day the structure was declared again; dating a change across a
+withdrawal is left for later. The move must also fit the rules on its date and on every later change,
 and the refusal names the day that doesn't fit. The views still show each structure's
 current rules. The move needs the right to change both
 structures, and the refusal names neither. A conversion on a move that crosses no structure
