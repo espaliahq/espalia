@@ -23,9 +23,13 @@
 # spent. On an inclusive basis, funded plus unfunded plus unbooked is the cost
 # read's total, per currency. On a base-only one, a seat takes its saving
 # scaled to its base, and a row's saving is reported at its base share, so
-# funded plus unfunded plus unbooked is base pay plus the forecast's base
-# share; a row's money in a currency it gives no base for counts whole and
-# sets `forecast_on_cost`. A seat no band prices counts in head count and is listed
+# when every row gives a base, funded plus unfunded plus unbooked is base pay
+# plus the forecast's base share. A row that gives no base in a currency is
+# weighed there with on-cost, and a seat books its saving at the seat's own
+# base share: seats at EUR 150,000 base and 165,000 with on-cost book a
+# 55,000 saving as 50,000 off their base. Only what such a row adds, and what
+# no seat takes of its saving, counts whole, on-cost included, and sets
+# `forecast_on_cost`. A seat no band prices counts in head count and is listed
 # under `unpriced`, with no money.
 #
 # Approved is a line's amount, made yearly, over the days its period overlaps
