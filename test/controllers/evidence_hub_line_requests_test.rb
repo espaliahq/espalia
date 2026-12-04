@@ -42,6 +42,14 @@ class EvidenceHubLineRequestsTest < ActionDispatch::IntegrationTest
     assert_select "##{@declined.dom_id}-declined", text: /I haven't worked with Alex this quarter\./
   end
 
+  should "say who was asked in the report's row, never that the manager was" do
+    ActsAsTenant.with_tenant(@tenant) { @pending.update_columns(requested_at: 1.minute.ago) }
+    get evidence_report_conversation_path(@report.id)
+
+    assert_select "[data-testid='conversation-row'][data-person-id='#{@report.id}']", text: /Alex asked Jordan for feedback/
+    assert_select "[data-testid='conversation-row']", text: /asked you/, count: 0
+  end
+
   should "offer the manager nothing to do with them" do
     get evidence_report_conversation_path(@report.id)
 
