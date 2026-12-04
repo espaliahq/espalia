@@ -1,6 +1,6 @@
 {
   "name": "assessments_decline_evidence_request",
-  "description": "Decline a pending feedback / evidence request.",
+  "description": "Decline a pending feedback / evidence request. The requester reads the reason; when they asked about themselves, so does everyone above them in their manager line.",
   "inputSchema": {
     "type": "object",
     "properties": {

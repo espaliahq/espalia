@@ -317,7 +317,12 @@ recently active first, beside the open thread. It replaced a single scroll of
   about them, the answers to their requests, and feedback about their reports
   from someone else. A report's own notes appear only while they carry a
   pending suggestion, so a manager's report thread isn't a copy of the
-  assessment.
+  assessment. The report thread also holds the requests a report in the
+  viewer's line made about themselves (`EvidenceRequestPolicy#show?`), with
+  any reply or decline reason. The viewer can't act on a request or a
+  decline reason, and neither marks the thread as owing or waiting. A reply
+  still unplaced is feedback about the report, so the viewer can place it,
+  and it marks the thread as owing like any other.
 - **"Their reports" follow the My feedback / My team / My whole org switch**
   in "Needs you" (`Evidence::Conversations` `scope:`), in both groups; what
   the viewer wrote or asked shows in each. A thread URL that its scope doesn't
@@ -695,12 +700,17 @@ the response lands pre-linked to it.
   `Operations::Assessments::RequestEvidence` once per `requestee_ids[]` entry (shared
   message + due), flashing a per-batch summary ("Sent to N people · Skipped M"). MCP
   parity is preserved — the op is unchanged; multi-send is a web convenience.
-- **Visibility is disclosed to the requestee** before they write a word: the open
-  incoming request in its thread and the respond modal both state the response will be visible
-  to the assessee, their managers, and workspace admins (the `EvidencePolicy` view
-  rules). Skipped when the requestee IS the assessee. Keep the copy in the two
-  surfaces (`ConversationMessage#respond_actions` / `ModalForm#visibility_note`) in
-  step with the policy if view rules ever change.
+- **Visibility is disclosed to the requestee** before they write a word. The open
+  incoming request in its thread says "Your response is added to X's assessment. X,
+  their managers or their delegates and workspace admins can read it", and the respond
+  modal says "Your feedback will be added to X's assessment. X, their managers or their
+  delegates and workspace admins can read it" (the `EvidencePolicy` view rules). Skipped
+  when the requestee IS the assessee. The thread composer ("Not a private chat. When you
+  give feedback, the person it's about, …") and the Slack feedback modal ("Your feedback
+  is added to their assessment. The person, …") carry the same sentence. Keep the copy
+  in these surfaces (`ConversationMessage#respond_actions`, `ModalForm#visibility_note`,
+  `ConversationThread#composer`, `Slack::FeedbackModal`) in step with the policy if view
+  rules ever change.
 
 **Two modal overlays, one `modal` controller.** The assessment screen now hosts both
 the evidence modal and the request modal under the wrapper's single `modal`
