@@ -402,7 +402,7 @@ class TeamPlanning::Baseline
     # @param titles [Integrations::HrisTitleResolution]
     # @return [Integrations::HrisTitleResolution::Target]
     def own_target(titles)
-      ordinal = Integer(planned_or_own(:level), exception: false)
+      ordinal = OrgGraph::LevelLabel.ordinal(planned_or_own(:level))
       return titles.target(title, ordinal) unless planned_level?
 
       own = titles.target(title, ordinal, planned_ordinal: ordinal)

@@ -119,7 +119,7 @@ class OrgGraph::PersonDevelopmentFeed
   end
 
   def place(person_id, stream, held)
-    target = resolution.target(stream.fact(:title), Integer(stream.fact(:level), exception: false))
+    target = resolution.target(stream.fact(:title), OrgGraph::LevelLabel.ordinal(stream.fact(:level)))
     return [] unless target.status == :resolved
 
     role_id = target.role.role_id

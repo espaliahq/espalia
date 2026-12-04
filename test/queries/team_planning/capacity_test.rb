@@ -405,6 +405,14 @@ class TeamPlanning::CapacityTest < ActiveSupport::TestCase
     assert_equal [ @engineer.role_id, @e5.level_id, true ], [ place.role_id, place.level_id, ada.own_level ]
   end
 
+  should "read a zero-padded planned level as decimal" do
+    e8 = as_tenant { create(:framework_level, role_id: @engineer.role_id, ordinal: 8, title: "Principal SWE") }
+    as_tenant { handler.set_change(@plan_id, TeamPlanning::Events::LevelSet, scenario_id: @plan_id, subject_id: @ada.id, end_state: { level: "08" }) }
+
+    place = seat(capacity, @ada.id).places.sole.place
+    assert_equal [ @engineer.role_id, e8.level_id ], [ place.role_id, place.level_id ]
+  end
+
   should "leave a planned level that names no ordinal unresolved, though the title's mapping fixes a level" do
     config = @tenant.hris_config
     config.role_mappings.first.level_ordinal = 5
