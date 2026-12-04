@@ -2094,9 +2094,8 @@ The rules for the carry:
 - **Priced as it emptied.** Each earlier step's leavers use that step's own map: its filled
   FTE, its rate and time to hire at the unit, and the average filled FTE of each of its cost
   centres, priced under the caller's pay view. A rate set only in step 1 still reaches step 2,
-  and a carried day costs
-  what the seat cost in the step it emptied. Capacity divides by the later step's days, as a
-  step's own capacity does.
+  and a carried day costs what the seat cost in the step it emptied. Capacity divides by the
+  later step's days, as a step's own capacity does.
 - **One row per unit.** The carried days join the step's own row for the unit and cost
   centre, so the row's shape is the same. A unit missing from the later step's map keeps its
   id, and cost counts it under no unit, as it would any place outside a live unit.
