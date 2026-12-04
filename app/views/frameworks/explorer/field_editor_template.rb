@@ -5,7 +5,7 @@
 # `field_editor_controller.js` when a pencil is clicked.
 #
 # Before this existed every editable text pre-rendered its own hidden form +
-# textarea + Stimulus mount (374 of each in the seeded me&u edit matrix, a
+# textarea + Stimulus mount (374 of each in a seeded production-sized edit matrix, a
 # third of the frame's bytes). Display markup now carries `data-editor-*`
 # attributes only; this template supplies the shape.
 #
