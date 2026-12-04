@@ -39,8 +39,8 @@ class OrgGraph::Forgetting
   # The tenant turned scheduled forgetting off while a scheduled run was going.
   class ScheduleTurnedOff < StandardError; end
 
-  # The grants lock found an account linked to the person that the erase had
-  # not locked. The erase rolls back rather than lock it out of order.
+  # The grants lock found an account linked to the person, or one carrying
+  # their address, that the erase had not locked. The erase rolls back rather than lock it out of order.
   class AccountsChanged < Refused
     # @param msg [String] what to tell the operator who ran it
     def initialize(msg = "This person's accounts changed while they were being forgotten. " \
@@ -338,7 +338,6 @@ class OrgGraph::Forgetting
                                       requested_by_id:)
         end
         PlanKeyStore.new.destroy_person(person.id)
-        end_unlinked_logins(person, logins)
         erase_identifiers(person, logins)
         true
       end
@@ -404,37 +403,38 @@ class OrgGraph::Forgetting
   # logins the grants lock will unlink, with those {#end_unlinked_logins} ends.
   def lock_logins(person)
     User.where(id: TenantUser.where(person_id: person.id).where.not(user_id: nil).select(:user_id))
-      .or(User.where(id: unlinked_logins(person).select(:user_id)))
+      .or(User.where(id: unlinked_logins(person.email).select(:user_id)))
       .order(:id).lock(User::CREDENTIALS_LOCK).to_a
   end
 
   # Memberships with no person whose login carries the person's address.
   # Once the address is erased nothing would tie them to the leaver, and
   # they would be admitted again.
-  def unlinked_logins(person)
-    return TenantUser.none if person.email.blank?
+  def unlinked_logins(address)
+    return TenantUser.none if address.blank?
 
     TenantUser.where(person_id: nil).where.not(user_id: nil)
-      .where(user_id: User.where("LOWER(email) = ?", person.email.downcase).select(:id))
+      .where(user_id: User.where("LOWER(email) = ?", address.downcase).select(:id))
   end
 
-  # Ends those memberships as {#erase_identifiers} ends the person's own. An
-  # admin among them may leave the tenant none, which the no_admin issue
-  # reports; it never holds off the forgetting.
-  def end_unlinked_logins(person, locked)
-    memberships = unlinked_logins(person).pluck(:id, :user_id, :role)
-    return if memberships.empty?
-
-    now = Time.current
-    TenantUser.where(id: memberships.map(&:first)).update_all(user_id: nil, slack_user_id: nil, forgotten_at: now, updated_at: now)
+  # Ends those memberships as the person's own are ended, under the grants
+  # lock. An admin among them may leave the tenant none, which the no_admin
+  # issue reports; it never holds off the forgetting.
+  def end_unlinked_logins(address, locked, now)
+    memberships = unlinked_logins(address).pluck(:id, :user_id, :role)
     logins = memberships.map(&:second)
+    raise AccountsChanged unless (logins - locked.map(&:id)).empty?
+    return [] if memberships.empty?
+
+    TenantUser.where(id: memberships.map(&:first)).update_all(user_id: nil, slack_user_id: nil, forgotten_at: now, updated_at: now)
     locked.select { logins.include?(it.id) }.each { close_login(it) }
     HrisSyncIssue.check_no_admin if memberships.any? { it.third == "admin" }
-    ActiveRecord.after_all_transactions_commit { ApplicationCable::Connection.disconnect_nonmembers(logins) }
+    logins
   end
 
   def erase_identifiers(person, locked)
     now = Time.current
+    address = person.email
     digest = self.class.digest(@tenant, person.hris_source, person.external_id) if person.external_id.present?
     person.update_columns(name: Person::FORMER_MEMBER, email: nil, external_id: nil, hris_raw_data: nil,
                           forgotten_external_id_digest: digest, forgotten_at: now, updated_at: now)
@@ -445,6 +445,7 @@ class OrgGraph::Forgetting
 
     TenantUser.where(id: accounts).update_all(user_id: nil, slack_user_id: nil, forgotten_at: now, updated_at: now)
     locked.select { logins.include?(it.id) }.each { close_login(it) }
+    logins += end_unlinked_logins(address, locked, now)
     ActiveRecord.after_all_transactions_commit { ApplicationCable::Connection.disconnect_nonmembers(logins) }
   rescue AccountGrants::Aggregate::LastAdmin
     # Raised inside erase's transaction, so it rolls back everything before

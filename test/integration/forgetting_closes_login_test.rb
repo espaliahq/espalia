@@ -275,6 +275,20 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
       assert @leaver.reload.forgotten?
       assert ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.exists?(kind: "no_admin") }
     end
+
+    should "roll the erase back when such a login appears after the locks were taken" do
+      forgetting = OrgGraph::Forgetting.new(@tenant, hris: nil)
+      forgetting.define_singleton_method(:lock_logins) { |*| [] }
+
+      refusal = assert_raises(OrgGraph::Forgetting::Refused) do
+        forgetting.forget(@leaver.id, requested_by: @admin, on: TODAY)
+      end
+
+      assert_instance_of OrgGraph::Forgetting::AccountsChanged, refusal
+      assert_not @leaver.reload.forgotten?
+      assert_equal @stray.id, TenantUser.unscoped.find(@stray_membership.id).user_id
+      assert @stray.reload.valid_password?("old-password-1")
+    end
   end
 
   private
