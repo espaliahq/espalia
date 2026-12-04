@@ -16,7 +16,7 @@ class Operations::TeamPlanning::Forecast < Operations::Base
               "per model. Attrition takes away the seats its leavers leave empty until their time to hire has passed, " \
               "including seats an earlier step's leavers left empty that are still empty in this step, " \
               "counting filled seats only, never an open position, a placeholder or a planned leaver, and priced at " \
-              "the unit's average filled seat as the caller sees pay. These rows are the forecast part of team_planning_cost and team_planning_capacity, beside " \
+              "the average filled seat of its unit and cost centre as the caller sees pay. These rows are the forecast part of team_planning_cost and team_planning_capacity, beside " \
               "their actual part, which means the baseline's figure, not actual pay. " \
               "A row has no id and is not a change: it can't be pinned, cleared, noted or listed among the changes; " \
               "change the rule to change it. The plan's own id, Today, has no period and so no rows. A step with no " \
