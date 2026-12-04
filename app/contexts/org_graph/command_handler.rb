@@ -179,9 +179,10 @@ class OrgGraph::CommandHandler
   # an admin or Org Graph editor. It writes the same PersonLeft a sync does,
   # so the same handlers end their access, memberships and cycles. Someone
   # this tenant hasn't recorded yet is recorded first, from their row, as the
-  # cut-over would. Refused in a tenant whose people the Org Graph doesn't
-  # hold yet, for the actor themselves, for the last admin, and for a date
-  # ahead of today, before their start, or early enough to be forgotten at once.
+  # cut-over would, but only while they are active and carry no HRIS id.
+  # Refused in a tenant whose people the Org Graph doesn't hold yet, for the
+  # actor themselves, for the last admin, and for a date ahead of today,
+  # before their start, or early enough to be forgotten at once.
   #
   # @param person_id [String]
   # @param effective_on [Date] their leaving date
@@ -190,6 +191,9 @@ class OrgGraph::CommandHandler
   def mark_left(person_id, effective_on:)
     marking(person_id) do |person, row|
       unless person.recorded?
+        raise "They aren't in the Org Graph yet; their next sync records them" if row.external_id.present?
+        raise "Their leaving isn't held in the Org Graph, so it can't be changed here" unless row.status == "active"
+
         facts = OrgGraph::PeopleCutover.row_facts(row)
         ensure_provides!(person_id, facts[:provider], *facts.keys)
         person.record(person_id, **facts)

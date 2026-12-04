@@ -50,7 +50,7 @@ class OrgGraphPolicy::PersonRights
     return @status if defined?(@status)
 
     @status = !@person.forgotten? && @policy.edit_structure? && ActsAsTenant.current_tenant.org_graph_people_projected? &&
-              !viewer? && espalia_holds_status? && (@person.status == "active" || leaving_held?)
+              !viewer? && espalia_holds_status? && (recorded? || recordable?)
   end
 
   private
@@ -60,8 +60,12 @@ class OrgGraphPolicy::PersonRights
     @person.id == context.person&.id || @person.reaches_login?(context.user)
   end
 
-  # Someone who left before the Org Graph recorded them has no leaving here to undo.
-  def leaving_held? = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id)).limit(1).to_a.any?
+  def recorded? = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id)).limit(1).to_a.any?
+
+  # Whom a marking records first: someone who left before the Org Graph held
+  # them has no leaving here to change, and an HRIS's next sync records the
+  # people it carries.
+  def recordable? = @person.status == "active" && @person.external_id.blank?
 
   def espalia_holds_status?
     kind = OrgGraph::PersonAggregate::FACT_KINDS.fetch(:employment_status)

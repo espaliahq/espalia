@@ -81,6 +81,21 @@ class Tenant::OrgPersonLeavingsControllerTest < ActionDispatch::IntegrationTest
       assert_equal "inactive", gone.reload.status
     end
 
+    should "offer no control for someone an HRIS carries but the Org Graph hasn't recorded, and refuse a forged post" do
+      carried = ActsAsTenant.with_tenant(@tenant) do
+        create(:person, tenant: @tenant, name: "Ina Moor", external_id: "bob-ina", hris_source: "hibob")
+      end
+
+      get tenant_org_person_path(carried)
+      assert_response :success
+      assert_nil control
+
+      post tenant_org_person_leaving_path(carried), params: { left_on: @tenant.today.iso8601 }
+      follow_redirect!
+      assert_equal "They aren't in the Org Graph yet; their next sync records them", page.at_css("#org-person-alert").text.strip
+      assert_equal "active", carried.reload.status
+    end
+
     should "offer no control for themselves, for someone an HRIS holds, or before the Org Graph holds people" do
       get tenant_org_person_path(@admin.person)
       assert_nil control

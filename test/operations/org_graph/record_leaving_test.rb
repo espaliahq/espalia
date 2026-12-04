@@ -50,6 +50,18 @@ class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
     assert_equal "inactive", gone.reload.status
   end
 
+  should "refuse to mark as left someone the Org Graph would have to record but can't, by the operation and over MCP" do
+    gone = in_tenant { create(:person, tenant: @tenant, status: "inactive") }
+    carried = in_tenant { create(:person, tenant: @tenant, external_id: "bob-carried", hris_source: "hibob") }
+
+    { gone => "Their leaving isn't held in the Org Graph, so it can't be changed here",
+      carried => "They aren't in the Org Graph yet; their next sync records them" }.each do |person, words|
+      error = assert_raises(Operations::Base::ParameterError) { call(Operations::OrgGraph::RecordLeaving, { person_id: person.id }) }
+      assert_equal words, error.message
+      assert_equal words, over_mcp(@admin, "org_graph_record_leaving", person_id: person.id)[:message]
+    end
+  end
+
   should "refuse a date that isn't one" do
     assert_raises(Operations::Base::ParameterError, match: /effective_on must be a date/) do
       call(Operations::OrgGraph::RecordLeaving, { person_id: @org[:brook].id, effective_on: "soon" })

@@ -214,6 +214,23 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal "inactive", @unrecorded.reload.status
     end
 
+    should "refuse someone who has already left, or whom an HRIS carries, and record nothing" do
+      gone = in_tenant { create(:person, tenant: @tenant, status: "inactive") }
+      assert_raises(RuntimeError, match: "Their leaving isn't held in the Org Graph, so it can't be changed here") do
+        mark_left_as(@admin, gone.id, effective_on: Date.current)
+      end
+
+      in_tenant { @unrecorded.update_columns(external_id: "bob-unrecorded", hris_source: "hibob") }
+      assert_raises(RuntimeError, match: "They aren't in the Org Graph yet; their next sync records them") do
+        mark_left_as(@admin, @unrecorded.id, effective_on: Date.current)
+      end
+
+      [ gone, @unrecorded ].each do |person|
+        assert_empty in_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person.id)).to_a }
+      end
+      assert_equal "active", @unrecorded.reload.status
+    end
+
     should "record nothing when the leaving is refused" do
       assert_raises(RuntimeError) { mark_left_as(@admin, @unrecorded.id, effective_on: Date.current + 1) }
 
