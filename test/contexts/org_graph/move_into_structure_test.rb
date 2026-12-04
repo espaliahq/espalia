@@ -73,6 +73,38 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     create_unit("Crew", x, parent_id: hub, on: @today + 6)
   end
 
+  should "refuse a change beneath a structure withdrawn today, dated a day it stood declared" do
+    as_tenant do
+      move_in(on: @today + 1)
+      @admin.withdraw_structure(@payments, conversion: { @group => @squad, @stream => @pod }, effective_on: @today + 3)
+      @system.add_level(SecureRandom.uuid_v7, "Extra", parent_ids: [], top: true, effective_on: @today + 5)
+    end
+    pocket = create_unit("Pocket", @squad, parent_id: @core)
+    nook = create_unit("Nook", @pod, parent_id: pocket)
+
+    refused = "Ledger joined the organisation's structure on #{@today + 3}, so date the change then or later"
+    assert_equal refused, assert_raises(RuntimeError) { create_unit("Crew", @pod, parent_id: @ledger, on: @today + 2) }.message
+    assert_equal refused, assert_raises(RuntimeError) { as_tenant { @admin.move_unit(nook, @ledger, effective_on: @today + 2) } }.message
+  end
+
+  should "count a conversion entry by the type each unit holds today, as a move can't predate a change to one" do
+    lane = SecureRandom.uuid_v7
+    as_tenant do
+      @system.add_level(lane, "Lane", parent_ids: [ @squad ], top: false, effective_on: @today)
+      @admin.change_unit_kind(@till, lane, effective_on: @today + 4)
+    end
+
+    [ { @squad => @group, @pod => @stream }, { @squad => @group, lane => @stream } ].each do |conversion|
+      error = assert_raises(RuntimeError) { move_in(conversion:, on: @today + 2) }
+      assert_equal "Till changed on #{@today + 4}, so date the move then or later", error.message
+    end
+    error = assert_raises(RuntimeError) { move_in(conversion: { @squad => @group, @pod => @stream }, on: @today + 4) }
+    assert_equal "Say what Lane units become", error.message
+
+    move_in(conversion: { @squad => @group, lane => @stream }, on: @today + 4)
+    assert_equal @stream, structure.unit(@till).level_id
+  end
+
   should "refuse a change beneath a nested structure dated before its first declaration, naming that day" do
     x, y = Array.new(2) { SecureRandom.uuid_v7 }
     pocket = create_unit("Pocket", @squad, parent_id: @core)
@@ -102,6 +134,25 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
                                                   { level_id: y2, name: "Y2", parent_level_ids: [ x2 ], top: false } ],
                                         conversion: { @squad => x2, @pod => y2 }, effective_on: @today + 5)
       end
+    end
+
+    should "rebuild, and answer the reads and the taxonomy check, across the withdrawal" do
+      projections = [ OrgGraph::Projections::Structure, OrgGraph::Projections::History, OrgGraph::Projections::UnitActivity ]
+      projections.each do |projection|
+        as_tenant { projection.reset!(tenant: @tenant) }
+        Projections::Replayer.replay(projection_class: projection, tenant: @tenant)
+      end
+      context = admin_context
+
+      as_tenant do
+        assert_equal [ 3, [], [] ], OrgGraph::TaxonomyCheck.new.then { [ it.structures, it.misplaced, it.out_of_order ] }
+        (2..5).each do |offset|
+          Operations::OrgGraph::AsOf.call(context:, params: { date: (@today + offset).iso8601, mode: "full" })
+        end
+        Operations::OrgGraph::ChangesBetween.call(context:, params: { from: @today.iso8601, to: (@today + 6).iso8601, mode: "full" })
+        Operations::OrgGraph::UnitStructure.call(context:, params: { unit_id: @core })
+      end
+      assert_empty structure.misplaced_units
     end
 
     should "be refused, naming the day the structure was declared again" do
