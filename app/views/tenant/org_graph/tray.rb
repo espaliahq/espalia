@@ -8,11 +8,13 @@ class Views::Tenant::OrgGraph::Tray < Views::Base
   ID = "in-no-team"
 
   # @param people [Array<Person>]
+  # @param levels [OrgGraph::PersonLevels] their levels
   # @param unit_id [String, nil] the unit open beside the tray, which a person's drawer closes back to
-  # @param viewer [OrgGraphPolicy::Viewer] whose names open a drawer, and whether titles and HRIS
+  # @param viewer [OrgGraphPolicy::Viewer] whose names open a drawer, and whether titles and
   #   levels show
-  def initialize(people:, viewer:, unit_id: nil)
+  def initialize(people:, levels:, viewer:, unit_id: nil)
     @people = people
+    @levels = levels
     @unit_id = unit_id
     @viewer = viewer
     @editor = viewer.editor?
@@ -45,7 +47,7 @@ class Views::Tenant::OrgGraph::Tray < Views::Base
       else
         span(class: "font-medium text-default") { person.name }
       end
-      details = [ person.job_title.presence, person.hris_level_ordinal && "L#{person.hris_level_ordinal}" ].compact
+      details = [ person.job_title.presence, @levels[person.id] && "L#{@levels[person.id]}" ].compact
       span(class: "text-muted") { details.join(" ") } if @editor && details.any?
     end
   end
