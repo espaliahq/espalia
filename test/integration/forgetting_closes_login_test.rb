@@ -277,6 +277,17 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
       assert ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.exists?(kind: "no_admin") }
     end
 
+    should "take the grants lock a second time for it, and no other lock beyond the forget's own" do
+      grants = "tenant-T/AccountGrants"
+      person = "tenant-T/Person-P"
+
+      locks = locks_taken { forget_due }
+
+      assert_equal [ "N", "tenant-T/TenantSettings", "tenants FOR SHARE", "tenant-T/OrgStructure", person,
+                     "people FOR UPDATE", "users FOR NO KEY UPDATE", person, "plan-keys", grants,
+                     "tenant_users FOR SHARE", grants, "users FOR NO KEY UPDATE", "users FOR NO KEY UPDATE" ], locks
+    end
+
     should "roll the erase back when such a login appears after the locks were taken" do
       forgetting = OrgGraph::Forgetting.new(@tenant, hris: nil)
       forgetting.define_singleton_method(:lock_logins) { |*| [] }
@@ -293,6 +304,23 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  # Each lock taken, in order: an advisory lock by its key, with the tenant
+  # and person ids replaced, or a row lock by its table and strength.
+  def locks_taken(&)
+    locks = []
+    counter = lambda do |*, payload|
+      sql = payload[:sql]
+      if sql.include?("pg_advisory")
+        key = sql[/hashtextextended\('([^']*)'/, 1] || "N"
+        locks << (key.start_with?("plan-keys/") ? "plan-keys" : key.sub(@tenant.id, "T").sub(@leaver.id, "P"))
+      elsif (strength = sql[/FOR (NO KEY |KEY )?(UPDATE|SHARE)/])
+        locks << "#{sql[/FROM "(\w+)"/, 1]} #{strength}"
+      end
+    end
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record", &)
+    locks
+  end
 
   def login(email)
     create(:user, email:, password: "old-password-1", password_confirmation: "old-password-1")

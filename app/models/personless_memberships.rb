@@ -26,17 +26,22 @@ class PersonlessMemberships
       .where(user_id: User.where("LOWER(email) = ?", address.downcase).select(:id))
   end
 
-  # Reads them again and ends them. The caller holds their logins'
-  # {User::CREDENTIALS_LOCK} and then the grants lock, so no link can land on
-  # one meanwhile. An admin among them may leave the tenant none, which the
-  # no_admin issue reports; it never holds the caller off.
+  # Takes the grants lock, then reads them again and ends them, so no link
+  # can land on one meanwhile. The caller must already hold their logins'
+  # {User::CREDENTIALS_LOCK}, as logins are locked before the grants. An
+  # admin among them may leave the tenant none, which the no_admin issue
+  # reports; it never holds the caller off.
   #
   # @param address [String, nil]
   # @param locked [Array<User>] the logins the caller locked
   # @param now [Time]
   # @return [Array<String>] the logins whose membership ended
   # @raise [LoginAppeared] when one of them has a login the caller didn't lock
+  # @raise [User::NoTransaction] outside a transaction
   def end!(address, locked, now: Time.current)
+    raise User::NoTransaction, "end! must run inside a transaction" unless TenantUser.connection.current_transaction.joinable?
+
+    ActsAsTenant.with_tenant(@tenant) { AccountGrants::Repository.new.hold }
     memberships = carrying(address).pluck(:id, :user_id, :role)
     logins = memberships.map(&:second)
     raise LoginAppeared unless (logins - locked.map(&:id)).empty?

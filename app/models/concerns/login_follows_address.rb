@@ -77,13 +77,7 @@ module LoginFollowsAddress
   # lock of the save is one batch in id order.
   def logins_reached_on_save = []
 
-  # Under the grants lock, which a link takes before it writes a membership.
-  def end_left_behind(from, locked)
-    ActsAsTenant.with_tenant(tenant) do
-      AccountGrants::Repository.new.reading_locked { nil }
-      PersonlessMemberships.new(tenant).end!(from, locked)
-    end
-  end
+  def end_left_behind(from, locked) = PersonlessMemberships.new(tenant).end!(from, locked)
 
   def linked_here_to_others
     TenantUser.where(tenant_id:).where.not(person_id: [ id, nil ])

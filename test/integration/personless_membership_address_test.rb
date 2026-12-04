@@ -116,6 +116,12 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
       assert_equal [ @stray.id, own.id ].sort.map { [ "users", it ] }, locks
     end
 
+    should "refuse to end them outside a transaction, where the locks would end at once" do
+      assert_raises(User::NoTransaction) { PersonlessMemberships.new(@tenant).end!(OLD, [ @stray ]) }
+
+      assert_nil TenantUser.unscoped.find(@membership.id).forgotten_at
+    end
+
     should "take the grants lock only when such a membership exists" do
       assert_no_grants_lock { in_tenant { @person.update!(name: "Alice Renamed") } }
 
