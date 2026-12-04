@@ -1,0 +1,249 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# Every writer that takes a person out of admission ends their MCP access at
+# once, and taking them back never revives a token from before.
+class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
+  PROVENANCE = { provider: "hibob", effective_on: "2026-11-01" }.freeze
+
+  setup do
+    @client = Mcp::Application.create!(name: "Client", redirect_uri: "https://client.example/cb", scopes: "read", confidential: false)
+  end
+
+  teardown { ActsAsTenant.current_tenant = nil }
+
+  context "a person saved as having left" do
+    setup do
+      @tenant = create(:tenant)
+      @person = in_tenant { create(:person, tenant: @tenant, email: "pat@example.com") }
+      @account = member(create(:user, email: "pat@example.com"), person: @person)
+      @bystander = member(create(:user, email: "pat+x@example.com"), person: nil)
+    end
+
+    should "end their token at once, and keep it ended once they return" do
+      token = token_for(@account)
+
+      in_tenant { @person.update!(status: "inactive") }
+      assert_predicate token.reload, :revoked?
+
+      in_tenant { @person.update!(status: "active") }
+      assert_predicate token.reload, :revoked?
+      assert_not_predicate token_for(@account), :revoked?
+    end
+
+    should "end the token of a login with no person that carries their address" do
+      stray = member(create(:user, email: "other@example.com"), person: nil)
+      stray.update_columns(email: "Pat@Example.com")
+      token = token_for(stray)
+      bystander = token_for(@bystander)
+
+      in_tenant { @person.update!(status: "inactive") }
+
+      assert_predicate token.reload, :revoked?
+      assert_not_predicate bystander.reload, :revoked?
+    end
+
+    should "end on their return a token that outlived their leaving" do
+      @person.update_columns(status: "inactive")
+      survivor = token_for(@account)
+
+      in_tenant { @person.update!(status: "active") }
+
+      assert_predicate survivor.reload, :revoked?
+    end
+
+    should "leave tokens alone on a save that keeps them admitted" do
+      token = token_for(@account)
+
+      in_tenant { @person.update!(name: "Pat Renamed") }
+
+      assert_not_predicate token.reload, :revoked?
+    end
+
+    should "end the token of a login with no person when a leaver is created with its address" do
+      token = token_for(member(create(:user, email: "gone@example.com"), person: nil))
+
+      in_tenant { create(:person, tenant: @tenant, email: "gone@example.com", status: "inactive") }
+
+      assert_predicate token.reload, :revoked?
+    end
+
+    should "leave alone the token of a login with no person when an arrival is created with its address" do
+      token = token_for(member(create(:user, email: "new@example.com"), person: nil))
+
+      in_tenant { create(:person, tenant: @tenant, email: "new@example.com", status: "active") }
+
+      assert_not_predicate token.reload, :revoked?
+    end
+
+    should "end the token of a login with no person when a leaver's address moves onto it" do
+      stray = token_for(member(create(:user, email: "pat.new@example.com"), person: nil))
+      @person.update_columns(status: "inactive")
+
+      in_tenant { @person.update!(email: "pat.new@example.com") }
+
+      assert_predicate stray.reload, :revoked?
+    end
+
+    should "write nothing on a second revocation" do
+      token = token_for(@account)
+      in_tenant { @person.update!(status: "inactive") }
+      revoked_at = token.reload.revoked_at
+
+      travel 1.minute do
+        ActiveRecord::Base.transaction { in_tenant { @person.end_mcp_access_of_logins! } }
+      end
+
+      assert_equal revoked_at, token.reload.revoked_at
+    end
+  end
+
+  context "the HiBob sync in a tenant it writes the status of" do
+    setup do
+      @tenant = create(:tenant, :with_hibob_config)
+      @employees = JSON.parse(Rails.root.join("test/fixtures/files/hibob/people_search_response.json").read)["employees"]
+      sync(@employees)
+      @tenant.update_columns(org_graph_people_projected_at: nil)
+      @person = in_tenant { Person.find_by!(external_id: "bob-001") }
+      @account = member(create(:user, email: @person.email), person: @person)
+      @token = token_for(@account)
+    end
+
+    should "end the token of a person it reads as inactive, and keep it ended when it takes them back" do
+      sync(@employees.map { it["id"] == "bob-001" ? it.merge("isActive" => false) : it })
+      assert_predicate @token.reload, :revoked?
+
+      sync(@employees)
+      assert_equal "active", @person.reload.status
+      assert_predicate @token.reload, :revoked?
+    end
+
+    should "end the token of a person it no longer returns" do
+      sync(@employees.reject { it["id"] == "bob-001" })
+
+      assert_equal "inactive", @person.reload.status
+      assert_predicate @token.reload, :revoked?
+    end
+  end
+
+  context "the Org Graph, in a tenant it projects" do
+    setup do
+      @tenant = create(:tenant)
+      in_tenant do
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          .claim_facts(OrgGraph::StructureAggregate::FACTS, "hibob", effective_on: "2026-01-01")
+        @person = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-1", email: "sam@example.com")
+      end
+      @tenant.update_columns(org_graph_people_projected_at: Time.current)
+      @account = member(create(:user, email: "sam@example.com"), person: @person)
+    end
+
+    should "end the token on a leaving, inside the transaction that records it" do
+      employ
+      token = token_for(@account)
+      depth = nil
+      outer = ActiveRecord::Base.connection.open_transactions
+      original = Person.instance_method(:end_mcp_access_of_logins!)
+      Person.define_method(:end_mcp_access_of_logins!) do |*args|
+        depth = ActiveRecord::Base.connection.open_transactions
+        original.bind_call(self, *args)
+      end
+
+      sync_person("left", left_on: "2026-10-01")
+
+      assert_operator depth, :>, outer
+      assert_predicate token.reload, :revoked?
+      assert_equal "inactive", @person.reload.status
+    ensure
+      Person.define_method(:end_mcp_access_of_logins!, original) if original
+    end
+
+    should "read the person's logins before the projection writes their status" do
+      employ
+      token = token_for(@account)
+      event = OrgGraph::Events::PersonLeft.new(data: { person_id: @person.id, **PROVENANCE }, metadata: { tenant_id: @tenant.id })
+
+      ActiveRecord::Base.transaction { OrgGraph::SyncHandlers::LeaverMcpAccess.new.call(event) }
+
+      assert_equal "active", @person.reload.status
+      assert_predicate token.reload, :revoked?
+    end
+
+    should "end the token of a person first recorded as already gone" do
+      token = token_for(@account)
+
+      in_tenant do
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          .record_person(@person.id, **PROVENANCE, employment_status: "left")
+      end
+
+      assert_predicate token.reload, :revoked?
+    end
+
+    should "end on their return a token that outlived their leaving" do
+      employ
+      sync_person("left", left_on: "2026-10-01")
+      survivor = token_for(@account)
+
+      sync_person("employed", effective_on: "2026-11-15")
+
+      assert_equal "active", @person.reload.status
+      assert_predicate survivor.reload, :revoked?
+    end
+
+    should "end nothing in a tenant whose people it doesn't project" do
+      employ
+      token = token_for(@account)
+      @tenant.update_columns(org_graph_people_projected_at: nil)
+
+      sync_person("left", left_on: "2026-10-01")
+
+      assert_equal "active", @person.reload.status
+      assert_not_predicate token.reload, :revoked?
+    end
+
+    should "end nothing on a rebuild" do
+      employ
+      sync_person("left", left_on: "2026-10-01")
+      sync_person("employed", effective_on: "2026-11-15")
+      token = token_for(@account)
+
+      OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: OrgGraph::Projections::PeopleColumns, tenant: @tenant)
+
+      assert_equal "active", @person.reload.status
+      assert_not_predicate token.reload, :revoked?
+    end
+  end
+
+  private
+
+  def in_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
+
+  def member(account, person:)
+    in_tenant { create(:tenant_user, tenant: @tenant, user: account, person:) }
+    account
+  end
+
+  def token_for(account)
+    Mcp::AccessToken.create!(application: @client, resource_owner_id: account.id, tenant_id: @tenant.id, scopes: "read", expires_in: 3600)
+  end
+
+  def employ = sync_person("employed")
+
+  def sync_person(status, effective_on: PROVENANCE[:effective_on], **dates)
+    in_tenant do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        .sync_person(@person.id, **PROVENANCE, effective_on:, employment_status: status, **dates)
+    end
+  end
+
+  def sync(employees)
+    adapter = Hris::Hibob::Adapter.new(@tenant)
+    client = Minitest::Mock.new
+    client.expect(:search_people, employees, show_inactive: true)
+    adapter.instance_variable_set(:@client, client)
+    in_tenant { adapter.sync_people }
+  end
+end

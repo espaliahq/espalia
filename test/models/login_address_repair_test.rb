@@ -153,6 +153,14 @@ class LoginAddressRepairTest < ActiveSupport::TestCase
       assert in_tenant { HrisSyncIssue.exists?(kind: "no_admin") }
     end
 
+    should "refuse when the only other admin is a login with no person whose address names a leaver" do
+      in_tenant { create(:person, tenant: @tenant, email: @other_admin.user.email, status: "inactive") }
+
+      assert_equal [ :last_admin ], repair.map(&:outcome)
+
+      assert_equal "first@example.com", @account.reload.email
+    end
+
     should "count an admin whose own login is disputed as unable to sign in" do
       other = @other_admin.user
       @other_admin.update_columns(person_id: in_tenant { create(:person, tenant: @tenant, email: "elsewhere@example.com") }.id)

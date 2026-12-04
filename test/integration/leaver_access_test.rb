@@ -111,7 +111,7 @@ class LeaverAccessTest < ActionDispatch::IntegrationTest
     end
 
     should "get no access in the tenant it left" do
-      approval = call_held_before_leaving
+      approval = call_that_outlived_leaving
       sign_in_with(PASSWORD)
 
       post approve_mcp_approval_path(approval)
@@ -173,11 +173,14 @@ class LeaverAccessTest < ActionDispatch::IntegrationTest
       end
     end
 
-    should "link no one on a web request, and create no other person" do
+    should "refuse a proven password, link no one, and create no other person" do
       assert_no_difference -> { Person.unscoped.count } do
         sign_in_with(PASSWORD)
         get root_path
       end
+
+      assert_redirected_to new_user_session_path
+      assert_not @account.admitted_to?(@tenant)
 
       assert_nil @membership.reload.person_id
       assert_empty Rails.configuration.event_store.read
@@ -228,7 +231,7 @@ class LeaverAccessTest < ActionDispatch::IntegrationTest
     end
 
     should "not reach the leaver's held calls" do
-      approval = call_held_before_leaving
+      approval = call_that_outlived_leaving
 
       get mcp_approval_path(approval)
 
@@ -250,15 +253,17 @@ class LeaverAccessTest < ActionDispatch::IntegrationTest
     ActsAsTenant.with_tenant(@tenant) { @person.update!(status: "inactive") }
   end
 
-  def call_held_before_leaving
-    ActsAsTenant.with_tenant(@tenant) { @person.update!(status: "active") }
+  # Leaving rejects a held call, so this one skips the callback, as one from
+  # before that did.
+  def call_that_outlived_leaving
+    @person.update_columns(status: "active")
     application = mcp_application
     approval = as_mcp_call_by(@account, application, tenant: @tenant) do
       Mcp::PendingApproval.create!(user: @account, tenant: @tenant, client_application: application,
                                    operation_class: "Operations::System::Whoami", arguments: {},
                                    expires_at: 1.hour.from_now)
     end
-    leave!
+    @person.update_columns(status: "inactive")
     approval
   end
 
