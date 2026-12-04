@@ -69,9 +69,13 @@ class OrgGraph::Projections::PeopleColumns
   # ends on. A replay then has nothing to write, so no one passes through an
   # earlier state: a leaver never reads as active. Leaves anyone without a
   # stream, a tenant the sync still writes, and `forgotten_at`, alone.
+  # Locking each person, it stops before the next once the tenant is handed
+  # back to the sync, keeping what it already wrote.
   #
   # @param tenant [Tenant]
   # @param lock [Symbol] one of {LOCKS}
+  # @raise [ArgumentError] when the lock is not one of {LOCKS}, or is
+  #   `:structure_held` and the caller doesn't hold the structure's lock exclusively
   def self.fold!(tenant:, lock:)
     raise ArgumentError, "lock must be one of #{LOCKS.join(', ')}" unless LOCKS.include?(lock)
     return unless tenant.reload.org_graph_people_projected?
