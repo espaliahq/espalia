@@ -1,0 +1,262 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# Marking someone Espalia holds as left, and as back (#700): one PersonLeft
+# or PersonReturned through the same command a sync uses, with the refusals
+# that keep an organisation from locking itself out.
+class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
+  include OrgGraphFixture
+
+  setup do
+    @tenant = create(:tenant, org_graph_people_projected_at: Time.current)
+    @org = build_org_graph(@tenant)
+    in_tenant do
+      @admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant))
+      @editor = create(:tenant_user, tenant: @tenant, role: :member, org_graph_editor: true,
+                                     person: create(:person, tenant: @tenant))
+      @member = create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant))
+    end
+  end
+
+  teardown { ActsAsTenant.current_tenant = nil }
+
+  should "write a PersonLeft from Espalia that names who marked it, and take the person out of admission" do
+    mark_left(:brook, on: Date.current - 3)
+
+    event = last_status_event(:brook)
+    assert_instance_of OrgGraph::Events::PersonLeft, event
+    assert_equal({ provider: "espalia", effective_on: (Date.current - 3).iso8601, marked_by_id: @admin.person.id },
+                 event.data.slice(:provider, :effective_on, :marked_by_id))
+    assert_equal "inactive", @org[:brook].reload.status
+    ended = in_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@org[:brook].id)).of_type(OrgGraph::Events::MembershipEnded).count }
+    assert_equal 2, ended
+  end
+
+  should "let an Org Graph editor mark someone as left" do
+    mark_left(:brook, as: @editor)
+
+    assert_equal @editor.person.id, last_status_event(:brook).data[:marked_by_id]
+  end
+
+  should "write nothing when they already left on that date, and move the date when it differs" do
+    mark_left(:brook, on: Date.current - 3)
+    assert_no_difference -> { status_events(:brook).count } do
+      mark_left(:brook, on: Date.current - 3)
+    end
+
+    mark_left(:brook, on: Date.current - 5)
+
+    assert_equal (Date.current - 5).iso8601, last_status_event(:brook).data[:effective_on]
+  end
+
+  context "refusals" do
+    should "refuse a unit owner or manager who is neither admin nor editor, with the same words for any id" do
+      owner = in_tenant { create(:tenant_user, tenant: @tenant, role: :member, person: owner_of(:platform)) }
+      manager = in_tenant { create(:tenant_user, tenant: @tenant, role: :member, person: manager_of(:brook)) }
+
+      messages = [ owner, manager ].flat_map do |actor|
+        [ @org[:brook].id, SecureRandom.uuid_v7 ].map do |id|
+          assert_raises(OrgGraph::Authorization::Refused) { mark_left_as(actor, id, effective_on: Date.current) }.message
+        end
+      end
+
+      assert_equal 1, messages.uniq.size
+      assert_equal "employed", employment(:brook)
+    end
+
+    should "refuse in a tenant whose people the Org Graph doesn't hold yet" do
+      @tenant.update_columns(org_graph_people_projected_at: nil)
+
+      error = assert_raises(RuntimeError) { mark_left(:brook) }
+
+      assert_equal "This organisation's people aren't held in the Org Graph yet", error.message
+      assert_equal "active", @org[:brook].reload.status
+    end
+
+    should "refuse someone whose employment status an HRIS supplies" do
+      hold_status_in_hibob(:brook)
+
+      error = assert_raises(RuntimeError) { mark_left(:brook) }
+
+      assert_equal "hibob supplies employment_status; change it there", error.message
+    end
+
+    should "refuse the actor themselves, and a login with no person that carries their address" do
+      in_tenant { @admin.person.update!(email: "admin@example.com") }
+      error = assert_raises(RuntimeError) { mark_left_as(@admin, @admin.person.id, effective_on: Date.current) }
+      assert_equal "You can't mark yourself as left", error.message
+
+      stray = in_tenant do
+        create(:tenant_user, tenant: @tenant, role: :admin, person: nil, user: create(:user, email: "brook@example.com"))
+      end
+      in_tenant { @org[:brook].update!(email: "brook@example.com") }
+
+      assert_raises(RuntimeError, match: /yourself/) { mark_left_as(stray, @org[:brook].id, effective_on: Date.current) }
+    end
+
+    should "refuse a date after today, one before they started, and one early enough to be forgotten at once" do
+      assert_raises(RuntimeError, match: /after today, #{Tenant.find(@tenant.id).today.iso8601}/) { mark_left(:brook, on: Date.current + 2) }
+
+      in_tenant do
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                .sync_person(@org[:ada].id, provider: "espalia", effective_on: "2026-02-01",
+                                                            employment_status: "employed", started_on: "2026-02-01")
+      end
+      assert_raises(RuntimeError, match: "They started on 2026-02-01, the earliest leaving date") do
+        mark_left(:ada, on: Date.new(2026, 1, 20))
+      end
+
+      earliest = (Date.current - 7.years + 1).iso8601
+      assert_raises(RuntimeError, match: "the earliest leaving date is #{earliest}") do
+        mark_left(:brook, on: Date.current - 7.years)
+      end
+      assert_equal "employed", employment(:brook)
+    end
+  end
+
+  context "the last admin" do
+    setup do
+      in_tenant do
+        @sole = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant, email: "sole@example.com"))
+        @admin.update!(role: :member)
+      end
+    end
+
+    should "refuse a leaving that leaves no admitted admin" do
+      error = assert_raises(RuntimeError) { mark_left_as(@editor, @sole.person.id, effective_on: Date.current) }
+
+      assert_match(/no admin/, error.message)
+      assert_equal "active", @sole.person.reload.status
+    end
+
+    should "count a login with no person that carries their address as one their leaving ends" do
+      in_tenant do
+        create(:tenant_user, tenant: @tenant, role: :admin, person: nil, user: create(:user, email: "sole@example.com"))
+      end
+
+      assert_raises(RuntimeError, match: /no admin/) { mark_left_as(@editor, @sole.person.id, effective_on: Date.current) }
+    end
+
+    should "let them leave while another admin stays admitted" do
+      in_tenant { create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant)) }
+
+      mark_left_as(@editor, @sole.person.id, effective_on: Date.current)
+
+      assert_equal "inactive", @sole.person.reload.status
+    end
+  end
+
+  context "someone the Org Graph never recorded" do
+    setup do
+      @unrecorded = in_tenant { create(:person, tenant: @tenant, job_title: "Designer") }
+    end
+
+    should "record them from their row as the cut-over would, then leave them, in one write" do
+      mark_left_as(@admin, @unrecorded.id, effective_on: Date.current)
+
+      events = in_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@unrecorded.id)).to_a }
+      assert_equal [ OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonLeft ], events.map(&:class)
+      assert_equal({ provider: "espalia", effective_on: Date.current.iso8601, employment_status: "employed", title: "Designer" },
+                   events.first.data.slice(:provider, :effective_on, :employment_status, :title))
+      assert_equal "inactive", @unrecorded.reload.status
+    end
+
+    should "record nothing when the leaving is refused" do
+      assert_raises(RuntimeError) { mark_left_as(@admin, @unrecorded.id, effective_on: Date.current + 1) }
+
+      assert_empty in_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@unrecorded.id)).to_a }
+    end
+  end
+
+  context "marking them as returned" do
+    setup { mark_left(:brook, on: Date.current - 10) }
+
+    should "write a PersonReturned from Espalia that names who marked it" do
+      mark_returned_as(@admin, @org[:brook].id, effective_on: Date.current)
+
+      event = last_status_event(:brook)
+      assert_instance_of OrgGraph::Events::PersonReturned, event
+      assert_equal [ "espalia", @admin.person.id ], event.data.values_at(:provider, :marked_by_id)
+      assert_equal "active", @org[:brook].reload.status
+    end
+
+    should "refuse someone who hasn't left, a date after today and one before they left" do
+      assert_raises(RuntimeError, match: "They haven't left") { mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current) }
+      assert_raises(RuntimeError, match: /after today/) { mark_returned_as(@admin, @org[:brook].id, effective_on: Date.current + 1) }
+      assert_raises(RuntimeError, match: "the earliest return date") do
+        mark_returned_as(@admin, @org[:brook].id, effective_on: Date.current - 11)
+      end
+    end
+
+    should "refuse someone whose status an HRIS supplies" do
+      hold_status_in_hibob(:brook)
+
+      assert_raises(RuntimeError, match: /hibob supplies employment_status/) do
+        mark_returned_as(@admin, @org[:brook].id, effective_on: Date.current)
+      end
+    end
+
+    should "refuse someone who has been forgotten" do
+      in_tenant do
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                .forget_person(@org[:brook].id, effective_on: Date.current, reason: "request", requested_by_id: @admin.id)
+      end
+
+      assert_raises(RuntimeError, match: "This person has been forgotten") do
+        mark_returned_as(@admin, @org[:brook].id, effective_on: Date.current)
+      end
+    end
+
+    should "refuse a member who is neither admin nor editor" do
+      assert_raises(OrgGraph::Authorization::Refused) { mark_returned_as(@member, @org[:brook].id, effective_on: Date.current) }
+    end
+  end
+
+  private
+
+  def in_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
+
+  def handler(tenant_user)
+    OrgGraph::CommandHandler.new(actor: AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: tenant_user.person))
+  end
+
+  def mark_left(person, on: Date.current, as: @admin) = mark_left_as(as, @org[person].id, effective_on: on)
+
+  def mark_left_as(actor, id, effective_on:) = in_tenant { handler(actor).mark_left(id, effective_on:) }
+
+  def mark_returned_as(actor, id, effective_on:) = in_tenant { handler(actor).mark_returned(id, effective_on:) }
+
+  def status_events(person)
+    in_tenant do
+      Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@org[person].id))
+           .of_type([ OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned ]).to_a
+    end
+  end
+
+  def last_status_event(person) = status_events(person).last
+
+  def employment(person) = in_tenant { OrgGraph::Repository.new.load_person(@org[person].id) }.left? ? "left" : "employed"
+
+  def hold_status_in_hibob(person)
+    in_tenant do
+      @org[person].update_columns(external_id: "bob-#{person}", hris_source: "hibob")
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                       .set_fact_provider("employment_status", "hibob", effective_on: Date.current)
+    end
+  end
+
+  def owner_of(unit)
+    person = create(:person, tenant: @tenant)
+    OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).add_unit_owner(@org[unit], person.id, effective_on: Date.current)
+    person
+  end
+
+  def manager_of(person)
+    manager = create(:person, tenant: @tenant)
+    OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                            .change_manager(@org[person].id, manager.id, provider: "espalia", effective_on: Date.current)
+    @org[person].update_columns(manager_id: manager.id)
+    manager
+  end
+end

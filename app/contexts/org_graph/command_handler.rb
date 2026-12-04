@@ -163,6 +163,51 @@ class OrgGraph::CommandHandler
     with_facts(person_id, OrgGraph::PlanReference.new(**plan), provider, :employment_status) { |person| person.return_to_work(provider:, effective_on:) }
   end
 
+  # Marks someone whose employment status Espalia holds as having left, for
+  # an admin or Org Graph editor. It writes the same PersonLeft a sync does,
+  # so the same handlers end their access, memberships and cycles. Someone
+  # this tenant hasn't recorded yet is recorded first, from their row, as the
+  # cut-over would. Refused in a tenant whose people the Org Graph doesn't
+  # hold yet, for the actor themselves, for the last admin, and for a date
+  # ahead of today, before their start, or early enough to be forgotten at once.
+  #
+  # @param person_id [String]
+  # @param effective_on [Date] their leaving date
+  # @raise [OrgGraph::Authorization::Refused] for an actor without the right
+  # @raise [RuntimeError] with the reason, for anything else it refuses
+  def mark_left(person_id, effective_on:)
+    marking(person_id) do |person, row|
+      unless person.recorded?
+        facts = OrgGraph::PeopleCutover.row_facts(row)
+        ensure_provides!(person_id, facts[:provider], *facts.keys)
+        person.record(person_id, **facts)
+      end
+      raise "You can't mark yourself as left" if row.id == @actor.person&.id || row.reaches_login?(@actor.user)
+
+      ensure_leaving_date!(person, effective_on)
+      raise "This would leave the organisation with no admin. Make someone else an admin first" if row.leaving_ends_every_admin?
+
+      person.leave(provider: ESPALIA, effective_on:, marked_by_id: @actor.person&.id)
+    end
+  end
+
+  # Marks someone {#mark_left} could mark as left, who has left, as back at
+  # work. Their access returns, but no token from before their leaving does.
+  #
+  # @param person_id [String]
+  # @param effective_on [Date] their return date
+  # @raise [OrgGraph::Authorization::Refused] for an actor without the right
+  # @raise [RuntimeError] with the reason, for anything else it refuses
+  def mark_returned(person_id, effective_on:)
+    marking(person_id) do |person, _row|
+      raise "They haven't left" unless person.recorded? && person.left?
+      raise "A return date can't be after today, #{today.iso8601}" if effective_on > today
+      raise "They left on #{person.left_on.iso8601}, the earliest return date" if effective_on < person.left_on
+
+      person.return_to_work(provider: ESPALIA, effective_on:, marked_by_id: @actor.person&.id)
+    end
+  end
+
   # @param person_id [String]
   # @param title [String, nil]
   def change_title(person_id, title, provider:, effective_on:, **plan)
@@ -341,6 +386,35 @@ class OrgGraph::CommandHandler
       @fact_providers = outer
     end
   end
+
+  ESPALIA = OrgGraph::StructureAggregate::ESPALIA
+  private_constant :ESPALIA
+
+  def marking(person_id)
+    authorize_structure!
+    raise "This organisation's people aren't held in the Org Graph yet" unless ActsAsTenant.current_tenant.org_graph_people_projected?
+
+    with_facts(person_id, OrgGraph::PlanReference.new, ESPALIA, :employment_status) do |person|
+      row = Person.find_by(id: person_id) or raise "Person not found"
+      raise "This person has been forgotten" if person.forgotten? || row.forgotten?
+
+      yield person, row
+    end
+  end
+
+  def ensure_leaving_date!(person, left_on)
+    raise "A leaving date can't be after today, #{today.iso8601}" if left_on > today
+    if person.started_on && left_on < person.started_on
+      raise "They started on #{person.started_on.iso8601}, the earliest leaving date"
+    end
+
+    forgotten_through = TenantRetentionSetting.forget_left_on_or_before(ActsAsTenant.current_tenant, [ today, Date.current ].max)
+    return unless forgotten_through && left_on <= forgotten_through
+
+    raise "A leaving that early would be forgotten at once; the earliest leaving date is #{(forgotten_through + 1).iso8601}"
+  end
+
+  def today = ActsAsTenant.current_tenant.today
 
   def leaves_before_start?(left_on, started_on)
     left_on.present? && started_on.present? && left_on.to_date < started_on.to_date
