@@ -22,7 +22,7 @@ class Tenant::HrisTitleMappingsControllerTest < ActionDispatch::IntegrationTest
         assert_redirected_to tenant_integration_path("hris")
         assert_equal "EM", mapping_for("Engineering Manager (EM3)").framework_role_code
         assert_nil mapping_for("Engineering Manager (EM3)").level_ordinal, "blank is each person's level"
-        assert_equal "Mapped “Engineering Manager (EM3)” to EM (each person's level). " \
+        assert_equal "Mapped “Engineering Manager (EM3)” to EM (each person’s level). " \
                      "The next sync moves Vera Renamed from E L3 to EM L3.", flash[:notice]
       end
 

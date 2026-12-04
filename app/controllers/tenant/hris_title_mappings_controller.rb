@@ -52,7 +52,7 @@ class Tenant::HrisTitleMappingsController < ApplicationController
   def mapped_notice(result)
     role = result.dig(:mapping, :framework_role_code)
     level = result.dig(:mapping, :level_ordinal)
-    target = level ? "#{role} L#{level}" : "#{role} (each person's level)"
+    target = level ? "#{role} L#{level}" : "#{role} (each person’s level)"
     people = result[:people]
     moves = people.select { |p| p[:next_sync_assignment] && p[:next_sync_assignment] != p[:current_assignment] }
 

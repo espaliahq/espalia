@@ -568,7 +568,7 @@ class Views::Integrations::HrisView < Views::Base
     if mapping.level_ordinal
       span(class: "font-mono") { "L#{mapping.level_ordinal}" }
     else
-      span(class: "text-xs text-muted") { "from each person's level" }
+      span(class: "text-xs text-muted") { "from each person’s level" }
     end
   end
 

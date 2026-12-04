@@ -71,6 +71,14 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    context "GET /integrations/hris with an HRIS level field" do
+      should "offer each person's level as a mapping's level" do
+        get tenant_integration_path("hris")
+
+        assert_select "#hris-mapping-level option[value='']", text: "From each person’s level"
+      end
+    end
+
     context "GET /integrations/hris without an HRIS level field" do
       setup do
         @tenant.hris_config.level_field_id = nil
