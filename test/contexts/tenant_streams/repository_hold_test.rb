@@ -8,13 +8,14 @@ class TenantStreams::RepositoryHoldTest < ActiveSupport::TestCase
   teardown { @other&.disconnect! }
 
   should "take the lock reading_locked takes, so another connection can't take it meanwhile" do
-    read = advisory_locks { in_transaction { ActsAsTenant.with_tenant(@tenant) { AccountGrants::Repository.new.reading_locked { nil } } } }
-
     held = advisory_locks { in_transaction { ActsAsTenant.with_tenant(@tenant) { AccountGrants::Repository.new.hold } } }
 
     assert_equal 1, held.size
-    assert_equal read, held
     assert_not free_elsewhere?(held.first)
+
+    read = advisory_locks { in_transaction { ActsAsTenant.with_tenant(@tenant) { AccountGrants::Repository.new.reading_locked { nil } } } }
+
+    assert_equal read, held
   end
 
   should "refuse to take the lock outside a transaction" do
