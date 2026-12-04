@@ -316,6 +316,8 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
       sign_in @peer_user
       get evidence_conversation_path(@assessee.id)
       assert_select "[data-conversation-thread-target='composer'] button", text: "Give Alex feedback"
+      assert_select "[data-conversation-thread-target='composer']",
+                    text: /Not a private chat\. When you give feedback, the person it's about, their managers or their delegates and workspace admins can read it\./
 
       forget!(@assessee)
       get evidence_conversation_path(@assessee.id)

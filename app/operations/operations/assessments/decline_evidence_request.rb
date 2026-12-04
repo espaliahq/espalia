@@ -4,7 +4,8 @@
 #
 # Write — :mcp_client.
 class Operations::Assessments::DeclineEvidenceRequest < Operations::Base
-  description "Decline a pending feedback / evidence request."
+  description "Decline a pending feedback / evidence request. The requester reads the reason; when they asked " \
+              "about themselves, so does everyone above them in their manager line."
   category :write
   approval :mcp_client
 

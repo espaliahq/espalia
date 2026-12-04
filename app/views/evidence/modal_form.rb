@@ -196,7 +196,7 @@ class Views::Evidence::ModalForm < Views::Base
 
   # When responding to a request about someone ELSE's assessment, be explicit
   # about who will read the response before the requestee writes it: the
-  # assessee themselves, their manager chain, and workspace admins
+  # assessee themselves, their manager chain, an active rating delegate and workspace admins
   # (EvidencePolicy view rules). Skipped when the requestee IS the assessee —
   # writing on your own assessment needs no warning.
   def visibility_note
@@ -209,7 +209,7 @@ class Views::Evidence::ModalForm < Views::Base
 
     render Components::Kit::Alert.new(tone: :info, size: :sm, role: :note, class: "mb-4",
                                       data: { testid: "visibility-note" }) do
-      "Your feedback will be added to #{assessee}'s assessment — visible to #{assessee}, their managers, and workspace admins."
+      "Your feedback will be added to #{assessee}'s assessment. #{assessee.upcase_first}, their managers or their delegates and workspace admins can read it."
     end
   end
 

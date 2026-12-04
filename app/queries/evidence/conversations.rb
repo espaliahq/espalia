@@ -24,6 +24,10 @@
 # that report, and leaves the rest out. With no reports in view (the "mine"
 # scope, or nobody reporting to the viewer) it is About me: one thread of
 # every message about the viewer.
+#
+# The report group also holds the requests a report in the viewer's line made
+# about themselves, which EvidenceRequestPolicy#show? opens to that line. The
+# viewer reads them only: they owe nothing on them and wait on nothing.
 class Evidence::Conversations
   GROUPS = %w[report person].freeze
   SCOPES = %w[mine team org].freeze
@@ -89,7 +93,7 @@ class Evidence::Conversations
   def all(group: @group)
     group = group == "report" ? "report" : "person"
     (@all ||= {})[group] ||= begin
-      buckets = messages.group_by { |message| key_for(message, group) }
+      buckets = messages(group).group_by { |message| key_for(message, group) }
       buckets.delete(nil)
       buckets.map { |person_id, list| conversation(person_id, list) }.sort_by { |c| [ -c.last_at.to_f, c.person_id ] }
     end
@@ -212,11 +216,11 @@ class Evidence::Conversations
     item.person_id == viewer_id || report?(item.person_id)
   end
 
-  def messages
-    @messages ||= begin
+  def messages(group)
+    (@messages ||= {})[group] ||= begin
       by_id = items.index_by(&:id)
       answered = Set.new
-      asked = requests.flat_map do |request|
+      asked = (group == "report" ? requests + line_requests : requests).flat_map do |request|
         list = [ Message.new(kind: :request, at: request.requested_at, request: request, item: nil) ]
         reply = by_id[request.evidence_id] if request.status == "responded"
         if reply
@@ -235,6 +239,20 @@ class Evidence::Conversations
   def requests
     @requests ||= EvidenceRequest.outgoing_for(viewer_id).or(EvidenceRequest.incoming_for(viewer_id))
       .includes(:requester, :requestee, :assessee).to_a
+  end
+
+  # Requests a report in the viewer's line made about themselves, to anyone
+  # but the viewer. Kept in step with EvidenceRequestPolicy#show? by
+  # test/queries/evidence/conversations_line_requests_test.rb.
+  def line_requests
+    return [] if report_keys.empty?
+
+    @line_requests ||= EvidenceRequest
+      .where(person_id: @viewer.line_below.where(id: report_ids.to_a).select(:id))
+      .where("evidence_requests.requested_by_id = evidence_requests.person_id")
+      .where.not(requestee_person_id: viewer_id)
+      .includes(:requester, :requestee, :assessee).to_a
+      .select { |request| report_keys.include?([ request.person_id, request.framework_id ]) }
   end
 
   def items
