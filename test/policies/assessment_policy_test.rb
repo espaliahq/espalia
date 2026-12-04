@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../support/recorded_manager_helpers"
 
 class AssessmentPolicyTest < ActiveSupport::TestCase
+  include RecordedManagerHelpers
+
   setup do
     @tenant = create(:tenant)
     ActsAsTenant.with_tenant(@tenant) do
@@ -238,6 +241,81 @@ class AssessmentPolicyTest < ActiveSupport::TestCase
     end
   end
 
+  context "with the assessment recorded as having no manager while the row names one" do
+    setup do
+      record_manager(@person, @framework.framework_id, nil)
+      @ctx = manager_context
+    end
+
+    should "give the row's manager no single-manager right" do
+      assert_not policy.create_manager_rating?
+      assert_not policy.rating_participant?
+      assert_not policy.start_exploration?
+      assert_not policy.close_exploration?
+    end
+
+    should "give the row's manager no alignment right at any step" do
+      { "started" => :start_alignment?, "aligning" => :complete_alignment?, "aligned" => :reopen_alignment? }.each do |status, check|
+        enroll(status)
+
+        assert_not policy.public_send(check), "#{check} at #{status}"
+        assert_not policy.create_alignment_rating?, "create_alignment_rating? at #{status}" if status == "aligning"
+      end
+    end
+
+    should "leave the row's manager every read their report has, as their line" do
+      enroll("aligning")
+
+      assert policy.show?
+      assert policy.matrix?
+      assert policy.view_alignment?
+      assert policy.view_lifecycle_reasons?
+      assert policy.delegate_manager_rating?
+    end
+
+    should "leave a skip-level manager every read their report has" do
+      @ctx = skip_level_context
+      enroll("aligning")
+
+      assert policy.show?
+      assert policy.view_alignment?
+      assert_not policy.create_manager_rating?
+    end
+
+    should "give the right back once a manager is recorded again" do
+      record_manager(@person, @framework.framework_id, @manager)
+      enroll("started")
+
+      assert policy.create_manager_rating?
+      assert policy.start_alignment?
+    end
+  end
+
+  context "with the row's manager recorded as the manager" do
+    setup do
+      record_manager(@person, @framework.framework_id, @manager)
+      @ctx = manager_context
+    end
+
+    should "rate and start alignment" do
+      enroll("started")
+
+      assert policy.create_manager_rating?
+      assert policy.start_alignment?
+    end
+  end
+
+  context "with nothing ever recorded" do
+    setup { @ctx = manager_context }
+
+    should "give the row's manager the manager right" do
+      enroll("started")
+
+      assert policy.create_manager_rating?
+      assert policy.start_alignment?
+    end
+  end
+
   # ── Cycle-state-aware predicates ──
   #
   # create_self_rating?, create_manager_rating?, create_alignment_rating?,
@@ -441,6 +519,18 @@ class AssessmentPolicyTest < ActiveSupport::TestCase
 
   def policy
     AssessmentPolicy.new(@ctx, @assignment)
+  end
+
+  def enroll(status)
+    ActsAsTenant.with_tenant(@tenant) do
+      AssessmentCycleProgress.where(person_id: @person.id).delete_all
+      AssessmentCycleEnrollment.where(person_id: @person.id).delete_all
+      AssessmentCycle.where(framework_id: @framework.framework_id).delete_all
+      cycle = create(:assessment_cycle, tenant: @tenant, framework_id: @framework.framework_id)
+      create(:assessment_cycle_enrollment, tenant: @tenant, cycle: cycle, person_id: @person.id, status: "enrolled")
+      create(:assessment_cycle_progress, tenant: @tenant, cycle: cycle, person_id: @person.id,
+        status: status, started_at: Time.current)
+    end
   end
 
   def assessee_context
