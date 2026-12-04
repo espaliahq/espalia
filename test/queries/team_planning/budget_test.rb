@@ -526,6 +526,12 @@ class TeamPlanning::BudgetTest < ActiveSupport::TestCase
     assert_match "no period", error.message
   end
 
+  should "take nothing from a seat with nothing left, dividing by nothing" do
+    seat = Struct.new(:amount, :base, :held).new(0r, 0r, nil)
+
+    assert_equal [ 0r, 0r ], [ false, true ].map { TeamPlanning::Budget::Booked.new(seat, true).take(100r, base: it) }
+  end
+
   context "with a forecast saving" do
     setup do
       as_tenant do
@@ -602,6 +608,29 @@ class TeamPlanning::BudgetTest < ActiveSupport::TestCase
         report = budget
 
         assert_equal({ "EUR" => 80_000r }, of(report, @platform).funded, "Dee has no band, so Brook and Cy take it all, as before")
+        assert_books report
+      end
+    end
+
+    should "give a priced seat whose money is zero none of a saving, leaving what the others can't take unbooked" do
+      with_kinds(Saving) do
+        as_tenant do
+          add_pay_band!(level: @e6, currency: "EUR", period: "year", minimum: 0, midpoint: 0, maximum: 0)
+          dee = create(:person, tenant: @tenant, name: "Dee Quill")
+          people = OrgGraph::CommandHandler.new(actor: SYSTEM)
+          people.record_person(dee.id, **ESPALIA, employment_status: "employed", title: "Software Engineer", level: "6", fte: 1.0,
+                                                  country: "Atlantis", cost_centre: "Platform")
+          people.set_membership(dee.id, @payments, **ESPALIA, allocation: 1.0)
+        end
+        save(30_000)
+        report = budget
+
+        assert_empty report.unpriced, "Dee's band prices them, at nothing"
+        assert_equal({ "EUR" => 80_000r }, of(report, @platform).funded, "Brook and Cy take it all, as before")
+        save(180_000)
+        report = budget
+
+        assert_equal({ "EUR" => -30_000r }, plus(report.totals.unbooked.native), "Dee takes none of what Brook and Cy can't")
         assert_books report
       end
     end

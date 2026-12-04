@@ -85,7 +85,7 @@ class Operations::TeamPlanning::HiringLagTest < ActiveSupport::TestCase
     end
   end
 
-  def budget(as: @admin) = call(Operations::TeamPlanning::Budget, as:, plan_id: @plan_id, scenario_id: @q2)
+  def budget(as: @admin, scenario_id: @q2) = call(Operations::TeamPlanning::Budget, as:, plan_id: @plan_id, scenario_id:)
 
   def natives(figure) = figure[:native].transform_values(&:to_r).reject { |_, amount| amount.zero? }
 
@@ -204,6 +204,17 @@ class Operations::TeamPlanning::HiringLagTest < ActiveSupport::TestCase
     assert_equal parts(report, :planned), parts(report, :scenario), "the total is the plan itself"
   end
 
+  should "leave no unbooked dust on a seat empty all of a step across 29 February" do
+    leap = fork(parent_id: @q3, relation: "then", name: "To mid 2028", ends_on: "2028-06-30")
+    call(UndatedSeat, plan_id: @plan_id, scenario_id: leap, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @unit_id, fte: 1, basis: "new")
+    time_to_hire(730)
+    report = budget(scenario_id: leap)
+
+    assert_equal [ {}, {}, {} ], %i[funded unfunded unbooked].map { natives(report[:total][it]) },
+                 "the lag and the seat both count the step's 639 days out of 365"
+    assert_equal [ 1, "1" ], report[:total][:unfunded].values_at(:positions, :fte)
+  end
+
   context "in the budget" do
     setup do
       @line = ActsAsTenant.with_tenant(@tenant) do
@@ -225,6 +236,19 @@ class Operations::TeamPlanning::HiringLagTest < ActiveSupport::TestCase
       line = budget[:budget_lines].sole
 
       assert_equal [ "24200", [] ], [ line[:approved][:amount], line[:over][:money] ], "the seats cost 48,400 before their lag"
+    end
+
+    should "book a lag on a seat priced at nothing as nothing" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @e6 = create(:framework_level, role_id: @engineer.role_id, ordinal: 6)
+        add_pay_band!(level: @e6, currency: "EUR", period: "year", minimum: 0, midpoint: 0, maximum: 0)
+      end
+      call(UndatedSeat, plan_id: @plan_id, scenario_id: @q2, role_id: @engineer.role_id, level_id: @e6.level_id, unit_id: @unit_id, fte: 1, basis: "new")
+      report = budget
+
+      assert_equal({ "EUR" => 12_400r }, natives(report[:total][:funded]), "the two priced seats, as before")
+      assert_equal [ {}, {} ], [ natives(report[:total][:unfunded]), natives(report[:total][:unbooked]) ]
+      assert_equal [ 3, "3" ], report[:total][:funded].values_at(:positions, :fte)
     end
 
     should "draw nothing for a seat still empty at the step's end" do
