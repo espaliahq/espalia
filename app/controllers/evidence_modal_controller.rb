@@ -23,6 +23,8 @@
 #   respond — provide evidence for an incoming request (content editable);
 #             seeded like :new from the request's cell.
 class EvidenceModalController < ApplicationController
+  include PlainParam
+
   before_action :require_person
 
   # GET /evidence_modal
@@ -41,7 +43,7 @@ class EvidenceModalController < ApplicationController
     authorize PersonFrameworkAssignment, :index?
     entries = recipient_directory.call(params[:q], limit: Assessments::FeedbackRecipients::DEFAULT_LIMIT)
     render Views::Evidence::RecipientCandidatesFrame.new(entries: entries, query: params[:q], return_to: params[:return_to],
-                                                         draft_token: params[:draft_token]),
+                                                         draft_token: plain_param(:draft_token)),
            layout: false
   end
 
@@ -55,8 +57,8 @@ class EvidenceModalController < ApplicationController
     authorize PersonFrameworkAssignment, :index?
     render Views::Evidence::RecipientPickerForm.new(
       suggestions: recipient_directory.suggestions,
-      candidates_url: recipients_evidence_modal_path(return_to: params[:return_to], draft_token: params[:draft_token]),
-      return_to: params[:return_to], draft_token: params[:draft_token]
+      candidates_url: recipients_evidence_modal_path(return_to: params[:return_to], draft_token: plain_param(:draft_token)),
+      return_to: params[:return_to], draft_token: plain_param(:draft_token)
     ), layout: false
   end
 
@@ -79,9 +81,7 @@ class EvidenceModalController < ApplicationController
 
   # A Slack draft the signed-in author is finishing: only theirs, only while open.
   def draft
-    return nil if params[:draft_token].blank?
-
-    FeedbackDraft.open_for(token: params[:draft_token], email: current_user.email)
+    FeedbackDraft.open_for(token: plain_param(:draft_token), email: current_user.email)
   end
 
   def render_edit
