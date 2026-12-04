@@ -25,4 +25,19 @@ namespace :accounts do
     puts "  none" if results.empty?
     abort "#{results.count { it.outcome == :failed }} login(s) failed; the rest are listed above." if results.any? { it.outcome == :failed }
   end
+
+  desc "End the MCP access logins kept in tenants that no longer admit them. Dry unless WRITE=1."
+  task end_leaver_mcp_access: :environment do
+    write = ENV["WRITE"] == "1"
+    results = AuditMetadata.with(acting_via: :system) { LeaverMcpAccessSweep.new(write:).call }
+
+    puts write ? "Ended:" : "Dry run, nothing changed. Would end:"
+    results.group_by(&:outcome).sort.each do |outcome, rows|
+      puts "  #{outcome}: #{rows.size} login(s), #{rows.sum(&:tokens)} live token(s)"
+    end
+    results.each do |row|
+      puts "  #{row.outcome} tenant #{row.tenant_id} login #{row.user_id} (#{row.linked ? 'linked' : 'no person'}): #{row.tokens} token(s)"
+    end
+    puts "  none" if results.empty?
+  end
 end
