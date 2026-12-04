@@ -208,9 +208,9 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
       assert_equal [ nook, @y ], [ structure.unit(crew).parent_id, structure.unit(crew).level_id ]
     end
 
-    should "still refuse a change dated before the inner structure began, without naming the outer withdrawal" do
+    should "name the inner structure's first declaration for a change dated before it" do
       error = assert_raises(RuntimeError) { create_unit("Crew", @x, parent_id: @hub, on: @today + 1) }
-      assert_no_match(/Payments's structure was withdrawn/, error.message)
+      assert_equal "Hub's structure begins on #{@today + 2}, so date the change then or later", error.message
     end
 
     should "name the inner structure's withdrawal when it governed the day of the change" do
@@ -225,6 +225,46 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
 
       error = assert_raises(RuntimeError) { create_unit("Crew", @pod, parent_id: @hub, on: @today + 1) }
       assert_equal "Hub's structure was withdrawn on #{@today + 5}, so date the change then or later", error.message
+    end
+  end
+
+  context "a change dated before a nested structure began, once the structure above it is withdrawn" do
+    setup do
+      @x, @y = Array.new(2) { SecureRandom.uuid_v7 }
+      @hub = create_unit("Hub", @group, parent_id: @payments, on: @today + 1)
+      @den = create_unit("Den", @stream, parent_id: @hub, on: @today + 1)
+      @nook = create_unit("Nook", @stream, parent_id: @hub, on: @today + 1)
+      @pocket = create_unit("Pocket", @squad, parent_id: @core)
+      as_tenant do
+        @admin.declare_structure(@hub, levels: [ { level_id: @x, name: "X", parent_level_ids: [], top: true },
+                                                 { level_id: @y, name: "Y", parent_level_ids: [ @x, @y ], top: true } ],
+                                       conversion: { @stream => @y }, effective_on: @today + 2)
+        @admin.withdraw_structure(@payments, conversion: { @group => @squad }, effective_on: @today + 3)
+      end
+      @refused = "Hub's structure begins on #{@today + 2}, so date the change then or later"
+    end
+
+    should "name that day for a placement beneath the declaring unit" do
+      assert_equal @refused, assert_raises(RuntimeError) { create_unit("Crew", @x, parent_id: @hub, on: @today + 1) }.message
+    end
+
+    should "name that day for a placement beneath a unit inside the structure" do
+      assert_equal @refused, assert_raises(RuntimeError) { create_unit("Crew", @y, parent_id: @den, on: @today + 1) }.message
+    end
+
+    should "name that day for a move inside the structure" do
+      error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@den, @nook, effective_on: @today + 1) } }
+      assert_equal @refused, error.message
+    end
+
+    should "name that day for a move into the structure" do
+      error = assert_raises(RuntimeError) { move_in(unit: @pocket, parent_id: @hub, conversion: { @squad => @y }) }
+      assert_equal @refused, error.message
+    end
+
+    should "name that day for a move out of the structure" do
+      error = assert_raises(RuntimeError) { move_in(unit: @den, parent_id: @core, conversion: { @y => @squad }) }
+      assert_equal @refused, error.message
     end
   end
 
