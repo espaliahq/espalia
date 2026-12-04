@@ -244,6 +244,39 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     assert_equal [ true, true, true ], live_states(credentials)
   end
 
+  context "a login with no person whose address is the leaver's" do
+    setup do
+      @leaver.update_columns(status: "inactive")
+      @stray = login(@leaver.email)
+      @stray_membership = member(@tenant, @stray, person: nil)
+    end
+
+    should "end with the forgetting, so the erased address can't admit it again" do
+      @leaver.update_columns(status: "active")
+      credentials = mcp_credentials(@stray, @tenant)
+      @leaver.update_columns(status: "inactive")
+      assert_not @stray.admitted_to?(@tenant)
+
+      forget_due
+
+      assert @leaver.reload.forgotten?
+      assert_not TenantUser.unscoped.find(@stray_membership.id).user_id
+      assert_not @stray.reload.admitted_to?(@tenant)
+      assert_match(/@forgotten\.invalid\z/, @stray.email)
+      assert_equal [ false, false, false ], live_states(credentials)
+    end
+
+    should "record that the tenant has no admin when it was the only one, and forget all the same" do
+      @stray_membership.update_columns(role: "admin")
+      @admin.tenant_user.update_columns(role: "member")
+
+      forget_due
+
+      assert @leaver.reload.forgotten?
+      assert ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.exists?(kind: "no_admin") }
+    end
+  end
+
   private
 
   def login(email)

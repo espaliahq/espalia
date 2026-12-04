@@ -85,6 +85,25 @@ class LeaverReturnTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "a leaver who is forgotten" do
+    should "leave their address free for a newcomer, who signs in with no admin step" do
+      sync(employees(alice: { "isActive" => false }))
+      member(account_for(ADDRESS), person: nil)
+      forget(@alice)
+      sync([ newcomer("bob-099", ADDRESS) ])
+      arrival = ActsAsTenant.with_tenant(@tenant) { Person.find_by!(external_id: "bob-099") }
+
+      account = arrival.ensure_user!
+      account.update!(password: PASSWORD)
+      sign_in_and_visit(ADDRESS)
+
+      assert_response :success
+      assert_equal arrival.id, ActsAsTenant.with_tenant(@tenant) { TenantUser.find_by!(user: account).person_id }
+      assert_not_equal @alice.id, arrival.id, "the history the forgotten person left keys on their own row"
+      assert_mcp_accepts fresh_token(account)
+    end
+  end
+
   context "MCP with a login that has no person" do
     should "accept an ordinary one's token" do
       account = account_for("contractor@example.com")
