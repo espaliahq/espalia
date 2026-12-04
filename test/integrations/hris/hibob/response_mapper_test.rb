@@ -114,6 +114,18 @@ class Hris::Hibob::ResponseMapperTest < ActiveSupport::TestCase
       assert_nil result[:hris_level_ordinal]
     end
 
+    should "read the level label as a decimal number" do
+      ordinals = [ "08", "010", "8", "Senior" ].map do |label|
+        employee = {
+          "id" => "1", "email" => "a@b.com", "firstName" => "A", "surname" => "B", "isActive" => true,
+          "humanReadable" => { "work" => { "customColumns" => { "column_test_id" => label } } }
+        }
+        Hris::Hibob::ResponseMapper.call(employee, level_field_id: "column_test_id")[:hris_level_ordinal]
+      end
+
+      assert_equal [ 8, 10, 8, nil ], ordinals
+    end
+
     should "return nil ordinal when value is not a valid integer string" do
       employee = {
         "id" => "1", "email" => "a@b.com", "firstName" => "A", "surname" => "B", "isActive" => true,
