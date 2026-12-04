@@ -55,6 +55,11 @@ class OrgGraphPolicy::PersonRights
               !viewer? && espalia_holds_status? && (recorded? || recordable?) && !left_before_starting?
   end
 
+  # Read from their stream, not `people.status`, which a people columns rebuild resets.
+  #
+  # @return [Boolean] whether the Org Graph holds them as left
+  def left? = recorded? && aggregate.left?
+
   private
 
   def viewer?
@@ -63,9 +68,15 @@ class OrgGraphPolicy::PersonRights
   end
 
   # A hire who left before starting is recorded again as a hire, not returned.
-  def left_before_starting? = @person.status != "active" && OrgGraph::Repository.new.load_person(@person.id).left_before_starting?
+  def left_before_starting? = left? && aggregate.left_before_starting?
 
-  def recorded? = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id)).limit(1).to_a.any?
+  def aggregate = @aggregate ||= OrgGraph::Repository.new.load_person(@person.id)
+
+  def recorded?
+    return @recorded if defined?(@recorded)
+
+    @recorded = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id)).limit(1).to_a.any?
+  end
 
   # Whom a marking records first: someone who left before the Org Graph held
   # them has no leaving here to change, and an HRIS's next sync records the

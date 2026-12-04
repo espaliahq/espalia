@@ -207,7 +207,7 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
   end
 
   def status_change
-    if @person.status == "active"
+    if !@rights.left?
       status_form(
         summary: "Mark as left…", field: :left_on, label: "Leaving date", submit: "Mark #{@person.name} as left",
         tone: :danger, method: "post",

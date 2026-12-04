@@ -43,6 +43,15 @@ class Tenant::OrgPersonLeavingsControllerTest < ActionDispatch::IntegrationTest
       assert_equal "active", @org[:brook].reload.status
     end
 
+    should "offer the form for the status the Org Graph holds while the people columns are rebuilt" do
+      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: (@tenant.today - 2).iso8601 }
+      OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant)
+      assert_equal "active", @org[:brook].reload.status
+
+      get tenant_org_person_path(@org[:brook])
+      assert_equal "Mark as returned…", control.at_css("summary").text.strip
+    end
+
     should "say a return on the leaving date is recorded for the next day" do
       post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: @tenant.today.iso8601 }
       get tenant_org_person_path(@org[:brook])
