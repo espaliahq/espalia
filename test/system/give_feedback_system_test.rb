@@ -54,7 +54,7 @@ class GiveFeedbackSystemTest < ApplicationSystemTestCase
     click_selector_with_js_fallback("turbo-frame#evidence-recipients a[data-recipient-row]",
                                     expect_text: "Not sure which capability this speaks to?")
     assert_text "For Priya Patel"
-    assert_text "visible to Priya Patel, their managers, and workspace admins"
+    assert_text "Priya Patel, their managers or their delegates and workspace admins can read it."
     assert_no_selector "[data-link-row]"
 
     # Asserted verbatim, so js_fill_in: a long fill_in types only its ends and can drop its first word.

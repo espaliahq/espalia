@@ -91,7 +91,7 @@ class EvidenceModalControllerTest < ActionDispatch::IntegrationTest
       assert_select "[data-link-row]", count: 0
       assert_select "input[name='evidence[primary_cell]']", count: 0
       assert_select "p", text: /For Author/
-      assert_select "[data-testid='visibility-note']", text: /visible to Author, their managers/
+      assert_select "[data-testid='visibility-note']", text: /Author, their managers or their delegates and workspace admins can read it\./
       assert_select "[data-testid='unplaced-hint']", text: /Author or their manager can place it/
       assert_select "[data-controller='evidence-modal'][data-evidence-modal-allow-unplaced-value='true']"
       assert_select "form[action='/evidence_items']"
@@ -236,7 +236,7 @@ class EvidenceModalControllerTest < ActionDispatch::IntegrationTest
       sign_in @manager_user
       get evidence_modal_path(mode: "respond", request_id: request_id, return_to: "hub")
       assert_response :success
-      assert_match "visible to Author, their managers, and workspace admins", response.body
+      assert_match "Author, their managers or their delegates and workspace admins can read it.", response.body
     end
 
     should "not disclose visibility when the requestee is the assessee" do

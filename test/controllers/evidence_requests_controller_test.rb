@@ -60,7 +60,7 @@ class EvidenceRequestsControllerTest < ActionDispatch::IntegrationTest
       make_request!
       sign_in @peer_user
       get evidence_hub_path
-      assert_match "Your response will be visible to Rep, their managers, and workspace admins", response.body
+      assert_match "Rep, their managers or their delegates and workspace admins can read it.", response.body
     end
 
     context "decline form on an open incoming request" do
