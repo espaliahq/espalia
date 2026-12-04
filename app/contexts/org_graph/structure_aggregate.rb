@@ -1834,7 +1834,7 @@ class OrgGraph::StructureAggregate
   # parent that left first was retyped by its own move, which ensure_joined!
   # dates. A kind change can't reach this: the withdrawal retyped the unit.
   def ensure_not_withdrawn_since!(parent_id, on, until_on: nil)
-    return if parent_id.nil?
+    return if parent_id.nil? || @structure_timelines.each_value.all? { it.last.last }
 
     days = [ on, *structure_change_days(parent_id).select { it > on } ]
            .select { it <= today && (until_on.nil? || it < until_on) }

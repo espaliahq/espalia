@@ -105,6 +105,15 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     assert_equal @stream, structure.unit(@till).level_id
   end
 
+  should "accept a placement and a move dated back beneath a structure never withdrawn" do
+    pocket = create_unit("Pocket", @squad, parent_id: @core)
+    crew = create_unit("Crew", @group, parent_id: @payments, on: @today + 1)
+    as_tenant { @admin.move_unit(pocket, crew, effective_on: @today + 2, conversion: { @squad => @stream }) }
+
+    assert_equal [ crew, @stream ], [ structure.unit(pocket).parent_id, structure.unit(pocket).level_id ]
+    assert_equal @payments, structure.structure_in_force(pocket)
+  end
+
   context "a change dated a day a structure since withdrawn stood declared" do
     setup do
       @pocket = create_unit("Pocket", @squad, parent_id: @core)
