@@ -93,13 +93,15 @@ class OrgGraph::Repository
   # @param shared [Boolean]
   def lock_structure(shared: false) = lock_stream(EventStreamNaming.org_structure_stream, shared:)
 
-  # Whether this connection holds the structure stream's lock, in either mode.
-  # It exists only for {OrgGraph::Authorization#checking_once} to refuse a
-  # caller that never took the lock: never ask it to decide whether to take
-  # one. A query that fails answers no.
+  # Whether this connection holds the structure stream's lock, in either mode
+  # or only exclusively. It exists to refuse a caller that never took the
+  # lock, as {OrgGraph::Authorization#checking_once} and
+  # {OrgGraph::Projections::PeopleColumns.fold!} do: never ask it to decide
+  # whether to take one. A query that fails answers no.
   #
+  # @param exclusively [Boolean]
   # @return [Boolean]
-  def holds_structure_lock?
+  def holds_structure_lock?(exclusively: false)
     # pg_locks shows a bigint key as two oids: classid its high 32 bits, objid
     # its low 32, objsubid 1.
     sql = <<~SQL.squish
@@ -107,6 +109,7 @@ class OrgGraph::Repository
       SELECT EXISTS (
         SELECT 1 FROM pg_locks, stream
         WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted AND objsubid = 1
+          #{"AND mode = 'ExclusiveLock'" if exclusively}
           AND classid::bigint = (stream.key >> 32) & 4294967295 AND objid::bigint = stream.key & 4294967295
       )
     SQL

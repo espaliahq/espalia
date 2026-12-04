@@ -143,6 +143,14 @@ class OrgGraph::Projections::PeopleColumnsTest < ActiveSupport::TestCase
       assert_raises(ArgumentError) { OrgGraph::Projections::PeopleColumns.fold!(tenant: @tenant, lock: :none) }
     end
 
+    should "refuse a fold that says the structure's lock is held when it isn't" do
+      as_tenant { @handler.record_person(@ada.id, **PROVENANCE, employment_status: "employed", title: "Designer") }
+      as_tenant { Person.where(id: @ada.id).update_all(job_title: "Stale") }
+
+      assert_raises(ArgumentError) { OrgGraph::Projections::PeopleColumns.fold!(tenant: @tenant, lock: :structure_held) }
+      assert_equal "Stale", columns(@ada).first
+    end
+
     should "leave a replay with nothing to write" do
       as_tenant { @handler.record_person(@ada.id, **PROVENANCE, employment_status: "left", title: "Designer") }
       as_tenant { Person.where(id: @ada.id).update_all(job_title: "Stale") }

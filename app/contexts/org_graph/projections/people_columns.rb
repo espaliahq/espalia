@@ -77,6 +77,10 @@ class OrgGraph::Projections::PeopleColumns
     return unless tenant.reload.org_graph_people_projected?
 
     ActsAsTenant.with_tenant(tenant) do
+      if lock == :structure_held && !OrgGraph::Repository.new.holds_structure_lock?(exclusively: true)
+        raise ArgumentError, "a fold locking structure_held needs the caller to hold the structure's lock exclusively"
+      end
+
       projection = new
       recorded_person_ids(tenant).sort.each { projection.send(:rewrite, it, lock:) }
     end
