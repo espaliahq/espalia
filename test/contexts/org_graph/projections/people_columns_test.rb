@@ -72,12 +72,55 @@ class OrgGraph::Projections::PeopleColumnsTest < ActiveSupport::TestCase
 
     should "leave someone with no stream alone on reset, since no event would write them back" do
       as_tenant { @handler.record_person(@ada.id, **PROVENANCE, employment_status: "employed", title: "Designer") }
+      as_tenant { Person.where(id: [ @ada.id, @grace.id ]).update_all(job_title: "Stale") }
 
       OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant)
 
       assert_equal [ @ada.id ], OrgGraph::Projections::PeopleColumns.recorded_person_ids(@tenant)
-      assert_nil columns(@ada).first
-      assert_equal "Engineer", columns(@grace).first
+      assert_equal "Designer", columns(@ada).first
+      assert_equal "Stale", columns(@grace).first
+    end
+
+    should "reset each person to what resetting and replaying every event wrote" do
+      as_tenant do
+        @recorded_as_left, @returned, @corrected, @forgotten, @unrecorded = create_list(:person, 5, tenant: @tenant, job_title: "Engineer")
+        @handler.record_person(@ada.id, **PROVENANCE, employment_status: "employed", title: "Designer", manager_id: @grace.id)
+        @handler.change_title(@ada.id, "Junior designer", provider: "espalia", effective_on: "2026-01-01")
+        @handler.record_person(@grace.id, **PROVENANCE, employment_status: "employed", title: "Lead")
+        @handler.record_person(@recorded_as_left.id, **PROVENANCE, employment_status: "left", title: "Analyst", manager_id: @grace.id)
+        @handler.record_person(@returned.id, **PROVENANCE, employment_status: "employed")
+        @handler.leave(@returned.id, provider: "espalia", effective_on: "2026-03-01")
+        @handler.return_to_work(@returned.id, provider: "espalia", effective_on: "2026-04-01")
+        @handler.sync_person(@corrected.id, **PROVENANCE, employment_status: "employed", title: "Tester")
+        @handler.sync_person(@corrected.id, **PROVENANCE, employment_status: "left", left_on: "2026-05-01")
+        @handler.sync_person(@corrected.id, **PROVENANCE, employment_status: "left", left_on: "2026-04-15")
+        @handler.record_person(@forgotten.id, **PROVENANCE, employment_status: "employed", title: "Writer")
+        @handler.leave(@forgotten.id, provider: "espalia", effective_on: "2026-03-01")
+      end
+      forget(@forgotten)
+      live = people_rows
+      assert_equal 2, stream(@corrected).count { it.is_a?(OrgGraph::Events::PersonLeft) }
+      assert_predicate Person.unscoped.find(@forgotten.id), :forgotten?
+
+      reset_and_replay_every_event
+      replayed = people_rows
+      as_tenant { Person.unscoped.where(tenant_id: @tenant.id).update_all(job_title: "Stale", manager_id: nil, status: "active") }
+      OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant)
+
+      assert_equal live, replayed
+      assert_equal replayed.except(@unrecorded.id), people_rows.except(@unrecorded.id)
+      assert_equal [ "Stale", nil, "active", nil ], people_rows.fetch(@unrecorded.id)
+      assert_equal [ "Designer", @grace.id, "active" ], columns(@ada)
+      assert_equal [ "Analyst", @grace.id, "inactive" ], columns(@recorded_as_left)
+    end
+
+    should "leave a replay with nothing to write" do
+      as_tenant { @handler.record_person(@ada.id, **PROVENANCE, employment_status: "left", title: "Designer") }
+      as_tenant { Person.where(id: @ada.id).update_all(job_title: "Stale") }
+
+      Projections::Replayer.replay(projection_class: OrgGraph::Projections::PeopleColumns, tenant: @tenant)
+
+      assert_equal [ "Stale", nil, "inactive" ], columns(@ada)
     end
 
     should "rebuild the same columns from the streams" do
@@ -90,7 +133,6 @@ class OrgGraph::Projections::PeopleColumnsTest < ActiveSupport::TestCase
       before = snapshot_read_models(OrgGraph::Projections::PeopleColumns, @tenant)
 
       OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant)
-      assert_equal [ nil, nil, "active" ], columns(@ada)
       Projections::Replayer.replay(projection_class: OrgGraph::Projections::PeopleColumns, tenant: @tenant)
 
       assert_equal before, snapshot_read_models(OrgGraph::Projections::PeopleColumns, @tenant)
@@ -106,5 +148,32 @@ class OrgGraph::Projections::PeopleColumnsTest < ActiveSupport::TestCase
 
   def columns(person)
     as_tenant { person.reload.slice(*OrgGraph::Projections::PeopleColumns::COLUMNS).values }
+  end
+
+  def people_rows
+    Person.unscoped.where(tenant_id: @tenant.id).pluck(:id, *OrgGraph::Projections::PeopleColumns::COLUMNS, :forgotten_at)
+          .to_h { |id, *values| [ id, values ] }
+  end
+
+  def stream(person)
+    Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person.id, tenant: @tenant)).to_a
+  end
+
+  # What a rebuild wrote before the reset folded each stream: every recorded
+  # person cleared, then every event of the tenant through the live handler.
+  def reset_and_replay_every_event
+    projection = OrgGraph::Projections::PeopleColumns.new
+    as_tenant do
+      Person.where(id: OrgGraph::Projections::PeopleColumns.recorded_person_ids(@tenant)).update_all(job_title: nil, manager_id: nil, status: "active")
+      Rails.configuration.event_store.read.of_type(OrgGraph::Projections::PeopleColumns.handled_events).each do |event|
+        projection.call(event) if event.metadata[:tenant_id] == @tenant.id
+      end
+    end
+  end
+
+  def forget(person)
+    admin = create(:tenant_user, tenant: @tenant, role: :admin)
+    requested_by = AuthorizationContext.new(user: admin.user, tenant_user: admin, person: nil)
+    as_tenant { OrgGraph::Forgetting.new(@tenant, hris: nil).forget(person.id, requested_by:, before_due: true) }
   end
 end

@@ -117,6 +117,10 @@ Use when the rebuild fits comfortably inside the predeploy window (small to medi
 
 **The rebuild is a visible outage window.** Predeploy runs against the production database while the previous release is still serving traffic, and a rebuild starts by truncating the projection's tables. For `person_development/current_assessment` that is every rating, assignment and progress row: for the one to two minutes the replay takes, every assessment in the app reads as empty, then fills back in. Schedule a deploy that rebuilds accordingly, and never leave the variable set — it was once left for four deploys and each one blanked assessments (2026-09-15).
 
+#### Recorded: `org_graph/people_columns` resets to where each stream ends, with no bump
+
+No `CODE_VERSION` bump and no `REBUILD_ON_DEPLOY`. The reset folds each recorded person's stream through the handlers' own code and writes the three columns in one statement, holding the lock a write to that stream takes. Its replay then writes nothing. A rebuild ends on the same columns as before, so nothing needs reprocessing, and one that stops part way leaves every column as the streams have it. The people cut-over writes its columns the same way, without a replay.
+
 #### Recorded: planning inputs stop the catch-up, then drop `updated_by_id` ([#539](https://github.com/espaliahq/espalia/issues/539) a4 and a4b), 2026-11-25
 
 No rebuild and no `CODE_VERSION` bump. a4 changes what commands do, not what the projection writes from an event.

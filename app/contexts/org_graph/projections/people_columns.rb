@@ -53,22 +53,41 @@ class OrgGraph::Projections::PeopleColumns
       OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned ]
   end
 
-  # Clears the projected columns of a cut-over tenant's recorded people, the
-  # ones a replay writes back. Leaves anyone without a stream, and a tenant
-  # the sync still writes, alone.
+  # Writes each recorded person of a cut-over tenant the columns their stream
+  # ends on. A replay then has nothing to write, so no one passes through an
+  # earlier state: a leaver never reads as active. Leaves anyone without a
+  # stream, a tenant the sync still writes, and `forgotten_at`, alone.
   #
   # @param tenant [Tenant]
   def self.reset!(tenant:)
     return unless tenant.reload.org_graph_people_projected?
 
     ActsAsTenant.with_tenant(tenant) do
-      Person.where(tenant_id: tenant.id, id: recorded_person_ids(tenant))
-            .update_all(job_title: nil, manager_id: nil, status: "active")
+      projection = new
+      recorded_person_ids(tenant).sort.each { projection.rewrite(it) }
+    end
+  end
+
+  # Folds the person's stream through the handlers' own {#columns} and writes
+  # the result in one statement, holding the lock a write to the stream
+  # takes, so no event lands between the read and the write.
+  #
+  # @param person_id [String]
+  def rewrite(person_id)
+    ActiveRecord::Base.transaction do
+      OrgGraph::Repository.new.lock_person(person_id)
+      folded = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person_id))
+                    .of_type(self.class.handled_events).each.reduce({}) { |held, event| held.merge(columns(event)) }
+      Person.where(id: person_id).update_all(folded.merge(updated_at: Time.current)) if folded.any?
     end
   end
 
   # @param event [RubyEventStore::Event]
   def call(event)
+    # The reset already wrote where each stream ends. Replaying its events
+    # again would pass through earlier states a stopped replay could leave.
+    return if Projections::Replayer.replay_mode?
+
     tenant = ActsAsTenant.current_tenant
     tenant = Tenant.find(event.metadata[:tenant_id]) unless tenant&.id == event.metadata[:tenant_id]
     # Read the flag from the database: a request's tenant may predate a cut-over.

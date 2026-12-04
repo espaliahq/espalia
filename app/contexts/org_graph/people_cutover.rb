@@ -176,11 +176,7 @@ class OrgGraph::PeopleCutover
     differences.to_h { |column, ids| [ column, ids.sort ] }
   end
 
-  def rebuild
-    OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant)
-    Projections::Replayer.replay(projection_class: OrgGraph::Projections::PeopleColumns, tenant: @tenant,
-                                 event_store: @event_store)
-  end
+  def rebuild = OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant)
 
   def record_unrecorded(on:)
     handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, repository: OrgGraph::Repository.new(event_store: @event_store))
