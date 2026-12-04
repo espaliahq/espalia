@@ -507,7 +507,7 @@ per page from `Shell::PageLayout`; call sites use
 grid drew the same handful of glyphs 758 times in the matrix and 208 times in
 every expanded row.
 
-Measured on the seeded me&u framework (edit matrix, `track=both`), against the
+Measured on a seeded production-sized framework (edit matrix, `track=both`), against the
 post-#379 baseline: **1,222,619 → 946,778 B (−22.6%)**, `data-controller`
 mounts **111 → 0**, `Kit::Dropdown` mounts **38 → 0**, `<svg>` bytes
 **218,515 → ~103,000** (count rises to 1,040 because every cell now has a

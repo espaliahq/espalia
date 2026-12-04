@@ -222,7 +222,7 @@ Turbo JavaScript source bundled by turbo-rails 2.0.23, not assumed):
 Field report ("a few times I have had an error — quit or wait for growthOS to
 respond"): every inline approve/reject dispatched `suggestion:resolved` →
 `matrix#refresh`, a full re-fetch of the edit-mode matrix frame. On the real
-me&u framework that frame measured **7,615,168 B of HTML with 3,338 Stimulus
+production-sized framework that frame measured **7,615,168 B of HTML with 3,338 Stimulus
 controller mounts, 3,206 forms and 2,356 textareas** (every cell pre-rendered
 its hidden inline-edit form — the baseline row of the table below) — each swap costs seconds of main-thread parse +
 controller teardown/connect, and consecutive approvals overlap into Chrome's
@@ -248,7 +248,7 @@ page-unresponsive dialog. Two rules fell out:
 
 **Most of that frame is gone.** The 2026-09-07 edit-mode review turned into a
 run of changes that each took a bite out of it. All figures are
-`GET /frameworks/<me&u>/edit/matrix?track=both`, signed in, on the seeded me&u
+`GET /frameworks/<id>/edit/matrix?track=both`, signed in, on a seeded production-sized
 framework (~38 capabilities, 11 roles × 8 levels, ~995 illustrations) — but
 each row was measured against **its own merge-base**, so they describe steps,
 not a single arithmetic chain:
@@ -304,7 +304,7 @@ is pinned by `test/system/frameworks/matrix_sticky_column_system_test.rb`.
 
 ### 25. The expanded rows are fetched on demand — never render them into the matrix
 
-Measured on the real me&u framework (36 capabilities, 997 illustrations, all
+Measured on a real production-sized framework (36 capabilities, 997 illustrations, all
 roles): the hidden expanded rows were **81% of the edit-mode matrix** (6.2 of
 7.6 MB — 850 example frames and 1,131 "+ Add example" frames, each
 with its own form and Stimulus mount) and 79% of view mode's 1.3 MB, for rows

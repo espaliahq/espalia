@@ -20,7 +20,7 @@ require "test_helper"
 # handler: this measures the view layer, and a fixture this size costs minutes
 # of event writes to build any other way.
 class Frameworks::ExplorerPayloadTest < ActiveSupport::TestCase
-  # Mirrors the seeded me&u framework: 11 roles × 8 levels, 38 capabilities
+  # Mirrors a seeded production-sized framework: 11 roles × 8 levels, 38 capabilities
   # across 6 categories, ~900 illustrations.
   ROLE_COUNT = 11
   LEVEL_COUNT = 8
