@@ -679,6 +679,7 @@ class OrgGraph::StructureAggregate
     seated = parent_id == into ? nil : parent_id
     seat = ->(above_id) { above_id == unit.parent_id ? seated : above_id }
     ensure_restorable!(moved, kind_of, into: kinds_at(into), label: structure_label(into), &seat)
+    ensure_not_withdrawn_since!(parent_id, on)
     ensure_fits_since!(moved.map(&kind_of).uniq, on, structure_unit_id: into) do |rules, label|
       ensure_fits!(moved, into: rules, label:, kind_of:, &seat)
     end
@@ -1336,6 +1337,7 @@ class OrgGraph::StructureAggregate
     on = moved_across_dated!(moved, parent_id, from, into, effective_on)
     seated = parent_id == into ? nil : parent_id
     seat = ->(above_id) { above_id == unit.parent_id ? seated : above_id }
+    ensure_not_withdrawn_since!(parent_id, on)
     conversion = converted_since!(moved, conversion, on, into:, &seat)
 
     apply(OrgGraph::Events::UnitMoved.new(data: {
@@ -1819,11 +1821,44 @@ class OrgGraph::StructureAggregate
       raise "#{rules.kind(level_id).name} can't sit under #{rules.kind(parent_kind).name}"
     end
     raise "A mirrored unit can't sit beneath a unit Espalia holds" if parent && provider != ESPALIA && parent.provider == ESPALIA
+    ensure_not_withdrawn_since!(parent_id, on, until_on:)
     ensure_joined!(unit_id, structure_unit_id, on, until_on:)
     ensure_joined!(parent_id, structure_unit_id, on, until_on:)
 
     ensure_placeable_while_held!(level_id, parent_id, unit_id:, on:, until_on:, structure_unit_id:)
     ensure_declared_by!(structure_unit_id, on)
+  end
+
+  # A withdrawal retyped the units beneath to the rules above it, so a change
+  # can't hold beneath the structure on a day it still stood declared. A
+  # parent that left first was retyped by its own move, which ensure_joined!
+  # dates. A kind change can't reach this: the withdrawal retyped the unit.
+  def ensure_not_withdrawn_since!(parent_id, on, until_on: nil)
+    return if parent_id.nil? || @structure_timelines.each_value.all? { it.last.last }
+
+    days = [ on, *structure_change_days(parent_id).select { it > on } ]
+           .select { it <= today && (until_on.nil? || it < until_on) }
+    withdrawn = @structure_timelines.filter_map do |structure_unit_id, points|
+      withdrawn_on = points.last.first
+      next if points.last.last
+      next unless parent_id == structure_unit_id || (!declared_on?(parent_id, withdrawn_on) && beneath_on?(parent_id, structure_unit_id, withdrawn_on))
+      next unless days.any? { governs_children_on?(structure_unit_id, parent_id, it) }
+
+      [ withdrawn_on, structure_unit_id ]
+    end
+    return if withdrawn.empty?
+
+    withdrawn_on, structure_unit_id = withdrawn.max
+    raise "#{structure_label(structure_unit_id).upcase_first} was withdrawn on #{withdrawn_on}, so date the change then or later"
+  end
+
+  # A parent declaring its own structure governs its children itself, so the
+  # structure above it doesn't on that day.
+  def governs_children_on?(structure_unit_id, parent_id, day)
+    return false unless declared_on?(structure_unit_id, day)
+    return true if parent_id == structure_unit_id
+
+    !declared_on?(parent_id, day) && beneath_on?(parent_id, structure_unit_id, day)
   end
 
   # Each day reads the kinds the unit and its parent held then, so a back-dated
