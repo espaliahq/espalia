@@ -699,10 +699,11 @@ the response lands pre-linked to it.
   message + due), flashing a per-batch summary ("Sent to N people · Skipped M"). MCP
   parity is preserved — the op is unchanged; multi-send is a web convenience.
 - **Visibility is disclosed to the requestee** before they write a word: the open
-  incoming request in its thread and the respond modal both say "X, their managers or their
-  delegates and workspace admins can read it" (the `EvidencePolicy` view rules). Skipped when the requestee IS the assessee. Keep the copy in the two
-  surfaces (`ConversationMessage#respond_actions` / `ModalForm#visibility_note`) in
-  step with the policy if view rules ever change.
+  incoming request in its thread and the respond modal both name who can read the
+  response: "X, their managers or their delegates and workspace admins can read it"
+  (the `EvidencePolicy` view rules). Skipped when the requestee IS the assessee. Keep
+  the copy in the two surfaces (`ConversationMessage#respond_actions` /
+  `ModalForm#visibility_note`) in step with the policy if view rules ever change.
 
 **Two modal overlays, one `modal` controller.** The assessment screen now hosts both
 the evidence modal and the request modal under the wrapper's single `modal`
