@@ -37,6 +37,7 @@ class OrgGraph::PersonAggregate
     @person_id = nil
     @employment_status = nil
     @last_status_change = nil
+    @returned_on = nil
     @started_on = nil
     @left_on = nil
     @left_from = nil
@@ -449,6 +450,9 @@ class OrgGraph::PersonAggregate
   # @return [Date, nil] their latest leaving date, as the stream holds it
   def left_on = @left_on&.then { it.to_date }
 
+  # @return [Date, nil] their latest return date, which no later leaving may precede
+  def returned_on = @returned_on&.then { it.to_date }
+
   # @return [Date, nil] the date of their latest leaving or return
   def status_changed_on = @last_status_change&.last&.first&.then { it.to_date }
 
@@ -626,6 +630,7 @@ class OrgGraph::PersonAggregate
       @last_status_change = [ event_class, event.data.values_at(:effective_on, :provider) ]
       @started_on = event.data[:effective_on] if event_class == OrgGraph::Events::PersonJoined
       @left_on = event.data[:effective_on] if event_class == OrgGraph::Events::PersonLeft
+      @returned_on = event.data[:effective_on] if event_class == OrgGraph::Events::PersonReturned
     end
   end
 
