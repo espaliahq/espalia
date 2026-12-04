@@ -152,6 +152,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # @raise [Hris::SyncDeferred] when another job holds off the cut-over, or a projection it writes is rebuilding
   def cut_over_for_first_sync
     ActiveRecord::Base.transaction do
+      ActsAsTenant.with_tenant(tenant) { OrgGraph::Repository.new.lock_structure }
       tenant.lock!
       next unless tenant.hris_first_sync?
       # A sweep or an erasure holding off cut-overs would make the cut-over refuse as if a sync were running.

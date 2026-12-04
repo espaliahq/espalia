@@ -2,11 +2,13 @@
 
 require "test_helper"
 require_relative "../../support/rebuild_lock"
+require_relative "../../support/advisory_lock_spy"
 
 # A tenant's first HRIS sync cuts it over to the Org Graph before it writes
 # anyone, in a short transaction of its own, and then syncs as usual.
 class Hris::FirstSyncTest < ActiveSupport::TestCase
   include RebuildLock
+  include AdvisoryLockSpy
 
   UUID = /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/
   STAMPS = %w[id tenant_id created_at updated_at learned_at superseded_at event_id learned_by_event_id superseded_by_event_id
@@ -37,6 +39,12 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     second = sync
     assert_empty second[:errors]
     assert_equal 0, second[:created]
+  end
+
+  should "take the structure's lock before the tenant's row when it cuts over" do
+    taken = locks_taken { sync }
+
+    assert_equal [ [ as_tenant { EventStreamNaming.org_structure_stream }, false ], [ :tenant_row, "UPDATE" ] ], taken.first(2)
   end
 
   context "a tenant with people added by hand" do

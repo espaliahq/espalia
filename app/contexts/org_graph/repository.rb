@@ -88,7 +88,10 @@ class OrgGraph::Repository
 
   # Holds the write lock on the tenant's structure stream, as {#with_structure}
   # does, or shares it, as a write to a person's facts or memberships does.
-  # Take it before any person's.
+  # Every transaction that takes it takes it first: before the tenant's row,
+  # and before any person's stream. A cut-over holding it exclusively and
+  # then waiting on the tenant's row never waits on a transaction that
+  # holds that row and waits on the structure.
   #
   # @param shared [Boolean]
   def lock_structure(shared: false) = lock_stream(EventStreamNaming.org_structure_stream, shared:)

@@ -35,7 +35,7 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     end
   end
 
-  should "hold one lock, the structure's, however many people it folds" do
+  should "hold the structure's lock, then the tenant's row, and no other lock however many people it folds" do
     as_tenant do
       [ @by_hand, *create_list(:person, 25, tenant: @tenant) ].each do |person|
         @handler.record_person(person.id, **OrgGraph::PeopleCutover.row_facts(person))
@@ -47,7 +47,7 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
 
     assert report.applied
     assert_empty report.recorded
-    assert_equal [ [ as_tenant { EventStreamNaming.org_structure_stream }, false ] ], taken
+    assert_equal [ [ as_tenant { EventStreamNaming.org_structure_stream }, false ], [ :tenant_row, "UPDATE" ] ], taken
   end
 
   should "record an HRIS person as their HRIS's while a Structure rebuild has emptied the fact providers" do

@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../support/advisory_lock_spy"
 
 class TenantUserTest < ActiveSupport::TestCase
+  include AdvisoryLockSpy
   setup do
     @tenant = create(:tenant)
     @user = create(:user)
@@ -100,6 +102,15 @@ class TenantUserTest < ActiveSupport::TestCase
       person = @tenant_user.ensure_person!
 
       assert_empty person_stream(person)
+    end
+
+    should "share the structure's lock before it locks the tenant's row" do
+      @tenant.update!(org_graph_people_projected_at: Time.current)
+
+      taken = locks_taken { @tenant_user.ensure_person! }
+
+      structure = ActsAsTenant.with_tenant(@tenant) { EventStreamNaming.org_structure_stream }
+      assert_equal [ [ structure, true ], [ :tenant_row, "UPDATE" ] ], taken.first(2)
     end
 
     should "record a new person as Espalia's once the tenant is cut over to the Org Graph" do

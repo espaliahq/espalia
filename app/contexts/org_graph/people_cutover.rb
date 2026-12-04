@@ -123,14 +123,14 @@ class OrgGraph::PeopleCutover
   def run(apply:, accept_stream: false)
     report = nil
     ActiveRecord::Base.transaction do
+      # Held until the cut-over commits, so no write to anyone's stream
+      # lands while the columns are folded from them.
+      lock_structure
       @tenant.lock!
       raise ArgumentError, "Tenant is already cut over" if @tenant.org_graph_people_projected?
       raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
 
       ActsAsTenant.with_tenant(@tenant) do
-        # Held until the cut-over commits, so no write to anyone's stream
-        # lands while the columns are folded from them.
-        OrgGraph::Repository.new.lock_structure
         before = snapshot
         recorded, failed, left_on_sources = record_unrecorded(on: Date.current)
         @tenant.update!(org_graph_people_projected_at: Time.current)
@@ -157,6 +157,8 @@ class OrgGraph::PeopleCutover
   end
 
   private
+
+  def lock_structure = ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.lock_structure }
 
   def exclusive_lock
     sql = ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_try_advisory_xact_lock(?)", self.class.lock_key(@tenant) ])

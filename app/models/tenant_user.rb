@@ -73,6 +73,7 @@ class TenantUser < ApplicationRecord
 
     ActsAsTenant.with_tenant(tenant) do
       transaction do
+        OrgGraph::Repository.new.lock_structure(shared: true)
         tenant.lock!
         linked = Person.create_or_find_by!(tenant: tenant, email: user.email) do |p|
           p.name = self.class.derive_person_name(user.email)
