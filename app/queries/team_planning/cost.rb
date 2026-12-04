@@ -160,16 +160,21 @@ class TeamPlanning::Cost
       held = lines.select { it.kind == "person" && it.share.positive? }.group_by { [ it.seat_id, it.unit_id ] }
       open = lines.select { it.kind == "position" && it.share.positive? }.group_by(&:seat_id)
       TeamPlanning::Forecast::Pricing.new(cost: held.filter_map { |key, group| (cost = yearly(group)) && [ key, cost ] }.to_h,
-                                          open: open.transform_values { TeamPlanning::Forecast::Open.new(cost_centre: it.first.cost_centre, cost: yearly(it) || {}) })
+                                          base: held.filter_map { |key, group| (base = yearly(group, &:base)) && [ key, base ] }.to_h,
+                                          open: open.transform_values do
+                                            TeamPlanning::Forecast::Open.new(cost_centre: it.first.cost_centre, cost: yearly(it) || {}, base: yearly(it, &:base) || {})
+                                          end)
     end
 
     private
 
-    # @return [Hash{String => Rational}, nil] currency => yearly amount per FTE, nil when nothing is priced
-    def yearly(group)
+    # @return [Hash{String => Rational}, nil] currency => yearly amount per FTE, nil when nothing is priced;
+    #   base pay alone when the block reads each line's base
+    def yearly(group, &money)
+      money ||= :amount.to_proc
       share = group.sum(0r, &:share)
       priced = group.reject(&:unpriced?)
-      priced.group_by(&:currency).transform_values { |same| same.sum(0r, &:amount) / share } if priced.any?
+      priced.group_by(&:currency).transform_values { |same| same.sum(0r, &money) / share } if priced.any?
     end
   end
 

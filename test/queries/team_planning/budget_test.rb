@@ -21,6 +21,26 @@ class TeamPlanning::BudgetTest < ActiveSupport::TestCase
     def self.check(value) = value
   end
 
+  class Saving < TeamPlanning::ForecastKind
+    def self.rule_name = "test_budget_saving"
+    def self.description = "What each unit's forecast leavers save"
+    def self.default = { "amount" => "0", "cost_centre" => "Platform" }
+
+    def self.forecast(frame)
+      frame.map.units.filter_map do |unit|
+        rule = frame.rule_at(unit.id)
+        saving = Rational(rule["amount"])
+        frame.row(unit_id: unit.id, cost_centre: rule["cost_centre"], headcount: 0r, cost: { "EUR" => -saving }) if saving.positive?
+      end
+    end
+
+    def self.json_schema
+      { type: "object", properties: { amount: { type: "string" }, cost_centre: { type: "string" } }, required: %w[amount cost_centre], additionalProperties: false }
+    end
+
+    def self.check(value) = value
+  end
+
   setup do
     @tenant = create(:tenant, :with_hibob_config)
     people = OrgGraph::CommandHandler.new(actor: SYSTEM)
@@ -95,6 +115,23 @@ class TeamPlanning::BudgetTest < ActiveSupport::TestCase
     yield
   ensure
     kinds.each { TeamPlanning::RuleKinds.unregister(it) }
+  end
+
+  def save(amount, cost_centre: "Platform")
+    operation(Operations::TeamPlanning::SetRule, unit_id: @payments, rule: "test_budget_saving", value: { amount: amount.to_s, cost_centre: })
+  end
+
+  # Unfunded is never negative and unbooked never positive, anywhere; and on an
+  # inclusive basis funded, unfunded and unbooked add up to the cost read's total.
+  def assert_books(report)
+    [ report.totals, *report.cost_centres.values, *report.units.values ].each do |totals|
+      assert(totals.unfunded.native.values.none?(&:negative?), "unfunded #{totals.unfunded.native}")
+      assert(totals.unbooked.native.values.none?(&:positive?), "unbooked #{totals.unbooked.native}")
+    end
+    return unless report.basis == "inclusive"
+
+    totals = report.totals
+    assert_equal plus(cost.parts.total.native), plus(totals.funded.native, totals.unfunded.native, totals.unbooked.native)
   end
 
   def plus(*natives) = natives.reduce({}) { |sum, native| sum.merge(native) { |_, a, b| a + b } }.reject { |_, amount| amount.zero? }.sort.to_h
@@ -487,5 +524,125 @@ class TeamPlanning::BudgetTest < ActiveSupport::TestCase
       as_tenant { TeamPlanning::Budget.new(context: context_for(@planner), plan: TeamPlanningPlan.find(@plan_id), scenario_id: @plan_id).call }
     end
     assert_match "no period", error.message
+  end
+
+  context "with a forecast saving" do
+    setup do
+      as_tenant do
+        @cy = create(:person, tenant: @tenant, name: "Cy Quill")
+        people = OrgGraph::CommandHandler.new(actor: SYSTEM)
+        people.record_person(@cy.id, **ESPALIA, employment_status: "employed", title: "Software Engineer", level: "5", fte: 0.5,
+                                                country: "Atlantis", cost_centre: "Platform")
+        people.set_membership(@cy.id, @payments, **ESPALIA, allocation: 1.0)
+      end
+      @platform = euros(100_000, cost_centre: "Platform")
+      @brooks = open_position
+      fill(@brooks, @brook)
+    end
+
+    should "spread a saving over the filled seats of its unit and cost centre, in proportion to their money" do
+      with_kinds(Saving) do
+        save(30_000)
+        report = budget
+
+        assert_equal({ "EUR" => 80_000r }, of(report, @platform).funded, "Brook's 100,000 takes two thirds")
+        assert_equal({ "EUR" => 140_000r }, plus(report.totals.unfunded.native), "Ada's 100,000, and Cy's 50,000 less a third")
+        assert_empty plus(report.totals.unbooked.native)
+        assert_equal({ "EUR" => 20_000r }, plus(report.cost_centres["Platform"].remaining.native))
+        assert_books report
+      end
+    end
+
+    should "take no seat past what it costs, and report what none could take as unbooked" do
+      with_kinds(Saving) do
+        save(180_000)
+        report = budget
+
+        assert_empty plus(of(report, @platform).funded)
+        assert_equal({ "EUR" => 100_000r }, plus(report.totals.unfunded.native), "Ada alone, in CC-1")
+        assert_equal [ { "EUR" => -30_000r } ] * 3, [ report.totals, report.cost_centres["Platform"], report.units[@payments] ].map { plus(it.unbooked.native) }
+        assert_books report
+      end
+    end
+
+    should "report a saving with no seat in its cost centre as unbooked, whole" do
+      with_kinds(Saving) do
+        save(5000, cost_centre: "Nowhere")
+        report = budget
+
+        assert_equal({ "EUR" => -5000r }, plus(report.cost_centres["Nowhere"].unbooked.native))
+        assert_equal [ {}, {} ], [ plus(report.cost_centres["Nowhere"].unfunded.native), plus(report.cost_centres["Nowhere"].funded.native) ]
+        assert_books report
+      end
+    end
+
+    should "book a leaver's saving on a seat whose position bills another cost centre, leaving neither negative" do
+      with_kinds(Saving) do
+        elsewhere = euros(100_000, cost_centre: "Elsewhere")
+        operation(Operations::TeamPlanning::SetAssignment, person_id: @brook.id, placements: [ { position_id: open_position(cost_centre: "Elsewhere"), allocation: 1 } ])
+        save(30_000)
+        report = budget
+
+        assert_equal({ "EUR" => 80_000r }, of(report, elsewhere).funded, "Brook sits in Platform, so the saving finds them")
+        assert_empty plus(report.cost_centres["Platform"].unbooked.native)
+        assert_books report
+      end
+    end
+
+    should "give a seat no band prices none of a saving, so the priced seats take it" do
+      with_kinds(Saving) do
+        as_tenant do
+          dee = create(:person, tenant: @tenant, name: "Dee Quill")
+          people = OrgGraph::CommandHandler.new(actor: SYSTEM)
+          people.record_person(dee.id, **ESPALIA, employment_status: "employed", title: "Software Engineer", level: "6", fte: 1.0,
+                                                  country: "Atlantis", cost_centre: "Platform")
+          people.set_membership(dee.id, @payments, **ESPALIA, allocation: 1.0)
+        end
+        save(30_000)
+        report = budget
+
+        assert_equal({ "EUR" => 80_000r }, of(report, @platform).funded, "Dee has no band, so Brook and Cy take it all, as before")
+        assert_books report
+      end
+    end
+
+    should "add up exactly with attrition and the hiring lag, on each basis" do
+      operation(Operations::TeamPlanning::SetRule, rule: "on_cost", value: { model: "flat", params: { percent: "10" } })
+      operation(Operations::TeamPlanning::SetRule, rule: "attrition", value: { yearly_rate: "0.2" })
+      operation(Operations::TeamPlanning::SetRule, rule: "time_to_hire", value: { days: "73" })
+      as_tenant { UndatedSeat.call(context: context_for(@planner), params: { plan_id: @plan_id, scenario_id: @year, role_id: @e5.role_id, level_id: @e5.level_id,
+                                                                                    unit_id: @payments, fte: 1, basis: "new", cost_centre: "Platform" }) }
+      priced = cost
+      kinds = priced.forecast.rows.map(&:kind).uniq.sort
+
+      assert_equal %w[attrition time_to_hire], kinds
+      assert_books budget
+
+      operation(Operations::TeamPlanning::SetRule, rule: "budget_basis", value: { basis: "base_only" })
+      report = budget
+      totals = report.totals
+      base_pay = plus(*priced.scenario.lines.filter_map { { it.currency => it.base } if it.amount })
+
+      assert_equal plus(base_pay, *priced.forecast.rows.map(&:base)), plus(totals.funded.native, totals.unfunded.native, totals.unbooked.native)
+      assert_equal false, report.forecast_on_cost
+      assert_books report
+    end
+
+    should "flag a base_only saving no seat takes as counted with on-cost, when its kind gives no base" do
+      with_kinds(Saving) do
+        operation(Operations::TeamPlanning::SetRule, unit_id: @payments, rule: "on_cost", value: { model: "flat", params: { percent: "10" } })
+        operation(Operations::TeamPlanning::SetRule, rule: "budget_basis", value: { basis: "base_only" })
+        save(55_000)
+        taken = budget
+
+        assert_equal [ { "EUR" => 200_000r / 3 }, false ], [ of(taken, @platform).funded, taken.forecast_on_cost ],
+                     "Brook's 110,000 of the seats' 165,000 takes two thirds of 55,000 with on-cost, a third of their base"
+        save(200_000)
+        left = budget
+
+        assert_equal [ { "EUR" => -35_000r }, true ], [ plus(left.totals.unbooked.native), left.forecast_on_cost ], "165,000 taken, the rest whole"
+        assert_books left
+      end
+    end
   end
 end

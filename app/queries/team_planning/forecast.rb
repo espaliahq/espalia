@@ -35,7 +35,20 @@ class TeamPlanning::Forecast
   # @!attribute capacity [Hash{String => Rational}] capacity model => amount
   # @!attribute run_rate [Hash{String => Rational}] currency => what the headcount
   #   still changed on the step's last day costs a year
-  Row = Data.define(:kind, :unit_id, :cost_centre, :starts_on, :ends_on, :headcount, :cost, :capacity, :run_rate)
+  # @!attribute base [Hash{String => Rational}, nil] the base pay inside cost, with no on-cost; nil when the kind gives none
+  # @!attribute parts [Array<Part>] the open seats the row's cost comes from, when a kind names them
+  Row = Data.define(:kind, :unit_id, :cost_centre, :starts_on, :ends_on, :headcount, :cost, :capacity, :run_rate, :base, :parts) do
+    def initialize(base: nil, parts: [], **) = super
+  end
+
+  # One open seat's share of a row, so the budget can book it on that seat.
+  #
+  # @!attribute position_id [String]
+  # @!attribute held [Range<Date>] the days the seat is held in the step, as cost prices it
+  # @!attribute fills [Date] the first day the seat is forecast to be filled
+  # @!attribute cost [Hash{String => Rational}] currency => what its empty days take away
+  # @!attribute base [Hash{String => Rational}] the base pay inside cost
+  Part = Data.define(:position_id, :held, :fills, :cost, :base)
 
   # One person's place in a unit, in a seat they fill.
   #
@@ -49,7 +62,10 @@ class TeamPlanning::Forecast
   #
   # @!attribute cost [Hash{String => Rational}] currency => yearly amount
   # @!attribute capacity [Hash{String => Rational}] capacity model => amount
-  Average = Data.define(:cost, :capacity)
+  # @!attribute base [Hash{String => Rational}] currency => yearly base pay inside cost
+  Average = Data.define(:cost, :capacity, :base) do
+    def initialize(base: {}, **) = super
+  end
   NO_AVERAGE = Average.new(cost: {}, capacity: {})
 
   # An open position's seat, priced as the caller measures it.
@@ -57,8 +73,9 @@ class TeamPlanning::Forecast
   # @!attribute cost_centre [String, nil]
   # @!attribute cost [Hash{String => Rational}] currency => yearly amount per FTE
   # @!attribute capacity [Hash{String => Rational}] model => what an FTE of it delivers
-  Open = Data.define(:cost_centre, :cost, :capacity) do
-    def initialize(cost_centre: nil, cost: {}, capacity: {}) = super
+  # @!attribute base [Hash{String => Rational}] currency => yearly base pay per FTE inside cost
+  Open = Data.define(:cost_centre, :cost, :capacity, :base) do
+    def initialize(cost_centre: nil, cost: {}, capacity: {}, base: {}) = super
   end
 
   # Each filled place priced as the caller measures it, keyed by person id and
@@ -68,8 +85,9 @@ class TeamPlanning::Forecast
   # @!attribute cost [Hash{Array(String, String) => Hash{String => Rational}}] currency => yearly amount per FTE
   # @!attribute capacity [Hash{Array(String, String) => Hash{String => Rational}}] model => what the place delivers
   # @!attribute open [Hash{String => Open}] by position id
-  Pricing = Data.define(:cost, :capacity, :open) do
-    def initialize(cost: {}, capacity: {}, open: {}) = super
+  # @!attribute base [Hash{Array(String, String) => Hash{String => Rational}}] currency => yearly base pay per FTE
+  Pricing = Data.define(:cost, :capacity, :open, :base) do
+    def initialize(cost: {}, capacity: {}, open: {}, base: {}) = super
   end
 
   # An earlier step on the timeline, resolved and priced as the caller sees it.
@@ -105,8 +123,8 @@ class TeamPlanning::Forecast
     def rule_at(unit_id) = map.rule(kind.rule_name, unit_id:)
 
     # @return [Row] a row of this kind for this step
-    def row(unit_id:, cost_centre: nil, headcount: 0r, cost: {}, capacity: {}, run_rate: {})
-      Row.new(kind: kind.rule_name, unit_id:, cost_centre:, starts_on: step.begin, ends_on: step.end, headcount:, cost:, capacity:, run_rate:)
+    def row(unit_id:, cost_centre: nil, headcount: 0r, cost: {}, capacity: {}, run_rate: {}, base: nil, parts: [])
+      Row.new(kind: kind.rule_name, unit_id:, cost_centre:, starts_on: step.begin, ends_on: step.end, headcount:, cost:, capacity:, run_rate:, base:, parts:)
     end
   end
 
@@ -209,8 +227,9 @@ class TeamPlanning::Forecast
     filled.group_by(&:unit_id).transform_values do |places|
       fte = places.sum(0r, &:fte)
       cost = places.map { |place| pricing.cost.fetch([ place.person_id, place.unit_id ], {}).transform_values { it * place.fte } }
+      base = places.map { |place| pricing.base.fetch([ place.person_id, place.unit_id ], {}).transform_values { it * place.fte } }
       capacity = places.uniq { [ it.person_id, it.unit_id ] }.map { |place| pricing.capacity.fetch([ place.person_id, place.unit_id ], {}) }
-      Average.new(cost: average(cost, fte), capacity: average(capacity, fte))
+      Average.new(cost: average(cost, fte), capacity: average(capacity, fte), base: average(base, fte))
     end
   end
 

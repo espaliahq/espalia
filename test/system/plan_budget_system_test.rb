@@ -42,6 +42,17 @@ class PlanBudgetSystemTest < ApplicationSystemTestCase
       assert_no_sideways_overflow
     end
 
+    should "book the hiring lag on its seats, so no figure on the budget card is negative" do
+      sign_in_as(@planner.user)
+      visit budget_plan_path(@plan_id, scenario: @q1)
+      assert_text "Budget on Q1 hires"
+
+      within("[data-budget-total='funded']") { assert_text "EUR 0" }
+      within("[data-budget-total='unfunded']") { assert_text "EUR 0" }
+      within("[data-budget-tab]") { assert_no_text(/-[A-Z]{3} \d/) }
+      assert_no_selector "[data-budget-unbooked]"
+    end
+
     should "add and change a line, split a position's funding, send it back to the derived line, then cut the line" do
       sign_in_as(@planner.user)
       visit budget_plan_path(@plan_id, scenario: @q1)
@@ -212,13 +223,21 @@ class PlanBudgetSystemTest < ApplicationSystemTestCase
   def clear_funding
     open_funding
     click_button_with_js_fallback("Clear the funding", expect_text: "Funding goes back to the line the plan finds.")
+    show_draws
     assert_no_text "Open · 50% of it"
+  end
+
+  # A line that isn't over keeps its draws folded.
+  def show_draws
+    assert_selector "[data-budget-draws]"
+    page.execute_script("document.querySelectorAll('[data-budget-draws]').forEach((draws) => { draws.open = true })")
   end
 
   def growth_line_id = find("[data-budget-line]", text: "Cost centre Growth")["data-budget-line"]
 
   def open_funding
     wait_for_stimulus "modal"
+    show_draws
     trigger = find("[data-budget-line='#{@line.id}'] [data-funding-action]", match: :first)
     click_selector_with_js_fallback("[data-funding-action='#{trigger['data-funding-action']}']", expect_selector: "#funding-modal")
   end
@@ -230,6 +249,7 @@ class PlanBudgetSystemTest < ApplicationSystemTestCase
       js_fill_in find("input[name^='funding[parts]']:not([name$='[#{@line.id}]'])"), with: "50"
     end
     click_button_with_js_fallback("Save funding", expect_text: "Funding set.")
+    show_draws
     assert_selector "[data-budget-draw-how]", text: "Set in this step", visible: :all
   end
 

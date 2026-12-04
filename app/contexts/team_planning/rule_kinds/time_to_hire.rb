@@ -62,12 +62,14 @@ class TeamPlanning::RuleKinds::TimeToHire < TeamPlanning::ForecastKind
     end
     lags.group_by(&:first).sort_by { |key, _| key.map(&:to_s) }.map do |(unit_id, cost_centre), parts|
       frame.row(unit_id:, cost_centre:, headcount: parts.sum(0r) { it[1] }, cost: add(parts.map { it[2] }),
-                capacity: add(parts.map { it[3] }), run_rate: add(parts.map { it[4] }))
+                capacity: add(parts.map { it[3] }), run_rate: add(parts.map { it[4] }),
+                base: add(parts.map { it.last.base }), parts: parts.map(&:last))
     end
   end
 
   # One open part's lag in the step: its unit and cost centre, then what it
-  # takes away from headcount, cost, capacity and the run rate.
+  # takes away from headcount, cost, capacity and the run rate, and the part
+  # itself, so the budget books the cost on its seat.
   def self.lag(frame, position, fte, start, unit_id)
     held = start.held_in(frame.step) or return
     fills = start.forecast(time_to_hire: days(frame.map.rule(rule_name, unit_id:)), today: frame.today) or return
@@ -76,10 +78,12 @@ class TeamPlanning::RuleKinds::TimeToHire < TeamPlanning::ForecastKind
 
     priced = frame.open.fetch(position.id, TeamPlanning::Forecast::Open.new)
     unfilled = fills > frame.step.end
-    [ [ unit_id, priced.cost_centre ], unfilled ? -fte : 0r,
-      priced.cost.transform_values { -(it * fte * empty / YEAR_DAYS) },
+    cost = priced.cost.transform_values { -(it * fte * empty / YEAR_DAYS) }
+    base = priced.base.transform_values { -(it * fte * empty / YEAR_DAYS) }
+    [ [ unit_id, priced.cost_centre ], unfilled ? -fte : 0r, cost,
       unfilled ? priced.capacity.transform_values { -(it * fte) } : {},
-      unfilled ? priced.cost.transform_values { -(it * fte) } : {} ]
+      unfilled ? priced.cost.transform_values { -(it * fte) } : {},
+      TeamPlanning::Forecast::Part.new(position_id: position.id, held:, fills: [ fills, held.begin ].max, cost:, base:) ]
   end
   private_class_method :lag
 

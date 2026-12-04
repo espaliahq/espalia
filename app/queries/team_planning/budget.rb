@@ -8,11 +8,25 @@
 # the caller's pay view, and draws come from {TeamPlanning::Funding}. Each
 # priced seat in a position goes to the lines its position draws on, at each
 # draw's share and for the days of the seat each line's period covers; the
-# rest of it is unfunded, as is a seat in no position and any forecast row,
-# which names none and counts as its kind prices it on either basis. So
-# funded plus unfunded is the cost read's total, per currency, on an
-# inclusive basis, and its base pay plus the forecast on a base-only one. A seat no band prices counts in head count
-# and is listed under `unpriced`, with no money.
+# rest of it is unfunded, as is a seat in no position.
+#
+# A forecast row that adds money names no seat, so it is unfunded, counted as
+# its kind prices it. A FORECAST saving is booked on seats instead, so it
+# never makes a figure negative. A hiring lag shrinks its own open seat, which
+# then draws only from the day it fills; what the seat can't take never moves
+# to another. Attrition spreads over the filled, priced seats of its unit
+# whose holders sit in its cost centre and currency, in proportion to their
+# money; a seat takes at most what it costs, and the rest passes to the
+# others. Its cost centre is the row's, which is the leaver's, while a seat's
+# money files under the seat's own. A seat with no money takes nothing. What
+# no seat takes is `unbooked`, zero or less, and never inside unfunded or
+# spent. On an inclusive basis, funded plus unfunded plus unbooked is the cost
+# read's total, per currency. On a base-only one, a seat takes its saving
+# scaled to its base, and a row's saving is reported at its base share, so
+# funded plus unfunded plus unbooked is base pay plus the forecast's base
+# share; a row whose kind gives no base counts whole and sets
+# `forecast_on_cost`. A seat no band prices counts in head count and is listed
+# under `unpriced`, with no money.
 #
 # Approved is a line's amount, made yearly, over the days its period overlaps
 # the scenario's, out of a 365-day year as the cost read counts. A line with
@@ -92,15 +106,17 @@ class TeamPlanning::Budget
   # @!attribute remaining_head_count [Rational, nil]
   # @!attribute unfunded [TeamPlanning::Cost::Sum]
   # @!attribute unfunded_heads [Heads]
+  # @!attribute unbooked [TeamPlanning::Cost::Sum] the forecast saving no seat could take, zero or less
   # @!attribute over [Over, nil] when the strictness rule holds the budget at this figure
   Totals = Data.define(:approved, :head_count, :funded, :funded_heads, :remaining, :remaining_left_out, :remaining_head_count,
-                       :unfunded, :unfunded_heads, :over)
+                       :unfunded, :unfunded_heads, :unbooked, :over)
 
   # @!attribute funded [TeamPlanning::Cost::Sum]
   # @!attribute funded_heads [Heads]
   # @!attribute unfunded [TeamPlanning::Cost::Sum]
   # @!attribute unfunded_heads [Heads]
-  UnitTotals = Data.define(:funded, :funded_heads, :unfunded, :unfunded_heads)
+  # @!attribute unbooked [TeamPlanning::Cost::Sum] the forecast saving no seat could take, zero or less
+  UnitTotals = Data.define(:funded, :funded_heads, :unfunded, :unfunded_heads, :unbooked)
 
   # A position with a seat no band prices.
   #
@@ -121,13 +137,15 @@ class TeamPlanning::Budget
   # @!attribute cost_centres [Hash{String, nil => Totals}] nil for no cost centre
   # @!attribute units [Hash{String, nil => UnitTotals}] nil for a seat in no live unit, as the cost read files it
   # @!attribute totals [Totals]
-  # @!attribute forecast [TeamPlanning::Cost::Sum] the unfunded part forecast rows add
+  # @!attribute forecast [TeamPlanning::Cost::Sum] what forecast rows add to unfunded; a saving is booked on seats instead
+  # @!attribute forecast_on_cost [Boolean] whether a base_only budget counts some forecast money with its
+  #   on-cost, as a forecast kind gave no base pay to count instead
   # @!attribute unpriced [Array<Unpriced>]
   # @!attribute funding [TeamPlanning::Funding::Report] the funding read these figures rest on
   # @!attribute seats [Array<TeamPlanning::Cost::Line>] the scenario's seat lines, priced as the viewer
   # @!attribute money [Boolean] whether the reader may see budget money; when false every money figure is nil
-  Report = Data.define(:basis, :strictness, :period, :open_ended, :horizon_months, :pay_view, :reference_currency, :lines, :cost_centres, :units, :totals, :forecast, :unpriced,
-                       :funding, :seats, :money)
+  Report = Data.define(:basis, :strictness, :period, :open_ended, :horizon_months, :pay_view, :reference_currency, :lines, :cost_centres, :units, :totals, :forecast,
+                       :forecast_on_cost, :unpriced, :funding, :seats, :money)
 
   # @param context [AuthorizationContext]
   # @param plan [TeamPlanningPlan]
@@ -177,68 +195,193 @@ class TeamPlanning::Budget
     @funded = funding.positions.index_by { it.position.id }
     @budget_lines = funding.map.budget_lines.index_by(&:id)
     @by_line = funding.by_line
-    split(cost.scenario.lines)
+    @people = cost.scenario.map.people.index_by(&:id)
+    split(cost.scenario.lines, cost.forecast.rows)
     lines = funding.map.budget_lines.sort_by(&:id).map { line(it, @by_line.fetch(it.id, [])) }
-    forecast = cost.forecast.total
     report = Report.new(basis: @inclusive ? "inclusive" : "base_only", strictness: @strictness, period: @period, open_ended: funding.open_ended,
                         horizon_months: funding.horizon_months, pay_view: cost.pay_view, reference_currency: @reference,
-                        lines:, cost_centres: cost_centres(lines, funding, cost.forecast), units: units(funding, cost.forecast),
+                        lines:, cost_centres: cost_centres(lines, funding, cost.forecast), units: units(funding),
                         totals: totals(lines, funding, cost.forecast),
-                        forecast:, unpriced: unpriced(cost.scenario.lines), funding:, seats: cost.scenario.lines, money: true)
+                        forecast: converted(@added.values.reduce({}) { |sum, money| add(sum, money) }), forecast_on_cost: @on_cost,
+                        unpriced: unpriced(cost.scenario.lines), funding:, seats: cost.scenario.lines, money: true)
     self.class.money_shown?(context: @context, plan: @plan) ? report : withheld(report)
   end
 
   private
 
   def withheld(report)
-    report.with(money: false, forecast: nil,
+    report.with(money: false, forecast: nil, forecast_on_cost: nil,
                 lines: report.lines.map { it.with(approved: nil, funded: nil, remaining: nil, mismatched: [], over: heads_only(it.over)) },
                 cost_centres: report.cost_centres.transform_values { totals_without_money(it) },
-                units: report.units.transform_values { it.with(funded: nil, unfunded: nil) },
+                units: report.units.transform_values { it.with(funded: nil, unfunded: nil, unbooked: nil) },
                 totals: totals_without_money(report.totals))
   end
 
   def totals_without_money(totals)
-    totals.with(approved: nil, funded: nil, remaining: nil, remaining_left_out: [], unfunded: nil, over: heads_only(totals.over))
+    totals.with(approved: nil, funded: nil, remaining: nil, remaining_left_out: [], unfunded: nil, unbooked: nil, over: heads_only(totals.over))
   end
 
   def heads_only(over) = over&.with(money: nil, mismatched: [])
 
-  # Each priced seat's money, split into what each held draw funds and what
-  # is left unfunded, by line, unit and the seat's cost centre.
-  def split(seats)
+  # Each priced seat's money, less the forecast savings booked on it, split
+  # into what each held draw funds and what is left unfunded, by line, unit
+  # and the seat's cost centre.
+  def split(seats, rows)
     @drawn = Hash.new { |hash, key| hash[key] = Hash.new(0r) }
     @drawn_by_unit = Hash.new { |hash, key| hash[key] = Hash.new(0r) }
     @unfunded_by_unit = Hash.new { |hash, key| hash[key] = Hash.new(0r) }
     @unfunded_by_cost_centre = Hash.new { |hash, key| hash[key] = Hash.new(0r) }
-    seats.select { priced?(it) }.each do |seat|
-      money = @inclusive ? seat.amount : seat.base
-      funded = @funded[seat.position_id] if seat.position_id
-      draws = funded ? funded.draws.select(&:held) : []
-      drawn = draws.sum(0r) do |draw|
-        part = money * draw.share * covered(@budget_lines[draw.budget_line_id], seat)
-        next part if part.zero?
+    @added = Hash.new { |hash, key| hash[key] = Hash.new(0r) }
+    @added_by_unit = Hash.new { |hash, key| hash[key] = Hash.new(0r) }
+    @unbooked_by_unit = Hash.new { |hash, key| hash[key] = Hash.new(0r) }
+    @unbooked_by_cost_centre = Hash.new { |hash, key| hash[key] = Hash.new(0r) }
+    @on_cost = false
+    @seats = seats.select { priced?(it) }.map { Booked.new(it, @inclusive) }
+    rows.each { book(it) }
+    @seats.each { draw(it) }
+  end
 
-        @drawn[draw.budget_line_id][seat.currency] += part
-        @drawn_by_unit[seat.unit_id][seat.currency] += part
-        part
+  # A priced seat and what is left of it once forecast savings are booked:
+  # its money on the budget's basis, the same with on-cost for weighing a
+  # saving, and the first day it is filled.
+  class Booked
+    attr_reader :seat, :money, :inclusive, :from
+
+    def initialize(seat, inclusive)
+      @seat = seat
+      @inclusive = seat.amount || seat.base
+      @money = inclusive ? @inclusive : seat.base
+      @from = seat.held&.begin
+    end
+
+    # Takes up to the saving from what is left of the seat, measured on
+    # base pay when `base`, else with on-cost, and the same share of the
+    # other, so the two stay in step. A seat with nothing left takes nothing.
+    #
+    # @return [Rational] the part of the saving taken
+    def take(saving, fills: nil, base: false)
+      @from = [ @from, fills ].max if fills && @from
+      held = base ? @money : @inclusive
+      taken = [ saving, held ].min
+      return 0r unless taken.positive?
+
+      kept = 1 - (taken / held)
+      @money *= kept
+      @inclusive *= kept
+      taken
+    end
+
+    # @return [Range<Date>, nil] the days the seat is held and filled
+    def filled = seat.held && (@from..seat.held.end)
+  end
+
+  # A forecast row adds to unfunded, or takes a saving off the seats it
+  # names: a lag its open seat, attrition the filled seats of its unit and
+  # cost centre. What no seat takes is unbooked, never unfunded.
+  def book(row)
+    row.cost.each do |currency, amount|
+      next if amount.zero?
+
+      if amount.positive?
+        money = basis_of(row, currency, amount)
+        @added[row.cost_centre][currency] += money
+        @added_by_unit[row.unit_id][currency] += money
+      elsif row.parts.any?
+        row.parts.each { lag(row, it, currency) }
+      else
+        spread(row, currency, -amount)
       end
-      left = money - drawn
-      next if left.zero?
-
-      @unfunded_by_unit[seat.unit_id][seat.currency] += left
-      @unfunded_by_cost_centre[seat.cost_centre][seat.currency] += left
     end
   end
 
-  # The share of a seat's held days a line's period covers, so a line approved
-  # for January funds none of what February and March cost.
-  def covered(budget_line, seat)
-    return 0r unless budget_line && seat.days.positive?
+  # A lag stays on its own seat, from the day the seat is held to the day
+  # before it fills; what that seat can't take is never moved to another.
+  def lag(row, part, currency)
+    base = !@inclusive
+    saving = -(base ? part.base : part.cost).fetch(currency, 0r)
+    return unless saving.positive?
 
-    first = [ budget_line.starts_on, seat.held.begin ].max
-    last = [ budget_line.ends_on, seat.held.end ].min
-    last >= first ? Rational((last - first).to_i + 1, seat.days) : 0r
+    booked = @seats.find { it.seat.kind == "position" && it.seat.position_id == part.position_id && it.seat.held == part.held && it.seat.currency == currency }
+    taken = booked ? booked.take(saving, fills: part.fills, base:) : 0r
+    unbooked(row, currency, saving - taken)
+  end
+
+  # Attrition names a unit and its leavers' own cost centre, not a seat, so
+  # the saving goes over the filled seats there in proportion to what is left
+  # of each. A seat never takes more than what is left of it, and only when
+  # the saving passes them all does any go unbooked. On a base_only budget a
+  # row's base goes over the seats' base pay, so what they take adds up to it
+  # exactly; a row that gives no base goes over their money with on-cost, and
+  # each seat takes its own base share of what it books, as {Booked#take} does.
+  def spread(row, currency, saving)
+    base = !@inclusive && row.base
+    saving = -row.base.fetch(currency, 0r) if base
+    return unless saving.positive?
+
+    held = base ? :money : :inclusive
+    seats = @seats.select { filled_by?(it, row, currency) && it.public_send(held).positive? }
+    left = seats.sum(0r, &held)
+    shares = seats.map { [ it, saving >= left ? it.public_send(held) : saving * it.public_send(held) / left ] }
+    taken = shares.sum(0r) { |seat, share| seat.take(share, base:) }
+    @on_cost = true unless @inclusive || base || taken == saving
+    unbooked(row, currency, saving - taken)
+  end
+
+  def filled_by?(booked, row, currency)
+    seat = booked.seat
+    person = @people[seat.seat_id] if seat.kind == "person"
+    person && !person.leaving? && !person.placeholder? && seat.currency == currency && seat.unit_id == row.unit_id &&
+      person.cost_centre.presence == row.cost_centre
+  end
+
+  # What is left of a saving, on the basis it was booked on.
+  def unbooked(row, currency, left)
+    return unless left.positive?
+
+    @unbooked_by_unit[row.unit_id][currency] -= left
+    @unbooked_by_cost_centre[row.cost_centre][currency] -= left
+  end
+
+  # What a row adds, on the budget's basis: its base pay alone on a
+  # base_only budget, when the kind gives it.
+  def basis_of(row, currency, amount)
+    return amount if @inclusive
+
+    return row.base.fetch(currency, 0r) if row.base
+
+    @on_cost = true
+    amount
+  end
+
+  def draw(booked)
+    seat = booked.seat
+    money = booked.money
+    funded = @funded[seat.position_id] if seat.position_id
+    draws = funded ? funded.draws.select(&:held) : []
+    drawn = draws.sum(0r) do |draw|
+      part = money * draw.share * covered(@budget_lines[draw.budget_line_id], booked.filled)
+      next part if part.zero?
+
+      @drawn[draw.budget_line_id][seat.currency] += part
+      @drawn_by_unit[seat.unit_id][seat.currency] += part
+      part
+    end
+    left = money - drawn
+    return if left.zero?
+
+    @unfunded_by_unit[seat.unit_id][seat.currency] += left
+    @unfunded_by_cost_centre[seat.cost_centre][seat.currency] += left
+  end
+
+  # The share of a seat's filled days a line's period covers, so a line
+  # approved for January funds none of what February and March cost, nor a
+  # line approved only for the days a seat is forecast empty.
+  def covered(budget_line, days)
+    return 0r unless budget_line && days && days.end >= days.begin
+
+    first = [ budget_line.starts_on, days.begin ].max
+    last = [ budget_line.ends_on, days.end ].min
+    last >= first ? Rational((last - first).to_i + 1, (days.end - days.begin).to_i + 1) : 0r
   end
 
   def line(budget_line, draws)
@@ -284,33 +427,34 @@ class TeamPlanning::Budget
 
   def cost_centres(lines, funding, forecast)
     by_line = lines.group_by { it.line.cost_centre.presence }
-    unfunded = with_forecast(@unfunded_by_cost_centre, forecast.cost_centres)
+    unfunded = with_added(@unfunded_by_cost_centre, @added)
     unfunded_heads = unfunded_heads_by(funding) { it.cost_centre.cost_centre }
     forecast_fte = forecast.rows.group_by(&:cost_centre).transform_values { |rows| rows.sum(0r, &:headcount) }
-    keys = (by_line.keys | unfunded.keys | unfunded_heads.keys).sort_by { [ it.nil? ? 1 : 0, it.to_s ] }
+    keys = (by_line.keys | unfunded.keys | unfunded_heads.keys | @unbooked_by_cost_centre.keys).sort_by { [ it.nil? ? 1 : 0, it.to_s ] }
     keys.index_with do |cost_centre|
       lines = by_line.fetch(cost_centre, [])
       drawn = lines.flat_map { @by_line.fetch(it.line.id, []) }
       summed(lines, heads_of(drawn), unfunded.fetch(cost_centre, {}), unfunded_heads.fetch(cost_centre, NO_HEADS),
-             forecast_fte: forecast_fte.fetch(cost_centre, 0r), scope: "cost_centre")
+             unbooked: @unbooked_by_cost_centre.fetch(cost_centre, {}), forecast_fte: forecast_fte.fetch(cost_centre, 0r), scope: "cost_centre")
     end
   end
 
-  def with_forecast(unfunded, forecast)
-    (unfunded.keys | forecast.keys).to_h { [ it, add(unfunded.fetch(it, {}), forecast[it]&.native.to_h) ] }
+  def with_added(unfunded, added)
+    (unfunded.keys | added.keys).to_h { [ it, add(unfunded.fetch(it, {}), added.fetch(it, {})) ] }
   end
 
-  def units(funding, forecast)
+  def units(funding)
     live = funding.map.units.to_set(&:id)
     unit_of = ->(funded) { funded.position.unit_id if live.include?(funded.position.unit_id) }
     funded_heads = Hash.new(NO_HEADS)
     funding.positions.each { funded_heads[unit_of.(it)] += Heads.new(positions: it.funded? ? 1 : 0, fte: it.funded_fte) }
     unfunded_heads = unfunded_heads_by(funding, &unit_of)
-    unfunded = with_forecast(@unfunded_by_unit, forecast.units)
-    keys = (funded_heads.keys | unfunded_heads.keys | @drawn_by_unit.keys | unfunded.keys).sort_by { [ it.nil? ? 1 : 0, it.to_s ] }
+    unfunded = with_added(@unfunded_by_unit, @added_by_unit)
+    keys = (funded_heads.keys | unfunded_heads.keys | @drawn_by_unit.keys | unfunded.keys | @unbooked_by_unit.keys).sort_by { [ it.nil? ? 1 : 0, it.to_s ] }
     keys.index_with do |unit_id|
       UnitTotals.new(funded: converted(@drawn_by_unit.fetch(unit_id, {})), funded_heads: funded_heads[unit_id],
-                     unfunded: converted(unfunded.fetch(unit_id, {})), unfunded_heads: unfunded_heads.fetch(unit_id, NO_HEADS))
+                     unfunded: converted(unfunded.fetch(unit_id, {})), unfunded_heads: unfunded_heads.fetch(unit_id, NO_HEADS),
+                     unbooked: converted(@unbooked_by_unit.fetch(unit_id, {})))
     end
   end
 
@@ -321,12 +465,14 @@ class TeamPlanning::Budget
   end
 
   def totals(lines, funding, forecast)
-    unfunded = @unfunded_by_cost_centre.values.reduce(forecast.total.native) { |sum, money| add(sum, money) }
+    unfunded = (@unfunded_by_cost_centre.values + @added.values).reduce({}) { |sum, money| add(sum, money) }
     summed(lines, Heads.new(positions: funding.funded.positions, fte: funding.funded.fte), unfunded,
-           Heads.new(positions: funding.unfunded.positions, fte: funding.unfunded.fte), forecast_fte: forecast.rows.sum(0r, &:headcount), scope: "organisation")
+           Heads.new(positions: funding.unfunded.positions, fte: funding.unfunded.fte),
+           unbooked: @unbooked_by_cost_centre.values.reduce({}) { |sum, money| add(sum, money) },
+           forecast_fte: forecast.rows.sum(0r, &:headcount), scope: "organisation")
   end
 
-  def summed(lines, funded_heads, unfunded, unfunded_heads, forecast_fte:, scope:)
+  def summed(lines, funded_heads, unfunded, unfunded_heads, unbooked:, forecast_fte:, scope:)
     priced = lines.select(&:approved)
     counted = lines.select { it.line.head_count }
     head_count = counted.sum(0r) { head_count_of(it.line) } if counted.any?
@@ -335,7 +481,7 @@ class TeamPlanning::Budget
                remaining: converted(priced.select(&:remaining).group_by { it.line.currency }.transform_values { it.sum(0r, &:remaining) }),
                remaining_left_out: priced.reject(&:remaining).map { it.line.id },
                remaining_head_count: head_count && counted.sum(0r, &:remaining_head_count),
-               unfunded: converted(unfunded), unfunded_heads:,
+               unfunded: converted(unfunded), unfunded_heads:, unbooked: converted(unbooked),
                over: over(scope, approved:, spent: add(priced.map(&:funded).reduce({}) { |sum, money| add(sum, money) }, unfunded),
                                  head_count:, fte: counted.sum(0r) { it.funded_heads.fte } + unfunded_heads.fte + forecast_fte))
   end

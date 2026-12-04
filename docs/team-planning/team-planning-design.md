@@ -1900,17 +1900,30 @@ gives the four numbers for a scenario, never the baseline.
   line, for the days of the seat the line's period covers. It follows the caller's pay view:
   midpoints alone without the see-pay right.
 - **Unfunded** is the rest: the share and days no held draw funds, seats in no position, and
-  forecast rows, which count as their kind prices them on either basis. On an inclusive basis,
-  funded plus unfunded is the cost read's total, per currency.
+  forecast rows that add money, which count as their kind prices them.
+- **A forecast saving is booked on seats**, so it never makes a figure negative. A hiring lag
+  shrinks its own open seat, which then draws only from the day it fills; what that seat can't
+  take never moves to another. Attrition spreads over the filled, priced seats of its unit whose
+  holders sit in its cost centre and currency, in proportion to their money, each taking at most
+  what it costs, and the rest passes to the others. Its cost centre is the row's, the leaver's,
+  while a seat's money files under the seat's own cost centre. A seat with no money takes
+  nothing. What no seat takes is **unbooked**: a FORECAST figure, zero or less, never inside
+  unfunded and never counted as spent. The budget card shows it only when it isn't zero, as
+  "Forecast saving with no seat to take it from".
+- **The identities.** On an inclusive basis, funded plus unfunded plus unbooked is the cost
+  read's total, per currency. On base_only, a seat takes its saving scaled to its base, and a
+  row no seat takes is reported at its base share, so funded plus unfunded plus unbooked is
+  base pay plus the forecast's base share. A row whose kind gives no base counts whole, on-cost
+  included, and the read says so with `forecast_on_cost`.
 - **Remaining** is approved less funded, in the line's own currency, and head count less the
   FTE drawn. A line drawn on in another currency lists it as mismatched, never converts
   it, and has no remaining amount, as approved less only the part in its own currency would
   overstate it. A remaining total leaves such lines out and names them, so a total that
   leaves one out is never read as complete. Only the grand totals, the scenario total and its forecast, convert, once, to the reference currency; every group sum stays
   per currency.
-- **Where it adds up.** Cost centres carry all four. Lines carry approved, funded and
-  remaining, since a line's unfunded money has no line to sit on. Units carry funded and
-  unfunded only, as a budget line is approved for a cost centre, not a unit. A position with a seat no
+- **Where it adds up.** Cost centres carry all four, and unbooked. Lines carry approved, funded and
+  remaining, since a line's unfunded money has no line to sit on. Units carry funded,
+  unfunded and unbooked only, as a budget line is approved for a cost centre, not a unit. A position with a seat no
   band prices still counts in head count and is listed as unpriced, with no money. So is a
   seat whose on-cost rule is refused, except on base_only, which funds its base.
 
@@ -2167,8 +2180,9 @@ then. While any of its seats is on hold it doesn't start, so each part it took s
 all step: a seat that is recruiting counts its share, and the seat on hold counts nothing, as
 a held seat does.
 
-One edge stays as it is. Budget head counts take a position's FTE whatever its start, and
-the budget treats forecast rows as unfunded.
+One edge stays as it is. Budget head counts take a position's FTE whatever its start. The
+budget books the hiring lag's saving on the seat it comes from, which draws only from the day
+it fills.
 
 Checks lists each open seat whose target start is before today under **Late hires**, with
 the FTE still open. The map labels an open seat with its status and start, such as
