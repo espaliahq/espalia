@@ -173,6 +173,21 @@ class TeamPlanning::AttritionTest < ActiveSupport::TestCase
       assert_equal({ "EUR" => -3600r }, cost.parts(:units, @engineering).forecast.native)
     end
 
+    should "keep the unit's capacity and run-rate totals when its cost centres deliver and cost differently" do
+      operation(Operations::TeamPlanning::SetActualPay, scenario_id: @plan_id, person_id: @cy.id, amount: "200000", currency: "EUR",
+                                                        period: "year", basis: "full_time")
+      operation(Operations::TeamPlanning::SetCapacityOverride, scenario_id: @plan_id, person_id: @cy.id, unit_id: @engineering, amount: "0.1")
+
+      # Over the whole unit, 1.5 filled FTE deliver 1.1 and cost EUR 200k: 9.855 empty FTE-days take away 0.0198
+      # of capacity, and the 0.03 FTE still empty at the end EUR 4,000 of run rate. The rows split those figures.
+      assert_equal({ [ @engineering, "CC-1" ] => { "per_fte" => decimal("-0.018") }, [ @engineering, "CC-2" ] => { "per_fte" => decimal("-0.0018") } },
+                   capacities.slice([ @engineering, "CC-1" ], [ @engineering, "CC-2" ]))
+      assert_equal({ "per_fte" => Rational(-198, 10_000) }, capacity.parts(@engineering).forecast)
+      run_rates = rows.slice([ @engineering, "CC-1" ], [ @engineering, "CC-2" ]).transform_values { decimal(it.run_rate.fetch("EUR")) }
+      assert_equal({ [ @engineering, "CC-1" ] => decimal("-2000"), [ @engineering, "CC-2" ] => decimal("-2000") }, run_rates)
+      assert_equal decimal("-4000"), run_rates.values.sum
+    end
+
     should "price each cost centre in the currencies of its own filled seats" do
       as_tenant { ExchangeRate.create!(from_currency: "USD", to_currency: "EUR", rate: "0.5", applies_from: "2025-01-01") }
       operation(Operations::TeamPlanning::SetActualPay, scenario_id: @plan_id, person_id: @cy.id, amount: "200000", currency: "USD",
