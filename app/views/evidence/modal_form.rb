@@ -209,7 +209,7 @@ class Views::Evidence::ModalForm < Views::Base
 
     render Components::Kit::Alert.new(tone: :info, size: :sm, role: :note, class: "mb-4",
                                       data: { testid: "visibility-note" }) do
-      "Your feedback will be added to #{assessee}'s assessment. #{assessee}, their managers or their delegates and workspace admins can read it."
+      "Your feedback will be added to #{assessee}'s assessment. #{assessee.upcase_first}, their managers or their delegates and workspace admins can read it."
     end
   end
 
