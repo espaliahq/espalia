@@ -33,6 +33,18 @@ class OrgGraph::PersonUnitsTest < ActiveSupport::TestCase
       assert units.from_org_graph?
     end
 
+    should "name each unit someone is in, even when two units share a name" do
+      as_tenant do
+        second = SecureRandom.uuid_v7
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          .create_unit(second, "Payments", level_id: @org[:team], parent_id: @org[:engineering], effective_on: "2026-01-01")
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          .set_membership(@org[:dot].id, second, allocation: 0.5, **PROVENANCE)
+      end
+
+      assert_equal [ "Payments", "Payments" ], units_of(:dot)[@org[:dot].id]
+    end
+
     should "read every person's units in one query" do
       units = OrgGraph::PersonUnits.new(%i[ada brook dot].map { @org[it] }, tenant: @tenant)
 

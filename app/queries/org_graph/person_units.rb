@@ -16,7 +16,8 @@ class OrgGraph::PersonUnits
   end
 
   # @param person_id [String]
-  # @return [Array<String>] by name; empty when they are in none
+  # @return [Array<String>] one name per unit, by name, so two units that
+  #   share a name both show; empty when they are in none
   def [](person_id) = names.fetch(person_id, [])
 
   # @return [Boolean] whether the names came from the members projection
@@ -39,7 +40,9 @@ class OrgGraph::PersonUnits
   def from_members
     rows = ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Members::PROJECTION_NAME) { member_rows }
     @from_org_graph = true
-    rows.group_by(&:first).transform_values { |pairs| pairs.map(&:last).uniq.sort }
+    rows.group_by(&:first).transform_values do |units|
+      units.uniq { it[1] }.sort_by { it.values_at(2, 1) }.map(&:last)
+    end
   rescue ProjectionVersion::Rebuilding
     from_department
   end
@@ -47,6 +50,6 @@ class OrgGraph::PersonUnits
   def member_rows
     return [] if @people.empty?
 
-    OrgMembership.in_live_units.where(person_id: @people.map(&:id)).pluck(:person_id, "org_units.name")
+    OrgMembership.in_live_units.where(person_id: @people.map(&:id)).pluck(:person_id, "org_units.id", "org_units.name")
   end
 end
