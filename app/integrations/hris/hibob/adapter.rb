@@ -156,7 +156,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       raise Hris::SyncDeferred, "Another job is holding off this tenant's cut-over; the first sync runs once it ends" unless cut_over_lock
 
       ActsAsTenant.with_tenant(tenant) { OrgGraph::Repository.new.lock_structure }
-      tenant.lock!
+      tenant.lock!("FOR NO KEY UPDATE")
       next unless tenant.hris_first_sync?
 
       people = OrgGraph::PeopleCutover.new(tenant, correlation_id: @sync_correlation_id).run(apply: true)

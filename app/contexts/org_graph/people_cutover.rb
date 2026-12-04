@@ -128,7 +128,7 @@ class OrgGraph::PeopleCutover
       # Held until the cut-over commits, so no write to anyone's stream
       # lands while the columns are folded from them.
       lock_structure
-      @tenant.lock!
+      @tenant.lock!("FOR NO KEY UPDATE")
       raise ArgumentError, "Tenant is already cut over" if @tenant.org_graph_people_projected?
 
       ActsAsTenant.with_tenant(@tenant) do

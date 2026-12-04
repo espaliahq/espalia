@@ -93,6 +93,8 @@ class OrgGraph::Repository
   # cut-over's key and a plan's lock come before all three. So a cut-over
   # holding the structure exclusively and waiting on the tenant's row never
   # waits on a transaction that holds that row and waits on the structure.
+  # A cut-over locks the row FOR NO KEY UPDATE, which an insert referencing
+  # the tenant, holding it FOR KEY SHARE, never blocks.
   #
   # @param shared [Boolean]
   def lock_structure(shared: false) = lock_stream(EventStreamNaming.org_structure_stream, shared:)

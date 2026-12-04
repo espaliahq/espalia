@@ -45,7 +45,7 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     taken = locks_taken { sync }
 
     assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ], [ as_tenant { EventStreamNaming.org_structure_stream }, false ],
-                   [ :tenant_row, "UPDATE" ] ], taken.first(3)
+                   [ :tenant_row, "NO KEY UPDATE" ] ], taken.first(3)
   end
 
   context "a tenant with people added by hand" do

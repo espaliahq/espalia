@@ -48,7 +48,7 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     assert report.applied
     assert_empty report.recorded
     assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ], [ structure_stream, false ],
-                   [ :tenant_row, "UPDATE" ], [ :tenant_row, "WRITE" ] ], taken
+                   [ :tenant_row, "NO KEY UPDATE" ], [ :tenant_row, "WRITE" ] ], taken
   end
 
   should "try its key, then hold the structure's lock, then write the tenant's row, when it reverts" do
