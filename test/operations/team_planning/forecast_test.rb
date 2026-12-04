@@ -59,7 +59,7 @@ class Operations::TeamPlanning::ForecastTest < ActiveSupport::TestCase
     assert_equal({ "EUR" => "2000" }, cost[:total][:parts][:forecast][:native])
   end
 
-  should "price attrition's row for both cost and capacity, at the unit's average filled seat" do
+  should "price attrition's row for both cost and capacity, at the average filled seat of its unit and cost centre" do
     ActsAsTenant.with_tenant(@tenant) do
       family = create(:framework_role_family, name: "Engineering")
       role = create(:framework_role, code: "E", name: "Software Engineer", role_family_id: family.role_family_id)

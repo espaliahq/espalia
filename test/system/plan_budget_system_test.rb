@@ -85,6 +85,18 @@ class PlanBudgetSystemTest < ApplicationSystemTestCase
         assert_selector "[data-budget-unbooked]", text: "Forecast saving with no seat to take it from: EUR 5k"
         assert_equal totals, all("[data-budget-total]").map(&:text)
       end
+
+      should "say a base-only budget counts that saving with on-cost, as it gives no base pay" do
+        call(Operations::TeamPlanning::SetRule, @planner, plan_id: @plan_id, scenario_id: @plan_id, rule: "budget_basis", value: { basis: "base_only" })
+        sign_in_as(@planner.user)
+        visit budget_plan_path(@plan_id, scenario: @q1)
+        assert_selector "[data-budget-basis]", text: /on base pay alone\. /
+
+        call(Operations::TeamPlanning::SetRule, @planner, plan_id: @plan_id, scenario_id: @plan_id, rule: SavingNoSeatTakes.rule_name,
+                                                          value: { amount: "5000" })
+        visit budget_plan_path(@plan_id, scenario: @q1)
+        assert_selector "[data-budget-basis]", text: "on base pay alone, except forecast amounts with no base pay behind them, which include on-cost."
+      end
     end
 
     should "add and change a line, split a position's funding, send it back to the derived line, then cut the line" do
