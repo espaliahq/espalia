@@ -42,7 +42,7 @@ class PersonlessMemberships
     raise User::NoTransaction, "end! must run inside a transaction" unless TenantUser.connection.current_transaction.joinable?
 
     ActsAsTenant.with_tenant(@tenant) { AccountGrants::Repository.new.hold }
-    memberships = carrying(address).pluck(:id, :user_id, :role)
+    memberships = TenantUser.uncached { carrying(address).pluck(:id, :user_id, :role) }
     logins = memberships.map(&:second)
     raise LoginAppeared unless (logins - locked.map(&:id)).empty?
     return [] if memberships.empty?

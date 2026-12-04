@@ -97,7 +97,7 @@ class Person < ApplicationRecord
   # @raise [User::NoTransaction] outside a transaction
   # @raise [PersonlessMemberships::LoginAppeared] when a login outside that batch is found
   def end_mcp_access_of_logins!(locked = nil)
-    ids = reached_logins.pluck(:user_id)
+    ids = TenantUser.uncached { reached_logins.pluck(:user_id) }
     raise PersonlessMemberships::LoginAppeared if locked && (ids - locked).any?
 
     User.where(id: ids).order(:id).each { it.end_mcp_access!(tenant:) }

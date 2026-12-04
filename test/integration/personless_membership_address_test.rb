@@ -139,6 +139,46 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
       assert_predicate token.reload, :revoked?
     end
 
+    context "with the query cache on" do
+      setup do
+        other = in_tenant { create(:person, tenant: @tenant, email: "someone.else@example.com") }
+        @membership.update_columns(person_id: other.id)
+      end
+
+      should "see a membership unlinked after the save first read them" do
+        unlink = -> { unlink_unseen(@membership) }
+        @person.define_singleton_method(:locked_logins) { |ids| unlink.call && super(ids) }
+
+        assert_raises(PersonlessMemberships::LoginAppeared) { ActiveRecord::Base.cache { in_tenant { @person.update!(email: NEW) } } }
+      end
+
+      should "see one unlinked between two calls that end them" do
+        assert_raises(PersonlessMemberships::LoginAppeared) do
+          ActiveRecord::Base.cache do
+            Person.transaction do
+              PersonlessMemberships.new(@tenant).end!(OLD, [])
+              unlink_unseen(@membership)
+              PersonlessMemberships.new(@tenant).end!(OLD, [])
+            end
+          end
+        end
+      end
+
+      should "see one unlinked between two calls that end a person's MCP access" do
+        assert_raises(PersonlessMemberships::LoginAppeared) do
+          ActiveRecord::Base.cache do
+            in_tenant do
+              Person.transaction do
+                @person.end_mcp_access_of_logins!([])
+                unlink_unseen(@membership)
+                @person.end_mcp_access_of_logins!([])
+              end
+            end
+          end
+        end
+      end
+    end
+
     should "refuse to end them outside a transaction, where the locks would end at once" do
       assert_raises(User::NoTransaction) { PersonlessMemberships.new(@tenant).end!(OLD, [ @stray ]) }
 
@@ -289,6 +329,13 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
     end
     ActiveSupport::Notifications.subscribed(counter, "sql.active_record", &)
     locks
+  end
+
+  # Written past Active Record, so its query cache can't learn of it, as it
+  # can't of a commit from another connection.
+  def unlink_unseen(membership)
+    ActiveRecord::Base.lease_connection.raw_connection
+      .exec_params("UPDATE tenant_users SET person_id = NULL WHERE id = $1", [ membership.id ])
   end
 
   def with_login_appearing(&)
