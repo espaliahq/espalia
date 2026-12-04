@@ -77,6 +77,7 @@ Every projection in [lib/projections/registry.rb](../../lib/projections/registry
 | `CODE_VERSION` (constant, integer) | Bumped when reset!/replay would produce different state than before. |
 | `.handled_events` | Array of event classes — drives both live subscription and replay's `of_type` filter. |
 | `.reset!(tenant:)` | Idempotent truncation of every read model the projection writes, scoped to one tenant. |
+| | One variant: `org_graph/people_columns` writes each person's end state in `reset!` and writes nothing in replay mode, so no step of its rebuild passes through an earlier state. |
 | `#call(event)` | Same method the live subscriber uses. Must be idempotent for safe replay. |
 
 **Each read-model table has exactly one projection writer.** This is the load-bearing rule for replays to be self-contained: dropping the table and replaying that projection's events must reproduce the same state — which is only true if no other projection contributes writes to the same table. See the anti-pattern entry below.
