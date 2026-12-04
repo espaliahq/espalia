@@ -719,7 +719,7 @@ class TeamPlanningPayPrivacyTest < ActiveSupport::TestCase
         who = account == @holder ? "holder" : "non-holder"
         budget = call(Operations::TeamPlanning::Budget, account, plan_id: @plan_id, scenario_id: @q1)[:total]
         figures = call(Operations::TeamPlanning::TimelineFigures, account, plan_id: @plan_id, scenario_id: @q1)
-        assert_equal budget.slice(:approved, :funded, :unfunded, :over), figures[:steps].last[:budget], who
+        assert_equal budget.slice(:approved, :funded, :unfunded, :unbooked, :over), figures[:steps].last[:budget], who
         if account == @holder
           assert_equal held, figures[:steps].last[:budget][:funded][:native]["AUD"]
         else
@@ -832,7 +832,10 @@ class TeamPlanningPayPrivacyTest < ActiveSupport::TestCase
       should "price a holder from held pay and everyone else from the archive day's midpoints, in cost, scenario costs, budget, funding and forecast" do
         holder = frozen_reads(@holder)
         assert_equal "2026-02-01", holder[:cost][:priced_on]
-        assert_equal @held, holder[:budget][:budget_lines].find { it[:budget_line_id] == @line }[:funded][:native]["AUD"]
+        attrition = holder[:forecast][:rows].find { it[:cost_centre] == "Platform" }[:cost]["AUD"]
+        assert_in_delta BigDecimal(@held) + BigDecimal(attrition),
+                        BigDecimal(holder[:budget][:budget_lines].find { it[:budget_line_id] == @line }[:funded][:native]["AUD"]), 1e-12,
+                        "the holder's seat takes the attrition forecast in its cost centre"
         assert_equal [ "2026-02-01", 1 ], holder[:funding].values_at(:priced_on, :funded).then { [ it[0], it[1][:positions] ] }
 
         [ @editor, @viewer ].each do |account|

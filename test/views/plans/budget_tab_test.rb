@@ -31,13 +31,13 @@ class Views::Plans::BudgetTabTest < ActiveSupport::TestCase
 
   OVER = { money: [ "EUR" ], heads: false, mismatched_currencies: [] }.freeze
 
-  def budget(lines:, left_out: [], over: nil)
+  def budget(lines:, left_out: [], over: nil, unbooked: money({}, "0"))
     { plan_id: PLAN, scenario_id: Q1, basis: "inclusive", period: { starts_on: "2027-01-01", ends_on: "2027-03-31" },
       pay_view: "band_midpoints", reference_currency: "EUR",
       total: { approved: { **money({ "EUR" => "72000" }, "72000"), head_count: "4" },
                funded: { **money({ "EUR" => "9000", "USD" => "5000" }, "13500"), positions: 2, fte: "1" },
                remaining: { **money({ "EUR" => "27000" }, "27000"), head_count: "3", left_out: { mismatched_currencies: left_out } },
-               unfunded: { **money({}, "0"), positions: 0, fte: "0" }, over: },
+               unfunded: { **money({}, "0"), positions: 0, fte: "0" }, unbooked:, over: },
       forecast: money({}, "0"), budget_lines: lines, cost_centres: [], units: [], unpriced: [] }
   end
 
@@ -189,5 +189,15 @@ class Views::Plans::BudgetTabTest < ActiveSupport::TestCase
 
     assert_nil anywhere.at_css("[data-budget-draw-how]")
     assert_nil elsewhere.at_css("[data-budget-draw-how]")
+  end
+
+  should "show a forecast saving no seat could take only when there is one, as a saving with no minus sign" do
+    saving = ->(unbooked) { render_tab(budget: budget(lines: [ line(PLATFORM, remaining: "27000") ], unbooked:), funding:, map: MAP).at_css("[data-budget-unbooked]") }
+
+    assert_equal "Forecast saving with no seat to take it from: EUR 4.5k",
+                 saving.(money({ "EUR" => "-4500" }, "-4500")).text.squish
+    assert_nil saving.(money({}, "0"))
+    assert_nil saving.(money({ "EUR" => "0" }, "0"))
+    assert_nil saving.({ native: nil, converted: nil, missing: nil })
   end
 end

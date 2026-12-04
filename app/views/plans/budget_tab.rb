@@ -122,6 +122,17 @@ class Views::Plans::BudgetTab < Views::Base
       tile("Remaining", total[:remaining], head_count_text(total[:remaining][:head_count]), left_out: total[:remaining][:left_out], over: over?(total))
       tile("Unfunded", total[:unfunded], heads_text(total[:unfunded]))
     end
+    unbooked(total[:unbooked])
+  end
+
+  def unbooked(sum)
+    natives = sum&.dig(:native).to_h.transform_values { -BigDecimal(it) }.select { |_, value| value.positive? }
+    return if !money? || natives.empty?
+
+    saving = { native: natives, converted: sum[:converted] && -BigDecimal(sum[:converted]) }
+    p(class: "text-sm text-muted", data: { budget_unbooked: "" }) do
+      plain "Forecast saving with no seat to take it from: #{Views::Plans::CostMarks::Format.sum(saving, reference)}"
+    end
   end
 
   def tile(label, sum, heads, left_out: nil, over: false)
