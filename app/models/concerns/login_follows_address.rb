@@ -18,9 +18,11 @@
 # tenant with no person whose login carries the old one ends
 # ({PersonlessMemberships#end!}), as forgetting ends them.
 #
-# Locks the person, then the logins in id order, the order provisioning and
-# forgetting take them, and then, only when such a membership exists, the
-# grants lock, so no link lands on one as it ends.
+# Locks the person, then the logins in id order, then writes their
+# addresses, and only then, when such a membership exists, takes the grants
+# lock, so no link lands on one as it ends. Provisioning and forgetting take
+# them in the same order, and nothing that holds the grants lock writes an
+# address another transaction could be writing too.
 module LoginFollowsAddress
   extend ActiveSupport::Concern
 
@@ -53,7 +55,7 @@ module LoginFollowsAddress
       logins = locked_logins(own_ids + left_behind_ids + reached_ids + holder_candidate_ids(except: own_ids))
       @logins_locked_on_save = logins.map(&:id)
       refuse_left_behind_since(from, logins)
-      end_left_behind(from, logins.select { left_behind_ids.include?(it.id) }) if left_behind_ids.any?
+      strays = logins.select { left_behind_ids.include?(it.id) }
       logins -= logins.select { (left_behind_ids + reached_ids).include?(it.id) && own_ids.exclude?(it.id) }
       own, holders = logins.partition { own_ids.include?(it.id) }
       there, elsewhere = own.partition { it.email == email }
@@ -61,7 +63,9 @@ module LoginFollowsAddress
       left = elsewhere - moved
       clear_issues(there:, moved:)
       left.each { record(it, person_id: id) }
-      moved.map(&:id) + left.select { shut_out(it) }.map(&:id) + close_holders(holders)
+      settled_here = moved.map(&:id) + left.select { shut_out(it) }.map(&:id) + close_holders(holders)
+      end_left_behind(from, strays) if left_behind_ids.any?
+      settled_here
     end
     (@settled_login_ids ||= []).concat(settled)
   end

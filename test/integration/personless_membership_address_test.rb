@@ -152,6 +152,24 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
       assert_no_grants_lock { in_tenant { @person.update!(email: NEW) } }
     end
 
+    should "write the moved login's address before it takes the grants lock" do
+      own = create(:user, email: "alice.own@example.com")
+      member(own, person: @person)
+      @stray.update_columns(email: OLD.upcase)
+      own.update_columns(email: OLD)
+      statements = []
+      log = ->(*, payload) { statements << [ payload[:sql], Array(payload[:type_casted_binds]) ] }
+
+      ActiveSupport::Notifications.subscribed(log, "sql.active_record") { in_tenant { @person.update!(email: NEW) } }
+
+      move = statements.index { |sql, binds| sql.start_with?('UPDATE "users"') && binds.include?(NEW) }
+      grants = statements.index { |sql, _| sql.include?("hashtextextended") }
+      assert move && grants, "expected both the address write and the grants lock"
+      assert_operator move, :<, grants
+      assert_stray_ended
+      assert_equal NEW, own.reload.email
+    end
+
     should "take the grants lock when the address changes over such a membership" do
       assert_operator grants_locks { in_tenant { @person.update!(email: NEW) } }, :>, 0
     end
