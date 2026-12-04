@@ -180,6 +180,19 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     assert @cutover.run(apply: true).applied
   end
 
+  should "refuse while a sync runs before it waits for the structure's lock or the tenant's row" do
+    syncing = held_off_on_another_connection
+
+    taken = locks_taken do
+      assert_raises(RuntimeError) { @cutover.run(apply: true) }
+      assert_raises(RuntimeError) { @cutover.revert! }
+    end
+
+    assert_empty taken
+  ensure
+    release(syncing) if syncing
+  end
+
   context "a leaver recorded from their row" do
     setup do
       as_tenant do

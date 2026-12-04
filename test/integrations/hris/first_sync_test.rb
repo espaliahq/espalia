@@ -155,8 +155,9 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     before = Rails.configuration.event_store.read.backward.limit(1).first.event_id
     sweeping = held_off_on_another_connection
 
-    assert_raises(Hris::SyncDeferred) { sync }
+    taken = locks_taken { assert_raises(Hris::SyncDeferred) { sync } }
 
+    assert_empty taken, "a first sync that will wait took a lock first"
     assert_nothing_written(before)
   ensure
     release(sweeping) if sweeping
