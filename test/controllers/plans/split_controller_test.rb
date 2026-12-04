@@ -122,12 +122,15 @@ class Plans::SplitControllerTest < ActionDispatch::IntegrationTest
     end
 
     should "refuse a name that isn't a plain value, keep the scenario whole and suggest a name again (#735)" do
+      post split_plan_path(@plan_id, scenario_id: @q1), params: { event_ids: [ @to_payments ], name: "" }
+      suggested = css_select("input[name='name']").first["value"]
+
       [ { x: "y" }, [ "zz9" ] ].each do |name|
         assert_no_difference -> { ActsAsTenant.with_tenant(@tenant) { TeamPlanningScenario.count } } do
           post split_plan_path(@plan_id, scenario_id: @q1), params: { event_ids: [ @to_payments ], name: }
         end
         assert_response :unprocessable_content
-        assert_select "input[name='name'][value*='zz9'], input[name='name'][value*='y']", false
+        assert_equal suggested, css_select("input[name='name']").first["value"], "name=#{name.inspect}"
       end
     end
 
