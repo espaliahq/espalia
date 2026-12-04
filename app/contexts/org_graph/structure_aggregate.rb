@@ -1829,25 +1829,27 @@ class OrgGraph::StructureAggregate
     ensure_declared_by!(structure_unit_id, on)
   end
 
-  # A withdrawal converted the units beneath to the rules above it, so a
-  # change can't hold beneath the structure on a day it still stood declared.
-  # A kind change can't reach this: the withdrawal retyped every unit beneath.
+  # A withdrawal retyped the units beneath to the rules above it, so a change
+  # can't hold beneath the structure on a day it still stood declared. A
+  # parent that left first was retyped by its own move, which ensure_joined!
+  # dates. A kind change can't reach this: the withdrawal retyped the unit.
   def ensure_not_withdrawn_since!(parent_id, on, until_on: nil)
     return if parent_id.nil?
 
     days = [ on, *structure_change_days(parent_id).select { it > on } ]
            .select { it <= today && (until_on.nil? || it < until_on) }
-    @structure_timelines.each do |structure_unit_id, points|
+    withdrawn = @structure_timelines.filter_map do |structure_unit_id, points|
+      withdrawn_on = points.last.first
       next if points.last.last
+      next unless parent_id == structure_unit_id || beneath_on?(parent_id, structure_unit_id, withdrawn_on)
+      next unless days.any? { declared_on?(structure_unit_id, it) && (parent_id == structure_unit_id || beneath_on?(parent_id, structure_unit_id, it)) }
 
-      held = days.any? do |day|
-        declared_on?(structure_unit_id, day) &&
-          (parent_id == structure_unit_id || beneath_on?(parent_id, structure_unit_id, day))
-      end
-      next unless held
-
-      raise "#{structure_label(structure_unit_id).upcase_first} was withdrawn on #{points.last.first}, so date the change then or later"
+      [ withdrawn_on, structure_unit_id ]
     end
+    return if withdrawn.empty?
+
+    withdrawn_on, structure_unit_id = withdrawn.max
+    raise "#{structure_label(structure_unit_id).upcase_first} was withdrawn on #{withdrawn_on}, so date the change then or later"
   end
 
   # Each day reads the kinds the unit and its parent held then, so a back-dated

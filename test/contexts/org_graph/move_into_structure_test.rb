@@ -155,6 +155,31 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     end
   end
 
+  should "name the day a parent left a structure, not its later withdrawal, when a change predates the move out" do
+    pocket = create_unit("Pocket", @squad, parent_id: @core)
+    as_tenant do
+      move_in(unit: pocket, conversion: { @squad => @group }, on: @today + 2)
+      @admin.move_unit(pocket, @core, effective_on: @today + 4, conversion: { @group => @squad })
+      @admin.withdraw_structure(@payments, conversion: {}, effective_on: @today + 6)
+    end
+
+    error = assert_raises(RuntimeError) { create_unit("Crew", @pod, parent_id: pocket, on: @today + 3) }
+    assert_equal "Pocket joined the organisation's structure on #{@today + 4}, so date the change then or later", error.message
+  end
+
+  should "name the latest withdrawal when a change sits beneath two structures since withdrawn" do
+    x = SecureRandom.uuid_v7
+    hub = create_unit("Hub", @group, parent_id: @payments, on: @today + 1)
+    as_tenant do
+      @admin.declare_structure(hub, levels: [ { level_id: x, name: "X", parent_level_ids: [], top: true } ], conversion: {}, effective_on: @today + 2)
+      @admin.withdraw_structure(@payments, conversion: { @group => @squad }, effective_on: @today + 3)
+      @admin.withdraw_structure(hub, conversion: {}, effective_on: @today + 5)
+    end
+
+    error = assert_raises(RuntimeError) { create_unit("Crew", @pod, parent_id: hub, on: @today + 2) }
+    assert_equal "Hub's structure was withdrawn on #{@today + 5}, so date the change then or later", error.message
+  end
+
   should "refuse a change beneath a nested structure dated before its first declaration, naming that day" do
     x, y = Array.new(2) { SecureRandom.uuid_v7 }
     pocket = create_unit("Pocket", @squad, parent_id: @core)
