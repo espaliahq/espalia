@@ -12,7 +12,7 @@ module Operations::Integrations::HrisTitlePreview
       {
         person_id: row.person.id,
         name: row.person.name,
-        hris_level: row.person.hris_level_ordinal,
+        hris_level: row.level_ordinal,
         current_assignment: row.assignment ? row.assigned_label : nil,
         next_sync_assignment: row.target_label,
         status: row.status.to_s

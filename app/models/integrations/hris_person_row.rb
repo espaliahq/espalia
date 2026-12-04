@@ -32,15 +32,17 @@ class Integrations::HrisPersonRow
   STATUS_PENDING_SYNC     = :pending_sync
   STATUS_DRIFT            = :drift
 
-  attr_reader :person, :mapping, :role, :level, :assignment
+  attr_reader :person, :level_ordinal, :mapping, :role, :level, :assignment
 
   # @param person [Person]
+  # @param level_ordinal [Integer, nil] the person's level, from {OrgGraph::PersonLevels}
   # @param mapping [HrisRoleMapping, nil] the resolved mapping for this person's title
   # @param role [FrameworkState::Role, nil] the framework role matched by mapping.framework_role_code
   # @param level [FrameworkState::Level, nil] the framework level matched by the resolved ordinal
   # @param assignment [PersonFrameworkAssignment, nil] existing assignment for this person, if any
-  def initialize(person:, mapping: nil, role: nil, level: nil, assignment: nil)
+  def initialize(person:, level_ordinal: nil, mapping: nil, role: nil, level: nil, assignment: nil)
     @person = person
+    @level_ordinal = level_ordinal
     @mapping = mapping
     @role = role
     @level = level
@@ -95,7 +97,7 @@ class Integrations::HrisPersonRow
   def resolved_ordinal
     return nil if mapping.nil?
 
-    mapping.level_ordinal || person.hris_level_ordinal
+    mapping.level_ordinal || level_ordinal
   end
 
   # @return [String] the current framework assignment label, or "—" if none
