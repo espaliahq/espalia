@@ -224,6 +224,18 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
       assert_equal @before_inner, assert_raises(RuntimeError) { move_in(unit: @den, parent_id: @core, conversion: { @y => @squad }) }.message
     end
 
+    should "name the day the inner structure was declared again when its first day is refused too" do
+      as_tenant do
+        @admin.withdraw_structure(@hub, conversion: { @y => @pod }, effective_on: @today + 4)
+        @admin.declare_structure(@hub, levels: [ { level_id: @x, name: "X", parent_level_ids: [], top: true },
+                                                 { level_id: @y, name: "Y", parent_level_ids: [ @x, @y ], top: true } ],
+                                       conversion: { @pod => @y }, effective_on: @today + 5)
+      end
+
+      error = assert_raises(RuntimeError) { create_unit("Crew", @x, parent_id: @hub, on: @today + 1) }
+      assert_equal "Hub's structure stood withdrawn on #{@today + 4}, so date the change #{@today + 5} or later", error.message
+    end
+
     should "name the inner structure's withdrawal when it governed the day of the change" do
       as_tenant { @admin.withdraw_structure(@hub, conversion: { @y => @pod }, effective_on: @today + 5) }
 
