@@ -89,12 +89,12 @@ class OrgGraph::DeclaredStructuresTest < ActiveSupport::TestCase
       assert_equal "Stream can't sit at the top of Payments's structure", error.message
     end
 
-    should "refuse a change dated before the structure began" do
+    should "refuse a type dated before the structure held it" do
       lane = SecureRandom.uuid_v7
       publish_taxonomy([ { level_id: lane, name: "Lane", parent_level_ids: [], top: true } ], unit_id: @checkout, on: @today + 1)
 
       error = assert_raises(RuntimeError) { create_unit("Fast lane", lane, parent_id: @checkout) }
-      assert_equal "Checkout's structure last changed on #{(@today + 1).iso8601}, so date the change then or later", error.message
+      assert_equal "Lane wasn't a unit type in Checkout's structure on #{@today.iso8601}, so date the change later", error.message
     end
 
     should "refuse a move out of the structure, or into it, that doesn't say what each type becomes" do
