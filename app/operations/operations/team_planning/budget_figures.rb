@@ -14,7 +14,7 @@ module Operations::TeamPlanning::BudgetFigures
       funded: { **money.(totals.funded), **heads(totals.funded_heads) },
       remaining: { **money.(totals.remaining), head_count: figure(totals.remaining_head_count),
                    left_out: { mismatched_currencies: totals.remaining_left_out } },
-      unfunded: { **money.(totals.unfunded), **heads(totals.unfunded_heads) }, over: over(totals.over) }
+      unfunded: { **money.(totals.unfunded), **heads(totals.unfunded_heads) }, unbooked: money.(totals.unbooked), over: over(totals.over) }
   end
 
   def over(over) = over && { money: over.money, heads: over.heads, mismatched_currencies: over.mismatched }
