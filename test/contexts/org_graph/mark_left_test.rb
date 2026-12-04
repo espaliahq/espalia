@@ -369,15 +369,15 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal "inactive", @org[:brook].reload.status
     end
 
-    should "refuse a later leaving dated before their latest return, naming it" do
+    should "refuse a later leaving taking effect before their latest return, naming it" do
       mark_returned_as(@admin, @org[:brook].id, effective_on: Date.current - 4)
+      refusal = "They returned on #{(Date.current - 4).iso8601}, so the earliest leaving date is #{(Date.current - 5).iso8601}"
 
-      assert_raises(RuntimeError, match: "They returned on #{(Date.current - 4).iso8601}, the earliest leaving date") do
-        mark_left(:brook, on: Date.current - 6)
-      end
+      assert_raises(RuntimeError, match: refusal) { mark_left(:brook, on: Date.current - 6) }
       mark_left(:brook, on: Date.current - 2)
-      assert_raises(RuntimeError, match: "They returned on #{(Date.current - 4).iso8601}") { mark_left(:brook, on: Date.current - 5) }
-      assert_equal (Date.current - 2).iso8601, last_status_event(:brook).data[:effective_on]
+      assert_raises(RuntimeError, match: refusal) { mark_left(:brook, on: Date.current - 6) }
+      mark_left(:brook, on: Date.current - 5)
+      assert_equal (Date.current - 5).iso8601, last_status_event(:brook).data[:effective_on]
     end
 
     should "refuse to return a hire who left before starting" do

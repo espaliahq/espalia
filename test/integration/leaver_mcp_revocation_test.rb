@@ -271,8 +271,30 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
         end
       end
       assert_equal 1, started.compact.uniq.size, "the drawer shows one unbroken spell, today and tomorrow"
-      assert_equal %w[PersonLeft PersonReturned],
-                   in_tenant { OrgUnitActivity.where(unit_id: nil, subject: "status:#{@person.id}").order(:position).pluck(:event_type) }
+      assert_equal %w[PersonLeft PersonReturned], status_activity
+    end
+
+    should "end access again the same day after a same-day return, and let them return once more" do
+      today = @tenant.today
+      record(Operations::OrgGraph::RecordLeaving)
+      record(Operations::OrgGraph::RecordReturn)
+      token = token_for(@account)
+
+      left = record(Operations::OrgGraph::RecordLeaving)
+
+      assert_equal today.iso8601, left[:effective_on]
+      assert_equal "inactive", @person.reload.status
+      assert_predicate token.reload, :revoked?
+      context = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)
+      tomorrow = in_tenant { OrgGraph::AsOf.new(context:, date: today + 1).call }
+      assert_includes tomorrow.left_ids, @person.id
+      assert_not_includes tomorrow.people.map(&:id), @person.id
+      assert_equal %w[PersonLeft PersonReturned PersonLeft], status_activity
+
+      assert_equal (today + 1).iso8601, record(Operations::OrgGraph::RecordReturn)[:effective_on]
+      assert_equal "active", @person.reload.status
+      assert_includes in_tenant { OrgGraph::AsOf.new(context:, date: today + 1).call }.people.map(&:id), @person.id
+      assert_equal %w[PersonLeft PersonReturned PersonLeft PersonReturned], status_activity
     end
 
     should "let the HRIS overrule the leaving once a sync adopts their row and says they're employed" do
@@ -307,6 +329,10 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
 
   def token_for(account)
     Mcp::AccessToken.create!(application: @client, resource_owner_id: account.id, tenant_id: @tenant.id, scopes: "read", expires_in: 3600)
+  end
+
+  def status_activity
+    in_tenant { OrgUnitActivity.where(unit_id: nil, subject: "status:#{@person.id}").order(:position).pluck(:event_type) }
   end
 
   def employ = sync_person("employed")

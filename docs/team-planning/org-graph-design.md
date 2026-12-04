@@ -649,7 +649,9 @@ A return brings back their access but not their memberships or cycles, and no to
 before. A leaving takes effect the day after its date, so a return dated on the leaving date
 is recorded for that next day: History holds both on one day, and the later write wins, so
 every read shows them as never having left, while History and activity keep both entries.
-The drawer's notice and the tool's result give the date recorded. A hire who left before starting can't be returned; they are recorded again as a hire.
+The drawer's notice and the tool's result give the date recorded. A later leaving can't take
+effect before the latest return; one dated the day before it takes effect with it and replaces
+it, so after a same-day undo an admin can still end their access that day. A hire who left before starting can't be returned; they are recorded again as a hire.
 Once an HRIS adopts their row and holds the fact, its sync overrules the marking.
 
 The first sync after this ships writes `PersonRecorded` for everyone. Nothing earlier can

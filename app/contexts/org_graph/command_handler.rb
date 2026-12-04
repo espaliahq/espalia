@@ -468,7 +468,10 @@ class OrgGraph::CommandHandler
     if person.leaves_after_start? && person.started_on && left_on < person.started_on
       raise "They started on #{person.started_on.iso8601}, the earliest leaving date"
     end
-    raise "They returned on #{person.returned_on.iso8601}, the earliest leaving date" if person.returned_on && left_on < person.returned_on
+    # A leaving takes effect the next day, so one dated the day before a return replaces it.
+    if person.returned_on && left_on + 1 < person.returned_on
+      raise "They returned on #{person.returned_on.iso8601}, so the earliest leaving date is #{(person.returned_on - 1).iso8601}"
+    end
 
     forgotten_through = TenantRetentionSetting.forget_left_on_or_before(ActsAsTenant.current_tenant, [ today, OrgGraph::Forgetting.run_on ].max)
     return unless forgotten_through && left_on <= forgotten_through
