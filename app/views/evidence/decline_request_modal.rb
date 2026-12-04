@@ -45,7 +45,9 @@ class Views::Evidence::DeclineRequestModal < Views::Base
   # (EvidenceRequestPolicy#show?).
   def audience
     name = @request.requester&.name
-    return "#{name || "The requester"} will see your reason." unless @request.requested_by_id == @request.person_id
+    unless @request.requested_by_id == @request.person_id && @request.assessee&.manager_id.present?
+      return "#{name || "The requester"} will see your reason."
+    end
 
     name ? "#{name} and #{name}'s managers will see your reason." : "The requester and their managers will see your reason."
   end

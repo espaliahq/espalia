@@ -39,6 +39,10 @@ class EvidenceDeclineAudienceTest < ActionDispatch::IntegrationTest
     assert_equal "Alex Report and Alex Report's managers will see your reason.", audience_for(ask(from: @report, about: @report))
   end
 
+  should "name only the requester when nobody manages them" do
+    assert_equal "Morgan Manager will see your reason.", audience_for(ask(from: @manager, about: @manager))
+  end
+
   should "name only the requester when they asked about someone else" do
     assert_equal "Morgan Manager will see your reason.", audience_for(ask(from: @manager, about: @report))
   end
