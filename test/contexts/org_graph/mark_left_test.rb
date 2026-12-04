@@ -257,6 +257,16 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal "inactive", @unrecorded.reload.status
     end
 
+    should "record them on the tenant's day, while the server's is ahead of it" do
+      travel_to Time.utc(2026, 12, 5, 5) do
+        @tenant.update!(time_zone: "Pacific/Honolulu")
+        mark_left_as(@admin, @unrecorded.id, effective_on: Date.new(2026, 12, 4))
+      end
+
+      recorded = in_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@unrecorded.id)).first }
+      assert_equal "2026-12-04", recorded.data[:effective_on]
+    end
+
     should "refuse someone who has already left, or whom an HRIS carries, and record nothing" do
       gone = in_tenant { create(:person, tenant: @tenant, status: "inactive") }
       assert_raises(RuntimeError, match: "Their leaving isn't held in the Org Graph, so it can't be changed here") do

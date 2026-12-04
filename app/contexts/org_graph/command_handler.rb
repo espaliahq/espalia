@@ -199,7 +199,7 @@ class OrgGraph::CommandHandler
         raise "They aren't in the Org Graph yet; their next sync records them" if row.external_id.present?
         raise "Their leaving isn't held in the Org Graph, so it can't be changed here" unless row.status == "active"
 
-        facts = OrgGraph::PeopleCutover.row_facts(row)
+        facts = OrgGraph::PeopleCutover.row_facts(row, on: today)
         ensure_provides!(person_id, facts[:provider], *facts.keys)
         person.record(person_id, **facts)
       end
