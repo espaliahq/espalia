@@ -379,7 +379,7 @@ class OrgGraph::Forgetting
 
   # Would forgetting them leave the tenant no admin who can act? Only admitted
   # admins count, as AccountGrants counts them.
-  def admitted_admins = TenantUser.admitted.where(role: "admin").pluck(:id)
+  def admitted_admins = TenantUser.admitted_admins.pluck(:id)
 
   def due?(person_id, on)
     cutoff = TenantRetentionSetting.forget_left_on_or_before(@tenant, on)

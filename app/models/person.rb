@@ -111,8 +111,7 @@ class Person < ApplicationRecord
   # @return [Boolean]
   def leaving_ends_every_admin?
     TenantUser.uncached do
-      admins = TenantUser.admitted.where(role: :admin)
-      admins.exists?(user_id: reached_logins) && !admins.where.not(user_id: reached_logins).exists?
+      TenantUser.admitted_admins.exists?(user_id: reached_logins) && !TenantUser.admitted_admins(leaving: reached_logins).exists?
     end
   end
 
