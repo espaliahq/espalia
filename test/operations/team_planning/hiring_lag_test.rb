@@ -85,6 +85,10 @@ class Operations::TeamPlanning::HiringLagTest < ActiveSupport::TestCase
     end
   end
 
+  def budget(as: @admin, scenario_id: @q2) = call(Operations::TeamPlanning::Budget, as:, plan_id: @plan_id, scenario_id:)
+
+  def natives(figure) = figure[:native].transform_values(&:to_r).reject { |_, amount| amount.zero? }
+
   def time_to_hire(days, scenario_id: @plan_id)
     call(Operations::TeamPlanning::SetRule, plan_id: @plan_id, scenario_id:, rule: "time_to_hire", value: { days: days.to_s })
   end
@@ -185,6 +189,15 @@ class Operations::TeamPlanning::HiringLagTest < ActiveSupport::TestCase
       assert_equal [ { unit_id: @unit_id, headcount: "0", cost: { "EUR" => "-5800" }, capacity: {} } ], lags(@q3),
                    "half of 1 to 14 July, and half of 1 July to 13 August"
     end
+
+    should "book each half on its own seat when both leavers go the same day" do
+      @leavers.each { depart(it, leaves_on: "2026-04-15") }
+      report = budget
+
+      assert_equal [ [ 1/2r, "2026-04-16", "2026-07-15" ] ] * 2, openings(@q2)
+      assert_equal [ {}, {}, {} ], %i[funded unfunded unbooked].map { natives(report[:total][it]) },
+                   "both halves stay empty all Q2, so each lag takes its own half whole"
+    end
   end
 
   should "give back today's figures exactly when the tenant sets time_to_hire to 0" do
@@ -198,5 +211,143 @@ class Operations::TeamPlanning::HiringLagTest < ActiveSupport::TestCase
     assert_equal [ {} ], parts(report, :forecast).uniq, "no forecast anywhere"
     assert_equal parts(lagging, :planned), parts(report, :planned)
     assert_equal parts(report, :planned), parts(report, :scenario), "the total is the plan itself"
+  end
+
+  should "leave no unbooked dust on a seat empty all of a step across 29 February" do
+    leap = fork(parent_id: @q3, relation: "then", name: "To mid 2028", ends_on: "2028-06-30")
+    call(UndatedSeat, plan_id: @plan_id, scenario_id: leap, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @unit_id, fte: 1, basis: "new")
+    time_to_hire(730)
+    report = budget(scenario_id: leap)
+
+    assert_equal [ {}, {}, {} ], %i[funded unfunded unbooked].map { natives(report[:total][it]) },
+                 "the lag and the seat both count the step's 639 days out of 365"
+    assert_equal [ 1, "1" ], report[:total][:unfunded].values_at(:positions, :fte)
+  end
+
+  context "in the budget" do
+    setup do
+      @line = ActsAsTenant.with_tenant(@tenant) do
+        BudgetLine.create!(amount: 73_000, currency: "EUR", period: "year", starts_on: "2026-01-01", ends_on: "2026-12-31", origin: "new").id
+      end
+      2.times { open_position }
+    end
+
+    should "book each seat's lag on the seat, which draws only from the day it fills, leaving nothing negative" do
+      report = budget
+
+      assert_equal({ "EUR" => 12_400r }, natives(report[:total][:funded]), "each seat from 31 May to 30 June: 73,000 × 31 / 365")
+      assert_equal [ {}, {}, {} ], [ natives(report[:total][:unfunded]), natives(report[:total][:unbooked]), natives(report[:forecast]) ]
+      assert_equal "11800", report[:budget_lines].sole[:remaining][:amount]
+      assert_equal [ 2, "2" ], report[:total][:funded].values_at(:positions, :fte), "head counts take the seats whatever their start"
+    end
+
+    should "take a line off over once the lag is booked on the seats it draws on" do
+      line = budget[:budget_lines].sole
+
+      assert_equal [ "24200", [] ], [ line[:approved][:amount], line[:over][:money] ], "the seats cost 48,400 before their lag"
+    end
+
+    should "book a lag on a seat priced at nothing as nothing" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @e6 = create(:framework_level, role_id: @engineer.role_id, ordinal: 6)
+        add_pay_band!(level: @e6, currency: "EUR", period: "year", minimum: 0, midpoint: 0, maximum: 0)
+      end
+      call(UndatedSeat, plan_id: @plan_id, scenario_id: @q2, role_id: @engineer.role_id, level_id: @e6.level_id, unit_id: @unit_id, fte: 1, basis: "new")
+      report = budget
+
+      assert_equal({ "EUR" => 12_400r }, natives(report[:total][:funded]), "the two priced seats, as before")
+      assert_equal [ {}, {} ], [ natives(report[:total][:unfunded]), natives(report[:total][:unbooked]) ]
+      assert_equal [ 3, "3" ], report[:total][:funded].values_at(:positions, :fte)
+    end
+
+    context "with an open seat whose on-cost is refused" do
+      setup do
+        ActsAsTenant.with_tenant(@tenant) do
+          @e6 = create(:framework_level, role_id: @engineer.role_id, ordinal: 6)
+          add_pay_band!(level: @e6, currency: "USD", period: "year", minimum: 0, midpoint: 146_000, maximum: 200_000)
+        end
+        call(UndatedSeat, plan_id: @plan_id, scenario_id: @q2, role_id: @engineer.role_id, level_id: @e6.level_id, unit_id: @unit_id, fte: 1, basis: "new")
+        laptop = { model: "itemised", params: { items: [ { name: "Laptop", amount: "2000", currency: "EUR" } ] } }
+        call(Operations::TeamPlanning::SetRule, plan_id: @plan_id, scenario_id: @plan_id, rule: "on_cost", value: laptop)
+      end
+
+      should "book its lag on its base under base_only, so it costs only the days it is filled" do
+        call(Operations::TeamPlanning::SetRule, plan_id: @plan_id, scenario_id: @plan_id, rule: "budget_basis", value: { basis: "base_only" })
+        report = budget
+        dollars = %i[funded unfunded].sum(0r) { natives(report[:total][it]).fetch("USD", 0r) }
+
+        assert_equal 12_400r, dollars, "146,000 × 31 / 365, 31 May to 30 June, where it drew all 121 days' base before"
+        assert_equal({ "EUR" => 12_400r }, natives(report[:total][:funded]).slice("EUR"), "the EUR seats, as before")
+        assert_equal [ {}, false, [] ], [ natives(report[:total][:unbooked]), report[:forecast_on_cost], report[:unpriced] ]
+      end
+
+      should "price the lag's base, and leave the forecast's cost and run rate as they were" do
+        time_to_hire(200)
+        lag = ActsAsTenant.with_tenant(@tenant) do
+          context = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)
+          TeamPlanning::Cost.new(context:, plan: TeamPlanningPlan.find(@plan_id), scenario_id: @q2).call(at_end: false).forecast.rows.sole
+        end
+
+        assert_equal({ "EUR" => -75_000r * 2 * 121 / 365 }, lag.cost, "the EUR seats with their laptops, empty all 121 days; the refused seat has no cost")
+        assert_equal({ "EUR" => -150_000r }, lag.run_rate)
+        assert_equal({ "EUR" => -48_400r, "USD" => -48_400r }, lag.base, "146,000 × 121 / 365 for the refused seat")
+      end
+
+      should "give a member without see-pay every head count and no money" do
+        call(Operations::TeamPlanning::SetRule, plan_id: @plan_id, scenario_id: @plan_id, rule: "budget_basis", value: { basis: "base_only" })
+        viewer = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, person: create(:person, tenant: @tenant)) }
+        call(Operations::TeamPlanning::AddPlanMember, plan_id: @plan_id, person_id: viewer.person_id, role: "viewer")
+        report = budget(as: viewer)
+
+        assert_equal [ nil, nil, nil, nil ], [ report[:total][:funded][:native], report[:total][:unfunded][:native], report[:total][:unbooked][:native],
+                                               report[:forecast_on_cost] ]
+        assert_equal 3, report[:total][:funded][:positions] + report[:total][:unfunded][:positions]
+      end
+    end
+
+    should "draw nothing for a seat still empty at the step's end" do
+      time_to_hire(200)
+      report = budget
+
+      assert_equal [ {}, {}, {} ], %i[funded unfunded unbooked].map { natives(report[:total][it]) }
+      assert_equal "24200", report[:budget_lines].sole[:remaining][:amount]
+    end
+
+    should "add up exactly on base pay under base_only, the lag's base share booked on the seat" do
+      call(Operations::TeamPlanning::SetRule, plan_id: @plan_id, scenario_id: @plan_id, rule: "on_cost", value: { model: "flat", params: { percent: "10" } })
+      inclusive = budget
+      call(Operations::TeamPlanning::SetRule, plan_id: @plan_id, scenario_id: @plan_id, rule: "budget_basis", value: { basis: "base_only" })
+      base_only = budget
+
+      assert_equal({ "EUR" => 13_640r }, natives(inclusive[:total][:funded]), "6,200 and its 10% on-cost, twice")
+      assert_equal({ "EUR" => 12_400r }, natives(base_only[:total][:funded]), "48,400 base pay less the lag's 36,000 base")
+      assert_equal [ {}, false ], [ natives(base_only[:total][:unbooked]), base_only[:forecast_on_cost] ]
+    end
+
+    should "give a member without see-pay every head count and no money, the saving included" do
+      viewer = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, person: create(:person, tenant: @tenant)) }
+      call(Operations::TeamPlanning::AddPlanMember, plan_id: @plan_id, person_id: viewer.person_id, role: "viewer")
+      report = budget(as: viewer)
+
+      assert_equal [ nil, nil, nil ], [ report[:total][:unbooked][:native], report[:units].sole[:unbooked][:native], report[:forecast_on_cost] ]
+      assert_equal [ 2, "2" ], report[:total][:funded].values_at(:positions, :fte)
+    end
+
+    should "keep an archived plan's booking to the day it was archived, and a closed step's as the clock moves on" do
+      archived = budget
+      call(Operations::TeamPlanning::ArchivePlan, plan_id: @plan_id)
+      travel_back
+      travel_to Time.utc(2026, 8, 1, 9)
+
+      assert_equal archived.except(:archived_on, :priced_on, :note), budget.except(:archived_on, :priced_on, :note)
+
+      call(Operations::TeamPlanning::RestorePlan, plan_id: @plan_id)
+      call(Operations::TeamPlanning::CloseStep, plan_id: @plan_id, scenario_id: @q2)
+      closed = budget
+      travel_to Time.utc(2026, 9, 1, 9)
+
+      assert_empty natives(closed[:total][:funded]), "on 1 August both seats were still empty all Q2"
+      assert_equal closed, budget
+    end
   end
 end

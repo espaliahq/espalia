@@ -52,7 +52,7 @@ class Operations::TeamPlanning::TimelineFiguresTest < ActiveSupport::TestCase
     assert_equal [ @plan_id, @h1 ], result[:steps].pluck(:scenario_id)
     assert_equal [ "run_rate", nil ], today.values_at(:basis, :budget)
     assert_equal cost[:total][:scenario], step[:cost]
-    assert_equal budget[:total].slice(:approved, :funded, :unfunded, :over), step[:budget]
+    assert_equal budget[:total].slice(:approved, :funded, :unfunded, :unbooked, :over), step[:budget]
     assert_equal({ starts_on: "2026-01-01", ends_on: "2026-06-30", open_ended: false, horizon_months: nil }, step[:period])
     assert_equal [ "band_ranges", true, "EUR" ], result.values_at(:pay_view, :money, :reference_currency)
   end
@@ -63,6 +63,7 @@ class Operations::TeamPlanning::TimelineFiguresTest < ActiveSupport::TestCase
 
     assert_equal [ "band_midpoints", false ], result.values_at(:pay_view, :money)
     assert_equal({ native: nil, converted: nil, missing: nil }, budget[:unfunded].slice(:native, :converted, :missing))
+    assert_equal({ native: nil, converted: nil, missing: nil }, budget[:unbooked])
     assert_equal figures[:steps].last[:budget][:unfunded].slice(:positions, :fte), budget[:unfunded].slice(:positions, :fte)
   end
 
