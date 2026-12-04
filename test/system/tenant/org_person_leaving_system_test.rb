@@ -85,6 +85,30 @@ class Tenant::OrgPersonLeavingSystemTest < ApplicationSystemTestCase
         assert_no_text "Mark as left"
       end
     end
+    should "mark someone as left from a drawer with no team forms and so no date of its own" do
+      tenant = FactoryBot.create(:tenant, org_graph_people_projected_at: Time.current)
+      admin = FactoryBot.create(:user, password: "password123")
+      person = ActsAsTenant.with_tenant(tenant) do
+        FactoryBot.create(:tenant_user, tenant:, user: admin, role: :admin, person: FactoryBot.create(:person, tenant:))
+        FactoryBot.create(:person, tenant:, name: "Juno Marsh").tap do |juno|
+          OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+            .record_person(juno.id, provider: "espalia", effective_on: tenant.today.iso8601, employment_status: "employed")
+        end
+      end
+      sign_in_as(admin)
+      visit tenant_org_person_path(person)
+      assert_no_field "Changes take effect"
+
+      execute_script(<<~JS)
+        window.stimulusErrors = []
+        Stimulus.handleError = (error, message) => window.stimulusErrors.push(message)
+      JS
+      find("#org-person-status summary", text: "Mark as left…").click
+      click_button_with_js_fallback "Mark Juno Marsh as left", expect_text: "Mark as returned…"
+
+      assert_equal "inactive", person.reload.status
+      assert_empty evaluate_script("window.stimulusErrors")
+    end
   end
 
   context "at phone width" do
