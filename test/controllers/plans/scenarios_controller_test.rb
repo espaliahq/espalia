@@ -127,6 +127,15 @@ class Plans::ScenariosControllerTest < ActionDispatch::IntegrationTest
       assert_select "details#removed-scenarios[open] [data-removed-scenario='#{@lean}']", text: /Lean Q1/
     end
 
+    should "keep Removed scenarios shut for a nested or repeated page" do
+      delete plan_scenario_path(@plan_id, @lean)
+
+      [ { x: "y" }, [ "zz9" ] ].each do |value|
+        get plan_path(@plan_id), params: { removed_page: value }
+        assert_select "details#removed-scenarios:not([open])", 1, "removed_page=#{value.inspect}"
+      end
+    end
+
     should "say why a removal was refused, and remove nothing" do
       delete plan_scenario_path(@plan_id, @q1)
       assert_redirected_to plan_path(@plan_id)

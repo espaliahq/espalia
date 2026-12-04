@@ -87,9 +87,9 @@ class PlansController < ApplicationController
     table = Views::Plans::ScenarioTable.new(plan_id: plan[:plan_id], scenarios:, can_edit: can_edit?, removable: removals.map(&:scenario_id),
                                             closable: closures.to_h { [ it.scenario_id, it.mode ] }, outcomes: true,
                                             extra_columns: cost_columns + capacity_columns(plan, scenarios))
-    removed_page = plain_param(:removed_page).to_i.clamp(1..)
-    removed = Views::Plans::RemovedScenarios.new(plan_id: plan[:plan_id], open: params.key?(:removed_page),
-                                                 read: read(Operations::TeamPlanning::RemovedScenarios, page: removed_page))
+    removed_page = plain_param(:removed_page)
+    removed = Views::Plans::RemovedScenarios.new(plan_id: plan[:plan_id], open: removed_page.present?,
+                                                 read: read(Operations::TeamPlanning::RemovedScenarios, page: removed_page.to_i.clamp(1..)))
     render plan_page(plan, scenarios:, open_tab: :scenarios, body: table, removed:, removals:, closures:, outcomes: outcomes(plan, scenarios))
   end
 
