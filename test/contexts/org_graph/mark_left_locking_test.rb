@@ -34,10 +34,23 @@ class OrgGraph::MarkLeftLockingTest < ActiveSupport::TestCase
     assert_equal %w[inactive active], @admins.map { it.person.reload.status }
   end
 
+  should "refuse the second of two tenant admins marking each other, as its own access has ended, and keep one admin" do
+    refusal = nil
+    second = lambda do
+      mark_left(0, by: @admins[1])
+    rescue OrgGraph::Authorization::Refused => e
+      refusal = e.message
+    end
+    race(first: -> { mark_left(1, by: @admins[0]) }, second:)
+
+    assert_equal "Only a tenant admin or an Org Graph editor can change the providers or people's facts", refusal
+    assert_equal %w[active inactive], @admins.map { it.person.reload.status }
+  end
+
   private
 
-  def mark_left(index)
-    marker = @markers[index]
+  def mark_left(index, by: @markers[index])
+    marker = by
     OrgGraph::CommandHandler.new(actor: AuthorizationContext.new(user: marker.user, tenant_user: marker, person: marker.person))
                             .mark_left(@admins[index].person.id, effective_on: Date.current)
   end
