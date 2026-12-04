@@ -273,6 +273,15 @@ class AssessmentPolicyTest < ActiveSupport::TestCase
       assert policy.delegate_manager_rating?
     end
 
+    should "let the row's manager, in the live management line, view the assessment but not rate it or start alignment" do
+      enroll("started")
+
+      assert policy.show?
+      assert policy.matrix?
+      assert_not policy.create_manager_rating?
+      assert_not policy.start_alignment?
+    end
+
     should "leave a skip-level manager every read their report has" do
       @ctx = skip_level_context
       enroll("aligning")
