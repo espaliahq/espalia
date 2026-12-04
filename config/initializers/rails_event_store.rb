@@ -259,6 +259,14 @@ Rails.configuration.to_prepare do
     to: OrgGraph::SyncHandlers::LeaverMemberships.handled_events
   )
 
+  # LeaverMcpAccess ends a leaver's MCP access, and a returner's old tokens.
+  # A rebuild must never end access given since, so it MUST NOT be registered
+  # as a projection.
+  event_store.subscribe(
+    OrgGraph::SyncHandlers::LeaverMcpAccess.new,
+    to: OrgGraph::SyncHandlers::LeaverMcpAccess.handled_events
+  )
+
   # PersonDevelopmentFeed reconciles a fed tenant's Person Development
   # streams from the Org Graph. Dispatches Person Development and cycle
   # commands, so it MUST NOT be registered as a projection.
