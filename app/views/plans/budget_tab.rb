@@ -100,10 +100,16 @@ class Views::Plans::BudgetTab < Views::Base
     period = @budget[:period]
     return "For #{Views::Plans::ScenarioTable.figured(period)}." unless money?
 
-    on = @budget[:basis] == "inclusive" ? "base pay plus on-cost" : "base pay alone"
     priced = @budget[:pay_view] == "band_midpoints" ? "Priced at pay band midpoints" : "Priced from the actual pay the plan holds, and at pay band midpoints for the rest"
-    "For #{Views::Plans::ScenarioTable.figured(period)}, on #{on}. #{priced}. " \
+    "For #{Views::Plans::ScenarioTable.figured(period)}, on #{pay_basis}. #{priced}. " \
       "Each line keeps its own currency; only the totals convert#{" to #{reference}" if reference}."
+  end
+
+  def pay_basis
+    return "base pay plus on-cost" if @budget[:basis] == "inclusive"
+    return "base pay alone" unless @budget[:forecast_on_cost]
+
+    "base pay alone, except forecast amounts with no base pay behind them, which include on-cost"
   end
 
   def scenario_budget
