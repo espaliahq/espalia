@@ -25,7 +25,7 @@ class Operations::TeamPlanning::Cost < Operations::Base
               "level, a planned one winning, and at their position's level only when theirs resolves to none; " \
               "level_source says which. An open seat is priced at its position's level. A backfill no one is in post in, and a " \
               "placeholder hire in it, are priced at the leaver's country team_planning_funding matches it on, the largest-FTE " \
-              "leaver's when several leave it; any other open seat at none, so only a band for any location prices it. An archived " \
+              "leaver with a country when several leave it, ties falling to the map's order; any other open seat at none, so only a band for any location prices it. An archived " \
               "plan prices them the same way, from its own bands. " \
               "A leaver costs up to their leaving date and their backfill from the day after. " \
               "Totals are per currency in `native`, and `converted` is the same in the reference currency at the " \

@@ -867,7 +867,8 @@ it once, for the scenario and the baseline together.
   A backfill no one is in post in, and a placeholder hire in it, take the leaver's country
   that `team_planning_funding` matches the position on (`TeamPlanning::SeatLocation`), so
   its price, budget lines and cost centre all read one location. That is one country for
-  the whole position: the largest-FTE leaver's when several leave it. Any other open seat,
+  the whole position: the largest-FTE leaver with a country when several leave it, ties
+  falling to the map's order. Any other open seat,
   the open part of a seat someone is in post in among them, has no country, so only a band
   for any location matches it. An archived plan prices its open seats the same way, from its own copy of
   the bands. The working names the band and its place in the list.

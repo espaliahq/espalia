@@ -501,6 +501,15 @@ class TeamPlanning::CostTest < ActiveSupport::TestCase
       assert_equal [ "NZD" ], currencies, "Ada leaves first at 0.5 FTE in Mu, Dee after her full-time in Atlantis"
     end
 
+    should "pass over a larger leaver with no country for the largest that has one" do
+      as_tenant do
+        OrgGraph::CommandHandler.new(actor: SYSTEM).change_employment(@dee.id, fte: 0.5, employment_type: "part_time", **ESPALIA)
+      end
+      operation(Operations::TeamPlanning::SetDeparture, person_id: @cy.id, position_id: @seat, leaves_on: "2026-03-31")
+
+      assert_equal [ "NZD" ], currencies, "Cy leaves full-time with no country, Dee at 0.5 FTE in Atlantis"
+    end
+
     should "price a placeholder hired into it, and the part it bridges before the hire starts, at its leaver's country" do
       as_tenant do
         people = OrgGraph::CommandHandler.new(actor: SYSTEM)
