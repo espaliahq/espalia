@@ -59,6 +59,15 @@ class OrgGraph::PersonUnitsTest < ActiveSupport::TestCase
         assert_not units.from_org_graph?
       end
     end
+
+    should "show the department while the structure projection is being rebuilt" do
+      while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+        units = units_of(:brook, :ezra)
+
+        assert_equal [ [], [ "Analytics" ] ], [ units[@org[:brook].id], units[@org[:ezra].id] ]
+        assert_not units.from_org_graph?
+      end
+    end
   end
 
   private

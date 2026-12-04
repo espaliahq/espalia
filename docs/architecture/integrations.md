@@ -77,11 +77,11 @@ Both modes can be mixed within one tenant's config.
 Resolution per person (`Integrations::HrisTitleResolution`, which the feed places people by):
 1. Look up normalized title (downcase + strip) in `role_mappings`. If not found → an unmapped title.
 2. Look up role by code. If not in framework → a missing role.
-3. `resolved_ordinal = mapping.level_ordinal || level`, where `level` is the person's level from `OrgGraph::PersonLevels`: the level fact in effect today, from whichever provider supplies it, read as a number. A tenant the feed doesn't place people for yet, or any tenant while the history projection is being rebuilt, reads `person.hris_level_ordinal` instead. If nil → a missing ordinal.
+3. `resolved_ordinal = mapping.level_ordinal || level`, where `level` is the person's level from `OrgGraph::PersonLevels`: the level fact in effect today, from whichever provider supplies it, read as a number. A tenant the feed doesn't place people for yet reads `person.hris_level_ordinal` instead. If nil → a missing ordinal. While the history projection is being rebuilt, a fed tenant's levels are withheld: resolution raises `ProjectionVersion::Rebuilding`, the pages show a rebuilding notice in place of levels, and the title tools refuse with the rebuild message before saving anything.
 4. Look up `FrameworkState::Level.find_by(role_id:, ordinal: resolved_ordinal)`. If nil → a missing level.
 5. Look up existing `PersonFrameworkAssignment` and dispatch the right command (see next section).
 
-The integrations page, the three title tools (`hris_level` and `hris_levels` in their results), and the Org Graph page's level badges all read the same level. The integrations page's people table names each person's live units from the Org Graph's members (`OrgGraph::PersonUnits`), falling back to the HRIS department the same way.
+The integrations page, the three title tools (`hris_level` and `hris_levels` in their results), and the Org Graph page's level badges all read the same level. The integrations page's people table names each person's live units from the Org Graph's members (`OrgGraph::PersonUnits`), falling back to the HRIS department for a tenant the feed doesn't place people for yet, and for any tenant while the members or structure projection is being rebuilt.
 
 A person stopped at steps 1 to 4 keeps their current assignment, and `#skipped_assignments` collects each gap for the integrations page and `HrisSyncJob`'s warning.
 

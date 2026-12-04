@@ -371,6 +371,7 @@ class Views::Integrations::HrisView < Views::Base
   end
 
   def unmapped_titles_section
+    return titles_rebuilding if @people_rebuilding
     return if @unmapped_titles.empty?
 
     div(id: "unmapped-titles") do
@@ -573,6 +574,7 @@ class Views::Integrations::HrisView < Views::Base
   # ── People ──
 
   PEOPLE_REBUILDING = "People and their titles aren't shown: the Org Graph is being rebuilt. Try again in a minute."
+  TITLES_REBUILDING = "Unmapped titles aren't shown: the Org Graph is being rebuilt. Try again in a minute."
 
   def people_section
     return people_rebuilding if @people_rebuilding
@@ -592,6 +594,13 @@ class Views::Integrations::HrisView < Views::Base
           end
         end
       end
+    end
+  end
+
+  def titles_rebuilding
+    div(id: "unmapped-titles") do
+      render Components::Kit::SectionHeading.new("Unmapped titles")
+      render(Components::Kit::Alert.new(tone: :warning, role: "status", data: { titles_rebuilding: true })) { TITLES_REBUILDING }
     end
   end
 

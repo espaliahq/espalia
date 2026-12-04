@@ -2,8 +2,8 @@
 
 # The names of the live units each person is in, from the Org Graph's
 # members. A tenant the feed doesn't place people for yet shows the
-# department its HRIS last sent, as does any tenant while the members
-# projection is being rebuilt.
+# department its HRIS last sent, as does any tenant while the members or
+# structure projection is being rebuilt.
 #
 #   units = OrgGraph::PersonUnits.new(people)
 #   units[ada.id] # => ["Payments", "Platform"]
@@ -38,7 +38,8 @@ class OrgGraph::PersonUnits
   end
 
   def from_members
-    rows = ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Members::PROJECTION_NAME) { member_rows }
+    rows = ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Members::PROJECTION_NAME,
+                                               OrgGraph::Projections::Structure::PROJECTION_NAME) { member_rows }
     @from_org_graph = true
     rows.group_by(&:first).transform_values do |units|
       units.uniq { it[1] }.sort_by { it.values_at(2, 1) }.map(&:last)

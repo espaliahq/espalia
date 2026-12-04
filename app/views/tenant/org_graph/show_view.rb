@@ -80,7 +80,7 @@ class Views::Tenant::OrgGraph::ShowView < Views::Base
   end
 
   def levels_rebuilding
-    return unless @overview.person_levels.rebuilding?
+    return unless @viewer.editor? && @overview.person_levels.rebuilding?
 
     render(Components::Kit::Alert.new(tone: :warning, role: "status", class: "mb-6", data: { levels_rebuilding: true })) { LEVELS_REBUILDING }
   end

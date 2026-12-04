@@ -90,12 +90,14 @@ class PersonLevelFromOrgGraphTest < ActionDispatch::IntegrationTest
 
         assert_response :success
         assert_select "[data-people-rebuilding]", text: /the Org Graph is being rebuilt/
+        assert_select "#unmapped-titles [data-titles-rebuilding]", text: /Unmapped titles aren't shown/
         assert_select "tr[data-unmapped-title]", count: 0
         assert_select "td", text: /\AL\d+\z/, count: 0
       end
     end
 
-    should "refuse the three title tools, as other Org Graph reads do" do
+    should "refuse the three title tools, as other Org Graph reads do, and save no mapping" do
+      mappings = @tenant.reload.hris_config.as_json
       while_rebuilding(@tenant, OrgGraph::Projections::History) do
         [
           [ Operations::Integrations::HrisTitles, {} ],
@@ -106,6 +108,7 @@ class PersonLevelFromOrgGraphTest < ActionDispatch::IntegrationTest
           assert_equal "The Org Graph is being rebuilt; try again in a minute.", error.message
         end
       end
+      assert_equal mappings, @tenant.reload.hris_config.as_json
     end
 
     should "badge no level on the Org Graph page, and say why" do
@@ -115,6 +118,22 @@ class PersonLevelFromOrgGraphTest < ActionDispatch::IntegrationTest
         assert_response :success
         assert_select "[data-levels-rebuilding]", text: /Levels aren't shown/
         assert_select "#unit-#{@team}", text: /L[56]/, count: 0
+      end
+    end
+
+    should "say nothing about levels to a manager, who never sees them" do
+      member = create(:user, password: "password123")
+      as_tenant do
+        create(:tenant_user, tenant: @tenant, user: member, role: :member, person: @kit)
+        @ada.update!(manager_id: @kit.id)
+      end
+      sign_in member
+
+      while_rebuilding(@tenant, OrgGraph::Projections::History) do
+        get tenant_org_graph_path(unit: @team)
+
+        assert_response :success
+        assert_select "[data-levels-rebuilding]", count: 0
       end
     end
   end
