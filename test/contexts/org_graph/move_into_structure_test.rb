@@ -175,6 +175,18 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     assert_equal "Payments's structure stood withdrawn on #{@today + 6}, so date the change #{@today + 7} or later", error.message
   end
 
+  should "judge a back-dated move only by the conversion entries its units use" do
+    lane = SecureRandom.uuid_v7
+    as_tenant { @admin.add_level(lane, "Lane", parent_ids: [], top: true, effective_on: @today + 5, structure_unit_id: @payments) }
+
+    error = assert_raises(RuntimeError) { move_in(unit: @till, conversion: { @pod => lane }, on: @today + 3) }
+    assert_equal "Lane begins on #{@today + 5}, so date this then or later", error.message
+
+    move_in(conversion: { @squad => @group, @pod => @stream, @region => lane }, on: @today + 3)
+    moved = event_store.read.of_type(OrgGraph::Events::UnitMoved).backward.first
+    assert_equal({ @squad => @group, @pod => @stream }, moved.data[:conversion])
+  end
+
   should "refuse a move into a structure retyped while withdrawn, from that day or the day before, and accept one once it's declared again" do
     quay = SecureRandom.uuid_v7
     as_tenant do

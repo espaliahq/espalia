@@ -1348,6 +1348,9 @@ class OrgGraph::StructureAggregate
     targets = conversion.to_h.values.map { require_id(it, "Converted level id") }.uniq
     raise ArgumentError, "The conversion names a unit type #{structure_label(into)} doesn't hold" unless targets.all? { held.kind(it) }
 
+    used = moved.map(&:level_id).uniq
+    conversion = conversion.to_h.select { |from, _| used.include?(require_id(from, "Converted level id")) }
+    targets = conversion.values.map { require_id(it, "Converted level id") }.uniq
     checked = nil
     ensure_fits_since!(targets, on, structure_unit_id: into) { |rules, label| checked = converted!(moved, conversion, into: rules, label:, &seat) }
     checked
