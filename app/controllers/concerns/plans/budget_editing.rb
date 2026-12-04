@@ -74,7 +74,7 @@ module Plans::BudgetEditing
     nil
   end
 
-  def line_scenario_id = (params[:scenario_id] || params[:scenario]).to_s.downcase
+  def line_scenario_id = (plain_param(:scenario_id) || plain_param(:scenario)).to_s.downcase
 
   def budget_line_id = params.expect(:budget_line_id).downcase
 

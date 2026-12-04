@@ -2,7 +2,8 @@
 
 require "test_helper"
 
-# A plan's pages read each query value as one plain string (#735). A nested
+# A plan's pages read each query value as one plain string
+# ([#735](https://github.com/espaliahq/espalia/issues/735)). A nested
 # or repeated one reads as absent, so the page loads as though it were never
 # sent.
 class PlansParamsTest < ActionDispatch::IntegrationTest
@@ -13,7 +14,7 @@ class PlansParamsTest < ActionDispatch::IntegrationTest
   setup do
     @tenant = create(:tenant)
     ActsAsTenant.with_tenant(@tenant) do
-      user = create(:user)
+      @user = user = create(:user)
       person = create(:person, tenant: @tenant, name: "Erin Editor", email: user.email)
       account = create(:tenant_user, tenant: @tenant, user:, person:, team_planner: true)
       context = AuthorizationContext.new(user:, tenant_user: account, person:)
@@ -44,6 +45,16 @@ class PlansParamsTest < ActionDispatch::IntegrationTest
   page("the checks", %i[scenario]) { checks_plan_path(@plan_id) }
   page("the budget", %i[scenario]) { budget_plan_path(@plan_id) }
   page("a step's dates", %i[from map_scenario]) { dates_plan_path(@plan_id, scenario_id: @q1) }
+
+  should "answer a new budget line with a nested or repeated scenario as though none were named" do
+    get new_budget_line_plan_path(@plan_id)
+    absent = response.status
+    %i[scenario scenario_id].product(POISONS).each do |key, value|
+      sign_in @user
+      get new_budget_line_plan_path(@plan_id), params: { key => value }
+      assert_equal absent, response.status, "#{key}=#{value.inspect}"
+    end
+  end
 
   should "send the timeline's figures, asked outside a frame, to the timeline as though no step were named" do
     POISONS.each do |value|
