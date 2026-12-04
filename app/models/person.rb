@@ -80,7 +80,7 @@ class Person < ApplicationRecord
   validates :status, inclusion: { in: %w[active inactive] }
 
   # Inside the save's transaction, so no crash can leave a leaver's token live.
-  after_save :end_mcp_access_of_logins!, if: :admission_changed?
+  after_save -> { end_mcp_access_of_logins!(@logins_locked_on_save) }, if: :admission_changed?
 
   # Ends the MCP access in this tenant of each login this person reaches:
   # their own, and any with no person that carries their address. Runs both
@@ -92,12 +92,13 @@ class Person < ApplicationRecord
   # batch already, so a login found here outside it raises rather than being
   # locked out of order.
   #
+  # @param locked [Array<String>, nil] the logins the save locked in one batch
   # @return [void]
   # @raise [User::NoTransaction] outside a transaction
   # @raise [PersonlessMemberships::LoginAppeared] when a login outside that batch is found
-  def end_mcp_access_of_logins!
+  def end_mcp_access_of_logins!(locked = nil)
     ids = reached_logins.pluck(:user_id)
-    raise PersonlessMemberships::LoginAppeared if @logins_locked_on_save && (ids - @logins_locked_on_save).any?
+    raise PersonlessMemberships::LoginAppeared if locked && (ids - locked).any?
 
     User.where(id: ids).order(:id).each { it.end_mcp_access!(tenant:) }
   end

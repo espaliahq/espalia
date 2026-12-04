@@ -145,9 +145,9 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
       depth = nil
       outer = ActiveRecord::Base.connection.open_transactions
       original = Person.instance_method(:end_mcp_access_of_logins!)
-      Person.define_method(:end_mcp_access_of_logins!) do
+      Person.define_method(:end_mcp_access_of_logins!) do |*args|
         depth = ActiveRecord::Base.connection.open_transactions
-        original.bind_call(self)
+        original.bind_call(self, *args)
       end
 
       sync_person("left", left_on: "2026-10-01")
