@@ -156,6 +156,6 @@ class Slack::FeedbackModal
 
   def context_block
     { type: "context", elements: [ { type: "mrkdwn",
-      text: "Visible to the person, their managers and workspace admins. Not sure which capability? Leave it blank — they or their manager can place it." } ] }
+      text: "Your feedback is added to their assessment. The person, their managers or their delegates and workspace admins can read it. Not sure which capability? Leave it blank — they or their manager can place it." } ] }
   end
 end

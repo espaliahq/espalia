@@ -35,7 +35,7 @@ class Kit::AlertPreview < Lookbook::Preview
 
   def with_icon
     render Components::Kit::Alert.new(tone: :info, icon: "discuss") do
-      "Your feedback will be added to Priya's assessment — visible to Priya, their managers and workspace admins."
+      "Your feedback will be added to Priya's assessment. Priya, their managers or their delegates and workspace admins can read it."
     end
   end
 
