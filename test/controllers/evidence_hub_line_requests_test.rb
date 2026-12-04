@@ -70,4 +70,21 @@ class EvidenceHubLineRequestsTest < ActionDispatch::IntegrationTest
     end
     assert_nil reports_own.reload.read_at
   end
+
+  should "show someone outside the line and the request neither the requests nor the reason" do
+    outsider_user = create(:user, password: "password123")
+    ActsAsTenant.with_tenant(@tenant) do
+      outsider = create(:person, tenant: @tenant, email: outsider_user.email, name: "Sam Outsider")
+      create(:tenant_user, tenant: @tenant, user: outsider_user, person: outsider, role: :member)
+    end
+    sign_in outsider_user
+
+    get evidence_report_conversation_path(@report.id)
+    follow_redirect! while response.redirect?
+
+    assert_response :success
+    assert_select "##{@pending.dom_id}", count: 0
+    assert_select "##{@declined.dom_id}", count: 0
+    assert_no_match(/I haven't worked with Alex this quarter/, response.body)
+  end
 end
