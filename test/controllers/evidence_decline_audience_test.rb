@@ -61,6 +61,21 @@ class EvidenceDeclineAudienceTest < ActionDispatch::IntegrationTest
     assert_equal "Alex Report and their managers will see your reason.", audience_for(ask(from: @report, about: @report))
   end
 
+  should "name only the requester when the only manager who could read it is the one declining" do
+    manager_user = create(:user, password: "password123")
+    ActsAsTenant.with_tenant(@tenant) do
+      @manager.update!(email: manager_user.email)
+      create(:tenant_user, tenant: @tenant, user: manager_user, person: @manager, role: :member)
+    end
+    request = ActsAsTenant.with_tenant(@tenant) do
+      create(:evidence_request, tenant: @tenant, requester: @report, requestee: @manager, person_id: @report.id,
+                                framework_id: @framework_id)
+    end
+    sign_in manager_user
+
+    assert_equal "Alex Report will see your reason.", audience_for(request)
+  end
+
   should "refuse someone who wasn't asked, and show them no decline dialog" do
     request = ask(from: @report, about: @report)
     outsider_user = create(:user, password: "password123")

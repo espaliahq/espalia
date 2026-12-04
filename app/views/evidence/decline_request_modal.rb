@@ -49,11 +49,12 @@ class Views::Evidence::DeclineRequestModal < Views::Base
   end
 
   # A request someone made about themselves opens to whoever above them is
-  # active and remembered (EvidenceRequestPolicy#show?, Person#line_below).
+  # admitted (EvidenceRequestPolicy#show?, Person#line_below). The person
+  # declining is writing the reason, so they don't count.
   def line_reads?
     @request.requested_by_id == @request.person_id &&
       @request.assessee.present? &&
-      @request.assessee.manager_chain.any? { |manager| manager.status == "active" && !manager.forgotten? }
+      @request.assessee.manager_chain.any? { |manager| manager.id != @request.requestee_person_id && manager.admitted? }
   end
 
   def reason_id
