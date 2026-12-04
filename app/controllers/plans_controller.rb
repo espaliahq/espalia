@@ -257,9 +257,10 @@ class PlansController < ApplicationController
     plan = read(Operations::TeamPlanning::Plan)
     authorize @plan_record = TeamPlanningPlan.find(plan[:plan_id]), :show?, policy_class: PlanPolicy
     draft = { event_ids: Array(params[:event_ids]).compact_blank, name: plain_param(:name).to_s }
+    # The name goes as sent, so the operation refuses a nested one; the draft shows only a plain one.
     result = Operations::TeamPlanning::SplitScenario.call(context: pundit_user,
-                                                          params: { plan_id: plan[:plan_id], scenario_id: params.expect(:scenario_id), **draft,
-                                                                    name: params[:name] })
+                                                          params: { plan_id: plan[:plan_id], scenario_id: params.expect(:scenario_id),
+                                                                    event_ids: draft[:event_ids], name: params.fetch(:name, "") })
     count = (draft[:event_ids] & result[:moved_event_ids]).size
     redirect_to timeline_plan_path(plan[:plan_id], scenario: result[:agreed_id], step: split_step(result)),
                 notice: "Split #{count} #{'change'.pluralize(count)} off into #{result[:name]}."

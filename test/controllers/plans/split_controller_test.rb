@@ -131,6 +131,16 @@ class Plans::SplitControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    should "refuse a missing name as it refuses a blank one" do
+      post split_plan_path(@plan_id, scenario_id: @q1), params: { event_ids: [ @to_payments ], name: "" }
+      blank = css_select("[role=alert]").text.squish
+
+      post split_plan_path(@plan_id, scenario_id: @q1), params: { event_ids: [ @to_payments ] }
+
+      assert_response :unprocessable_content
+      assert_equal blank, css_select("[role=alert]").text.squish
+    end
+
     should "count the changes chosen in its notice, not the earlier ones that go across with them" do
       again = place(@ada, @platform)
 
