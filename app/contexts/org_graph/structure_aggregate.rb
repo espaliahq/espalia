@@ -1428,7 +1428,7 @@ class OrgGraph::StructureAggregate
   # A day before a structure's first rules is judged by today's structure above, which the declaring unit must have joined.
   # A day it stood withdrawn is refused by dated_rules instead.
   def ensure_ruled_from_above!(structure_unit_id, days, until_on: nil)
-    first = structure_unit_id && @structure_timelines.fetch(structure_unit_id, []).first&.first
+    first = first_declared_on(structure_unit_id)
     gaps = structure_unit_id ? days.select { first.nil? || it < first } : []
     return if gaps.empty?
 
@@ -1437,9 +1437,13 @@ class OrgGraph::StructureAggregate
     ensure_ruled_from_above!(above, gaps, until_on:)
   end
 
+  def first_declared_on(structure_unit_id)
+    structure_unit_id && @structure_timelines.fetch(structure_unit_id, []).first&.first
+  end
+
   # Before its first declaration a structure has no rules to judge a change by.
   def ensure_declared_by!(structure_unit_id, on)
-    first = structure_unit_id && @structure_timelines.fetch(structure_unit_id, []).first&.first
+    first = first_declared_on(structure_unit_id)
     return unless first && on < first
 
     raise "#{structure_label(structure_unit_id).upcase_first} begins on #{first}, so date the change then or later"
@@ -1824,8 +1828,19 @@ class OrgGraph::StructureAggregate
     ensure_not_withdrawn_since!(parent_id, on, until_on:)
     ensure_joined!(unit_id, structure_unit_id, on, until_on:)
     ensure_joined!(parent_id, structure_unit_id, on, until_on:)
+    ensure_begun_by!(level_id, parent_id, unit_id:, on:, until_on:, structure_unit_id:)
 
     ensure_placeable_while_held!(level_id, parent_id, unit_id:, on:, until_on:, structure_unit_id:)
+  end
+
+  # Ahead of the days judged from above, whose refusal can name a day later than
+  # need be. The structure's first day may be refused too, if it was withdrawn
+  # since, so the rules as of that day name the earliest one that passes.
+  def ensure_begun_by!(level_id, parent_id, unit_id:, on:, until_on:, structure_unit_id:)
+    first = first_declared_on(structure_unit_id)
+    return unless first && on < first
+
+    ensure_placeable_while_held!(level_id, parent_id, unit_id:, on: first, until_on:, structure_unit_id:)
     ensure_declared_by!(structure_unit_id, on)
   end
 

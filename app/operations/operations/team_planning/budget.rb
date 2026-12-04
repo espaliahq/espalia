@@ -24,10 +24,13 @@ class Operations::TeamPlanning::Budget < Operations::Base
               "holders sit in its cost centre and currency, in proportion to their money, each taking at most what it " \
               "costs. unbooked is the FORECAST saving no seat could take, zero or less, never inside unfunded or counted " \
               "as spent; a screen labels it 'Forecast saving with no seat to take it from'. On an inclusive basis, funded " \
-              "plus unfunded plus unbooked is team_planning_cost's scenario total, per currency. On base_only, a seat " \
-              "takes its saving scaled to its base and unbooked is the base share, so the three add to base pay plus the " \
-              "forecast's base share; forecast_on_cost is true when a forecast row gave no base in a currency and counts " \
-              "whole there, on-cost included, and null without see-pay. Remaining is approved less funded in the line's own currency, and " \
+              "plus unfunded plus unbooked is team_planning_cost's scenario total, per currency. On base_only, a forecast " \
+              "row is weighed in each currency on the base it gives there, and a hiring lag on each part's own. A seat " \
+              "takes a saving scaled to its base, and what no seat takes is unbooked at that base. So when every row and " \
+              "part gives a base in a currency, the three add up there to base pay plus the forecast's base share. A row " \
+              "or part with no base in a currency is weighed there with on-cost. A seat still books its saving at the " \
+              "seat's own base share. Only what such a row adds, and what no seat takes of its saving, counts whole, " \
+              "on-cost included, and sets forecast_on_cost true. forecast_on_cost is null without see-pay. Remaining is approved less funded in the line's own currency, and " \
               "head_count less the FTE drawn. Money stays per currency: a line drawn on in another currency lists it in " \
               "mismatched_currencies, never converted, and its remaining amount is null, as approved less only the part in " \
               "its own currency would overstate it; a remaining total leaves such lines out and lists their ids under " \

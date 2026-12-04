@@ -208,6 +208,7 @@ tenant_users:
     - app/integrations/hris/hibob/adapter.rb
     - app/integrations/slack/identity.rb
     - app/models/person.rb
+    - app/models/personless_memberships.rb
     - app/models/tenant.rb
     - app/models/tenant_user.rb
     - app/models/user.rb

@@ -227,6 +227,21 @@ class OrgGraph::ForgettingTest < ActiveSupport::TestCase
       assert_nil ledger.reload.record
     end
 
+    should "empty this tenant's inbox of each login with no person that carries their address" do
+      stray = create(:tenant_user, tenant: @tenant, person: nil, user: create(:user, email: @leaver.email)).user
+      bystander = create(:tenant_user, tenant: @tenant, person: nil).user
+      theirs = notify(author_name: "Someone Else").notifications.create!(recipient: stray)
+      kept = notify(author_name: "Someone Else").notifications.create!(recipient: bystander)
+      elsewhere = Noticed::Event.create!(type: "FeedbackReceivedNotifier", params: { tenant_id: SecureRandom.uuid_v7 })
+        .notifications.create!(recipient: stray)
+
+      forgetting.forget_due(on: TODAY)
+
+      assert_not Noticed::Notification.exists?(theirs.id)
+      assert Noticed::Notification.exists?(kept.id)
+      assert Noticed::Notification.exists?(elsewhere.id)
+    end
+
     should "clear their name where a notification holds their id, and spare a namesake's" do
       namesake = create(:person, tenant: @tenant)
       theirs = notify(author_id: @leaver.id, author_name: @leaver.name,

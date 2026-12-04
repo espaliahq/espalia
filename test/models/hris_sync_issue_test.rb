@@ -56,6 +56,16 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       end
     end
 
+    should "record the issue when the last admin is a login with no person whose address names a leaver" do
+      @admin.update_columns(person_id: nil)
+      @admin.user.update_columns(email: "gone@example.com")
+      create(:person, tenant: @tenant, email: "gone@example.com", status: "inactive")
+
+      HrisSyncIssue.check_no_admin
+
+      assert HrisSyncIssue.exists?(kind: "no_admin")
+    end
+
     should "report once, by tenant id alone, when the last admitted admin leaves, and not again while it lasts" do
       @admin.person.update!(status: "inactive")
       reported = []

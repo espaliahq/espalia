@@ -48,6 +48,30 @@ class OrgGraph::PersonDevelopmentFeedTest < ActiveSupport::TestCase
     assert_equal @e6.level_id, held(@ada).level_id
   end
 
+  should "read the level label as a decimal number" do
+    as_tenant do
+      create(:framework_level, role_id: @e_role.role_id, ordinal: 8, code: "E8", title: "Principal SWE")
+      create(:framework_level, role_id: @e_role.role_id, ordinal: 10, code: "E10", title: "Distinguished SWE")
+    end
+    reconcile(@ada)
+
+    codes = %w[08 010 8].map do |label|
+      as_tenant { @people.change_level(@ada.id, label, **HIBOB) }
+      reconcile(@ada)
+      as_tenant { FrameworkState::Level.find_by!(level_id: held(@ada).level_id).code }
+    end
+
+    assert_equal %w[E8 E10 E8], codes
+  end
+
+  should "keep the level when the new label isn't a number" do
+    reconcile(@ada)
+    as_tenant { @people.change_level(@ada.id, "Senior", **HIBOB) }
+
+    assert_empty reconcile(@ada)
+    assert_equal @e5.level_id, held(@ada).level_id
+  end
+
   should "keep the assignment when the new title maps to nothing" do
     reconcile(@ada)
     as_tenant { @people.change_title(@ada.id, "Chef", **HIBOB) }

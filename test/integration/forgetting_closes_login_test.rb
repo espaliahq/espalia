@@ -172,9 +172,10 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
   end
 
   # A forgotten membership leaves the login for good, so the default scope's
-  # forgotten_at is the only tenant_users state the forget's member_elsewhere?
-  # must honour. A left person bars entry too, but only until they return, so
-  # member_elsewhere? counts those memberships. A new column that could bar
+  # forgotten_at is the only tenant_users state the forget's
+  # PersonlessMemberships#member_elsewhere? must honour. A left person bars
+  # entry too, but only until they return, so member_elsewhere? counts those
+  # memberships. A new column that could bar
   # entry for good must be checked there too.
   should "find no tenant_users state but forgotten_at that bars entry" do
     assert_equal({ "forgotten_at" => nil }, TenantUser.where(nil).where_values_hash)
@@ -244,7 +245,82 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     assert_equal [ true, true, true ], live_states(credentials)
   end
 
+  context "a login with no person whose address is the leaver's" do
+    setup do
+      @leaver.update_columns(status: "inactive")
+      @stray = login(@leaver.email)
+      @stray_membership = member(@tenant, @stray, person: nil)
+    end
+
+    should "end with the forgetting, so the erased address can't admit it again" do
+      @leaver.update_columns(status: "active")
+      credentials = mcp_credentials(@stray, @tenant)
+      @leaver.update_columns(status: "inactive")
+      assert_not @stray.admitted_to?(@tenant)
+
+      forget_due
+
+      assert @leaver.reload.forgotten?
+      assert_not TenantUser.unscoped.find(@stray_membership.id).user_id
+      assert_not @stray.reload.admitted_to?(@tenant)
+      assert_match(/@forgotten\.invalid\z/, @stray.email)
+      assert_equal [ false, false, false ], live_states(credentials)
+    end
+
+    should "record that the tenant has no admin when it was the only one, and forget all the same" do
+      @stray_membership.update_columns(role: "admin")
+      @admin.tenant_user.update_columns(role: "member")
+
+      forget_due
+
+      assert @leaver.reload.forgotten?
+      assert ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.exists?(kind: "no_admin") }
+    end
+
+    should "take the grants lock a second time for it, and no other lock beyond the forget's own" do
+      grants = "tenant-T/AccountGrants"
+      person = "tenant-T/Person-P"
+
+      locks = locks_taken { forget_due }
+
+      assert_equal [ "N", "tenant-T/TenantSettings", "tenants FOR SHARE", "tenant-T/OrgStructure", person,
+                     "people FOR UPDATE", "users FOR NO KEY UPDATE", person, "plan-keys", grants,
+                     "tenant_users FOR SHARE", grants, "users FOR NO KEY UPDATE", "users FOR NO KEY UPDATE" ], locks
+    end
+
+    should "roll the erase back when such a login appears after the locks were taken" do
+      forgetting = OrgGraph::Forgetting.new(@tenant, hris: nil)
+      forgetting.define_singleton_method(:lock_logins) { |*| [] }
+
+      refusal = assert_raises(OrgGraph::Forgetting::Refused) do
+        forgetting.forget(@leaver.id, requested_by: @admin, on: TODAY)
+      end
+
+      assert_instance_of OrgGraph::Forgetting::AccountsChanged, refusal
+      assert_not @leaver.reload.forgotten?
+      assert_equal @stray.id, TenantUser.unscoped.find(@stray_membership.id).user_id
+      assert @stray.reload.valid_password?("old-password-1")
+    end
+  end
+
   private
+
+  # Each lock taken, in order: an advisory lock by its key, with the tenant
+  # and person ids replaced, or a row lock by its table and strength.
+  def locks_taken(&)
+    locks = []
+    counter = lambda do |*, payload|
+      sql = payload[:sql]
+      if sql.include?("pg_advisory")
+        key = sql[/hashtextextended\('([^']*)'/, 1] || "N"
+        locks << (key.start_with?("plan-keys/") ? "plan-keys" : key.sub(@tenant.id, "T").sub(@leaver.id, "P"))
+      elsif (strength = sql[/FOR (NO KEY |KEY )?(UPDATE|SHARE)/])
+        locks << "#{sql[/FROM "(\w+)"/, 1]} #{strength}"
+      end
+    end
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record", &)
+    locks
+  end
 
   def login(email)
     create(:user, email:, password: "old-password-1", password_confirmation: "old-password-1")
