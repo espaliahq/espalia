@@ -1,0 +1,65 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A manager reads the requests a report made about themselves in that
+# report's thread, and can do nothing with them.
+class EvidenceHubLineRequestsTest < ActionDispatch::IntegrationTest
+  include Devise::Test::IntegrationHelpers
+
+  setup do
+    @tenant = create(:tenant)
+    @manager_user = create(:user, password: "password123")
+    @report_user = create(:user, password: "password123")
+    @framework_id = SecureRandom.uuid_v7
+
+    ActsAsTenant.with_tenant(@tenant) do
+      @manager = create(:person, tenant: @tenant, email: @manager_user.email, name: "Morgan Manager")
+      @report = create(:person, tenant: @tenant, email: @report_user.email, name: "Alex Report", manager: @manager)
+      @peer = create(:person, tenant: @tenant, name: "Jordan Peer")
+      @other = create(:person, tenant: @tenant, name: "Priya Other")
+      create(:tenant_user, tenant: @tenant, user: @manager_user, person: @manager, role: :member)
+      create(:tenant_user, tenant: @tenant, user: @report_user, person: @report, role: :member)
+      [ @manager, @report, @peer, @other ].each do |person|
+        create(:person_framework_assignment, tenant: @tenant, person_id: person.id, framework_id: @framework_id)
+      end
+
+      @pending = create(:evidence_request, tenant: @tenant, requester: @report, requestee: @peer, person_id: @report.id,
+                                           framework_id: @framework_id, requested_at: 3.days.ago)
+      @declined = create(:evidence_request, tenant: @tenant, requester: @report, requestee: @other, person_id: @report.id,
+                                            framework_id: @framework_id, requested_at: 2.days.ago, status: "declined",
+                                            decline_reason: "I haven't worked with Alex this quarter.", declined_at: 1.day.ago)
+    end
+    sign_in @manager_user
+  end
+
+  should "show the report's requests and the reason one was declined" do
+    get evidence_report_conversation_path(@report.id)
+
+    assert_response :success
+    assert_select "##{@pending.dom_id}"
+    assert_select "##{@declined.dom_id}"
+    assert_select "##{@declined.dom_id}-declined", text: /I haven't worked with Alex this quarter\./
+  end
+
+  should "offer the manager nothing to do with them" do
+    get evidence_report_conversation_path(@report.id)
+
+    [ @pending, @declined ].each do |request|
+      assert_select "##{request.dom_id} button", count: 0
+      assert_select "##{request.dom_id} form", count: 0
+      assert_select "##{request.dom_id} a[data-turbo-method]", count: 0
+    end
+    assert_select "##{Views::Evidence::DeclineRequestModal.dom_id_for(@pending)}", count: 0
+  end
+
+  should "write nothing and mark nothing read for the report" do
+    event = Noticed::Event.create!(type: "FeedbackReceivedNotifier", record: @pending, params: { tenant_id: @tenant.id })
+    reports_own = Noticed::Notification.create!(type: "FeedbackReceivedNotifier::Notification", event: event, recipient: @report_user)
+
+    assert_no_difference [ "Noticed::Event.count", "Noticed::Notification.count" ] do
+      get evidence_report_conversation_path(@report.id)
+    end
+    assert_nil reports_own.reload.read_at
+  end
+end
