@@ -71,7 +71,8 @@ module HrisPage
   #
   # @return [Array(Array<Integrations::HrisPersonRow>, Array<Integrations::HrisTitleResolution::Title>, Boolean)]
   def people_and_titles(resolution)
-    [ resolution.rows, resolution.titles, false ]
+    rows = resolution.rows
+    [ rows, resolution.titles_among(rows), false ]
   rescue ProjectionVersion::Rebuilding
     [ [], [], true ]
   end

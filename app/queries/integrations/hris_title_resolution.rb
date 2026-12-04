@@ -94,6 +94,15 @@ class Integrations::HrisTitleResolution
     @titles ||= group_titles(rows(active_people.order(:name)))
   end
 
+  # {#titles}, grouped from rows already resolved, so a page that shows both
+  # reads everyone's levels once.
+  #
+  # @param resolved [Array<Integrations::HrisPersonRow>] the rows {#rows} returned
+  # @return [Array<Title>]
+  def titles_among(resolved)
+    group_titles(resolved.select { |row| row.person.status == "active" && row.person.job_title.to_s != "" })
+  end
+
   # What active HRIS people's titles fail to resolve to, as the sync once
   # tallied it: titles, role codes and ordinals, never a person.
   #
