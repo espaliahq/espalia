@@ -44,11 +44,12 @@ class TeamPlanning::Forecast
   # One open seat's share of a row, so the budget can book it on that seat.
   #
   # @!attribute position_id [String]
+  # @!attribute fte [Rational] the part of the seat that is open
   # @!attribute held [Range<Date>] the days the seat is held in the step, as cost prices it
   # @!attribute fills [Date] the first day the seat is forecast to be filled
   # @!attribute cost [Hash{String => Rational}] currency => what its empty days take away
   # @!attribute base [Hash{String => Rational}] the base pay inside cost
-  Part = Data.define(:position_id, :held, :fills, :cost, :base)
+  Part = Data.define(:position_id, :fte, :held, :fills, :cost, :base)
 
   # One person's place in a unit, in a seat they fill.
   #

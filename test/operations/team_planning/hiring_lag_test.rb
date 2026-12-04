@@ -189,6 +189,15 @@ class Operations::TeamPlanning::HiringLagTest < ActiveSupport::TestCase
       assert_equal [ { unit_id: @unit_id, headcount: "0", cost: { "EUR" => "-5800" }, capacity: {} } ], lags(@q3),
                    "half of 1 to 14 July, and half of 1 July to 13 August"
     end
+
+    should "book each half on its own seat when both leavers go the same day" do
+      @leavers.each { depart(it, leaves_on: "2026-04-15") }
+      report = budget
+
+      assert_equal [ [ 1/2r, "2026-04-16", "2026-07-15" ] ] * 2, openings(@q2)
+      assert_equal [ {}, {}, {} ], %i[funded unfunded unbooked].map { natives(report[:total][it]) },
+                   "both halves stay empty all Q2, so each lag takes its own half whole"
+    end
   end
 
   should "give back today's figures exactly when the tenant sets time_to_hire to 0" do

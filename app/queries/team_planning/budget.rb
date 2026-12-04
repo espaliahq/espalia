@@ -236,6 +236,7 @@ class TeamPlanning::Budget
     @unbooked_by_unit = Hash.new { |hash, key| hash[key] = Hash.new(0r) }
     @unbooked_by_cost_centre = Hash.new { |hash, key| hash[key] = Hash.new(0r) }
     @on_cost = false
+    @lagged = Set.new
     @seats = seats.select { priced?(it) }.map { Booked.new(it, @inclusive) }
     rows.each { book(it) }
     @seats.each { draw(it) }
@@ -296,12 +297,18 @@ class TeamPlanning::Budget
 
   # A lag stays on its own seat, from the day the seat is held to the day
   # before it fills; what that seat can't take is never moved to another.
+  # Two parts of one position can open the same day, so each takes a seat
+  # no earlier part took.
   def lag(row, part, currency)
     base = !@inclusive
     saving = -(base ? part.base : part.cost).fetch(currency, 0r)
     return unless saving.positive?
 
-    booked = @seats.find { it.seat.kind == "position" && it.seat.position_id == part.position_id && it.seat.held == part.held && it.seat.currency == currency }
+    booked = @seats.find do
+      !@lagged.include?(it) && it.seat.kind == "position" && it.seat.position_id == part.position_id &&
+        it.seat.fte == part.fte && it.seat.held == part.held && it.seat.currency == currency
+    end
+    @lagged << booked if booked
     taken = booked ? booked.take(saving, fills: part.fills, base:) : 0r
     unbooked(row, currency, saving - taken)
   end

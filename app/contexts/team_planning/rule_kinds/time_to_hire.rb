@@ -83,7 +83,7 @@ class TeamPlanning::RuleKinds::TimeToHire < TeamPlanning::ForecastKind
     [ [ unit_id, priced.cost_centre ], unfilled ? -fte : 0r, cost,
       unfilled ? priced.capacity.transform_values { -(it * fte) } : {},
       unfilled ? priced.cost.transform_values { -(it * fte) } : {},
-      TeamPlanning::Forecast::Part.new(position_id: position.id, held:, fills: [ fills, held.begin ].max, cost:, base:) ]
+      TeamPlanning::Forecast::Part.new(position_id: position.id, fte:, held:, fills: [ fills, held.begin ].max, cost:, base:) ]
   end
   private_class_method :lag
 
