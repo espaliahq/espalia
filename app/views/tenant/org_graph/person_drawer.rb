@@ -229,7 +229,8 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
     id = "org-person-#{field.to_s.dasherize}"
     details(id: "org-person-status", class: "rounded-md border border-subtle p-3 text-sm") do
       summary(class: "cursor-pointer font-medium text-link hover:text-link-hover") { summary }
-      drawer_form(tenant_org_person_leaving_path(@person), method:, class: "mt-3 space-y-3") do
+      drawer_form(tenant_org_person_leaving_path(@person), method:, class: "mt-3 space-y-3",
+                                                            data: { effective_date_skip: "" }) do
         p(id: "#{id}-hint", class: "text-muted") { explanation }
         div do
           label(for: id, class: "block text-xs text-muted") { label }

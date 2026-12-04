@@ -9,7 +9,8 @@
 // </div>
 //
 // A link that opens a dated step carries the date in its `on` param instead.
-// With no date field drawn, each form goes with the date it already holds.
+// With no date field drawn, or on a form marked data-effective-date-skip,
+// which carries its own date, the form goes with the date it already holds.
 
 import BaseController from "controllers/base_controller"
 
@@ -18,7 +19,7 @@ export default class extends BaseController {
 
   // The date field sits outside every form, so no form checks it on submit.
   stamp(event) {
-    if (!this.hasDateTarget) return
+    if (!this.hasDateTarget || "effectiveDateSkip" in event.target.dataset) return
     if (!this.dateTarget.reportValidity()) {
       event.preventDefault()
       return

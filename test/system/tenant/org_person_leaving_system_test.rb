@@ -60,6 +60,15 @@ class Tenant::OrgPersonLeavingSystemTest < ApplicationSystemTestCase
       assert_equal "active", status_of(:brook)
     end
 
+    should "mark someone as left with the drawer's own date left empty, as the leaving carries its own" do
+      open_brook
+      js_fill_in "Changes take effect", with: ""
+
+      mark_left(on: (@tenant.today - 1).iso8601)
+
+      assert_equal (@tenant.today - 1).iso8601, last_leaving_date(:brook)
+    end
+
     should "show the reason a leaving is refused in the drawer" do
       open_brook
       find("#org-person-status summary", text: "Mark as left…").click
