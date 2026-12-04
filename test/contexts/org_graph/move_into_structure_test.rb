@@ -133,6 +133,20 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     end
   end
 
+  should "refuse a move straight beneath a declaring unit whose type rules on a day its structure stands withdrawn" do
+    quay = SecureRandom.uuid_v7
+    as_tenant do
+      @system.add_level(quay, "Quay", parent_ids: [], top: true, effective_on: @today)
+      @admin.withdraw_structure(@payments, conversion: {}, effective_on: @today + 3)
+      @system.remove_level(quay, effective_on: @today + 5)
+      @admin.declare_structure(@payments, levels: [ { level_id: quay, name: "Quay", parent_level_ids: [], top: true }, *groups_and_streams ],
+                                          conversion: {}, effective_on: @today + 5)
+    end
+
+    error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @payments, effective_on: @today + 4, conversion: { @pod => quay }) } }
+    assert_equal "These units wouldn't fit Payments's structure on #{@today + 4}: Till (Quay under Tribe)", error.message
+  end
+
   should "refuse a move straight beneath a declaring unit dated before its first declaration, naming that day" do
     x, y = Array.new(2) { SecureRandom.uuid_v7 }
     lone = create_unit("Lone", @squad)
