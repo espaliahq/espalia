@@ -35,7 +35,7 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     end
   end
 
-  should "hold the structure's lock, then the tenant's row, and no other lock however many people it folds" do
+  should "try its key, then hold the structure's lock, then the tenant's row, and no other lock however many people it folds" do
     as_tenant do
       [ @by_hand, *create_list(:person, 25, tenant: @tenant) ].each do |person|
         @handler.record_person(person.id, **OrgGraph::PeopleCutover.row_facts(person))
@@ -47,7 +47,16 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
 
     assert report.applied
     assert_empty report.recorded
-    assert_equal [ [ as_tenant { EventStreamNaming.org_structure_stream }, false ], [ :tenant_row, "UPDATE" ] ], taken
+    assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ], [ structure_stream, false ],
+                   [ :tenant_row, "UPDATE" ], [ :tenant_row, "WRITE" ] ], taken
+  end
+
+  should "try its key, then hold the structure's lock, then write the tenant's row, when it reverts" do
+    @cutover.run(apply: true)
+
+    taken = locks_taken { @cutover.revert! }
+
+    assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ], [ structure_stream, false ], [ :tenant_row, "WRITE" ] ], taken
   end
 
   should "record an HRIS person as their HRIS's while a Structure rebuild has emptied the fact providers" do
@@ -188,7 +197,7 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
       assert_raises(RuntimeError) { @cutover.revert! }
     end
 
-    assert_empty taken
+    assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ] ] * 2, taken
   ensure
     release(syncing) if syncing
   end
@@ -302,6 +311,8 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     connection.exec_params("SELECT pg_advisory_unlock_shared($1)", [ OrgGraph::PeopleCutover.lock_key(@tenant) ])
     connection.close
   end
+
+  def structure_stream = as_tenant { EventStreamNaming.org_structure_stream }
 
   def as_tenant(&block)
     ActsAsTenant.with_tenant(@tenant, &block)

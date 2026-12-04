@@ -41,10 +41,11 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     assert_equal 0, second[:created]
   end
 
-  should "take the structure's lock before the tenant's row when it cuts over" do
+  should "try the cut-over key, then take the structure's lock, then the tenant's row, when it cuts over" do
     taken = locks_taken { sync }
 
-    assert_equal [ [ as_tenant { EventStreamNaming.org_structure_stream }, false ], [ :tenant_row, "UPDATE" ] ], taken.first(2)
+    assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ], [ as_tenant { EventStreamNaming.org_structure_stream }, false ],
+                   [ :tenant_row, "UPDATE" ] ], taken.first(3)
   end
 
   context "a tenant with people added by hand" do
@@ -157,7 +158,7 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
 
     taken = locks_taken { assert_raises(Hris::SyncDeferred) { sync } }
 
-    assert_empty taken, "a first sync that will wait took a lock first"
+    assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ] ], taken, "a first sync that will wait took a lock first"
     assert_nothing_written(before)
   ensure
     release(sweeping) if sweeping
