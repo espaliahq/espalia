@@ -172,9 +172,10 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
   end
 
   # A forgotten membership leaves the login for good, so the default scope's
-  # forgotten_at is the only tenant_users state the forget's member_elsewhere?
-  # must honour. A left person bars entry too, but only until they return, so
-  # member_elsewhere? counts those memberships. A new column that could bar
+  # forgotten_at is the only tenant_users state the forget's
+  # PersonlessMemberships#member_elsewhere? must honour. A left person bars
+  # entry too, but only until they return, so member_elsewhere? counts those
+  # memberships. A new column that could bar
   # entry for good must be checked there too.
   should "find no tenant_users state but forgotten_at that bars entry" do
     assert_equal({ "forgotten_at" => nil }, TenantUser.where(nil).where_values_hash)
