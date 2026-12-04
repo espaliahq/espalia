@@ -548,9 +548,15 @@ stream.
 
 In practice that means `job_title`, `manager_id` and `status`, one tenant at a time. A
 tenant is cut over once every person has a stream that starts with `PersonRecorded` and a
-rebuild reproduces every row ([runbook](../runbooks/org-graph-people-cutover.md)). Until
-then the sync writes those columns itself. It also writes `department` and
-`hris_level_ordinal` to the row. Nothing writes `level_id` or `role_id`: a person's
+rebuild reproduces every row ([runbook](../runbooks/org-graph-people-cutover.md)). A
+tenant's first HRIS sync cuts it over, its people and then its Person Development, before
+it writes anyone. If either cut-over refuses, that sync writes nothing and the next sync
+tries again as the first. If the Org Graph is rebuilding its structure or a projection the
+cut-over writes, or another job is holding off the cut-over, the first sync waits and runs
+later. Any other sync on a tenant that isn't
+fed is refused. When the sync creates a person's row it sets their first `job_title` and
+`status`; from then on the projection writes `job_title`, `manager_id` and `status`. The
+sync also writes `department` and `hris_level_ordinal` to the row. Nothing writes `level_id` or `role_id`: a person's
 role and level in a framework live in Person Development. Once a tenant is fed, Person
 Development's assignments, role and level moves, offboarding and reporting managers follow
 the Org Graph ([runbook](../runbooks/org-graph-person-development-cutover.md)).
