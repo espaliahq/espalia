@@ -219,7 +219,7 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
     else
       status_form(
         summary: "Mark as returned…", field: :returned_on, label: "Return date", submit: "Mark #{@person.name} as returned",
-        tone: :brand, method: "delete",
+        tone: :brand, method: "delete", min: @rights.left_on,
         explanation: "#{@person.name} gets their access to Espalia back. Their teams and cycles don't come back: " \
                      "add them again by hand. A return on their leaving date is recorded for the next day, the " \
                      "day their leaving took effect, so it undoes the leaving."
@@ -229,7 +229,7 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
 
   def pending_note = @profile.pending? ? "#{@person.name} hasn't started yet, so this marks them as left before starting. " : ""
 
-  def status_form(summary:, field:, label:, submit:, tone:, method:, explanation:)
+  def status_form(summary:, field:, label:, submit:, tone:, method:, explanation:, min: nil)
     id = "org-person-#{field.to_s.dasherize}"
     details(id: "org-person-status", class: "rounded-md border border-subtle p-3 text-sm") do
       summary(class: "cursor-pointer font-medium text-link hover:text-link-hover") { summary }
@@ -238,7 +238,7 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
         p(id: "#{id}-hint", class: "text-muted") { explanation }
         div do
           label(for: id, class: "block text-xs text-muted") { label }
-          input(type: "date", id: id, name: field.to_s, value: Tenant.today.iso8601, max: Tenant.today.iso8601, required: true,
+          input(type: "date", id: id, name: field.to_s, value: Tenant.today.iso8601, min: min&.iso8601, max: Tenant.today.iso8601, required: true,
                 class: "#{Components::Kit::Field::INPUT} mt-1 sm:w-48", aria: { describedby: "#{id}-hint" })
         end
         submit(submit, tone:)

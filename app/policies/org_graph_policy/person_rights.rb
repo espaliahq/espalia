@@ -60,6 +60,9 @@ class OrgGraphPolicy::PersonRights
   # @return [Boolean] whether the Org Graph holds them as left
   def left? = recorded? && aggregate.left?
 
+  # @return [Date, nil] their leaving date, the earliest a return can take, while the Org Graph holds them as left
+  def left_on = left? ? aggregate.left_on : nil
+
   private
 
   def viewer?

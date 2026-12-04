@@ -37,6 +37,8 @@ class Tenant::OrgPersonLeavingsControllerTest < ActionDispatch::IntegrationTest
 
       follow_redirect!
       assert_equal "Mark as returned…", control.at_css("summary").text.strip
+      assert_equal [ (@tenant.today - 2).iso8601, @tenant.today.iso8601 ],
+                   control.at_css("input#org-person-returned-on").then { [ it["min"], it["max"] ] }
 
       delete tenant_org_person_leaving_path(@org[:brook]), params: { returned_on: @tenant.today.iso8601 }
       assert_response :see_other
