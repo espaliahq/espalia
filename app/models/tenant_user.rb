@@ -31,15 +31,13 @@ class TenantUser < ApplicationRecord
   enum :role, ROLES, default: :member
 
   # A membership with no person whose login's address names a person who has
-  # left its tenant, while no one the tenant admits holds that address.
-  # Without it, the leaver would keep their access through it.
+  # left its tenant. Without it, the leaver would keep their access through
+  # it. The unique index on a tenant's addresses means no one admitted there
+  # can hold the same one.
   LEAVER_ADDRESS = <<~SQL.squish.freeze
     EXISTS (SELECT 1 FROM users login JOIN people leaver ON LOWER(leaver.email) = LOWER(login.email)
             WHERE login.id = tenant_users.user_id AND leaver.tenant_id = tenant_users.tenant_id
               AND leaver.status = 'inactive' AND leaver.forgotten_at IS NULL)
-    AND NOT EXISTS (SELECT 1 FROM users login JOIN people holder ON LOWER(holder.email) = LOWER(login.email)
-                    WHERE login.id = tenant_users.user_id AND holder.tenant_id = tenant_users.tenant_id
-                      AND holder.status = 'active' AND holder.forgotten_at IS NULL)
   SQL
 
   # Memberships whose person the tenant still admits (see Person::ADMITTED),

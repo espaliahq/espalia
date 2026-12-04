@@ -109,7 +109,7 @@ end
 
 ### Access when a person leaves
 
-An account reaches a tenant only while the tenant admits its person: the person hasn't left and hasn't been forgotten (`Person::ADMITTED`). A membership with no person is admitted unless its login's address names someone who has left the tenant and no one the tenant admits holds that address. The check reads the database at each request, so a returner, or a newcomer who takes the address, is admitted with no admin step. `User#tenants` goes through `TenantUser.admitted`, so it lists only those tenants. `User#tenants_including_left` lists every membership, for screens that must show where the account once belonged.
+An account reaches a tenant only while the tenant admits its person: the person hasn't left and hasn't been forgotten (`Person::ADMITTED`). A membership with no person is admitted unless its login's address names someone who has left the tenant. A person's address is unique in their tenant, so no one admitted can share it. The check reads the database at each request, so a returner, or a newcomer who takes the address once the leaver's row no longer carries it, is admitted with no admin step. `User#tenants` goes through `TenantUser.admitted`, so it lists only those tenants. `User#tenants_including_left` lists every membership, for screens that must show where the account once belonged.
 
 The link command refuses a person who has left with `AccountGrants::Aggregate::PersonLeft`, as it refuses a forgotten one with `PersonForgotten`. It reads their status inside its own transaction. So `TenantUser#ensure_person!`, finding such a person by address, links nothing and creates no other person, and every caller handles the refusal as it handles a forgotten person.
 
