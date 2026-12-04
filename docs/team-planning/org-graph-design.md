@@ -614,6 +614,28 @@ A returner comes back with no membership, and a new person appears with none. No
 created for anyone automatically. A leaver who was a unit's only owner leaves it flagged as having
 none, as [Who may change it](#who-may-change-it) describes; leaving writes no ownership event.
 
+A tenant admin or Org Graph editor can mark someone as left, or as returned, when Espalia
+holds their employment status ([#700](https://github.com/espaliahq/espalia/issues/700)).
+They do it from the person drawer, or over MCP with `org_graph_record_leaving` and
+`org_graph_record_return`. Both go through `OrgGraph::CommandHandler#mark_left` and
+`#mark_returned`, which write the same `PersonLeft` and `PersonReturned` a sync writes, with
+provider `espalia` and `marked_by_id` naming who marked it. So the same subscribers end their
+access, memberships and cycles, and the activity read shows who marked whom. The handler refuses:
+
+- a tenant whose people the Org Graph doesn't hold yet;
+- someone whose status an HRIS supplies, and someone forgotten;
+- marking yourself, or a login with no person that carries your address;
+- a leaving that would leave the tenant with no admitted admin, counted as
+  `HrisSyncIssue.check_no_admin` counts them, inside the leaving's transaction;
+- a date after today, before they started, or early enough that they would already be due
+  for forgetting. The refusal names the earliest date allowed. A return can't be dated before
+  the leaving.
+
+Someone a projected tenant never recorded is first recorded from their row, as the cut-over
+records it, then left, in one transaction; a refused leaving records nothing. A return brings
+back their access but not their memberships or cycles, and no token from before. Once an HRIS
+adopts their row and holds the fact, its sync overrules the marking.
+
 The first sync after this ships writes `PersonRecorded` for everyone. Nothing earlier can
 be reconstructed.
 
