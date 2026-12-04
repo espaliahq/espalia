@@ -202,7 +202,7 @@ class Hris::Hibob::ResponseMapper
     raw = level_label
     return nil if raw.nil?
 
-    Integer(raw, exception: false)
+    OrgGraph::LevelLabel.ordinal(raw)
   end
 
   # HiBob returns a list field either nested (`work.department`) or flat
