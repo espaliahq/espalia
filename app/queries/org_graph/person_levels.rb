@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Each person's level as a number, read the way the Org Graph feed reads it:
-# the level fact in effect today, from whichever provider supplies it. A
+# the level fact in effect on the feed's day, from whichever provider supplies it. A
 # tenant the feed doesn't place people for yet still assigns by the HRIS
 # level column, so its people read that. While the history projection is
 # being rebuilt a fed tenant's people have no level, and {#rebuilding?} says
@@ -65,7 +65,7 @@ class OrgGraph::PersonLevels
   def current_labels
     return {} if @people.empty?
 
-    OrgFactPeriod.current.in_effect_on(Date.current)
+    OrgFactPeriod.current.in_effect_on(OrgGraph::PersonAggregate.fact_day)
       .where(subject_type: OrgGraph::Projections::History::PERSON, subject_id: @people.map(&:id), fact: LEVEL)
       .pluck(:subject_id, Arel.sql("value->>'level'")).to_h
   end
