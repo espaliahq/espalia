@@ -176,17 +176,35 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     assert_equal "Pocket joined the organisation's structure on #{@today + 4}, so date the change then or later", error.message
   end
 
-  should "name the latest withdrawal when a change sits beneath two structures since withdrawn" do
-    x = SecureRandom.uuid_v7
-    hub = create_unit("Hub", @group, parent_id: @payments, on: @today + 1)
-    as_tenant do
-      @admin.declare_structure(hub, levels: [ { level_id: x, name: "X", parent_level_ids: [], top: true } ], conversion: {}, effective_on: @today + 2)
-      @admin.withdraw_structure(@payments, conversion: { @group => @squad }, effective_on: @today + 3)
-      @admin.withdraw_structure(hub, conversion: {}, effective_on: @today + 5)
+  context "a change beneath a structure declared inside one since withdrawn" do
+    setup do
+      @x = SecureRandom.uuid_v7
+      @hub = create_unit("Hub", @group, parent_id: @payments, on: @today + 1)
+      as_tenant do
+        @admin.declare_structure(@hub, levels: [ { level_id: @x, name: "X", parent_level_ids: [], top: true } ], conversion: {}, effective_on: @today + 2)
+        @admin.withdraw_structure(@payments, conversion: { @group => @squad }, effective_on: @today + 3)
+      end
     end
 
-    error = assert_raises(RuntimeError) { create_unit("Crew", @pod, parent_id: hub, on: @today + 2) }
-    assert_equal "Hub's structure was withdrawn on #{@today + 5}, so date the change then or later", error.message
+    should "accept a placement dated a day the inner structure governed, while it still stands" do
+      crew = create_unit("Crew", @x, parent_id: @hub, on: @today + 2)
+
+      assert_equal [ @hub, @x ], [ structure.unit(crew).parent_id, structure.unit(crew).level_id ]
+    end
+
+    should "name the inner structure's withdrawal when it governed the day of the change" do
+      as_tenant { @admin.withdraw_structure(@hub, conversion: {}, effective_on: @today + 5) }
+
+      error = assert_raises(RuntimeError) { create_unit("Crew", @pod, parent_id: @hub, on: @today + 2) }
+      assert_equal "Hub's structure was withdrawn on #{@today + 5}, so date the change then or later", error.message
+    end
+
+    should "name the latest withdrawal when the change spans days each structure governed" do
+      as_tenant { @admin.withdraw_structure(@hub, conversion: {}, effective_on: @today + 5) }
+
+      error = assert_raises(RuntimeError) { create_unit("Crew", @pod, parent_id: @hub, on: @today + 1) }
+      assert_equal "Hub's structure was withdrawn on #{@today + 5}, so date the change then or later", error.message
+    end
   end
 
   should "refuse a change beneath a nested structure dated before its first declaration, naming that day" do

@@ -1842,7 +1842,7 @@ class OrgGraph::StructureAggregate
       withdrawn_on = points.last.first
       next if points.last.last
       next unless parent_id == structure_unit_id || beneath_on?(parent_id, structure_unit_id, withdrawn_on)
-      next unless days.any? { declared_on?(structure_unit_id, it) && (parent_id == structure_unit_id || beneath_on?(parent_id, structure_unit_id, it)) }
+      next unless days.any? { governs_children_on?(structure_unit_id, parent_id, it) }
 
       [ withdrawn_on, structure_unit_id ]
     end
@@ -1850,6 +1850,15 @@ class OrgGraph::StructureAggregate
 
     withdrawn_on, structure_unit_id = withdrawn.max
     raise "#{structure_label(structure_unit_id).upcase_first} was withdrawn on #{withdrawn_on}, so date the change then or later"
+  end
+
+  # A parent declaring its own structure governs its children itself, so the
+  # structure above it doesn't on that day.
+  def governs_children_on?(structure_unit_id, parent_id, day)
+    return false unless declared_on?(structure_unit_id, day)
+    return true if parent_id == structure_unit_id
+
+    !declared_on?(parent_id, day) && beneath_on?(parent_id, structure_unit_id, day)
   end
 
   # Each day reads the kinds the unit and its parent held then, so a back-dated

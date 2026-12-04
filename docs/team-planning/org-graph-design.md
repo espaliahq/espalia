@@ -310,8 +310,9 @@ refusal names that day, as it does for a move dated before the structure's first
 declaration. A change that would hold on a day its structure stood withdrawn is refused, and
 the refusal names the day the structure was declared again; dating a change across a
 withdrawal is left for later. A placement or move beneath a structure since withdrawn,
-dated a day it still stood declared, is refused too, and the refusal names the day it was
-withdrawn: the withdrawal retyped every unit beneath it. The move must also fit the rules on its date and on every later change,
+dated a day it still governed the new parent's children, is refused too, and the refusal names
+the day it was withdrawn: the withdrawal retyped those units. A structure declared further down
+governs its own children, so a change beneath it, while it stands, is not refused. The move must also fit the rules on its date and on every later change,
 and the refusal names the day that doesn't fit. The views still show each structure's
 current rules. The move needs the right to change both
 structures, and the refusal names neither. A conversion on a move that crosses no structure
