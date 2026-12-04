@@ -317,7 +317,10 @@ recently active first, beside the open thread. It replaced a single scroll of
   about them, the answers to their requests, and feedback about their reports
   from someone else. A report's own notes appear only while they carry a
   pending suggestion, so a manager's report thread isn't a copy of the
-  assessment.
+  assessment. The report thread also holds the requests a report in the
+  viewer's line made about themselves (`EvidenceRequestPolicy#show?`), with
+  any reply or decline reason. The viewer reads them only: no actions, and
+  they never mark the thread as owing or waiting.
 - **"Their reports" follow the My feedback / My team / My whole org switch**
   in "Needs you" (`Evidence::Conversations` `scope:`), in both groups; what
   the viewer wrote or asked shows in each. A thread URL that its scope doesn't
