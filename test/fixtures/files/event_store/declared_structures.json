@@ -1,0 +1,306 @@
+[
+  {
+    "event_id": "3602ed36-d2dd-423c-ae26-7ce4a6941126",
+    "event_type": "OrgGraph::Events::TaxonomyDefined",
+    "data": "{\"levels\":[{\"level_id\":\"01a1d95d-0001-7000-8000-000000000001\",\"name\":\"Tribe\"},{\"level_id\":\"01a1d95d-0001-7000-8000-000000000002\",\"name\":\"Squad\"},{\"level_id\":\"01a1d95d-0001-7000-8000-000000000003\",\"name\":\"Pod\"}],\"previous_levels\":[],\"effective_on\":\"2026-11-01\",\"defined_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"7919034c-c824-4493-9083-42a56173bec1\",\"types\":{\"data\":{\"levels\":[\"Symbol\",[{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"]},{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"]},{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"]}]],\"previous_levels\":[\"Symbol\",[]],\"effective_on\":[\"Symbol\",\"String\"],\"defined_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "720502fc-7d1f-450e-b40f-38f8fbd2da3e",
+    "event_type": "OrgGraph::Events::UnitCreated",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000001\",\"name\":\"Payments\",\"parent_id\":null,\"level_id\":\"01a1d95d-0001-7000-8000-000000000001\",\"provider\":\"espalia\",\"external_ref\":null,\"effective_on\":\"2026-11-01\",\"created_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"72b3056f-941d-4213-9d4c-3e013a2999b0\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_id\":[\"Symbol\",\"NilClass\"],\"level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"external_ref\":[\"Symbol\",\"NilClass\"],\"effective_on\":[\"Symbol\",\"String\"],\"created_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "e049e24f-8496-4bd1-b3ee-68732f944d62",
+    "event_type": "OrgGraph::Events::UnitCreated",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000002\",\"name\":\"Core\",\"parent_id\":null,\"level_id\":\"01a1d95d-0001-7000-8000-000000000001\",\"provider\":\"espalia\",\"external_ref\":null,\"effective_on\":\"2026-11-01\",\"created_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"67760e00-4fd4-4b93-8991-f6e004a6d29e\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_id\":[\"Symbol\",\"NilClass\"],\"level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"external_ref\":[\"Symbol\",\"NilClass\"],\"effective_on\":[\"Symbol\",\"String\"],\"created_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "761df18e-3c56-4f93-90db-ab07ee6d2088",
+    "event_type": "OrgGraph::Events::UnitCreated",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000003\",\"name\":\"Ledger\",\"parent_id\":\"01a1d95d-0002-7000-8000-000000000002\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000002\",\"provider\":\"espalia\",\"external_ref\":null,\"effective_on\":\"2026-11-01\",\"created_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"f34d65b9-6f26-46fa-b951-1c79180d959b\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"external_ref\":[\"Symbol\",\"NilClass\"],\"effective_on\":[\"Symbol\",\"String\"],\"created_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "52296298-9ff0-4675-b776-1a019b62af52",
+    "event_type": "OrgGraph::Events::UnitCreated",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000004\",\"name\":\"Till\",\"parent_id\":\"01a1d95d-0002-7000-8000-000000000003\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000003\",\"provider\":\"espalia\",\"external_ref\":null,\"effective_on\":\"2026-11-01\",\"created_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"e9b801b8-cee9-4b63-9333-82d16da97461\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"external_ref\":[\"Symbol\",\"NilClass\"],\"effective_on\":[\"Symbol\",\"String\"],\"created_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "2ffc45d3-d457-4213-b7db-8872b0b4b1d3",
+    "event_type": "OrgGraph::Events::UnitCreated",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000005\",\"name\":\"Cards\",\"parent_id\":\"01a1d95d-0002-7000-8000-000000000001\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000002\",\"provider\":\"espalia\",\"external_ref\":null,\"effective_on\":\"2026-11-01\",\"created_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"48f9436f-3ac4-4832-977b-549c3b792fe7\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"external_ref\":[\"Symbol\",\"NilClass\"],\"effective_on\":[\"Symbol\",\"String\"],\"created_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "577eb90b-efb4-4905-89c2-c8b7a001eba5",
+    "event_type": "OrgGraph::Events::UnitCreated",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000006\",\"name\":\"Wallet\",\"parent_id\":\"01a1d95d-0002-7000-8000-000000000005\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000003\",\"provider\":\"espalia\",\"external_ref\":null,\"effective_on\":\"2026-11-01\",\"created_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"5f493e21-b231-4f64-93ee-4da718e6f24e\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"external_ref\":[\"Symbol\",\"NilClass\"],\"effective_on\":[\"Symbol\",\"String\"],\"created_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "114e476e-dcef-448e-b102-3dcafeef450c",
+    "event_type": "OrgGraph::Events::TaxonomyDefined",
+    "data": "{\"levels\":[{\"level_id\":\"01a1d95d-0001-7000-8000-000000000004\",\"name\":\"Group\",\"parent_level_ids\":[],\"top\":true},{\"level_id\":\"01a1d95d-0001-7000-8000-000000000005\",\"name\":\"Stream\",\"parent_level_ids\":[\"01a1d95d-0001-7000-8000-000000000004\"],\"top\":false}],\"previous_levels\":[],\"structure_unit_id\":\"01a1d95d-0002-7000-8000-000000000001\",\"copied_from\":null,\"conversion\":{\"01a1d95d-0001-7000-8000-000000000002\":\"01a1d95d-0001-7000-8000-000000000004\",\"01a1d95d-0001-7000-8000-000000000003\":\"01a1d95d-0001-7000-8000-000000000005\"},\"effective_on\":\"2026-11-03\",\"defined_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-aee4-759b-8163-02678ea2f082\",\"types\":{\"data\":{\"levels\":[\"Symbol\",[{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_level_ids\":[\"Symbol\",[]],\"top\":[\"Symbol\",\"TrueClass\"]},{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_level_ids\":[\"Symbol\",[\"String\"]],\"top\":[\"Symbol\",\"FalseClass\"]}]],\"previous_levels\":[\"Symbol\",[]],\"structure_unit_id\":[\"Symbol\",\"String\"],\"copied_from\":[\"Symbol\",\"NilClass\"],\"conversion\":[\"Symbol\",{\"01a1d95d-0001-7000-8000-000000000002\":[\"String\",\"String\"],\"01a1d95d-0001-7000-8000-000000000003\":[\"String\",\"String\"]}],\"effective_on\":[\"Symbol\",\"String\"],\"defined_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "1f9229bb-ac45-4125-b413-895c96e55b95",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000005\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000004\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000002\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-03\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-aee4-759b-8163-02678ea2f082\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "36d3c46f-0473-483c-96a6-143a4b19ebc9",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000006\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000005\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000003\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-03\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-aee4-759b-8163-02678ea2f082\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "4e6f3032-4013-4918-b779-d787545d8869",
+    "event_type": "OrgGraph::Events::UnitMoved",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000003\",\"parent_id\":\"01a1d95d-0002-7000-8000-000000000001\",\"previous_parent_id\":\"01a1d95d-0002-7000-8000-000000000002\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-04\",\"moved_by_id\":null,\"conversion\":{\"01a1d95d-0001-7000-8000-000000000002\":\"01a1d95d-0001-7000-8000-000000000004\",\"01a1d95d-0001-7000-8000-000000000003\":\"01a1d95d-0001-7000-8000-000000000005\"},\"structure_left_id\":null,\"structure_joined_id\":\"01a1d95d-0002-7000-8000-000000000001\"}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-af17-7b96-a5c2-b3924dffa422\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"parent_id\":[\"Symbol\",\"String\"],\"previous_parent_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"moved_by_id\":[\"Symbol\",\"NilClass\"],\"conversion\":[\"Symbol\",{\"01a1d95d-0001-7000-8000-000000000002\":[\"String\",\"String\"],\"01a1d95d-0001-7000-8000-000000000003\":[\"String\",\"String\"]}],\"structure_left_id\":[\"Symbol\",\"NilClass\"],\"structure_joined_id\":[\"Symbol\",\"String\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "9b6b13ca-faae-4394-b557-b6ed30619deb",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000003\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000004\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000002\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-04\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-af17-7b96-a5c2-b3924dffa422\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "29e4a106-6603-4431-a4cd-d2f3328d0929",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000004\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000005\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000003\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-04\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-af17-7b96-a5c2-b3924dffa422\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "ecb6e6a8-f15b-4e2d-a41e-56a44be0e916",
+    "event_type": "OrgGraph::Events::UnitCreated",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000007\",\"name\":\"Basket\",\"parent_id\":\"01a1d95d-0002-7000-8000-000000000003\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000005\",\"provider\":\"espalia\",\"external_ref\":null,\"effective_on\":\"2026-11-05\",\"created_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"29d76f37-e902-4202-aca7-af1737d41751\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"external_ref\":[\"Symbol\",\"NilClass\"],\"effective_on\":[\"Symbol\",\"String\"],\"created_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "6202e08c-1b08-4309-83e6-0861e436d96f",
+    "event_type": "OrgGraph::Events::TaxonomyDefined",
+    "data": "{\"levels\":[{\"level_id\":\"01a1d95d-0001-7000-8000-000000000004\",\"name\":\"Group\",\"parent_level_ids\":[],\"top\":true},{\"level_id\":\"01a1d95d-0001-7000-8000-000000000005\",\"name\":\"Stream\",\"parent_level_ids\":[\"01a1d95d-0001-7000-8000-000000000004\"],\"top\":false},{\"level_id\":\"01a1d95d-0001-7000-8000-000000000006\",\"name\":\"Lane\",\"parent_level_ids\":[\"01a1d95d-0001-7000-8000-000000000004\"],\"top\":false}],\"previous_levels\":[{\"level_id\":\"01a1d95d-0001-7000-8000-000000000004\",\"name\":\"Group\",\"parent_level_ids\":[],\"top\":true},{\"level_id\":\"01a1d95d-0001-7000-8000-000000000005\",\"name\":\"Stream\",\"parent_level_ids\":[\"01a1d95d-0001-7000-8000-000000000004\"],\"top\":false}],\"structure_unit_id\":\"01a1d95d-0002-7000-8000-000000000001\",\"effective_on\":\"2026-11-06\",\"defined_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"7ec7bcc7-d3c9-4488-9a7a-59baf29aca00\",\"types\":{\"data\":{\"levels\":[\"Symbol\",[{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_level_ids\":[\"Symbol\",[]],\"top\":[\"Symbol\",\"TrueClass\"]},{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_level_ids\":[\"Symbol\",[\"String\"]],\"top\":[\"Symbol\",\"FalseClass\"]},{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_level_ids\":[\"Symbol\",[\"String\"]],\"top\":[\"Symbol\",\"FalseClass\"]}]],\"previous_levels\":[\"Symbol\",[{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_level_ids\":[\"Symbol\",[]],\"top\":[\"Symbol\",\"TrueClass\"]},{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_level_ids\":[\"Symbol\",[\"String\"]],\"top\":[\"Symbol\",\"FalseClass\"]}]],\"structure_unit_id\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"defined_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "b0250fc4-5413-4295-b39e-705ed6945b6e",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000007\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000006\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000005\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-07\",\"kind_changed_by_id\":null,\"changed_back_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"33e8a659-b2cf-4332-9e5c-949615e5c594\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"],\"changed_back_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "3d41ec2c-aca1-45d2-a6fa-63b402000c0c",
+    "event_type": "OrgGraph::Events::UnitMoved",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000004\",\"parent_id\":\"01a1d95d-0002-7000-8000-000000000005\",\"previous_parent_id\":\"01a1d95d-0002-7000-8000-000000000003\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-08\",\"moved_by_id\":null,\"changed_back_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"8aa626a6-7a91-42d0-9e9b-3cd06b7d976f\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"parent_id\":[\"Symbol\",\"String\"],\"previous_parent_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"moved_by_id\":[\"Symbol\",\"NilClass\"],\"changed_back_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "d5dbcaad-884b-4f99-aeb2-d25fee74a2cc",
+    "event_type": "OrgGraph::Events::TaxonomyDefined",
+    "data": "{\"levels\":[{\"level_id\":\"01a1d95d-0001-7000-8000-000000000007\",\"name\":\"Leaf\",\"parent_level_ids\":[],\"top\":true}],\"previous_levels\":[],\"structure_unit_id\":\"01a1d95d-0002-7000-8000-000000000005\",\"copied_from\":null,\"conversion\":{\"01a1d95d-0001-7000-8000-000000000005\":\"01a1d95d-0001-7000-8000-000000000007\"},\"effective_on\":\"2026-11-09\",\"defined_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-af91-7a18-9a42-8d2497b79670\",\"types\":{\"data\":{\"levels\":[\"Symbol\",[{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_level_ids\":[\"Symbol\",[]],\"top\":[\"Symbol\",\"TrueClass\"]}]],\"previous_levels\":[\"Symbol\",[]],\"structure_unit_id\":[\"Symbol\",\"String\"],\"copied_from\":[\"Symbol\",\"NilClass\"],\"conversion\":[\"Symbol\",{\"01a1d95d-0001-7000-8000-000000000005\":[\"String\",\"String\"]}],\"effective_on\":[\"Symbol\",\"String\"],\"defined_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "94d0e302-2cfa-493d-8198-602017c30841",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000004\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000007\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000005\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-09\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-af91-7a18-9a42-8d2497b79670\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "f948d0f8-aab0-4c9c-bfaf-e8d27a8a5934",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000006\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000007\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000005\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-09\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-af91-7a18-9a42-8d2497b79670\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "5ae25cc3-8a63-404f-bb22-d0665a8bae29",
+    "event_type": "OrgGraph::Events::UnitMoved",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000003\",\"parent_id\":\"01a1d95d-0002-7000-8000-000000000002\",\"previous_parent_id\":\"01a1d95d-0002-7000-8000-000000000001\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-10\",\"moved_by_id\":null,\"conversion\":{\"01a1d95d-0001-7000-8000-000000000004\":\"01a1d95d-0001-7000-8000-000000000002\",\"01a1d95d-0001-7000-8000-000000000006\":\"01a1d95d-0001-7000-8000-000000000003\"},\"structure_left_id\":\"01a1d95d-0002-7000-8000-000000000001\",\"structure_joined_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-afba-7335-9087-f8935274f572\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"parent_id\":[\"Symbol\",\"String\"],\"previous_parent_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"moved_by_id\":[\"Symbol\",\"NilClass\"],\"conversion\":[\"Symbol\",{\"01a1d95d-0001-7000-8000-000000000004\":[\"String\",\"String\"],\"01a1d95d-0001-7000-8000-000000000006\":[\"String\",\"String\"]}],\"structure_left_id\":[\"Symbol\",\"String\"],\"structure_joined_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "50d35adf-f032-447e-9826-0da15dd2fd3d",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000003\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000002\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000004\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-10\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-afba-7335-9087-f8935274f572\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "fb98b46e-61e3-474b-bd46-22fa04659199",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000007\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000003\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000006\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-10\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-afba-7335-9087-f8935274f572\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "c4566dbc-897c-4bfb-b31c-a41cd311e125",
+    "event_type": "OrgGraph::Events::TaxonomyDefined",
+    "data": "{\"levels\":[],\"previous_levels\":[{\"level_id\":\"01a1d95d-0001-7000-8000-000000000007\",\"name\":\"Leaf\",\"parent_level_ids\":[],\"top\":true}],\"structure_unit_id\":\"01a1d95d-0002-7000-8000-000000000005\",\"conversion\":{\"01a1d95d-0001-7000-8000-000000000007\":\"01a1d95d-0001-7000-8000-000000000005\"},\"effective_on\":\"2026-11-11\",\"defined_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-afe2-7adf-9579-879d822069da\",\"types\":{\"data\":{\"levels\":[\"Symbol\",[]],\"previous_levels\":[\"Symbol\",[{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_level_ids\":[\"Symbol\",[]],\"top\":[\"Symbol\",\"TrueClass\"]}]],\"structure_unit_id\":[\"Symbol\",\"String\"],\"conversion\":[\"Symbol\",{\"01a1d95d-0001-7000-8000-000000000007\":[\"String\",\"String\"]}],\"effective_on\":[\"Symbol\",\"String\"],\"defined_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "2518cd4f-2820-4468-8e43-a716f7ea70a8",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000004\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000005\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000007\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-11\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-afe2-7adf-9579-879d822069da\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "a37a086a-3a3c-4c1e-b074-73bfdc695060",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000006\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000005\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000007\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-11\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-afe2-7adf-9579-879d822069da\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "89a4f8fa-78cf-4d9b-8a69-f70788bd9dbb",
+    "event_type": "OrgGraph::Events::TaxonomyDefined",
+    "data": "{\"levels\":[],\"previous_levels\":[{\"level_id\":\"01a1d95d-0001-7000-8000-000000000004\",\"name\":\"Group\",\"parent_level_ids\":[],\"top\":true},{\"level_id\":\"01a1d95d-0001-7000-8000-000000000005\",\"name\":\"Stream\",\"parent_level_ids\":[\"01a1d95d-0001-7000-8000-000000000004\"],\"top\":false},{\"level_id\":\"01a1d95d-0001-7000-8000-000000000006\",\"name\":\"Lane\",\"parent_level_ids\":[\"01a1d95d-0001-7000-8000-000000000004\"],\"top\":false}],\"structure_unit_id\":\"01a1d95d-0002-7000-8000-000000000001\",\"conversion\":{\"01a1d95d-0001-7000-8000-000000000004\":\"01a1d95d-0001-7000-8000-000000000002\",\"01a1d95d-0001-7000-8000-000000000005\":\"01a1d95d-0001-7000-8000-000000000003\"},\"effective_on\":\"2026-11-12\",\"defined_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-b008-71d3-9314-ed9cd31faf57\",\"types\":{\"data\":{\"levels\":[\"Symbol\",[]],\"previous_levels\":[\"Symbol\",[{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_level_ids\":[\"Symbol\",[]],\"top\":[\"Symbol\",\"TrueClass\"]},{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_level_ids\":[\"Symbol\",[\"String\"]],\"top\":[\"Symbol\",\"FalseClass\"]},{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_level_ids\":[\"Symbol\",[\"String\"]],\"top\":[\"Symbol\",\"FalseClass\"]}]],\"structure_unit_id\":[\"Symbol\",\"String\"],\"conversion\":[\"Symbol\",{\"01a1d95d-0001-7000-8000-000000000004\":[\"String\",\"String\"],\"01a1d95d-0001-7000-8000-000000000005\":[\"String\",\"String\"]}],\"effective_on\":[\"Symbol\",\"String\"],\"defined_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "66579805-d153-41d7-af49-e71a2c505b4c",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000005\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000002\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000004\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-12\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-b008-71d3-9314-ed9cd31faf57\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "296b45ef-afe7-4cf4-803d-f1ef94d99102",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000004\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000003\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000005\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-12\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-b008-71d3-9314-ed9cd31faf57\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "2f5a380f-7ee7-47c8-ad7a-d7647011bede",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000006\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000003\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000005\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-12\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-b008-71d3-9314-ed9cd31faf57\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "bb5bc6a7-79dd-4084-b764-6e70a746eeee",
+    "event_type": "OrgGraph::Events::TaxonomyDefined",
+    "data": "{\"levels\":[{\"level_id\":\"01a1d95d-0001-7000-8000-000000000008\",\"name\":\"Group\",\"parent_level_ids\":[],\"top\":true},{\"level_id\":\"01a1d95d-0001-7000-8000-000000000009\",\"name\":\"Stream\",\"parent_level_ids\":[\"01a1d95d-0001-7000-8000-000000000008\"],\"top\":false}],\"previous_levels\":[],\"structure_unit_id\":\"01a1d95d-0002-7000-8000-000000000001\",\"copied_from\":null,\"conversion\":{\"01a1d95d-0001-7000-8000-000000000002\":\"01a1d95d-0001-7000-8000-000000000008\",\"01a1d95d-0001-7000-8000-000000000003\":\"01a1d95d-0001-7000-8000-000000000009\"},\"effective_on\":\"2026-11-13\",\"defined_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-b03d-709c-98db-349ade93effc\",\"types\":{\"data\":{\"levels\":[\"Symbol\",[{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_level_ids\":[\"Symbol\",[]],\"top\":[\"Symbol\",\"TrueClass\"]},{\"level_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_level_ids\":[\"Symbol\",[\"String\"]],\"top\":[\"Symbol\",\"FalseClass\"]}]],\"previous_levels\":[\"Symbol\",[]],\"structure_unit_id\":[\"Symbol\",\"String\"],\"copied_from\":[\"Symbol\",\"NilClass\"],\"conversion\":[\"Symbol\",{\"01a1d95d-0001-7000-8000-000000000002\":[\"String\",\"String\"],\"01a1d95d-0001-7000-8000-000000000003\":[\"String\",\"String\"]}],\"effective_on\":[\"Symbol\",\"String\"],\"defined_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "65f0e3d6-f565-49ff-b54a-62217d2d2989",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000005\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000008\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000002\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-13\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-b03d-709c-98db-349ade93effc\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "726a44ec-755d-49b9-a52e-3c78f2e39d15",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000004\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000009\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000003\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-13\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-b03d-709c-98db-349ade93effc\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "4bbe7b18-22b8-4794-89a7-d5b6c7b93723",
+    "event_type": "OrgGraph::Events::UnitKindChanged",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000006\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000009\",\"previous_level_id\":\"01a1d95d-0001-7000-8000-000000000003\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-13\",\"kind_changed_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"01a23aa1-b03d-709c-98db-349ade93effc\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"previous_level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"kind_changed_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "8ecc44ca-7aaa-4854-90a2-3f4735475c96",
+    "event_type": "OrgGraph::Events::UnitCreated",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000008\",\"name\":\"Probe\",\"parent_id\":\"01a1d95d-0002-7000-8000-000000000005\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000009\",\"provider\":\"espalia\",\"external_ref\":null,\"effective_on\":\"2026-11-14\",\"created_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"116ac7a0-73a6-4faa-b2fb-6b8c3f87f374\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"external_ref\":[\"Symbol\",\"NilClass\"],\"effective_on\":[\"Symbol\",\"String\"],\"created_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "c0ce3c48-28a1-4c09-9057-e3c2d664e038",
+    "event_type": "OrgGraph::Events::UnitCreated",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000009\",\"name\":\"Dock\",\"parent_id\":\"01a1d95d-0002-7000-8000-000000000002\",\"level_id\":\"01a1d95d-0001-7000-8000-000000000002\",\"provider\":\"espalia\",\"external_ref\":null,\"effective_on\":\"2026-11-14\",\"created_by_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"3bdfb321-8606-4a87-9d20-2c50e8be5fe9\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"parent_id\":[\"Symbol\",\"String\"],\"level_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"external_ref\":[\"Symbol\",\"NilClass\"],\"effective_on\":[\"Symbol\",\"String\"],\"created_by_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "601bc235-37ad-445c-9cf0-cae21bfc6aff",
+    "event_type": "OrgGraph::Events::UnitRenamed",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000008\",\"name\":\"Probe two\",\"previous_name\":\"Probe\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-15\",\"renamed_by_id\":null,\"changed_back_id\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"c8b112fa-c895-4306-90f6-94f7e42fdd21\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"name\":[\"Symbol\",\"String\"],\"previous_name\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"renamed_by_id\":[\"Symbol\",\"NilClass\"],\"changed_back_id\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  },
+  {
+    "event_id": "e2a6717d-650c-4d2c-a7c3-0779a5a66fa5",
+    "event_type": "OrgGraph::Events::UnitRetired",
+    "data": "{\"unit_id\":\"01a1d95d-0002-7000-8000-000000000008\",\"provider\":\"espalia\",\"effective_on\":\"2026-11-16\",\"retired_by_id\":null,\"succession_id\":null,\"successor_ids\":null}",
+    "metadata": "{\"tenant_id\":\"01a1d95d-7b58-71c7-b4a0-9a980c3e2b2b\",\"correlation_id\":\"759dba7d-7063-46bc-8ad9-9d6012ff5116\",\"types\":{\"data\":{\"unit_id\":[\"Symbol\",\"String\"],\"provider\":[\"Symbol\",\"String\"],\"effective_on\":[\"Symbol\",\"String\"],\"retired_by_id\":[\"Symbol\",\"NilClass\"],\"succession_id\":[\"Symbol\",\"NilClass\"],\"successor_ids\":[\"Symbol\",\"NilClass\"]},\"metadata\":{\"tenant_id\":[\"Symbol\",\"String\"],\"correlation_id\":[\"Symbol\",\"String\"]}}}",
+    "created_at": "2026-11-20T09:00:00.000000Z",
+    "valid_at": null
+  }
+]

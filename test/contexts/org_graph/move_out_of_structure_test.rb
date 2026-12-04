@@ -122,20 +122,41 @@ class OrgGraph::MoveOutOfStructureTest < ActiveSupport::TestCase
     assert_equal hub, structure.unit(@till).level_id
   end
 
-  should "date a move out no earlier than the last change to the structure it leaves" do
+  should "allow a move out dated before a later change to the structure it leaves" do
     trail = SecureRandom.uuid_v7
     as_tenant { @admin.add_level(trail, "Trail", parent_ids: [ @group ], top: false, effective_on: @today + 3, structure_unit_id: @payments) }
 
-    error = assert_raises(RuntimeError) { move_out(on: @today + 2) }
-    assert_equal "Payments's structure last changed on #{@today + 3}, so date the change then or later", error.message
+    move_out(on: @today + 2)
+    assert_nil structure.structure_in_force(@ledger)
   end
 
-  should "refuse a change in the structure left dated before the move out" do
+  should "judge a change in the structure left, dated before the move out, by that structure's rules then" do
     cards = create_unit("Cards", @group, parent_id: @payments, on: @today + 1)
     move_out(on: @today + 2)
 
-    error = assert_raises(RuntimeError) { create_unit("Wallet", @stream, parent_id: cards, on: @today + 1) }
-    assert_equal "Payments's structure last changed on #{@today + 2}, so date the change then or later", error.message
+    wallet = create_unit("Wallet", @stream, parent_id: cards, on: @today + 1)
+    assert_equal @payments, structure.structure_in_force(wallet)
+    error = assert_raises(RuntimeError) { create_unit("Pocket", @pod, parent_id: @ledger, on: @today + 1) }
+    assert_equal "Ledger joined the organisation's structure on #{@today + 2}, so date the change then or later", error.message
+  end
+
+  should "name the day a unit joined the structure when a move back-dated before its own move out is refused" do
+    as_tenant { @admin.move_unit(@till, @core, effective_on: @today + 2, conversion: { @stream => @pod }) }
+
+    error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @core, effective_on: @today + 1) } }
+    assert_equal "Till joined the organisation's structure on #{@today + 2}, so date the change then or later", error.message
+  end
+
+  should "judge a move dated in an earlier stay in a structure by that stay alone" do
+    cards = create_unit("Cards", @group, parent_id: @payments, on: @today + 1)
+    as_tenant do
+      @admin.move_unit(@till, @core, effective_on: @today + 2, conversion: { @stream => @pod })
+      @admin.move_unit(@till, @ledger, effective_on: @today + 4, conversion: { @pod => @stream })
+      @admin.move_unit(@till, cards, effective_on: @today + 1)
+    end
+
+    moved = event_store.read.of_type(OrgGraph::Events::UnitMoved).backward.first.data
+    assert_equal [ @till, cards, (@today + 1).iso8601 ], moved.values_at(:unit_id, :parent_id, :effective_on)
   end
 
   should "carry a unit with a structure of its own out, nested in the structure it joins" do
