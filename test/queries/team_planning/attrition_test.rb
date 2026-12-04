@@ -277,6 +277,35 @@ class TeamPlanning::AttritionTest < ActiveSupport::TestCase
       [ @second, third ].each { assert_vacancy step_row(it), headcount: "-0.06", empty_days: "5.4" }
     end
 
+    should "book step 1's carried leavers under no unit in step 2's budget, as cost files them, once step 2 retires their unit" do
+      rule(@platform, "time_to_hire", { days: "180" })
+      operation(Operations::TeamPlanning::RetireUnit, scenario_id: @second, unit_id: @platform)
+      budget = as_tenant { TeamPlanning::Budget.new(context:, plan:, scenario_id: @second).call }
+
+      assert_includes cost_in(@second).forecast.units.keys, nil
+      assert_not_includes cost_in(@second).forecast.units.keys, @platform
+      assert_not_includes budget.units.keys, @platform, "a retired unit is no bucket of its own"
+      assert_empty budget.totals.unbooked.native, "the saving books on the seats cost files under no unit"
+    end
+
+    should "book a retired unit's carried saving on the unit-less seats, leaving a live unit's seats in the same cost centre alone" do
+      eve = as_tenant { create(:person, tenant: @tenant, name: "Eve Quill") }
+      org do |people|
+        people.record_person(eve.id, **ESPALIA, employment_status: "employed", title: "Software Engineer", level: "5", fte: 1.0, cost_centre: nil)
+        people.set_membership(eve.id, @engineering, **ESPALIA, allocation: 1.0)
+      end
+      rule(@platform, "time_to_hire", { days: "180" })
+      budget_now = -> { as_tenant { TeamPlanning::Budget.new(context:, plan:, scenario_id: @second).call } }
+      before = budget_now.()
+      operation(Operations::TeamPlanning::RetireUnit, scenario_id: @second, unit_id: @platform)
+      after = budget_now.()
+
+      assert_equal before.units.fetch(@engineering), after.units.fetch(@engineering), "Eve's seat in Engineering takes none of it"
+      assert_equal cost_in(@second).parts(:units, nil).total.native, after.units.fetch(nil).unfunded.native,
+                   "Dee's seat, now under no unit, takes the whole carried saving, as cost counts it there"
+      assert_empty after.totals.unbooked.native
+    end
+
     should "carry step 1's leavers into a step 2 that sets no rate of its own" do
       rule(@platform, "time_to_hire", { days: "180" })
       rule(@platform, "attrition", { yearly_rate: "0" }, scenario_id: @second)
