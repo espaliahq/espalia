@@ -208,6 +208,11 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     error = assert_raises(RuntimeError) { move_in(unit: @till, conversion: { @pod => lane }, on: @today + 3) }
     assert_equal "Lane begins on #{@today + 5}, so date this then or later", error.message
 
+    error = assert_raises(ArgumentError) do
+      move_in(conversion: { @squad => @group, @pod => @stream, @region => @group, @region.upcase => @stream }, on: @today + 3)
+    end
+    assert_equal "The conversion says two things Region units become", error.message
+
     move_in(conversion: { @squad => @group, @pod => @stream, @region => lane }, on: @today + 3)
     moved = event_store.read.of_type(OrgGraph::Events::UnitMoved).backward.first
     assert_equal({ @squad => @group, @pod => @stream }, moved.data[:conversion])

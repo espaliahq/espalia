@@ -1143,12 +1143,7 @@ class OrgGraph::StructureAggregate
   # move into, and keeps only the types they hold. The block gives the parent
   # whose type a unit answers to, nil for one at the top of the structure.
   def converted!(governed, conversion, into:, label:)
-    pairs = conversion.to_h.map { |from, to| [ require_id(from, "Converted level id"), require_id(to, "Converted level id") ] }
-    if (clash = pairs.group_by(&:first).find { |_, given| given.map(&:last).uniq.size > 1 })
-      raise ArgumentError, "The conversion says two things #{any_kind_name(clash.first)} units become"
-    end
-
-    conversion = pairs.to_h
+    conversion = conversion_pairs!(conversion)
     unknown = conversion.values.uniq.reject { into.kind(it) }
     raise ArgumentError, "The conversion names a unit type #{label} doesn't hold" if unknown.any?
 
@@ -1161,6 +1156,15 @@ class OrgGraph::StructureAggregate
 
     ensure_fits!(governed, into:, label:, kind_of: ->(child) { conversion.fetch(child.level_id) }) { yield(it) }
     conversion.slice(*governed.map(&:level_id).uniq)
+  end
+
+  def conversion_pairs!(conversion)
+    pairs = conversion.to_h.map { |from, to| [ require_id(from, "Converted level id"), require_id(to, "Converted level id") ] }
+    if (clash = pairs.group_by(&:first).find { |_, given| given.map(&:last).uniq.size > 1 })
+      raise ArgumentError, "The conversion says two things #{any_kind_name(clash.first)} units become"
+    end
+
+    pairs.to_h
   end
 
   # Checks that each unit, at the type `kind_of` gives it, may sit where it
@@ -1345,12 +1349,11 @@ class OrgGraph::StructureAggregate
   # move's date and on every later change to them, today's included.
   def converted_since!(moved, conversion, on, into:, &seat)
     held = kinds_at(into)
-    targets = conversion.to_h.values.map { require_id(it, "Converted level id") }.uniq
-    raise ArgumentError, "The conversion names a unit type #{structure_label(into)} doesn't hold" unless targets.all? { held.kind(it) }
+    conversion = conversion_pairs!(conversion)
+    raise ArgumentError, "The conversion names a unit type #{structure_label(into)} doesn't hold" unless conversion.values.all? { held.kind(it) }
 
-    used = moved.map(&:level_id).uniq
-    conversion = conversion.to_h.select { |from, _| used.include?(require_id(from, "Converted level id")) }
-    targets = conversion.values.map { require_id(it, "Converted level id") }.uniq
+    conversion = conversion.slice(*moved.map(&:level_id))
+    targets = conversion.values.uniq
     checked = nil
     ensure_fits_since!(targets, on, structure_unit_id: into) { |rules, label| checked = converted!(moved, conversion, into: rules, label:, &seat) }
     checked
