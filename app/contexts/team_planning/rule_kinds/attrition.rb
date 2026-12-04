@@ -14,8 +14,8 @@
 # T × L − T² / 2, or L² / 2 when T is at least L, as a seat emptied late in the
 # step is still empty at its end. Cost takes away the average yearly cost of
 # a filled FTE in the row's unit and cost centre, in its own currencies, for
-# those days over a 365-day year; capacity takes away
-# its average capacity of a filled FTE, over the step's days; headcount is the
+# those days over a 365-day year; capacity takes away the average capacity of
+# a filled FTE there, over the step's days; headcount is the
 # FTE still empty when the step ends, r × F × min(T, L) / 365, and the run rate
 # takes away a year of that FTE's average cost
 # ([#334](https://github.com/espaliahq/espalia/issues/334)). Every figure is

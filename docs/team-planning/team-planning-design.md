@@ -2070,8 +2070,9 @@ of the bracket once T reaches L. A row per unit and cost centre takes away:
   empty FTE-days over L.
 - **Headcount:** r × F × min(T, L) / 365, the FTE still empty at the end of the step.
 
-F is the row's own filled FTE, so each row's cost is r / 365 × the bracket × what its own seats
-cost a year, and the unit's rows add up to the same figure for the whole unit.
+F is the row's own filled FTE, so each row's cost is its empty FTE-days over 365 times what
+its own seats cost a year per FTE, and the unit's rows add up to the same figure for the whole
+unit.
 
 A seat a forecast leaver empties late in one step can stay empty into the next, and
 [#381](https://github.com/espaliahq/espalia/issues/381) carries it there. A step takes away
