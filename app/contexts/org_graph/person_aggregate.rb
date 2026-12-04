@@ -438,6 +438,9 @@ class OrgGraph::PersonAggregate
   #   A hire who never started may drop out on any date.
   def started? = @employment_status == "employed" || @left_from == "employed"
 
+  # @return [Boolean] whether they left as a hire who never started
+  def left_before_starting? = left? && @left_from == "pending"
+
   # @return [Date, nil] their latest leaving date, as the stream holds it
   def left_on = @left_on&.then { it.to_date }
 

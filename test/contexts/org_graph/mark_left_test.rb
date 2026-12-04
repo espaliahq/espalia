@@ -258,6 +258,21 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       end
     end
 
+    should "refuse to return a hire who left before starting" do
+      hire = in_tenant { create(:person, tenant: @tenant) }
+      in_tenant do
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                .record_person(hire.id, provider: "espalia", effective_on: Date.current.iso8601,
+                                                        employment_status: "pending", started_on: (Date.current + 14).iso8601)
+      end
+      mark_left_as(@admin, hire.id, effective_on: Date.current)
+
+      assert_raises(RuntimeError, match: "They left before starting; record them again as a hire") do
+        mark_returned_as(@admin, hire.id, effective_on: Date.current)
+      end
+      assert in_tenant { OrgGraph::Repository.new.load_person(hire.id) }.left?
+    end
+
     should "return someone whose leaving the Org Graph holds with no date" do
       leaver = in_tenant { create(:person, tenant: @tenant) }
       in_tenant do

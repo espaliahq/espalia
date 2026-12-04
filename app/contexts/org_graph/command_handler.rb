@@ -228,6 +228,7 @@ class OrgGraph::CommandHandler
         raise "Their leaving isn't held in the Org Graph, so it can't be undone here"
       end
       raise "They haven't left" unless person.recorded? && person.left?
+      raise "They left before starting; record them again as a hire" if person.left_before_starting?
       raise "A return date can't be after today, #{today.iso8601}" if effective_on > today
       raise "They left on #{person.left_on.iso8601}, the earliest return date" if person.left_on && effective_on < person.left_on
 
