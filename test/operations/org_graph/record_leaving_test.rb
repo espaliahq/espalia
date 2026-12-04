@@ -105,6 +105,23 @@ class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
     end
   end
 
+  should "refuse marking yourself either way, as your own person or a login with no person carrying their address" do
+    in_tenant { @org[:brook].update!(email: "brook@example.com") }
+    stray = in_tenant { create(:tenant_user, tenant: @tenant, role: :admin, person: nil, user: create(:user, email: "brook@example.com")) }
+
+    [ [ @admin, @admin.person ], [ stray, @org[:brook] ] ].each do |actor, person|
+      error = assert_raises(Operations::Base::ParameterError) { call(Operations::OrgGraph::RecordLeaving, { person_id: person.id }, as: actor) }
+      assert_equal "You can't mark yourself as left", error.message
+    end
+
+    call(Operations::OrgGraph::RecordLeaving, { person_id: @org[:brook].id })
+    platform = in_tenant { create(:tenant_user, tenant: @tenant, person: @org[:brook], user: create(:user, global_admin: true)) }
+    error = assert_raises(Operations::Base::ParameterError) { call(Operations::OrgGraph::RecordReturn, { person_id: @org[:brook].id }, as: platform) }
+    assert_equal "You can't mark yourself as returned", error.message
+    assert_raises(Pundit::NotAuthorizedError) { call(Operations::OrgGraph::RecordReturn, { person_id: @org[:brook].id }, as: stray.reload) }
+    assert_equal "inactive", @org[:brook].reload.status
+  end
+
   should "refuse a date that isn't one" do
     assert_raises(Operations::Base::ParameterError, match: /effective_on must be a date/) do
       call(Operations::OrgGraph::RecordLeaving, { person_id: @org[:brook].id, effective_on: "soon" })

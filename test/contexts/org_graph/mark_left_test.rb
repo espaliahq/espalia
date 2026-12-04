@@ -339,6 +339,21 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       end
     end
 
+    should "refuse a platform admin marking themselves, and a login with no person that carries their address" do
+      in_tenant { @org[:brook].update!(email: "brook@example.com") }
+      platform, stray = in_tenant do
+        [ create(:tenant_user, tenant: @tenant, role: :member, person: @org[:brook], user: create(:user, global_admin: true)),
+          create(:tenant_user, tenant: @tenant, role: :admin, person: nil, user: create(:user, email: "brook@example.com")) ]
+      end
+
+      assert_raises(RuntimeError, match: "You can't mark yourself as returned") do
+        mark_returned_as(platform, @org[:brook].id, effective_on: Date.current)
+      end
+      error = assert_raises(OrgGraph::Authorization::Refused) { mark_returned_as(stray, @org[:brook].id, effective_on: Date.current) }
+      assert_equal "Only a tenant admin or an Org Graph editor can change the providers or people's facts", error.message
+      assert_equal "inactive", @org[:brook].reload.status
+    end
+
     should "refuse a later leaving dated before their latest return, naming it" do
       mark_returned_as(@admin, @org[:brook].id, effective_on: Date.current - 4)
 

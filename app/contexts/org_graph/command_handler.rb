@@ -203,7 +203,7 @@ class OrgGraph::CommandHandler
         ensure_provides!(person_id, facts[:provider], *facts.keys)
         person.record(person_id, **facts)
       end
-      raise "You can't mark yourself as left" if row.id == @actor.person&.id || row.reaches_login?(@actor.user)
+      ensure_not_yourself!(row, "left")
 
       ensure_leaving_date!(person, effective_on)
       # Stands in case the actor's recheck under the lock changes: only that recheck keeps a marking tenant admin admitted.
@@ -225,6 +225,7 @@ class OrgGraph::CommandHandler
   # @raise [RuntimeError] with the reason, for anything else it refuses
   def mark_returned(person_id, effective_on:)
     marking(person_id) do |person, row|
+      ensure_not_yourself!(row, "returned")
       if !person.recorded? && row.status != "active"
         raise "Their leaving isn't held in the Org Graph, so it can't be undone here"
       end
@@ -449,6 +450,12 @@ class OrgGraph::CommandHandler
   def lock_markings
     key = "tenant-#{ActsAsTenant.current_tenant.id}/org-graph-markings"
     ActiveRecord::Base.connection.execute(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", key ]))
+  end
+
+  # Yourself is the actor's own person, or anyone whose reached logins
+  # include the actor's, so a login with no person carrying their address counts.
+  def ensure_not_yourself!(row, as)
+    raise "You can't mark yourself as #{as}" if row.id == @actor.person&.id || row.reaches_login?(@actor.user)
   end
 
   def ensure_leaving_date!(person, left_on)
