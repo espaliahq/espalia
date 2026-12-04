@@ -152,6 +152,9 @@ class OrgGraph::PeopleCutover
     ActiveRecord::Base.transaction do
       raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
 
+      # A rebuild writing a person shares this lock, so the revert waits for
+      # that person, and the rebuild finds the tenant handed back before the next.
+      lock_structure
       @tenant.update!(org_graph_people_projected_at: nil)
     end
   end

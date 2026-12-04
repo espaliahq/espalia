@@ -82,7 +82,7 @@ class OrgGraph::Projections::PeopleColumns
       end
 
       projection = new
-      recorded_person_ids(tenant).sort.each { projection.send(:rewrite, it, lock:) }
+      recorded_person_ids(tenant).sort.each { break unless projection.send(:rewrite, it, lock:) }
     end
   end
 
@@ -106,7 +106,9 @@ class OrgGraph::Projections::PeopleColumns
   private
 
   # Folds the person's stream through the handlers' own {#columns} and writes
-  # the result in one statement.
+  # the result in one statement. Answers false, writing nothing, once the
+  # tenant has been handed back to the sync: a revert takes the structure's
+  # lock exclusively, so it can't commit between this check and the write.
   def rewrite(person_id, lock:)
     ActiveRecord::Base.transaction do
       if lock == :each_person
@@ -114,12 +116,21 @@ class OrgGraph::Projections::PeopleColumns
         repository.lock_structure(shared: true)
         repository.lock_person(person_id)
       end
+      next false unless still_projected?
+
       latest = {}
       folded = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person_id))
                     .of_type(self.class.handled_events).each.reduce({}) do |held, event|
         held.merge(columns(event, latest)).tap { note_dates(event, latest) }
       end
       Person.where(id: person_id).update_all(folded.merge(updated_at: Time.current)) if folded.any?
+      true
+    end
+  end
+
+  def still_projected?
+    ActiveRecord::Base.uncached do
+      Tenant.where(id: ActsAsTenant.current_tenant.id).where.not(org_graph_people_projected_at: nil).exists?
     end
   end
 
