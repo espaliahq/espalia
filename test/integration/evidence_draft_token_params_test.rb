@@ -3,7 +3,8 @@
 require "test_helper"
 require_relative "../support/slack_fixture"
 
-# A Slack draft's token rides every step of the evidence modal (#735). A
+# A Slack draft's token rides every step of the evidence modal
+# ([#735](https://github.com/espaliahq/espalia/issues/735)). A
 # nested or repeated one reads as no draft: each page still loads, and the
 # save records the feedback without consuming any draft.
 class EvidenceDraftTokenParamsTest < ActionDispatch::IntegrationTest
@@ -35,6 +36,23 @@ class EvidenceDraftTokenParamsTest < ActionDispatch::IntegrationTest
       assert_response :success, "new with draft_token=#{token.inspect}"
       assert_select "input[name='draft_token']", false
       assert_select "textarea#evm-content", text: ""
+    end
+  end
+
+  should "load each step as though a nested return path, query or cell were never sent" do
+    POISONS.each do |value|
+      get evidence_modal_path(mode: "give", return_to: value)
+      assert_response :success, "give with return_to=#{value.inspect}"
+
+      %i[q return_to].each do |key|
+        get recipients_evidence_modal_path, params: { q: "Alex", return_to: "hub", key => value }
+        assert_response :success, "recipients with #{key}=#{value.inspect}"
+      end
+
+      %i[return_to capability_stable_id level_ordinal].each do |key|
+        get evidence_modal_path, params: { mode: "new", assignment_id: @assignment.id, return_to: "hub", key => value }
+        assert_response :success, "new with #{key}=#{value.inspect}"
+      end
     end
   end
 
