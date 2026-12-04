@@ -106,17 +106,19 @@ class OrgGraph::Projections::PeopleColumns
   private
 
   # Folds the person's stream through the handlers' own {#columns} and writes
-  # the result in one statement. Answers false, writing nothing, once the
-  # tenant has been handed back to the sync: a revert takes the structure's
-  # lock exclusively, so it can't commit between this check and the write.
+  # the result in one statement. Locking each person, it answers false,
+  # writing nothing, once the tenant has been handed back to the sync: a
+  # revert takes the structure's lock exclusively, so it can't commit between
+  # this check and the write. A caller holding that lock already shuts a
+  # revert out.
   def rewrite(person_id, lock:)
     ActiveRecord::Base.transaction do
       if lock == :each_person
         repository = OrgGraph::Repository.new
         repository.lock_structure(shared: true)
         repository.lock_person(person_id)
+        next false unless still_projected?
       end
-      next false unless still_projected?
 
       latest = {}
       folded = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person_id))
