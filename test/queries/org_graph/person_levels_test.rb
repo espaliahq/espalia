@@ -53,13 +53,25 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
         feed_level = as_tenant { OrgGraph::Repository.new.load_person(@ada.id).fact(:level) }
 
         assert_equal Date.new(2026, 12, 5), @tenant.today
-        assert_equal [ 6, 6 ], [ levels_of(@ada)[@ada.id], Integer(feed_level, 10) ]
+        assert_equal [ 6, 6 ], [ levels_of(@ada)[@ada.id], OrgGraph::LevelLabel.ordinal(feed_level) ]
       end
     end
 
     should "say whether the tenant's levels are withheld for a rebuild" do
       assert_not OrgGraph::PersonLevels.rebuilding?(@tenant)
       while_rebuilding(@tenant, OrgGraph::Projections::History) { assert OrgGraph::PersonLevels.rebuilding?(@tenant) }
+    end
+
+    should "read a zero-padded label as its decimal number, as the feed does" do
+      as_tenant do
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          .set_fact_provider("level", "espalia", effective_on: Date.current)
+        @people.change_level(@ada.id, "08", provider: "espalia", effective_on: Date.current)
+        @people.change_level(@lin.id, "010", provider: "espalia", effective_on: Date.current)
+      end
+
+      levels = levels_of(@ada, @lin)
+      assert_equal [ 8, 10 ], [ levels[@ada.id], levels[@lin.id] ]
     end
 
     should "give no level for a label that isn't a number" do

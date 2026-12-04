@@ -49,7 +49,7 @@ class OrgGraph::PersonLevels
   def from_facts
     labels = ProjectionVersion.unless_rebuilding(OrgGraph::Projections::History::PROJECTION_NAME) { current_labels }
     @rebuilding = false
-    @people.to_h { [ it.id, Integer(labels[it.id], exception: false) ] }
+    @people.to_h { [ it.id, OrgGraph::LevelLabel.ordinal(labels[it.id]) ] }
   rescue ProjectionVersion::Rebuilding
     @rebuilding = true
     {}
