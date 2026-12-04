@@ -60,7 +60,7 @@ class TeamPlanning::Forecast
   # @!attribute fte [Rational] their FTE times the place's share of it
   Filled = Data.define(:person_id, :unit_id, :cost_centre, :fte)
 
-  # What one filled FTE in a unit costs a year and delivers, on average.
+  # What one filled FTE in a unit's cost centre costs a year and delivers, on average.
   #
   # @!attribute cost [Hash{String => Rational}] currency => yearly amount
   # @!attribute capacity [Hash{String => Rational}] capacity model => amount
@@ -106,7 +106,7 @@ class TeamPlanning::Forecast
   # @!attribute step [Range<Date>]
   # @!attribute covered [Set<String>] subjects a planned change in the scenario's chain sets
   # @!attribute filled [Array<Filled>] places in filled seats: not a planned leaver's or a placeholder's
-  # @!attribute averages [Hash{String, nil => Average}] by unit
+  # @!attribute averages [Hash{Array(String, String) => Average}] by unit and cost centre
   # @!attribute earlier [Array<Frame>] the earlier steps that reach this one, in timeline order
   # @!attribute open [Hash{String => Open}] the open seats, priced, by position id
   # @!attribute today [Date] the tenant's today, or the day an archived plan was archived
@@ -114,8 +114,9 @@ class TeamPlanning::Forecast
     def initialize(filled: [], averages: {}, earlier: [], open: {}, **) = super
 
     # @param unit_id [String, nil]
-    # @return [Average] what a filled FTE of the unit costs and delivers
-    def average(unit_id) = averages.fetch(unit_id, NO_AVERAGE)
+    # @param cost_centre [String, nil]
+    # @return [Average] what a filled FTE of the unit's cost centre costs and delivers
+    def average(unit_id, cost_centre) = averages.fetch([ unit_id, cost_centre ], NO_AVERAGE)
 
     # @param subject_id [String] a person, position or unit
     # @return [Boolean] whether a planned change already says what happens to it
@@ -223,11 +224,12 @@ class TeamPlanning::Forecast
     end
   end
 
-  # Each unit's figures over all its filled FTE. An unpriced place adds to the
-  # FTE and nothing to the figure, so attrition never takes away more than the
-  # actual figure holds.
+  # Each unit and cost centre's figures over all its filled FTE, as attrition
+  # sizes each row from that cost centre's own FTE. An unpriced place adds to
+  # the FTE and nothing to the figure, so attrition never takes away more than
+  # the actual figure holds.
   def averages(filled, pricing)
-    filled.group_by(&:unit_id).transform_values do |places|
+    filled.group_by { [ it.unit_id, it.cost_centre ] }.transform_values do |places|
       fte = places.sum(0r, &:fte)
       cost = places.map { |place| pricing.cost.fetch([ place.person_id, place.unit_id ], {}).transform_values { it * place.fte } }
       base = places.map { |place| pricing.base.fetch([ place.person_id, place.unit_id ], {}).transform_values { it * place.fte } }

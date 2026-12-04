@@ -720,5 +720,24 @@ class TeamPlanning::BudgetTest < ActiveSupport::TestCase
       assert_equal plus(base_pay, *priced.forecast.rows.map(&:base)), plus(totals.funded.native, totals.unfunded.native, totals.unbooked.native)
       assert_books report
     end
+
+    should "book all of a unit's attrition when its cost centres pay in different currencies" do
+      as_tenant do
+        add_pay_band!(level: @e6, currency: "USD", period: "year", minimum: 0, midpoint: 150_000, maximum: 200_000)
+        dee = create(:person, tenant: @tenant, name: "Dee Quill")
+        people = OrgGraph::CommandHandler.new(actor: SYSTEM)
+        people.record_person(dee.id, **ESPALIA, employment_status: "employed", title: "Software Engineer", level: "6", fte: 1.0,
+                                                country: "Atlantis", cost_centre: "Ops")
+        people.set_membership(dee.id, @payments, **ESPALIA, allocation: 1.0)
+      end
+      operation(Operations::TeamPlanning::SetRule, rule: "attrition", value: { yearly_rate: "0.2" })
+      operation(Operations::TeamPlanning::SetRule, rule: "time_to_hire", value: { days: "73" })
+      rows = cost.forecast.rows.select { it.unit_id == @payments }.to_h { [ it.cost_centre, it.cost.keys ] }
+      report = budget
+
+      assert_equal({ "Ops" => %w[USD], "Platform" => %w[EUR] }, rows)
+      assert_equal({}, plus(report.totals.unbooked.native), "each saving is in the currency of the seats it comes from")
+      assert_books report
+    end
   end
 end
