@@ -455,8 +455,7 @@ class TeamPlanning::Budget
   end
 
   def units(funding)
-    live = funding.map.units.to_set(&:id)
-    unit_of = ->(funded) { funded.position.unit_id if live.include?(funded.position.unit_id) }
+    unit_of = ->(funded) { funded.position.unit_id if @live.include?(funded.position.unit_id) }
     funded_heads = Hash.new(NO_HEADS)
     funding.positions.each { funded_heads[unit_of.(it)] += Heads.new(positions: it.funded? ? 1 : 0, fte: it.funded_fte) }
     unfunded_heads = unfunded_heads_by(funding, &unit_of)
