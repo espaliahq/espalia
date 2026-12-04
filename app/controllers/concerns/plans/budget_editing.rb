@@ -20,7 +20,7 @@ module Plans::BudgetEditing
   # POST /planning/:id/budget/lines
   def create_budget_line
     return unless (plan = budget_editor_plan)
-    Operations::TeamPlanning::SetBudgetLine.call(context: pundit_user, params: { plan_id: plan[:plan_id], scenario_id: line_scenario_id, **operation_params })
+    Operations::TeamPlanning::SetBudgetLine.call(context: pundit_user, params: { plan_id: plan[:plan_id], scenario_id: write_scenario_id, **operation_params })
     redirect_to budget_plan_path(plan[:plan_id], scenario: line_scenario_id), notice: "Budget line added.", status: :see_other
   rescue Operations::Base::ParameterError => e
     render budget_line_page(plan, values: line_params, error: e.message), status: :unprocessable_content
@@ -40,7 +40,7 @@ module Plans::BudgetEditing
   # PATCH /planning/:id/budget/lines/:budget_line_id
   def update_budget_line
     return unless (plan = budget_editor_plan)
-    Operations::TeamPlanning::SetBudgetLine.call(context: pundit_user, params: { plan_id: plan[:plan_id], scenario_id: line_scenario_id,
+    Operations::TeamPlanning::SetBudgetLine.call(context: pundit_user, params: { plan_id: plan[:plan_id], scenario_id: write_scenario_id,
                                                                                   budget_line_id:, **operation_params })
     redirect_to budget_plan_path(plan[:plan_id], scenario: line_scenario_id), notice: "Budget line changed.", status: :see_other
   rescue Operations::Base::ParameterError => e
@@ -50,7 +50,7 @@ module Plans::BudgetEditing
   # DELETE /planning/:id/budget/lines/:budget_line_id
   def cut_budget_line
     return unless (plan = budget_editor_plan)
-    Operations::TeamPlanning::CutBudgetLine.call(context: pundit_user, params: { plan_id: plan[:plan_id], scenario_id: line_scenario_id, budget_line_id: })
+    Operations::TeamPlanning::CutBudgetLine.call(context: pundit_user, params: { plan_id: plan[:plan_id], scenario_id: write_scenario_id, budget_line_id: })
     redirect_to budget_plan_path(plan[:plan_id], scenario: line_scenario_id), notice: "Budget line cut.", status: :see_other
   rescue Operations::Base::ParameterError => e
     redirect_to budget_plan_path(plan[:plan_id], scenario: line_scenario_id), alert: "Couldn't cut the line: #{e.message}", status: :see_other
@@ -75,6 +75,9 @@ module Plans::BudgetEditing
   end
 
   def line_scenario_id = (plain_param(:scenario_id) || plain_param(:scenario)).to_s.downcase
+
+  # A write takes `scenario_id` as sent, so the operation refuses a nested or repeated one rather than writing to `scenario`.
+  def write_scenario_id = params.key?(:scenario_id) ? plain_param(:scenario_id).to_s.downcase : line_scenario_id
 
   def budget_line_id = params.expect(:budget_line_id).downcase
 
