@@ -52,7 +52,7 @@ class OrgGraph::PersonLevels
   def current_labels
     return {} if @people.empty?
 
-    OrgFactPeriod.current.in_effect_on(Date.current)
+    OrgFactPeriod.current.in_effect_on(@tenant.today)
       .where(subject_type: OrgGraph::Projections::History::PERSON, subject_id: @people.map(&:id), fact: LEVEL)
       .pluck(:subject_id, Arel.sql("value->>'level'")).to_h
   end
