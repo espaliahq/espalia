@@ -56,6 +56,23 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     end
   end
 
+  should "name a nested structure's first declaration when the one above stood withdrawn before it" do
+    x, y = Array.new(2) { SecureRandom.uuid_v7 }
+    hub = create_unit("Hub", @group, parent_id: @payments, on: @today + 1)
+    as_tenant do
+      @admin.withdraw_structure(@payments, conversion: { @group => @squad, @stream => @pod }, effective_on: @today + 2)
+      @admin.declare_structure(@payments, levels: groups_and_streams, conversion: { @squad => @group, @pod => @stream }, effective_on: @today + 4)
+      @admin.declare_structure(hub, levels: [ { level_id: x, name: "X", parent_level_ids: [], top: true },
+                                              { level_id: y, name: "Y", parent_level_ids: [ x ], top: false } ],
+                                    conversion: {}, effective_on: @today + 6)
+    end
+
+    error = assert_raises(RuntimeError) { create_unit("Crew", x, parent_id: hub, on: @today + 3) }
+    assert_equal "Payments's structure stood withdrawn on #{@today + 3}, so date the change #{@today + 6} or later", error.message
+
+    create_unit("Crew", x, parent_id: hub, on: @today + 6)
+  end
+
   should "refuse a change beneath a nested structure dated before its first declaration, naming that day" do
     x, y = Array.new(2) { SecureRandom.uuid_v7 }
     pocket = create_unit("Pocket", @squad, parent_id: @core)
