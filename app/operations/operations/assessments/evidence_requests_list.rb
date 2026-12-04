@@ -21,6 +21,8 @@ class Operations::Assessments::EvidenceRequestsList < Operations::Base
   parameter :status, String, allowed: EvidenceRequest::STATUSES
   parameter :about, String
 
+  UUID_FORMAT = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
+
   def policy_check
     raise Pundit::NotAuthorizedError, "not linked to a person" if context.person.nil?
 
@@ -41,13 +43,25 @@ class Operations::Assessments::EvidenceRequestsList < Operations::Base
 
   private
 
-  def about = params[:about].presence
+  def about
+    return @about if defined?(@about)
 
+    id = params[:about].presence
+    if id && !(UUID_FORMAT.match?(id) && Person.exists?(id: id))
+      raise Operations::Base::ParameterError, "about must be the id of a person in this workspace"
+    end
+    @about = id
+  end
+
+  # The same answer EvidenceRequestPolicy#show? gives each of these requests:
+  # the caller is no party, the person asked about themselves, and the caller
+  # is above them in the line.
   def asked_by_them
-    caller_id = context.person.id
-    candidates = EvidenceRequest.where(person_id: about, requested_by_id: about)
-      .where.not(requested_by_id: caller_id).where.not(requestee_person_id: caller_id)
-    EvidenceRequest.where(id: candidates.select { |request| EvidenceRequestPolicy.new(context, request).show? }.map(&:id))
+    caller = context.person
+    return EvidenceRequest.none unless caller.line_below.exists?(id: about)
+
+    EvidenceRequest.where(person_id: about, requested_by_id: about)
+      .where.not(requested_by_id: caller.id).where.not(requestee_person_id: caller.id)
   end
 
   def serialize(scope)

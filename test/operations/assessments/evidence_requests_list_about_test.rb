@@ -88,6 +88,12 @@ class Operations::Assessments::EvidenceRequestsListAboutTest < ActiveSupport::Te
     assert_empty list(@g.reload, about: @r.id)[:asked_by_them]
   end
 
+  should "refuse an `about` that names nobody in the workspace" do
+    [ "Rae", SecureRandom.uuid_v7 ].each do |about|
+      assert_raises(Operations::Base::ParameterError) { list(@m, about: about) }
+    end
+  end
+
   should "list nothing about a forgotten person" do
     ask(from: @r, to: @y, about: @r)
     @r.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
