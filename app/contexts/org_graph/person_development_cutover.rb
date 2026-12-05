@@ -113,10 +113,11 @@ class OrgGraph::PersonDevelopmentCutover
   def run_unguarded(apply:, confirmation:, accept_feed:)
     report = nil
     ActiveRecord::Base.transaction do
+      raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
+
       @tenant.lock!("FOR NO KEY UPDATE")
       raise ArgumentError, "Tenant is already fed from the Org Graph" if @tenant.person_development_fed?
       raise ArgumentError, "Cut the tenant's people over to the Org Graph first" unless @tenant.org_graph_people_projected?
-      raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
 
       ActsAsTenant.with_tenant(@tenant) do
         changes, failed, targets = preview

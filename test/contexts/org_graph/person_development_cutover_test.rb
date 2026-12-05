@@ -2,9 +2,11 @@
 
 require "test_helper"
 require_relative "../../support/rebuild_lock"
+require_relative "../../support/advisory_lock_spy"
 
 class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
   include RebuildLock
+  include AdvisoryLockSpy
 
   HIBOB = { provider: "hibob", effective_on: "2026-02-01" }.freeze
 
@@ -35,6 +37,20 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
 
     assert @cutover.run(apply: true).applied
     assert @tenant.reload.person_development_fed?
+  end
+
+  should "refuse while a sync runs before it waits for the tenant's row" do
+    key = OrgGraph::PeopleCutover.lock_key(@tenant)
+    config = ActiveRecord::Base.connection_db_config.configuration_hash
+    syncing = PG.connect(**config.slice(:host, :port, :password).compact, user: config[:username], dbname: config[:database])
+    syncing.exec_params("SELECT pg_advisory_lock_shared($1)", [ key ])
+
+    taken = locks_taken { assert_raises(RuntimeError) { @cutover.run(apply: true) } }
+
+    assert_equal [ [ :try_key, key ] ], taken
+  ensure
+    syncing&.exec_params("SELECT pg_advisory_unlock_shared($1)", [ key ])
+    syncing&.close
   end
 
   should "refuse a tenant whose people are not cut over, or that is already fed" do
