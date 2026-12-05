@@ -77,7 +77,11 @@ module Plans::BudgetEditing
   def line_scenario_id = (plain_param(:scenario_id) || plain_param(:scenario)).to_s.downcase
 
   # A write takes `scenario_id` as sent, so the operation refuses a nested or repeated one rather than writing to `scenario`.
-  def write_scenario_id = params.key?(:scenario_id) ? plain_param(:scenario_id).to_s.downcase : line_scenario_id
+  def write_scenario_id
+    return line_scenario_id unless params.key?(:scenario_id)
+
+    params[:scenario_id].then { it.is_a?(String) ? it.downcase : it }
+  end
 
   def budget_line_id = params.expect(:budget_line_id).downcase
 
