@@ -54,6 +54,19 @@ class EvidenceRequest < ApplicationRecord
   # but nobody can answer it.
   scope :open, -> { pending.about_remembered }
   scope :about_remembered, -> { where.not(person_id: Person.forgotten.select(:id)) }
+  # The requests {EvidenceRequestPolicy#show?} lets this person read: the ones
+  # they are a party to, and the ones someone below them in the line made
+  # about themselves.
+  scope :visible_to, ->(person) {
+    return none if person.nil?
+
+    about_remembered.merge(
+      where(requested_by_id: person.id)
+        .or(where(requestee_person_id: person.id))
+        .or(where("evidence_requests.requested_by_id = evidence_requests.person_id")
+              .where(person_id: person.line_below.select(:id)))
+    )
+  }
   # A forgotten requestee gets no reminder, so none is recorded for them.
   scope :reminder_candidates, -> {
     pending.where.not(requestee_person_id: Person.forgotten.select(:id))

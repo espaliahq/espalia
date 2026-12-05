@@ -5,8 +5,8 @@
 # **suggestions** (`compact: true`, chips). Clicking dispatches
 # `request-evidence#add`, which moves the person into the selected-chips list
 # client-side; the Stimulus controller reads the person's id/name from the
-# data-params. A person who already has a pending request on the cell renders
-# disabled ("Asked") so they can't be re-selected.
+# data-params. A person with a pending request on the cell that the asker may
+# read renders disabled ("Asked") so they can't be re-selected.
 class Views::Evidence::RequestCandidate < Views::Base
   RELATION_LABELS = { assessee: "assessee", manager: "manager", peer: "peer", report: "report" }.freeze
 

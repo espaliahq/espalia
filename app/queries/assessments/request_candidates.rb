@@ -7,9 +7,11 @@
 # Both surfaces apply the same rules:
 #   - hard-exclude the assessee (you can't ask them about themselves) and the
 #     requester (asking yourself is pointless);
-#   - flag anyone who already has a **pending** request on this exact cell as
-#     `already_requested` so the UI can grey them out (block re-asking) rather
-#     than hide them.
+#   - flag anyone with a **pending** request on this exact cell that the
+#     requester may read (EvidenceRequest.visible_to) as `already_requested`,
+#     so the UI can grey them out rather than hide them. A request the
+#     requester may not read greys no one, so the form never tells them it
+#     exists; the domain allows a parallel ask.
 #
 # Tenant scoping is automatic via acts_as_tenant on Person / EvidenceRequest.
 #
@@ -23,7 +25,7 @@ class Assessments::RequestCandidates
   SEARCH_LIMIT = 3
 
   # @!attribute person [Person]
-  # @!attribute already_requested [Boolean] a pending request exists on this cell
+  # @!attribute already_requested [Boolean] a pending request the requester may read exists on this cell
   # @!attribute relation [Symbol, nil] :manager / :peer / :report for suggestions
   Candidate = Data.define(:person, :already_requested, :relation)
 
@@ -95,9 +97,11 @@ class Assessments::RequestCandidates
     [ [ assessee, :assessee ] ]
   end
 
-  # Requestee ids with a pending request on this exact cell.
+  # Requestee ids with a pending request on this exact cell that the
+  # requester may read.
   def pending_requestee_ids
     @pending_requestee_ids ||= EvidenceRequest
+      .visible_to(Person.find_by(id: requester_person_id))
       .for_assessment(assessee.id, assignment.framework_id)
       .pending
       .where(capability_stable_id:, level_ordinal:)

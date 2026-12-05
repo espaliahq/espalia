@@ -42,6 +42,20 @@ class EvidenceRequestsControllerTest < ActionDispatch::IntegrationTest
     id
   end
 
+  def manage_report!(email: nil)
+    create(:person, tenant: @tenant, name: "Mgr", email: email || "mgr-#{SecureRandom.hex(4)}@example.com").tap do |manager|
+      @report.update!(manager:)
+    end
+  end
+
+  def pending_from(requester)
+    ActsAsTenant.with_tenant(@tenant) do
+      PersonDevelopment::CommandHandler.new.request_evidence(@report.id, @framework_id, SecureRandom.uuid_v7,
+        requested_by_id: requester.id, requestee_person_id: @peer.id,
+        capability_stable_id: @cap.stable_id, level_ordinal: 2, message: "Pairing notes?")
+    end
+  end
+
   context "GET /evidence" do
     should "show incoming requests to the requestee" do
       make_request!
@@ -195,7 +209,21 @@ class EvidenceRequestsControllerTest < ActionDispatch::IntegrationTest
           message: "x", requestee_ids: [ @peer.id, @report.id ]
         } }
       end
-      assert_match(/skipped 1/i, flash[:notice].to_s)
+      assert_equal "Feedback request sent to 1 person. Skipped 1 who couldn't be asked.", flash[:notice]
+    end
+
+    should "send alongside a pending request the asker may not read" do
+      manager = ActsAsTenant.with_tenant(@tenant) { manage_report! }
+      pending_from(manager)
+      sign_in @report_user
+
+      assert_difference -> { ActsAsTenant.with_tenant(@tenant) { EvidenceRequest.pending.count } }, 1 do
+        post evidence_requests_path, params: { evidence_request: {
+          assignment_id: @assignment.id, requestee_person_id: @peer.id,
+          capability_stable_id: @cap.stable_id, level_ordinal: 2
+        } }
+      end
+      assert_equal "Feedback request sent to 1 person.", flash[:notice]
     end
 
     should "deny an unrelated user" do
@@ -263,6 +291,32 @@ class EvidenceRequestsControllerTest < ActionDispatch::IntegrationTest
         capability_stable_id: @cap.stable_id, level_ordinal: 2, q: "Peer")
       assert_response :success
       assert_match "Peer", response.body
+    end
+
+    should "leave someone selectable when the only pending request on the cell is one the asker may not read" do
+      manager = ActsAsTenant.with_tenant(@tenant) { manage_report! }
+      pending_from(manager)
+      sign_in @report_user
+
+      get evidence_request_candidates_path(assignment_id: @assignment.id,
+        capability_stable_id: @cap.stable_id, level_ordinal: 2, q: "Peer")
+
+      assert_select "[aria-disabled='true']", count: 0
+    end
+
+    should "grey someone out for the manager when the report asked them about themselves" do
+      manager_user = create(:user, password: "password123")
+      ActsAsTenant.with_tenant(@tenant) do
+        manager = manage_report!(email: manager_user.email)
+        create(:tenant_user, tenant: @tenant, user: manager_user, person: manager, role: :member)
+      end
+      make_request!
+      sign_in manager_user
+
+      get evidence_request_candidates_path(assignment_id: @assignment.id,
+        capability_stable_id: @cap.stable_id, level_ordinal: 2, q: "Peer")
+
+      assert_select "[aria-disabled='true']", text: /Peer/
     end
   end
 
