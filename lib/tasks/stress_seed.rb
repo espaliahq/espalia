@@ -21,7 +21,7 @@ class StressSeed
     theme: "custom",
     custom_theme: {
       "brand" => { "light" => "#FACC15", "dark" => "#FDE047" },
-      "nav-surface" => { "light" => "#DBFC45", "dark" => "#DBFC45" }
+      "nav-surface" => { "light" => "#C6F04A", "dark" => "#C6F04A" }
     },
     font_family: "Roboto"
   }.freeze
