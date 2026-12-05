@@ -509,7 +509,8 @@ All evidence for a person. Updated synchronously.
 #   reminder_history, last_reminded_at, created_at, updated_at
 #
 # cycle_id is nullable for records created outside a cycle and legacy projections.
-# closed: the person the request was about has been forgotten (#627); no event
+# closed: the person the request was about has been forgotten
+# (https://github.com/espaliahq/espalia/issues/627); no event
 # on their stream records it, so every write on the request is refused.
 # Cycle attribution is not changed by later evidence-link events.
 ```
