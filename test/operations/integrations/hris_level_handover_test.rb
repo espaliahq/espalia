@@ -10,6 +10,8 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
     def read_field(_field_id, kind:, alongside: nil) = values
   end
 
+  REFUSED = [ "level_id must be a UUID", "A unit can't succeed itself", "Each match needs a reference" ].freeze
+
   TEAM = Hris::Field.new(id: "work.team", name: "Team", kind: :list,
                          values: [ Hris::Field::Value.new(id: "7", name: "Payments"), Hris::Field::Value.new(id: "8", name: "Search") ])
 
@@ -46,6 +48,22 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
   end
 
   def compare(**params) = call(Operations::Integrations::HrisLevelHandover, field_id: TEAM.id, **params)
+
+  def compare_over_mcp
+    payload = { "jsonrpc" => "2.0", "id" => 1, "method" => "tools/call",
+                "params" => { "name" => "integrations_hris_level_handover",
+                              "arguments" => { "level_id" => @level_id, "field_id" => TEAM.id } } }
+    context = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: nil)
+    Hris::BaseAdapter.stub(:for, @adapter) do
+      ActsAsTenant.with_tenant(@tenant) { Mcp::RequestHandler.new(context:, scopes: %w[read write]).call(payload)[:error] }
+    end
+  end
+
+  def refusing(error, &)
+    handover = Object.new
+    handover.define_singleton_method(:compare) { |**| raise error }
+    Hris::LevelHandover.stub(:new, handover, &)
+  end
 
   context "the comparison" do
     should "suggest a value by name, leave every unit unresolved, and name nobody" do
@@ -98,6 +116,31 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
     should "need approval in the app" do
       assert_equal :in_app, Operations::Integrations::HandOverHrisLevel.approval
       assert_equal :in_app, Operations::Integrations::HandBackHrisLevel.approval
+    end
+  end
+
+  context "an Org Graph refusal" do
+    should "reach the comparison in the aggregate's own words" do
+      REFUSED.each do |message|
+        error = refusing(ArgumentError.new(message)) { assert_raises(Operations::Base::ParameterError) { compare } }
+        assert_equal message, error.message
+      end
+    end
+
+    # Handing over and back need approval in the app, so MCP defers them; the
+    # comparison is the handover tool MCP runs.
+    should "reach an MCP client as invalid params in the aggregate's own words" do
+      REFUSED.each do |message|
+        error = refusing(ArgumentError.new(message)) { compare_over_mcp }
+        assert_equal [ -32602, message ], error.values_at(:code, :message)
+      end
+    end
+
+    should "stay an internal error when it is a subclass, so its message is never shown" do
+      [ Class.new(ArgumentError).new("an id: hb-1"), FrozenError.new("can't modify frozen Hash: {secret: 1}") ].each do |bug|
+        error = refusing(bug) { compare_over_mcp }
+        assert_equal [ -32603, "internal error" ], error.values_at(:code, :message)
+      end
     end
   end
 

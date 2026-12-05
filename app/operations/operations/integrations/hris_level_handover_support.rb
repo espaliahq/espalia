@@ -6,11 +6,6 @@
 module Operations::Integrations::HrisLevelHandoverSupport
   MAP_SCHEMA = { type: "object", additionalProperties: { type: "string" } }.freeze
 
-  # Matched by class, not ancestry: FrozenError is a RuntimeError too.
-  ORG_GRAPH_REFUSALS = [
-    RuntimeError, OrgGraph::ProviderRefused, OrgGraph::StructureAggregate::UnitUnavailable
-  ].freeze
-
   private
 
   # Handing a level back reads nothing from the HRIS, so it needs no
@@ -33,10 +28,8 @@ module Operations::Integrations::HrisLevelHandoverSupport
     raise Operations::Base::ParameterError, "The HRIS refused the stored credentials."
   rescue Hris::Hibob::Errors::RateLimitError
     raise Operations::Base::ParameterError, "The HRIS is limiting requests just now. Try again in a minute."
-  rescue RuntimeError => e
-    # The Org Graph refuses a change with one of these, saying why. Any other
-    # subclass is a bug, and its message may carry a record.
-    raise unless ORG_GRAPH_REFUSALS.include?(e.class)
+  rescue ArgumentError, RuntimeError => e
+    raise unless Operations::OrgGraph::SourceSupport::REFUSALS.include?(e.class)
 
     raise Operations::Base::ParameterError, e.message
   end
