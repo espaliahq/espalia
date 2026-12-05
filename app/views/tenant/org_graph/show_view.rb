@@ -79,6 +79,12 @@ class Views::Tenant::OrgGraph::ShowView < Views::Base
     div(class: "mt-6") { units }
   end
 
+  def levels_rebuilding
+    return unless @viewer.editor? && @overview.person_levels.rebuilding?
+
+    render(Components::Kit::Alert.new(tone: :warning, role: "status", class: "mb-6", data: { levels_rebuilding: true })) { LEVELS_REBUILDING }
+  end
+
   def heading(&toggle)
     render Components::Kit::SectionHeading.new(
       "Org Graph",
@@ -97,7 +103,10 @@ class Views::Tenant::OrgGraph::ShowView < Views::Base
     end
   end
 
+  LEVELS_REBUILDING = "Levels aren't shown: the Org Graph is being rebuilt. Try again in a minute."
+
   def units
+    levels_rebuilding
     div(class: "flex flex-col lg:flex-row gap-6") do
       if @overview.any_units?
         render Views::Tenant::OrgGraph::UnitTree.new(overview: @overview, tray_id: Views::Tenant::OrgGraph::Tray::ID,
@@ -123,6 +132,7 @@ class Views::Tenant::OrgGraph::ShowView < Views::Base
   end
 
   def tray
-    render Views::Tenant::OrgGraph::Tray.new(people: @overview.unplaced, unit_id: @overview.selected&.id, viewer: @viewer)
+    render Views::Tenant::OrgGraph::Tray.new(people: @overview.unplaced, levels: @overview.person_levels,
+                                             unit_id: @overview.selected&.id, viewer: @viewer)
   end
 end

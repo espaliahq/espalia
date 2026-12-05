@@ -179,6 +179,14 @@ class OrgGraph::UnitsOverview
     @unplaced ||= Person.active.in_no_unit.order(:name).to_a
   end
 
+  # The level of everyone the page lists: the members on the cards and the
+  # unplaced people in the tray, read once.
+  #
+  # @return [OrgGraph::PersonLevels]
+  def person_levels
+    @person_levels ||= OrgGraph::PersonLevels.new(cards.flat_map { members_of(it).map(&:person) }.uniq + unplaced)
+  end
+
   private
 
   # A declaration changes types and units in one commit, so reading them in

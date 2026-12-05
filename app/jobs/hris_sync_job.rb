@@ -77,6 +77,9 @@ class HrisSyncJob < ApplicationJob
     return if skipped.empty?
 
     Rails.logger.warn("[HrisSyncJob] Titles that cannot be assigned for tenant #{tenant.id}: #{skipped.join(' ')}")
+  rescue ProjectionVersion::Rebuilding
+    Rails.logger.warn("[HrisSyncJob] Skipped listing unassignable titles for tenant #{tenant.id}: " \
+                      "the Org Graph's history is being rebuilt")
   rescue => e
     Rails.logger.warn("[HrisSyncJob] Could not list unassignable titles for tenant #{tenant.id}: #{e.class}")
   end
