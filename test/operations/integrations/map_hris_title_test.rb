@@ -68,7 +68,7 @@ class Operations::Integrations::MapHrisTitleTest < ActiveSupport::TestCase
       assert_match(/no framework role has the code 'ZZ'/, error.message)
     end
 
-    should "require a fixed level when the workspace has no HRIS level column" do
+    should "require a fixed level when the workspace's HRIS has no level field" do
       @tenant.hris_config.level_field_id = nil
       @tenant.save!
 
@@ -76,7 +76,7 @@ class Operations::Integrations::MapHrisTitleTest < ActiveSupport::TestCase
         call(title: "Analytics Lead", framework_role_code: "AE")
       end
 
-      assert_match(/no HRIS level column/, error.message)
+      assert_match(/has no level field/, error.message)
     end
 
     should "report a config the tenant refuses to save as invalid input, not an internal error" do

@@ -3,8 +3,8 @@
 # Map one HRIS job title to a framework role (#436).
 #
 # The title moves out of whichever mapping held it before, so this is both
-# "add" and "edit". The level either comes from the HRIS level column
-# (`level_ordinal` omitted) or is fixed for everyone holding the title.
+# "add" and "edit". The level either is each person's own (`level_ordinal`
+# omitted) or is fixed for everyone holding the title.
 #
 # Nothing is reassigned here — the next sync applies the mapping. The result
 # says what that sync will do to each person holding the title.
@@ -15,9 +15,11 @@ class Operations::Integrations::MapHrisTitle < Operations::Base
   include Operations::Integrations::HrisTitlePreview
 
   description "Map an HRIS job title to a framework role, replacing any mapping it had. Omit " \
-              "level_ordinal to take each person's level from the HRIS level column, or pass one to " \
-              "fix the level for everyone with that title. Applied by the next HRIS sync; the result " \
-              "previews what that sync will do to each person holding the title."
+              "level_ordinal to use each person's current level: the Org Graph level fact once the " \
+              "workspace's people are fed to it, else the HRIS level field. Omitting it is allowed only " \
+              "while the workspace's HRIS connection has a level field set. Pass one to fix the level for everyone with that title. Applied by the next HRIS " \
+              "sync; the result previews what that sync will do to each person holding the title, " \
+              "with hris_level as their current level."
   category :write
   approval :in_app
 
@@ -40,15 +42,17 @@ class Operations::Integrations::MapHrisTitle < Operations::Base
     validate_level!(role)
 
     tenant = ActsAsTenant.current_tenant
-    save_hris_config!(tenant) do |config|
-      config.map_title(title, framework_role_code: role.code, level_ordinal: params[:level_ordinal])
-    end
+    with_levels_readable(tenant) do
+      save_hris_config!(tenant) do |config|
+        config.map_title(title, framework_role_code: role.code, level_ordinal: params[:level_ordinal])
+      end
 
-    {
-      title: title,
-      mapping: mapping_payload(tenant.hris_config.mapping_for(title)),
-      people: people_payload(rows_for_title(tenant, title))
-    }
+      {
+        title: title,
+        mapping: mapping_payload(tenant.hris_config.mapping_for(title)),
+        people: people_payload(rows_for_title(tenant, title))
+      }
+    end
   end
 
   private
@@ -71,7 +75,7 @@ class Operations::Integrations::MapHrisTitle < Operations::Base
       return if ActsAsTenant.current_tenant.hris_config.level_field_id.present?
 
       raise ParameterError,
-        "level_ordinal: required, because this workspace has no HRIS level column to read levels from"
+        "level_ordinal: required, because this workspace's HRIS has no level field to read each person's level from"
     end
 
     return if resolution.level_ordinals_by_role_code.fetch(role.code, []).include?(ordinal)

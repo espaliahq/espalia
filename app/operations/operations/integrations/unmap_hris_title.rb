@@ -8,7 +8,9 @@ class Operations::Integrations::UnmapHrisTitle < Operations::Base
   include Operations::Integrations::HrisTitlePreview
 
   description "Remove an HRIS job title from the role mappings. The next sync skips people holding " \
-              "it, and they keep their current framework assignment (listed in the result)."
+              "it, and they keep their current framework assignment (listed in the result, with " \
+              "hris_level as each person's current level: the Org Graph level fact once the " \
+              "workspace's people are fed to it, else the HRIS level field)."
   category :write
   approval :in_app
 
@@ -22,13 +24,14 @@ class Operations::Integrations::UnmapHrisTitle < Operations::Base
   def perform
     title = params[:title].strip
     tenant = ActsAsTenant.current_tenant
+    with_levels_readable(tenant) do
+      save_hris_config!(tenant) do |config|
+        raise ParameterError, "title: '#{title}' is not mapped" if config.mapping_for(title).nil?
 
-    save_hris_config!(tenant) do |config|
-      raise ParameterError, "title: '#{title}' is not mapped" if config.mapping_for(title).nil?
+        config.unmap_title(title)
+      end
 
-      config.unmap_title(title)
+      { title: title, people: people_payload(rows_for_title(tenant, title)) }
     end
-
-    { title: title, people: people_payload(rows_for_title(tenant, title)) }
   end
 end

@@ -111,6 +111,20 @@ class HrisSyncJobTest < ActiveSupport::TestCase
       assert_no_match(/secret detail/, log.string)
     end
 
+    should "say it skipped the unassignable titles while the Org Graph's history is rebuilt" do
+      tenant = create(:tenant, :with_hibob_config, person_development_fed_at: Time.current)
+      log = StringIO.new
+      rebuilding = Object.new.tap { it.define_singleton_method(:skipped_assignments) { raise ProjectionVersion::Rebuilding } }
+
+      Hris::Hibob::Adapter.stub(:new, Struct.new(:sync_people).new({ created: 0, updated: 0, deactivated: 0, errors: [] })) do
+        Integrations::HrisTitleResolution.stub(:new, rebuilding) do
+          with_logger(Logger.new(log)) { HrisSyncJob.new.perform(tenant) }
+        end
+      end
+
+      assert_match(/Skipped listing unassignable titles for tenant #{tenant.id}: the Org Graph's history is being rebuilt$/, log.string)
+    end
+
     should "log a refused first sync and drop it, so the next scheduled sync tries again" do
       tenant = create(:tenant, :with_hibob_config)
       refusing = Object.new.tap { it.define_singleton_method(:sync_people) { raise Hris::SyncRefused.first_sync("the Org Graph would change manager_id for 1 person") } }

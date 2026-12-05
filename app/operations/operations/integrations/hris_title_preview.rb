@@ -12,7 +12,7 @@ module Operations::Integrations::HrisTitlePreview
       {
         person_id: row.person.id,
         name: row.person.name,
-        hris_level: row.person.hris_level_ordinal,
+        hris_level: row.level_ordinal,
         current_assignment: row.assignment ? row.assigned_label : nil,
         next_sync_assignment: row.target_label,
         status: row.status.to_s
@@ -39,6 +39,10 @@ module Operations::Integrations::HrisTitlePreview
   def rows_for_title(tenant, title)
     Integrations::HrisTitleResolution.new(tenant).title(title)&.rows || []
   end
+
+  # Saves and previews under one hold, so a mapping is never saved behind a
+  # preview that can't be read.
+  def with_levels_readable(tenant, &) = OrgGraph::PersonLevels.while_readable(tenant, &)
 
   # Saves the tenant's HRIS config under a row lock. A validation failure
   # is the caller's input, so it leaves as a ParameterError (-32602 over MCP)

@@ -11,7 +11,7 @@ class Views::Tenant::OrgGraph::UnitPanel < Views::Base
   # @param comparison [OrgGraph::Comparison] marks what changed in the window
   # @param confirmations [OrgGraphPolicy::Confirmations, nil] stale flags for the members shown (#142)
   # @param viewer [OrgGraphPolicy::Viewer] whose names open a drawer, and whether titles, allocations
-  #   and HRIS levels show
+  #   and levels show
   def initialize(overview:, viewer:, comparison: OrgGraph::Comparison::NONE, confirmations: nil)
     @overview = overview
     @viewer = viewer
@@ -118,7 +118,7 @@ class Views::Tenant::OrgGraph::UnitPanel < Views::Base
         span { [ membership.role, (person.job_title if @editor) ].compact_blank.join(" · ") }
         if @editor
           span(class: "tabular-nums") { "#{(membership.allocation * 100).round}%" } if membership.allocation
-          hris_level(person)
+          level(person)
         end
       end
       stale_flag(membership) if @confirmations
@@ -146,10 +146,11 @@ class Views::Tenant::OrgGraph::UnitPanel < Views::Base
     end
   end
 
-  def hris_level(person)
-    return unless person.hris_level_ordinal
+  def level(person)
+    ordinal = @overview.person_levels[person.id]
+    return unless ordinal
 
-    render Components::Kit::Badge.new("L#{person.hris_level_ordinal}")
+    render Components::Kit::Badge.new("L#{ordinal}")
   end
 
   def sub_units_line(unit)
