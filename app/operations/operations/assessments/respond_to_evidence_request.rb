@@ -7,6 +7,8 @@
 #
 # Write — :mcp_client. Same friction as recording evidence directly.
 class Operations::Assessments::RespondToEvidenceRequest < Operations::Base
+  include Operations::Assessments::OpenRequestOnly
+
   description "Respond to a feedback / evidence request by providing the requested feedback."
   category :write
   approval :mcp_client
@@ -34,6 +36,7 @@ class Operations::Assessments::RespondToEvidenceRequest < Operations::Base
 
   # @return [Hash] { request_id, status, evidence_id }
   def perform
+    refuse_closed_request!(evidence_request)
     validate_external_reference!
 
     evidence_id = SecureRandom.uuid_v7

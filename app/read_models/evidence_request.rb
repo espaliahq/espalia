@@ -18,6 +18,8 @@ class EvidenceRequest < ApplicationRecord
   # person, so no list shows it.
   LISTED_STATUSES = %w[pending responded declined cancelled].freeze
   STATUSES = (LISTED_STATUSES + %w[closed]).freeze
+  # What every write on a closed request says. It names no one.
+  CLOSED_REFUSAL = "This request is closed."
 
   # ── Reminder timing policy (sweep job + manual nudges) ──
   # A pending request is automatically nudged once per kind: `no_response`
