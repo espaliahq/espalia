@@ -504,11 +504,13 @@ All evidence for a person. Updated synchronously.
 # evidence_requests table:
 #   id, tenant_id, person_id, framework_id, requested_by_id, requestee_person_id,
 #   capability_stable_id, level_ordinal, cycle_id, message, due_at,
-#   status (pending|responded|declined|cancelled), evidence_id,
+#   status (pending|responded|declined|cancelled|closed), evidence_id,
 #   responded_at, declined_at, decline_reason, cancelled_at,
 #   reminder_history, last_reminded_at, created_at, updated_at
 #
 # cycle_id is nullable for records created outside a cycle and legacy projections.
+# closed: the person the request was about has been forgotten (#627); no event
+# on their stream records it, so every write on the request is refused.
 # Cycle attribution is not changed by later evidence-link events.
 ```
 
