@@ -20,7 +20,8 @@ module Assessments::AlignmentMilestone
   def dispatch_milestone(operation)
     operation.call(
       context: pundit_user,
-      params: { assignment_id: @assignment.id, as_role_id: params[:as_role].presence,
+      params: { assignment_id: @assignment.id,
+                as_role_id: params[:as_role].then { it.is_a?(String) ? it.presence : it },
                 as_level_ordinal: params[:as_level].then { it.is_a?(String) ? it.presence&.to_i : it } }.compact
     )
   end

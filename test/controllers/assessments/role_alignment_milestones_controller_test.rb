@@ -125,6 +125,12 @@ class Assessments::RoleAlignmentMilestonesControllerTest < ActionDispatch::Integ
         assert_nil pm_row, "#{path} with #{key}=#{value.inspect}"
       end
     end
+
+    should "refuse an empty as_role rather than start the home role's alignment" do
+      post assessment_alignment_start_path(@assignment), params: { as_role: [], as_level: 2 }, as: :json
+      assert flash[:alert].present?
+      assert_empty ActsAsTenant.with_tenant(@tenant) { AssessmentCycleRoleAlignment.where(person_id: @report.id).to_a }
+    end
   end
 
   private
