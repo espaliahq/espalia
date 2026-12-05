@@ -621,7 +621,9 @@ They do it from the person drawer, or over MCP with `org_graph_record_leaving` a
 else's access does. Both go through `OrgGraph::CommandHandler#mark_left` and
 `#mark_returned`, which write the same `PersonLeft` and `PersonReturned` a sync writes, with
 provider `espalia` and `marked_by_id` naming who marked it. So the same subscribers end their
-access, memberships and cycles, and the activity read shows who marked whom. The handler refuses:
+access, memberships and cycles, and the activity read shows who marked whom. An admin whose
+login has no person leaves `marked_by_id` empty, so the activity read shows Espalia as having
+marked it. The handler refuses:
 
 - a tenant whose people the Org Graph doesn't hold yet;
 - someone whose status an HRIS supplies, and someone forgotten;
