@@ -81,7 +81,7 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       assert_equal [ [ [ "Older", tenant_org_graph_path(unit: org[:platform], activity_page: 2) ] ] ] * 4, pages
     end
 
-    should "show each member's title, allocation and HRIS level, and the same for the people in no team" do
+    should "show each member's title, allocation and level, and the same for the people in no team" do
       org = build_org_graph(@tenant)
 
       get tenant_org_graph_path(unit: org[:payments])
@@ -513,7 +513,7 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       assert_select "form[action='#{change_back_tenant_org_graph_path}']", minimum: 1
     end
 
-    should "show each member's name and role, but not their title, allocation or HRIS level" do
+    should "show each member's name and role, but not their title, allocation or level" do
       get tenant_org_graph_path(unit: @org[:payments])
 
       assert_select "#unit-#{@org[:payments]}", text: /Dot Fennick/
