@@ -172,9 +172,9 @@ class Evidence::Conversations
     end
   end
 
-  # Whether a request still waits on someone. One about a forgotten person
-  # stays pending in the data until
-  # https://github.com/espaliahq/espalia/issues/627, but nobody can answer it.
+  # Whether a request still waits on someone. Forgetting the person it is
+  # about closes it; the subject check covers one the reconcile has not
+  # reached yet.
   #
   # @param request [EvidenceRequest]
   # @return [Boolean]
