@@ -32,6 +32,10 @@ class OrgGraph::Projections::PeopleColumnsTest < ActiveSupport::TestCase
 
       assert_equal [ "Engineer", nil, "active" ], columns(@ada)
     end
+
+    should "refuse a fold that says the structure's lock is held when it isn't" do
+      assert_raises(ArgumentError) { OrgGraph::Projections::PeopleColumns.fold!(tenant: @tenant, lock: :structure_held) }
+    end
   end
 
   context "a tenant cut over to the Org Graph" do

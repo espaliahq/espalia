@@ -78,12 +78,12 @@ class OrgGraph::Projections::PeopleColumns
   #   `:structure_held` and the caller doesn't hold the structure's lock exclusively
   def self.fold!(tenant:, lock:)
     raise ArgumentError, "lock must be one of #{LOCKS.join(', ')}" unless LOCKS.include?(lock)
-    return unless tenant.reload.org_graph_people_projected?
 
     ActsAsTenant.with_tenant(tenant) do
       if lock == :structure_held && !OrgGraph::Repository.new.holds_structure_lock?(exclusively: true)
         raise ArgumentError, "a fold locking structure_held needs the caller to hold the structure's lock exclusively"
       end
+      next unless tenant.reload.org_graph_people_projected?
 
       projection = new
       recorded_person_ids(tenant).sort.each { break unless projection.send(:rewrite, it, lock:) }
