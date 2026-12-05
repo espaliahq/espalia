@@ -110,7 +110,7 @@ HrisRoleMapping.new(
 )
 ```
 
-The `Client` adds the level field to the requested fields; `ResponseMapper` extracts `hris_level_ordinal` from the same path under `humanReadable` (APPEND mode gives the display string, which should be the ordinal number). The adapter then uses `person.hris_level_ordinal` as the fallback when `mapping.level_ordinal` is nil.
+The `Client` adds the level field to the requested fields; `ResponseMapper` extracts `hris_level_ordinal` from the same path under `humanReadable` (APPEND mode gives the display string, which should be the ordinal number). The HiBob sync also records that value as the person's level fact. When `mapping.level_ordinal` is nil, the resolution reads the level fact through `OrgGraph::PersonLevels`, so a workspace that set another provider for levels resolves by that provider's value ([integrations.md](../architecture/integrations.md)).
 
 **The admin chooses the level field by name** on the connection form ([#67](https://github.com/espaliahq/espalia/issues/67)). `Views::Integrations::HrisLevelFieldFrame` is a lazy frame inside that form, loaded from `Tenant::HrisLevelFieldsController#show`, which reads `field_catalogue` and offers each field by name, marked list or text, with None first. The page never waits on the HRIS. Until the frame loads, and whenever the HRIS can't be read or no credentials are stored, it carries the current value in a hidden field and says why, so saving the connection keeps it. A stored field the catalogue no longer lists stays selected, marked "no longer in the HRIS". The frame is web-only like the rest of the connection form.
 

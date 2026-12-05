@@ -14,7 +14,7 @@ class Views::Integrations::HrisLevelFieldFrame < Views::Base
   FRAME_ID = "hris-level-field"
   LABEL = "Level field"
   NOT_CONNECTED = "Save a provider and its credentials to choose from the HRIS's fields."
-  HINT = "The HRIS field holding each person's level ordinal. " \
+  HINT = "The HRIS field holding each person’s level ordinal. " \
          "Choose None when titles carry their level in the role mappings."
 
   # @param current [String, nil] the stored level field id
