@@ -73,6 +73,17 @@ class Tenant::OrgPersonLeavingsControllerTest < ActionDispatch::IntegrationTest
       assert_equal "active", @org[:brook].reload.status
     end
 
+    should "refuse a date sent as a hash or a list, in plain words" do
+      [ { day: @tenant.today.iso8601 }, [ @tenant.today.iso8601 ] ].each do |left_on|
+        post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: }
+
+        follow_redirect!
+        assert_match(/Give one date, like/, page.at_css("#org-person-alert").text, left_on.inspect)
+        assert_equal "active", @org[:brook].reload.status, left_on.inspect
+        assert_not OrgLeaver.unscoped.exists?(person_id: @org[:brook].id), left_on.inspect
+      end
+    end
+
     should "say that a hire who hasn't started yet is marked as left before starting" do
       hire = ActsAsTenant.with_tenant(@tenant) do
         create(:person, tenant: @tenant, name: "Ivo Rask").tap do |person|
