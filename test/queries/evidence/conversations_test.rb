@@ -245,6 +245,15 @@ class Evidence::ConversationsTest < ActiveSupport::TestCase
       assert convos.find(@priya.id).waiting
     end
 
+    should "neither owe nor wait on a closed request" do
+      request(from: @jordan, to: @maya, about: @jordan, status: "closed")
+      request(from: @maya, to: @priya, about: @maya, status: "closed")
+
+      convos = conversations(@maya)
+      assert_not convos.find(@jordan.id).owes
+      assert_not convos.find(@priya.id).waiting
+    end
+
     should "owe placing feedback about the viewer or a report, never feedback they wrote" do
       unplaced(author: @priya, about: @alex)
       unplaced(author: @maya, about: @jordan)

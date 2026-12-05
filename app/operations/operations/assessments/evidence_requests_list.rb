@@ -18,7 +18,7 @@ class Operations::Assessments::EvidenceRequestsList < Operations::Base
   category :read
   approval :none
 
-  parameter :status, String, allowed: EvidenceRequest::STATUSES
+  parameter :status, String, allowed: EvidenceRequest::LISTED_STATUSES
   parameter :about, String
 
   UUID_FORMAT = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
