@@ -92,7 +92,7 @@ class Frameworks::CommandHandlerTest < ActiveSupport::TestCase
 
         # create_framework bootstraps a v1 draft, so shape-changing commands
         # are available immediately.
-        handler.create_framework(@framework_id, "me&u 2025")
+        handler.create_framework(@framework_id, "Acme 2025")
         handler.add_role_family(@framework_id, rfid, "Data", description: "Data team roles")
         handler.add_role(@framework_id, rid, rfid, "Data Engineer", "DE", "ic")
         handler.add_level(@framework_id, lid, rid, 1, "Associate Data Engineer", "DE1", is_entry: true)

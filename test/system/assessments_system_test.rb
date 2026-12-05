@@ -21,7 +21,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
       pd_handler = PersonDevelopment::CommandHandler.new
       @framework_id = SecureRandom.uuid_v7
 
-      handler.create_framework(@framework_id, "me&u 2025 Career Framework")
+      handler.create_framework(@framework_id, "Acme 2025 Career Framework")
 
       # Role family + role + levels (long names to test mobile header wrapping)
       rf_id = SecureRandom.uuid_v7
@@ -122,7 +122,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
     should "show framework assignment card with self status (own card hides manager)" do
       visit assessments_path
       assert_text "My Assessments"
-      assert_text "me&u 2025 Career Framework"
+      assert_text "Acme 2025 Career Framework"
       # Own card shows the Self chip only — no manager progress pre-alignment.
       assert_text "Self"
       assert_text "Not started"
