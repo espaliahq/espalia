@@ -104,13 +104,21 @@ class TenantUserTest < ActiveSupport::TestCase
       assert_empty person_stream(person)
     end
 
-    should "share the structure's lock before it locks the tenant's row" do
+    should "share the structure's lock first, and leave the tenant's row alone" do
       @tenant.update!(org_graph_people_projected_at: Time.current)
 
       taken = locks_taken { @tenant_user.ensure_person! }
 
       structure = ActsAsTenant.with_tenant(@tenant) { EventStreamNaming.org_structure_stream }
-      assert_equal [ [ structure, true ], [ :tenant_row, "NO KEY UPDATE" ] ], taken.first(2)
+      assert_equal [ structure, true ], taken.first
+      assert_empty taken.select { |name, _| name == :tenant_row }
+    end
+
+    should "record a new person for a tenant loaded before the cut-over" do
+      @tenant.update!(org_graph_people_projected_at: Time.current)
+      @tenant_user.tenant.org_graph_people_projected_at = nil
+
+      assert_kind_of OrgGraph::Events::PersonRecorded, person_stream(@tenant_user.ensure_person!).sole
     end
 
     should "record a new person as Espalia's once the tenant is cut over to the Org Graph" do
