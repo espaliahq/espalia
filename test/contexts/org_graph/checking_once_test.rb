@@ -28,7 +28,7 @@ class OrgGraph::CheckingOnceTest < ActiveSupport::TestCase
 
   should "refuse to run outside a transaction, where no lock is held" do
     ActiveRecord::Base.connection.stub(:transaction_open?, false) do
-      error = assert_raises(RuntimeError) { @people.checking_once { add_ezra } }
+      error = assert_raises(OrgGraph::Authorization::LockNotHeld) { @people.checking_once { add_ezra } }
       assert_match "inside the transaction", error.message
     end
   end
@@ -55,7 +55,7 @@ class OrgGraph::CheckingOnceTest < ActiveSupport::TestCase
   should "refuse inside a transaction that holds no lock on the structure" do
     ActsAsTenant.current_tenant = create(:tenant)
 
-    error = assert_raises(RuntimeError) { @people.checking_once { flunk "the block ran" } }
+    error = assert_raises(OrgGraph::Authorization::LockNotHeld) { @people.checking_once { flunk "the block ran" } }
     assert_match "holds the structure's lock", error.message
   end
 
@@ -63,7 +63,7 @@ class OrgGraph::CheckingOnceTest < ActiveSupport::TestCase
     ActsAsTenant.current_tenant = create(:tenant)
     OrgGraph::Repository.new.lock_person(@org[:ezra].id)
 
-    error = assert_raises(RuntimeError) { @people.checking_once { flunk "the block ran" } }
+    error = assert_raises(OrgGraph::Authorization::LockNotHeld) { @people.checking_once { flunk "the block ran" } }
     assert_match "holds the structure's lock", error.message
   end
 

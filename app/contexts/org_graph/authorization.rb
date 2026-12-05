@@ -15,6 +15,10 @@ module OrgGraph::Authorization
   # what the caller's own request named.
   class Refused < Pundit::NotAuthorizedError; end
 
+  # {#checking_once} called without the structure's lock: a bug in the caller,
+  # never a refusal, so no rescue of refusals shows it to anyone.
+  class LockNotHeld < StandardError; end
+
   # The actor for writes nobody makes in person.
   SYSTEM = Object.new.tap { |system| system.define_singleton_method(:inspect) { "OrgGraph::Authorization::SYSTEM" } }.freeze
 
@@ -42,10 +46,10 @@ module OrgGraph::Authorization
   #
   # @yield the commands, run on this handler
   # @return [Object] the block's value
-  # @raise [RuntimeError] unless this transaction holds the structure's lock
+  # @raise [LockNotHeld] unless this transaction holds the structure's lock
   def checking_once
     return yield if system? || @checking_once
-    raise "checking_once runs only inside the transaction that holds the structure's lock" unless
+    raise LockNotHeld, "checking_once runs only inside the transaction that holds the structure's lock" unless
       ActiveRecord::Base.connection.transaction_open? && @repository.holds_structure_lock?
 
     outer = @reading_policy
