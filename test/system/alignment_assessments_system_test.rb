@@ -28,7 +28,7 @@ class AlignmentAssessmentsSystemTest < ApplicationSystemTestCase
       pd_handler = PersonDevelopment::CommandHandler.new
       @framework_id = SecureRandom.uuid_v7
 
-      handler.create_framework(@framework_id, "me&u 2025 Career Framework")
+      handler.create_framework(@framework_id, "Acme 2025 Career Framework")
 
       rf_id = SecureRandom.uuid_v7
       @role_id = SecureRandom.uuid_v7
