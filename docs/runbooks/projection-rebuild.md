@@ -119,7 +119,7 @@ Use when the rebuild fits comfortably inside the predeploy window (small to medi
 
 #### Recorded: `org_graph/people_columns` resets to where each stream ends, with no bump
 
-No `CODE_VERSION` bump and no `REBUILD_ON_DEPLOY`. The reset folds each recorded person's stream through the handlers' own code and writes the three columns in one statement. Its replay then writes nothing, and a rebuild ends on the same columns as before.
+No `CODE_VERSION` bump and no `REBUILD_ON_DEPLOY`. The reset folds each recorded person's stream through the handlers' own code and writes the three columns in one statement. Its replay then writes nothing, and a rebuild ends on the same columns as before. The replayer still counts every event it reads, but for this projection the reset writes the columns and the replay writes none of them.
 
 A rebuild shares the Org Graph structure's lock, then takes one person's, in a short transaction per person. Each person's columns go from their old values straight to where their stream ends, so no step admits someone the rebuild ends by refusing. A change to the structure holds the rebuild back until it commits. A revert of the cut-over waits for the person being written, and the rebuild stops before the next.
 
