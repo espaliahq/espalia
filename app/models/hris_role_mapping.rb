@@ -8,8 +8,10 @@
 #    encodes both role and level (e.g. "Senior Software Engineer" → role=E, level=5).
 #
 # 2. **Title carries role only** — leave `level_ordinal` nil. The adapter will
-#    fall back to `person.hris_level_ordinal` (populated from a separate HRIS
-#    custom column configured via `HrisConfig.level_field_id`).
+#    fall back to the person's own level ({OrgGraph::PersonLevels}): the
+#    Org Graph's level fact, which the HRIS field configured via
+#    `HrisConfig.level_field_id` supplies unless the workspace set another
+#    provider.
 #
 # Both modes can be mixed within a single tenant's `role_mappings` array.
 #
@@ -20,7 +22,7 @@
 #     level_ordinal: 5
 #   )
 #
-# @example Mode 2 (level from custom column)
+# @example Mode 2 (each person's own level)
 #   HrisRoleMapping.new(
 #     hris_titles: ["Engineering Manager", "Senior Engineering Manager"],
 #     framework_role_code: "EM"
