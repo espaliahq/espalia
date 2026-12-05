@@ -234,4 +234,63 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
       assert_equal before_snapshot, snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
     end
   end
+
+  def forget(person, publish: true)
+    store = Rails.configuration.event_store
+    event = OrgGraph::Events::PersonForgotten.new(data: {
+      person_id: person.id, provider: "espalia", effective_on: "2026-12-05", reason: "retention",
+      retention_years: 1, requested_by_id: nil
+    })
+    store.with_metadata(tenant_id: @tenant.id) do
+      stream = EventStreamNaming.person_stream(person.id)
+      publish ? store.publish(event, stream_name: stream) : store.append(event, stream_name: stream)
+    end
+    person.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+  end
+
+  def statuses = EvidenceRequest.order(:requested_at, :id).pluck(:id, :status).to_h
+
+  context "forgetting the person a request is about" do
+    should "close its pending requests and leave the settled ones" do
+      pending_id = request!
+      declined_id = request!
+      @handler.decline_evidence_request(@assessee.id, @framework_id, declined_id, declined_by_id: @requestee.id)
+
+      forget(@assessee)
+
+      assert_equal({ pending_id => "closed", declined_id => "declined" }, statuses)
+    end
+
+    should "leave a request open when only the person asked is forgotten" do
+      id = request!
+      forget(@requestee)
+
+      assert_equal "pending", EvidenceRequest.find(id).status
+    end
+
+    should "close only the forgetting tenant's rows" do
+      id = request!
+      other = create(:tenant)
+      ActsAsTenant.with_tenant(other) { create(:evidence_request, tenant: other).update_column(:person_id, @assessee.id) }
+
+      forget(@assessee)
+
+      assert_equal "closed", EvidenceRequest.find(id).status
+      assert_equal %w[pending], ActsAsTenant.with_tenant(other) { EvidenceRequest.pluck(:status) }
+    end
+
+    should "close them again on a rebuild, as live handling did" do
+      request!
+      settled = request!
+      @handler.cancel_evidence_request(@assessee.id, @framework_id, settled, cancelled_by_id: @assessee.id)
+      forget(@assessee)
+      before = snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
+
+      PersonDevelopment::Projections::EvidenceRequests.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: PersonDevelopment::Projections::EvidenceRequests, tenant: @tenant)
+
+      assert_equal before, snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
+      assert_equal %w[cancelled closed], statuses.values.sort
+    end
+  end
 end
