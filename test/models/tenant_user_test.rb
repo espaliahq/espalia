@@ -110,7 +110,7 @@ class TenantUserTest < ActiveSupport::TestCase
       taken = locks_taken { @tenant_user.ensure_person! }
 
       structure = ActsAsTenant.with_tenant(@tenant) { EventStreamNaming.org_structure_stream }
-      assert_equal [ [ structure, true ], [ :tenant_row, "UPDATE" ] ], taken.first(2)
+      assert_equal [ [ structure, true ], [ :tenant_row, "NO KEY UPDATE" ] ], taken.first(2)
     end
 
     should "record a new person as Espalia's once the tenant is cut over to the Org Graph" do
