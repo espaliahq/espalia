@@ -88,11 +88,11 @@ class OrgGraph::Repository
 
   # Holds the write lock on the tenant's structure stream, as {#with_structure}
   # does, or shares it, as a write to a person's facts or memberships does.
-  # Every transaction that takes it takes it before the tenant's row and
-  # before any person's stream: structure, then tenant row, then people. A
-  # cut-over's key and a plan's lock come before all three. So a cut-over
-  # holding the structure exclusively and waiting on the tenant's row never
-  # waits on a transaction that holds that row and waits on the structure.
+  # Every transaction that takes it takes it in one order: the cut-over key,
+  # the settings, the structure, the tenant row, then people. A plan's lock
+  # comes before the structure too. So a cut-over holding the structure
+  # exclusively and waiting on the tenant's row never waits on a transaction
+  # that holds that row and waits on the structure.
   # Each of them locks the row FOR NO KEY UPDATE or FOR SHARE, or updates no
   # key column, so none waits on an insert referencing the tenant, which holds
   # the row FOR KEY SHARE.
