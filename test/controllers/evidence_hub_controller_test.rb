@@ -363,6 +363,27 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    should "show a closed request to both sides as closed, with nothing of what was asked" do
+      request = ActsAsTenant.with_tenant(@tenant) do
+        create(:evidence_request, tenant: @tenant, requester: @manager, requestee: @peer, person_id: @assessee.id,
+                                  framework_id: @framework_id, message: "How did the launch review go?")
+      end
+      forget!(@assessee)
+      ActsAsTenant.with_tenant(@tenant) { request.update_columns(status: "closed") }
+
+      [ [ @peer_user, @manager ], [ @manager_user, @peer ] ].each do |user, partner|
+        sign_in user
+        get evidence_conversation_path(partner.id)
+        assert_select "##{request.dom_id}", text: /Request closed/ do
+          assert_select "*", text: /launch review/, count: 0
+          assert_select "*", text: /asked .* for feedback/, count: 0
+          assert_select "button", count: 0
+          assert_select "a", count: 0
+        end
+      end
+      assert_select "[data-testid='conversation-row'][data-person-id='#{@peer.id}']", text: /Request closed/
+    end
+
     should "offer the requester Cancel but no Nudge once the person asked is forgotten" do
       request = ActsAsTenant.with_tenant(@tenant) do
         create(:evidence_request, tenant: @tenant, requester: @manager, requestee: @peer, person_id: @assessee.id,

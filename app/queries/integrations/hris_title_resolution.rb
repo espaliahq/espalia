@@ -21,8 +21,8 @@ class Integrations::HrisTitleResolution
     # @return [Integer]
     def people_count = rows.size
 
-    # @return [Array<Integer>] the distinct HRIS level-column values its holders carry
-    def hris_levels = rows.filter_map { |row| row.person.hris_level_ordinal }.uniq.sort
+    # @return [Array<Integer>] the distinct levels its holders are at
+    def hris_levels = rows.filter_map(&:level_ordinal).uniq.sort
 
     # Holders whose assignment the next sync would change, or who keep one
     # an earlier title gave them because this title resolves to nothing.
@@ -52,32 +52,37 @@ class Integrations::HrisTitleResolution
 
   # @param people [Enumerable<Person>, nil] defaults to every HRIS-managed person
   # @return [Array<Integrations::HrisPersonRow>]
+  # @raise [ProjectionVersion::Rebuilding] while the people's levels are being rebuilt
   def rows(people = nil)
     people = (people || default_people).to_a
     return [] if people.empty?
+
+    levels = OrgGraph::PersonLevels.new(people, tenant: @tenant)
+    raise ProjectionVersion::Rebuilding if levels.rebuilding?
 
     assignments = PersonFrameworkAssignment.where(person_id: people.map(&:id), framework_id: framework&.framework_id)
       .includes(:role, :level).index_by(&:person_id)
 
     people.map do |person|
-      target = target(person.job_title, person.hris_level_ordinal)
+      target = target(person.job_title, levels[person.id])
       Integrations::HrisPersonRow.new(
-        person: person, mapping: target.mapping, role: target.role, level: target.level, assignment: assignments[person.id]
+        person: person, level_ordinal: levels[person.id],
+        mapping: target.mapping, role: target.role, level: target.level, assignment: assignments[person.id]
       )
     end
   end
 
-  # The role and level a title and HRIS level resolve to, through the
+  # The role and level a title and level resolve to, through the
   # tenant's mapping. The rows and the Org Graph feed both resolve here.
   #
   # @param title [String, nil]
-  # @param hris_level_ordinal [Integer, nil] the HRIS level, used when the mapping fixes none
+  # @param level_ordinal [Integer, nil] the person's level, used when the mapping fixes none
   # @param planned_ordinal [Integer, nil] a level a plan sets, which wins over the mapping's
   # @return [Target]
-  def target(title, hris_level_ordinal, planned_ordinal: nil)
+  def target(title, level_ordinal, planned_ordinal: nil)
     mapping = title.present? ? title_lookup[HrisRoleMapping.normalize_title(title)] : nil
     role = mapping && roles_by_code[mapping.framework_role_code]
-    ordinal = mapping && (planned_ordinal || mapping.level_ordinal || hris_level_ordinal)
+    ordinal = mapping && (planned_ordinal || mapping.level_ordinal || level_ordinal)
     level = role && ordinal && levels_by_role_and_ordinal[[ role.role_id, ordinal ]]
     Target.new(title:, mapping:, role:, level:, ordinal:)
   end
@@ -87,6 +92,16 @@ class Integrations::HrisTitleResolution
   # @return [Array<Title>]
   def titles
     @titles ||= group_titles(rows(active_people.order(:name)))
+  end
+
+  # {#titles}, grouped from rows already resolved, so a page that shows both
+  # reads everyone's levels once.
+  #
+  # @param resolved [Array<Integrations::HrisPersonRow>] the rows {#rows} returned
+  # @return [Array<Title>]
+  def titles_among(resolved)
+    active = active_people.where(id: resolved.map { it.person.id }).pluck(:id).to_set
+    group_titles(resolved.select { active.include?(it.person.id) })
   end
 
   # What active HRIS people's titles fail to resolve to, as the sync once

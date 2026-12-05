@@ -22,18 +22,21 @@ module HrisPage
     tenant = ActsAsTenant.current_tenant
     saved = errors.empty? ? tenant : Tenant.find(tenant.id)
     resolution = Integrations::HrisTitleResolution.new(saved)
+    person_rows, titles, rebuilding = people_and_titles(resolution)
 
     render Views::Integrations::HrisView.new(
       hris_config: saved.hris_config,
       form_config: tenant.hris_config, # after a rejected save this holds what was typed
       hris_secrets_stored: saved.hris_secrets.stored,
-      person_rows: resolution.rows,
+      person_rows: person_rows,
+      person_units: OrgGraph::PersonUnits.new(person_rows.map(&:person), tenant: saved),
       role_mapping_rows: build_role_mapping_rows(saved),
-      unmapped_titles: unmapped_titles(resolution),
+      unmapped_titles: unmapped_titles(titles),
+      people_rebuilding: rebuilding,
       sync_issues: HrisSyncIssue.rows,
       first_sync_stopped: saved.hris_first_sync_stopped,
       login_issues: HrisSyncIssue.login_rows,
-      mapping_options: mapping_options(resolution, saved),
+      mapping_options: mapping_options(resolution, titles, saved),
       can_edit_mappings: policy(:integrations).update_role_mappings?,
       can_edit_connection: policy(:integrations).update_hris_connection?,
       hris_connected: saved.hris_config.connected?(saved),
@@ -63,12 +66,23 @@ module HrisPage
     end
   end
 
+  # The people and the titles they hold, or neither while their levels are
+  # being rebuilt: a title's people resolve by their levels.
+  #
+  # @return [Array(Array<Integrations::HrisPersonRow>, Array<Integrations::HrisTitleResolution::Title>, Boolean)]
+  def people_and_titles(resolution)
+    rows = resolution.rows
+    [ rows, resolution.titles_among(rows), false ]
+  rescue ProjectionVersion::Rebuilding
+    [ [], [], true ]
+  end
+
   # Titles nobody has mapped, those whose holders are still on an assignment
   # an earlier title gave them first — they are the ones visibly wrong.
   #
   # @return [Array<Integrations::HrisTitleResolution::Title>]
-  def unmapped_titles(resolution)
-    stale, rest = resolution.titles.select(&:unmapped?).partition { |entry| entry.attention_rows.any? }
+  def unmapped_titles(titles)
+    stale, rest = titles.select(&:unmapped?).partition { |entry| entry.attention_rows.any? }
     stale + rest
   end
 
@@ -77,12 +91,13 @@ module HrisPage
   # suggestions).
   #
   # @return [Hash]
-  def mapping_options(resolution, tenant)
+  def mapping_options(resolution, titles, tenant)
     {
       roles: resolution.roles,
       level_ordinals_by_role_code: resolution.level_ordinals_by_role_code,
-      hris_titles: resolution.titles.map(&:title),
-      level_column_configured: tenant.hris_config.level_field_id.present?
+      hris_titles: titles.map(&:title),
+      level_column_configured: tenant.hris_config.level_field_id.present?,
+      levels_from_org_graph: tenant.person_development_fed?
     }
   end
 end

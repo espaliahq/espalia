@@ -33,10 +33,14 @@ class Views::Integrations::HrisView < Views::Base
   # @param can_edit_connection [Boolean]
   # @param errors [Array<String>] validation messages from a failed save
   # @param person_rows [Array<Integrations::HrisPersonRow>]
+  # @param person_units [OrgGraph::PersonUnits] the teams each row's person is in
   # @param role_mapping_rows [Array<Hash>] each entry: { mapping:, role:, status_label:, status_variant: }
   # @param unmapped_titles [Array<Integrations::HrisTitleResolution::Title>]
+  # @param people_rebuilding [Boolean] whether the people and titles are
+  #   held back because the Org Graph's levels are being rebuilt
   # @param mapping_options [Hash] roles, level ordinals by role code, HRIS
-  #   titles, and whether a level column is configured — see
+  #   titles, whether a level column is configured, and whether levels are
+  #   read from the Org Graph (`levels_from_org_graph`) — see
   #   {Views::Integrations::HrisMappingModal}
   # @param sync_issues [Array<HrisSyncIssue::Row>]
   # @param first_sync_stopped [String, nil] {Tenant#hris_first_sync_stopped}
@@ -46,16 +50,17 @@ class Views::Integrations::HrisView < Views::Base
   # @param user [User, nil]
   # @param current_tenant [Tenant, nil]
   # @param tenants [Array<Tenant>]
-  def initialize(hris_config:, hris_secrets_stored:, person_rows:, role_mapping_rows:,
+  def initialize(hris_config:, hris_secrets_stored:, person_rows:, person_units:, role_mapping_rows:,
                  form_config: nil, can_edit_connection: false, errors: [],
                  unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, login_issues: [], mapping_options: {}, can_edit_mappings: false,
-                 hris_connected: false, user: nil, current_tenant: nil, tenants: [])
+                 hris_connected: false, people_rebuilding: false, user: nil, current_tenant: nil, tenants: [])
     @hris_config = hris_config
     @hris_secrets_stored = hris_secrets_stored
     @form_config = form_config || hris_config
     @can_edit_connection = can_edit_connection
     @errors = errors
     @person_rows = person_rows
+    @person_units = person_units
     @role_mapping_rows = role_mapping_rows
     @unmapped_titles = unmapped_titles
     @sync_issues = sync_issues
@@ -64,6 +69,7 @@ class Views::Integrations::HrisView < Views::Base
     @mapping_options = mapping_options
     @can_edit_mappings = can_edit_mappings
     @hris_connected = hris_connected
+    @people_rebuilding = people_rebuilding
     @user = user
     @current_tenant = current_tenant
     @tenants = tenants
@@ -366,6 +372,7 @@ class Views::Integrations::HrisView < Views::Base
   end
 
   def unmapped_titles_section
+    return titles_rebuilding if @people_rebuilding
     return if @unmapped_titles.empty?
 
     div(id: "unmapped-titles") do
@@ -383,7 +390,7 @@ class Views::Integrations::HrisView < Views::Base
                 tr do
                   th_cell("HRIS title")
                   th_cell("People")
-                  th_cell("HRIS level")
+                  th_cell("Level")
                   th_cell("Needs attention", hide_below_sm: true)
                   th_cell("Action", sr_only: true, hide_below_sm: true) if @can_edit_mappings
                 end
@@ -561,13 +568,18 @@ class Views::Integrations::HrisView < Views::Base
     if mapping.level_ordinal
       span(class: "font-mono") { "L#{mapping.level_ordinal}" }
     else
-      span(class: "text-xs text-muted") { "from custom column" }
+      span(class: "text-xs text-muted") { "from each person’s level" }
     end
   end
 
   # ── People ──
 
+  PEOPLE_REBUILDING = "People and their titles aren't shown: the Org Graph is being rebuilt. Try again in a minute."
+  TITLES_REBUILDING = "Unmapped titles aren't shown: the Org Graph is being rebuilt. Try again in a minute."
+
   def people_section
+    return people_rebuilding if @people_rebuilding
+
     div do
       render Components::Kit::SectionHeading.new(
         "Imported People",
@@ -586,13 +598,27 @@ class Views::Integrations::HrisView < Views::Base
     end
   end
 
+  def titles_rebuilding
+    div(id: "unmapped-titles") do
+      render Components::Kit::SectionHeading.new("Unmapped titles")
+      render(Components::Kit::Alert.new(tone: :warning, role: "status", data: { titles_rebuilding: true })) { TITLES_REBUILDING }
+    end
+  end
+
+  def people_rebuilding
+    div do
+      render Components::Kit::SectionHeading.new("Imported People")
+      render(Components::Kit::Alert.new(tone: :warning, role: "status", data: { people_rebuilding: true })) { PEOPLE_REBUILDING }
+    end
+  end
+
   def people_table
     div(class: "overflow-x-auto") do
       table(class: "min-w-full text-sm") do
         thead(class: "bg-subtle") do
           tr do
             th_cell("Person")
-            th_cell("Department")
+            th_cell(@person_units.from_org_graph? ? "Teams" : "Department")
             th_cell("Job title")
             th_cell("Mapped role")
             th_cell("Assigned")
@@ -610,7 +636,7 @@ class Views::Integrations::HrisView < Views::Base
   def person_row(row)
     tr do
       td_cell { person_identity(row.person) }
-      td_cell { row.person.department.presence || "\u2014" }
+      td_cell { @person_units[row.person.id].join(", ").presence || "\u2014" }
       td_cell { row.person.job_title.presence || "\u2014" }
       td_cell { mapped_role_cell(row) }
       td_cell { span(class: "font-mono") { row.assigned_label } }

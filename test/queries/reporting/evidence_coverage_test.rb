@@ -98,6 +98,7 @@ class Reporting::EvidenceCoverageTest < ActiveSupport::TestCase
       request(person: @second, status: "responded", evidence_id: requested.id)
       feedback(person: @second, status: "withdrawn")
       request(person: @second, status: "declined")
+      request(person: @second, status: "closed")
 
       [ @second, @gone ].each do |person|
         person.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
@@ -129,6 +130,12 @@ class Reporting::EvidenceCoverageTest < ActiveSupport::TestCase
       assert_equal 0, metrics.requests_fulfilled
       assert_equal 0, metrics.requests_declined
       assert_equal 0, metrics.request_fulfillment_pct
+    end
+
+    should "count a closed request about them nowhere, so the request figures still add up" do
+      metrics = result.metrics
+      parts = metrics.requests_fulfilled + metrics.requests_pending + metrics.requests_declined + metrics.requests_cancelled
+      assert_equal metrics.requests_sent, parts
     end
 
     should "keep their group's head count and leave its other figures at zero" do

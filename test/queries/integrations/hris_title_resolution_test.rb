@@ -39,6 +39,16 @@ class Integrations::HrisTitleResolutionTest < ActiveSupport::TestCase
     assert_not_includes titles.map(&:title), "Analytics Lead"
   end
 
+  should "group the same titles from rows already resolved" do
+    ActsAsTenant.with_tenant(@tenant) do
+      @unmapped.update!(status: "inactive")
+      among = @resolution.titles_among(@resolution.rows)
+
+      assert_equal @resolution.titles.map { |entry| [ entry.title, entry.rows.map { |row| row.person.id } ] },
+                   among.map { |entry| [ entry.title, entry.rows.map { |row| row.person.id } ] }
+    end
+  end
+
   should "offer each role's levels as mapping targets" do
     levels = ActsAsTenant.with_tenant(@tenant) { @resolution.level_ordinals_by_role_code }
 
