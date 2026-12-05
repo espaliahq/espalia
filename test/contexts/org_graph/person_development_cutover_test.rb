@@ -61,6 +61,13 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
     assert_raises(ArgumentError) { @cutover.run(apply: false) }
   end
 
+  should "say a tenant is already fed, rather than that a sync is running" do
+    @tenant.update!(person_development_fed_at: Time.current)
+    @cutover.define_singleton_method(:exclusive_lock) { false }
+
+    assert_raises(ArgumentError, match: /already fed/) { @cutover.run(apply: true) }
+  end
+
   should "refuse while a projection the feed reads is rebuilt" do
     while_rebuilding(@tenant, AssessmentCycles::Projections::CurrentState) do
       assert_raises(ProjectionVersion::Rebuilding) { @cutover.run(apply: true) }
