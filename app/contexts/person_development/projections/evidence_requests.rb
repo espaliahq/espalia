@@ -36,6 +36,27 @@ class PersonDevelopment::Projections::EvidenceRequests
     ActsAsTenant.with_tenant(tenant) { EvidenceRequest.where(tenant_id: tenant.id).delete_all }
   end
 
+  # Closes the pending requests about people forgotten before this projection
+  # handled `PersonForgotten`, so the table matches what a rebuild writes
+  # without a `CODE_VERSION` bump (the exception in event-sourcing.md's bump
+  # rules). Predeploy runs it through `events:reconcile`; a second run closes
+  # nothing.
+  class ForgottenReconciliation
+    # @param tenant [Tenant]
+    def initialize(tenant)
+      @tenant = tenant
+    end
+
+    # @return [TenantStreams::Reconciliation::Report] `changed` counts the rows closed
+    def call
+      closed = ActsAsTenant.with_tenant(@tenant) do
+        EvidenceRequest.pending.where(person_id: Person.forgotten.select(:id))
+          .update_all(status: "closed", updated_at: Time.current)
+      end
+      TenantStreams::Reconciliation::Report.new(added: 0, removed: 0, changed: closed)
+    end
+  end
+
   # @param event [RubyEventStore::Event]
   def call(event)
     with_tenant(event) do
