@@ -61,6 +61,20 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
     assert_raises(ArgumentError) { @cutover.run(apply: false) }
   end
 
+  should "try its key, then hold the structure's lock, then the tenant's row, when it applies" do
+    taken = locks_taken { @cutover.run(apply: true) }
+
+    assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ], [ structure_stream, false ],
+                   [ :tenant_row, "NO KEY UPDATE" ] ], taken.first(3)
+  end
+
+  should "leave the structure's lock alone on a dry run" do
+    taken = locks_taken { @cutover.run(apply: false) }
+
+    assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ], [ :tenant_row, "NO KEY UPDATE" ] ], taken.first(2)
+    assert_not_includes taken.map(&:first), structure_stream
+  end
+
   should "say a tenant is already fed, rather than that a sync is running" do
     @tenant.update!(person_development_fed_at: Time.current)
     @cutover.define_singleton_method(:exclusive_lock) { false }
@@ -345,6 +359,8 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
   end
 
   private
+
+  def structure_stream = as_tenant { EventStreamNaming.org_structure_stream }
 
   def accept_and_apply(changes)
     assert_not @tenant.reload.person_development_fed?

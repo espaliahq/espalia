@@ -116,6 +116,9 @@ class OrgGraph::PersonDevelopmentCutover
     ActiveRecord::Base.transaction do
       raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
 
+      # An apply holds it, as the people cut-over does, until it commits. A
+      # dry run writes nothing, and the apply previews again under it.
+      ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.lock_structure } if apply
       @tenant.lock!("FOR NO KEY UPDATE")
       refuse_unless_ready(@tenant)
 
