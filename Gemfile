@@ -155,7 +155,7 @@ gem "ruby_event_store-active_record", "~> 3.2"
 gem "faraday", "~> 2.15"
 
 # Character/grapheme-level diff for inline suggestion display
-gem "diff-lcs", "~> 2.0"
+gem "diff-lcs", "~> 2.1"
 
 # We recommend using strong migrations when your app is in production
 # gem "strong_migrations"
