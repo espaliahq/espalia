@@ -202,6 +202,13 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     release(syncing) if syncing
   end
 
+  should "say a tenant is already cut over, rather than that a sync is running" do
+    @cutover.run(apply: true)
+    @cutover.define_singleton_method(:exclusive_lock) { false }
+
+    assert_raises(ArgumentError, match: /already cut over/) { @cutover.run(apply: true) }
+  end
+
   context "a leaver recorded from their row" do
     setup do
       as_tenant do

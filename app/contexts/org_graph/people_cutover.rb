@@ -121,6 +121,8 @@ class OrgGraph::PeopleCutover
   # @param accept_stream [Boolean] commit even when a column differs, taking the stream's value
   # @return [Report]
   def run(apply:, accept_stream: false)
+    raise ArgumentError, "Tenant is already cut over" if @tenant.reload.org_graph_people_projected?
+
     report = nil
     ActiveRecord::Base.transaction do
       raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
