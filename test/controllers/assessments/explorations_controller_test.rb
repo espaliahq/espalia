@@ -139,6 +139,12 @@ class Assessments::ExplorationsControllerTest < ActionDispatch::IntegrationTest
       assert_nil exploration
     end
 
+    should "refuse an empty as_role rather than explore the home role" do
+      post assessment_explorations_path(@assignment), params: { as_role: [], as_level: 3 }, as: :json
+      assert flash[:alert].present?
+      assert_nil exploration
+    end
+
     should "refuse an outcome that isn't a plain value and keep the exploration open" do
       post assessment_explorations_path(@assignment), params: @pm_lens
       [ { x: "y" }, [ "zz9" ] ].each do |outcome|
