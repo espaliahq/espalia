@@ -16,7 +16,7 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
     -> { OrgGraph::ProviderRefused.new("hibob supplies this unit; change its members there") },
     -> { OrgGraph::StructureAggregate::UnitUnavailable.new("Unit is retired", retired_name: "Payments") }
   ].freeze
-  HANDOVER_REFUSED = { true => "hibob already supplies the Team level", false => "Espalia already holds the Team level" }.freeze
+  HANDOVER_REFUSED = { true => "The HRIS has no field work.team", false => "The level has changed since that comparison: compare again" }.freeze
   BUGS = [ -> { Class.new(ArgumentError).new("an id: hb-1") }, -> { FrozenError.new("can't modify frozen Hash: {secret: 1}") } ].freeze
 
   TEAM = Hris::Field.new(id: "work.team", name: "Team", kind: :list,
@@ -71,18 +71,18 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
     end
   end
 
-  # Checks that the comparison raised the error, so nothing raised before it
-  # can pass the test.
+  # Checks that the route under test raised the error, so nothing raised
+  # before it can pass the test.
   def refusing(error, espalia: true, writing: false)
     ran = []
     built = []
     handover = Object.new
     handover.define_singleton_method(:espalia?) { espalia }
-    handover.define_singleton_method(:compare) do |field_id:, matches:, resolutions:|
+    handover.define_singleton_method(:compare) do |field_id:, matches: {}, resolutions: {}|
       ran << [ :compare, field_id ] and raise error
     end
     handover.define_singleton_method(:compare_handback) { ran << [ :compare_handback ] and raise error }
-    handover.define_singleton_method(:hand_over!) do |field_id:, matches:, resolutions:, fingerprint:, actor:, confirm:|
+    handover.define_singleton_method(:hand_over!) do |field_id:, matches:, resolutions:, fingerprint:, actor:, confirm: {}|
       ran << [ :hand_over!, field_id ] and raise error
     end
     handover.define_singleton_method(:hand_back!) { |fingerprint:, actor:| ran << [ :hand_back! ] and raise error }
