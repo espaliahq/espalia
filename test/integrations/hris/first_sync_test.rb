@@ -164,6 +164,19 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     release(sweeping) if sweeping
   end
 
+  should "sync as any cut-over tenant once cut over while HiBob answered, though another job holds off cut-overs" do
+    adapter = Hris::Hibob::Adapter.new(@tenant)
+    adapter.instance_variable_set(:@client, Struct.new(:test, :employees) do
+      def search_people(**) = employees.deep_dup.tap { test.send(:cut_over_by_hand, test.instance_variable_get(:@tenant)) }
+    end.new(self, @employees))
+    adapter.define_singleton_method(:cut_over_lock) { false }
+
+    result = ActsAsTenant.with_tenant(@tenant) { adapter.sync_people }
+
+    assert_empty result[:errors]
+    as_tenant { assert_equal %w[bob-001 bob-002 bob-003], Person.hris_managed.order(:external_id).pluck(:external_id) }
+  end
+
   should "write nothing and call HiBob for nothing while the Org Graph structure rebuilds, and cut over once it ends" do
     before = Rails.configuration.event_store.read.backward.limit(1).first.event_id
     adapter = Hris::Hibob::Adapter.new(@tenant).tap { it.instance_variable_set(:@client, Minitest::Mock.new) }
