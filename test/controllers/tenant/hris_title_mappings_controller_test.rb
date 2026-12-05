@@ -21,8 +21,8 @@ class Tenant::HrisTitleMappingsControllerTest < ActionDispatch::IntegrationTest
 
         assert_redirected_to tenant_integration_path("hris")
         assert_equal "EM", mapping_for("Engineering Manager (EM3)").framework_role_code
-        assert_nil mapping_for("Engineering Manager (EM3)").level_ordinal, "blank is the HRIS level column"
-        assert_equal "Mapped “Engineering Manager (EM3)” to EM (level from HRIS). " \
+        assert_nil mapping_for("Engineering Manager (EM3)").level_ordinal, "blank is each person's level"
+        assert_equal "Mapped “Engineering Manager (EM3)” to EM (each person’s level). " \
                      "The next sync moves Vera Renamed from E L3 to EM L3.", flash[:notice]
       end
 
@@ -35,24 +35,24 @@ class Tenant::HrisTitleMappingsControllerTest < ActionDispatch::IntegrationTest
         assert_match(/Kit Unmapped from AE L2 to AE L3/, flash[:notice])
       end
 
-      should "say so when a holder's HRIS level has no place on the role" do
+      should "say so when a holder's level has no place on the role" do
         ActsAsTenant.with_tenant(@tenant) { @unmapped.update!(hris_level_ordinal: 7) }
 
         post tenant_hris_title_mapping_path, params: {
           hris_title_mapping: { title: "Analytics Lead", framework_role_code: "AE", level_ordinal: "" }
         }
 
-        assert_match(/1 person has an HRIS level AE doesn't have\./, flash[:notice])
+        assert_match(/1 person has a level AE doesn't have\./, flash[:notice])
       end
 
-      should "tell a missing HRIS level apart from a missing framework level" do
+      should "tell a missing level apart from a missing framework level" do
         ActsAsTenant.with_tenant(@tenant) { @unmapped.update!(hris_level_ordinal: nil) }
 
         post tenant_hris_title_mapping_path, params: {
           hris_title_mapping: { title: "Analytics Lead", framework_role_code: "AE", level_ordinal: "" }
         }
 
-        assert_match(/1 person has no HRIS level: set one in the HRIS, or map the title to a fixed level\./, flash[:notice])
+        assert_match(/1 person has no level: give them one, or map the title to a fixed level\./, flash[:notice])
         assert_no_match(/doesn't have/, flash[:notice])
       end
 

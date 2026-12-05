@@ -326,10 +326,18 @@ class OrgGraph::PersonAggregate
     changed_on && Date.iso8601(changed_on.to_s)
   end
 
+  # The day {#fact} reads when given none, which the Person Development feed
+  # places people by. {OrgGraph::PersonLevels} reads the same day so the HRIS
+  # page shows the level the feed applies. It is still the server's day: when
+  # #469 moves this to Tenant#today, PersonLevels moves with it.
+  #
+  # @return [Date]
+  def self.fact_day = Date.current
+
   # @param key [Symbol, String] one of the person facts, such as :cost_centre
   # @param on [Date, String] the day to read it for
   # @return [Object, nil] what the Org Graph holds for it that day
-  def fact(key, on: Date.current)
+  def fact(key, on: self.class.fact_day)
     fact_point(key.to_sym, normalize_date(on, :on))&.value
   end
 
@@ -338,7 +346,7 @@ class OrgGraph::PersonAggregate
   # @return [String, nil] who supplied the value in force that day, blank
   #   included; nil when no provider has supplied one, such as a fact the
   #   person was recorded without
-  def fact_supplier(key, on: Date.current)
+  def fact_supplier(key, on: self.class.fact_day)
     point = fact_point(key.to_sym, normalize_date(on, :on))
     point.provider if point&.supplied
   end

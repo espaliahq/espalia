@@ -40,7 +40,7 @@ class Tenant::HrisTitleMappingsController < ApplicationController
     {
       title: mapping[:title].to_s,
       framework_role_code: mapping[:framework_role_code].to_s,
-      # Blank is the "from the HRIS level column" choice.
+      # Blank is the "from each person's level" choice.
       level_ordinal: mapping[:level_ordinal].presence&.to_i
     }
   end
@@ -52,7 +52,7 @@ class Tenant::HrisTitleMappingsController < ApplicationController
   def mapped_notice(result)
     role = result.dig(:mapping, :framework_role_code)
     level = result.dig(:mapping, :level_ordinal)
-    target = level ? "#{role} L#{level}" : "#{role} (level from HRIS)"
+    target = level ? "#{role} L#{level}" : "#{role} (each person’s level)"
     people = result[:people]
     moves = people.select { |p| p[:next_sync_assignment] && p[:next_sync_assignment] != p[:current_assignment] }
 
@@ -60,9 +60,9 @@ class Tenant::HrisTitleMappingsController < ApplicationController
       "Mapped “#{result[:title]}” to #{target}.",
       moves_sentence(moves),
       unplaced_sentence(people.count { |p| p[:status] == "missing_ordinal" },
-        "no HRIS level: set one in the HRIS, or map the title to a fixed level."),
+        "no level: give them one, or map the title to a fixed level."),
       unplaced_sentence(people.count { |p| p[:status] == "missing_level" },
-        "an HRIS level #{role} doesn't have.")
+        "a level #{role} doesn't have.")
     ].compact.join(" ")
   end
 
