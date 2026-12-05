@@ -340,4 +340,40 @@ class Operations::Assessments::EvidenceRequestsTest < ActiveSupport::TestCase
       end
     end
   end
+
+  context "a closed request" do
+    setup do
+      @request_id = request![:request_id]
+      ActsAsTenant.with_tenant(@tenant) do
+        Rails.configuration.event_store.with_metadata(tenant_id: @tenant.id) do
+          Rails.configuration.event_store.publish(OrgGraph::Events::PersonForgotten.new(data: {
+            person_id: @report.id, provider: "espalia", effective_on: "2026-12-05", reason: "retention",
+            retention_years: 1, requested_by_id: nil
+          }), stream_name: EventStreamNaming.person_stream(@report.id))
+        end
+        @report.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+        EvidenceRequest.find(@request_id).update_columns(requested_at: 3.days.ago)
+      end
+    end
+
+    should "refuse respond, decline, nudge and cancel with one wording, and stay closed" do
+      calls = {
+        Operations::Assessments::RespondToEvidenceRequest => [ @peer_ctx, { evidence_type: "peer_feedback", content: "Late reply.", valence: "demonstrated" } ],
+        Operations::Assessments::DeclineEvidenceRequest => [ @peer_ctx, { reason: "No" } ],
+        Operations::Assessments::NudgeEvidenceRequest => [ @report_ctx, {} ],
+        Operations::Assessments::CancelEvidenceRequest => [ @report_ctx, {} ]
+      }
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal "closed", EvidenceRequest.find(@request_id).status
+        calls.each do |operation, (ctx, params)|
+          error = assert_raises(Operations::Base::ParameterError, operation.name) do
+            operation.call(context: ctx, params: params.merge(request_id: @request_id))
+          end
+          assert_equal EvidenceRequest::CLOSED_REFUSAL, error.message, operation.name
+        end
+        request = EvidenceRequest.find(@request_id)
+        assert_equal [ "closed", [], nil ], [ request.status, request.reminder_history, request.evidence_id ]
+      end
+    end
+  end
 end

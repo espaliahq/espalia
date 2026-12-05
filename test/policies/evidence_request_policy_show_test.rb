@@ -124,4 +124,14 @@ class EvidenceRequestPolicyShowTest < ActiveSupport::TestCase
     @r.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
     assert_not show?(@y, @own)
   end
+
+  should "keep a closed request shut to its requester and its requestee" do
+    about_k = ask(by: @m, of: @y, about: @k)
+    @k.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+    about_k.update_columns(status: "closed")
+
+    assert_not show?(@m, about_k)
+    assert_not show?(@y, about_k)
+    assert_not show?(@g, about_k)
+  end
 end

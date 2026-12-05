@@ -234,4 +234,102 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
       assert_equal before_snapshot, snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
     end
   end
+
+  def forget(person, publish: true)
+    store = Rails.configuration.event_store
+    event = OrgGraph::Events::PersonForgotten.new(data: {
+      person_id: person.id, provider: "espalia", effective_on: "2026-12-05", reason: "retention",
+      retention_years: 1, requested_by_id: nil
+    })
+    store.with_metadata(tenant_id: @tenant.id) do
+      stream = EventStreamNaming.person_stream(person.id)
+      publish ? store.publish(event, stream_name: stream) : store.append(event, stream_name: stream)
+    end
+    person.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+  end
+
+  def reconcile = PersonDevelopment::Projections::EvidenceRequests::ForgottenReconciliation.new(@tenant).call
+
+  def statuses = EvidenceRequest.order(:requested_at, :id).pluck(:id, :status).to_h
+
+  context "forgetting the person a request is about" do
+    should "close its pending requests and leave the settled ones" do
+      pending_id = request!
+      declined_id = request!
+      @handler.decline_evidence_request(@assessee.id, @framework_id, declined_id, declined_by_id: @requestee.id)
+
+      forget(@assessee)
+
+      assert_equal({ pending_id => "closed", declined_id => "declined" }, statuses)
+    end
+
+    should "leave a request open when only the person asked is forgotten" do
+      id = request!
+      forget(@requestee)
+
+      assert_equal "pending", EvidenceRequest.find(id).status
+    end
+
+    should "close only the forgetting tenant's rows" do
+      id = request!
+      other = create(:tenant)
+      ActsAsTenant.with_tenant(other) { create(:evidence_request, tenant: other).update_column(:person_id, @assessee.id) }
+
+      forget(@assessee)
+
+      assert_equal "closed", EvidenceRequest.find(id).status
+      assert_equal %w[pending], ActsAsTenant.with_tenant(other) { EvidenceRequest.pluck(:status) }
+    end
+
+    should "close them again on a rebuild, as live handling did" do
+      request!
+      settled = request!
+      @handler.cancel_evidence_request(@assessee.id, @framework_id, settled, cancelled_by_id: @assessee.id)
+      forget(@assessee)
+      before = snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
+
+      PersonDevelopment::Projections::EvidenceRequests.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: PersonDevelopment::Projections::EvidenceRequests, tenant: @tenant)
+
+      assert_equal before, snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
+      assert_equal %w[cancelled closed], statuses.values.sort
+    end
+  end
+
+  context "the forgotten-requests reconcile" do
+    should "close the pending requests about people forgotten before, and close nothing on a second run" do
+      pending_id = request!
+      responded_id = request!
+      @handler.record_evidence_for_request(@assessee.id, @framework_id, responded_id, SecureRandom.uuid_v7,
+        responded_by_id: @requestee.id, capability_stable_id: @cap, level_ordinal: 3, source: "peer",
+        evidence_type: "peer_feedback", content: "Shipped it", author_id: @requestee.id, valence: "demonstrated")
+      asked_only = SecureRandom.uuid_v7
+      other = create(:person, tenant: @tenant)
+      @handler.assign_to_framework(other.id, @framework_id, SecureRandom.uuid_v7, SecureRandom.uuid_v7)
+      @handler.request_evidence(other.id, @framework_id, asked_only, requested_by_id: other.id,
+        requestee_person_id: @assessee.id, capability_stable_id: @cap, level_ordinal: 3)
+      forget(@assessee, publish: false)
+
+      assert_equal 1, reconcile.changed
+      assert_equal({ pending_id => "closed", responded_id => "responded", asked_only => "pending" }, statuses)
+      assert_equal 0, reconcile.changed
+    end
+
+    should "leave the table as a full rebuild with this code writes it" do
+      request!
+      cancelled = request!
+      @handler.cancel_evidence_request(@assessee.id, @framework_id, cancelled, cancelled_by_id: @assessee.id)
+      forget(@assessee, publish: false)
+      assert_includes statuses.values, "pending"
+
+      reconcile
+      reconciled = snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
+
+      PersonDevelopment::Projections::EvidenceRequests.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: PersonDevelopment::Projections::EvidenceRequests, tenant: @tenant)
+
+      assert_equal reconciled, snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
+      assert_equal %w[cancelled closed], statuses.values.sort
+    end
+  end
 end

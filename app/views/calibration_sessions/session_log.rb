@@ -68,7 +68,8 @@ class Views::CalibrationSessions::SessionLog < Views::Base
     "pending"   => [ "Awaiting response", "text-warning" ],
     "responded" => [ "Answered", "text-success" ],
     "declined"  => [ "Declined", "text-muted" ],
-    "cancelled" => [ "Cancelled", "text-muted" ]
+    "cancelled" => [ "Cancelled", "text-muted" ],
+    "closed"    => [ "Closed", "text-muted" ]
   }.freeze
 
   # @param session [CalibrationSession]

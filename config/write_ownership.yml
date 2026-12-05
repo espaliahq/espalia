@@ -44,6 +44,11 @@ evidence_placement_suggestions:
     - app/contexts/person_development/projections/evidence_suggestions.rb
 evidence_requests:
   owner: person_development/evidence_requests
+  reason: >-
+    The projection's own pre-deploy reconcile closes the pending requests about people forgotten before it
+    handled PersonForgotten (https://github.com/espaliahq/espalia/issues/627).
+  writers:
+    - app/contexts/person_development/projections/evidence_requests.rb
 person_development_comments:
   owner: person_development/comment_thread
 manager_assessment_delegations:
