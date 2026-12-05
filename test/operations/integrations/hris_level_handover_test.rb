@@ -11,9 +11,13 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
   end
 
   REFUSED = [
-    [ ArgumentError, "level_id must be a UUID" ], [ ArgumentError, "A unit can't succeed itself" ],
-    [ ArgumentError, "Each match needs a reference" ], [ RuntimeError, "That person has already left" ]
+    -> { ArgumentError.new("level_id must be a UUID") }, -> { ArgumentError.new("A unit can't succeed itself") },
+    -> { ArgumentError.new("Each match needs a reference") }, -> { RuntimeError.new("That person has already left") },
+    -> { OrgGraph::ProviderRefused.new("hibob supplies this unit; change its members there") },
+    -> { OrgGraph::StructureAggregate::UnitUnavailable.new("Unit is retired", retired_name: "Payments") },
+    -> { Hris::LevelHandover::Refused.new("hibob already supplies the Team level") }
   ].freeze
+  BUGS = [ -> { Class.new(ArgumentError).new("an id: hb-1") }, -> { FrozenError.new("can't modify frozen Hash: {secret: 1}") } ].freeze
 
   TEAM = Hris::Field.new(id: "work.team", name: "Team", kind: :list,
                          values: [ Hris::Field::Value.new(id: "7", name: "Payments"), Hris::Field::Value.new(id: "8", name: "Search") ])
@@ -62,16 +66,21 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
     end
   end
 
-  # A handover whose comparison raises the error, checked to have run: the
-  # hand-over comparison while Espalia supplies the level, the hand-back one after.
+  # Checks that the comparison raised the error, so nothing raised before it
+  # can pass the test.
   def refusing(error, espalia: true)
     ran = []
+    built = []
     handover = Object.new
     handover.define_singleton_method(:espalia?) { espalia }
     handover.define_singleton_method(:compare) { |**| ran << :compare and raise error }
     handover.define_singleton_method(:compare_handback) { ran << :compare_handback and raise error }
-    result = Hris::LevelHandover.stub(:new, handover) { yield }
-    assert_equal [ espalia ? :compare : :compare_handback ], ran
+    result = Hris::LevelHandover.stub(:espalia?, espalia) do
+      Hris::LevelHandover.stub(:new, ->(*, **options) { built << options and handover }) { yield }
+    end
+    case_name = "#{error.class}: #{error.message} (espalia: #{espalia})"
+    assert_equal [ espalia ? {} : { adapter: nil } ], built, case_name
+    assert_equal [ espalia ? :compare : :compare_handback ], ran, case_name
     result
   end
 
@@ -131,28 +140,29 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
 
   context "an Org Graph refusal" do
     should "reach the comparison in the aggregate's own words, handing over and back" do
-      [ true, false ].product(REFUSED).each do |espalia, (kind, message)|
-        error = refusing(kind.new(message), espalia:) { assert_raises(Operations::Base::ParameterError) { compare } }
-        assert_equal message, error.message
+      [ true, false ].product(REFUSED).each do |espalia, refusal|
+        refused = refusal.call
+        error = refusing(refused, espalia:) { assert_raises(Operations::Base::ParameterError) { compare } }
+        assert_equal refused.message, error.message, "#{refused.class} (espalia: #{espalia})"
       end
     end
 
     # Handing over and back need approval in the app, so MCP defers them; the
     # comparison is the handover tool MCP runs.
     should "reach an MCP client as invalid params in the aggregate's own words, handing over and back" do
-      [ true, false ].product(REFUSED).each do |espalia, (kind, message)|
-        error = refusing(kind.new(message), espalia:) { compare_over_mcp }
-        assert_equal [ -32602, message ], error.values_at(:code, :message)
+      [ true, false ].product(REFUSED).each do |espalia, refusal|
+        refused = refusal.call
+        error = refusing(refused, espalia:) { compare_over_mcp }
+        assert_equal [ -32602, refused.message ], error.values_at(:code, :message), "#{refused.class} (espalia: #{espalia})"
       end
     end
 
     should "stay an internal error when it is a subclass, so its message is never shown" do
-      [ true, false ].each do |espalia|
-        [ Class.new(ArgumentError).new("an id: hb-1"), FrozenError.new("can't modify frozen Hash: {secret: 1}") ].each do |bug|
-          assert_same bug, refusing(bug, espalia:) { assert_raises(bug.class) { compare } }
-          error = refusing(bug, espalia:) { compare_over_mcp }
-          assert_equal [ -32603, "internal error" ], error.values_at(:code, :message)
-        end
+      [ true, false ].product(BUGS).each do |espalia, make_bug|
+        bug = make_bug.call
+        assert_same bug, refusing(bug, espalia:) { assert_raises(bug.class) { compare } }
+        error = refusing(make_bug.call, espalia:) { compare_over_mcp }
+        assert_equal [ -32603, "internal error" ], error.values_at(:code, :message), "#{bug.class} (espalia: #{espalia})"
       end
     end
   end
