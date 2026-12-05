@@ -46,8 +46,7 @@ class Integrations::HrisPersonRowTest < ActiveSupport::TestCase
 
     should "return :missing_ordinal when neither mapping nor person has an ordinal" do
       mapping = HrisRoleMapping.new(hris_titles: [ "Engineer" ], framework_role_code: "E")
-      @person.hris_level_ordinal = nil
-      row = build_row(mapping: mapping, role: @role, level: nil)
+      row = build_row(mapping: mapping, role: @role, level: nil, level_ordinal: nil)
       assert_equal :missing_ordinal, row.status
     end
 
@@ -97,17 +96,16 @@ class Integrations::HrisPersonRowTest < ActiveSupport::TestCase
       assert_equal 3, row.resolved_ordinal
     end
 
-    should "fall back to person.hris_level_ordinal when mapping has none" do
+    should "fall back to the person's level when mapping has none" do
       mapping = HrisRoleMapping.new(hris_titles: [ "x" ], framework_role_code: "E")
-      @person.hris_level_ordinal = 5
-      row = build_row(mapping: mapping)
+      @person.hris_level_ordinal = 2
+      row = build_row(mapping: mapping, level_ordinal: 5)
       assert_equal 5, row.resolved_ordinal
     end
 
     should "return nil when neither mapping nor person has an ordinal" do
       mapping = HrisRoleMapping.new(hris_titles: [ "x" ], framework_role_code: "E")
-      @person.hris_level_ordinal = nil
-      row = build_row(mapping: mapping)
+      row = build_row(mapping: mapping, level_ordinal: nil)
       assert_nil row.resolved_ordinal
     end
   end
@@ -127,9 +125,10 @@ class Integrations::HrisPersonRowTest < ActiveSupport::TestCase
 
   private
 
-  def build_row(person: @person, mapping: nil, role: nil, level: nil, assignment: nil)
+  def build_row(person: @person, level_ordinal: nil, mapping: nil, role: nil, level: nil, assignment: nil)
     Integrations::HrisPersonRow.new(
       person: person,
+      level_ordinal: level_ordinal,
       mapping: mapping,
       role: role,
       level: level,

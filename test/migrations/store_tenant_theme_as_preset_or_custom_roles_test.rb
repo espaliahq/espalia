@@ -23,11 +23,11 @@ class StoreTenantThemeAsPresetOrCustomRolesTest < ActiveSupport::TestCase
 
   should "make a tenant with today's settings Custom, carrying brand, nav and font across" do
     themed = legacy_tenant("themed", {
-      "primary_color" => "#00362F", "primary_color_dark" => "#5ee0a0",
-      "secondary_color" => "#001814", "secondary_color_dark" => "#3a9a6a",
-      "nav_bg_color" => "#DBFC45", "nav_bg_color_dark" => "#0a1f1a",
-      "nav_fg_color" => "#001814", "nav_fg_color_dark" => "#DBFC45",
-      "font_family" => "Zalando Sans Regular"
+      "primary_color" => "#1D4ED8", "primary_color_dark" => "#93c5fd",
+      "secondary_color" => "#0F172A", "secondary_color_dark" => "#64748b",
+      "nav_bg_color" => "#C6F04A", "nav_bg_color_dark" => "#14213d",
+      "nav_fg_color" => "#0F172A", "nav_fg_color_dark" => "#C6F04A",
+      "font_family" => "Inter"
     })
 
     migrate_up
@@ -35,10 +35,10 @@ class StoreTenantThemeAsPresetOrCustomRolesTest < ActiveSupport::TestCase
 
     assert_equal "custom", themed.theme
     assert_equal({
-      "brand" => { "light" => "#00362F", "dark" => "#5ee0a0" },
-      "nav-surface" => { "light" => "#DBFC45", "dark" => "#0a1f1a" }
+      "brand" => { "light" => "#1D4ED8", "dark" => "#93c5fd" },
+      "nav-surface" => { "light" => "#C6F04A", "dark" => "#14213d" }
     }, themed.custom_theme)
-    assert_equal({ "font_family" => "Zalando Sans Regular" }, themed.settings)
+    assert_equal({ "font_family" => "Inter" }, themed.settings)
   end
 
   should "keep only the schemes a tenant set" do
