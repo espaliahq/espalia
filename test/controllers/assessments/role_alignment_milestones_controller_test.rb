@@ -112,6 +112,21 @@ class Assessments::RoleAlignmentMilestonesControllerTest < ActionDispatch::Integ
     end
   end
 
+  context "with a nested or repeated lens (#735)" do
+    setup { sign_in @manager_user }
+
+    should "refuse each milestone, record nothing and return to the assessment without that value" do
+      paths = [ assessment_alignment_start_path(@assignment), assessment_alignment_completion_path(@assignment),
+                assessment_alignment_reopening_path(@assignment) ]
+      paths.product([ { x: "y" }, [ "zz9" ] ], %i[as_role as_level]).each do |path, value, key|
+        post path, params: @pm_lens.merge(key => value)
+        assert_redirected_to assessment_path(@assignment, @pm_lens.except(key)), "#{path} with #{key}=#{value.inspect}"
+        assert_match(/#{key}|Could not re-open/, flash[:alert], "#{path} with #{key}=#{value.inspect}")
+        assert_nil pm_row, "#{path} with #{key}=#{value.inspect}"
+      end
+    end
+  end
+
   private
 
   def sign_in(user)

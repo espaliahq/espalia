@@ -6,6 +6,7 @@
 # to the page read through that lens (ADR-22).
 module Assessments::AlignmentMilestone
   extend ActiveSupport::Concern
+  include PlainParam
 
   included do
     before_action :require_person
@@ -20,12 +21,12 @@ module Assessments::AlignmentMilestone
     operation.call(
       context: pundit_user,
       params: { assignment_id: @assignment.id, as_role_id: params[:as_role].presence,
-                as_level_ordinal: params[:as_level].presence&.to_i }.compact
+                as_level_ordinal: params[:as_level].then { it.is_a?(String) ? it.presence&.to_i : it } }.compact
     )
   end
 
   def lens_assessment_path
-    assessment_path(@assignment, { as_role: params[:as_role].presence, as_level: params[:as_level].presence }.compact)
+    assessment_path(@assignment, { as_role: plain_param(:as_role), as_level: plain_param(:as_level) }.compact)
   end
 
   def require_person

@@ -6,6 +6,7 @@
 # {Operations::Assessments::ConfirmCarriedRatings}, the same code as the MCP
 # tool. Reads and writes the home role; a lens has its own pills.
 class Assessments::CarriedRatingsController < ApplicationController
+  include PlainParam
   include AssessmentVisibility
 
   NOTHING_TO_CONFIRM = "There are no carried ratings for you to confirm here."
@@ -40,7 +41,7 @@ class Assessments::CarriedRatingsController < ApplicationController
   # POST /assessments/:assessment_id/carried_ratings
   def create
     authorize @assignment, :show?
-    back = assessment_path(@assignment, category: params[:category_id].presence)
+    back = assessment_path(@assignment, category: plain_param(:category_id))
     return redirect_to(back, alert: NOTHING_TO_CONFIRM) unless perspective
 
     authorize @assignment, rating_predicate
@@ -85,7 +86,7 @@ class Assessments::CarriedRatingsController < ApplicationController
   end
 
   def carried_back
-    assessment_carried_ratings_path(@assignment, category_id: params[:category_id])
+    assessment_carried_ratings_path(@assignment, category_id: plain_param(:category_id))
   end
 
   def confirmation_notice(result)
