@@ -10,7 +10,10 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
     def read_field(_field_id, kind:, alongside: nil) = values
   end
 
-  REFUSED = [ "level_id must be a UUID", "A unit can't succeed itself", "Each match needs a reference" ].freeze
+  REFUSED = [
+    [ ArgumentError, "level_id must be a UUID" ], [ ArgumentError, "A unit can't succeed itself" ],
+    [ ArgumentError, "Each match needs a reference" ], [ RuntimeError, "That person has already left" ]
+  ].freeze
 
   TEAM = Hris::Field.new(id: "work.team", name: "Team", kind: :list,
                          values: [ Hris::Field::Value.new(id: "7", name: "Payments"), Hris::Field::Value.new(id: "8", name: "Search") ])
@@ -59,11 +62,17 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
     end
   end
 
-  def refusing(error, &)
+  # A handover whose comparison raises the error, checked to have run: the
+  # hand-over comparison while Espalia supplies the level, the hand-back one after.
+  def refusing(error, espalia: true)
+    ran = []
     handover = Object.new
-    handover.define_singleton_method(:espalia?) { true }
-    handover.define_singleton_method(:compare) { |**| raise error }
-    Hris::LevelHandover.stub(:new, handover, &)
+    handover.define_singleton_method(:espalia?) { espalia }
+    handover.define_singleton_method(:compare) { |**| ran << :compare and raise error }
+    handover.define_singleton_method(:compare_handback) { ran << :compare_handback and raise error }
+    result = Hris::LevelHandover.stub(:new, handover) { yield }
+    assert_equal [ espalia ? :compare : :compare_handback ], ran
+    result
   end
 
   context "the comparison" do
@@ -121,27 +130,29 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
   end
 
   context "an Org Graph refusal" do
-    should "reach the comparison in the aggregate's own words" do
-      REFUSED.each do |message|
-        error = refusing(ArgumentError.new(message)) { assert_raises(Operations::Base::ParameterError) { compare } }
+    should "reach the comparison in the aggregate's own words, handing over and back" do
+      [ true, false ].product(REFUSED).each do |espalia, (kind, message)|
+        error = refusing(kind.new(message), espalia:) { assert_raises(Operations::Base::ParameterError) { compare } }
         assert_equal message, error.message
       end
     end
 
     # Handing over and back need approval in the app, so MCP defers them; the
     # comparison is the handover tool MCP runs.
-    should "reach an MCP client as invalid params in the aggregate's own words" do
-      REFUSED.each do |message|
-        error = refusing(ArgumentError.new(message)) { compare_over_mcp }
+    should "reach an MCP client as invalid params in the aggregate's own words, handing over and back" do
+      [ true, false ].product(REFUSED).each do |espalia, (kind, message)|
+        error = refusing(kind.new(message), espalia:) { compare_over_mcp }
         assert_equal [ -32602, message ], error.values_at(:code, :message)
       end
     end
 
     should "stay an internal error when it is a subclass, so its message is never shown" do
-      [ Class.new(ArgumentError).new("an id: hb-1"), FrozenError.new("can't modify frozen Hash: {secret: 1}") ].each do |bug|
-        assert_same bug, refusing(bug) { assert_raises(bug.class) { compare } }
-        error = refusing(bug) { compare_over_mcp }
-        assert_equal [ -32603, "internal error" ], error.values_at(:code, :message)
+      [ true, false ].each do |espalia|
+        [ Class.new(ArgumentError).new("an id: hb-1"), FrozenError.new("can't modify frozen Hash: {secret: 1}") ].each do |bug|
+          assert_same bug, refusing(bug, espalia:) { assert_raises(bug.class) { compare } }
+          error = refusing(bug, espalia:) { compare_over_mcp }
+          assert_equal [ -32603, "internal error" ], error.values_at(:code, :message)
+        end
       end
     end
   end
