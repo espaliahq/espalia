@@ -126,7 +126,7 @@ class OrgGraph::MembershipLockOrderTest < ActiveSupport::TestCase
     assert_equal [ [ :person, :exclusive ] ], taken
   end
 
-  should "share the tenant's row, then the structure's lock, then take the person's, before an erase locks their row" do
+  should "share the structure's lock, then the tenant's row, then take the person's, before an erase locks their row" do
     as_tenant { people.leave(@org[:faye].id, **ESPALIA) }
     admin = as_tenant { create(:tenant_user, tenant: @tenant, role: :admin) }
     requested_by = AuthorizationContext.new(user: admin.user, tenant_user: admin, person: nil)
@@ -135,7 +135,7 @@ class OrgGraph::MembershipLockOrderTest < ActiveSupport::TestCase
       locks_taken(rows: true) { OrgGraph::Forgetting.new(@tenant, hris: nil).forget(@org[:faye].id, requested_by:, before_due: true) }
     end
 
-    assert_equal [ [ :tenant_row, :shared ], [ :structure, :shared ], [ :person, :exclusive ], [ :person_row, :exclusive ] ], taken.first(4)
+    assert_equal [ [ :structure, :shared ], [ :tenant_row, :shared ], [ :person, :exclusive ], [ :person_row, :exclusive ] ], taken.first(4)
   end
 
   should "refuse a membership in a unit retired after the check and before the lock" do
