@@ -4,6 +4,8 @@
 #
 # Write — :mcp_client.
 class Operations::Assessments::CancelEvidenceRequest < Operations::Base
+  include Operations::Assessments::OpenRequestOnly
+
   description "Cancel a pending feedback / evidence request you created."
   category :write
   approval :mcp_client
@@ -18,6 +20,7 @@ class Operations::Assessments::CancelEvidenceRequest < Operations::Base
 
   # @return [Hash] { request_id, status }
   def perform
+    refuse_closed_request!(evidence_request)
     PersonDevelopment::CommandHandler.new.cancel_evidence_request(
       evidence_request.person_id, evidence_request.framework_id, evidence_request.id,
       cancelled_by_id: context.person.id

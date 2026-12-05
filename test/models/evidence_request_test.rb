@@ -83,6 +83,10 @@ class EvidenceRequestTest < ActiveSupport::TestCase
       req = request(requested_at: 9.days.ago, status: "responded")
       assert_nil req.due_reminder_kind
     end
+
+    should "be nil for a closed request" do
+      assert_nil request(requested_at: 9.days.ago, status: "closed").due_reminder_kind
+    end
   end
 
   context ".reminder_candidates" do
@@ -101,6 +105,19 @@ class EvidenceRequestTest < ActiveSupport::TestCase
 
       request.requestee.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
       assert_empty EvidenceRequest.reminder_candidates
+    end
+
+    should "exclude a closed request" do
+      create(:evidence_request, tenant: @tenant, requested_at: 8.days.ago, status: "closed")
+      assert_empty EvidenceRequest.reminder_candidates
+    end
+  end
+
+  context ".open" do
+    should "exclude a closed request" do
+      open = create(:evidence_request, tenant: @tenant)
+      create(:evidence_request, tenant: @tenant, status: "closed")
+      assert_equal [ open.id ], EvidenceRequest.open.pluck(:id)
     end
   end
 
@@ -125,6 +142,10 @@ class EvidenceRequestTest < ActiveSupport::TestCase
 
     should "never allow nudging a resolved request" do
       assert_not request(requested_at: 9.days.ago, status: "responded").can_nudge?
+    end
+
+    should "never allow nudging a closed request" do
+      assert_not request(requested_at: 9.days.ago, status: "closed").can_nudge?
     end
   end
 

@@ -122,6 +122,7 @@ class Views::Evidence::ConversationList < Views::Base
     when :request
       r = message.request
       return "Request cancelled" if r.status == "cancelled"
+      return "Request closed" if r.closed? || (r.pending? && r.assessee&.forgotten?)
 
       if r.requested_by_id == @viewer_id then "You asked for feedback"
       elsif r.requestee_person_id == @viewer_id then "#{first_name(r.requester)} asked you for feedback"

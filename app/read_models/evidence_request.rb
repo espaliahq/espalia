@@ -9,10 +9,17 @@
 # event-carried `request_id`, so the row is replay-stable and safe to address
 # from inbox links and Slack deep links.
 #
-# Lifecycle: pending → responded | declined | cancelled. Only `pending`
-# requests are actionable; the others are terminal history.
+# Lifecycle: pending → responded | declined | cancelled | closed. Only
+# `pending` requests are actionable; the others are terminal history.
+# Forgetting the person a request is about closes it, and nobody acts on a
+# closed request ([#627](https://github.com/espaliahq/espalia/issues/627)).
 class EvidenceRequest < ApplicationRecord
-  STATUSES = %w[pending responded declined cancelled].freeze
+  # The statuses a list can filter by. A closed request is about a forgotten
+  # person, so no list shows it.
+  LISTED_STATUSES = %w[pending responded declined cancelled].freeze
+  STATUSES = (LISTED_STATUSES + %w[closed]).freeze
+  # What every write on a closed request says. It names no one.
+  CLOSED_REFUSAL = "This request is closed."
 
   # ── Reminder timing policy (sweep job + manual nudges) ──
   # A pending request is automatically nudged once per kind: `no_response`
@@ -49,9 +56,8 @@ class EvidenceRequest < ApplicationRecord
 
   scope :pending, -> { where(status: "pending") }
   scope :resolved, -> { where.not(status: "pending") }
-  # Pending and still answerable: a request about a forgotten person stays
-  # pending until https://github.com/espaliahq/espalia/issues/627 cancels it,
-  # but nobody can answer it.
+  # Pending and still answerable. Forgetting the person a request is about
+  # closes it; the subject check keeps it out even before that.
   scope :open, -> { pending.about_remembered }
   scope :about_remembered, -> { where.not(person_id: Person.forgotten.select(:id)) }
   # The requests {EvidenceRequestPolicy#show?} lets this person read: the ones
@@ -84,6 +90,11 @@ class EvidenceRequest < ApplicationRecord
   # @return [Boolean] whether the request can still be acted on
   def pending?
     status == "pending"
+  end
+
+  # @return [Boolean] whether forgetting the person it is about closed it
+  def closed?
+    status == "closed"
   end
 
   # Whether the requester may manually nudge the requestee right now: the

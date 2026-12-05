@@ -4,6 +4,8 @@
 #
 # Write — :mcp_client.
 class Operations::Assessments::DeclineEvidenceRequest < Operations::Base
+  include Operations::Assessments::OpenRequestOnly
+
   description "Decline a pending feedback / evidence request. The requester reads the reason; when they asked " \
               "about themselves, so does everyone above them in their manager line."
   category :write
@@ -20,6 +22,7 @@ class Operations::Assessments::DeclineEvidenceRequest < Operations::Base
 
   # @return [Hash] { request_id, status }
   def perform
+    refuse_closed_request!(evidence_request)
     PersonDevelopment::CommandHandler.new.decline_evidence_request(
       evidence_request.person_id, evidence_request.framework_id, evidence_request.id,
       declined_by_id: context.person.id, reason: params[:reason].presence

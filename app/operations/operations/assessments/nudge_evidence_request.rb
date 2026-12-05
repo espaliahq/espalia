@@ -9,6 +9,8 @@
 #
 # Write — :mcp_client.
 class Operations::Assessments::NudgeEvidenceRequest < Operations::Base
+  include Operations::Assessments::OpenRequestOnly
+
   description "Nudge the requestee about an open feedback / evidence request you made " \
               "(available once 2 days have passed since the last reminder)."
   category :write
@@ -24,6 +26,7 @@ class Operations::Assessments::NudgeEvidenceRequest < Operations::Base
 
   # @return [Hash] { request_id, status, last_reminded_at }
   def perform
+    refuse_closed_request!(evidence_request)
     raise Operations::Base::ParameterError, "Request is no longer open" unless evidence_request.pending?
     if evidence_request.requestee&.forgotten?
       raise Operations::Base::ParameterError, "The person asked is a former member, so nobody would get the nudge. Cancel the request instead."
