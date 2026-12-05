@@ -70,4 +70,12 @@ class RecordedReportingManagerTest < ActiveSupport::TestCase
       end
     end
   end
+
+  context ".recorded_manager_ids_for" do
+    should "refuse to look anyone up without a tenant, even when every row is there" do
+      ActsAsTenant.current_tenant = nil
+
+      assert_raises(ArgumentError) { RecordedReportingManager.recorded_manager_ids_for([ @kept.id ], @framework_id) }
+    end
+  end
 end

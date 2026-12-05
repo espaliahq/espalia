@@ -78,8 +78,12 @@ class RecordedReportingManager < ApplicationRecord
   # @param framework_id [String]
   # @param tenant [Tenant] names the streams
   # @return [Hash{String => String, nil}] only people with a record; nil for "no manager"
+  # @raise [ArgumentError] when there are people to look up and no tenant, as
+  #   an empty answer would send every caller back to the live chart
   def self.recorded_manager_ids_for(person_ids, framework_id, tenant: ActsAsTenant.current_tenant)
     person_ids = person_ids.compact.uniq
+    raise ArgumentError, "No tenant names the streams of the people to look up." if tenant.nil? && person_ids.any?
+
     rows = for_framework(framework_id).where(person_id: person_ids).pluck(:person_id, :manager_id).to_h
     rows.merge(latest_recorded(person_ids - rows.keys, framework_id, tenant))
   end
