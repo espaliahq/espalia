@@ -44,7 +44,9 @@ class OrgGraph::ForgettingLockingTest < ActiveSupport::TestCase
   def holding_erase_locks
     ActsAsTenant.with_tenant(@tenant) do
       Tenant.transaction do
-        OrgGraph::Forgetting.new(@tenant).send(:lock_settings)
+        TenantSettings::Repository.new.hold_shared
+        OrgGraph::Repository.new.lock_structure(shared: true)
+        Tenant.lock("FOR SHARE").find(@tenant.id)
         yield
       end
     end
