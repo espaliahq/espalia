@@ -499,7 +499,7 @@ class Frameworks::Projections::PublishedStateTest < ActiveSupport::TestCase
       eid = SecureRandom.uuid_v7
       iid = SecureRandom.uuid_v7
 
-      emit(Frameworks::Events::FrameworkCreated, framework_id: @framework_id, name: "me&u 2025")
+      emit(Frameworks::Events::FrameworkCreated, framework_id: @framework_id, name: "Acme 2025")
       emit(Frameworks::Events::RoleFamilyAdded, framework_id: @framework_id, role_family_id: rfid, name: "Engineering")
       emit(Frameworks::Events::RoleAdded, framework_id: @framework_id, role_id: rid, role_family_id: rfid, name: "Software Engineer", code: "E", track: "ic")
       emit(Frameworks::Events::LevelAdded, framework_id: @framework_id, level_id: lid, role_id: rid, ordinal: 1, title: "Engineer I", code: "E1", is_entry: true)
@@ -923,7 +923,7 @@ class Frameworks::Projections::PublishedStateTest < ActiveSupport::TestCase
 
     should "reset! + replay leave the explorer graph snapshot alone" do
       append_and_project(Frameworks::Events::FrameworkCreated,
-        framework_id: @framework_id, name: "me&u 2025")
+        framework_id: @framework_id, name: "Acme 2025")
       within_tenant { Frameworks::ExplorerGraph.rebuild(@framework_id) }
       stored = within_tenant { FrameworkExplorerGraph.find(@framework_id).attributes }
 
@@ -945,9 +945,9 @@ class Frameworks::Projections::PublishedStateTest < ActiveSupport::TestCase
       iid  = SecureRandom.uuid_v7
 
       append_and_project(Frameworks::Events::FrameworkCreated,
-        framework_id: @framework_id, name: "me&u 2025")
+        framework_id: @framework_id, name: "Acme 2025")
       append_and_project(Frameworks::Events::FrameworkRenamed,
-        framework_id: @framework_id, name: "me&u Career Paths")
+        framework_id: @framework_id, name: "Acme Career Paths")
       append_and_project(Frameworks::Events::RoleFamilyAdded,
         framework_id: @framework_id, role_family_id: rfid, name: "Engineering")
       append_and_project(Frameworks::Events::RoleAdded,
@@ -977,7 +977,7 @@ class Frameworks::Projections::PublishedStateTest < ActiveSupport::TestCase
       assert_equal 1, before_snapshot[:frameworks].size
       assert_equal 1, before_snapshot[:illustrations].size
       within_tenant do
-        assert_equal "me&u Career Paths", FrameworkState::Framework.find_by(framework_id: @framework_id).name
+        assert_equal "Acme Career Paths", FrameworkState::Framework.find_by(framework_id: @framework_id).name
       end
 
       Frameworks::Projections::PublishedState.reset!(tenant: @tenant)
@@ -1000,7 +1000,7 @@ class Frameworks::Projections::PublishedStateTest < ActiveSupport::TestCase
       person = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) }
 
       append_and_project(Frameworks::Events::FrameworkCreated,
-        framework_id: @framework_id, name: "me&u 2025")
+        framework_id: @framework_id, name: "Acme 2025")
       append_and_project(Frameworks::Events::CollaboratorAdded,
         framework_id: @framework_id, person_id: person.id,
         collaborator_role: "editor", scope_type: nil, scope_id: nil, added_by: "tester")

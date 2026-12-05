@@ -9,7 +9,7 @@ class TenantThemeRenderingSystemTest < ApplicationSystemTestCase
     setup do
       @custom = FactoryBot.create(:tenant, name: "Lime Co", theme: "custom", custom_theme: {
         "brand" => { "light" => "#6366f1", "dark" => "#818cf8" },
-        "nav-surface" => { "light" => "#dbfc45" }
+        "nav-surface" => { "light" => "#c6f04a" }
       })
       user = FactoryBot.create(:user, password: "password123")
       ActsAsTenant.with_tenant(@custom) { FactoryBot.create(:tenant_user, tenant: @custom, user: user) }
@@ -21,7 +21,7 @@ class TenantThemeRenderingSystemTest < ApplicationSystemTestCase
     should "use the light values, and the dark ones once the page is dark" do
       set_scheme("light")
       assert_equal [ 99, 102, 241 ], rendered_rgb("--gos-brand")
-      assert_equal [ 219, 252, 69 ], rendered_rgb("--gos-nav-surface")
+      assert_equal [ 198, 240, 74 ], rendered_rgb("--gos-nav-surface")
 
       set_scheme("dark")
       assert_equal [ 129, 140, 248 ], rendered_rgb("--gos-brand")
