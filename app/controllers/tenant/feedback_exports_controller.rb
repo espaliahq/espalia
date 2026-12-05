@@ -37,8 +37,9 @@ class Tenant::FeedbackExportsController < ApplicationController
 
   private
 
-  # The newest cycle when none was asked for. An id that names no cycle picks
-  # nothing, so the admin can't download a different cycle than the URL says.
+  # The newest cycle when none was asked for, which includes a nested or repeated
+  # id. An id that names no cycle picks nothing, so the admin can't download a
+  # different cycle than the URL says.
   def chosen_cycle(cycles)
     return cycles.first unless (cycle_id = plain_param(:cycle_id))
 
