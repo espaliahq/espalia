@@ -61,6 +61,7 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
 
   def refusing(error, &)
     handover = Object.new
+    handover.define_singleton_method(:espalia?) { true }
     handover.define_singleton_method(:compare) { |**| raise error }
     Hris::LevelHandover.stub(:new, handover, &)
   end
@@ -138,6 +139,7 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
 
     should "stay an internal error when it is a subclass, so its message is never shown" do
       [ Class.new(ArgumentError).new("an id: hb-1"), FrozenError.new("can't modify frozen Hash: {secret: 1}") ].each do |bug|
+        assert_same bug, refusing(bug) { assert_raises(bug.class) { compare } }
         error = refusing(bug) { compare_over_mcp }
         assert_equal [ -32603, "internal error" ], error.values_at(:code, :message)
       end
