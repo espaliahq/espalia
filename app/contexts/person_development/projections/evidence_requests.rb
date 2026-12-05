@@ -6,6 +6,12 @@
 # Sends the same {Live::AssessmentChannel} signal as the other PD
 # projections, so an open assessment / evidence view reloads when a request
 # changes.
+#
+# The Org Graph's `PersonForgotten` closes the pending requests about that
+# person. The aggregate still holds them as pending, and
+# {PersonDevelopment::ForgottenSubject} refuses every write on a forgotten
+# person, so the two never disagree about a write
+# ([#627](https://github.com/espaliahq/espalia/issues/627)).
 class PersonDevelopment::Projections::EvidenceRequests
   # Stable identifier; natural key in `projection_versions.name`.
   PROJECTION_NAME = "person_development/evidence_requests"
@@ -20,7 +26,8 @@ class PersonDevelopment::Projections::EvidenceRequests
       PersonDevelopment::Events::EvidenceRequestResponded,
       PersonDevelopment::Events::EvidenceRequestDeclined,
       PersonDevelopment::Events::EvidenceRequestCancelled,
-      PersonDevelopment::Events::EvidenceRequestReminderSent
+      PersonDevelopment::Events::EvidenceRequestReminderSent,
+      OrgGraph::Events::PersonForgotten
     ]
   end
 
@@ -29,11 +36,32 @@ class PersonDevelopment::Projections::EvidenceRequests
     ActsAsTenant.with_tenant(tenant) { EvidenceRequest.where(tenant_id: tenant.id).delete_all }
   end
 
+  # Closes the pending requests about people forgotten before this projection
+  # handled `PersonForgotten`, so the table matches what a rebuild writes
+  # without a `CODE_VERSION` bump (the exception in event-sourcing.md's bump
+  # rules). Predeploy runs it through `events:reconcile`; a second run closes
+  # nothing.
+  class ForgottenReconciliation
+    # @param tenant [Tenant]
+    def initialize(tenant)
+      @tenant = tenant
+    end
+
+    # @return [TenantStreams::Reconciliation::Report] `changed` counts the rows closed
+    def call
+      closed = ActsAsTenant.with_tenant(@tenant) do
+        EvidenceRequest.pending.where(person_id: Person.forgotten.select(:id))
+          .update_all(status: "closed", updated_at: Time.current)
+      end
+      TenantStreams::Reconciliation::Report.new(added: 0, removed: 0, changed: closed)
+    end
+  end
+
   # @param event [RubyEventStore::Event]
   def call(event)
     with_tenant(event) do
       handle(event)
-      broadcast_assessment_sync(event)
+      broadcast_assessment_sync(event) unless event.is_a?(OrgGraph::Events::PersonForgotten)
     end
   end
 
@@ -46,6 +74,7 @@ class PersonDevelopment::Projections::EvidenceRequests
     when PersonDevelopment::Events::EvidenceRequestDeclined then handle_declined(event)
     when PersonDevelopment::Events::EvidenceRequestCancelled then handle_cancelled(event)
     when PersonDevelopment::Events::EvidenceRequestReminderSent then handle_reminder_sent(event)
+    when OrgGraph::Events::PersonForgotten then handle_forgotten(event)
     end
   end
 
@@ -95,6 +124,11 @@ class PersonDevelopment::Projections::EvidenceRequests
       cancelled_at: event.metadata[:timestamp],
       updated_at: Time.current
     )
+  end
+
+  def handle_forgotten(event)
+    EvidenceRequest.pending.where(person_id: event.data[:person_id])
+      .update_all(status: "closed", updated_at: Time.current)
   end
 
   AUTO_REMINDER_COLUMNS = {

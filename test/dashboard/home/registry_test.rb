@@ -145,6 +145,14 @@ class Home::RegistryTest < ActiveSupport::TestCase
 
       assert_not Home::EvidenceRequestsCard.audience?(@context)
     end
+
+    should "ignore a closed request" do
+      asker = create(:person, tenant: @tenant, name: "Asker")
+      pending_request!(requestee: @person, requester: asker, assessee: asker).update!(status: "closed")
+
+      assert_not Home::EvidenceRequestsCard.audience?(@context)
+      assert_empty Home::EvidenceRequestsCard.instances(@context)
+    end
   end
 
   context "recent-activity card" do

@@ -274,7 +274,7 @@ class EvidenceHubController < ApplicationController
       messages: shown, hidden_count: hidden_count, shown_ids: shown.to_set(&:dom_id),
       owed_ids: shown.select { |m| conversations.owes?(m) }.map(&:dom_id).to_set,
       closed_ids: (items.select { |item| forgotten.include?(item.person_id) } +
-                   requests.select { |request| request.pending? && !conversations.open?(request) }).to_set(&:id),
+                   requests.select { |request| request.closed? || (request.pending? && !conversations.open?(request)) }).to_set(&:id),
       cells: Evidence::CellContextResolver.new(requests + items.select(&:capability_stable_id)).by_id,
       links: links_for(items),
       in_situ_paths: in_situ_paths_for(items),
