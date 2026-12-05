@@ -212,18 +212,22 @@ class EvidenceRequestsControllerTest < ActionDispatch::IntegrationTest
       assert_equal "Feedback request sent to 1 person. Skipped 1 who couldn't be asked.", flash[:notice]
     end
 
-    should "send alongside a pending request the asker may not read" do
+    should "send alongside a pending request the asker may not read, leaving both pending" do
       manager = ActsAsTenant.with_tenant(@tenant) { manage_report! }
       pending_from(manager)
       sign_in @report_user
 
-      assert_difference -> { ActsAsTenant.with_tenant(@tenant) { EvidenceRequest.pending.count } }, 1 do
-        post evidence_requests_path, params: { evidence_request: {
-          assignment_id: @assignment.id, requestee_person_id: @peer.id,
-          capability_stable_id: @cap.stable_id, level_ordinal: 2
-        } }
-      end
+      post evidence_requests_path, params: { evidence_request: {
+        assignment_id: @assignment.id, requestee_person_id: @peer.id,
+        capability_stable_id: @cap.stable_id, level_ordinal: 2
+      } }
+
       assert_equal "Feedback request sent to 1 person.", flash[:notice]
+      askers = ActsAsTenant.with_tenant(@tenant) do
+        EvidenceRequest.pending.where(person_id: @report.id, requestee_person_id: @peer.id,
+                                      capability_stable_id: @cap.stable_id, level_ordinal: 2).pluck(:requested_by_id)
+      end
+      assert_equal [ manager.id, @report.id ].sort, askers.sort
     end
 
     should "deny an unrelated user" do
@@ -302,6 +306,16 @@ class EvidenceRequestsControllerTest < ActionDispatch::IntegrationTest
         capability_stable_id: @cap.stable_id, level_ordinal: 2, q: "Peer")
 
       assert_select "[aria-disabled='true']", count: 0
+    end
+
+    should "grey someone out for the asker who already asked them" do
+      make_request!
+      sign_in @report_user
+
+      get evidence_request_candidates_path(assignment_id: @assignment.id,
+        capability_stable_id: @cap.stable_id, level_ordinal: 2, q: "Peer")
+
+      assert_select "[aria-disabled='true']", text: /Peer/
     end
 
     should "grey someone out for the manager when the report asked them about themselves" do

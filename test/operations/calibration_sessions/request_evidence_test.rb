@@ -141,7 +141,10 @@ class Operations::CalibrationSessions::RequestEvidenceTest < ActiveSupport::Test
 
       request!
 
-      assert_equal 2, EvidenceRequest.where(person_id: @report.id, requestee_person_id: @peer.id).count
+      assert_equal [ @em.id, @dept_head.id ].sort,
+                   EvidenceRequest.pending.where(person_id: @report.id, requestee_person_id: @peer.id,
+                                                 capability_stable_id: @cap_stable, level_ordinal: 4)
+                                  .pluck(:requested_by_id).sort
     end
 
     should "refuse when the request is one the assessee made about themselves, which the line above may read" do

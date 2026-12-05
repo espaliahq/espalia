@@ -95,6 +95,13 @@ class Assessments::RequestCandidatesTest < ActiveSupport::TestCase
       assert query(requester: @manager).suggestions.find { |c| c.person.id == @peer.id }.already_requested
     end
 
+    should "grey no one for the requester of a request about a forgotten assessee" do
+      pending_request_from(@peer, by: @manager)
+      @assessee.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      assert_not query(requester: @manager).search("Priya").sole.already_requested
+    end
+
     should "grey no one once the assessee is forgotten" do
       pending_request_from(@peer)
       @assessee.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)

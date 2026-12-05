@@ -692,7 +692,8 @@ the response lands pre-linked to it.
   the rule behind `EvidenceRequestPolicy#show?`) **are greyed "Asked"** and can't be
   re-selected. A request the asker may not read greys no one, so the form never shows
   it exists; the second ask goes out alongside it. The calibration request refuses on
-  the same rule.
+  the same rule, so a facilitator who may not read another pending request on the cell
+  asks in parallel, and the requestee can then hold two asks on it.
   The **assessee themselves is a valid recipient** (surfaced as the first
   suggestion, relation `assessee`) — a manager can nudge their report for more
   evidence; only the **requester** (you) is excluded (asking yourself is
