@@ -41,8 +41,8 @@ class OrgGraph::PersonProfile
   attr_reader :person
 
   # @param person [Person]
-  # @param today [Date]
-  def initialize(person, today: Date.current)
+  # @param today [Date] the workspace's today by default
+  def initialize(person, today: person.tenant.today)
     @person = person
     @today = today
   end

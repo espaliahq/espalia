@@ -51,6 +51,15 @@ class OrgGraph::PersonProfileTest < ActiveSupport::TestCase
     assert_not_includes profile(@org[:brook]).employment.map(&:value), "Staff Engineer"
   end
 
+  should "read today in the workspace's time zone when given no day" do
+    @tenant.update!(time_zone: "Pacific/Auckland")
+    as_tenant { @handler.apply_facts(@org[:brook].id, provider: "espalia", effective_on: "2026-06-01", title: "Staff Engineer") }
+
+    travel_to Time.utc(2026, 5, 31, 13) do
+      assert_includes as_tenant { OrgGraph::PersonProfile.new(@org[:brook].reload).employment.map(&:value) }, "Staff Engineer"
+    end
+  end
+
   should "tell the history newest first, with effective and learned dates and who made each change" do
     as_tenant { @handler.apply_facts(@org[:brook].id, provider: "espalia", effective_on: "2026-02-01", title: "Engineer") }
     travel_to Time.zone.parse("2026-03-10 09:00") do
