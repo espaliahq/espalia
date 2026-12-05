@@ -12,6 +12,20 @@ class Operations::Integrations::HrisLevelHandoverSupportTest < ActiveSupport::Te
     assert_equal "That person has already left", error.message
   end
 
+  should "show a provider's refusal of a membership change as a parameter error" do
+    error = assert_raises(Operations::Base::ParameterError) do
+      refusals { raise OrgGraph::ProviderRefused, "hibob supplies this unit; change its members there" }
+    end
+    assert_equal "hibob supplies this unit; change its members there", error.message
+  end
+
+  should "show a unit that went missing or retired as a parameter error" do
+    error = assert_raises(Operations::Base::ParameterError) do
+      refusals { raise OrgGraph::StructureAggregate::UnitUnavailable.new("Unit is retired", retired_name: "Payments") }
+    end
+    assert_equal "Unit is retired", error.message
+  end
+
   should "let a RuntimeError subclass through, so its message is never shown as a refusal" do
     assert_raises(FrozenError) { refusals { raise FrozenError, "can't modify frozen Hash: {secret: 1}" } }
   end
