@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/rebuild_lock"
 
 class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
+  include RebuildLock
+
   setup do
     @tenant = create(:tenant)
     @user = create(:user)
@@ -62,6 +65,27 @@ class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
       assert_not framework.draft_in_progress
       assert_equal "Eng v2 is live", latest_notification.inbox_title
       assert_not FrameworkPublication.in_flight_for?(@framework_id)
+    end
+
+    should "try again while the framework rebuilds, never failing or notifying, then publish once" do
+      publication = request_publication
+
+      while_rebuilding_stream(EventStreamNaming.framework_stream(@framework_id, tenant: @tenant)) do
+        assert_enqueued_with(job: Frameworks::PublishVersionJob) { Frameworks::PublishVersionJob.perform_now(publication) }
+        assert_enqueued_jobs(1, only: Frameworks::PublishVersionJob) { perform_enqueued_jobs }
+      end
+
+      publication.reload
+      assert publication.running?
+      assert_nil publication.finished_at
+      assert_nil latest_notification
+      assert_not FrameworkPublication.stale.exists?(id: publication.id)
+
+      perform_enqueued_jobs
+      assert publication.reload.succeeded?
+      assert_equal 2, publication.published_version
+      assert_equal 1, Noticed::Notification.where(recipient: @user).count
+      assert_no_enqueued_jobs only: Frameworks::PublishVersionJob
     end
 
     should "record a domain refusal as failed and tell the requester why" do
