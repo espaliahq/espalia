@@ -23,6 +23,8 @@
 #   respond — provide evidence for an incoming request (content editable);
 #             seeded like :new from the request's cell.
 class EvidenceModalController < ApplicationController
+  include PlainParam
+
   before_action :require_person
 
   # GET /evidence_modal
@@ -39,9 +41,9 @@ class EvidenceModalController < ApplicationController
   # GET /evidence_modal/recipients?q= — the give step's typeahead frame.
   def recipients
     authorize PersonFrameworkAssignment, :index?
-    entries = recipient_directory.call(params[:q], limit: Assessments::FeedbackRecipients::DEFAULT_LIMIT)
-    render Views::Evidence::RecipientCandidatesFrame.new(entries: entries, query: params[:q], return_to: params[:return_to],
-                                                         draft_token: params[:draft_token]),
+    entries = recipient_directory.call(plain_param(:q), limit: Assessments::FeedbackRecipients::DEFAULT_LIMIT)
+    render Views::Evidence::RecipientCandidatesFrame.new(entries: entries, query: plain_param(:q), return_to: plain_param(:return_to),
+                                                         draft_token: plain_param(:draft_token)),
            layout: false
   end
 
@@ -55,8 +57,8 @@ class EvidenceModalController < ApplicationController
     authorize PersonFrameworkAssignment, :index?
     render Views::Evidence::RecipientPickerForm.new(
       suggestions: recipient_directory.suggestions,
-      candidates_url: recipients_evidence_modal_path(return_to: params[:return_to], draft_token: params[:draft_token]),
-      return_to: params[:return_to], draft_token: params[:draft_token]
+      candidates_url: recipients_evidence_modal_path(return_to: plain_param(:return_to), draft_token: plain_param(:draft_token)),
+      return_to: plain_param(:return_to), draft_token: plain_param(:draft_token)
     ), layout: false
   end
 
@@ -69,8 +71,8 @@ class EvidenceModalController < ApplicationController
   def render_new
     assignment = PersonFrameworkAssignment.find(params.expect(:assignment_id))
     authorize assignment, :create?, policy_class: EvidencePolicy
-    seed_cell = if params[:capability_stable_id].present?
-      { capability_stable_id: params[:capability_stable_id], level_ordinal: params[:level_ordinal].to_i }
+    seed_cell = if (capability_stable_id = plain_param(:capability_stable_id))
+      { capability_stable_id:, level_ordinal: plain_param(:level_ordinal).to_i }
     end
     render_modal(mode: :new, assignment: assignment, content_editable: true, seed_cell: seed_cell,
                  recipient: (Person.find_by(id: assignment.person_id) if seed_cell.nil?),
@@ -79,9 +81,7 @@ class EvidenceModalController < ApplicationController
 
   # A Slack draft the signed-in author is finishing: only theirs, only while open.
   def draft
-    return nil if params[:draft_token].blank?
-
-    FeedbackDraft.open_for(token: params[:draft_token], email: current_user.email)
+    FeedbackDraft.open_for(token: plain_param(:draft_token), email: current_user.email)
   end
 
   def render_edit
@@ -143,7 +143,7 @@ class EvidenceModalController < ApplicationController
       context_block: seed_cell && prompt_context(assignment, seed_cell),
       scope_line: scope_line(assignment),
       link_options: options.link_options, level_options: options.level_options,
-      linked_cells: linked_cells, expectation_map: expectation_map, return_to: params[:return_to],
+      linked_cells: linked_cells, expectation_map: expectation_map, return_to: plain_param(:return_to),
       recipient: recipient_block(assignment, recipient), draft: draft
     ), layout: false
   end
@@ -190,7 +190,7 @@ class EvidenceModalController < ApplicationController
   # across people); within an assessment the page header already says so.
   # For :new / :respond the prompt card carries it instead.
   def scope_line(assignment)
-    return nil unless params[:return_to] == "hub" && params[:mode] == "edit"
+    return nil unless plain_param(:return_to) == "hub" && params[:mode] == "edit"
 
     name = Person.where(id: assignment.person_id).pick(:name)
     role = FrameworkState::Role.where(role_id: assignment.role_id).pick(:name)
@@ -203,7 +203,7 @@ class EvidenceModalController < ApplicationController
     Evidence::CellContextResolver.context(
       framework_id: assignment.framework_id, person_id: assignment.person_id,
       capability_stable_id: seed_cell[:capability_stable_id], level_ordinal: seed_cell[:level_ordinal]
-    ).merge(show_role_level: params[:return_to] == "hub")
+    ).merge(show_role_level: plain_param(:return_to) == "hub")
   end
 
   def assignment_for(record)
@@ -223,8 +223,8 @@ class EvidenceModalController < ApplicationController
 
   # The cell the modal was opened from, when the trigger carries one.
   def entry_cell
-    return nil if params[:capability_stable_id].blank? || params[:level_ordinal].blank?
+    return nil unless plain_param(:capability_stable_id) && plain_param(:level_ordinal)
 
-    [ params[:capability_stable_id], params[:level_ordinal].to_i ]
+    [ plain_param(:capability_stable_id), plain_param(:level_ordinal).to_i ]
   end
 end

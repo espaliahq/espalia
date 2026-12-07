@@ -81,6 +81,24 @@ class Plans::BudgetLinesControllerTest < ActionDispatch::IntegrationTest
       assert_equal [ @line ], lines(@plan_id).pluck(:budget_line_id)
     end
 
+    should "refuse a write whose scenario_id is nested or repeated, whatever scenario the page names" do
+      before = [ lines(@q1), lines(@plan_id) ]
+
+      [ { x: "y" }, [ "zz9" ] ].each do |value|
+        post create_budget_line_plan_path(@plan_id, scenario: @q1), params: { scenario_id: value, budget_line: FORM }
+        assert_response :unprocessable_content, "create with scenario_id=#{value.inspect}"
+
+        patch update_budget_line_plan_path(@plan_id, budget_line_id: @line, scenario: @q1), params: { scenario_id: value, budget_line: FORM }
+        assert_response :unprocessable_content, "update with scenario_id=#{value.inspect}"
+
+        delete cut_budget_line_plan_path(@plan_id, budget_line_id: @line, scenario: @q1), params: { scenario_id: value }
+        assert_redirected_to budget_plan_path(@plan_id, scenario: @q1)
+        assert_match(/Couldn't cut the line/, flash[:alert])
+      end
+
+      assert_equal before, [ lines(@q1), lines(@plan_id) ]
+    end
+
     should "be sent back to the tab on Today, which holds the organisation's budget" do
       get new_budget_line_plan_path(@plan_id, scenario: @plan_id)
       assert_redirected_to budget_plan_path(@plan_id, scenario: @plan_id)

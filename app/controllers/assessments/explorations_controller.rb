@@ -14,8 +14,8 @@ class Assessments::ExplorationsController < ApplicationController
 
     result = Operations::Assessments::StartExploration.call(
       context: pundit_user,
-      params: { assignment_id: @assignment.id, as_role_id: params[:as_role].presence,
-                as_level_ordinal: params[:as_level].presence&.to_i, note: params[:note] }.compact
+      params: { assignment_id: @assignment.id, as_role_id: params[:as_role].then { it.is_a?(String) ? it.presence : it },
+                as_level_ordinal: params[:as_level].then { it.is_a?(String) ? it.presence&.to_i : it }, note: params[:note] }.compact
     )
     label = "#{result.dig(:target, :role_name)} · #{result.dig(:target, :code)}"
     told = other_party_name
