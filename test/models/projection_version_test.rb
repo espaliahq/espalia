@@ -439,6 +439,12 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       end
     end
 
+    should "keep the caller's own failure when the thread has no connection left at with_operation_lock's unlock" do
+      assert_caller_failure_survives_lost_connection([ @key ], shared: false) do |&block|
+        ProjectionVersion.with_operation_lock("some/projection", &block)
+      end
+    end
+
     should "keep the caller's own failure when the thread has no connection left at writing_stream's unlock" do
       stream = "tenant-t/PersonDev-#{SecureRandom.uuid}"
       keys = [ ProjectionVersion.tenant_streams_lock_key("tenant-t"), ProjectionVersion.stream_lock_key(stream) ]
@@ -485,7 +491,7 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
 
   # Loses the thread's connection inside the guard's block, so its ensure
   # finds none to check out.
-  def assert_caller_failure_survives_lost_connection(keys, &guard)
+  def assert_caller_failure_survives_lost_connection(keys, shared: true, &guard)
     gone = false
     checkout = lambda do
       raise ActiveRecord::ConnectionTimeoutError, "could not obtain a connection from the pool" if gone
@@ -493,21 +499,23 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       @connection
     end
 
-    reports = capture_error_reports(ActiveRecord::ConnectionNotEstablished) do
-      ProjectionVersion.stub(:connection, checkout) do
-        error = assert_raises(RuntimeError) do
-          guard.call do
-            gone = true
-            raise "the caller's failure"
+    begin
+      reports = capture_error_reports(ActiveRecord::ConnectionNotEstablished) do
+        ProjectionVersion.stub(:connection, checkout) do
+          error = assert_raises(RuntimeError) do
+            guard.call do
+              gone = true
+              raise "the caller's failure"
+            end
           end
+          assert_equal "the caller's failure", error.message
         end
-        assert_equal "the caller's failure", error.message
       end
+    ensure
+      ProjectionVersion.release_session_locks(keys, shared:)
     end
 
     assert_equal 1, reports.size
-  ensure
-    ProjectionVersion.release_session_locks(keys)
     keys.each { |key| assert free?(key) }
   end
 
