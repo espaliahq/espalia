@@ -255,21 +255,40 @@ class ProjectionVersion < ApplicationRecord
   end
   private_class_method :release_when_transaction_ends
 
-  # A failed statement aborts the transaction around it, and an aborted
-  # transaction runs nothing more, an unlock included, until it ends. A caller
-  # that rescues the failure ends it with COMMIT, which Postgres runs as a
-  # rollback, so the unlock waits on either.
-  def self.release_shared(keys)
+  # Each lock is let go, or its connection is thrown away, which lets go of
+  # every lock it held. A failed statement aborts the transaction around it,
+  # and an aborted transaction runs nothing more, an unlock included, until it
+  # ends. A caller that rescues the failure ends it with COMMIT, which Postgres
+  # runs as a rollback, so the unlock runs once more on either. The retry is
+  # kept on the connection's transaction: Rails' public one runs a callback at
+  # once when no write can join it. An unlock that fails with no transaction
+  # open is reported once and its connection thrown away. Nothing here raises,
+  # so a caller's own failure is the one it sees.
+  def self.release_shared(keys, again: true)
     keys.each_with_index do |key, index|
       advisory("pg_advisory_unlock_shared", key)
-    rescue ActiveRecord::StatementInvalid
+    rescue ActiveRecord::StatementInvalid => e
       remaining = keys.drop(index)
-      current_transaction.after_commit { release_shared(remaining) }
-      current_transaction.after_rollback { release_shared(remaining) }
+      if !connection.transaction_open?
+        discard_connection(e)
+      elsif again
+        connection.current_transaction.after_commit { release_shared(remaining, again: false) }
+        connection.current_transaction.after_rollback { release_shared(remaining, again: false) }
+      else
+        Rails.error.report(e, handled: true, context: { projection_lock: "held until its connection closes" })
+      end
       break
     end
   end
   private_class_method :release_shared
+
+  def self.discard_connection(error)
+    Rails.error.report(error, handled: true, context: { projection_lock: "connection thrown away" })
+    connection.throw_away!
+  rescue StandardError => e
+    Rails.error.report(e, handled: true, context: { projection_lock: "connection thrown away" })
+  end
+  private_class_method :discard_connection
 
   # Uncached: the query cache would answer a repeated lock or unlock without
   # running it.

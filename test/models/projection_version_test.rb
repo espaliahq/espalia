@@ -287,6 +287,55 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
     other&.close
   end
 
+  context "when an unlock fails" do
+    setup do
+      config = ActiveRecord::Base.connection_db_config.configuration_hash
+      @other = PG.connect({ dbname: config[:database], user: config[:username], password: config[:password],
+                            host: config[:host], port: config[:port] }.compact)
+      @key = ProjectionVersion.lock_key("some/projection")
+      @connection = ActiveRecord::Base.connection
+    end
+
+    teardown do
+      @unlock_failures_left = 0
+      @other&.close
+    end
+
+    should "throw the connection away with no transaction open, keeping the caller's own failure" do
+      fail_unlocks(Float::INFINITY)
+
+      reports = capture_error_reports(ActiveRecord::StatementInvalid) do
+        error = assert_raises(RuntimeError) { ProjectionVersion.unless_rebuilding("some/projection") { raise "the caller's failure" } }
+        assert_equal "the caller's failure", error.message
+      end
+
+      assert_equal 1, reports.size
+      assert_not_same @connection, ActiveRecord::Base.connection
+      assert free?, "the lock outlived its connection"
+    end
+
+    should "try once more as the transaction ends, then let go" do
+      fail_unlocks(1)
+
+      ActiveRecord::Base.transaction(joinable: false) { ProjectionVersion.unless_rebuilding("some/projection") { } }
+
+      assert_same @connection, ActiveRecord::Base.connection
+      assert free?
+    end
+
+    should "try once more as the transaction ends, then throw the connection away" do
+      fail_unlocks(Float::INFINITY)
+
+      reports = capture_error_reports(ActiveRecord::StatementInvalid) do
+        ActiveRecord::Base.transaction(joinable: false) { ProjectionVersion.unless_rebuilding("some/projection") { } }
+      end
+
+      assert_equal 1, reports.size
+      assert_not_same @connection, ActiveRecord::Base.connection
+      assert free?, "the lock outlived its connection"
+    end
+  end
+
   should "let go of the rebuild guard even when an earlier commit callback raises" do
     config = ActiveRecord::Base.connection_db_config.configuration_hash
     other = PG.connect({ dbname: config[:database], user: config[:username], password: config[:password],
@@ -308,5 +357,38 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
     end
   ensure
     other&.close
+  end
+
+  private
+
+  attr_reader :unlock_failures_left
+
+  # Fails the unlock as a statement timeout would, on a live connection.
+  def fail_unlocks(times)
+    @unlock_failures_left = times
+    test = self
+    @connection.singleton_class.prepend(Module.new do
+      define_method(:select_value) do |sql, *args, **kwargs|
+        if sql.include?("pg_advisory_unlock_shared") && test.send(:unlock_failures_left).positive?
+          test.instance_variable_set(:@unlock_failures_left, test.send(:unlock_failures_left) - 1)
+          raise ActiveRecord::StatementInvalid, "canceling statement due to statement timeout"
+        end
+        super(sql, *args, **kwargs)
+      end
+    end)
+  end
+
+  # Postgres frees a closed connection's locks once its backend exits.
+  def free?
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 2
+    loop do
+      if @other.exec("SELECT pg_try_advisory_lock(#{@key})").getvalue(0, 0) == "t"
+        @other.exec("SELECT pg_advisory_unlock(#{@key})")
+        return true
+      end
+      return false if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      sleep 0.05
+    end
   end
 end
