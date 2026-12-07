@@ -124,6 +124,21 @@ class Evidence::SuggestPlacementsJobTest < ActiveJob::TestCase
     assert_equal [ [ @ownership.stable_id, 3 ] ], suggestions_for(item).map(&:cell)
   end
 
+  should "give up, without asking the model, once an hour of rebuilds runs out" do
+    item = record_peer_feedback
+    job = Evidence::SuggestPlacementsJob.new(item.id)
+    job.exception_executions = { [ ProjectionVersion::Rebuilding ].to_s => Evidence::SuggestPlacementsJob::REBUILD_ATTEMPTS - 1 }
+
+    with_fake_suggestion_model(proposals: [ proposal(@ownership) ]) do |model|
+      while_rebuilding(@tenant, PersonDevelopment::Projections::EvidenceSuggestions) do
+        assert_no_enqueued_jobs(only: Evidence::SuggestPlacementsJob) { job.perform_now }
+      end
+      assert_empty model.prompts
+    end
+
+    assert_empty suggestions_for(item)
+  end
+
   should "run again when a rebuild starts while the model is answering" do
     item = record_peer_feedback
     refusals = 0
