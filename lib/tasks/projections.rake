@@ -115,11 +115,11 @@ namespace :events do
     end
 
     # What the predeploy hook runs for each REBUILD_ON_DEPLOY name. A rebuild
-    # truncates the projection's live tables and replays them while the
-    # previous release is still serving traffic, so every needless rebuild is
-    # a minute or two of empty assessments in production. A variable left set
-    # after its deploy (the runbook says to remove it; it was once forgotten
-    # for four deploys) must therefore be inert once the stamp is current.
+    # runs while the previous release still serves traffic, and writes that
+    # its tables' events feed are refused until it commits, so every needless
+    # rebuild is a minute or two of refused writes in production. A variable
+    # left set after its deploy (the runbook says to remove it; it was once
+    # forgotten for four deploys) must therefore be inert once the stamp is current.
     desc "Rebuild a projection only if its stamped version is behind CODE_VERSION (predeploy)."
     task :rebuild_if_stale, [ :name ] => :environment do |_, args|
       name = args.fetch(:name) { abort "Usage: events:projections:rebuild_if_stale[<name>]" }
