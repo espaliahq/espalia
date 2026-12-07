@@ -298,7 +298,8 @@ class ProjectionVersion < ApplicationRecord
   # fails with no transaction open, or fails again, is reported once and its
   # connection marked. A marked connection is thrown away, which lets go of
   # every lock it held, once it holds no other and no transaction is open.
-  # Until then its outer guards keep their locks. Nothing here raises, so a
+  # Until then its outer guards keep their locks. A failed unlock is
+  # reported, never raised, even on a thread with no connection left, so a
   # caller's own failure is the one it sees.
   #
   # @param keys [Array<Integer>]
@@ -311,18 +312,29 @@ class ProjectionVersion < ApplicationRecord
       count_released(1)
       report_lost(function, key) unless released
     rescue ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished => e
-      remaining = keys.drop(index)
-      if again && connection.transaction_open?
-        transaction = connection.current_transaction
-        transaction.after_commit { release_session_locks(remaining, shared:, again: false) }
-        transaction.after_rollback { release_session_locks(remaining, shared:, again: false) }
-      else
-        give_up(e, remaining.size)
-      end
+      return unless retry_or_give_up(e, keys.drop(index), shared:, again:)
+
       break
     end
     settle
   end
+
+  # A thread with no connection left fails again at each look at one, so
+  # that unlock failure is reported once and nothing more is tried.
+  def self.retry_or_give_up(error, remaining, shared:, again:)
+    if again && connection.transaction_open?
+      transaction = connection.current_transaction
+      transaction.after_commit { release_session_locks(remaining, shared:, again: false) }
+      transaction.after_rollback { release_session_locks(remaining, shared:, again: false) }
+    else
+      give_up(error, remaining.size)
+    end
+    true
+  rescue ActiveRecord::ConnectionNotEstablished
+    Rails.error.report(error, handled: true, context: { projection_lock: "goes with its connection" })
+    false
+  end
+  private_class_method :retry_or_give_up
 
   def self.session_locks
     connection.instance_variable_get(:@projection_session_locks) ||

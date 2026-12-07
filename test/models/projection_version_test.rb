@@ -433,6 +433,32 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       assert free?, "the lock outlived its connection"
     end
 
+    should "keep the caller's own failure when the thread has no connection left at the unlock" do
+      gone = false
+      checkout = lambda do
+        raise ActiveRecord::ConnectionTimeoutError, "could not obtain a connection from the pool" if gone
+
+        @connection
+      end
+      failing = lambda do |*|
+        gone = true
+        raise ActiveRecord::ConnectionNotEstablished, "connection is closed"
+      end
+
+      reports = capture_error_reports(ActiveRecord::ConnectionNotEstablished) do
+        ProjectionVersion.unless_rebuilding("some/projection") do
+          ProjectionVersion.stub(:connection, checkout) do
+            @connection.stub(:select_value, failing) do
+              error = assert_raises(RuntimeError) { ProjectionVersion.release_session_locks([ @key ]) || raise("the caller's failure") }
+              assert_equal "the caller's failure", error.message
+            end
+          end
+        end
+      end
+
+      assert_equal 1, reports.size
+    end
+
     should "let the connection's unlocks run once the failing block ends" do
       failing_unlocks(Float::INFINITY) { }
 
