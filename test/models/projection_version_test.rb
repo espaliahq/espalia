@@ -95,6 +95,70 @@ class ProjectionVersionTest < ActiveSupport::TestCase
       other&.close
     end
 
+    should "keep trying for a lock another session holds, and take it once let go" do
+      key = ProjectionVersion.lock_key("some/projection")
+      cfg = ActiveRecord::Base.connection_db_config.configuration_hash
+      other = PG.connect({ dbname: cfg[:database], user: cfg[:username], password: cfg[:password],
+                           host: cfg[:host], port: cfg[:port] }.compact)
+      other.exec("SELECT pg_advisory_lock(#{key})")
+      releaser = Thread.new { sleep 0.3; other.exec("SELECT pg_advisory_unlock(#{key})") }
+
+      assert_equal :ran, ProjectionVersion.with_operation_lock("some/projection") { :ran }
+    ensure
+      releaser&.join
+      other&.close
+    end
+
+    should "give up loudly once the wait runs out, naming the projection and tenant, and run nothing" do
+      key = ProjectionVersion.lock_key("some/projection")
+      cfg = ActiveRecord::Base.connection_db_config.configuration_hash
+      other = PG.connect({ dbname: cfg[:database], user: cfg[:username], password: cfg[:password],
+                           host: cfg[:host], port: cfg[:port] }.compact)
+      other.exec("SELECT pg_advisory_lock(#{key})")
+      tenant = create(:tenant)
+      ran = false
+
+      error = ProjectionVersion.stub(:rebuild_wait, 0.2.seconds) do
+        assert_raises(ProjectionVersion::LockUnavailable) do
+          ProjectionVersion.with_operation_lock("some/projection", tenant:) { ran = true }
+        end
+      end
+
+      assert_not ran
+      assert_match "some/projection", error.message
+      assert_match "tenant #{tenant.id}", error.message
+      other.exec("SELECT pg_advisory_unlock(#{key})")
+      assert_equal "t", other.exec("SELECT pg_try_advisory_lock(#{key})").getvalue(0, 0), "it holds nothing after giving up"
+    ensure
+      other&.close
+    end
+
+    should "never queue, so a write that checks meanwhile is not refused by a waiting rebuild" do
+      key = ProjectionVersion.lock_key("some/projection")
+      cfg = ActiveRecord::Base.connection_db_config.configuration_hash
+      holder, writer = 2.times.map do
+        PG.connect({ dbname: cfg[:database], user: cfg[:username], password: cfg[:password],
+                     host: cfg[:host], port: cfg[:port] }.compact)
+      end
+      holder.exec("SELECT pg_advisory_lock_shared(#{key})")
+      waiting = Thread.new do
+        ProjectionVersion.connection_pool.with_connection do
+          ProjectionVersion.stub(:rebuild_wait, 1.second) do
+            ProjectionVersion.with_operation_lock("some/projection") { }
+          rescue ProjectionVersion::LockUnavailable
+            nil
+          end
+        end
+      end
+      sleep 0.3
+
+      assert_equal "t", writer.exec("SELECT pg_try_advisory_lock_shared(#{key})").getvalue(0, 0)
+    ensure
+      holder&.close
+      waiting&.join
+      writer&.close
+    end
+
     context ".unless_rebuilding" do
       setup do
         config = ActiveRecord::Base.connection_db_config.configuration_hash

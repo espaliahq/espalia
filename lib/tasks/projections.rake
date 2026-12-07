@@ -92,7 +92,7 @@ namespace :events do
 
       # One lock from first reset to final restamp: a promotion cannot slip
       # in between and be overwritten (see ProjectionVersion.with_operation_lock).
-      ProjectionVersion.with_operation_lock(name) do
+      ProjectionVersion.with_operation_lock(name, tenant: (tenants.first if single_tenant)) do
         total_applied = 0
         tenants.each do |tenant|
           ActsAsTenant.with_tenant(tenant) do

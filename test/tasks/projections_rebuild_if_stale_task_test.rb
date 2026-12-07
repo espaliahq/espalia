@@ -62,6 +62,29 @@ class ProjectionsRebuildIfStaleTaskTest < ActiveSupport::TestCase
       "the promotion must survive"
   end
 
+  should "fail loudly and leave the tables and stamp as they were when the lock stays held" do
+    ProjectionVersion.upsert(
+      { name: PROJECTION::PROJECTION_NAME, version: PROJECTION::CODE_VERSION - 1, applied_at: 1.day.ago },
+      unique_by: :name
+    )
+    key = ProjectionVersion.lock_key(PROJECTION::PROJECTION_NAME)
+    config = ActiveRecord::Base.connection_db_config.configuration_hash
+    other = PG.connect({ dbname: config[:database], user: config[:username], password: config[:password],
+                         host: config[:host], port: config[:port] }.compact)
+    other.exec("SELECT pg_advisory_lock_shared(#{key})")
+
+    error = ProjectionVersion.stub(:rebuild_wait, 0.2.seconds) do
+      assert_raises(ProjectionVersion::LockUnavailable) { run_task }
+    end
+
+    assert_match PROJECTION::PROJECTION_NAME, error.message
+    assert marker_exists?, "nothing was reset"
+    assert_equal PROJECTION::CODE_VERSION - 1, ProjectionVersion.find(PROJECTION::PROJECTION_NAME).version,
+      "the stamp did not advance"
+  ensure
+    other&.close
+  end
+
   should "rebuild a projection that was never stamped" do
     ProjectionVersion.where(name: PROJECTION::PROJECTION_NAME).delete_all
 

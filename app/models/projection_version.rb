@@ -38,6 +38,15 @@ class ProjectionVersion < ApplicationRecord
     find(projection_class::PROJECTION_NAME)
   end
 
+  # Raised when an operation gives up waiting for a projection's lock. Nothing
+  # has been reset or stamped by then.
+  class LockUnavailable < StandardError; end
+
+  # How long an operation keeps trying for a projection's lock, and the
+  # longest pause between tries.
+  REBUILD_WAIT = 10.minutes
+  REBUILD_BACKOFF_CAP = 5.seconds
+
   # Serialises every operation that reads or writes a projection's stamp — a
   # rebuild (reset, replay, restamp), the predeploy stale check that decides
   # whether to rebuild, and a Path B promotion — on one session-level
@@ -47,26 +56,54 @@ class ProjectionVersion < ApplicationRecord
   # multi-minute replay is not wrapped in one transaction; the lock is
   # reentrant within a session, so a task may take it around a nested one.
   #
+  # Tries for the lock rather than queueing for it: Postgres makes a later
+  # shared request wait behind a queued exclusive one, so a queued rebuild
+  # would refuse every {.unless_rebuilding} write for as long as it waited.
+  #
   # @param name [String] a `PROJECTION_NAME`
+  # @param tenant [Tenant, nil] the tenant the operation is for, named if it gives up
   # @yield while the lock is held
   # @return [Object] the block's value
-  def self.with_operation_lock(name)
+  # @raise [LockUnavailable] when the lock stays held for {.rebuild_wait}
+  def self.with_operation_lock(name, tenant: nil)
     key = lock_key(name)
-    advisory("pg_advisory_lock", key)
+    acquire_exclusive!(key, name:, tenant:)
+    acquired = true
     yield
   ensure
-    advisory("pg_advisory_unlock", key)
+    advisory("pg_advisory_unlock", key) if acquired
   end
 
   # {.with_operation_lock} on several projections at once, taken in name
   # order, so two callers that each take several cannot deadlock.
   #
   # @param names [Array<String>]
+  # @param tenant [Tenant, nil]
   # @yield while every lock is held
   # @return [Object] the block's value
-  def self.with_operation_locks(names, &block)
-    names.sort.reverse.reduce(block) { |inner, name| -> { with_operation_lock(name, &inner) } }.call
+  def self.with_operation_locks(names, tenant: nil, &block)
+    names.sort.reverse.reduce(block) { |inner, name| -> { with_operation_lock(name, tenant:, &inner) } }.call
   end
+
+  # @return [ActiveSupport::Duration]
+  def self.rebuild_wait = REBUILD_WAIT
+
+  def self.acquire_exclusive!(key, name:, tenant:)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + rebuild_wait.to_f
+    pause = 0.05
+    until advisory("pg_try_advisory_lock", key)
+      remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      if remaining <= 0
+        raise LockUnavailable, "Could not lock #{name} for #{tenant ? "tenant #{tenant.id}" : 'every tenant'} " \
+                               "within #{rebuild_wait.inspect}: another rebuild or a write holds it. " \
+                               "Nothing was reset or stamped. Run it again once that finishes."
+      end
+
+      sleep([ pause, remaining ].min)
+      pause = [ pause * 2, REBUILD_BACKOFF_CAP.to_f ].min
+    end
+  end
+  private_class_method :acquire_exclusive!
 
   # Runs a write that plans from these projections' tables, unless one of
   # them is being rebuilt. A rebuild holds {.with_operation_lock} from its
