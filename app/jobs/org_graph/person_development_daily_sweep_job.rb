@@ -10,6 +10,10 @@
 # cut-over that starts after the probe only makes the next person wait.
 # {PeopleCutover.clear_to_hold?} is a courtesy skip, not the guard.
 #
+# It also tries again to record each person a first sign-in created whose
+# recording gave up during a rebuild (the open +unrecorded_person+ issues);
+# the issue closes once {OrgGraph::RecordSignedInPersonJob} records them.
+#
 # It runs the sweep inline, outside that job's concurrency limit, so it can
 # overlap a post-sync sweep of the same tenant; the second reconcile of a
 # person finds nothing to do.
@@ -20,12 +24,19 @@ class OrgGraph::PersonDevelopmentDailySweepJob < ApplicationJob
   # @return [Hash{String => Hash, Symbol}] tenant id to the sweep's counts, or
   #   :skipped_during_cutover
   def perform
+    record_unrecorded_people
     Tenant.where.not(person_development_fed_at: nil).find_each.to_h do |tenant|
       [ tenant.id, sweep(tenant) ]
     end
   end
 
   private
+
+  def record_unrecorded_people
+    issues = ActsAsTenant.without_tenant { HrisSyncIssue.where(kind: "unrecorded_person").includes(:tenant).to_a }
+    issues.each { OrgGraph::RecordSignedInPersonJob.perform_later(it.tenant, it.person_id) }
+    Rails.logger.info("[OrgGraph::PersonDevelopmentSweep] unrecorded_people_retried=#{issues.size}") if issues.any?
+  end
 
   # One tenant's failure must not stop the others; the next run takes it up.
   def sweep(tenant)

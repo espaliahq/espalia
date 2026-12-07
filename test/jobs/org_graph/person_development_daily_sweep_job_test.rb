@@ -4,6 +4,8 @@ require "test_helper"
 require "fugit"
 
 class OrgGraph::PersonDevelopmentDailySweepJobTest < ActiveSupport::TestCase
+  include ActiveJob::TestHelper
+
   setup do
     @tenant = create(:tenant, person_development_fed_at: Time.current)
     @people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
@@ -51,6 +53,16 @@ class OrgGraph::PersonDevelopmentDailySweepJobTest < ActiveSupport::TestCase
     end
   ensure
     cutover&.close
+  end
+
+  should "try again to record each person whose recording gave up, in any tenant" do
+    other = create(:tenant)
+    stranded = ActsAsTenant.with_tenant(other) { create(:person, tenant: other) }
+    ActsAsTenant.with_tenant(other) { HrisSyncIssue.record_unrecorded_person(person_id: stranded.id) }
+
+    assert_enqueued_with(job: OrgGraph::RecordSignedInPersonJob, args: [ other, stranded.id ]) do
+      OrgGraph::PersonDevelopmentDailySweepJob.perform_now
+    end
   end
 
   should "run every day in production" do
