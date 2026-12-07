@@ -2,10 +2,12 @@
 
 require "test_helper"
 require_relative "../../support/feedback_exchange_records"
+require_relative "../../support/rebuild_lock"
 
 class FeedbackExchange::SyncJobTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
   include FeedbackExchangeRecords
+  include RebuildLock
 
   BASE = "https://chip.example.com/api/feedback-exchange"
 
@@ -46,6 +48,22 @@ class FeedbackExchange::SyncJobTest < ActiveSupport::TestCase
   def run_sync = FeedbackExchange::SyncJob.perform_now(@tenant, client: client)
   def config = @tenant.reload.feedback_exchange_config
   def evidence_id(id) = FeedbackExchange::Importer.evidence_id_for(@tenant.id, "chip", id)
+
+  should "try a page again a minute later, cursor held, while the evidence it feeds is rebuilt" do
+    @feed[nil] = { items: [ exchange_record(id: "a") ], next_cursor: "c1", has_more: false }
+
+    while_rebuilding(@tenant, PersonDevelopment::Projections::EvidenceCollection) do
+      FeedbackExchange::Client.stub(:for, client) do
+        assert_enqueued_with(job: FeedbackExchange::SyncJob, args: [ @tenant ]) { FeedbackExchange::SyncJob.perform_now(@tenant) }
+      end
+    end
+
+    assert_nil config.cursor
+    assert_empty @acks
+    run_sync
+    ActsAsTenant.with_tenant(@tenant) { assert EvidenceItem.exists?(id: evidence_id("a")) }
+    assert_equal "c1", config.cursor
+  end
 
   should "import each page, acknowledge it, then move the cursor" do
     @feed[nil] = { items: [ exchange_record(id: "a") ], next_cursor: "c1", has_more: true }
