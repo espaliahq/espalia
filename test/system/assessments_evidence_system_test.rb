@@ -173,7 +173,7 @@ class AssessmentsEvidenceSystemTest < ApplicationSystemTestCase
           @person.id, @framework_id, @evidence_id,
           capability_stable_id: @cap_stable, level_ordinal: 1,
           source: "self", evidence_type: "project_outcome",
-          content: "Shipped it, see https://example.com/rfc\n\n- **Led** the review",
+          content: "Shipped it, see https://example.com/rfc\n\n- **Led** the review\n\nNext :rocket:\n\n- [ ] Write it up\n- [x] Demo it",
           author_id: @person.id, valence: "demonstrated"
         )
         pd.post_comment(@person.id, @framework_id, SecureRandom.uuid_v7,
@@ -194,6 +194,18 @@ class AssessmentsEvidenceSystemTest < ApplicationSystemTestCase
         assert_no_text "**"
       end
       assert_selector ".md-prose a[href='https://example.com/notes']", text: "the notes"
+    end
+
+    should "show emoji, and task-list boxes in place of bullets" do
+      visit assessment_path(@assignment, capability: @cap_stable, level_ordinal: 1)
+
+      within "#evidence-#{@evidence_id}" do
+        assert_text "Next 🚀"
+        assert_selector "li.task", text: "☐ Write it up"
+        assert_selector "li.task", text: "☑ Demo it"
+        assert_no_selector "input"
+        assert_equal "none", evaluate_script("getComputedStyle(document.querySelector('#evidence-#{@evidence_id} li.task')).listStyleType")
+      end
     end
 
     should "tell the author Markdown works, wired to the field for screen readers" do
