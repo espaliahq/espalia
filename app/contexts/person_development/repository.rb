@@ -32,7 +32,13 @@ class PersonDevelopment::Repository
     tenant = ActsAsTenant.current_tenant
     raise ArgumentError, "No tenant context available" unless tenant
 
-    store = -> { @event_store.with_metadata(tenant_id: tenant.id, person_id: person_id, framework_id: framework_id) { @repository.with_aggregate(PersonDevelopment::Aggregate.new, stream, &block) } }
+    store = lambda do
+      ProjectionVersion.writing_stream(stream) do
+        @event_store.with_metadata(tenant_id: tenant.id, person_id: person_id, framework_id: framework_id) do
+          @repository.with_aggregate(PersonDevelopment::Aggregate.new, stream, &block)
+        end
+      end
+    end
     # An exception opens no transaction of its own, so its handlers and
     # broadcasts run exactly as they did before the refusal existed.
     return store.call if forgotten

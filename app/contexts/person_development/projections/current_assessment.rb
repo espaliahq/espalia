@@ -161,6 +161,42 @@ class PersonDevelopment::Projections::CurrentAssessment
     end
   end
 
+  # Deletes the rows one person-development stream wrote, so a per-stream
+  # rebuild can replay that stream alone. Cycle progress carries no
+  # framework, so its rows are the ones for the cycles the stream's events name.
+  #
+  # @param tenant [Tenant]
+  # @param person_id [String]
+  # @param framework_id [String]
+  # @param events [Array<RubyEventStore::Event>] the stream's handled events
+  def self.reset_stream!(tenant:, person_id:, framework_id:, events:)
+    ActsAsTenant.with_tenant(tenant) do
+      stream_rows = { tenant_id: tenant.id, person_id:, framework_id: }
+      [ PersonFrameworkAssignment, AssessmentLevelRating, AssessmentCycleRoleAlignment, AssessmentExploration ]
+        .each { it.where(stream_rows).delete_all }
+      cycle_ids = events.filter_map { it.data[:cycle_id] }.uniq
+      AssessmentCycleProgress.where(tenant_id: tenant.id, person_id:, cycle_id: cycle_ids).delete_all
+    end
+  end
+
+  # Deletes the rows no person-development stream's events back, as
+  # {.reset!} would, after a per-stream rebuild has replayed every stream.
+  #
+  # @param tenant [Tenant]
+  def self.reset_unbacked!(tenant:)
+    ActsAsTenant.with_tenant(tenant) do
+      [ PersonFrameworkAssignment, AssessmentLevelRating, AssessmentCycleRoleAlignment, AssessmentExploration ].each do |model|
+        table = model.quoted_table_name
+        backed = Projections::Replayer.backed_sql(self, tenant, ids: { person_id: "#{table}.person_id", framework_id: "#{table}.framework_id" })
+        model.where(tenant_id: tenant.id).where.not(backed).delete_all
+      end
+      table = AssessmentCycleProgress.quoted_table_name
+      backed = Projections::Replayer.backed_sql(self, tenant, ids: { person_id: "#{table}.person_id", framework_id: :any },
+                                                              data: { cycle_id: "#{table}.cycle_id" })
+      AssessmentCycleProgress.where(tenant_id: tenant.id).where.not(backed).delete_all
+    end
+  end
+
   # @param event [RubyEventStore::Event]
   def call(event)
     with_tenant(event) do

@@ -40,21 +40,29 @@ module Projections::GlobalReplayer
     counts = Hash.new(0)
     tenant_id_str = tenant.id.to_s
 
-    Projections::Replayer.with_replay_mode do
-      ActsAsTenant.with_tenant(tenant) do
-        # Truncate every projection's read models first. Order doesn't
-        # matter — no projection's `reset!` cascades into another
-        # projection's owned tables. The dispatch loop below recreates
-        # rows in live event order, which is the correct order by
-        # construction.
-        classes.each { |klass| klass.reset!(tenant: tenant) }
+    own_reset, in_transaction = classes.partition { Projections::Replayer::EXCEPTIONS[it::PROJECTION_NAME] == :own_reset }
+    # Outside the transaction: see Projections::Replayer::EXCEPTIONS.
+    own_reset.each { |klass| klass.reset!(tenant: tenant) }
 
-        event_store.read.of_type(all_event_types).in_batches(BATCH_SIZE).each do |event|
-          next unless event.metadata[:tenant_id].to_s == tenant_id_str
+    # One transaction for the tenant, so readers see the old rows until the
+    # new ones commit. A full recovery is rare enough to afford its size.
+    ActiveRecord::Base.transaction do
+      Projections::Replayer.with_replay_mode do
+        ActsAsTenant.with_tenant(tenant) do
+          # Truncate every projection's read models first. Order doesn't
+          # matter — no projection's `reset!` cascades into another
+          # projection's owned tables. The dispatch loop below recreates
+          # rows in live event order, which is the correct order by
+          # construction.
+          in_transaction.each { |klass| klass.reset!(tenant: tenant) }
 
-          dispatch_table[event.class].each do |projection|
-            projection.call(event)
-            counts[projection.class] += 1
+          event_store.read.of_type(all_event_types).in_batches(BATCH_SIZE).each do |event|
+            next unless event.metadata[:tenant_id].to_s == tenant_id_str
+
+            dispatch_table[event.class].each do |projection|
+              projection.call(event)
+              counts[projection.class] += 1
+            end
           end
         end
       end

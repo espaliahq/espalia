@@ -96,11 +96,8 @@ namespace :events do
         total_applied = 0
         tenants.each do |tenant|
           ActsAsTenant.with_tenant(tenant) do
-            puts "[#{tenant.id}] resetting #{name}…"
-            klass.reset!(tenant: tenant)
-
-            puts "[#{tenant.id}] replaying…"
-            applied = Projections::Replayer.replay(projection_class: klass, tenant: tenant)
+            puts "[#{tenant.id}] rebuilding #{name}…"
+            applied = Projections::Replayer.rebuild(projection_class: klass, tenant: tenant)
             total_applied += applied
             puts "[#{tenant.id}] done — #{applied} events"
           end

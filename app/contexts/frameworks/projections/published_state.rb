@@ -116,6 +116,33 @@ class Frameworks::Projections::PublishedState
     end
   end
 
+  # Deletes the rows one framework's stream wrote, so a per-stream rebuild
+  # can replay that stream alone.
+  #
+  # @param tenant [Tenant]
+  # @param framework_id [String]
+  def self.reset_stream!(tenant:, framework_id:, **)
+    ActsAsTenant.with_tenant(tenant) do
+      FrameworkState::Collaborator.where(tenant_id: tenant.id, framework_id:).delete_all
+      FrameworkState::MigrationMapping.where(tenant_id: tenant.id, framework_id:).delete_all
+      FrameworkState::Framework.where(tenant_id: tenant.id, framework_id:).destroy_all
+    end
+  end
+
+  # Deletes the rows no framework stream's events back, as {.reset!} would,
+  # after a per-stream rebuild has replayed every stream.
+  #
+  # @param tenant [Tenant]
+  def self.reset_unbacked!(tenant:)
+    ActsAsTenant.with_tenant(tenant) do
+      [ FrameworkState::Collaborator, FrameworkState::MigrationMapping, FrameworkState::Framework ].each do |model|
+        backed = Projections::Replayer.backed_sql(self, tenant, ids: { framework_id: "#{model.quoted_table_name}.framework_id" })
+        unbacked = model.where(tenant_id: tenant.id).where.not(backed)
+        model == FrameworkState::Framework ? unbacked.destroy_all : unbacked.delete_all
+      end
+    end
+  end
+
   # @param event [RubyEventStore::Event]
   def call(event)
     with_tenant(event) do

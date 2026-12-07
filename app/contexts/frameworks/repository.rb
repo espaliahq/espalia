@@ -137,13 +137,15 @@ class Frameworks::Repository
     result = nil
 
     ActiveRecord::Base.transaction do
-      @event_store.with_metadata(tenant_id: tenant.id) do
-        @repository.with_aggregate(Frameworks::Aggregate.new, stream) do |aggregate|
-          result = block.call(aggregate)
-          # AggregateRoot::Repository#with_aggregate saves events on block
-          # exit. We run the snapshot here so it sees the post-command state
-          # *and* lands in the same outer AR transaction as the event write.
-          snapshot_after(aggregate)
+      ProjectionVersion.writing_stream(stream) do
+        @event_store.with_metadata(tenant_id: tenant.id) do
+          @repository.with_aggregate(Frameworks::Aggregate.new, stream) do |aggregate|
+            result = block.call(aggregate)
+            # AggregateRoot::Repository#with_aggregate saves events on block
+            # exit. We run the snapshot here so it sees the post-command state
+            # *and* lands in the same outer AR transaction as the event write.
+            snapshot_after(aggregate)
+          end
         end
       end
     end
