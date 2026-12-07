@@ -1,0 +1,44 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+class Projections::ExposureCountsTest < ActiveSupport::TestCase
+  setup do
+    @tenant = create(:tenant)
+    ActsAsTenant.with_tenant(@tenant) do
+      @person = create(:person)
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).record_person(@person.id, **OrgGraph::PeopleCutover.row_facts(@person))
+    end
+  end
+
+  test "count a tenant's rows and events for a projection, writing nothing" do
+    counts = assert_no_difference -> { OrgFactPeriod.unscoped.count } do
+      Projections::ExposureCounts.call(names: [ "org_graph/history" ])
+    end
+
+    report = counts.fetch("org_graph/history")
+    row = report[:tenants].find { it.tenant_id == @tenant.id }
+    assert_includes report[:tables], "org_fact_periods"
+    assert_equal OrgFactPeriod.unscoped.where(tenant_id: @tenant.id).count, row.rows
+    assert_operator row.events, :>=, 1
+    assert_not_nil row.last_event_at
+  end
+
+  test "refuse to write while it counts" do
+    error = assert_raises(ActiveRecord::StatementInvalid) do
+      Projections::ExposureCounts.stub(:report, ->(*) { Tenant.create!(name: "x", slug: "x-#{SecureRandom.hex(3)}") }) do
+        Projections::ExposureCounts.call(names: [ "org_graph/history" ])
+      end
+    end
+    assert_match(/read-only transaction/, error.message)
+  end
+
+  test "print counts, ids and timestamps only" do
+    io = StringIO.new
+    Projections::ExposureCounts.render(Projections::ExposureCounts.call(names: [ "org_graph/history" ]), io:)
+
+    assert_match(/^org_graph\/history version=\S+ applied_at=\S+ tables=org_fact_periods$/, io.string)
+    assert_match(/^  tenant=#{@tenant.id} rows=\d+ events=\d+ last_event_at=\S+$/, io.string)
+    assert_no_match(/#{Regexp.escape(@person.name)}/, io.string)
+  end
+end
