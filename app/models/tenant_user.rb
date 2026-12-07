@@ -132,7 +132,8 @@ class TenantUser < ApplicationRecord
   # A refused recording is reported and the link kept, so it never fails a
   # sign-in. The row keeps its values, since a rebuild leaves anyone with no
   # stream alone, and the next HRIS sync records a person it supplies. One a
-  # rebuild refused is recorded by a job once the rebuild ends.
+  # rebuild refused is recorded by a job once the rebuild ends, queued only
+  # once the sign-in commits, as the queue keeps its own database.
   def record_in_org_graph(person)
     transaction(requires_new: true) do
       next if Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person.id, tenant: tenant)).first
@@ -141,7 +142,9 @@ class TenantUser < ApplicationRecord
         .record_person(person.id, **OrgGraph::PeopleCutover.row_facts(person))
     end
   rescue ProjectionVersion::Rebuilding
-    Rails.error.handle(context: { tenant_id: tenant.id, person_id: person.id }) { OrgGraph::RecordSignedInPersonJob.perform_later(tenant, person.id) }
+    ActiveRecord.after_all_transactions_commit do
+      Rails.error.handle(context: { tenant_id: tenant.id, person_id: person.id }) { OrgGraph::RecordSignedInPersonJob.perform_later(tenant, person.id) }
+    end
   rescue StandardError => e
     Rails.error.report(e, handled: true, context: { tenant_id: tenant.id, person_id: person.id })
   end

@@ -148,6 +148,18 @@ class TenantUserTest < ActiveSupport::TestCase
       assert_kind_of OrgGraph::Events::PersonRecorded, person_stream(person).sole
     end
 
+    should "queue no retry for a first sign-in during a history rebuild that rolls back" do
+      @tenant.update!(org_graph_people_projected_at: Time.current)
+
+      @tenant_user.stub(:link_to!, ->(*, **) { raise "the link failed" }) do
+        while_rebuilding(@tenant, OrgGraph::Projections::History) do
+          assert_raises(RuntimeError) { @tenant_user.ensure_person! }
+        end
+      end
+
+      assert_no_enqueued_jobs only: OrgGraph::RecordSignedInPersonJob
+    end
+
     should "let a first sign-in during a history rebuild through, reporting a retry it can't queue" do
       @tenant.update!(org_graph_people_projected_at: Time.current)
 
