@@ -23,7 +23,13 @@ module Projections::RebuildReaders
   # @param events [Enumerable<RubyEventStore::Event>]
   # @return [Array<String>] the `PROJECTION_NAME`s that read any of them, sorted
   def self.for(events)
-    events.flat_map { by_event.fetch(it.class, []) }.uniq.sort
+    of(events.map(&:class))
+  end
+
+  # @param event_classes [Enumerable<Class>]
+  # @return [Array<String>] the `PROJECTION_NAME`s that read any of those types, sorted
+  def self.of(event_classes)
+    event_classes.flat_map { by_event.fetch(it, []) }.uniq.sort
   end
 
   # @return [Hash{Class => Array<String>}]

@@ -110,6 +110,20 @@ class Evidence::SuggestPlacementsJobTest < ActiveJob::TestCase
     assert_equal [ [ @ownership.stable_id, 3 ] ], suggestions_for(item).map(&:cell)
   end
 
+  should "wait out a rebuild of the suggestions it stores without asking the model" do
+    item = record_peer_feedback
+    fake = with_fake_suggestion_model(proposals: [ proposal(@ownership) ]) do |model|
+      while_rebuilding(@tenant, PersonDevelopment::Projections::EvidenceSuggestions) { Evidence::SuggestPlacementsJob.perform_now(item.id) }
+      assert_empty model.prompts
+      assert_enqueued_jobs 1, only: Evidence::SuggestPlacementsJob
+
+      perform_enqueued_jobs
+    end
+
+    assert_equal 1, fake.prompts.size
+    assert_equal [ [ @ownership.stable_id, 3 ] ], suggestions_for(item).map(&:cell)
+  end
+
   should "run again when a rebuild starts while the model is answering" do
     item = record_peer_feedback
     refusals = 0

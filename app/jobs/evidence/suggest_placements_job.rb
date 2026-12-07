@@ -94,9 +94,14 @@ class Evidence::SuggestPlacementsJob < ApplicationJob
     after_generate(item)
   end
 
+  STORES = [ PersonDevelopment::Events::EvidencePlacementSuggestionsSuperseded, PersonDevelopment::Events::EvidencePlacementSuggested ].freeze
+  private_constant :STORES
+
   def refuse_while_rebuilding!(item)
     stream = EventStreamNaming.person_development_stream(item.person_id, item.framework_id, tenant: item.tenant)
-    ProjectionVersion.writing_stream(stream, what: "This assessment") { }
+    ProjectionVersion.writing_stream(stream, what: "This assessment") do
+      ProjectionVersion.unless_rebuilding(*Projections::RebuildReaders.of(STORES), message: "This assessment is being rebuilt.") { }
+    end
   end
 
   # Feedback an HRIS sync or a system job wrote carries no one's judgement to
