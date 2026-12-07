@@ -48,7 +48,7 @@ class Frameworks::PublishVersionJob < ApplicationJob
       rescue ProjectionVersion::Rebuilding
         return try_again_later(publication) if executions < RETRY_ATTEMPTS
 
-        publication.update!(status: :failed, error_message: "A rebuild kept this framework busy for an hour, so nothing was published. Publish again.")
+        publication.update!(status: :failed, error_message: "A rebuild kept this publish waiting for an hour, so nothing was published. Publish again.")
       rescue Pundit::NotAuthorizedError
         publication.update!(status: :failed, error_message: "You no longer have permission to publish this framework.")
       rescue RuntimeError => e
