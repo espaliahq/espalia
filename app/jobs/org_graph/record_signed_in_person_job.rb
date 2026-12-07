@@ -1,0 +1,49 @@
+# frozen_string_literal: true
+
+# Records in the Org Graph a person a first sign-in created while a rebuild
+# refused it ({TenantUser#ensure_person!}). The sign-in itself went ahead;
+# this tries each minute until the rebuild ends. It does nothing for a person
+# already recorded, so a sync or a second try that got there first wins.
+#
+# @example
+#   OrgGraph::RecordSignedInPersonJob.perform_later(tenant, person_id)
+class OrgGraph::RecordSignedInPersonJob < ApplicationJob
+  queue_as :default
+  # An hour of tries, six times the longest a rebuild waits for its lock.
+  RETRY_ATTEMPTS = 60
+
+  retry_on ProjectionVersion::Rebuilding, wait: 1.minute, attempts: RETRY_ATTEMPTS do |job, error|
+    tenant, person_id = job.arguments
+    ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.record_unrecorded_person(person_id:) }
+    Rails.error.report(error, context: { tenant_id: tenant.id, person_id:, job: job.class.name })
+  end
+
+  # @param tenant [Tenant]
+  # @param person_id [String]
+  # @return [void]
+  # @raise [ProjectionVersion::Rebuilding] while a table the recording feeds rebuilds
+  def perform(tenant, person_id)
+    ActsAsTenant.with_tenant(tenant) do
+      AuditMetadata.with(acting_via: :system, correlation_id: job_id) do
+        AuditMetadata.wrap_event_store do
+          ActiveRecord::Base.transaction do
+            repository = OrgGraph::Repository.new
+            repository.lock_structure(shared: true)
+            repository.lock_person(person_id)
+            record(person_id) unless repository.load_person(person_id).recorded?
+          end
+          HrisSyncIssue.remove_unrecorded_person(person_id)
+        end
+      end
+    end
+  end
+
+  private
+
+  def record(person_id)
+    person = Person.find_by(id: person_id, forgotten_at: nil) or return
+
+    OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      .record_person(person.id, **OrgGraph::PeopleCutover.row_facts(person))
+  end
+end

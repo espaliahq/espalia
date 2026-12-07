@@ -2,9 +2,12 @@
 
 require "test_helper"
 require_relative "../support/advisory_lock_spy"
+require_relative "../support/rebuild_lock"
 
 class TenantUserTest < ActiveSupport::TestCase
   include AdvisoryLockSpy
+  include RebuildLock
+  include ActiveJob::TestHelper
   setup do
     @tenant = create(:tenant)
     @user = create(:user)
@@ -128,6 +131,21 @@ class TenantUserTest < ActiveSupport::TestCase
 
       assert_kind_of OrgGraph::Events::PersonRecorded, recorded
       assert_equal [ "espalia", "employed" ], recorded.data.values_at(:provider, :employment_status)
+    end
+
+    should "let a first sign-in during a history rebuild through, then record the person once after it" do
+      @tenant.update!(org_graph_people_projected_at: Time.current)
+
+      person = while_rebuilding(@tenant, OrgGraph::Projections::History) do
+        @tenant_user.ensure_person!.tap { assert_empty person_stream(it) }
+      end
+
+      assert_equal person.id, @tenant_user.reload.person_id
+      assert_enqueued_jobs 1, only: OrgGraph::RecordSignedInPersonJob
+      2.times { perform_enqueued_jobs(only: OrgGraph::RecordSignedInPersonJob) { OrgGraph::RecordSignedInPersonJob.perform_later(@tenant, person.id) } }
+      perform_enqueued_jobs(only: OrgGraph::RecordSignedInPersonJob)
+
+      assert_kind_of OrgGraph::Events::PersonRecorded, person_stream(person).sole
     end
 
     context "for an existing person in a cut-over tenant" do
