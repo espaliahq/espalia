@@ -203,10 +203,10 @@ class AssessmentsEvidenceSystemTest < ApplicationSystemTestCase
         assert_text "Next 🚀"
         assert_selector "li.task", text: "☐ Write it up"
         assert_selector "li.task", text: "☑ Demo it"
-        assert_no_selector "input"
+        assert_no_selector ".md-prose input", visible: :all
         assert_selector "ol > li.task", text: "☑ Ship it"
-        assert_equal "none", evaluate_script("getComputedStyle(document.querySelector('#evidence-#{@evidence_id} ul > li.task')).listStyleType")
-        assert_equal "decimal", evaluate_script("getComputedStyle(document.querySelector('#evidence-#{@evidence_id} ol > li.task')).listStyleType")
+        assert_equal "none", list_style_of(find("ul > li.task", match: :first))
+        assert_equal "decimal", list_style_of(find("ol > li.task"))
       end
     end
 
@@ -331,5 +331,11 @@ class AssessmentsEvidenceSystemTest < ApplicationSystemTestCase
       assert chip.has_no_css?("[data-glyph='comment']", wait: 1),
         "did not expect a comment glyph on a cell without comments"
     end
+  end
+
+  private
+
+  def list_style_of(element)
+    evaluate_script("getComputedStyle(arguments[0]).listStyleType", element)
   end
 end
