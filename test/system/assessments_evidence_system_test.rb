@@ -173,7 +173,7 @@ class AssessmentsEvidenceSystemTest < ApplicationSystemTestCase
           @person.id, @framework_id, @evidence_id,
           capability_stable_id: @cap_stable, level_ordinal: 1,
           source: "self", evidence_type: "project_outcome",
-          content: "Shipped it, see https://example.com/rfc\n\n- **Led** the review\n\nNext :rocket:\n\n- [ ] Write it up\n- [x] Demo it",
+          content: "Shipped it, see https://example.com/rfc\n\n- **Led** the review\n\nNext :rocket:\n\n- [ ] Write it up\n- [x] Demo it\n\nThen\n\n1. [x] Ship it",
           author_id: @person.id, valence: "demonstrated"
         )
         pd.post_comment(@person.id, @framework_id, SecureRandom.uuid_v7,
@@ -196,7 +196,7 @@ class AssessmentsEvidenceSystemTest < ApplicationSystemTestCase
       assert_selector ".md-prose a[href='https://example.com/notes']", text: "the notes"
     end
 
-    should "show emoji, and task-list boxes in place of bullets" do
+    should "show emoji, and task-list boxes in place of bullets but beside numbers" do
       visit assessment_path(@assignment, capability: @cap_stable, level_ordinal: 1)
 
       within "#evidence-#{@evidence_id}" do
@@ -204,7 +204,9 @@ class AssessmentsEvidenceSystemTest < ApplicationSystemTestCase
         assert_selector "li.task", text: "☐ Write it up"
         assert_selector "li.task", text: "☑ Demo it"
         assert_no_selector "input"
-        assert_equal "none", evaluate_script("getComputedStyle(document.querySelector('#evidence-#{@evidence_id} li.task')).listStyleType")
+        assert_selector "ol > li.task", text: "☑ Ship it"
+        assert_equal "none", evaluate_script("getComputedStyle(document.querySelector('#evidence-#{@evidence_id} ul > li.task')).listStyleType")
+        assert_equal "decimal", evaluate_script("getComputedStyle(document.querySelector('#evidence-#{@evidence_id} ol > li.task')).listStyleType")
       end
     end
 
