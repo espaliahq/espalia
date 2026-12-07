@@ -155,17 +155,9 @@ class CalibrationSessions::EvidenceWall
     author_id == manager_ids[person_id] ? "manager" : "peer"
   end
 
-  # Recorded reporting manager per population member (live fallback),
-  # resolved in two batched queries rather than per item.
+  # Reporting manager per population member, batched rather than per item.
   def manager_ids
-    @manager_ids ||= begin
-      recorded = RecordedReportingManager
-        .for_framework(@session.framework_id)
-        .where(person_id: calibrant_ids)
-        .pluck(:person_id, :manager_id).to_h
-      live = Person.where(id: calibrant_ids - recorded.keys).pluck(:id, :manager_id).to_h
-      recorded.merge(live)
-    end
+    @manager_ids ||= RecordedReportingManager.effective_manager_ids_for(calibrant_ids, @session.framework_id)
   end
 
   def person_names

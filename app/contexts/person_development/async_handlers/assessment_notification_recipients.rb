@@ -7,13 +7,12 @@
 module PersonDevelopment::AsyncHandlers::AssessmentNotificationRecipients
   private
 
-  # The recorded reporting manager (falling back to the live org chart when
-  # nothing is recorded yet) plus active rating delegates.
+  # The reporting manager ({RecordedReportingManager.effective_manager_id_for})
+  # plus active rating delegates.
   #
   # @return [Array<String>] person ids
   def manager_side_ids_for(person_id, framework_id)
-    manager_id = RecordedReportingManager.manager_id_for(person_id, framework_id) ||
-                 Person.where(id: person_id).pick(:manager_id)
+    manager_id = RecordedReportingManager.effective_manager_id_for(person_id, framework_id)
     delegate_ids = ManagerAssessmentDelegation.active
       .for_person(person_id)
       .for_framework(framework_id)

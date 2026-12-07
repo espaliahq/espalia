@@ -688,7 +688,12 @@ the response lands pre-linked to it.
   repoints the `#request-candidates` frame
   ([RequestCandidatesFrame](../../../app/views/evidence/request_candidates_frame.rb));
   selection is client-side (chips + `requestee_ids[]` hidden inputs). People with a
-  **pending request on the cell are greyed "Asked"** and can't be re-selected.
+  **pending request on the cell that the asker may read** (`EvidenceRequest.visible_to`,
+  the rule behind `EvidenceRequestPolicy#show?`) **are greyed "Asked"** and can't be
+  re-selected. A request the asker may not read greys no one, so the form never shows
+  it exists; the second ask goes out alongside it. The calibration request refuses on
+  the same rule, so a facilitator who may not read another pending request on the cell
+  asks in parallel, and the requestee can then hold two asks on it.
   The **assessee themselves is a valid recipient** (surfaced as the first
   suggestion, relation `assessee`) — a manager can nudge their report for more
   evidence; only the **requester** (you) is excluded (asking yourself is
@@ -834,7 +839,7 @@ specific — reply beats the generic kinds):
 |---|---|---|
 | Reply | The parent comment's author | `comment_reply` |
 | Comment by anyone ≠ assessee | The assessee | `assessment_commented` |
-| Comment by the assessee | The **recorded reporting manager** (live `Person.manager_id` fallback) **+ active rating delegates** | `team_assessment_commented` |
+| Comment by the assessee | The **recorded reporting manager** (live `Person.manager_id` fallback only while none was ever recorded) **+ active rating delegates** | `team_assessment_commented` |
 
 Edits and deletes stay silent (the thread shows them). Skip-level ancestors
 and tenant admins can read threads but get no pings — observers, not parties.

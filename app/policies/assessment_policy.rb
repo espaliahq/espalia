@@ -268,9 +268,10 @@ class AssessmentPolicy < ApplicationPolicy
   #
   # Recorded-authoritative: reads the reporting manager captured on the
   # PersonDevelopment stream ({RecordedReportingManager}). Falls back to the
-  # live `Person.manager_id` only when nothing has been recorded yet (manual /
-  # non-HRIS tenant, or pre-backfill), so those tenants keep working. The
-  # recorded manager holds it while employed and remembered
+  # live `Person.manager_id` only when the stream has never recorded one
+  # (manual / non-HRIS tenant, or pre-backfill), so those tenants keep
+  # working; an assessment recorded as having no manager gives the right to
+  # nobody. The recorded manager holds it while employed and remembered
   # ({RecordedRaterRead.still_here?}).
   #
   # Alignment-related actions remain manager-only (a 1:1 conversation);
@@ -279,12 +280,17 @@ class AssessmentPolicy < ApplicationPolicy
   # @return [Boolean]
   def manages_assessee?
     return false unless person.present?
+    return @manages_assessee if defined?(@manages_assessee)
 
-    recorded = RecordedReportingManager.manager_id_for(record.person_id, record.framework_id)
-    return recorded == person.id && RecordedRaterRead.still_here?(person) if recorded.present?
-
-    assessee = Person.find_by(id: record.person_id)
-    assessee&.manager_id == person.id
+    recorded = RecordedReportingManager.recorded_manager_ids_for(
+      [ record.person_id ], record.framework_id, tenant: ActsAsTenant.current_tenant || record.tenant
+    )
+    @manages_assessee =
+      if recorded.key?(record.person_id)
+        recorded[record.person_id] == person.id && RecordedRaterRead.still_here?(person)
+      else
+        Person.where(id: record.person_id).pick(:manager_id) == person.id
+      end
   end
 
   # The current user's person holds an active manager-rating delegation for

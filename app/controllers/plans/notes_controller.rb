@@ -6,6 +6,7 @@
 # on the plan's page; a viewer is refused.
 class Plans::NotesController < ApplicationController
   include Plans::MapEditing
+  include PlainParam
 
   # PATCH /planning/:plan_id/notes/:id, the id being the change's event_id
   def update
@@ -25,5 +26,5 @@ class Plans::NotesController < ApplicationController
   def typed(text) = text&.gsub("\r\n", "\n")
 
   # The scenario shown, which an inherited change's note is not written on.
-  def back_to_tab = changes_plan_path(plan_id, scenario: params[:shown].presence)
+  def back_to_tab = changes_plan_path(plan_id, scenario: plain_param(:shown))
 end

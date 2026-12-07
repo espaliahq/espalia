@@ -67,6 +67,16 @@ class PersonDevelopment::AsyncHandlers::ExplorationNotifierTest < ActiveSupport:
     assert_empty @delegate_user.notifications.reload
   end
 
+  should "tell no manager when a delegate shares it on an assessment recorded as having none" do
+    @handler.record_reporting_manager(@person.id, @fx.framework_id, SecureRandom.uuid_v7)
+    @handler.clear_reporting_manager(@person.id, @fx.framework_id)
+
+    perform_enqueued_jobs { start(by: @delegate) }
+
+    assert_equal 1, @user.notifications.reload.size
+    assert_empty @manager_user.notifications.reload
+  end
+
   should "tell the other party when it closes, with the outcome" do
     id = start(by: @person)
     perform_enqueued_jobs do

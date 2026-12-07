@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/recorded_manager_helpers"
 
 class CalibrationSessions::PersonCardTest < ActiveSupport::TestCase
+  include RecordedManagerHelpers
+
   setup do
     @tenant = create(:tenant)
     ActsAsTenant.current_tenant = @tenant
@@ -215,6 +218,13 @@ class CalibrationSessions::PersonCardTest < ActiveSupport::TestCase
     link_evidence(author: @em, content: "Still the recorded manager.")
 
     assert_equal "manager", cards.for(@report.id)[:evidence].first[:relation]
+  end
+
+  should "label the row's manager a peer once the person is recorded as having no manager" do
+    record_manager(@report, @framework_id, nil)
+    link_evidence(author: @em, content: "Ivy led the migration.")
+
+    assert_equal "peer", cards.for(@report.id)[:evidence].sole[:relation]
   end
 
   should "omit withdrawn items, removed links, and evidence linked at another level" do

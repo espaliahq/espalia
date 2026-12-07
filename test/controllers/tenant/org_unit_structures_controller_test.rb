@@ -34,11 +34,11 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
   end
 
   should "open the move step when the parent or date isn't a plain value" do
-    [ { x: "y" }, [ "zz9" ] ].each do |value|
+    [ { x: "y" }, [ "zz.9" ] ].each do |value|
       get new_tenant_org_unit_structure_move_path(@org[:platform]), params: { parent_id: value, on: value }
 
       assert_response :success
-      assert_not_includes response.body, "zz9"
+      assert_not_includes response.body, "zz.9"
     end
   end
 
@@ -60,7 +60,7 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
   end
 
   should "refuse a move whose date isn't a plain value, and leave the unit where it is" do
-    [ { x: "y" }, [ "zz9" ] ].each do |value|
+    [ { x: "y" }, [ "zz.9" ] ].each do |value|
       post tenant_org_unit_structure_move_path(@org[:platform]), params: { parent_id: @org[:checkout], effective_on: value }
 
       assert_redirected_to new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout])
@@ -72,7 +72,7 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
   should "send a move whose parent isn't a plain value back to the unit, not to a move to the top" do
     declare_fresh(:checkout, { @org[:squad] => "Group" })
 
-    [ { x: "y" }, [ "zz9" ] ].each do |value|
+    [ { x: "y" }, [ "zz.9" ] ].each do |value|
       post tenant_org_unit_structure_move_path(@org[:payments]), params: { parent_id: value }
 
       assert_redirected_to edit_tenant_org_unit_path(@org[:payments])

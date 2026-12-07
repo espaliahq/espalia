@@ -6,6 +6,8 @@
 # list. This is the surface notifications link to: `item` and
 # `evidence_request` find the conversation holding what a link names.
 class EvidenceHubController < ApplicationController
+  include PlainParam
+
   # A thread shows its latest messages; `?all=1` shows the rest.
   THREAD_LIMIT = 40
 
@@ -28,17 +30,17 @@ class EvidenceHubController < ApplicationController
     selected, partner = selected_conversation(conversations)
     shown = shown_messages(selected)
     new_keys = Set.new
-    if params[:person_id] && selected
+    if plain_param(:person_id) && selected
       new_keys = shown.select { |m| reads.unread?(m) }.flat_map(&:read_keys).to_set
       reads.mark_read!(shown) unless impersonating? || prefetch?
     end
 
     render Views::Evidence::HubView.new(
       conversations: conversations, reads: reads, selected: selected, partner: partner,
-      explicit: params[:person_id].present?, new_keys: new_keys,
+      explicit: plain_param(:person_id).present?, new_keys: new_keys,
       thread: thread_details(conversations, shown, (selected&.messages&.size || 0) - shown.size, partner),
       needs: needs_you(conversations),
-      open_give_step: params[:give].present? || draft.present?, draft: draft,
+      open_give_step: plain_param(:give).present? || draft.present?, draft: draft,
       user: current_user, current_tenant: ActsAsTenant.current_tenant, tenants: current_user_tenants
     )
   end
@@ -69,7 +71,7 @@ class EvidenceHubController < ApplicationController
   # The route's group for a thread, or `?view=` on the page itself; else a
   # manager's reports (About me under My feedback), anyone else's people.
   def group_for(conversations)
-    asked = params[:group] || params[:view]
+    asked = plain_param(:group) || plain_param(:view)
     Evidence::Conversations::GROUPS.include?(asked) ? asked : conversations.default_group
   end
 
@@ -84,9 +86,9 @@ class EvidenceHubController < ApplicationController
   #
   # @return [Array(Evidence::Conversations::Conversation, Person)]
   def selected_conversation(conversations)
-    if params[:person_id]
-      convo = conversations.find(params[:person_id])
-      person = conversations.people[params[:person_id]] || Person.find_by(id: params[:person_id])
+    if plain_param(:person_id)
+      convo = conversations.find(plain_param(:person_id))
+      person = conversations.people[plain_param(:person_id)] || Person.find_by(id: plain_param(:person_id))
       raise ActiveRecord::RecordNotFound, "No such person" if person.nil?
 
       [ convo, person ]
@@ -126,7 +128,7 @@ class EvidenceHubController < ApplicationController
   # a scope it is a subject in, else to the person's thread; a person thread
   # to a scope that lists it.
   def misplaced_thread_path(conversations)
-    person_id = params[:person_id]
+    person_id = plain_param(:person_id)
     return if person_id.blank?
 
     query = request.query_parameters.symbolize_keys
@@ -214,7 +216,7 @@ class EvidenceHubController < ApplicationController
   def scope_paths(conversations)
     Evidence::Conversations::SCOPES.index_with do |scope|
       if keeps_thread?(conversations, scope)
-        page_path(request.path, view: params[:view], place: place_for(scope))
+        page_path(request.path, view: plain_param(:view), place: place_for(scope))
       else
         page_path(evidence_hub_path, view: conversations.group, place: place_for(scope))
       end
@@ -225,7 +227,7 @@ class EvidenceHubController < ApplicationController
   # group only gains threads as the scope widens, and a person with no thread
   # yet opens anywhere.
   def keeps_thread?(conversations, scope)
-    person_id = params[:person_id]
+    person_id = plain_param(:person_id)
     return true if person_id.blank? || scope == conversations.scope
 
     other = conversations_in(scope)
@@ -255,7 +257,7 @@ class EvidenceHubController < ApplicationController
   # The thread's latest messages, or all of them for `?all=1`.
   def shown_messages(selected)
     messages = selected&.messages || []
-    params[:all].present? ? messages : messages.last(THREAD_LIMIT)
+    plain_param(:all) ? messages : messages.last(THREAD_LIMIT)
   end
 
   def thread_details(conversations, shown, hidden_count, partner)
@@ -386,7 +388,7 @@ class EvidenceHubController < ApplicationController
   def draft
     return @draft if defined?(@draft)
 
-    @draft = FeedbackDraft.open_for(token: params[:draft], email: current_user.email)
+    @draft = FeedbackDraft.open_for(token: plain_param(:draft), email: current_user.email)
   end
 
   def current_user_tenants

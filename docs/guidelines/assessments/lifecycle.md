@@ -13,7 +13,8 @@ defense-in-depth domain invariant, in the PersonDevelopment aggregate — see
 
 - **Who is the manager** is recorded-authoritative: `RecordedReportingManager`
   (an event-sourced fact on the stream) is the source, with a live
-  `Person.manager_id` fallback when nothing is recorded.
+  `Person.manager_id` fallback only while the stream has never recorded one.
+  An assessment recorded as having no manager has none.
 - **Delegate's experience** — the delegate sees the report in their index
   ("Team Assessments", unioned by active delegation) and opens the same
   `ManagerShowView`; they record manager ratings normally and see alignment
