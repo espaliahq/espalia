@@ -143,7 +143,9 @@ class TenantUser < ApplicationRecord
     end
   rescue ProjectionVersion::Rebuilding
     ActiveRecord.after_all_transactions_commit do
-      Rails.error.handle(context: { tenant_id: tenant.id, person_id: person.id }) { OrgGraph::RecordSignedInPersonJob.perform_later(tenant, person.id) }
+      Rails.error.handle(context: { tenant_id: tenant.id, person_id: person.id }) do
+        OrgGraph::RecordSignedInPersonJob.perform_later(tenant, person.id) { |job| raise job.enqueue_error if job.enqueue_error }
+      end
     end
   rescue StandardError => e
     Rails.error.report(e, handled: true, context: { tenant_id: tenant.id, person_id: person.id })
