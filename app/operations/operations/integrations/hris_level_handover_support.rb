@@ -28,8 +28,9 @@ module Operations::Integrations::HrisLevelHandoverSupport
     raise Operations::Base::ParameterError, "The HRIS refused the stored credentials."
   rescue Hris::Hibob::Errors::RateLimitError
     raise Operations::Base::ParameterError, "The HRIS is limiting requests just now. Try again in a minute."
-  rescue RuntimeError => e
-    # The Org Graph aggregates refuse a change with a RuntimeError that says why.
+  rescue ArgumentError, RuntimeError => e
+    raise unless Operations::OrgGraph::SourceSupport::REFUSALS.include?(e.class)
+
     raise Operations::Base::ParameterError, e.message
   end
 

@@ -143,9 +143,10 @@ class Operations::CalibrationSessions::RequestEvidence < Operations::Base
   # The assessment surface greys out a requestee with a pending ask on this
   # exact cell rather than re-asking; the domain deliberately allows
   # parallel requests, so the friendly block lives here — same rule, same
-  # wording surface (RequestCandidates#already_requested).
+  # wording surface (RequestCandidates#already_requested). Only a request the
+  # caller may read refuses, so the refusal never tells them one exists.
   def ensure_not_already_pending!
-    pending = EvidenceRequest.where(
+    pending = EvidenceRequest.visible_to(context.person).where(
       person_id: params[:person_id],
       requestee_person_id: params[:requestee_person_id],
       capability_stable_id: params[:capability_stable_id],
@@ -155,7 +156,7 @@ class Operations::CalibrationSessions::RequestEvidence < Operations::Base
     return unless pending
 
     raise Operations::Base::ParameterError,
-          "they already have a pending request on this behaviour — nudge that one instead"
+          "they already have a pending request on this behaviour"
   end
 
   # Best-effort undo of a request whose session provenance lost the race.

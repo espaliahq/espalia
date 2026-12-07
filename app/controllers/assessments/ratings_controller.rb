@@ -36,7 +36,7 @@ class Assessments::RatingsController < ApplicationController
       rationale: "Updated during self-assessment",
       clear: rating_params[:clear].presence,
       confirm: rating_params[:confirm].presence,
-      as_role_id: params[:as_role].presence
+      as_role_id: params[:as_role].then { it.is_a?(String) ? it.presence : it }
     })
     begin
       operation.call

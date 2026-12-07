@@ -125,6 +125,58 @@ class Operations::CalibrationSessions::RequestEvidenceTest < ActiveSupport::Test
     end
   end
 
+  context "a pending request on the same cell made by someone else" do
+    setup do
+      @others = ->(requested_by) {
+        EvidenceRequest.create!(
+          id: SecureRandom.uuid_v7, tenant: @tenant, person_id: @report.id, framework_id: @framework_id,
+          requested_by_id: requested_by.id, requestee_person_id: @peer.id,
+          capability_stable_id: @cap_stable, level_ordinal: 4, status: "pending", requested_at: Time.current
+        )
+      }
+    end
+
+    should "ask in parallel when the facilitator may not read that request" do
+      @others.call(@em)
+
+      request!
+
+      assert_equal [ @em.id, @dept_head.id ].sort,
+                   EvidenceRequest.pending.where(person_id: @report.id, requestee_person_id: @peer.id,
+                                                 capability_stable_id: @cap_stable, level_ordinal: 4)
+                                  .pluck(:requested_by_id).sort
+    end
+
+    should "refuse when the request is one the assessee made about themselves, which the line above may read" do
+      @others.call(@report)
+
+      error = assert_raises(Operations::Base::ParameterError) { request! }
+
+      assert_equal "they already have a pending request on this behaviour", error.message
+    end
+
+    should "give the same answers over MCP" do
+      call = -> {
+        payload = { "jsonrpc" => "2.0", "id" => 1, "method" => "tools/call",
+                    "params" => { "name" => "calibration_sessions_request_evidence",
+                                  "arguments" => { "session_id" => @session_id, "person_id" => @report.id,
+                                                   "requestee_person_id" => @peer.id,
+                                                   "capability_stable_id" => @cap_stable, "level_ordinal" => 4 } } }
+        Mcp::RequestHandler.new(context: @facilitator_context, scopes: [ "read", "write" ]).call(payload)
+      }
+      @others.call(@em)
+
+      assert_nil call.call[:error]
+      assert_equal 2, EvidenceRequest.where(person_id: @report.id, requestee_person_id: @peer.id).count
+
+      EvidenceRequest.where(person_id: @report.id).delete_all
+      @others.call(@report)
+
+      assert_equal(-32602, call.call.dig(:error, :code))
+      assert_equal 1, EvidenceRequest.where(person_id: @report.id).count
+    end
+  end
+
   context "the two-stream race" do
     should "cancel the committed request when the provenance write loses" do
       # The only surviving race: the session closes between the pre-check

@@ -38,7 +38,7 @@ class CalibrationSessions::NotesController < ApplicationController
   # rides along either way so the new entry lands somewhere visible even if
   # the room had the panel closed.
   def return_path(session_record)
-    if params[:from] == "drill_in" && params[:capability_stable_id].present?
+    if params[:from] == "drill_in" && plain_param(:capability_stable_id)
       drill_in_return_path(session_record, person_id: params[:person].presence,
                                            extra: { activity: "open" })
     else

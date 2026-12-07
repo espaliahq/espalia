@@ -77,6 +77,15 @@ class PersonDevelopment::AsyncHandlers::CommentNotifierTest < ActiveSupport::Tes
       assert_equal 1, recorded_user.notifications.reload.size
       assert_empty @manager_user.notifications.reload
     end
+
+    should "notify no manager once the assessment is recorded as having none" do
+      @handler.record_reporting_manager(@assessee.id, @framework_id, SecureRandom.uuid_v7)
+      @handler.clear_reporting_manager(@assessee.id, @framework_id)
+
+      perform_enqueued_jobs { post!(author: @assessee) }
+
+      assert_empty @manager_user.notifications.reload
+    end
   end
 
   context "someone else comments" do

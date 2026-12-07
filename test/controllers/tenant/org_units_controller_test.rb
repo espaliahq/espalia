@@ -97,19 +97,19 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
 
     should "open the drawer, a step and the search when the date or search isn't a plain value" do
       unit = @org[:checkout]
-      [ { x: "y" }, [ "zz9" ] ].each do |value|
+      [ { x: "y" }, [ "zz.9" ] ].each do |value|
         [ edit_tenant_org_unit_path(unit), new_tenant_org_unit_merge_path(unit), candidates_tenant_org_unit_path(unit) ].each do |path|
           get path, params: { on: value, effective_on: value, q: value }
 
           assert_response :success
-          assert_not_includes response.body, "zz9"
+          assert_not_includes response.body, "zz.9"
         end
       end
     end
 
     should "refuse to add a member whose date or allocation isn't a plain value, and add no one" do
       unit = @org[:checkout]
-      [ { x: "y" }, [ "zz9" ] ].product(%i[effective_on allocation]).each do |value, key|
+      [ { x: "y" }, [ "zz.9" ] ].product(%i[effective_on allocation]).each do |value, key|
         post tenant_org_unit_members_path(unit), params: { person_ids: [ @org[:ezra].id ], key => value }
 
         assert_redirected_to edit_tenant_org_unit_path(unit)
