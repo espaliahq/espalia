@@ -132,6 +132,41 @@ class Tenant::FeedbackExportsControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    context "with a nested or repeated query value (#735)" do
+      poisons = [ { x: "y" }, [ "zz9" ] ]
+
+      should "pick the newest cycle, as though none were asked for" do
+        poisons.each do |cycle_id|
+          get new_tenant_feedback_export_path(cycle_id:)
+          assert_response :success
+          assert_select "select#feedback-export-cycle option[selected][value=?]", @cycle.cycle_id
+        end
+      end
+
+      should "send an HTML request to the picker with no cycle" do
+        poisons.each do |cycle_id|
+          get tenant_feedback_exports_path(cycle_id:)
+          assert_redirected_to new_tenant_feedback_export_path
+        end
+      end
+
+      should "ask for a cycle rather than export one" do
+        poisons.each do |cycle_id|
+          get tenant_feedback_exports_path(format: :csv, cycle_id:)
+          assert_redirected_to new_tenant_feedback_export_path
+          assert_equal "Choose a cycle to export.", flash[:alert]
+        end
+      end
+
+      should "refuse a month or withdrawn choice and keep the cycle" do
+        poisons.product(%i[month include_withdrawn]).each do |value, key|
+          get tenant_feedback_exports_path(format: :csv, cycle_id: @cycle.cycle_id, key => value)
+          assert_redirected_to new_tenant_feedback_export_path(cycle_id: @cycle.cycle_id), "#{key}=#{value.inspect}"
+          assert_match(/\AFeedback could not be exported: /, flash[:alert])
+        end
+      end
+    end
+
     should "refuse the export while viewing as another user" do
       post impersonation_path, params: { tenant_user_id: @member_tu.id }
       get tenant_feedback_exports_path(format: :csv, cycle_id: @cycle.cycle_id)

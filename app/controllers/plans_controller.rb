@@ -5,6 +5,7 @@
 # in is a 404 here and "No such plan" there.
 class PlansController < ApplicationController
   include Plans::BudgetEditing
+  include PlainParam
 
   around_action ->(_, action) { TeamPlanning::Resolution.reusing(&action) }, only: %i[show map timeline_figures budget new_budget_line create_budget_line edit_budget_line update_budget_line cut_budget_line]
 
@@ -86,9 +87,9 @@ class PlansController < ApplicationController
     table = Views::Plans::ScenarioTable.new(plan_id: plan[:plan_id], scenarios:, can_edit: can_edit?, removable: removals.map(&:scenario_id),
                                             closable: closures.to_h { [ it.scenario_id, it.mode ] }, outcomes: true,
                                             extra_columns: cost_columns + capacity_columns(plan, scenarios))
-    removed_page = params[:removed_page].to_i.clamp(1..)
-    removed = Views::Plans::RemovedScenarios.new(plan_id: plan[:plan_id], open: params.key?(:removed_page),
-                                                 read: read(Operations::TeamPlanning::RemovedScenarios, page: removed_page))
+    removed_page = plain_param(:removed_page)
+    removed = Views::Plans::RemovedScenarios.new(plan_id: plan[:plan_id], open: removed_page.present?,
+                                                 read: read(Operations::TeamPlanning::RemovedScenarios, page: removed_page.to_i.clamp(1..)))
     render plan_page(plan, scenarios:, open_tab: :scenarios, body: table, removed:, removals:, closures:, outcomes: outcomes(plan, scenarios))
   end
 
@@ -100,7 +101,7 @@ class PlansController < ApplicationController
     plan = read(Operations::TeamPlanning::Plan)
     authorize @plan_record = TeamPlanningPlan.find(plan[:plan_id]), :show?, policy_class: PlanPolicy
     scenarios = read(Operations::TeamPlanning::Scenarios)[:scenarios]
-    scenario_id = params[:scenario].presence || plan[:plan_id]
+    scenario_id = plain_param(:scenario) || plan[:plan_id]
     map = read(Operations::TeamPlanning::ScenarioMap, scenario_id:)
     marks = capacity_marks(plan, scenario_id, names: map[:names], live_unit_ids: map[:units].map { it[:id] })
     removals = removals(plan, scenarios, [ scenario_id.downcase ])
@@ -120,11 +121,11 @@ class PlansController < ApplicationController
     plan = read(Operations::TeamPlanning::Plan)
     authorize @plan_record = TeamPlanningPlan.find(plan[:plan_id]), :show?, policy_class: PlanPolicy
     scenarios = read(Operations::TeamPlanning::Scenarios)[:scenarios]
-    scenario_id = params[:scenario].presence || Views::Plans::Timeline.first_leaf(scenarios, plan[:plan_id])
+    scenario_id = plain_param(:scenario) || Views::Plans::Timeline.first_leaf(scenarios, plan[:plan_id])
     timeline = read(Operations::TeamPlanning::Timeline, scenario_id:)
-    closures = closures(plan, scenarios, return_to: timeline_plan_path(plan[:plan_id], scenario: params[:scenario].presence, step: params[:step].presence))
+    closures = closures(plan, scenarios, return_to: timeline_plan_path(plan[:plan_id], scenario: plain_param(:scenario), step: plain_param(:step)))
     render plan_page(plan, scenarios:, open_tab: :timeline, closures:, outcomes: outcomes(plan, scenarios),
-                           body: Views::Plans::Timeline.new(timeline:, scenarios:, step: params[:step].to_i, can_edit: can_edit?,
+                           body: Views::Plans::Timeline.new(timeline:, scenarios:, step: plain_param(:step).to_i, can_edit: can_edit?,
                                                             closable: closures.to_h { [ it.scenario_id, it.mode ] }, outcomes: true))
   end
 
@@ -137,11 +138,11 @@ class PlansController < ApplicationController
     plan = read(Operations::TeamPlanning::Plan)
     authorize @plan_record = TeamPlanningPlan.find(plan[:plan_id]), :show?, policy_class: PlanPolicy
     scenarios = read(Operations::TeamPlanning::Scenarios)[:scenarios]
-    scenario_id = params[:scenario].presence || Views::Plans::Timeline.first_leaf(scenarios, plan[:plan_id])
-    return redirect_to timeline_plan_path(plan[:plan_id], scenario: scenario_id, step: params[:step].presence) unless turbo_frame_request?
+    scenario_id = plain_param(:scenario) || Views::Plans::Timeline.first_leaf(scenarios, plan[:plan_id])
+    return redirect_to timeline_plan_path(plan[:plan_id], scenario: scenario_id, step: plain_param(:step)) unless turbo_frame_request?
 
     render Views::Plans::TimelineFigures.new(figures: read(Operations::TeamPlanning::TimelineFigures, scenario_id:), scenarios:,
-                                             phone: params[:layout] == "phone", step: params[:step].to_i)
+                                             phone: plain_param(:layout) == "phone", step: plain_param(:step).to_i)
   end
 
   # GET /planning/:id/changes?scenario=:scenario_id
@@ -153,7 +154,7 @@ class PlansController < ApplicationController
     plan = read(Operations::TeamPlanning::Plan)
     authorize @plan_record = TeamPlanningPlan.find(plan[:plan_id]), :show?, policy_class: PlanPolicy
     scenarios = read(Operations::TeamPlanning::Scenarios)[:scenarios]
-    scenario_id = params[:scenario].presence || plan[:plan_id]
+    scenario_id = plain_param(:scenario) || plan[:plan_id]
     tab = Views::Plans::ChangesTab.new(plan:, scenarios:, drift: read(Operations::TeamPlanning::Drift),
                                        status: read(Operations::TeamPlanning::Status, scenario_id:),
                                        attention: read(Operations::TeamPlanning::Attention, scenario_id:), can_edit: can_edit?,
@@ -169,7 +170,7 @@ class PlansController < ApplicationController
     plan = read(Operations::TeamPlanning::Plan)
     authorize @plan_record = TeamPlanningPlan.find(plan[:plan_id]), :show?, policy_class: PlanPolicy
     scenarios = read(Operations::TeamPlanning::Scenarios)[:scenarios]
-    scenario_id = params[:scenario].presence || plan[:plan_id]
+    scenario_id = plain_param(:scenario) || plan[:plan_id]
     linked_ids = read(Operations::TeamPlanning::Status, scenario_id:)[:statuses].to_set { it[:change_id] }
     tab = Views::Plans::ChecksTab.new(plan:, scenarios:, attention: read(Operations::TeamPlanning::Attention, scenario_id:), linked_ids:)
     render plan_page(plan, scenarios:, open_tab: :checks, body: tab, undo_in: scenario_id)
@@ -184,7 +185,7 @@ class PlansController < ApplicationController
     plan = read(Operations::TeamPlanning::Plan)
     authorize @plan_record = TeamPlanningPlan.find(plan[:plan_id]), :show?, policy_class: PlanPolicy
     scenarios = read(Operations::TeamPlanning::Scenarios)[:scenarios]
-    scenario_id = (params[:scenario].presence || plan[:plan_id]).downcase
+    scenario_id = (plain_param(:scenario) || plan[:plan_id]).downcase
     lines = read(Operations::TeamPlanning::BudgetLines, scenario_id:)
     tab = if scenario_id == plan[:plan_id]
             Views::Plans::BudgetTab.new(plan:, scenarios:, lines:)
@@ -255,9 +256,11 @@ class PlansController < ApplicationController
   def split_scenario
     plan = read(Operations::TeamPlanning::Plan)
     authorize @plan_record = TeamPlanningPlan.find(plan[:plan_id]), :show?, policy_class: PlanPolicy
-    draft = { event_ids: Array(params[:event_ids]).compact_blank, name: params[:name].to_s }
+    draft = { event_ids: Array(params[:event_ids]).compact_blank, name: plain_param(:name).to_s }
+    # The name goes as sent, so the operation refuses a nested one; the draft shows only a plain one.
     result = Operations::TeamPlanning::SplitScenario.call(context: pundit_user,
-                                                          params: { plan_id: plan[:plan_id], scenario_id: params.expect(:scenario_id), **draft })
+                                                          params: { plan_id: plan[:plan_id], scenario_id: params.expect(:scenario_id),
+                                                                    event_ids: draft[:event_ids], name: params.fetch(:name, "") })
     count = (draft[:event_ids] & result[:moved_event_ids]).size
     redirect_to timeline_plan_path(plan[:plan_id], scenario: result[:agreed_id], step: split_step(result)),
                 notice: "Split #{count} #{'change'.pluralize(count)} off into #{result[:name]}."
@@ -305,7 +308,7 @@ class PlansController < ApplicationController
     plan = pay_uploader_plan
     return redirect_to(plan_path(plan[:plan_id]), alert: TeamPlanning::PlanAggregate::ARCHIVED) if @plan_record.archived?
 
-    render pay_upload_page(plan, scenario_id: params[:scenario].presence || plan[:plan_id])
+    render pay_upload_page(plan, scenario_id: plain_param(:scenario) || plan[:plan_id])
   end
 
   # POST /planning/:id/pay-upload
@@ -376,9 +379,9 @@ class PlansController < ApplicationController
         error = e.message
       end
     end
-    plan_page(plan, scenarios:, open_tab: params[:from] == "map" ? :map : :scenarios,
-                    body: Views::Plans::ScenarioDates.new(plan:, scenarios:, scenario:, draft:, preview: previewed, error:, from: params[:from],
-                                                                map_scenario: params[:map_scenario].presence))
+    plan_page(plan, scenarios:, open_tab: plain_param(:from) == "map" ? :map : :scenarios,
+                    body: Views::Plans::ScenarioDates.new(plan:, scenarios:, scenario:, draft:, preview: previewed, error:, from: plain_param(:from),
+                                                                map_scenario: plain_param(:map_scenario)))
   end
 
   def dates_scenario_name
@@ -386,7 +389,7 @@ class PlansController < ApplicationController
     read(Operations::TeamPlanning::Scenarios)[:scenarios].find { it[:scenario_id] == id }&.dig(:name)
   end
 
-  def dates_back(plan_id) = params[:from] == "map" ? map_plan_path(plan_id, scenario: params[:map_scenario].presence || params[:scenario_id]) : plan_path(plan_id)
+  def dates_back(plan_id) = plain_param(:from) == "map" ? map_plan_path(plan_id, scenario: plain_param(:map_scenario) || params[:scenario_id]) : plan_path(plan_id)
 
   def pay_uploader_plan
     plan = read(Operations::TeamPlanning::Plan)
@@ -526,7 +529,7 @@ class PlansController < ApplicationController
       outcomes:,
       undo_step: (read(Operations::TeamPlanning::UndoStep, scenario_id: undo_in.downcase) if can_edit? && undo_in),
       panel_open: Views::Plans::ShowView.panel_open?(
-        url: params[Views::Plans::ShowView::PANEL_URL_KEY], cookie: cookies[Views::Plans::ShowView.panel_cookie(current_user)],
+        url: plain_param(Views::Plans::ShowView::PANEL_URL_KEY), cookie: cookies[Views::Plans::ShowView.panel_cookie(current_user)],
         open_tab:, scenarios:
       ),
       **layout

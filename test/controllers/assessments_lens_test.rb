@@ -321,6 +321,21 @@ class AssessmentsLensTest < ActionDispatch::IntegrationTest
       assert_nil stored(@fx.pm_only)
     end
 
+    should "refuse an empty as_role rather than rate through the home role" do
+      { @user => [ :assessment_ratings_path, :self_rated_frequency ],
+        @manager_user => [ :assessment_manager_ratings_path, :manager_rated_frequency ] }.each do |user, (path, column)|
+        delete destroy_user_session_path
+        sign_in user
+        post send(path, @assignment), params: {
+          as_role: [], as_level: 2,
+          rating: { capability_stable_id: @fx.shared.stable_id, level_ordinal: 2, frequency: "some" }
+        }, headers: { "Accept" => "text/vnd.turbo-stream.html" }, as: :json
+
+        assert_response :unprocessable_content, path
+        assert_nil stored(@fx.shared)&.public_send(column), path
+      end
+    end
+
     should "refuse a stale lens before writing anything" do
       sign_in @user
       post assessment_ratings_path(@assignment), params: {

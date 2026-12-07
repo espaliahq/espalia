@@ -121,6 +121,29 @@ class Plans::SplitControllerTest < ActionDispatch::IntegrationTest
       assert_equal "Split 1 change off into Agreed moves.", flash[:notice]
     end
 
+    should "refuse a name that isn't a plain value, keep the scenario whole and suggest a name again (#735)" do
+      post split_plan_path(@plan_id, scenario_id: @q1), params: { event_ids: [ @to_payments ], name: "" }
+      suggested = css_select("input[name='name']").first["value"]
+
+      [ { x: "y" }, [ "zz9" ] ].each do |name|
+        assert_no_difference -> { ActsAsTenant.with_tenant(@tenant) { TeamPlanningScenario.count } } do
+          post split_plan_path(@plan_id, scenario_id: @q1), params: { event_ids: [ @to_payments ], name: }
+        end
+        assert_response :unprocessable_content
+        assert_equal suggested, css_select("input[name='name']").first["value"], "name=#{name.inspect}"
+      end
+    end
+
+    should "refuse a missing name as it refuses a blank one" do
+      post split_plan_path(@plan_id, scenario_id: @q1), params: { event_ids: [ @to_payments ], name: "" }
+      blank = css_select("[role=alert]").text.squish
+
+      post split_plan_path(@plan_id, scenario_id: @q1), params: { event_ids: [ @to_payments ] }
+
+      assert_response :unprocessable_content
+      assert_equal blank, css_select("[role=alert]").text.squish
+    end
+
     should "count the changes chosen in its notice, not the earlier ones that go across with them" do
       again = place(@ada, @platform)
 
