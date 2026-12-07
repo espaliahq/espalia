@@ -6,7 +6,10 @@
 #
 # Each reconcile runs in a savepoint, so a command the domain refuses rolls
 # back alone and never fails the write that triggered it. The refusal is
-# logged and counted under `errors`.
+# logged and counted under `errors`. A refusal while a projection rebuilds is
+# counted under `retried` instead, and
+# {OrgGraph::PersonDevelopmentReconcileJob} takes the person up once the
+# write commits.
 #
 # NEVER replayed on projection rebuild: it dispatches person commands. It is
 # subscribed, not registered in `Projections::Registry::REPLAYABLE`.
@@ -24,7 +27,7 @@ class OrgGraph::SyncHandlers::PersonDevelopmentFeed
   #
   # @yield
   # @return [Hash{Symbol => Integer}] a count for each kind in
-  #   {OrgGraph::PersonDevelopmentFeed::KINDS} that happened, and `errors`
+  #   {OrgGraph::PersonDevelopmentFeed::KINDS} that happened, `retried` and `errors`
   def self.tally
     previous = Thread.current[TALLY_KEY]
     counts = Thread.current[TALLY_KEY] = Hash.new(0)
@@ -54,12 +57,21 @@ class OrgGraph::SyncHandlers::PersonDevelopmentFeed
         self.class.count(changes)
       end
     end
+  rescue ProjectionVersion::Rebuilding
+    retry_later(tenant, person_id, event.metadata[:correlation_id])
   rescue => e
     Rails.logger.warn("[org_graph] person development feed refused person=#{person_id}: #{e.class}: #{e.message}")
     self.class.count([ :errors ])
   end
 
   private
+
+  def retry_later(tenant, person_id, correlation_id)
+    self.class.count([ :retried ])
+    ActiveRecord.after_all_transactions_commit do
+      OrgGraph::PersonDevelopmentReconcileJob.perform_later(tenant, person_id, correlation_id:)
+    end
+  end
 
   def with_provenance(&)
     return AuditMetadata.wrap_event_store(&) if AuditMetadata.current.any?
