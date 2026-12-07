@@ -19,7 +19,7 @@ module Prose
     # escape: typed HTML shows as text. hardbreaks: a single newline stays a
     # line break, as it always has in these fields.
     render: { unsafe: false, escape: true, hardbreaks: true },
-    extension: { autolink: true, strikethrough: true, tagfilter: true, table: false, header_ids: nil }
+    extension: { autolink: true, strikethrough: true, tagfilter: true, table: false, header_ids: nil, shortcodes: true }
   }.freeze
   # Its own keyword, not part of OPTIONS: Commonmarker ignores a plugins key
   # there and loads its syntax highlighter on every call, 50x the render.

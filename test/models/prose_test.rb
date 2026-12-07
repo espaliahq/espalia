@@ -104,9 +104,39 @@ class ProseTest < ActiveSupport::TestCase
       assert_equal "", Prose.to_html(nil)
       assert_equal "", Prose.to_html("  ")
     end
+
+    should "render an emoji shortcode as its emoji, and keep an unknown one as typed" do
+      assert_equal "nice 😄 work", html("nice :smile: work").at_css("p").text
+      assert_equal "a :not_an_emoji_at_all: b", html("a :not_an_emoji_at_all: b").at_css("p").text
+    end
+
+    should "keep a shortcode in inline code or a code block as typed" do
+      assert_equal ":smile:", html("`:smile:`").at_css("code").text
+      assert_equal ":smile:\n", html("```\n:smile:\n```").at_css("pre code").text
+    end
+
+    should "render no table or footnote markup" do
+      fragment = html("| a | b |\n|---|---|\n| 1 | 2 |\n\nsee[^1]\n\n[^1]: note")
+
+      assert_nil fragment.at_css("table")
+      assert_nil fragment.at_css("sup")
+      assert_includes fragment.text, "| a | b |"
+      assert_includes fragment.text, "see^1"
+    end
+
+    # Commonmarker 3 changed its defaults; every option Prose relies on is set here.
+    should "pin the options it passes to Commonmarker" do
+      assert_equal({ unsafe: false, escape: true, hardbreaks: true }, Prose::OPTIONS[:render])
+      assert_equal({ autolink: true, strikethrough: true, tagfilter: true, table: false, header_ids: nil, shortcodes: true },
+                   Prose::OPTIONS[:extension])
+    end
   end
 
   context ".to_plain" do
+    should "keep an emoji shortcode's emoji" do
+      assert_equal "nice 😄 work", Prose.to_plain("nice :smile: work")
+    end
+
     should "keep a link's URL beside its text, so an excerpt can still be followed" do
       assert_equal "See the RFC (https://e.com)", Prose.to_plain("See [the RFC](https://e.com)")
     end
