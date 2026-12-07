@@ -1,13 +1,16 @@
 # frozen_string_literal: true
 
+require_relative "around_resets"
+
 # Rebuilds a projection as Projections::Replayer.rebuild does, watching it
 # from, or writing on, another connection. Include it in a test that commits
 # (no transactional tests) and sets @tenant, and prepend {ObserveEachEvent}
 # to each projection it watches, so a step runs after every event applied.
 module RebuildRace
+  include AroundResets
+
   STEP_KEY = :rebuild_race_after_step
   READ_TIMEOUT = 10
-  RESETS = %i[reset! reset_stream! reset_unbacked!].freeze
 
   module ObserveEachEvent
     def call(event) = super.tap { Thread.current[STEP_KEY]&.call("applying #{event.event_type}") }
@@ -73,13 +76,8 @@ module RebuildRace
     end
   end
 
-  # Stubbed for the one rebuild, as other tests stub the same resets.
-  def observing_resets(projection_class, &rebuild)
-    RESETS.select { projection_class.respond_to?(it) }.reduce(rebuild) do |inner, name|
-      reset = projection_class.method(name)
-      observed = ->(*args, **kwargs) { reset.call(*args, **kwargs).tap { Thread.current[STEP_KEY]&.call(name.to_s) } }
-      proc { projection_class.stub(name, observed, &inner) }
-    end.call
+  def observing_resets(projection_class, &)
+    around_resets(projection_class, ->(name, _args, reset) { reset.call.tap { Thread.current[STEP_KEY]&.call(name.to_s) } }, &)
   end
 
   def read_elsewhere(projection_class)

@@ -2,9 +2,11 @@
 
 require "test_helper"
 require_relative "../../support/projection_replay"
+require_relative "../../support/around_resets"
 
 class Projections::ReplayerTest < ActiveSupport::TestCase
   include ProjectionReplayHelpers
+  include AroundResets
 
   PER_STREAM = PersonDevelopment::Projections::CurrentAssessment
 
@@ -84,13 +86,12 @@ class Projections::ReplayerTest < ActiveSupport::TestCase
       stale = snapshot_read_models(PER_STREAM, @tenant)
       first, second = @people
 
-      reset = PER_STREAM.method(:reset_stream!)
-      stopping = lambda do |**args|
-        raise "stopped on the second stream" if args[:person_id] == second
+      stopping = lambda do |name, args, reset|
+        raise "stopped on the second stream" if name == :reset_stream! && args[:person_id] == second
 
-        reset.call(**args)
+        reset.call
       end
-      PER_STREAM.stub(:reset_stream!, stopping) do
+      around_resets(PER_STREAM, stopping) do
         assert_raises(RuntimeError) { Projections::Replayer.rebuild(projection_class: PER_STREAM, tenant: @tenant) }
       end
 
@@ -194,13 +195,11 @@ class Projections::ReplayerTest < ActiveSupport::TestCase
 
     should "keep a row written with its event after the streams were listed" do
       latecomer = SecureRandom.uuid_v7
-      reset = PER_STREAM.method(:reset_stream!)
-      arriving = lambda do |**args|
-        reset.call(**args)
-        assess(latecomer) if args[:person_id] == @people.last
+      arriving = lambda do |name, args, reset|
+        reset.call.tap { assess(latecomer) if name == :reset_stream! && args[:person_id] == @people.last }
       end
 
-      PER_STREAM.stub(:reset_stream!, arriving) { Projections::Replayer.rebuild(projection_class: PER_STREAM, tenant: @tenant) }
+      around_resets(PER_STREAM, arriving) { Projections::Replayer.rebuild(projection_class: PER_STREAM, tenant: @tenant) }
 
       assert ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.exists?(person_id: latecomer) }
     end
