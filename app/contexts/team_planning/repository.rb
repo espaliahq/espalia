@@ -6,6 +6,12 @@
 # event's metadata, as the other contexts' repositories do.
 #
 class TeamPlanning::Repository
+  # A rebuild replaces these tables in one transaction, from the events it read
+  # when it began, so the row a write projects mid-rebuild is replaced too.
+  FED = [ TeamPlanning::Projections::Plans, TeamPlanning::Projections::PlanMembers, TeamPlanning::Projections::Scenarios,
+          TeamPlanning::Projections::Overrides, TeamPlanning::Projections::History ].map { it::PROJECTION_NAME }.freeze
+  REBUILDING = "This plan is being rebuilt; try again in a minute."
+
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
   def initialize(event_store: Rails.configuration.event_store)
     @event_store = event_store
@@ -13,17 +19,20 @@ class TeamPlanning::Repository
   end
 
   # Loads a plan, yields it, and stores any new events, holding the stream's
-  # lock until the transaction ends.
+  # lock until the transaction ends. Refuses while a table its events feed
+  # rebuilds.
   #
   # @param plan_id [String]
   # @yield [TeamPlanning::PlanAggregate]
   # @return [TeamPlanning::PlanAggregate] the plan as stored
   # @raise [ArgumentError] if no tenant context is available
+  # @raise [ProjectionVersion::Rebuilding] while a table its events feed rebuilds
   def with_plan(plan_id, &block)
     stream = EventStreamNaming.plan_stream(plan_id)
     plan = TeamPlanning::PlanAggregate.new
     with_tenant_metadata do
       ActiveRecord::Base.transaction do
+        refuse_while_rebuilding!
         lock_stream(stream)
         @repository.with_aggregate(plan, stream, &block)
       end
@@ -95,6 +104,14 @@ class TeamPlanning::Repository
   def lock_stream(stream)
     sql = ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", stream ])
     ActiveRecord::Base.connection.execute(sql)
+  end
+
+  # The locks it shares last until the transaction ends, so no rebuild starts
+  # before the write commits.
+  def refuse_while_rebuilding!
+    ProjectionVersion.unless_rebuilding(*FED) { nil }
+  rescue ProjectionVersion::Rebuilding
+    raise ProjectionVersion::Rebuilding, REBUILDING
   end
 
   def with_tenant_metadata(&block)

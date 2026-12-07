@@ -211,6 +211,14 @@ class Projections::RebuildIsolationTest < ActiveSupport::TestCase
     should "show another connection the rows it ends with, at every step" do
       assert_unseen_mid_rebuild TeamPlanning::Projections::Scenarios
     end
+
+    should "refuse a write to the plan while it rebuilds, and take it after" do
+      rename = -> { @planning.rename_scenario(@plan_id, @q1, name: "Renamed") }
+
+      assert_refused_for_plan write_during_rebuild(TeamPlanning::Projections::Scenarios, &rename)
+      ActsAsTenant.with_tenant(@tenant, &rename)
+      assert_equal "Renamed", TeamPlanningScenario.find(@q1).name.reveal
+    end
   end
 
   context "team_planning/overrides" do
@@ -224,6 +232,17 @@ class Projections::RebuildIsolationTest < ActiveSupport::TestCase
 
     should "show another connection the rows it ends with, at every step" do
       assert_unseen_mid_rebuild TeamPlanning::Projections::Overrides
+    end
+
+    should "refuse a write to the plan while it rebuilds, and take it after" do
+      change = -> { TeamPlanningOverride.find_by!(scenario_id: @q1, subject_id: @planner.id).event_id }
+      first = change.call
+      outcome = write_during_rebuild(TeamPlanning::Projections::Overrides) { set_level(@planner, "5") }
+
+      assert_refused_for_plan outcome
+      assert_equal first, change.call
+      ActsAsTenant.with_tenant(@tenant) { set_level(@planner, "5") }
+      assert_not_equal first, change.call
     end
   end
 
@@ -328,6 +347,11 @@ class Projections::RebuildIsolationTest < ActiveSupport::TestCase
     reader = Thread.new { ActiveRecord::Base.connection_pool.with_connection { snapshot_read_models(projection_class, @tenant) } }
     reader.join(READ_TIMEOUT) or flunk("another connection's read of #{projection_class::PROJECTION_NAME} waited on the rebuild")
     reader.value
+  end
+
+  def assert_refused_for_plan(outcome)
+    assert_kind_of ProjectionVersion::Rebuilding, outcome, "the write went ahead while the plan's tables rebuilt"
+    assert_equal TeamPlanning::Repository::REBUILDING, outcome.message
   end
 
   def set_level(person, level)

@@ -204,11 +204,11 @@ class Operations::TeamPlanning::ScenariosTest < ActiveSupport::TestCase
                    refusal(Operations::TeamPlanning::DescribeScenario, scenario_id: @plan_id, description: "Now")
     end
 
-    should "write rather than guess while a rebuild holds the scenarios" do
-      call(Operations::TeamPlanning::DescribeScenario, plan_id: @plan_id, scenario_id: @q1, description: "Hire two seniors")
+    should "refuse while a rebuild holds the scenarios" do
       ProjectionVersion.stub(:unless_rebuilding, ->(*) { raise ProjectionVersion::Rebuilding, "busy" }) do
-        assert_difference -> { described_count } do
-          call(Operations::TeamPlanning::DescribeScenario, plan_id: @plan_id, scenario_id: @q1, description: "Hire two seniors")
+        assert_no_difference -> { described_count } do
+          assert_equal TeamPlanning::Repository::REBUILDING,
+                       refusal(Operations::TeamPlanning::DescribeScenario, scenario_id: @q1, description: "Hire two seniors")
         end
       end
     end
