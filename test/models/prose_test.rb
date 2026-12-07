@@ -115,6 +115,23 @@ class ProseTest < ActiveSupport::TestCase
       assert_equal ":smile:\n", html("```\n:smile:\n```").at_css("pre code").text
     end
 
+    should "draw a task-list box as a character, ticked or not, with no form element" do
+      fragment = html("- [ ] todo\n- [x] done\n- [X] also done")
+
+      assert_equal [ "☐ todo", "☑ done", "☑ also done" ], fragment.css("li").map(&:text)
+      assert_nil fragment.at_css("input")
+    end
+
+    should "keep a loose task-list item's box on its paragraph's line" do
+      assert_equal [ "☐ a", "☑ b" ], html("- [ ] a\n\n- [x] b").css("li > p").map(&:text)
+    end
+
+    should "keep a task-list box as typed in code or outside a list" do
+      assert_equal "[x]", html("`[x]`").at_css("code").text
+      assert_equal "- [x] code\n", html("```\n- [x] code\n```").at_css("pre code").text
+      assert_equal "[x] done", html("[x] done").at_css("p").text
+    end
+
     should "render no table or footnote markup" do
       fragment = html("| a | b |\n|---|---|\n| 1 | 2 |\n\nsee[^1]\n\n[^1]: note")
 
@@ -127,12 +144,17 @@ class ProseTest < ActiveSupport::TestCase
     # Commonmarker 3 changed its defaults; every option Prose relies on is set here.
     should "pin the options it passes to Commonmarker" do
       assert_equal({ unsafe: false, escape: true, hardbreaks: true }, Prose::OPTIONS[:render])
-      assert_equal({ autolink: true, strikethrough: true, tagfilter: true, table: false, header_ids: nil, shortcodes: true },
+      assert_equal({ autolink: true, strikethrough: true, tagfilter: true, table: false, header_ids: nil, shortcodes: true,
+                     tasklist: true },
                    Prose::OPTIONS[:extension])
     end
   end
 
   context ".to_plain" do
+    should "keep a task-list box as its character" do
+      assert_equal "- ☐ todo\n- ☑ done", Prose.to_plain("- [ ] todo\n- [x] done")
+    end
+
     should "keep an emoji shortcode's emoji" do
       assert_equal "nice 😄 work", Prose.to_plain("nice :smile: work")
     end
