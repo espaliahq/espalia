@@ -134,13 +134,16 @@ before their own rules. The author of feedback about them can still withdraw it
 
 **Recorded-authoritative manager.** `manages_assessee?` reads the reporting
 manager captured on the PersonDevelopment stream
-(`RecordedReportingManager.manager_id_for(person, framework)`), held while that
+(`RecordedReportingManager.recorded_manager_ids_for`), held while that
 manager is employed and remembered (`RecordedRaterRead.still_here?`, the same
 check the recorded manager's reads use), and falls back to
-the live `Person.manager_id` only when nothing is recorded yet (manual /
-non-HRIS tenant, or pre-backfill). This keeps Pundit and the aggregate's
-manager-rating invariant deriving authority from one source so they can't
-diverge. Deliberate trade-off: in an HRIS tenant a freshly promoted manager
+the live `Person.manager_id` only when the stream has never recorded one (manual /
+non-HRIS tenant, or pre-backfill). An assessment recorded as having no manager
+gives the manager right to nobody; the manager chain keeps its reads.
+Notifications and calibration name the manager through the same rule
+(`RecordedReportingManager.effective_manager_id_for`, or
+`effective_manager_ids_for` for a listing, three queries whatever its size).
+Deliberate trade-off: in an HRIS tenant a freshly promoted manager
 can't rate until the next sync records them.
 
 **Per-role alignment (ADR-22).** Alignment is started, completed and re-opened

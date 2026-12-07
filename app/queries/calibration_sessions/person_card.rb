@@ -174,8 +174,7 @@ class CalibrationSessions::PersonCard
   end
 
   def manager_id_for(person_id)
-    RecordedReportingManager.manager_id_for(person_id, @session.framework_id) ||
-      Person.find_by(id: person_id)&.manager_id
+    RecordedReportingManager.effective_manager_id_for(person_id, @session.framework_id)
   end
 
   # The ordinals THIS session already asked the rater to revisit for this

@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/recorded_manager_helpers"
 
 class CalibrationSessions::EvidenceWallTest < ActiveSupport::TestCase
+  include RecordedManagerHelpers
+
   setup do
     @tenant = create(:tenant)
     ActsAsTenant.current_tenant = @tenant
@@ -139,6 +142,14 @@ class CalibrationSessions::EvidenceWallTest < ActiveSupport::TestCase
     peer = wall(level: 3)[:groups].first[:items].find { |i| i[:content].start_with?("Unblocked") }
 
     assert_equal "peer", peer[:relation]
+  end
+
+  should "label the row's manager a peer once the person is recorded as having no manager" do
+    record_manager(@r1, @framework_id, nil)
+
+    item = wall(level: 3)[:groups].first[:items].find { |i| i[:content] == "Led the pricing work." }
+
+    assert_equal "peer", item[:relation]
   end
 
   should "list the levels and raters it holds, pre-filter, for the filter controls" do

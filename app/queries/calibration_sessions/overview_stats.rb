@@ -312,15 +312,9 @@ class CalibrationSessions::OverviewStats
     @rated_by_person ||= population_rated_cells.group_by { |cell| cell[:person_id] }
   end
 
-  # The manager a reference person's ratings belong to — recorded reporting
-  # manager first, the live org chart otherwise (PopulationSeeds' rule).
+  # The manager a reference person's ratings belong to (PopulationSeeds' rule).
   def reference_rater_ids
-    @reference_rater_ids ||= begin
-      recorded = RecordedReportingManager.for_framework(@session.framework_id)
-        .where(person_id: calibrant_ids).pluck(:person_id, :manager_id).to_h
-      live = Person.where(id: calibrant_ids - recorded.keys).pluck(:id, :manager_id).to_h
-      live.merge(recorded)
-    end
+    @reference_rater_ids ||= RecordedReportingManager.effective_manager_ids_for(calibrant_ids, @session.framework_id)
   end
 
   # Two decimals, but never rounded onto an edge the counts haven't reached:

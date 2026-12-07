@@ -76,12 +76,12 @@ class PersonDevelopment::AsyncHandlers::ExplorationNotifier < ApplicationJob
 
   # @return [String, nil]
   def reporting_manager_id(exploration)
-    RecordedReportingManager.manager_id_for(exploration.person_id, exploration.framework_id) ||
-      Person.where(id: exploration.person_id).pick(:manager_id)
+    RecordedReportingManager.effective_manager_id_for(exploration.person_id, exploration.framework_id)
   end
 
-  # The recorded reporting manager (live org chart fallback) plus active
-  # rating delegates — the manager side of the conversation.
+  # The effective reporting manager
+  # ({RecordedReportingManager.effective_manager_id_for}) plus active rating
+  # delegates — the manager side of the conversation.
   #
   # @return [Array<String>]
   def manager_side_ids(exploration)

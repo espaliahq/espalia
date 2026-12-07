@@ -834,7 +834,7 @@ specific — reply beats the generic kinds):
 |---|---|---|
 | Reply | The parent comment's author | `comment_reply` |
 | Comment by anyone ≠ assessee | The assessee | `assessment_commented` |
-| Comment by the assessee | The **recorded reporting manager** (live `Person.manager_id` fallback) **+ active rating delegates** | `team_assessment_commented` |
+| Comment by the assessee | The **recorded reporting manager** (live `Person.manager_id` fallback only while none was ever recorded) **+ active rating delegates** | `team_assessment_commented` |
 
 Edits and deletes stay silent (the thread shows them). Skip-level ancestors
 and tenant admins can read threads but get no pings — observers, not parties.
