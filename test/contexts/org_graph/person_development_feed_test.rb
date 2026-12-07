@@ -278,6 +278,21 @@ class OrgGraph::PersonDevelopmentFeedTest < ActiveSupport::TestCase
       assert_equal bea.id, held(@ada).manager_id
       assert_no_enqueued_jobs
     end
+
+    should "report a reconcile still refused after its last try, and enqueue no more" do
+      job = OrgGraph::PersonDevelopmentReconcileJob.new(@tenant, @ada.id)
+      job.exception_executions = { "[ProjectionVersion::Rebuilding]" => OrgGraph::PersonDevelopmentReconcileJob::RETRY_ATTEMPTS - 1 }
+      reported = []
+      subscriber = Object.new.tap { |s| s.define_singleton_method(:report) { |error, **| reported << error } }
+      Rails.error.subscribe(subscriber)
+
+      while_rebuilding(@tenant, PersonDevelopment::Projections::CurrentAssessment) { job.perform_now }
+
+      assert_equal [ ProjectionVersion::Rebuilding ], reported.map(&:class)
+      assert_no_enqueued_jobs
+    ensure
+      Rails.error.unsubscribe(subscriber)
+    end
   end
 
   private
