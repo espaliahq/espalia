@@ -2,9 +2,11 @@
 
 require "test_helper"
 require_relative "../../support/placement_suggestion_fixture"
+require_relative "../../support/rebuild_lock"
 
 class Evidence::SuggestPlacementsJobTest < ActiveJob::TestCase
   include PlacementSuggestionFixture
+  include RebuildLock
 
   setup { build_placement_fixture }
   teardown { ActsAsTenant.current_tenant = nil }
@@ -90,6 +92,44 @@ class Evidence::SuggestPlacementsJobTest < ActiveJob::TestCase
     with_fake_suggestion_model(proposals: []) { Evidence::SuggestPlacementsJob.perform_now(item.id) }
 
     assert_equal %w[superseded], suggestions_for(item).map(&:status)
+  end
+
+  should "wait out a rebuild of the person's assessment without asking the model, then store its answer" do
+    item = record_peer_feedback
+    stream = EventStreamNaming.person_development_stream(@alex.id, @framework_id, tenant: @tenant)
+    fake = with_fake_suggestion_model(proposals: [ proposal(@ownership) ]) do |model|
+      while_rebuilding_stream(stream) { Evidence::SuggestPlacementsJob.perform_now(item.id) }
+      assert_empty model.prompts
+      assert_enqueued_jobs 1, only: Evidence::SuggestPlacementsJob
+      assert_empty suggestions_for(item)
+
+      perform_enqueued_jobs
+    end
+
+    assert_equal 1, fake.prompts.size
+    assert_equal [ [ @ownership.stable_id, 3 ] ], suggestions_for(item).map(&:cell)
+  end
+
+  should "run again when a rebuild starts while the model is answering" do
+    item = record_peer_feedback
+    refusals = 0
+    real = PersonDevelopment::SuggestionWrites.method(:with_aggregate)
+    refuse_once = lambda do |*args, **kwargs, &block|
+      next real.call(*args, **kwargs, &block) unless (refusals += 1) == 1
+
+      raise ProjectionVersion::Rebuilding, "This assessment is being rebuilt; try again in a minute."
+    end
+
+    fake = with_fake_suggestion_model(proposals: [ proposal(@ownership) ]) do
+      PersonDevelopment::SuggestionWrites.stub(:with_aggregate, refuse_once) do
+        Evidence::SuggestPlacementsJob.perform_now(item.id)
+        assert_empty suggestions_for(item)
+        perform_enqueued_jobs
+      end
+    end
+
+    assert_equal 2, fake.prompts.size
+    assert_equal [ [ @ownership.stable_id, 3 ] ], suggestions_for(item).map(&:cell)
   end
 
   should "store nothing when the feedback was edited while the model was answering" do

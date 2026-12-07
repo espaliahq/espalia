@@ -8,7 +8,8 @@
 # unless the tenant switched suggestions on and has a model and key configured.
 # Each run supersedes the pending set it replaces. Nothing
 # here can fail the write that triggered it: it runs after that write
-# committed, and every failure ends in "no suggestions".
+# committed, and every failure ends in "no suggestions", except a rebuild of
+# the person's assessment, which the run waits out.
 class Evidence::SuggestPlacementsJob < ApplicationJob
   queue_as :default
 
@@ -24,6 +25,10 @@ class Evidence::SuggestPlacementsJob < ApplicationJob
 
   retry_on Evidence::SuggestionModel::RateLimited, wait: :polynomially_longer, attempts: 5, &GIVE_UP
   retry_on Evidence::SuggestionModel::Unavailable, wait: :polynomially_longer, attempts: 3, &GIVE_UP
+
+  # Checked before the paid call too, so a rebuild costs a repeat only when
+  # it starts while the model is answering.
+  retry_on ProjectionVersion::Rebuilding, wait: 1.minute, attempts: :unlimited
 
   discard_on Evidence::SuggestionModel::Rejected do |job, error|
     Rails.logger.warn("[evidence-suggestions] #{job.arguments.first}: request rejected, #{error.message}")
@@ -79,6 +84,7 @@ class Evidence::SuggestPlacementsJob < ApplicationJob
     prompt = Evidence::PlacementPrompt.new(item)
     return unless prompt.available?
 
+    refuse_while_rebuilding!(item)
     asked_about = item.content
     model = Evidence::SuggestionModel.new(tenant: item.tenant)
     proposals = model.suggest(prompt).select { |p| usable?(prompt, p) }.uniq { |p| [ p.capability_stable_id, p.level_ordinal ] }
@@ -86,6 +92,11 @@ class Evidence::SuggestPlacementsJob < ApplicationJob
 
     Rails.cache.write(self.class.answered_key(item.id), true, expires_in: ANSWER_REMEMBERED)
     after_generate(item)
+  end
+
+  def refuse_while_rebuilding!(item)
+    stream = EventStreamNaming.person_development_stream(item.person_id, item.framework_id, tenant: item.tenant)
+    ProjectionVersion.writing_stream(stream, what: "This assessment") { }
   end
 
   # Feedback an HRIS sync or a system job wrote carries no one's judgement to
