@@ -72,7 +72,10 @@ class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
         tries = tries_before + 1
         next try_again_later(cycle, enrolled_by, enrolled, skipped, tries) if rebuilding.any? && tries < RETRY_ATTEMPTS
 
-        skipped.concat(rebuilding)
+        if rebuilding.any?
+          Rails.logger.warn("[BulkEnrollment] cycle=#{cycle.cycle_id} skipped after #{RETRY_ATTEMPTS} tries during a rebuild: #{rebuilding.map(&:id).join(",")}")
+          skipped.concat(rebuilding)
+        end
 
         notify_outcome(cycle, enrolled_by, enrolled, skipped)
       end
