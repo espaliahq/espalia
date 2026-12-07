@@ -24,9 +24,7 @@ class AssessmentCycles::Repository
     tenant = ActsAsTenant.current_tenant
     raise ArgumentError, "No tenant context available" unless tenant
 
-    @event_store.with_metadata(tenant_id: tenant.id) do
-      @repository.with_aggregate(AssessmentCycles::Aggregate.new, stream, &block)
-    end
+    in_one_transaction(tenant) { @repository.with_aggregate(AssessmentCycles::Aggregate.new, stream, &block) }
   end
 
   # Loads a calibration session aggregate, yields it, and stores any
@@ -40,8 +38,15 @@ class AssessmentCycles::Repository
     tenant = ActsAsTenant.current_tenant
     raise ArgumentError, "No tenant context available" unless tenant
 
-    @event_store.with_metadata(tenant_id: tenant.id) do
-      @repository.with_aggregate(AssessmentCycles::CalibrationSessionAggregate.new, stream, &block)
-    end
+    in_one_transaction(tenant) { @repository.with_aggregate(AssessmentCycles::CalibrationSessionAggregate.new, stream, &block) }
+  end
+
+  private
+
+  # The event store commits an append before its synchronous handlers run,
+  # so without this a handler's refusal would leave the event standing
+  # while the person's stream never heard of it.
+  def in_one_transaction(tenant, &)
+    ActiveRecord::Base.transaction { @event_store.with_metadata(tenant_id: tenant.id, &) }
   end
 end

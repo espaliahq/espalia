@@ -33,6 +33,21 @@ module RebuildLock
     end
   end
 
+  # Holds one aggregate stream as a per-stream rebuild holds it, so writes
+  # to it refuse until the block ends.
+  #
+  # @param stream [String] the stream's name
+  # @yield while the rebuild holds it
+  def while_rebuilding_stream(stream)
+    config = ActiveRecord::Base.connection_db_config.configuration_hash
+    rebuild = PG.connect({ dbname: config[:database], user: config[:username], password: config[:password],
+                           host: config[:host], port: config[:port] }.compact)
+    rebuild.exec("SELECT pg_advisory_lock(#{ProjectionVersion.stream_lock_key(stream)})")
+    yield
+  ensure
+    rebuild&.close
+  end
+
   # Finishes the rebuild: replays each projection for the tenant.
   #
   # @param tenant [Tenant]
