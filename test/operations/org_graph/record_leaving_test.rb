@@ -4,6 +4,7 @@ require "test_helper"
 
 class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
   include OrgGraphFixture
+  include McpRequestCredentialsHelpers
 
   setup do
     @tenant = create(:tenant, org_graph_people_projected_at: Time.current)
@@ -39,18 +40,18 @@ class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
     assert_equal "They haven't left", error.message
   end
 
-  should "refuse to return someone whose leaving the Org Graph doesn't hold, by the operation and over MCP" do
+  should "refuse to return someone whose leaving the Org Graph doesn't hold, and over MCP wait for approval" do
     gone = in_tenant { create(:person, tenant: @tenant, status: "inactive") }
     words = "Their leaving isn't held in the Org Graph, so it can't be undone here"
 
     error = assert_raises(Operations::Base::ParameterError) { call(Operations::OrgGraph::RecordReturn, { person_id: gone.id }) }
     assert_equal words, error.message
 
-    assert_equal words, over_mcp(@admin, "org_graph_record_return", person_id: gone.id)[:message]
+    assert_waits_for_approval(@admin, "org_graph_record_return", gone)
     assert_equal "inactive", gone.reload.status
   end
 
-  should "refuse to mark as left someone the Org Graph would have to record but can't, by the operation and over MCP" do
+  should "refuse to mark as left someone the Org Graph would have to record but can't, and over MCP wait for approval" do
     gone = in_tenant { create(:person, tenant: @tenant, status: "inactive") }
     carried = in_tenant { create(:person, tenant: @tenant, external_id: "bob-carried", hris_source: "hibob") }
 
@@ -58,7 +59,7 @@ class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
       carried => "They aren't in the Org Graph yet; their next sync records them" }.each do |person, words|
       error = assert_raises(Operations::Base::ParameterError) { call(Operations::OrgGraph::RecordLeaving, { person_id: person.id }) }
       assert_equal words, error.message
-      assert_equal words, over_mcp(@admin, "org_graph_record_leaving", person_id: person.id)[:message]
+      assert_waits_for_approval(@admin, "org_graph_record_leaving", person)
     end
   end
 
@@ -88,7 +89,7 @@ class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
       in_tenant { @other_admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant)) }
     end
 
-    should "be marked by an admin, but refused to an editor by both operations and over MCP" do
+    should "be marked by an admin, refused to an editor by both operations, and over MCP wait for approval" do
       words = "Only a tenant admin can mark someone with admin access as left or returned"
       id = @other_admin.person.id
 
@@ -96,7 +97,7 @@ class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
         assert_equal words, assert_raises(Pundit::NotAuthorizedError) { call(operation, { person_id: id }, as: @editor) }.message
       end
       %w[org_graph_record_leaving org_graph_record_return].each do |tool|
-        assert_equal "not authorized: #{words}", over_mcp(@editor, tool, person_id: id)[:message]
+        assert_waits_for_approval(@editor, tool, @other_admin.person)
       end
       assert_equal "active", @other_admin.person.reload.status
 
@@ -146,16 +147,16 @@ class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
       assert_equal "active", @org[:brook].reload.status
     end
 
-    should "be refused over MCP, in the same words for a real id, an admin's and an unknown one" do
-      errors = [ @owner, @manager ].product(%w[org_graph_record_leaving org_graph_record_return],
-                                            [ @org[:brook].id, @admin.person.id, SecureRandom.uuid_v7 ]).map do |actor, tool, id|
-        over_mcp(actor, tool, person_id: id)
-      end
+    should "wait for approval over MCP in the same words for a real id, an admin's and an unknown one" do
+      [ @owner, @manager ].product(%w[org_graph_record_leaving org_graph_record_return]).each do |actor, tool|
+        responses = [ @org[:brook].id, @admin.person.id, SecureRandom.uuid_v7 ].map do |id|
+          without_approval_specifics(wait_for_approval(actor, tool, id))
+        end
 
-      assert errors.all?, "every call is refused"
-      assert_match(/not authorized/i, errors.first[:message])
-      assert_equal 1, errors.map { it.except(:data) }.uniq.size
+        assert_equal 1, responses.uniq.size, responses.uniq.join("\n")
+      end
       assert_equal "active", @org[:brook].reload.status
+      assert_equal "active", @admin.person.reload.status
     end
   end
 
@@ -167,10 +168,35 @@ class Operations::OrgGraph::RecordLeavingTest < ActiveSupport::TestCase
 
   def call(operation, params, as: @admin) = in_tenant { operation.call(context: context_for(as), params:) }
 
-  def over_mcp(actor, tool, **arguments)
+  def assert_waits_for_approval(actor, tool, person)
+    status = person.reload.status
+    wait_for_approval(actor, tool, person.id)
+    assert_equal status, person.reload.status
+  end
+
+  def wait_for_approval(actor, tool, person_id)
     payload = { "jsonrpc" => "2.0", "id" => 1, "method" => "tools/call",
-                "params" => { "name" => tool, "arguments" => arguments.stringify_keys } }
-    in_tenant { Mcp::RequestHandler.new(context: context_for(actor), scopes: %w[read write]).call(payload)[:error] }
+                "params" => { "name" => tool, "arguments" => { "person_id" => person_id } } }
+
+    response = assert_difference -> { Mcp::PendingApproval.count }, 1 do
+      in_tenant do
+        as_mcp_call_by(actor.user, mcp_client, tenant: @tenant) do
+          Mcp::RequestHandler.new(context: context_for(actor), scopes: %w[read write], client_application_id: mcp_client.id).call(payload)
+        end
+      end
+    end
+
+    assert_match(/Approval required/, response.dig(:result, :content, 0, :text))
+    response
+  end
+
+  def without_approval_specifics(response)
+    approval = Mcp::PendingApproval.order(:created_at).last
+    response.to_json.gsub(approval.id.to_s, "APPROVAL").gsub(approval.expires_at.iso8601, "EXPIRY")
+  end
+
+  def mcp_client
+    @mcp_client ||= Mcp::Application.create!(name: "Client", redirect_uri: "https://client.example/cb", scopes: "read write", confidential: false)
   end
 
   def owner_of(unit)
