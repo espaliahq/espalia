@@ -260,6 +260,8 @@ class ProjectionVersion < ApplicationRecord
 
     transaction.after_commit { release_session_locks(keys) }
     transaction.after_rollback { release_session_locks(keys) }
+  rescue ActiveRecord::ConnectionNotEstablished => e
+    Rails.error.report(e, handled: true, context: { projection_lock: keys })
   end
   private_class_method :release_when_transaction_ends
 
@@ -287,7 +289,9 @@ class ProjectionVersion < ApplicationRecord
 
   # Lets go of session-level locks taken through {.take_session_locks}. Each
   # is let go, or goes with its connection, and an outer guard is never let go
-  # while its block runs.
+  # while its block runs. That holds for a thread that keeps its connection
+  # until the release; one that has lost it leaves the count and the mark on
+  # a connection this code no longer sees.
   #
   # A failed statement aborts the transaction around it, and an aborted
   # transaction runs nothing more, an unlock included, until it ends. A

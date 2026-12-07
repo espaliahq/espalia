@@ -433,30 +433,19 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       assert free?, "the lock outlived its connection"
     end
 
-    should "keep the caller's own failure when the thread has no connection left at the unlock" do
-      gone = false
-      checkout = lambda do
-        raise ActiveRecord::ConnectionTimeoutError, "could not obtain a connection from the pool" if gone
-
-        @connection
+    should "keep the caller's own failure when the thread has no connection left at unless_rebuilding's unlock" do
+      assert_caller_failure_survives_lost_connection([ @key ]) do |&block|
+        ProjectionVersion.unless_rebuilding("some/projection", &block)
       end
-      failing = lambda do |*|
-        gone = true
-        raise ActiveRecord::ConnectionNotEstablished, "connection is closed"
-      end
+    end
 
-      reports = capture_error_reports(ActiveRecord::ConnectionNotEstablished) do
-        ProjectionVersion.unless_rebuilding("some/projection") do
-          ProjectionVersion.stub(:connection, checkout) do
-            @connection.stub(:select_value, failing) do
-              error = assert_raises(RuntimeError) { ProjectionVersion.release_session_locks([ @key ]) || raise("the caller's failure") }
-              assert_equal "the caller's failure", error.message
-            end
-          end
-        end
-      end
+    should "keep the caller's own failure when the thread has no connection left at writing_stream's unlock" do
+      stream = "tenant-t/PersonDev-#{SecureRandom.uuid}"
+      keys = [ ProjectionVersion.tenant_streams_lock_key("tenant-t"), ProjectionVersion.stream_lock_key(stream) ]
 
-      assert_equal 1, reports.size
+      assert_caller_failure_survives_lost_connection(keys) do |&block|
+        ProjectionVersion.writing_stream(stream, what: "Someone's facts", &block)
+      end
     end
 
     should "let the connection's unlocks run once the failing block ends" do
@@ -493,6 +482,34 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
   end
 
   private
+
+  # Loses the thread's connection inside the guard's block, so its ensure
+  # finds none to check out.
+  def assert_caller_failure_survives_lost_connection(keys, &guard)
+    gone = false
+    checkout = lambda do
+      raise ActiveRecord::ConnectionTimeoutError, "could not obtain a connection from the pool" if gone
+
+      @connection
+    end
+
+    reports = capture_error_reports(ActiveRecord::ConnectionNotEstablished) do
+      ProjectionVersion.stub(:connection, checkout) do
+        error = assert_raises(RuntimeError) do
+          guard.call do
+            gone = true
+            raise "the caller's failure"
+          end
+        end
+        assert_equal "the caller's failure", error.message
+      end
+    end
+
+    assert_equal 1, reports.size
+  ensure
+    ProjectionVersion.release_session_locks(keys)
+    keys.each { |key| assert free?(key) }
+  end
 
   # Fails the unlock as a statement timeout would, on a live connection,
   # until the block ends.
