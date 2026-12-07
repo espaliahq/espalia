@@ -148,6 +148,19 @@ class TenantUserTest < ActiveSupport::TestCase
       assert_kind_of OrgGraph::Events::PersonRecorded, person_stream(person).sole
     end
 
+    should "let a first sign-in during a history rebuild through, reporting a retry it can't queue" do
+      @tenant.update!(org_graph_people_projected_at: Time.current)
+
+      person = nil
+      assert_error_reported(ActiveJob::EnqueueError) do
+        OrgGraph::RecordSignedInPersonJob.stub(:perform_later, ->(*) { raise ActiveJob::EnqueueError, "queue down" }) do
+          person = while_rebuilding(@tenant, OrgGraph::Projections::History) { @tenant_user.ensure_person! }
+        end
+      end
+
+      assert_equal person.id, @tenant_user.reload.person_id
+    end
+
     context "for an existing person in a cut-over tenant" do
       setup do
         @tenant.update!(org_graph_people_projected_at: Time.current)
