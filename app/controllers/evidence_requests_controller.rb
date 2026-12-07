@@ -146,7 +146,7 @@ class EvidenceRequestsController < ApplicationController
   end
 
   # Dispatch one RequestEvidence per recipient; collect the names we couldn't
-  # send to (invalid id, pending dupe, etc.) for the summary flash.
+  # send to for the summary flash.
   #
   # @return [Array(Integer, Array<String>)] sent count, skipped recipient labels
   def send_requests(assignment)
@@ -174,10 +174,10 @@ class EvidenceRequestsController < ApplicationController
   end
 
   def request_flash(sent, skipped)
-    return { alert: "No requests sent — #{skipped.to_sentence} already asked or unavailable.", status: :see_other } if sent.zero?
+    return { alert: "No requests sent — #{skipped.to_sentence} couldn't be asked.", status: :see_other } if sent.zero?
 
     notice = "Feedback #{'request'.pluralize(sent)} sent to #{sent} #{'person'.pluralize(sent)}."
-    notice += " Skipped #{skipped.size} (already asked or unavailable)." if skipped.any?
+    notice += " Skipped #{skipped.size} who couldn't be asked." if skipped.any?
     { notice: notice }
   end
 

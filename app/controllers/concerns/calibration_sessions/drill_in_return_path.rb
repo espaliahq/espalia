@@ -11,27 +11,32 @@
 # route helper (an array/hash `pins` otherwise raises out of the action).
 module CalibrationSessions::DrillInReturnPath
   extend ActiveSupport::Concern
+  include PlainParam
 
   private
 
   # @param session_record [CalibrationSession]
   # @param person_id [String, nil] the person card to re-open
   # @param extra [Hash] additional query params (e.g. forcing the log panel open)
-  # @return [String]
+  # @return [String] the session itself when no capability is named
+  #   (the illustration flag doesn't require one)
   def drill_in_return_path(session_record, person_id: nil, extra: {})
+    capability_stable_id = plain_param(:capability_stable_id)
+    return calibration_session_path(session_record, extra) unless capability_stable_id
+
     query = extra.merge(
-      person: person_id.presence,
+      person: (person_id if person_id.is_a?(String)).presence,
       pins: Array.wrap(params[:pins]).grep(String).select(&:present?).presence,
       view: params[:view].presence_in(CalibrationSessions::CapabilitiesController::VIEWS),
-      wall_level: params[:wall_level].to_s.presence,
+      wall_level: plain_param(:wall_level),
       wall_valence: params[:wall_valence].presence_in(EvidenceLink::VALENCES),
-      wall_rater: params[:wall_rater].to_s.presence,
-      rater: (params[:rater] if params[:rater].is_a?(String)).presence,
+      wall_rater: plain_param(:wall_rater),
+      rater: plain_param(:rater),
       # The focused strip level survives an outcome POST; the open form
       # (person_action) deliberately does NOT — the submit finished it.
-      person_level: params[:person_level].to_s.presence
+      person_level: plain_param(:person_level)
     ).compact
 
-    calibration_session_capability_path(session_record, params[:capability_stable_id], query)
+    calibration_session_capability_path(session_record, capability_stable_id, query)
   end
 end

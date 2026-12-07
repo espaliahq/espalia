@@ -5,6 +5,7 @@
 # the words for whoever the declaration is shared with.
 module Assessments::ExplorationActions
   extend ActiveSupport::Concern
+  include PlainParam
 
   included do
     before_action :require_person
@@ -14,7 +15,7 @@ module Assessments::ExplorationActions
   private
 
   def lens_assessment_path
-    assessment_path(@assignment, { as_role: params[:as_role].presence, as_level: params[:as_level].presence }.compact)
+    assessment_path(@assignment, { as_role: plain_param(:as_role), as_level: plain_param(:as_level) }.compact)
   end
 
   # "Morgan" to the assessee, "Alex" to the manager side — the person who
@@ -23,8 +24,7 @@ module Assessments::ExplorationActions
   # @return [String, nil]
   def other_party_name
     if @assignment.person_id == current_person.id
-      manager_id = RecordedReportingManager.manager_id_for(@assignment.person_id, @assignment.framework_id) ||
-        current_person.manager_id
+      manager_id = RecordedReportingManager.effective_manager_id_for(@assignment.person_id, @assignment.framework_id)
       manager_id && (first_name(Person.where(id: manager_id).pick(:name)) || "your manager")
     else
       first_name(Person.where(id: @assignment.person_id).pick(:name)) || "them"

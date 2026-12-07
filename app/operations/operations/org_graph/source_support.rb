@@ -4,6 +4,10 @@
 # tenant may choose, and turning the structure aggregate's refusals into
 # parameter errors.
 module Operations::OrgGraph::SourceSupport
+  # Matched by exact class: a subclass, such as FrozenError, is a bug, and its
+  # message may carry a record.
+  REFUSALS = [ *::OrgGraph::StructureAggregate::REFUSALS, ::OrgGraph::ProviderRefused ].freeze
+
   private
 
   # Espalia, or the HRIS the tenant has connected. A fact or level handed to
@@ -19,13 +23,10 @@ module Operations::OrgGraph::SourceSupport
 
   def structure = ::OrgGraph::StructureCommandHandler.new(actor: context)
 
-  # The structure aggregate refuses a change with a plain RuntimeError or
-  # ArgumentError that says why. Their subclasses, such as FrozenError, are
-  # bugs, and stay server errors.
   def refusals
     yield
   rescue ArgumentError, RuntimeError => e
-    raise unless e.instance_of?(ArgumentError) || e.instance_of?(RuntimeError)
+    raise unless REFUSALS.include?(e.class)
 
     raise Operations::Base::ParameterError, e.message
   end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/recorded_manager_helpers"
 
 # Mirrors rate_self_test for the manager-rating Operation:
 # - dispatches to the right command per existing state (rate / revise / clear)
@@ -8,6 +9,8 @@ require "test_helper"
 # - emits the right event with audit metadata
 # - denies non-managers
 class Operations::Assessments::RateAsManagerTest < ActiveSupport::TestCase
+  include RecordedManagerHelpers
+
   setup do
     @tenant = create(:tenant)
     @manager_user = create(:user)
@@ -119,6 +122,12 @@ class Operations::Assessments::RateAsManagerTest < ActiveSupport::TestCase
           )
         end
       end
+    end
+
+    should "deny the row's manager once the assessment is recorded as having no manager" do
+      record_manager(@report, @framework_id, nil)
+
+      assert_raises(Pundit::NotAuthorizedError) { call_op(frequency: "consistent") }
     end
   end
 

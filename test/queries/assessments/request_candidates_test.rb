@@ -28,10 +28,10 @@ class Assessments::RequestCandidatesTest < ActiveSupport::TestCase
     )
   end
 
-  def pending_request_from(person)
+  def pending_request_from(person, by: @assessee)
     EvidenceRequest.create!(
       id: SecureRandom.uuid_v7, tenant: @tenant, person_id: @assessee.id, framework_id: @framework_id,
-      requested_by_id: @manager.id, requestee_person_id: person.id,
+      requested_by_id: by.id, requestee_person_id: person.id,
       capability_stable_id: @cap, level_ordinal: 3, status: "pending", requested_at: Time.current
     )
   end
@@ -70,6 +70,43 @@ class Assessments::RequestCandidatesTest < ActiveSupport::TestCase
       assert peer.already_requested
       report = query.suggestions.find { |c| c.person.id == @report.id }
       assert_not report.already_requested
+    end
+  end
+
+  context "a pending request the requester may not read" do
+    should "grey no one for the assessee when their manager asked" do
+      pending_request_from(@peer, by: @manager)
+
+      assert_not query.suggestions.find { |c| c.person.id == @peer.id }.already_requested
+      assert_not query.search("Priya").sole.already_requested
+    end
+
+    should "grey no one for a skip-level manager when the direct manager asked" do
+      skip_level = create(:person, tenant: @tenant, name: "Sky Skip")
+      @manager.update!(manager: skip_level)
+      pending_request_from(@peer, by: @manager)
+
+      assert_not query(requester: skip_level).suggestions.find { |c| c.person.id == @peer.id }.already_requested
+    end
+
+    should "grey the person for the manager when the assessee asked about themselves" do
+      pending_request_from(@peer)
+
+      assert query(requester: @manager).suggestions.find { |c| c.person.id == @peer.id }.already_requested
+    end
+
+    should "grey no one for the requester of a request about a forgotten assessee" do
+      pending_request_from(@peer, by: @manager)
+      @assessee.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      assert_not query(requester: @manager).search("Priya").sole.already_requested
+    end
+
+    should "grey no one once the assessee is forgotten" do
+      pending_request_from(@peer)
+      @assessee.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      assert_not query(requester: @manager).search("Priya").sole.already_requested
     end
   end
 
