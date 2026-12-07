@@ -408,6 +408,22 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       assert free?, "the lock outlived its connection"
     end
 
+    should "query and lock on the same thread after the connection is thrown away" do
+      capture_error_reports(ActiveRecord::StatementInvalid) do
+        failing_unlocks(Float::INFINITY) do
+          ActiveRecord::Base.transaction(joinable: false) { ProjectionVersion.unless_rebuilding("some/projection") { } }
+        end
+      end
+      replacement = ActiveRecord::Base.connection
+
+      assert_not_same @connection, replacement
+      assert_equal 1, replacement.select_value("SELECT 1")
+      assert_kind_of Integer, ProjectionVersion.count
+      ProjectionVersion.unless_rebuilding("some/projection") { assert held?(@key) }
+      assert_same replacement, ActiveRecord::Base.connection
+      assert free?
+    end
+
     should "report an unlock that finds its lock already gone, once" do
       reports = capture_error_reports(ProjectionVersion::LockLost) do
         ProjectionVersion.unless_rebuilding("some/projection") do
