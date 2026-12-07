@@ -1591,6 +1591,30 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     end
   end
 
+  context "a sync while a table its Org Graph events feed is rebuilt" do
+    should "write nothing to the Org Graph, count the people as skipped, and write them next sync" do
+      build_adapter(@fixture["employees"]).sync_people
+      employees = @fixture["employees"].deep_dup
+      alice = employees.find { it["id"] == "bob-001" }
+      alice["work"]["title"] = alice["humanReadable"]["work"]["title"] = "Staff Engineer"
+      before = org_graph_events.size
+
+      result = while_rebuilding(@tenant, OrgGraph::Projections::History) { build_adapter(employees).sync_people }
+
+      assert_empty result[:errors]
+      assert_equal 0, result[:org_graph_events]
+      assert_equal before, org_graph_events.size
+      assert_operator result[:people_skipped_while_rebuilding], :>=, 1
+
+      replay(@tenant, OrgGraph::Projections::History)
+      after = build_adapter(employees).sync_people
+
+      assert_empty after[:errors]
+      assert_equal 0, after[:people_skipped_while_rebuilding]
+      assert_operator after[:org_graph_events], :>=, 1, "the title is written once the rebuild ends"
+    end
+  end
+
   context "mirroring a structure level" do
     setup do
       @team_level = SecureRandom.uuid_v7
@@ -1610,7 +1634,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert OrgMembership.exists?(person_id: alice.id, unit_id: engineering.id, provider: "hibob")
     end
 
-    should "count the level as skipped, never as an error, while the members are rebuilt" do
+    should "skip the Org Graph half, never as an error, while the members are rebuilt" do
       adapter = build_adapter(@fixture["employees"])
       adapter.define_singleton_method(:fetch_field_catalogue) { [ Hris::Field.new(id: "work.department", name: "Department", kind: :text) ] }
 
@@ -1619,7 +1643,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       result = while_rebuilding(@tenant, OrgGraph::Projections::Members) { adapter.sync_people }
 
       assert_empty result[:errors]
-      assert_equal 1, result[:levels_skipped_while_rebuilding]
+      assert_equal @fixture["employees"].size, result[:people_skipped_while_rebuilding]
       assert_not OrgUnit.exists?(level_id: @team_level)
       assert_not HrisUnitParentProposal.exists?(reading.id), "a skipped sync breaks the run of two readings"
     end
