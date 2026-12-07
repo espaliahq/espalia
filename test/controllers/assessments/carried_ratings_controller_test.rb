@@ -129,6 +129,34 @@ class Assessments::CarriedRatingsControllerTest < ActionDispatch::IntegrationTes
     end
   end
 
+  context "with a nested or repeated category (#735)" do
+    setup do
+      seed_carried
+      sign_in @user
+    end
+
+    should "say there is nothing to confirm rather than fail" do
+      [ { x: "y" }, [ "zz9" ] ].each do |category_id|
+        get assessment_carried_ratings_path(@assignment), params: { category_id: }
+        assert_redirected_to assessment_path(@assignment)
+      end
+    end
+
+    should "confirm the ticked ratings and return to the assessment with no category" do
+      [ { x: "y" }, [ "zz9" ] ].each do |category_id|
+        post assessment_carried_ratings_path(@assignment), params: { category_id:, cells: [ "#{@cap.stable_id}|2" ] }
+        assert_redirected_to assessment_path(@assignment)
+      end
+      assert_equal "human", rating.self_rating_source
+    end
+
+    should "ask for a tick and keep the page free of the category" do
+      post assessment_carried_ratings_path(@assignment), params: { category_id: [ "zz9" ] }
+
+      assert_redirected_to assessment_carried_ratings_path(@assignment)
+    end
+  end
+
   context "as someone with no part in the assessment" do
     setup do
       seed_carried

@@ -79,6 +79,8 @@ class Views::Evidence::ConversationMessage < Views::Base
 
   def request_body
     kicker("Feedback request")
+    return closed_request if @details[:closed_ids].include?(@request.id)
+
     p(class: "text-sm font-medium text-default") do
       "#{who(@request.requested_by_id, @request.requester)} asked #{whom(@request.requestee_person_id, @request.requestee)} for feedback"
     end
@@ -91,8 +93,6 @@ class Views::Evidence::ConversationMessage < Views::Base
   end
 
   def pending_request
-    return closed_request if @details[:closed_ids].include?(@request.id)
-
     due = @request.due_at ? " · due #{@request.due_at.strftime("%a %-d %b")}" : ""
     p(class: "text-sm text-default") { plain "Waiting on #{whom(@request.requestee_person_id, @request.requestee)}"; span(class: "text-muted") { due } }
     div(class: "space-y-0.5", data: { testid: "request-history" }) do
@@ -106,10 +106,11 @@ class Views::Evidence::ConversationMessage < Views::Base
     end
   end
 
+  # Shows nothing of what was asked: the person it was about is forgotten.
   def closed_request
     div(class: "flex flex-wrap items-center gap-2") do
       chip("Closed")
-      p(class: "text-sm text-muted") { "Nobody needs to answer: it's about a former member." }
+      p(class: "text-sm text-muted") { "Request closed. Nobody needs to answer it." }
     end
   end
 

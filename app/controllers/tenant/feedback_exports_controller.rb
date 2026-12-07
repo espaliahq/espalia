@@ -6,6 +6,8 @@
 # authorize against `TenantPolicy#export_feedback?` here and again inside
 # {Operations::Reporting::FeedbackExport}, which the MCP tool shares.
 class Tenant::FeedbackExportsController < ApplicationController
+  include PlainParam
+
   # GET /tenant/feedback_exports/new
   def new
     authorize ActsAsTenant.current_tenant, :export_feedback?, policy_class: TenantPolicy
@@ -29,18 +31,19 @@ class Tenant::FeedbackExportsController < ApplicationController
 
     respond_to do |format|
       format.csv { send_export }
-      format.html { redirect_to new_tenant_feedback_export_path(cycle_id: params[:cycle_id]) }
+      format.html { redirect_to new_tenant_feedback_export_path(cycle_id: plain_param(:cycle_id)) }
     end
   end
 
   private
 
-  # The newest cycle when none was asked for. An id that names no cycle picks
-  # nothing, so the admin can't download a different cycle than the URL says.
+  # The newest cycle when none was asked for, which includes a nested or repeated
+  # id. An id that names no cycle picks nothing, so the admin can't download a
+  # different cycle than the URL says.
   def chosen_cycle(cycles)
-    return cycles.first if params[:cycle_id].blank?
+    return cycles.first unless (cycle_id = plain_param(:cycle_id))
 
-    cycle = cycles.find { |candidate| candidate.cycle_id == params[:cycle_id] }
+    cycle = cycles.find { |candidate| candidate.cycle_id == cycle_id }
     flash.now[:alert] = "That cycle doesn't exist. Choose one to export." unless cycle
     cycle
   end
@@ -56,7 +59,7 @@ class Tenant::FeedbackExportsController < ApplicationController
     back_to_picker("Choose a cycle to export.", cycle_id: nil)
   end
 
-  def back_to_picker(alert, cycle_id: params[:cycle_id])
+  def back_to_picker(alert, cycle_id: plain_param(:cycle_id))
     redirect_to new_tenant_feedback_export_path(cycle_id: cycle_id), alert: alert, status: :see_other
   end
 

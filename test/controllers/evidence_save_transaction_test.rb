@@ -194,12 +194,12 @@ class EvidenceSaveTransactionTest < ActionDispatch::IntegrationTest
       assert_equal "pending", request_status
     end
 
-    should "store nothing when its person is forgotten" do
+    should "store nothing, refused as closed, when its person is forgotten" do
       forget(@author)
       sign_in @peer_user
 
       assert_stores_nothing { respond_with_two_links }
-      assert_equal "this person has been forgotten", flash[:alert]
+      assert_equal EvidenceRequest::CLOSED_REFUSAL, flash[:alert]
       assert_equal "pending", request_status
     end
 

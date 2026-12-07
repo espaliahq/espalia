@@ -8,6 +8,7 @@
 class EvidenceItemsController < ApplicationController
   include EvidenceDiffSubmit
   include EvidenceHubReturn
+  include PlainParam
 
   before_action :require_person
 
@@ -19,7 +20,7 @@ class EvidenceItemsController < ApplicationController
     authorize assignment, :create?, policy_class: EvidencePolicy
 
     touched = apply_evidence_diff
-    FeedbackDraft.open_for(token: params[:draft_token], email: current_user.email)&.consume!
+    FeedbackDraft.open_for(token: plain_param(:draft_token), email: current_user.email)&.consume!
     notice = touched.cells.empty? ? "Feedback recorded — not yet placed on a capability." : "Feedback recorded."
     redirect_to hub_return_path, notice: notice, status: :see_other
   rescue Operations::Base::ParameterError, PersonDevelopment::Aggregate::CommandError => e

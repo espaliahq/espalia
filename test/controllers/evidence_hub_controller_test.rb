@@ -363,6 +363,27 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    should "show a closed request to both sides as closed, with nothing of what was asked" do
+      request = ActsAsTenant.with_tenant(@tenant) do
+        create(:evidence_request, tenant: @tenant, requester: @manager, requestee: @peer, person_id: @assessee.id,
+                                  framework_id: @framework_id, message: "How did the launch review go?")
+      end
+      forget!(@assessee)
+      ActsAsTenant.with_tenant(@tenant) { request.update_columns(status: "closed") }
+
+      [ [ @peer_user, @manager ], [ @manager_user, @peer ] ].each do |user, partner|
+        sign_in user
+        get evidence_conversation_path(partner.id)
+        assert_select "##{request.dom_id}", text: /Request closed/ do
+          assert_select "*", text: /launch review/, count: 0
+          assert_select "*", text: /asked .* for feedback/, count: 0
+          assert_select "button", count: 0
+          assert_select "a", count: 0
+        end
+      end
+      assert_select "[data-testid='conversation-row'][data-person-id='#{@peer.id}']", text: /Request closed/
+    end
+
     should "offer the requester Cancel but no Nudge once the person asked is forgotten" do
       request = ActsAsTenant.with_tenant(@tenant) do
         create(:evidence_request, tenant: @tenant, requester: @manager, requestee: @peer, person_id: @assessee.id,
@@ -418,6 +439,48 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
       sign_in @assessee_user
       get evidence_conversation_path(SecureRandom.uuid_v7)
       assert_response :not_found
+    end
+  end
+
+  context "with a nested or repeated query value (#735)" do
+    poisons = [ { x: "y" }, [ "zz9" ] ]
+
+    should "open each page as though the value were never sent" do
+      [ @manager_user, @peer_user ].each do |user|
+        sign_in user
+        [ evidence_hub_path, evidence_conversation_path(@assessee.id), evidence_report_conversation_path(@assessee.id) ]
+          .product(%i[view group place all give draft], poisons).each do |path, key, value|
+            get path, params: { key => value }
+            assert_includes [ 200, 302 ], response.status, "#{path} with #{key}=#{value.inspect}"
+          end
+        sign_out user
+      end
+    end
+
+    should "keep the give step shut and the thread short for a nested give or all" do
+      ActsAsTenant.with_tenant(@tenant) do
+        (EvidenceHubController::THREAD_LIMIT + 1).times do |n|
+          create(:evidence_item, tenant: @tenant, author: @peer, person_id: @assessee.id, framework_id: @framework_id,
+                                 source: "peer", recorded_at: (n + 1).minutes.from_now)
+        end
+      end
+      poisons.each do |value|
+        sign_in @peer_user
+        get evidence_hub_path, params: { give: value }
+        assert_select "[data-evidence-hub-auto-open-value='false']", 1, "give=#{value.inspect}"
+
+        sign_in @assessee_user
+        get evidence_conversation_path(@peer.id), params: { all: value }
+        assert_select "a", { text: /Show \d+ earlier message/ }, "all=#{value.inspect}"
+      end
+    end
+
+    should "open a manager's list rather than a thread for a nested person" do
+      sign_in @manager_user
+      poisons.each do |person_id|
+        get evidence_hub_path, params: { person_id: }
+        assert_response :success
+      end
     end
   end
 

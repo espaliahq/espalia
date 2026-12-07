@@ -295,7 +295,7 @@ class EvidenceHubSystemTest < ApplicationSystemTestCase
     end
   end
 
-  should "show a request about a forgotten person as closed, with nothing to answer" do
+  should "show a request about a forgotten person as closed, with nothing of what was asked" do
     request_id = make_request!
     ActsAsTenant.with_tenant(@tenant) do
       @report.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
@@ -304,8 +304,9 @@ class EvidenceHubSystemTest < ApplicationSystemTestCase
     sign_in_as(@peer_user)
     visit evidence_conversation_path(@report.id)
     within("##{EvidenceRequest.dom_id(request_id)}") do
-      assert_text "About Former member"
-      assert_text "Closed"
+      assert_text "Request closed. Nobody needs to answer it."
+      assert_no_text "Pairing notes?"
+      assert_no_text "About"
       assert_no_text "Waiting on"
       assert_no_button "Respond"
       assert_no_button "Decline"
