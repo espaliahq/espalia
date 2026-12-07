@@ -42,6 +42,15 @@ class ProjectionVersion < ApplicationRecord
   # has been reset or stamped by then.
   class LockUnavailable < StandardError; end
 
+  # Reported, never raised, when an unlock finds its lock already gone, as
+  # after a reconnect: the guard it stood for was lost while its block ran.
+  class LockLost < StandardError; end
+
+  # The session-level locks a connection holds through {.take_session_locks},
+  # and whether it is to be thrown away once it holds none. It lives on the
+  # connection, so it goes with it.
+  SessionLocks = Struct.new(:held, :doomed)
+
   # How long an operation keeps trying for a projection's lock, and the
   # longest pause between tries.
   REBUILD_WAIT = 10.minutes
@@ -71,7 +80,7 @@ class ProjectionVersion < ApplicationRecord
     acquired = true
     yield
   ensure
-    advisory("pg_advisory_unlock", key) if acquired
+    release_session_locks([ key ], shared: false) if acquired
   end
 
   # {.with_operation_lock} on several projections at once, taken in name
@@ -91,7 +100,7 @@ class ProjectionVersion < ApplicationRecord
   def self.acquire_exclusive!(key, name:, tenant:)
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + rebuild_wait.to_f
     pause = 0.05
-    until advisory("pg_try_advisory_lock", key)
+    until take_session_locks(key, shared: false, wait: false).first
       remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
       if remaining <= 0
         raise LockUnavailable, "Could not lock #{name} for #{tenant ? "tenant #{tenant.id}" : 'every tenant'} " \
@@ -126,8 +135,7 @@ class ProjectionVersion < ApplicationRecord
   def self.writing_stream(stream, what:)
     keys = [ tenant_streams_lock_key(stream[TENANT_PREFIX]), stream_lock_key(stream) ]
     session = !in_real_transaction?
-    function = session ? "pg_try_advisory_lock_shared" : "pg_try_advisory_xact_lock_shared"
-    taken = uncached { connection.select_rows(sanitize_sql_array([ "SELECT #{function}(?), #{function}(?)", *keys ])).first }
+    taken = session ? take_session_locks(*keys, wait: false) : take_xact_locks(keys)
     held = keys.zip(taken).filter_map { |key, ok| key if ok && session }
     raise Rebuilding, "#{what} is being rebuilt; try again in a minute." unless taken.all?
 
@@ -217,7 +225,7 @@ class ProjectionVersion < ApplicationRecord
     held = []
     names.each do |name|
       key = lock_key(name)
-      raise Rebuilding, message unless advisory("pg_try_advisory_lock_shared", key)
+      raise Rebuilding, message unless take_session_locks(key, wait: false).first
 
       held << key
     end
@@ -248,47 +256,115 @@ class ProjectionVersion < ApplicationRecord
   # transaction a write can join ends, or at once.
   def self.release_when_transaction_ends(keys)
     transaction = connection.current_transaction
-    return release_shared(keys) unless transaction.joinable?
+    return release_session_locks(keys) unless transaction.joinable?
 
-    transaction.after_commit { release_shared(keys) }
-    transaction.after_rollback { release_shared(keys) }
+    transaction.after_commit { release_session_locks(keys) }
+    transaction.after_rollback { release_session_locks(keys) }
   end
   private_class_method :release_when_transaction_ends
 
-  # Each lock is let go, or its connection is thrown away, which lets go of
-  # every lock it held. A failed statement aborts the transaction around it,
-  # and an aborted transaction runs nothing more, an unlock included, until it
-  # ends. A caller that rescues the failure ends it with COMMIT, which Postgres
-  # runs as a rollback, so the unlock runs once more on either. The retry is
-  # kept on the connection's transaction: Rails' public one runs a callback at
-  # once when no write can join it. An unlock that fails with no transaction
-  # open is reported once and its connection thrown away. Nothing here raises,
-  # so a caller's own failure is the one it sees.
-  def self.release_shared(keys, again: true)
+  def self.take_xact_locks(keys)
+    sql = sanitize_sql_array([ "SELECT #{keys.map { 'pg_try_advisory_xact_lock_shared(?)' }.join(', ')}", *keys ])
+    uncached { connection.select_rows(sql).first }
+  end
+  private_class_method :take_xact_locks
+
+  # Takes session-level advisory locks, counting each one taken on the
+  # connection. Every session-level lock the app takes goes through here, so
+  # {.release_session_locks} knows when a connection holds no other.
+  #
+  # @param keys [Array<Integer>]
+  # @param shared [Boolean]
+  # @param wait [Boolean] whether to wait for each lock rather than try once
+  # @return [Array<Boolean>] whether each lock was taken
+  def self.take_session_locks(*keys, shared: true, wait: true)
+    function = "pg_#{'try_' unless wait}advisory_lock#{'_shared' if shared}"
+    row = uncached { connection.select_rows(sanitize_sql_array([ "SELECT #{keys.map { "#{function}(?)" }.join(', ')}", *keys ])).first }
+    taken = wait ? keys.map { true } : row
+    session_locks.held += taken.count(true)
+    taken
+  end
+
+  # Lets go of session-level locks taken through {.take_session_locks}. Each
+  # is let go, or goes with its connection, and an outer guard is never let go
+  # while its block runs.
+  #
+  # A failed statement aborts the transaction around it, and an aborted
+  # transaction runs nothing more, an unlock included, until it ends. A
+  # caller that rescues the failure ends it with COMMIT, which Postgres runs
+  # as a rollback, so inside a transaction the unlock runs once more as it
+  # ends. The retry is kept on the connection's transaction: Rails' public
+  # one runs a callback at once when no write can join it. An unlock that
+  # fails with no transaction open, or fails again, is reported once and its
+  # connection marked. A marked connection is thrown away, which lets go of
+  # every lock it held, once it holds no other and no transaction is open.
+  # Until then its outer guards keep their locks. Nothing here raises, so a
+  # caller's own failure is the one it sees.
+  #
+  # @param keys [Array<Integer>]
+  # @param shared [Boolean]
+  # @return [void]
+  def self.release_session_locks(keys, shared: true, again: true)
+    function = "pg_advisory_unlock#{'_shared' if shared}"
     keys.each_with_index do |key, index|
-      advisory("pg_advisory_unlock_shared", key)
+      released = advisory(function, key)
+      count_released(1)
+      report_lost(function, key) unless released
     rescue ActiveRecord::StatementInvalid => e
       remaining = keys.drop(index)
-      if !connection.transaction_open?
-        discard_connection(e)
-      elsif again
-        connection.current_transaction.after_commit { release_shared(remaining, again: false) }
-        connection.current_transaction.after_rollback { release_shared(remaining, again: false) }
+      if again && connection.transaction_open?
+        transaction = connection.current_transaction
+        transaction.after_commit { release_session_locks(remaining, shared:, again: false) }
+        transaction.after_rollback { release_session_locks(remaining, shared:, again: false) }
       else
-        Rails.error.report(e, handled: true, context: { projection_lock: "held until its connection closes" })
+        give_up(e, remaining.size)
       end
       break
     end
+    settle
   end
-  private_class_method :release_shared
 
-  def self.discard_connection(error)
-    Rails.error.report(error, handled: true, context: { projection_lock: "connection thrown away" })
+  def self.session_locks
+    connection.instance_variable_get(:@projection_session_locks) ||
+      connection.instance_variable_set(:@projection_session_locks, SessionLocks.new(0, false))
+  end
+  private_class_method :session_locks
+
+  def self.report_lost(function, key)
+    lost = LockLost.new("#{function}(#{key}) found no lock to let go")
+    Rails.error.report(lost, handled: true, context: { projection_lock: key })
+  end
+  private_class_method :report_lost
+
+  # Never below none: a reconnect loses locks the count still holds.
+  def self.count_released(count)
+    locks = session_locks
+    locks.held = [ locks.held - count, 0 ].max
+  end
+  private_class_method :count_released
+
+  # Locks a connection still holds after their unlock failed go with it. Its
+  # outermost transaction ending settles it, as nothing else may be let go
+  # on it later.
+  def self.give_up(error, count)
+    Rails.error.report(error, handled: true, context: { projection_lock: "goes with its connection" })
+    count_released(count)
+    session_locks.doomed = true
+    outermost = connection.transaction_manager.instance_variable_get(:@stack).first
+    outermost&.after_commit { settle }
+    outermost&.after_rollback { settle }
+  end
+  private_class_method :give_up
+
+  def self.settle
+    locks = session_locks
+    return unless locks.doomed && locks.held.zero? && !connection.transaction_open?
+
     connection.throw_away!
   rescue StandardError => e
-    Rails.error.report(e, handled: true, context: { projection_lock: "connection thrown away" })
+    Rails.error.report(e, handled: true, context: { projection_lock: "goes with its connection" })
   end
-  private_class_method :discard_connection
+  private_class_method :settle
 
   # Uncached: the query cache would answer a repeated lock or unlock without
   # running it.

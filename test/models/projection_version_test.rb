@@ -332,6 +332,57 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       assert free?, "the lock outlived its connection"
     end
 
+    should "keep an outer guard while an inner unlock fails, then throw the connection away as it ends" do
+      stream = "tenant-x/Person-y"
+      inner = ProjectionVersion.stream_lock_key(stream)
+
+      reports = capture_error_reports(ActiveRecord::StatementInvalid) do
+        failing_unlocks(Float::INFINITY, key: inner) do
+          ProjectionVersion.unless_rebuilding("some/projection") do
+            ProjectionVersion.writing_stream(stream, what: "Someone's facts") { }
+
+            assert held?(@key), "the outer guard went with the inner unlock"
+            assert_same @connection, ActiveRecord::Base.connection
+          end
+        end
+      end
+
+      assert_equal 1, reports.size
+      assert_not_same @connection, ActiveRecord::Base.connection
+      assert free?(@key)
+      assert free?(inner), "the inner lock outlived its connection"
+    end
+
+    should "throw the connection away once the outermost transaction ends when the retry fails inside another" do
+      reports = capture_error_reports(ActiveRecord::StatementInvalid) do
+        failing_unlocks(Float::INFINITY) do
+          ActiveRecord::Base.transaction(joinable: false) do
+            ActiveRecord::Base.transaction(joinable: false) do
+              ActiveRecord::Base.transaction { ProjectionVersion.unless_rebuilding("some/projection") { } }
+            end
+
+            assert_same @connection, ActiveRecord::Base.connection
+          end
+        end
+      end
+
+      assert_equal 1, reports.size
+      assert_not_same @connection, ActiveRecord::Base.connection
+      assert free?, "the lock outlived its connection"
+    end
+
+    should "report an unlock that finds its lock already gone, once" do
+      reports = capture_error_reports(ProjectionVersion::LockLost) do
+        ProjectionVersion.unless_rebuilding("some/projection") do
+          @connection.select_value("SELECT pg_advisory_unlock_shared(#{@key})")
+        end
+      end
+
+      assert_equal 1, reports.size
+      assert_includes reports.first.error.message, @key.to_s
+      assert_same @connection, ActiveRecord::Base.connection
+    end
+
     should "let the connection's unlocks run once the failing block ends" do
       failing_unlocks(Float::INFINITY) { }
 
@@ -369,11 +420,11 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
 
   # Fails the unlock as a statement timeout would, on a live connection,
   # until the block ends.
-  def failing_unlocks(times, &)
+  def failing_unlocks(times, key: nil, &)
     left = times
     original = @connection.method(:select_value)
     failing = lambda do |sql, *args, **kwargs|
-      if sql.include?("pg_advisory_unlock_shared") && left.positive?
+      if sql.include?("pg_advisory_unlock_shared") && (key.nil? || sql.include?("(#{key})")) && left.positive?
         left -= 1
         raise ActiveRecord::StatementInvalid, "canceling statement due to statement timeout"
       end
@@ -383,16 +434,23 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
   end
 
   # Postgres frees a closed connection's locks once its backend exits.
-  def free?
+  def free?(key = @key)
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 2
     loop do
-      if @other.exec("SELECT pg_try_advisory_lock(#{@key})").getvalue(0, 0) == "t"
-        @other.exec("SELECT pg_advisory_unlock(#{@key})")
+      if @other.exec("SELECT pg_try_advisory_lock(#{key})").getvalue(0, 0) == "t"
+        @other.exec("SELECT pg_advisory_unlock(#{key})")
         return true
       end
       return false if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
 
       sleep 0.05
     end
+  end
+
+  def held?(key)
+    return true if @other.exec("SELECT pg_try_advisory_lock(#{key})").getvalue(0, 0) == "f"
+
+    @other.exec("SELECT pg_advisory_unlock(#{key})")
+    false
   end
 end
