@@ -88,6 +88,25 @@ class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
       assert_no_enqueued_jobs only: Frameworks::PublishVersionJob
     end
 
+    should "fail with nothing published, and notify, once an hour of rebuilds runs out" do
+      job = Frameworks::PublishVersionJob.new
+      publication = request_publication(status: :running, job_id: job.job_id, started_at: Time.current)
+      job.arguments = [ publication ]
+      job.executions = Frameworks::PublishVersionJob::RETRY_ATTEMPTS - 1
+
+      while_rebuilding_stream(EventStreamNaming.framework_stream(@framework_id, tenant: @tenant)) do
+        assert_no_enqueued_jobs(only: Frameworks::PublishVersionJob) { job.perform_now }
+      end
+
+      publication.reload
+      assert publication.failed?
+      assert_not_nil publication.finished_at
+      assert_match(/nothing was published/, publication.error_message)
+      assert framework.draft_in_progress
+      assert_not FrameworkPublication.in_flight_for?(@framework_id)
+      assert_equal "Publishing Eng v2 failed", latest_notification.inbox_title
+    end
+
     should "leave a running publish alone when its first run is delivered again" do
       job = Frameworks::PublishVersionJob.new
       publication = request_publication(status: :running, job_id: job.job_id, started_at: Time.current)
