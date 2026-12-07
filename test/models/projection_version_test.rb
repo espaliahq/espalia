@@ -296,17 +296,14 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       @connection = ActiveRecord::Base.connection
     end
 
-    teardown do
-      @unlock_failures_left = 0
-      @other&.close
-    end
+    teardown { @other&.close }
 
     should "throw the connection away with no transaction open, keeping the caller's own failure" do
-      fail_unlocks(Float::INFINITY)
-
       reports = capture_error_reports(ActiveRecord::StatementInvalid) do
-        error = assert_raises(RuntimeError) { ProjectionVersion.unless_rebuilding("some/projection") { raise "the caller's failure" } }
-        assert_equal "the caller's failure", error.message
+        failing_unlocks(Float::INFINITY) do
+          error = assert_raises(RuntimeError) { ProjectionVersion.unless_rebuilding("some/projection") { raise "the caller's failure" } }
+          assert_equal "the caller's failure", error.message
+        end
       end
 
       assert_equal 1, reports.size
@@ -315,24 +312,33 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
     end
 
     should "try once more as the transaction ends, then let go" do
-      fail_unlocks(1)
-
-      ActiveRecord::Base.transaction(joinable: false) { ProjectionVersion.unless_rebuilding("some/projection") { } }
+      failing_unlocks(1) do
+        ActiveRecord::Base.transaction(joinable: false) { ProjectionVersion.unless_rebuilding("some/projection") { } }
+      end
 
       assert_same @connection, ActiveRecord::Base.connection
       assert free?
     end
 
     should "try once more as the transaction ends, then throw the connection away" do
-      fail_unlocks(Float::INFINITY)
-
       reports = capture_error_reports(ActiveRecord::StatementInvalid) do
-        ActiveRecord::Base.transaction(joinable: false) { ProjectionVersion.unless_rebuilding("some/projection") { } }
+        failing_unlocks(Float::INFINITY) do
+          ActiveRecord::Base.transaction(joinable: false) { ProjectionVersion.unless_rebuilding("some/projection") { } }
+        end
       end
 
       assert_equal 1, reports.size
       assert_not_same @connection, ActiveRecord::Base.connection
       assert free?, "the lock outlived its connection"
+    end
+
+    should "let the connection's unlocks run once the failing block ends" do
+      failing_unlocks(Float::INFINITY) { }
+
+      ProjectionVersion.unless_rebuilding("some/projection") { }
+
+      assert_same @connection, ActiveRecord::Base.connection
+      assert free?
     end
   end
 
@@ -361,21 +367,19 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
 
   private
 
-  attr_reader :unlock_failures_left
-
-  # Fails the unlock as a statement timeout would, on a live connection.
-  def fail_unlocks(times)
-    @unlock_failures_left = times
-    test = self
-    @connection.singleton_class.prepend(Module.new do
-      define_method(:select_value) do |sql, *args, **kwargs|
-        if sql.include?("pg_advisory_unlock_shared") && test.send(:unlock_failures_left).positive?
-          test.instance_variable_set(:@unlock_failures_left, test.send(:unlock_failures_left) - 1)
-          raise ActiveRecord::StatementInvalid, "canceling statement due to statement timeout"
-        end
-        super(sql, *args, **kwargs)
+  # Fails the unlock as a statement timeout would, on a live connection,
+  # until the block ends.
+  def failing_unlocks(times, &)
+    left = times
+    original = @connection.method(:select_value)
+    failing = lambda do |sql, *args, **kwargs|
+      if sql.include?("pg_advisory_unlock_shared") && left.positive?
+        left -= 1
+        raise ActiveRecord::StatementInvalid, "canceling statement due to statement timeout"
       end
-    end)
+      original.call(sql, *args, **kwargs)
+    end
+    @connection.stub(:select_value, failing, &)
   end
 
   # Postgres frees a closed connection's locks once its backend exits.
