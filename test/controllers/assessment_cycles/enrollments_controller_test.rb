@@ -1,9 +1,12 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/rebuild_lock"
 
 class AssessmentCycles::EnrollmentsControllerTest < ActionDispatch::IntegrationTest
   include ActiveJob::TestHelper
+  include RebuildLock
+
   setup do
     @tenant = create(:tenant)
     @admin_user = create(:user, password: "password123")
@@ -145,6 +148,30 @@ class AssessmentCycles::EnrollmentsControllerTest < ActionDispatch::IntegrationT
         notification = @admin_user.notifications.reload.last
         assert_not_nil notification, "the enrolling admin must be told the outcome"
         assert_match(/Enrolled 2 people/, notification.inbox_body)
+      end
+
+      should "enroll the rest, then a person whose assessment was rebuilding, once each, and tell the admin once" do
+        sign_in @admin_user
+        post bulk_assessment_cycle_enrollments_path(@cycle)
+        stream = EventStreamNaming.person_development_stream(@assigned_person.id, @framework_id, tenant: @tenant)
+
+        while_rebuilding_stream(stream) do
+          assert_enqueued_jobs(1, only: AssessmentCycles::BulkEnrollmentJob) do
+            perform_enqueued_jobs(only: AssessmentCycles::BulkEnrollmentJob)
+          end
+        end
+        enrolled = -> { ActsAsTenant.with_tenant(@tenant) { AssessmentCycleEnrollment.where(cycle_id: @cycle_id).pluck(:person_id) } }
+        assert_equal [ @other_assigned.id ], enrolled.call
+        assert_empty @admin_user.notifications.reload
+
+        perform_enqueued_jobs(only: AssessmentCycles::BulkEnrollmentJob)
+
+        assert_equal [ @assigned_person.id, @other_assigned.id ].sort, enrolled.call.sort
+        cycle_stream = EventStreamNaming.assessment_cycle_stream(@cycle_id, tenant: @tenant)
+        assert_equal 2, Rails.configuration.event_store.read.stream(cycle_stream).of_type(AssessmentCycles::Events::PersonEnrolled).count
+        assert_equal 1, @admin_user.notifications.reload.count
+        assert_match(/Enrolled 2 people/, @admin_user.notifications.last.inbox_body)
+        assert_no_enqueued_jobs only: AssessmentCycles::BulkEnrollmentJob
       end
 
       should "skip already-enrolled people without erroring" do

@@ -13,20 +13,29 @@
 # the job is safe: already-enrolled people are skipped by the aggregate and
 # seeding is idempotent per side.
 #
+# A person whose assessment is rebuilding is left for later: once the rest
+# are done the job enqueues itself again for whoever is still eligible,
+# carrying the tally, and the admin hears the outcome once, at the end.
+#
 # Events carry `acting_via: "system"` provenance with the enrolling admin as
 # `actor_id` (and as the domain-level `enrolled_by` on each event); the job id
 # correlates everything one run produced.
 class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
   queue_as :default
 
+  RETRY_WAIT = 1.minute
+
   # @param cycle [AssessmentCycle] the open cycle to fill
   # @param enrolled_by [String, nil] person_id of the admin who requested it
+  # @param enrolled_before [Integer] people earlier runs of this request enrolled
+  # @param skipped_before [Array<String>] ids of people earlier runs skipped
   # @return [void]
-  def perform(cycle, enrolled_by: nil)
+  def perform(cycle, enrolled_by: nil, enrolled_before: 0, skipped_before: [])
     AuditMetadata.with(acting_via: :system, actor_id: enrolled_by, correlation_id: job_id) do
       ActsAsTenant.with_tenant(cycle.tenant) do
-        enrolled = 0
-        skipped = []
+        enrolled = enrolled_before
+        skipped = Person.where(id: skipped_before).to_a
+        rebuilding = 0
         command_handler = AssessmentCycles::CommandHandler.new
 
         cycle.eligible_people.find_each do |person|
@@ -43,6 +52,8 @@ class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
             end
           end
           enrolled += 1
+        rescue ProjectionVersion::Rebuilding
+          rebuilding += 1
         rescue RuntimeError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => e
           skipped << person
           Rails.logger.warn(
@@ -51,14 +62,21 @@ class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
         end
 
         Rails.logger.info(
-          "[BulkEnrollment] cycle=#{cycle.cycle_id} enrolled=#{enrolled} skipped=#{skipped.size}"
+          "[BulkEnrollment] cycle=#{cycle.cycle_id} enrolled=#{enrolled} skipped=#{skipped.size} rebuilding=#{rebuilding}"
         )
+        next try_again_later(cycle, enrolled_by, enrolled, skipped) if rebuilding.positive?
+
         notify_outcome(cycle, enrolled_by, enrolled, skipped)
       end
     end
   end
 
   private
+
+  def try_again_later(cycle, enrolled_by, enrolled, skipped)
+    self.class.set(wait: RETRY_WAIT)
+      .perform_later(cycle, enrolled_by:, enrolled_before: enrolled, skipped_before: skipped.map(&:id))
+  end
 
   # The enqueue-time flash only promises the eligible count; the outcome —
   # especially partial outcomes — must reach the admin, not just the logs.
