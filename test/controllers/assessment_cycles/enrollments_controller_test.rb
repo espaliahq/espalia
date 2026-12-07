@@ -174,6 +174,21 @@ class AssessmentCycles::EnrollmentsControllerTest < ActionDispatch::IntegrationT
         assert_no_enqueued_jobs only: AssessmentCycles::BulkEnrollmentJob
       end
 
+      should "report as skipped a person still rebuilding after an hour of tries, and stop" do
+        stream = EventStreamNaming.person_development_stream(@assigned_person.id, @framework_id, tenant: @tenant)
+
+        while_rebuilding_stream(stream) do
+          assert_no_enqueued_jobs(only: AssessmentCycles::BulkEnrollmentJob) do
+            AssessmentCycles::BulkEnrollmentJob.perform_now(@cycle, enrolled_by: @admin_person.id,
+              tries_before: AssessmentCycles::BulkEnrollmentJob::RETRY_ATTEMPTS - 1)
+          end
+        end
+
+        enrolled = ActsAsTenant.with_tenant(@tenant) { AssessmentCycleEnrollment.where(cycle_id: @cycle_id).pluck(:person_id) }
+        assert_equal [ @other_assigned.id ], enrolled
+        assert_match(/Enrolled 1 person.*Skipped 1: #{@assigned_person.name}\.\z/, @admin_user.notifications.reload.last.inbox_body)
+      end
+
       should "name a person an earlier run skipped once, and not try them again" do
         AssessmentCycles::BulkEnrollmentJob.perform_now(@cycle, enrolled_by: @admin_person.id, skipped_before: [ @other_assigned.id ])
 
