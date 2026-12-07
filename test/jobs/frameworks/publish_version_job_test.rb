@@ -88,6 +88,18 @@ class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
       assert_no_enqueued_jobs only: Frameworks::PublishVersionJob
     end
 
+    should "leave a running publish alone when its first run is delivered again" do
+      job = Frameworks::PublishVersionJob.new
+      publication = request_publication(status: :running, job_id: job.job_id, started_at: Time.current)
+      job.arguments = [ publication ]
+
+      job.perform_now
+
+      assert publication.reload.running?
+      assert framework.draft_in_progress
+      assert_nil latest_notification
+    end
+
     should "record a domain refusal as failed and tell the requester why" do
       ActsAsTenant.with_tenant(@tenant) do
         # Retire a pre-draft capability without a mapping: the publish gate (ADR-17) refuses.

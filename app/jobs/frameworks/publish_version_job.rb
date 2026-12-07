@@ -64,9 +64,11 @@ class Frameworks::PublishVersionJob < ApplicationJob
 
   # Compare-and-set: only the first worker to see the row queued runs it, so a
   # redelivered job cannot publish twice. A retry keeps its job id, so it
-  # reclaims the row it left running.
+  # reclaims the row it left running; a first run, redelivered or not, can't.
   def claim(publication)
-    claimed = FrameworkPublication.queued.or(FrameworkPublication.running.where(job_id:)).where(id: publication.id)
+    claimable = FrameworkPublication.queued
+    claimable = claimable.or(FrameworkPublication.running.where(job_id:)) if executions > 1
+    claimed = claimable.where(id: publication.id)
       .update_all(status: FrameworkPublication.statuses[:running], started_at: Time.current, job_id: job_id)
     publication.reload if claimed == 1
     claimed == 1
