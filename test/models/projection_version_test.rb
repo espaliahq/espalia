@@ -16,6 +16,17 @@ class ProjectionVersionTest < ActiveSupport::TestCase
     assert keys.any? { it.abs >= 2**32 }, "every key fits in 32 bits"
   end
 
+  should "take every session-level advisory lock through the helpers that count it" do
+    helpers = Rails.root.join("app/models/projection_version.rb")
+    takers = Rails.root.glob("{app,lib}/**/*.{rb,rake}").select do |path|
+      path != helpers && path.read.match?(/pg_(try_)?advisory_(un)?lock(_shared)?\b/)
+    end
+
+    assert_empty takers.map { |path| path.relative_path_from(Rails.root).to_s },
+                 "take session-level locks with ProjectionVersion.take_session_locks and let go with " \
+                 ".release_session_locks, so a failed unlock never throws away a connection an outer lock still needs"
+  end
+
   context ".stamp!" do
     setup do
       stub_const("FakeProjection", Module.new do
@@ -351,6 +362,32 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       assert_not_same @connection, ActiveRecord::Base.connection
       assert free?(@key)
       assert free?(inner), "the inner lock outlived its connection"
+    end
+
+    should "keep a sync's cut-over hold and guard while its innermost unlock fails, then throw the connection away" do
+      tenant = Struct.new(:id) { def reload = self }.new(SecureRandom.uuid)
+      hold = OrgGraph::PeopleCutover.lock_key(tenant)
+      stream = "tenant-#{tenant.id}/Person-y"
+      inner = ProjectionVersion.stream_lock_key(stream)
+
+      reports = capture_error_reports(ActiveRecord::StatementInvalid) do
+        failing_unlocks(Float::INFINITY, key: inner) do
+          OrgGraph::PeopleCutover.hold_off(tenant) do
+            ProjectionVersion.unless_rebuilding("some/projection") do
+              ProjectionVersion.writing_stream(stream, what: "Someone's facts") { }
+
+              assert held?(@key), "the guard went with the inner unlock"
+            end
+
+            assert held?(hold), "the cut-over hold went with the inner unlock"
+            assert_same @connection, ActiveRecord::Base.connection
+          end
+        end
+      end
+
+      assert_equal 1, reports.size
+      assert_not_same @connection, ActiveRecord::Base.connection
+      [ hold, @key, inner ].each { |key| assert free?(key), "lock #{key} outlived its connection" }
     end
 
     should "throw the connection away once the outermost transaction ends when the retry fails inside another" do
