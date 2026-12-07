@@ -123,7 +123,8 @@ module Projections::Replayer
 
   # SQL that is true when a stream named from +ids+ holds an event the
   # projection handles. Each id maps to a column naming it, or to +:any+.
-  # Each +data+ key maps to a column the event's data must match.
+  # Each +data+ key maps to a column the event's data must match. It reads
+  # the tenant's events once, however many rows it is checked against.
   #
   # @param projection_class [Class]
   # @param tenant [Tenant]
@@ -133,18 +134,20 @@ module Projections::Replayer
   def self.backed_sql(projection_class, tenant, ids:, data: {})
     connection = ActiveRecord::Base.connection
     _, sample = stream_sample(projection_class, tenant)
-    any = ids.value?(:any)
-    stream = sample.split(PLACEHOLDER).each_with_index.map do |part, i|
-      next connection.quote(any ? part.gsub(/[\\%_]/) { "\\#{it}" } : part) if i.even?
-
-      ids.fetch(part.to_sym) == :any ? "'%'" : "#{ids.fetch(part.to_sym)}::text"
-    end.join(" || ")
-    matches = data.map { |key, column| " AND convert_from(events.data, 'UTF8')::jsonb ->> #{connection.quote(key.to_s)} = #{column}::text" }
+    parts = sample.split(PLACEHOLDER)
+    pattern = parts.each_with_index.map { |part, i| i.odd? ? "([0-9a-f-]{36})" : Regexp.escape(part) }.join
+    names = parts.select.with_index { |_, i| i.odd? }.map(&:to_sym)
+    matched = names.each_with_index.reject { |name, _| ids.fetch(name) == :any }
+    columns = matched.map { |name, _| "#{ids.fetch(name)}::text" } + data.values.map { "#{it}::text" }
+    values = matched.map { |_, i| "(regexp_match(streams.stream, #{connection.quote("^#{pattern}$")}))[#{i + 1}]" } +
+             data.keys.map { "convert_from(events.data, 'UTF8')::jsonb ->> #{connection.quote(it.to_s)}" }
+    present = data.keys.map { " AND convert_from(events.data, 'UTF8')::jsonb ->> #{connection.quote(it.to_s)} IS NOT NULL" }
     types = projection_class.handled_events.map { connection.quote(it.name) }.join(", ")
     <<~SQL.squish
-      EXISTS (SELECT 1 FROM event_store_events_in_streams streams
+      (#{columns.join(', ')}) IN (SELECT #{values.join(', ')} FROM event_store_events_in_streams streams
       JOIN event_store_events events ON events.event_id = streams.event_id
-      WHERE streams.stream #{any ? 'LIKE' : '='} #{stream} AND events.event_type IN (#{types})#{matches.join})
+      WHERE streams.stream LIKE #{connection.quote("tenant-#{tenant.id}/%")} AND streams.stream ~ #{connection.quote("^#{pattern}$")}
+      AND events.event_type IN (#{types})#{present.join})
     SQL
   end
 
