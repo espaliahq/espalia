@@ -96,7 +96,8 @@ class OrgGraph::Repository
   # that holds that row and waits on the structure.
   # Each of them locks the row FOR NO KEY UPDATE or FOR SHARE, or updates no
   # key column, so none waits on an insert referencing the tenant, which holds
-  # the row FOR KEY SHARE.
+  # the row FOR KEY SHARE. The rebuild guard's try-locks never wait, so they
+  # join no order.
   #
   # @param shared [Boolean]
   def lock_structure(shared: false) = lock_stream(EventStreamNaming.org_structure_stream, shared:)
