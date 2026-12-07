@@ -32,10 +32,20 @@ class OrgGraph::PersonDevelopmentDailySweepJob < ApplicationJob
 
   private
 
+  # Like a tenant's sweep, a failure here must not stop the sweeps.
   def record_unrecorded_people
     issues = ActsAsTenant.without_tenant { HrisSyncIssue.where(kind: "unrecorded_person").includes(:tenant).to_a }
-    issues.each { OrgGraph::RecordSignedInPersonJob.perform_later(it.tenant, it.person_id) }
-    Rails.logger.info("[OrgGraph::PersonDevelopmentSweep] unrecorded_people_retried=#{issues.size}") if issues.any?
+    retried = issues.count { retry_recording(it) }
+    Rails.logger.info("[OrgGraph::PersonDevelopmentSweep] unrecorded_people_retried=#{retried}") if issues.any?
+  rescue => e
+    Rails.error.report(e, context: { job: self.class.name })
+  end
+
+  def retry_recording(issue)
+    OrgGraph::RecordSignedInPersonJob.perform_later(issue.tenant, issue.person_id)
+  rescue => e
+    Rails.error.report(e, context: { tenant_id: issue.tenant_id, person_id: issue.person_id, job: self.class.name })
+    false
   end
 
   # One tenant's failure must not stop the others; the next run takes it up.

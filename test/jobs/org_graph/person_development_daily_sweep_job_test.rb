@@ -65,6 +65,16 @@ class OrgGraph::PersonDevelopmentDailySweepJobTest < ActiveSupport::TestCase
     end
   end
 
+  should "sweep every tenant even when trying again to record someone fails" do
+    ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.record_unrecorded_person(person_id: @ada.id) }
+
+    OrgGraph::RecordSignedInPersonJob.stub(:perform_later, ->(*) { raise ActiveJob::EnqueueError, "queue down" }) do
+      travel_to(Date.current + 10) do
+        assert_equal({ @tenant.id => { record_manager: 1 } }, OrgGraph::PersonDevelopmentDailySweepJob.perform_now)
+      end
+    end
+  end
+
   should "run every day in production" do
     entry = YAML.load_file(Rails.root.join("config/recurring.yml")).dig("production", "org_graph_person_development_daily_sweep")
 
