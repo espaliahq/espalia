@@ -9,6 +9,13 @@ class ProjectionVersionTest < ActiveSupport::TestCase
     should validate_numericality_of(:version).only_integer.is_greater_than_or_equal_to(0)
   end
 
+  should "key each stream's rebuild lock in 64 bits, where 32 would let unrelated streams share one" do
+    keys = Array.new(64) { ProjectionVersion.stream_lock_key("tenant-t/PersonDev-#{SecureRandom.uuid}") }
+
+    assert keys.all? { it.between?(-2**63, 2**63 - 1) }
+    assert keys.any? { it.abs >= 2**32 }, "every key fits in 32 bits"
+  end
+
   context ".stamp!" do
     setup do
       stub_const("FakeProjection", Module.new do

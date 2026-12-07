@@ -183,17 +183,19 @@ class ProjectionVersion < ApplicationRecord
   # @return [ActiveSupport::Duration]
   def self.stream_wait = STREAM_WAIT
 
+  # 64 bits, as a tenant may hold hundreds of thousands of streams, and two
+  # sharing a key would refuse each other's writes.
+  #
   # @param stream [String]
   # @return [Integer]
-  def self.stream_lock_key(stream)
-    Zlib.crc32("projection_streams:#{stream}")
-  end
+  def self.stream_lock_key(stream) = wide_key("projection_streams:#{stream}")
 
   # @param prefix [String] a tenant's stream prefix, such as "tenant-<id>"
   # @return [Integer]
-  def self.tenant_streams_lock_key(prefix)
-    Zlib.crc32("projection_tenant_streams:#{prefix}")
-  end
+  def self.tenant_streams_lock_key(prefix) = wide_key("projection_tenant_streams:#{prefix}")
+
+  def self.wide_key(text) = Digest::SHA256.digest(text).unpack1("q>")
+  private_class_method :wide_key
 
   # Runs a write that plans from these projections' tables, unless one of
   # them is being rebuilt. A rebuild holds {.with_operation_lock} from its
