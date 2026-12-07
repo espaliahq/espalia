@@ -24,10 +24,14 @@ module Projections::Replayer
   # one transaction per projection and tenant, in which readers see the old
   # rows until the new ones commit. A projection added later gets the default.
   EXCEPTIONS = {
-    # Its reset writes each person's end state in a short transaction of its
-    # own, one person lock at a time. One transaction around it would hold
-    # every person's lock to the end. Its replay writes nothing.
+    # Each reset writes the end state in a short transaction of its own,
+    # under its stream's lock, and its replay writes nothing. One
+    # transaction around it would hold that lock, and so every write to the
+    # stream, until a long replay ends.
     "org_graph/people_columns" => :own_reset,
+    "account_grants/account_flags" => :own_reset,
+    "tenant_settings/retention" => :own_reset,
+    "tenant_planning_inputs/tables" => :own_reset,
     # Too large for one transaction per tenant. Each aggregate stream resets
     # and replays in its own, under a lock that writes to the stream share.
     # Then one statement deletes the rows no stream's events back.
