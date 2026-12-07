@@ -9,7 +9,7 @@ class PersonDevelopment::Repository
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
   def initialize(event_store: Rails.configuration.event_store)
     @event_store = event_store
-    @repository = AggregateRoot::Repository.new(event_store)
+    @repository = Projections::GuardedRepository.new(event_store, refusal: "This assessment is being rebuilt; try again in a minute.")
   end
 
   # The writes a forgotten person's stream still takes. Each call that skips

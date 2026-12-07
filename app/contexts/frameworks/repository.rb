@@ -48,7 +48,7 @@ class Frameworks::Repository
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
   def initialize(event_store: Rails.configuration.event_store)
     @event_store = event_store
-    @repository = AggregateRoot::Repository.new(event_store)
+    @repository = Projections::GuardedRepository.new(event_store, refusal: "This framework is being rebuilt; try again in a minute.")
   end
 
   # Loads the framework aggregate, yields it, stores any new events, and

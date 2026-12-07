@@ -16,7 +16,7 @@ require "zlib"
 class ProjectionVersion < ApplicationRecord
   # A write refused by {.unless_rebuilding}. Operations show its message.
   class Rebuilding < StandardError
-    def initialize(message = "The Org Graph is being rebuilt; try again in a minute.") = super
+    def initialize(message = nil) = super(message || "The Org Graph is being rebuilt; try again in a minute.")
   end
 
   self.primary_key = :name
@@ -205,16 +205,17 @@ class ProjectionVersion < ApplicationRecord
   # replay without the write.
   #
   # @param names [Array<String>] `PROJECTION_NAME`s
+  # @param message [String, nil] what the refusal tells the person
   # @yield while no rebuild can start
   # @return [Object] the block's value
   # @raise [Rebuilding] when a rebuild holds any of them
-  def self.unless_rebuilding(*names, &)
-    return unless_rebuilding_until_commit(names, &) if in_real_transaction?
+  def self.unless_rebuilding(*names, message: nil, &)
+    return unless_rebuilding_until_commit(names, message, &) if in_real_transaction?
 
     held = []
     names.each do |name|
       key = lock_key(name)
-      raise Rebuilding unless advisory("pg_try_advisory_lock_shared", key)
+      raise Rebuilding, message unless advisory("pg_try_advisory_lock_shared", key)
 
       held << key
     end
@@ -225,8 +226,8 @@ class ProjectionVersion < ApplicationRecord
 
   # Postgres frees a transaction's own locks when it ends, which no failing
   # commit callback can skip.
-  def self.unless_rebuilding_until_commit(names)
-    names.each { |name| raise Rebuilding unless advisory("pg_try_advisory_xact_lock_shared", lock_key(name)) }
+  def self.unless_rebuilding_until_commit(names, message)
+    names.each { |name| raise Rebuilding, message unless advisory("pg_try_advisory_xact_lock_shared", lock_key(name)) }
     yield
   end
   private_class_method :unless_rebuilding_until_commit

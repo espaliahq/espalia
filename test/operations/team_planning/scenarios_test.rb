@@ -205,7 +205,7 @@ class Operations::TeamPlanning::ScenariosTest < ActiveSupport::TestCase
     end
 
     should "refuse while a rebuild holds the scenarios" do
-      ProjectionVersion.stub(:unless_rebuilding, ->(*) { raise ProjectionVersion::Rebuilding, "busy" }) do
+      ProjectionVersion.stub(:unless_rebuilding, ->(*, message: nil) { raise ProjectionVersion::Rebuilding, message }) do
         assert_no_difference -> { described_count } do
           assert_equal TeamPlanning::Repository::REBUILDING,
                        refusal(Operations::TeamPlanning::DescribeScenario, scenario_id: @q1, description: "Hire two seniors")
