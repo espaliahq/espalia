@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/recorded_manager_helpers"
 
 class CalibrationSessions::OverviewStatsTest < ActiveSupport::TestCase
+  include RecordedManagerHelpers
+
   setup do
     @tenant = create(:tenant)
     ActsAsTenant.current_tenant = @tenant
@@ -429,6 +432,18 @@ class CalibrationSessions::OverviewStatsTest < ActiveSupport::TestCase
       assert_equal 1, readiness[:cell_count]
       assert_equal [ { rater_id: other_manager.id, person_count: 1, cell_total: 2, cell_count: 1 } ],
                    readiness[:reference].map { |row| row.slice(:rater_id, :person_count, :cell_total, :cell_count) }
+    end
+
+    should "group a reference person recorded as having no manager under no rater" do
+      other_manager = create(:person, tenant: @tenant, name: "Kim Elsewhere")
+      outsider = create(:person, tenant: @tenant, name: "Ref Point", manager: other_manager)
+      create(:person_framework_assignment, tenant: @tenant, person_id: outsider.id, framework_id: @framework_id)
+      create(:assessment_cycle_enrollment, tenant: @tenant, cycle: @cycle,
+             person_id: outsider.id, level_ordinal: 3, role_id: @role.role_id)
+      create(:calibration_session_member, tenant: @tenant, session: @session, person_id: outsider.id)
+      record_manager(outsider, @framework_id, nil)
+
+      assert_equal [ nil ], stats[:readiness][:reference].map { |row| row[:rater_id] }
     end
 
     should "ignore ratings outside the assessed role" do

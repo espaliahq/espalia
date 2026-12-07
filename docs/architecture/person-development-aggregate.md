@@ -204,11 +204,12 @@ Reporting line & delegation:
       the Org Graph feed (story 9.1) for each HRIS-held person.
     ← A nil manager_id clears the manager: the Org Graph feed (story 9.1)
       writes one when the HRIS says the person has none, and the authority
-      row is deleted.
-    ← AUTHORITY SOURCE OF TRUTH. Both the aggregate's manager-rating invariant
-      (below) and AssessmentPolicy#manages_assessee? read the RECORDED value and
-      fall back to live Person.manager_id only when nothing is recorded yet
-      (manual / non-HRIS tenant, or pre-backfill).
+      row is deleted. AssessmentPolicy#manages_assessee? then gives the
+      manager right to nobody, reading the stream's latest record.
+    ← AUTHORITY SOURCE OF TRUTH. AssessmentPolicy#manages_assessee? reads the
+      RECORDED value and falls back to live Person.manager_id only when the
+      stream has never recorded one (manual / non-HRIS tenant, or
+      pre-backfill).
   ManagerRatingDelegated { delegate_person_id, granted_by_id, expires_at?, reason? }
     ← Grants manager-RATING authority (not alignment) for one report on one
       framework to another person — e.g. a report seconded into another team.

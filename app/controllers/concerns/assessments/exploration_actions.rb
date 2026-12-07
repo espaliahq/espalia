@@ -24,8 +24,7 @@ module Assessments::ExplorationActions
   # @return [String, nil]
   def other_party_name
     if @assignment.person_id == current_person.id
-      manager_id = RecordedReportingManager.manager_id_for(@assignment.person_id, @assignment.framework_id) ||
-        current_person.manager_id
+      manager_id = RecordedReportingManager.effective_manager_id_for(@assignment.person_id, @assignment.framework_id)
       manager_id && (first_name(Person.where(id: manager_id).pick(:name)) || "your manager")
     else
       first_name(Person.where(id: @assignment.person_id).pick(:name)) || "them"
