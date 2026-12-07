@@ -310,7 +310,7 @@ class ProjectionVersion < ApplicationRecord
       released = advisory(function, key)
       count_released(1)
       report_lost(function, key) unless released
-    rescue ActiveRecord::StatementInvalid => e
+    rescue ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished => e
       remaining = keys.drop(index)
       if again && connection.transaction_open?
         transaction = connection.current_transaction

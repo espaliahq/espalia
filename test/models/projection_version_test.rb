@@ -420,6 +420,19 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       assert_same @connection, ActiveRecord::Base.connection
     end
 
+    should "keep the caller's own failure when the connection is gone by the unlock" do
+      reports = capture_error_reports(ActiveRecord::ConnectionNotEstablished) do
+        failing_unlocks(Float::INFINITY, error: ActiveRecord::ConnectionNotEstablished) do
+          error = assert_raises(RuntimeError) { ProjectionVersion.unless_rebuilding("some/projection") { raise "the caller's failure" } }
+          assert_equal "the caller's failure", error.message
+        end
+      end
+
+      assert_equal 1, reports.size
+      assert_not_same @connection, ActiveRecord::Base.connection
+      assert free?, "the lock outlived its connection"
+    end
+
     should "let the connection's unlocks run once the failing block ends" do
       failing_unlocks(Float::INFINITY) { }
 
@@ -457,13 +470,13 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
 
   # Fails the unlock as a statement timeout would, on a live connection,
   # until the block ends.
-  def failing_unlocks(times, key: nil, &)
+  def failing_unlocks(times, key: nil, error: ActiveRecord::StatementInvalid, &)
     left = times
     original = @connection.method(:select_value)
     failing = lambda do |sql, *args, **kwargs|
       if sql.include?("pg_advisory_unlock_shared") && (key.nil? || sql.include?("(#{key})")) && left.positive?
         left -= 1
-        raise ActiveRecord::StatementInvalid, "canceling statement due to statement timeout"
+        raise error, "canceling statement due to statement timeout"
       end
       original.call(sql, *args, **kwargs)
     end
