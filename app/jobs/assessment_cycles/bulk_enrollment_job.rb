@@ -14,8 +14,9 @@
 # seeding is idempotent per side.
 #
 # A person whose assessment is rebuilding is left for later: once the rest
-# are done the job enqueues itself again for whoever is still eligible,
-# carrying the tally, and the admin hears the outcome once, at the end.
+# are done the job enqueues itself again for whoever is still eligible and
+# not already skipped, carrying the tally, and the admin hears the outcome
+# once, at the end.
 #
 # Events carry `acting_via: "system"` provenance with the enrolling admin as
 # `actor_id` (and as the domain-level `enrolled_by` on each event); the job id
@@ -38,7 +39,7 @@ class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
         rebuilding = 0
         command_handler = AssessmentCycles::CommandHandler.new
 
-        cycle.eligible_people.find_each do |person|
+        cycle.eligible_people.where.not(id: skipped_before).find_each do |person|
           role_id, level_id = assignment_role_level(cycle, person.id)
           ActiveRecord::Base.transaction do
             # wrap_event_store is the bridge that stamps the thread-local

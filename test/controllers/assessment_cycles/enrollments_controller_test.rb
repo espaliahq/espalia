@@ -174,6 +174,14 @@ class AssessmentCycles::EnrollmentsControllerTest < ActionDispatch::IntegrationT
         assert_no_enqueued_jobs only: AssessmentCycles::BulkEnrollmentJob
       end
 
+      should "name a person an earlier run skipped once, and not try them again" do
+        AssessmentCycles::BulkEnrollmentJob.perform_now(@cycle, enrolled_by: @admin_person.id, skipped_before: [ @other_assigned.id ])
+
+        enrolled = ActsAsTenant.with_tenant(@tenant) { AssessmentCycleEnrollment.where(cycle_id: @cycle_id).pluck(:person_id) }
+        assert_equal [ @assigned_person.id ], enrolled
+        assert_match(/Enrolled 1 person.*Skipped 1: #{@other_assigned.name}\.\z/, @admin_user.notifications.reload.last.inbox_body)
+      end
+
       should "skip already-enrolled people without erroring" do
         ActsAsTenant.with_tenant(@tenant) do
           AssessmentCycles::CommandHandler.new.enroll(@cycle_id, @assigned_person.id)
