@@ -140,7 +140,7 @@ gem "json_translate"
 gem "store_model", "~> 4.6"
 
 # Renders the Markdown people write in feedback and comments (#482)
-gem "commonmarker", "~> 2.10"
+gem "commonmarker", "~> 3.0"
 
 # CSV export of feedback (no longer a default gem since Ruby 3.4)
 gem "csv", "~> 3.3"
@@ -155,7 +155,7 @@ gem "ruby_event_store-active_record", "~> 3.2"
 gem "faraday", "~> 2.15"
 
 # Character/grapheme-level diff for inline suggestion display
-gem "diff-lcs", "~> 2.0"
+gem "diff-lcs", "~> 2.1"
 
 # We recommend using strong migrations when your app is in production
 # gem "strong_migrations"
