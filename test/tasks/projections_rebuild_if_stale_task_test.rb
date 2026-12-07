@@ -85,6 +85,21 @@ class ProjectionsRebuildIfStaleTaskTest < ActiveSupport::TestCase
     other&.close
   end
 
+  should "rebuild one projection at a time, never by the operator's global replay" do
+    ProjectionVersion.where(name: PROJECTION::PROJECTION_NAME).delete_all
+    rebuilt = []
+    rebuild = Projections::Replayer.method(:rebuild)
+    recording = ->(**args) { rebuilt << args[:projection_class] && rebuild.call(**args) }
+    global = ->(**) { flunk "predeploy ran the global replay" }
+
+    Projections::GlobalReplayer.stub(:replay_all, global) do
+      Projections::Replayer.stub(:rebuild, recording) { run_task }
+    end
+
+    assert_equal [ PROJECTION ], rebuilt.uniq
+    assert_no_match(/rebuild_all/, Rails.root.join("bin/render-predeploy").read)
+  end
+
   should "rebuild a projection that was never stamped" do
     ProjectionVersion.where(name: PROJECTION::PROJECTION_NAME).delete_all
 

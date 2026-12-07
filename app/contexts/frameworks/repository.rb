@@ -137,7 +137,7 @@ class Frameworks::Repository
     result = nil
 
     ActiveRecord::Base.transaction do
-      ProjectionVersion.writing_stream(stream) do
+      ProjectionVersion.writing_stream(stream, what: "This framework") do
         @event_store.with_metadata(tenant_id: tenant.id) do
           @repository.with_aggregate(Frameworks::Aggregate.new, stream) do |aggregate|
             result = block.call(aggregate)

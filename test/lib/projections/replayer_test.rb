@@ -119,26 +119,44 @@ class Projections::ReplayerTest < ActiveSupport::TestCase
     end
   end
 
-  context "a write to a per-stream projection's stream" do
-    should "share the stream's lock, so a rebuild waits for it and it for the rebuild" do
+  context "a write to an assessment" do
+    setup { @person = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) } }
+
+    should "share its stream's lock" do
       taken = []
-      sharing = ->(stream, &block) { taken << stream && block.call }
+      sharing = ->(stream, **, &block) { taken << stream && block.call }
 
-      person = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) }
-      ProjectionVersion.stub(:writing_stream, sharing) do
-        ActsAsTenant.with_tenant(@tenant) do
-          PersonDevelopment::CommandHandler.new.assign_to_framework(person.id, @framework_id, SecureRandom.uuid_v7, SecureRandom.uuid_v7)
-        end
+      ProjectionVersion.stub(:writing_stream, sharing) { assign(@person) }
+
+      assert_equal [ EventStreamNaming.person_development_stream(@person.id, @framework_id, tenant: @tenant) ], taken.uniq
+    end
+
+    should "refuse at once, writing nothing, while a rebuild holds its stream" do
+      stream = EventStreamNaming.person_development_stream(@person.id, @framework_id, tenant: @tenant)
+
+      refused, seconds = holding(ProjectionVersion.stream_lock_key(stream)) { assert_raises(ProjectionVersion::Rebuilding) { assign(@person) } }
+
+      assert_equal "This assessment is being rebuilt; try again in a minute.", refused.message
+      assert_operator seconds, :<, 1
+      assert_empty Rails.configuration.event_store.read.stream(stream).to_a
+    end
+
+    should "refuse while a global replay holds its tenant, and pass for another tenant" do
+      prefix = EventStreamNaming.org_structure_stream(tenant: @tenant)[ProjectionVersion::TENANT_PREFIX]
+      other_tenant = create(:tenant)
+      elsewhere = ActsAsTenant.with_tenant(other_tenant) { create(:person, tenant: other_tenant) }
+
+      holding(ProjectionVersion.tenant_streams_lock_key(prefix)) do
+        assert_raises(ProjectionVersion::Rebuilding) { assign(@person) }
+        assert_nothing_raised { assign(elsewhere, tenant: other_tenant) }
       end
-
-      assert_equal [ EventStreamNaming.person_development_stream(person.id, @framework_id, tenant: @tenant) ], taken.uniq
     end
   end
 
   context "a write to a framework" do
     should "share its stream's lock" do
       taken = []
-      sharing = ->(stream, &block) { taken << stream && block.call }
+      sharing = ->(stream, **, &block) { taken << stream && block.call }
       framework_id = SecureRandom.uuid_v7
 
       ProjectionVersion.stub(:writing_stream, sharing) do
@@ -147,6 +165,68 @@ class Projections::ReplayerTest < ActiveSupport::TestCase
 
       assert_equal [ EventStreamNaming.framework_stream(framework_id, tenant: @tenant) ], taken.uniq
     end
+
+    should "refuse at once, writing nothing, while a rebuild holds its stream" do
+      framework_id = SecureRandom.uuid_v7
+      stream = EventStreamNaming.framework_stream(framework_id, tenant: @tenant)
+
+      refused, seconds = holding(ProjectionVersion.stream_lock_key(stream)) do
+        assert_raises(ProjectionVersion::Rebuilding) do
+          ActsAsTenant.with_tenant(@tenant) { Frameworks::CommandHandler.new.create_framework(framework_id, "Engineering") }
+        end
+      end
+
+      assert_equal "This framework is being rebuilt; try again in a minute.", refused.message
+      assert_operator seconds, :<, 1
+      assert_empty Rails.configuration.event_store.read.stream(stream).to_a
+    end
+  end
+
+  context "the sweep after a per-stream rebuild" do
+    should "keep every backed row" do
+      before = snapshot_read_models(PER_STREAM, @tenant)
+
+      Projections::Replayer.rebuild(projection_class: PER_STREAM, tenant: @tenant)
+
+      assert_equal before, snapshot_read_models(PER_STREAM, @tenant)
+      assert_equal 2, ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.count }
+    end
+
+    should "keep a row written with its event after the streams were listed" do
+      latecomer = SecureRandom.uuid_v7
+      reset = PER_STREAM.method(:reset_stream!)
+      arriving = lambda do |**args|
+        reset.call(**args)
+        assess(latecomer) if args[:person_id] == @people.last
+      end
+
+      PER_STREAM.stub(:reset_stream!, arriving) { Projections::Replayer.rebuild(projection_class: PER_STREAM, tenant: @tenant) }
+
+      assert ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.exists?(person_id: latecomer) }
+    end
+
+    should "leave another tenant's rows alone" do
+      other_tenant = create(:tenant)
+      theirs = ActsAsTenant.with_tenant(other_tenant) { create(:person_framework_assignment, tenant: other_tenant) }
+
+      Projections::Replayer.rebuild(projection_class: PER_STREAM, tenant: @tenant)
+
+      assert PersonFrameworkAssignment.unscoped.exists?(theirs.id)
+    end
+  end
+
+  should "refuse a per-stream rebuild, resetting nothing, while a handled event sits outside its streams" do
+    stray = PersonDevelopment::Events::SelfRated.new(
+      data: { cycle_id: @cycle_id, capability_stable_id: @capability, level_ordinal: 3, frequency: "consistent", source: "human" },
+      metadata: { tenant_id: @tenant.id }
+    )
+    Rails.configuration.event_store.append(stray, stream_name: "#{EventStreamNaming.org_structure_stream(tenant: @tenant)}-elsewhere")
+    marker = ActsAsTenant.with_tenant(@tenant) { create(:person_framework_assignment, tenant: @tenant) }
+
+    error = assert_raises(ArgumentError) { Projections::Replayer.rebuild(projection_class: PER_STREAM, tenant: @tenant) }
+
+    assert_match "1 #{PER_STREAM::PROJECTION_NAME} events", error.message
+    assert PersonFrameworkAssignment.unscoped.exists?(marker.id)
   end
 
   private
@@ -171,6 +251,23 @@ class Projections::ReplayerTest < ActiveSupport::TestCase
     Rails.configuration.event_store.append(event, stream_name: stream)
     projection = event_class.name.start_with?("PersonDevelopment") ? @projection : AssessmentCycles::Projections::CurrentState.new
     projection.call(event)
+  end
+
+  def assign(person, tenant: @tenant)
+    ActsAsTenant.with_tenant(tenant) do
+      PersonDevelopment::CommandHandler.new.assign_to_framework(person.id, @framework_id, SecureRandom.uuid_v7, SecureRandom.uuid_v7)
+    end
+  end
+
+  # Holds +key+ exclusively on another connection, as a rebuild does, and
+  # answers the block's value with how long it took.
+  def holding(key)
+    other = connect_elsewhere
+    other.exec("SELECT pg_advisory_lock(#{key})")
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    [ yield, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started ]
+  ensure
+    other&.close
   end
 
   def rating_of(snapshot, person_id)

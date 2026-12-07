@@ -167,6 +167,12 @@ module Projections::Replayer
   end
 
   def self.rebuild_each_stream(projection_class, tenant, event_store)
+    stray = events_outside_streams(projection_class, tenant)
+    if stray.positive?
+      raise ArgumentError, "#{stray} #{projection_class::PROJECTION_NAME} events of tenant #{tenant.id} sit outside " \
+                           "the streams it rebuilds one at a time. Nothing was reset."
+    end
+
     projection = projection_class.new
     streams(projection_class, tenant).sum do |stream, ids|
       ActiveRecord::Base.transaction do
@@ -179,6 +185,27 @@ module Projections::Replayer
     end.tap { ActiveRecord::Base.transaction { projection_class.reset_unbacked!(tenant:) } }
   end
   private_class_method :rebuild_each_stream
+
+  # How many of the tenant's events the projection handles sit in no stream
+  # named as {.stream_naming} derives, so a per-stream rebuild would miss them.
+  #
+  # @param projection_class [Class]
+  # @param tenant [Tenant]
+  # @return [Integer]
+  def self.events_outside_streams(projection_class, tenant)
+    _, sample = stream_sample(projection_class, tenant)
+    pattern = sample.split(PLACEHOLDER).each_with_index.map { |part, i| i.odd? ? "[0-9a-f-]{36}" : Regexp.escape(part) }.join
+    sql = ActiveRecord::Base.sanitize_sql_array([ <<~SQL, "tenant-#{tenant.id}/%", projection_class.handled_events.map(&:name), "^#{pattern}$" ])
+      SELECT count(*) FROM (
+        SELECT 1 FROM event_store_events_in_streams streams
+        JOIN event_store_events events ON events.event_id = streams.event_id
+        WHERE streams.stream LIKE ? AND events.event_type IN (?)
+        GROUP BY streams.event_id
+        HAVING NOT bool_or(streams.stream ~ ?)
+      ) stray
+    SQL
+    ActiveRecord::Base.connection.select_value(sql)
+  end
 
   # Every stream of the tenant named as {.stream_naming} derives that holds
   # an event the projection handles, with the ids its name carries.

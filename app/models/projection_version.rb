@@ -108,29 +108,45 @@ class ProjectionVersion < ApplicationRecord
   # How long a per-stream rebuild tries for one stream's lock. A write to the
   # stream holds it only while that write runs.
   STREAM_WAIT = 30.seconds
+  TENANT_PREFIX = %r{\A[^/]+}
   STREAM_BACKOFF_CAP = 1.second
 
-  # Shares a stream's rebuild lock while a write appends to the stream and
-  # its synchronous projections apply the events. A per-stream rebuild takes
-  # it exclusively, so the write waits until that stream's rebuild commits,
-  # and the rebuild never reads the stream while an append to it is
-  # uncommitted. Inside a transaction it lasts until that ends, as an append
-  # becomes visible only then.
+  # Shares a stream's rebuild lock, and its tenant's, while a write appends
+  # to the stream and its synchronous projections apply the events, or
+  # refuses the write while a rebuild holds either: a per-stream rebuild
+  # holds the stream's, a tenant's global replay the tenant's. It never
+  # waits, so it joins no lock order. Inside a transaction the locks last
+  # until that ends, as an append becomes visible only then.
   #
-  # @param stream [String] the stream's full name
+  # @param stream [String] the stream's full name, which starts with its tenant
+  # @param what [String] what the stream holds, as the refusal names it
   # @yield while no rebuild of the stream can run
   # @return [Object] the block's value
-  def self.writing_stream(stream)
-    key = stream_lock_key(stream)
-    if in_real_transaction?
-      advisory("pg_advisory_xact_lock_shared", key)
-    else
-      advisory("pg_advisory_lock_shared", key)
-      locked = true
-    end
+  # @raise [Rebuilding] when a rebuild holds the stream or its tenant
+  def self.writing_stream(stream, what:)
+    keys = [ tenant_streams_lock_key(stream[TENANT_PREFIX]), stream_lock_key(stream) ]
+    session = !in_real_transaction?
+    function = session ? "pg_try_advisory_lock_shared" : "pg_try_advisory_xact_lock_shared"
+    taken = uncached { connection.select_rows(sanitize_sql_array([ "SELECT #{function}(?), #{function}(?)", *keys ])).first }
+    held = keys.zip(taken).filter_map { |key, ok| key if ok && session }
+    raise Rebuilding, "#{what} is being rebuilt; try again in a minute." unless taken.all?
+
     yield
   ensure
-    release_when_transaction_ends([ key ]) if locked
+    release_when_transaction_ends(held) if held&.any?
+  end
+
+  # Takes every stream's rebuild lock of a tenant exclusively until the
+  # current transaction ends, trying for {.rebuild_wait}, so writes to them
+  # refuse while a global replay rebuilds the tenant.
+  #
+  # @param tenant [Tenant]
+  # @raise [LockUnavailable] when writes hold it throughout
+  def self.lock_tenant_streams_for_rebuild!(tenant)
+    key = tenant_streams_lock_key(EventStreamNaming.org_structure_stream(tenant:)[TENANT_PREFIX])
+    try_until(rebuild_wait, REBUILD_BACKOFF_CAP) { advisory("pg_try_advisory_xact_lock", key) } or
+      raise LockUnavailable, "Could not lock tenant #{tenant.id}'s streams within #{rebuild_wait.inspect}: " \
+                             "writes to them kept running. Nothing was reset or stamped. Run it again."
   end
 
   # Takes a stream's rebuild lock exclusively until the current transaction
@@ -143,21 +159,26 @@ class ProjectionVersion < ApplicationRecord
   # @raise [LockUnavailable] when a write holds the stream throughout
   def self.lock_stream_for_rebuild!(stream, name:, tenant:)
     key = stream_lock_key(stream)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + stream_wait.to_f
+    try_until(stream_wait, STREAM_BACKOFF_CAP) { advisory("pg_try_advisory_xact_lock", key) } or
+      raise LockUnavailable, "Could not lock stream #{stream} to rebuild #{name} for tenant #{tenant.id} " \
+                             "within #{stream_wait.inspect}: a write to it is still running. Streams already " \
+                             "rebuilt keep their new rows, the rest their old, and the stamp is unchanged. " \
+                             "Run the rebuild again."
+  end
+
+  def self.try_until(wait, backoff_cap)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + wait.to_f
     pause = 0.05
-    until advisory("pg_try_advisory_xact_lock", key)
+    until yield
       remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      if remaining <= 0
-        raise LockUnavailable, "Could not lock stream #{stream} to rebuild #{name} for tenant #{tenant.id} " \
-                               "within #{stream_wait.inspect}: a write to it is still running. Streams already " \
-                               "rebuilt keep their new rows, the rest their old, and the stamp is unchanged. " \
-                               "Run the rebuild again."
-      end
+      return false if remaining <= 0
 
       sleep([ pause, remaining ].min)
-      pause = [ pause * 2, STREAM_BACKOFF_CAP.to_f ].min
+      pause = [ pause * 2, backoff_cap.to_f ].min
     end
+    true
   end
+  private_class_method :try_until
 
   # @return [ActiveSupport::Duration]
   def self.stream_wait = STREAM_WAIT
@@ -166,6 +187,12 @@ class ProjectionVersion < ApplicationRecord
   # @return [Integer]
   def self.stream_lock_key(stream)
     Zlib.crc32("projection_streams:#{stream}")
+  end
+
+  # @param prefix [String] a tenant's stream prefix, such as "tenant-<id>"
+  # @return [Integer]
+  def self.tenant_streams_lock_key(prefix)
+    Zlib.crc32("projection_tenant_streams:#{prefix}")
   end
 
   # Runs a write that plans from these projections' tables, unless one of
