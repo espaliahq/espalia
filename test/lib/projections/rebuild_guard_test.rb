@@ -153,6 +153,26 @@ class Projections::RebuildGuardTest < ActiveSupport::TestCase
     end
   end
 
+  context "a write to a person's Org Graph facts" do
+    setup do
+      @org = build_org_graph(@tenant)
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgGraph::Repository.new.with_person(@org[:ada].id) { it.leave(provider: "espalia", effective_on: Date.yesterday) }
+      end
+    end
+
+    should "be refused while a projection reading it in another context rebuilds" do
+      stream = EventStreamNaming.person_stream(@org[:ada].id, tenant: @tenant)
+      before = Rails.configuration.event_store.read.stream(stream).count
+      outcome = write_during_rebuild(PersonDevelopment::Projections::EvidenceRequests) do
+        OrgGraph::Repository.new.with_person(@org[:ada].id) { it.forget(effective_on: Date.current, reason: "retention") }
+      end
+
+      assert_refused outcome, "The Org Graph is being rebuilt; try again in a minute."
+      assert_equal before, Rails.configuration.event_store.read.stream(stream).count
+    end
+  end
+
   [ Frameworks::Projections::SuggestionThread, AssessmentCycles::Projections::CurrentState,
     OrgGraph::Projections::UnitActivity, AccountGrants::Projections::AccountFlags,
     TenantSettings::Projections::Retention, OrgGraph::Projections::PeopleColumns ].each { it.prepend(RebuildRace::ObserveEachEvent) }

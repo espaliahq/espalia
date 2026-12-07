@@ -56,11 +56,16 @@ class Projections::RebuildIsolationTest < ActiveSupport::TestCase
       assert_kind_of ProjectionVersion::Rebuilding, outcome
     end
 
-    should "take a change to a person while it rebuilds, ending as a rebuild after it ends" do
-      assert_write_lands_during_rebuild(OrgGraph::Projections::History) do
+    should "refuse a change to a person while it rebuilds, storing nothing" do
+      stream = EventStreamNaming.person_stream(@org[:ada].id, tenant: @tenant)
+      before = Rails.configuration.event_store.read.stream(stream).count
+      outcome = write_during_rebuild(OrgGraph::Projections::History) do
         OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
                                 .change_title(@org[:ada].id, "Director", provider: "espalia", effective_on: "2026-06-01")
       end
+
+      assert_kind_of ProjectionVersion::Rebuilding, outcome
+      assert_equal before, Rails.configuration.event_store.read.stream(stream).count
     end
   end
 
