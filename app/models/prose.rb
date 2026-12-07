@@ -121,6 +121,7 @@ module Prose
   # which a feed of excerpts multiplies.
   module Sanitizer
     DROP_WITH_CONTENT = %w[script style iframe object embed template noscript svg math].freeze
+    TASK_CLASS = "task"
 
     module_function
 
@@ -130,11 +131,14 @@ module Prose
       # Post-order, so a node's children are already clean when it is unwrapped.
       nodes = []
       fragment.children.each { |child| child.traverse { |node| nodes << node } }
-      nodes.each { |node| scrub(node) }
+      # The task items replace_checkbox marked in this pass: the only nodes
+      # that may keep a class.
+      task_items = Set.new.compare_by_identity
+      nodes.each { |node| scrub(node, task_items) }
       fragment
     end
 
-    def scrub(node)
+    def scrub(node, task_items)
       return if node.text?
       return node.remove unless node.element?
 
@@ -143,7 +147,8 @@ module Prose
       when "img" then replace_image(node)
       when /\Ah[1-6]\z/ then flatten_heading(node)
       when "a" then scrub_link(node)
-      when "input" then replace_checkbox(node)
+      when "input" then replace_checkbox(node, task_items)
+      when "li" then keep_only(node, task_items.include?(node) ? %w[class] : [])
       when *ALLOWED_TAGS then keep_only(node, node.name == "ol" ? %w[start] : [])
       else unwrap(node)
       end
@@ -172,8 +177,13 @@ module Prose
 
     # A task-list box becomes a character, so no form element is ever allowed
     # and a screen reader still hears ticked from unticked.
-    def replace_checkbox(node)
+    def replace_checkbox(node, task_items)
       return node.remove unless node["type"] == "checkbox"
+
+      if node.parent&.name == "li"
+        node.parent["class"] = TASK_CLASS
+        task_items << node.parent
+      end
 
       box = node.has_attribute?("checked") ? "☑" : "☐"
       # In a loose list the box comes before the item's paragraph, which would

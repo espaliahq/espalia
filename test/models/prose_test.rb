@@ -122,6 +122,20 @@ class ProseTest < ActiveSupport::TestCase
       assert_nil fragment.at_css("input")
     end
 
+    should "mark only task items with the task class" do
+      fragment = html("- [ ] todo\n- plain\n\n1. [x] done\n2. numbered")
+
+      assert_equal [ "task", nil, "task", nil ], fragment.css("li").map { |li| li["class"] }
+      assert_equal [ "li" ], fragment.css("[class]").map(&:name).uniq
+    end
+
+    should "escape a typed task class" do
+      fragment = html("<li class=\"task\">x</li>\n\n- <li class=\"task\">y</li>")
+
+      assert_nil fragment.at_css("[class]")
+      assert_includes fragment.text, '<li class="task">x</li>'
+    end
+
     should "keep a loose task-list item's box on its paragraph's line" do
       assert_equal [ "☐ a", "☑ b" ], html("- [ ] a\n\n- [x] b").css("li > p").map(&:text)
     end
