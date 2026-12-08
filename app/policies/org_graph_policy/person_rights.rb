@@ -55,7 +55,7 @@ class OrgGraphPolicy::PersonRights
               !viewer? && espalia_holds_status? && (recorded? || recordable?) && !left_before_starting?
   end
 
-  # Read from their stream, not `people.status`, which a people columns rebuild resets.
+  # Read from their stream, not `people.status`, which a people columns rebuild rewrites.
   #
   # @return [Boolean] whether the Org Graph holds them as left
   def left? = recorded? && aggregate.left?
