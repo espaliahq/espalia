@@ -514,7 +514,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
     manager = create(:person, tenant: @tenant)
     OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
                             .change_manager(@org[person].id, manager.id, provider: "espalia", effective_on: Date.current)
-    @org[person].update_columns(manager_id: manager.id)
+    assert_equal manager.id, @org[person].reload.manager_id
     manager
   end
 end
