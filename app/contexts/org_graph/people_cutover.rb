@@ -111,11 +111,9 @@ class OrgGraph::PeopleCutover
   end
 
   # @param tenant [Tenant]
-  # @param event_store [RailsEventStore::Client]
   # @param correlation_id [String, nil] the run the events belong to, such as a first sync's
-  def initialize(tenant, event_store: Rails.configuration.event_store, correlation_id: nil)
+  def initialize(tenant, correlation_id: nil)
     @tenant = tenant
-    @event_store = event_store
     @correlation_id = correlation_id
   end
 
@@ -123,11 +121,17 @@ class OrgGraph::PeopleCutover
   # @param accept_stream [Boolean] commit even when a column differs, taking the stream's value
   # @return [Report]
   def run(apply:, accept_stream: false)
+    raise ArgumentError, "Tenant is already cut over" if @tenant.reload.org_graph_people_projected?
+
     report = nil
     ActiveRecord::Base.transaction do
-      @tenant.lock!
-      raise ArgumentError, "Tenant is already cut over" if @tenant.org_graph_people_projected?
       raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
+
+      # Held until the cut-over commits, so no write to anyone's stream
+      # lands while the columns are folded from them.
+      lock_structure
+      @tenant.lock!("FOR NO KEY UPDATE")
+      raise ArgumentError, "Tenant is already cut over" if @tenant.org_graph_people_projected?
 
       ActsAsTenant.with_tenant(@tenant) do
         before = snapshot
@@ -151,11 +155,16 @@ class OrgGraph::PeopleCutover
     ActiveRecord::Base.transaction do
       raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
 
+      # A rebuild writing a person shares this lock, so the revert waits for
+      # that person, and the rebuild finds the tenant handed back before the next.
+      lock_structure
       @tenant.update!(org_graph_people_projected_at: nil)
     end
   end
 
   private
+
+  def lock_structure = ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.lock_structure }
 
   def exclusive_lock
     sql = ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_try_advisory_xact_lock(?)", self.class.lock_key(@tenant) ])
@@ -176,14 +185,10 @@ class OrgGraph::PeopleCutover
     differences.to_h { |column, ids| [ column, ids.sort ] }
   end
 
-  def rebuild
-    OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant)
-    Projections::Replayer.replay(projection_class: OrgGraph::Projections::PeopleColumns, tenant: @tenant,
-                                 event_store: @event_store)
-  end
+  def rebuild = OrgGraph::Projections::PeopleColumns.fold!(tenant: @tenant, lock: :structure_held)
 
   def record_unrecorded(on:)
-    handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, repository: OrgGraph::Repository.new(event_store: @event_store))
+    handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
     recorded = []
     failed = {}
     left_on_sources = Hash.new(0)

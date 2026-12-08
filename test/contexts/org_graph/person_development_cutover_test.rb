@@ -2,9 +2,11 @@
 
 require "test_helper"
 require_relative "../../support/rebuild_lock"
+require_relative "../../support/advisory_lock_spy"
 
 class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
   include RebuildLock
+  include AdvisoryLockSpy
 
   HIBOB = { provider: "hibob", effective_on: "2026-02-01" }.freeze
 
@@ -37,12 +39,47 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
     assert @tenant.reload.person_development_fed?
   end
 
+  should "refuse while a sync runs before it waits for the tenant's row" do
+    key = OrgGraph::PeopleCutover.lock_key(@tenant)
+    config = ActiveRecord::Base.connection_db_config.configuration_hash
+    syncing = PG.connect(**config.slice(:host, :port, :password).compact, user: config[:username], dbname: config[:database])
+    syncing.exec_params("SELECT pg_advisory_lock_shared($1)", [ key ])
+
+    taken = locks_taken { assert_raises(RuntimeError) { @cutover.run(apply: true) } }
+
+    assert_equal [ [ :try_key, key ] ], taken
+  ensure
+    syncing&.exec_params("SELECT pg_advisory_unlock_shared($1)", [ key ])
+    syncing&.close
+  end
+
   should "refuse a tenant whose people are not cut over, or that is already fed" do
     @tenant.update!(org_graph_people_projected_at: nil)
     assert_raises(ArgumentError) { @cutover.run(apply: false) }
 
     @tenant.update!(org_graph_people_projected_at: Time.current, person_development_fed_at: Time.current)
     assert_raises(ArgumentError) { @cutover.run(apply: false) }
+  end
+
+  should "try its key, then hold the structure's lock, then the tenant's row, when it applies" do
+    taken = locks_taken { @cutover.run(apply: true) }
+
+    assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ], [ structure_stream, false ],
+                   [ :tenant_row, "NO KEY UPDATE" ] ], taken.first(3)
+  end
+
+  should "leave the structure's lock alone on a dry run" do
+    taken = locks_taken { @cutover.run(apply: false) }
+
+    assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ], [ :tenant_row, "NO KEY UPDATE" ] ], taken.first(2)
+    assert_not_includes taken.map(&:first), structure_stream
+  end
+
+  should "say a tenant is already fed, rather than that a sync is running" do
+    @tenant.update!(person_development_fed_at: Time.current)
+    @cutover.define_singleton_method(:exclusive_lock) { false }
+
+    assert_raises(ArgumentError, match: /already fed/) { @cutover.run(apply: true) }
   end
 
   should "refuse while a projection the feed reads is rebuilt" do
@@ -322,6 +359,8 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
   end
 
   private
+
+  def structure_stream = as_tenant { EventStreamNaming.org_structure_stream }
 
   def accept_and_apply(changes)
     assert_not @tenant.reload.person_development_fed?

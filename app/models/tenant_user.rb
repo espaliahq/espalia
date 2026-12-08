@@ -73,12 +73,12 @@ class TenantUser < ApplicationRecord
 
     ActsAsTenant.with_tenant(tenant) do
       transaction do
-        tenant.lock!
+        OrgGraph::Repository.new.lock_structure(shared: true)
         linked = Person.create_or_find_by!(tenant: tenant, email: user.email) do |p|
           p.name = self.class.derive_person_name(user.email)
           p.status = "active"
         end
-        record_in_org_graph(linked) if tenant.org_graph_people_projected?
+        record_in_org_graph(linked) if people_projected?
         link_to!(linked, match: :sign_in)
       end
     end
@@ -114,11 +114,20 @@ class TenantUser < ApplicationRecord
 
   private
 
+  # Read from the database: the tenant may have been loaded before a cut-over.
+  # A cut-over or a revert takes the structure's lock exclusively, so the
+  # answer holds while this sign-in shares it.
+  def people_projected?
+    ActiveRecord::Base.uncached do
+      Tenant.where(id: tenant_id).where.not(org_graph_people_projected_at: nil).exists?
+    end
+  end
+
   # A tenant cut over to the Org Graph projects its people's columns from
   # their streams, so a person who has none starts one from their row. The
-  # tenant lock keeps a cut-over from slipping in between. The system records
-  # them, as it creates their row: most calls come from a member's own first
-  # sign-in, and only an admin or an Org Graph editor may record a person.
+  # system records them, as it creates their row: most calls come from a
+  # member's own first sign-in, and only an admin or an Org Graph editor may
+  # record a person.
   #
   # A refused recording is reported and the link kept, so it never fails a
   # sign-in. The row keeps its values, since a rebuild leaves anyone with no
