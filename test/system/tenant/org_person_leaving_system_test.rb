@@ -47,8 +47,11 @@ class Tenant::OrgPersonLeavingSystemTest < ApplicationSystemTestCase
       within("#org-graph-drawer") { assert_text "Employment" }
       screenshot("leaving_closed")
       find("#org-person-status summary", text: "Mark as left…").click
+      assert_selector "#org-person-status[open]"
+      assert_field "Leaving date"
       screenshot("leaving_open")
       find("#org-person-status summary").click
+      assert_no_selector "#org-person-status[open]"
 
       mark_left(on: (@tenant.today - 3).iso8601)
       assert_equal "inactive", status_of(:brook)
@@ -129,9 +132,12 @@ class Tenant::OrgPersonLeavingSystemTest < ApplicationSystemTestCase
       open_brook
       wait_for_stimulus "drawer-isolation"
       find("#org-person-status summary", text: "Mark as left…").click
+      assert_selector "#org-person-status[open]"
+      assert_field "Leaving date"
       assert_no_sideways_overflow
       screenshot("leaving_phone")
       find("#org-person-status summary").click
+      assert_no_selector "#org-person-status[open]"
 
       mark_left(on: @tenant.today.iso8601)
       assert_equal "inactive", status_of(:brook)
