@@ -159,16 +159,22 @@ class ProjectionVersionTest < ActiveSupport::TestCase
                      host: cfg[:host], port: cfg[:port] }.compact)
       end
       holder.exec("SELECT pg_advisory_lock_shared(#{key})")
-      waiting = Thread.new do
-        ProjectionVersion.connection_pool.with_connection do
-          ProjectionVersion.stub(:rebuild_wait, 1.second) do
-            ProjectionVersion.with_operation_lock("some/projection") { }
-          rescue ProjectionVersion::LockUnavailable
-            nil
+      tried = Queue.new
+      take = ProjectionVersion.method(:take_session_locks)
+      spy = ->(*keys, **options) { take.call(*keys, **options).tap { tried << true } }
+      waiting = nil
+      ProjectionVersion.stub(:take_session_locks, spy) do
+        waiting = Thread.new do
+          ProjectionVersion.connection_pool.with_connection do
+            ProjectionVersion.stub(:rebuild_wait, 1.second) do
+              ProjectionVersion.with_operation_lock("some/projection") { }
+            rescue ProjectionVersion::LockUnavailable
+              nil
+            end
           end
         end
+        tried.pop(timeout: 5) or flunk("the rebuild never finished an attempt at its lock")
       end
-      sleep 0.3
 
       assert_equal "t", writer.exec("SELECT pg_try_advisory_lock_shared(#{key})").getvalue(0, 0)
     ensure
