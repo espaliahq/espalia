@@ -16,8 +16,9 @@ class Projections::RebuildGuardTest < ActiveSupport::TestCase
 
   self.use_transactional_tests = false
 
-  # Races a write against each projection the guard exempts. The write lands
-  # or is refused, and a rebuild after it ends where the race did.
+  # Races a write against each projection the guard exempts. A write whose
+  # stream lock the reset holds lands; the rest land or are refused. Either
+  # way a rebuild after it ends where the race did.
   EXEMPT_RACES = {
     "account_grants/account_flags" => :race_account_flags,
     "tenant_settings/retention" => :race_retention,
@@ -185,20 +186,20 @@ class Projections::RebuildGuardTest < ActiveSupport::TestCase
   def race_account_flags
     admin = create(:tenant_user, tenant: @tenant, role: :admin)
     member = create(:tenant_user, tenant: @tenant)
-    assert_refused_or_reflected(AccountGrants::Projections::AccountFlags) do
+    assert_write_lands_during_rebuild(AccountGrants::Projections::AccountFlags) do
       AccountGrants::CommandHandler.new.set_role(member, :admin, set_by_id: admin.person_id)
     end
   end
 
   def race_retention
     settings = -> { TenantSettings::CommandHandler.new(@tenant) }
-    ActsAsTenant.with_tenant(@tenant) { settings.call.set_retention_period(7) }
-    assert_refused_or_reflected(TenantSettings::Projections::Retention) { settings.call.set_retention_period(5) }
+    ActsAsTenant.with_tenant(@tenant) { settings.call.set_retention_period(6) }
+    assert_write_lands_during_rebuild(TenantSettings::Projections::Retention) { settings.call.set_retention_period(5) }
   end
 
   def race_planning_tables
     ActsAsTenant.with_tenant(@tenant) { add_planning_input!(:reference_currencies, currency: "AUD") }
-    assert_refused_or_reflected(TenantPlanningInputs::Projections::Tables) do
+    assert_write_lands_during_rebuild(TenantPlanningInputs::Projections::Tables) do
       add_planning_input!(:budget_lines, starts_on: "2026-01-01", ends_on: "2026-12-31", origin: "new", amount: 1_000, currency: "AUD", period: "year")
     end
   end
