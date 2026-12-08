@@ -29,6 +29,7 @@ class Tenant::OrgPersonLeavingSystemTest < ApplicationSystemTestCase
     visit tenant_org_graph_path(unit: @org[:checkout])
     assert_selector "#org-graph-unit", text: "Checkout"
     click_link_with_js_fallback "Brook Tamsin", expect_selector: "#org-graph-drawer-title"
+    wait_for_stimulus "effective-date"
   end
 
   def mark_left(on:)
@@ -106,6 +107,7 @@ class Tenant::OrgPersonLeavingSystemTest < ApplicationSystemTestCase
       end
       sign_in_as(admin)
       visit tenant_org_person_path(person)
+      wait_for_stimulus "effective-date"
       assert_no_field "Changes take effect"
 
       execute_script(<<~JS)
