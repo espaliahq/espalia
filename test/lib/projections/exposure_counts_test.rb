@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "rake"
 
 class Projections::ExposureCountsTest < ActiveSupport::TestCase
   setup do
@@ -40,5 +41,17 @@ class Projections::ExposureCountsTest < ActiveSupport::TestCase
     assert_match(/^org_graph\/history version=\S+ applied_at=\S+ tables=org_fact_periods$/, io.string)
     assert_match(/^  tenant=#{@tenant.id} rows=\d+ events=\d+ last_event_at=\S+$/, io.string)
     assert_no_match(/#{Regexp.escape(@person.name)}/, io.string)
+  end
+
+  test "read names split by a semicolon and a space as each name once" do
+    Rails.application.load_tasks if Rake::Task.tasks.empty?
+    Rake::Task["events:projections:exposure"].reenable
+    asked = nil
+
+    Projections::ExposureCounts.stub(:call, ->(names:) { (asked = names) && {} }) do
+      Rake::Task["events:projections:exposure"].invoke("org_graph/history; org_graph/members")
+    end
+
+    assert_equal %w[org_graph/history org_graph/members], asked
   end
 end

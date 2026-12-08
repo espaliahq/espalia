@@ -204,7 +204,7 @@ namespace :events do
 
     desc "Count, per tenant, the rows each projection owns and the events its replay applies. Writes nothing. Args: [names]"
     task :exposure, [ :names ] => :environment do |_, args|
-      names = args[:names].present? ? args[:names].split(/[ ;]/) : Projections::Registry.names
+      names = args[:names].present? ? args[:names].split(/[ ;]+/).reject(&:blank?) : Projections::Registry.names
       Projections::ExposureCounts.render(Projections::ExposureCounts.call(names:))
     end
 
