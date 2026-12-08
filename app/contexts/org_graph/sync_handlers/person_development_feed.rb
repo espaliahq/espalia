@@ -69,7 +69,11 @@ class OrgGraph::SyncHandlers::PersonDevelopmentFeed
   def retry_later(tenant, person_id, correlation_id)
     self.class.count([ :retried ])
     ActiveRecord.after_all_transactions_commit do
-      OrgGraph::PersonDevelopmentReconcileJob.perform_later(tenant, person_id, correlation_id:)
+      Rails.error.handle(context: { tenant_id: tenant.id, person_id: }) do
+        OrgGraph::PersonDevelopmentReconcileJob.perform_later(tenant, person_id, correlation_id:) do |job|
+          raise job.enqueue_error if job.enqueue_error
+        end
+      end
     end
   end
 

@@ -279,6 +279,21 @@ class OrgGraph::PersonDevelopmentFeedTest < ActiveSupport::TestCase
       assert_no_enqueued_jobs
     end
 
+    should "report a reconcile it could not queue during a rebuild, without failing the Org Graph write" do
+      refuse = ->(*) { raise ActiveJob::EnqueueError, "the queue is down" }
+
+      reports = capture_error_reports(ActiveJob::EnqueueError) do
+        OrgGraph::PersonDevelopmentReconcileJob.queue_adapter.stub(:enqueue, refuse) do
+          while_rebuilding(@tenant, PersonDevelopment::Projections::CurrentAssessment) do
+            as_tenant { @people.change_level(@ada.id, "6", **HIBOB) }
+          end
+        end
+      end
+
+      assert_equal [ "the queue is down" ], reports.map { it.error.message }
+      as_tenant { assert_equal "6", OrgGraph::Repository.new.load_person(@ada.id).fact(:level) }
+    end
+
     should "report a reconcile still refused after its last try, and enqueue no more" do
       job = OrgGraph::PersonDevelopmentReconcileJob.new(@tenant, @ada.id)
       job.exception_executions = { "[ProjectionVersion::Rebuilding]" => OrgGraph::PersonDevelopmentReconcileJob::RETRY_ATTEMPTS - 1 }
