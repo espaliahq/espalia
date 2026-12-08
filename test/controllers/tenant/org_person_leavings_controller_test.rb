@@ -84,6 +84,23 @@ class Tenant::OrgPersonLeavingsControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    should "refuse an empty list, an empty hash or false sent as the date, rather than taking today" do
+      [ [], {}, false ].each do |left_on|
+        post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: }, as: :json
+
+        follow_redirect!
+        assert_match(/Give one date, like/, page.at_css("#org-person-alert").text, left_on.inspect)
+        assert_equal "active", @org[:brook].reload.status, left_on.inspect
+      end
+
+      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: (@tenant.today - 1).iso8601 }
+      delete tenant_org_person_leaving_path(@org[:brook]), params: { returned_on: [] }, as: :json
+
+      follow_redirect!
+      assert_match(/Give one date, like/, page.at_css("#org-person-alert").text)
+      assert_equal "inactive", @org[:brook].reload.status
+    end
+
     should "say that a hire who hasn't started yet is marked as left before starting" do
       hire = ActsAsTenant.with_tenant(@tenant) do
         create(:person, tenant: @tenant, name: "Ivo Rask").tap do |person|

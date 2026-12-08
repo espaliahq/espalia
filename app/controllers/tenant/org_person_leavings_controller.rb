@@ -27,9 +27,10 @@ class Tenant::OrgPersonLeavingsController < ApplicationController
   # The date the Org Graph recorded, which for a return on the leaving date is the next day.
   def day(marked) = I18n.l(Date.iso8601(marked[:effective_on]), format: "%-d %b %Y")
 
-  # A nested or repeated date gets a plain refusal, not a type error.
+  # A nested, repeated or empty structured date gets a plain refusal, not a
+  # type error or today's date.
   def dated(name)
-    unless params[name].blank? || plain_param(name)
+    unless params[name].nil? || params[name].is_a?(String)
       raise Operations::Base::ParameterError, "Give one date, like 2026-11-13."
     end
 
