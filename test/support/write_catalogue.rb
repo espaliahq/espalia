@@ -183,6 +183,9 @@ module WriteCatalogue
       klass.singleton_class.prepend(Module.new do
         define_method(:reset!) { |**options| WriteCatalogue.within(name) { super(**options) } }
         define_method(:fold!) { |**options| WriteCatalogue.within(name) { super(**options) } } if klass.respond_to?(:fold!)
+        %i[reset_stream! reset_unbacked!].select { klass.respond_to?(it) }.each do |reset|
+          define_method(reset) { |*args, **options, &block| WriteCatalogue.within(name) { super(*args, **options, &block) } }
+        end
       end)
     end
   end
