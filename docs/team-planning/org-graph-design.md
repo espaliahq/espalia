@@ -652,7 +652,9 @@ records it, then left, in one transaction; a refused leaving records nothing. On
 active whom no HRIS carries is recorded this way; anyone else is refused. Marking a leaver
 again with another date corrects the date, whoever wrote the leaving; the memberships the
 first leaving ended keep their end dates, and the tool and the drawer both say so. Both operations return
-the date the Org Graph now holds, never the one asked for, and say when nothing changed.
+the date the Org Graph now holds, never the one asked for. Marking a leaver again with the date
+already held writes nothing, and the tool and the drawer both say nothing changed. Marking
+someone returned who hasn't left is refused with "They haven't left".
 
 A return brings back their access but not their memberships or cycles, and no token from
 before. A leaving takes effect the day after its date, so a return dated on the leaving date

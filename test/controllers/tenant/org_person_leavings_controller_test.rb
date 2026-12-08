@@ -54,6 +54,15 @@ class Tenant::OrgPersonLeavingsControllerTest < ActionDispatch::IntegrationTest
       assert_equal "Mark as returned…", control.at_css("summary").text.strip
     end
 
+    should "say nothing changed when the leaving date they choose is the one held" do
+      on = (@tenant.today - 2).iso8601
+      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: on }
+      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: on }
+
+      assert_equal "Brook Tamsin was already marked as left on #{I18n.l(@tenant.today - 2, format: '%-d %b %Y')}; nothing changed.", flash[:notice]
+      assert_equal "inactive", @org[:brook].reload.status
+    end
+
     should "say a return on the leaving date is recorded for the next day" do
       post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: @tenant.today.iso8601 }
       get tenant_org_person_path(@org[:brook])
