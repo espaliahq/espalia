@@ -274,6 +274,26 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
     other&.close
   end
 
+  should "let go of the keys it was granted when a later key fails, and raise that failure" do
+    config = ActiveRecord::Base.connection_db_config.configuration_hash
+    other = PG.connect({ dbname: config[:database], user: config[:username], password: config[:password],
+                         host: config[:host], port: config[:port] }.compact)
+    first, second = ProjectionVersion.lock_key("some/projection"), ProjectionVersion.lock_key("other/projection")
+    other.exec("SELECT pg_advisory_lock(#{second})")
+    connection = ActiveRecord::Base.connection
+
+    connection.execute("SET statement_timeout = '200ms'")
+    assert_raises(ActiveRecord::QueryCanceled) { ProjectionVersion.take_session_locks(first, second) }
+    connection.execute("RESET statement_timeout")
+
+    held = connection.select_value("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()")
+    assert_equal 0, held, "a key granted before the failure stays held"
+  ensure
+    ActiveRecord::Base.connection.execute("RESET statement_timeout")
+    ActiveRecord::Base.connection.execute("SELECT pg_advisory_unlock_all()")
+    other&.close
+  end
+
   # An MCP approval runs the write inside a transaction of its own, which
   # commits only after the write's block returns.
   should "hold the rebuild guard until the transaction around the write commits or rolls back" do

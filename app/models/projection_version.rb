@@ -281,11 +281,29 @@ class ProjectionVersion < ApplicationRecord
   # @return [Array<Boolean>] whether each lock was taken
   def self.take_session_locks(*keys, shared: true, wait: true)
     function = "pg_#{'try_' unless wait}advisory_lock#{'_shared' if shared}"
-    row = uncached { connection.select_rows(sanitize_sql_array([ "SELECT #{keys.map { "#{function}(?)" }.join(', ')}", *keys ])).first }
-    taken = wait ? keys.map { true } : row
-    session_locks.held += taken.count(true)
-    taken
+    granted = []
+    keys.map do |key|
+      taken = advisory(function, key)
+      taken = true if wait
+      next false unless taken
+
+      session_locks.held += 1
+      granted << key
+      true
+    end
+  rescue StandardError => e
+    let_go_after_failed_take(granted, shared:, error: e)
+    raise e
   end
+
+  # A session lock outlives the statement that failed after it was granted,
+  # so the keys already taken go before the failure reaches the caller.
+  def self.let_go_after_failed_take(granted, shared:, error:)
+    release_session_locks(granted, shared:) if granted&.any?
+  rescue StandardError => cleanup
+    Rails.error.report(cleanup, handled: true, context: { projection_lock: granted, while_raising: error.class.name })
+  end
+  private_class_method :let_go_after_failed_take
 
   # Lets go of session-level locks taken through {.take_session_locks}. Each
   # is let go, or goes with its connection, and an outer guard is never let go
