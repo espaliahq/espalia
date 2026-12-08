@@ -32,7 +32,7 @@ module RebuildRace
   def assert_write_lands_during_rebuild(projection_class, &write)
     before = snapshot_read_models(projection_class, @tenant)
 
-    assert_equal :written, write_during_rebuild(projection_class, &write)
+    assert_equal :written, write_during_rebuild(projection_class, finish_in_step: true, &write)
     landed = snapshot_read_models(projection_class, @tenant)
     assert_not_equal before, landed, "the write changes #{projection_class::PROJECTION_NAME}"
     rebuild(projection_class)
@@ -50,9 +50,10 @@ module RebuildRace
 
   # Starts the write on another connection once the rebuild has reset, and
   # waits for it only once the rebuild ends, as a write may wait on its locks.
+  # With finish_in_step, the write must end before the rebuild goes on.
   #
   # @return [:written, ProjectionVersion::Rebuilding]
-  def write_during_rebuild(projection_class, &write)
+  def write_during_rebuild(projection_class, finish_in_step: false, &write)
     writer = nil
     Thread.current[STEP_KEY] = lambda do |_step|
       writer ||= Thread.new do
@@ -61,7 +62,9 @@ module RebuildRace
       rescue ProjectionVersion::Rebuilding => e
         e
       end
-      writer.join(0.5)
+      next writer.join(0.5) unless finish_in_step
+
+      writer.join(READ_TIMEOUT) or flunk("the write to #{projection_class::PROJECTION_NAME} waited on the rebuild")
     end
     rebuild(projection_class)
     writer.join(READ_TIMEOUT) or flunk("the write to #{projection_class::PROJECTION_NAME} never ended")
