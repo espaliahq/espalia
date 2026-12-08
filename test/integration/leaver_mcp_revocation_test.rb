@@ -270,7 +270,8 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
           OrgGraph::PersonProfile.new(@person, today: day).employment.find { it.fact == "started" }&.since
         end
       end
-      assert_equal 1, started.compact.uniq.size, "the drawer shows one unbroken spell, today and tomorrow"
+      assert started.all?(&:present?), "the drawer shows a start date today and tomorrow"
+      assert_equal 1, started.uniq.size, "the drawer shows one unbroken spell, today and tomorrow"
       assert_equal %w[PersonLeft PersonReturned], status_activity
     end
 
