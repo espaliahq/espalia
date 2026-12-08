@@ -5,7 +5,8 @@ require "test_helper"
 # Two leavings marked at once, on two connections, each of one of the
 # organisation's two admins, by two platform admins: an editor can't mark an
 # admin, and a tenant admin marking one is an admin the leavings leave. Then
-# a leaving beside a role change, in both orders.
+# a leaving beside a role change, in both orders, including one that makes
+# the member leaving the only admin.
 class OrgGraph::MarkLeftLockingTest < ActiveSupport::TestCase
   include OrgGraphFixture
   include TwoConnectionRace
@@ -65,10 +66,37 @@ class OrgGraph::MarkLeftLockingTest < ActiveSupport::TestCase
     end
   end
 
+  context "beside a role change that makes the member leaving the only admin" do
+    setup { @admins[1].update_columns(role: "member") }
+
+    should "make the leaving wait for the swap, then refuse it and write no leaving" do
+      results = race(first: -> { swap_admin }, second: -> { mark_left(1) })
+
+      assert_equal [ :committed, "This would leave the organisation with no admin. Make someone else an admin first" ], results
+      assert_one_admin_left(roles: %w[member admin], statuses: %w[active active])
+      assert_empty status_events(1)
+    end
+
+    should "make the swap wait for the leaving, then refuse it" do
+      results = race(first: -> { mark_left(1) }, second: -> { swap_admin })
+
+      assert_equal [ :committed, "the organisation must keep an admin" ], results
+      assert_one_admin_left(roles: %w[admin member], statuses: %w[active inactive])
+    end
+  end
+
   private
 
   def demote(index)
     AccountGrants::CommandHandler.new.set_role(@admins[index], "member")
+  rescue AccountGrants::Aggregate::LastAdmin => e
+    raise e.message
+  end
+
+  def swap_admin
+    handler = AccountGrants::CommandHandler.new
+    handler.set_role(@admins[1], "admin")
+    handler.set_role(@admins[0], "member")
   rescue AccountGrants::Aggregate::LastAdmin => e
     raise e.message
   end

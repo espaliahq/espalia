@@ -202,6 +202,14 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal "active", @sole.person.reload.status
     end
 
+    should "let an ordinary member be marked as left when the organisation already has no admitted admin" do
+      @sole.person.update_columns(status: "inactive")
+
+      mark_left(:brook)
+
+      assert_equal "inactive", @org[:brook].reload.status
+    end
+
     should "count a login with no person that carries their address as one their leaving ends" do
       in_tenant do
         create(:tenant_user, tenant: @tenant, role: :admin, person: nil, user: create(:user, email: "sole@example.com"))
