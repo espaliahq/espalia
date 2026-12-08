@@ -48,7 +48,7 @@ module Projections::GlobalReplayer
     # new ones commit. A full recovery is rare enough to afford its size.
     # Writes to the tenant's assessments and frameworks refuse until then.
     ActiveRecord::Base.transaction do
-      ProjectionVersion.lock_tenant_streams_for_rebuild!(tenant)
+      ProjectionVersion.lock_tenant_streams_for_rebuild!(tenant, already_reset: own_reset.map { it::PROJECTION_NAME })
       Projections::Replayer.with_replay_mode do
         ActsAsTenant.with_tenant(tenant) do
           # Truncate every projection's read models first. Order doesn't

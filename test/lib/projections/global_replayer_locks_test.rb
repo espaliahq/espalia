@@ -39,4 +39,21 @@ class Projections::GlobalReplayerLocksTest < ActiveSupport::TestCase
 
     assert_equal 1, held, "only the tenant's streams lock should last the replay"
   end
+  should "name the projections it already reset when a write keeps the tenant's streams" do
+    key = ProjectionVersion.tenant_streams_lock_key(EventStreamNaming.org_structure_stream(tenant: @tenant)[ProjectionVersion::TENANT_PREFIX])
+    cfg = ActiveRecord::Base.connection_db_config.configuration_hash
+    other = PG.connect({ dbname: cfg[:database], user: cfg[:username], password: cfg[:password],
+                         host: cfg[:host], port: cfg[:port] }.compact)
+    other.exec("SELECT pg_advisory_lock_shared(#{key})")
+
+    error = ProjectionVersion.stub(:rebuild_wait, 0.2.seconds) do
+      assert_raises(ProjectionVersion::LockUnavailable) { Projections::GlobalReplayer.replay_all(tenant: @tenant) }
+    end
+
+    own_reset = Projections::Replayer::EXCEPTIONS.select { |_, how| how == :own_reset }.keys
+    own_reset.each { assert_includes error.message, it }
+    assert_match(/Nothing else was reset, and nothing was stamped/, error.message)
+  ensure
+    other&.close
+  end
 end

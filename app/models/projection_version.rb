@@ -149,13 +149,22 @@ class ProjectionVersion < ApplicationRecord
   # refuse while a global replay rebuilds the tenant.
   #
   # @param tenant [Tenant]
+  # @param already_reset [Array<String>] projections the caller reset before it, for the message
   # @raise [LockUnavailable] when writes hold it throughout
-  def self.lock_tenant_streams_for_rebuild!(tenant)
+  def self.lock_tenant_streams_for_rebuild!(tenant, already_reset: [])
     key = tenant_streams_lock_key(EventStreamNaming.org_structure_stream(tenant:)[TENANT_PREFIX])
     try_until(rebuild_wait, REBUILD_BACKOFF_CAP) { advisory("pg_try_advisory_xact_lock", key) } or
       raise LockUnavailable, "Could not lock tenant #{tenant.id}'s streams within #{rebuild_wait.inspect}: " \
-                             "writes to them kept running. Nothing was reset or stamped. Run it again."
+                             "writes to them kept running. #{reset_so_far(already_reset)} Run it again."
   end
+
+  def self.reset_so_far(names)
+    return "Nothing was reset or stamped." if names.empty?
+
+    "#{names.join(', ')} #{names.one? ? 'was' : 'were'} reset already and stay empty until it runs. " \
+      "Nothing else was reset, and nothing was stamped."
+  end
+  private_class_method :reset_so_far
 
   # Takes a stream's rebuild lock exclusively until the current transaction
   # ends, trying for {.stream_wait}. Call it inside the transaction that
