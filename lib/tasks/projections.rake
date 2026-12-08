@@ -202,7 +202,7 @@ namespace :events do
       puts "NOTE: this is an escape valve — only use it when you have verifiably rebuilt the projection by other means."
     end
 
-    desc "Count, per tenant, the rows each projection's reset empties and the events its replay applies. Writes nothing. Args: [names]"
+    desc "Count, per tenant, the rows each projection owns and the events its replay applies. Writes nothing. Args: [names]"
     task :exposure, [ :names ] => :environment do |_, args|
       names = args[:names].present? ? args[:names].split(/[ ;]/) : Projections::Registry.names
       Projections::ExposureCounts.render(Projections::ExposureCounts.call(names:))
