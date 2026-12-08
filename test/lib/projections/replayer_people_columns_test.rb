@@ -14,11 +14,11 @@ class Projections::ReplayerPeopleColumnsTest < ActiveSupport::TestCase
 
   module CountingHeldLocks
     def lock_person(person_id)
-      held = ActiveRecord::Base.connection.select_value(<<~SQL)
+      recorder = Thread.current[:person_locks_already_held] or return super
+      recorder.push(ActiveRecord::Base.connection.select_value(<<~SQL))
         SELECT count(*) FROM pg_locks
         WHERE locktype = 'advisory' AND mode = 'ExclusiveLock' AND granted AND pid = pg_backend_pid()
       SQL
-      Thread.current[:person_locks_already_held]&.push(held)
       super
     end
   end
@@ -45,5 +45,15 @@ class Projections::ReplayerPeopleColumnsTest < ActiveSupport::TestCase
     assert_equal [ 0, 0, 0 ], held
   ensure
     Thread.current[:person_locks_already_held] = nil
+  end
+
+  should "leave every other test's person locks alone" do
+    queries = []
+    counting = ->(*, payload) { queries << payload[:sql] }
+    ActiveSupport::Notifications.subscribed(counting, "sql.active_record") do
+      Projections::Replayer.rebuild(projection_class: PROJECTION, tenant: @tenant)
+    end
+
+    assert_empty queries.grep(/pg_locks/)
   end
 end
