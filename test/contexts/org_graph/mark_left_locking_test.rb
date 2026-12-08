@@ -4,7 +4,8 @@ require "test_helper"
 
 # Two leavings marked at once, on two connections, each of one of the
 # organisation's two admins, by two platform admins: an editor can't mark an
-# admin, and a tenant admin marking one is an admin the leavings leave.
+# admin, and a tenant admin marking one is an admin the leavings leave. Then
+# a leaving beside a role change, in both orders.
 class OrgGraph::MarkLeftLockingTest < ActiveSupport::TestCase
   include OrgGraphFixture
   include TwoConnectionRace
@@ -47,7 +48,43 @@ class OrgGraph::MarkLeftLockingTest < ActiveSupport::TestCase
     assert_equal %w[active inactive], @admins.map { it.person.reload.status }
   end
 
+  context "beside a role change demoting the other admin" do
+    should "make the leaving wait for the demotion, then refuse it and write no leaving" do
+      results = race(first: -> { demote(0) }, second: -> { mark_left(1) })
+
+      assert_equal [ :committed, "This would leave the organisation with no admin. Make someone else an admin first" ], results
+      assert_one_admin_left(roles: %w[member admin], statuses: %w[active active])
+      assert_empty status_events(1)
+    end
+
+    should "make the demotion wait for the leaving, then refuse it" do
+      results = race(first: -> { mark_left(1) }, second: -> { demote(0) })
+
+      assert_equal [ :committed, "the organisation must keep an admin" ], results
+      assert_one_admin_left(roles: %w[admin admin], statuses: %w[active inactive])
+    end
+  end
+
   private
+
+  def demote(index)
+    AccountGrants::CommandHandler.new.set_role(@admins[index], "member")
+  rescue AccountGrants::Aggregate::LastAdmin => e
+    raise e.message
+  end
+
+  def assert_one_admin_left(roles:, statuses:)
+    assert_equal roles, @admins.map { it.reload.role }
+    assert_equal statuses, @admins.map { it.person.reload.status }
+    assert ActsAsTenant.with_tenant(@tenant) { TenantUser.admitted_admins.exists? }
+  end
+
+  def status_events(index)
+    ActsAsTenant.with_tenant(@tenant) do
+      Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@admins[index].person.id))
+           .of_type([ OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned ]).to_a
+    end
+  end
 
   def mark_left(index, by: @markers[index])
     marker = by

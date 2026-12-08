@@ -223,19 +223,24 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_empty cached
     end
 
-    should "raise the no-admin issue when a role change lands beside the leaving" do
+    should "refuse the leaving when a role change lands beside it, and write nothing" do
       other = in_tenant { create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant)) }
       demote = ->(_event) { other.update_columns(role: "member") }
       unsubscribe = Rails.configuration.event_store.subscribe(demote, to: [ OrgGraph::Events::PersonLeft ])
 
-      begin
-        mark_left_as(@admin, @sole.person.id, effective_on: Date.current)
+      error = begin
+        assert_raises(RuntimeError) { mark_left_as(@admin, @sole.person.id, effective_on: Date.current) }
       ensure
         unsubscribe.call
       end
 
-      assert_equal "inactive", @sole.person.reload.status
-      assert in_tenant { HrisSyncIssue.exists?(kind: "no_admin") }
+      assert_equal "This would leave the organisation with no admin. Make someone else an admin first", error.message
+      assert_equal "active", @sole.person.reload.status
+      assert_equal "admin", other.reload.role
+      in_tenant do
+        assert_empty Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@sole.person.id)).of_type(OrgGraph::Events::PersonLeft).to_a
+        assert_not HrisSyncIssue.exists?(kind: "no_admin")
+      end
     end
 
     should "let them leave while another admin stays admitted" do

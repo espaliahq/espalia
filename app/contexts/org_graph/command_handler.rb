@@ -194,7 +194,7 @@ class OrgGraph::CommandHandler
   # @raise [OrgGraph::Authorization::Refused] for an actor without the right
   # @raise [RuntimeError] with the reason, for anything else it refuses
   def mark_left(person_id, effective_on:)
-    marking(person_id) do |person, row|
+    marking(person_id, leaving: true) do |person, row|
       unless person.recorded?
         raise "They aren't in the Org Graph yet; their next sync records them" if row.external_id.present?
         raise "Their leaving isn't held in the Org Graph, so it can't be changed here" unless row.status == "active"
@@ -424,9 +424,11 @@ class OrgGraph::CommandHandler
   private_constant :ESPALIA
 
   # The ending each marking writes reaches the last-admin check of the next,
-  # as the markings take turns. A role change, a sync or a forgetting can
-  # still land beside one, so once the ending is written the same check a
-  # sync runs raises the no-admin issue rather than leaving it unseen.
+  # as the markings take turns. A leaving that takes out an admin's access
+  # checks again once it is written, under the lock a role change holds
+  # while it counts admins, so whichever commits second sees the other. A
+  # sync or a forgetting can still land beside one, so the same check a sync
+  # runs then raises the no-admin issue rather than leaving it unseen.
   #
   # Every check reads admission from people's status, which a rebuild of the
   # people columns rewrites, so a marking refuses while one
@@ -435,7 +437,7 @@ class OrgGraph::CommandHandler
   # queueing behind another, and it holds until the commit.
   #
   # @raise [ProjectionVersion::Rebuilding] while the people columns are rebuilt
-  def marking(person_id)
+  def marking(person_id, leaving: false)
     authorize_structure!
     raise "This organisation's people aren't held in the Org Graph yet" unless ActsAsTenant.current_tenant.org_graph_people_projected?
 
@@ -443,13 +445,16 @@ class OrgGraph::CommandHandler
       ProjectionVersion.unless_rebuilding(OrgGraph::Projections::PeopleColumns::PROJECTION_NAME) do
         lock_markings
         marked = nil
+        ends_an_admin = false
         with_facts(person_id, OrgGraph::PlanReference.new, ESPALIA, :employment_status) do |person|
           row = Person.find_by(id: person_id) or raise "Person not found"
           raise "This person has been forgotten" if person.forgotten? || row.forgotten?
           with_actor_reread { authorize_marking!(row) }
 
+          ends_an_admin = leaving && row.status == "active" && row.reaches_admin?
           marked = yield person, row
         end
+        refuse_leaving_no_admin! if ends_an_admin
         HrisSyncIssue.check_no_admin
         marked
       end
@@ -462,6 +467,15 @@ class OrgGraph::CommandHandler
   def lock_markings
     key = "tenant-#{ActsAsTenant.current_tenant.id}/org-graph-markings"
     ActiveRecord::Base.connection.execute(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", key ]))
+  end
+
+  # The grants lock comes after the person's stream, row and logins in the
+  # lock order, so it is taken once the leaving is written. The count starts
+  # after the lock is granted, so it sees a role change that committed while
+  # this waited, and it counts this leaving's own ending.
+  def refuse_leaving_no_admin!
+    AccountGrants::Repository.new.hold
+    raise "This would leave the organisation with no admin. Make someone else an admin first" unless TenantUser.uncached { TenantUser.admitted_admins.exists? }
   end
 
   # Who marked a leaving or return: their person, or their account when they have none.

@@ -639,8 +639,10 @@ marked it. The handler refuses:
 - a leaving that would leave the tenant with no admitted admin, counted as
   `HrisSyncIssue.check_no_admin` counts them, inside the leaving's transaction. Marked
   leavings and returns take turns on one lock per tenant, so each sees the last one's ending.
-  A role change or a sync can still land beside one, so the leaving then runs
-  `check_no_admin` itself and raises the issue if no admin remains;
+  A leaving that ends an admin's access counts the admins again once it is written, under the
+  lock a role change holds while it counts them, so the two see each other. A sync can still
+  land beside one, so the leaving then runs `check_no_admin` itself and raises the issue if no
+  admin remains;
 - a date after today, before they started, or early enough that they would already be due
   for forgetting. The refusal names the earliest date allowed. A return can't be dated before
   the leaving.
