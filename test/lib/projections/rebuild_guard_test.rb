@@ -54,6 +54,10 @@ class Projections::RebuildGuardTest < ActiveSupport::TestCase
       assert_equal Projections::RebuildReaders::EXEMPT.keys.sort, EXEMPT_RACES.keys.sort
     end
 
+    should "be one the replayer rebuilds its own way" do
+      assert_equal Projections::Replayer::EXCEPTIONS.keys.sort, Projections::RebuildReaders::EXEMPT.keys.sort
+    end
+
     EXEMPT_RACES.each do |name, race|
       should "end with a write that races its rebuild: #{name}" do
         send(race)
