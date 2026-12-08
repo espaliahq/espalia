@@ -286,11 +286,11 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal "active", @other_admin.person.reload.status
     end
 
-    should "refuse an admin who left, while the people columns are rebuilt and read them as admitted" do
+    should "refuse a marking while the people columns are rebuilt, and write nothing" do
       mark_left_as(@other_admin, @admin.person.id, effective_on: Date.current - 1)
 
       while_rebuilding(@tenant, OrgGraph::Projections::PeopleColumns) do
-        assert_equal "active", @admin.person.reload.status
+        assert_equal "inactive", @admin.person.reload.status
         assert_no_difference -> { status_events_of(@other_admin.person).count } do
           assert_raises(ProjectionVersion::Rebuilding) { mark_left_as(@admin, @other_admin.person.id, effective_on: Date.current) }
         end

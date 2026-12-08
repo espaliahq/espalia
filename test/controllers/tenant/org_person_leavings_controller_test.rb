@@ -45,9 +45,9 @@ class Tenant::OrgPersonLeavingsControllerTest < ActionDispatch::IntegrationTest
       assert_equal "active", @org[:brook].reload.status
     end
 
-    should "offer the form for the status the Org Graph holds while the people columns are rebuilt" do
+    should "offer the form for the status the Org Graph holds when people.status disagrees" do
       post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: (@tenant.today - 2).iso8601 }
-      OrgGraph::Projections::PeopleColumns.reset!(tenant: @tenant)
+      @org[:brook].update_column(:status, "active")
       assert_equal "active", @org[:brook].reload.status
 
       get tenant_org_person_path(@org[:brook])
