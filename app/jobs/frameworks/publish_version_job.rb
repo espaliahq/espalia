@@ -21,8 +21,8 @@
 # A refusal while the framework or an assessment rebuilds is the exception:
 # the request stays running, its start restamped so it is never reaped as
 # abandoned, and this job tries again in a minute, for an hour at most.
-# After that the request fails like any other, with nothing published, and
-# the requester can publish again.
+# After that, or when the retry cannot be queued, the request fails like any
+# other, with nothing published, and the requester can publish again.
 # The requester always learns the outcome by notification; the header's draft
 # pill and Publish button are cleared by the projection that handles the
 # `FrameworkVersionPublished` event, whoever published.
@@ -46,9 +46,9 @@ class Frameworks::PublishVersionJob < ApplicationJob
         publish(framework, requester)
         publication.update!(status: :succeeded, published_version: framework.reload.current_published_version)
       rescue ProjectionVersion::Rebuilding
-        return try_again_later(publication) if executions < RETRY_ATTEMPTS
+        return if executions < RETRY_ATTEMPTS && try_again_later(publication)
 
-        publication.update!(status: :failed, error_message: "A rebuild kept this publish waiting for an hour, so nothing was published. Publish again.")
+        publication.update!(status: :failed, error_message: rebuild_refusal(publication))
       rescue Pundit::NotAuthorizedError
         publication.update!(status: :failed, error_message: "You no longer have permission to publish this framework.")
       rescue RuntimeError => e
@@ -80,10 +80,18 @@ class Frameworks::PublishVersionJob < ApplicationJob
     claimed == 1
   end
 
+  # @return [Boolean] whether the retry was queued
   def try_again_later(publication)
-    @retrying = true
     publication.update!(started_at: Time.current)
-    retry_job(wait: 1.minute)
+    @retrying = retry_job(wait: 1.minute) != false
+    Rails.error.report(enqueue_error, handled: true, context: { publication_id: publication.id }) if !@retrying && enqueue_error
+    @retrying
+  end
+
+  def rebuild_refusal(publication)
+    return "A rebuild held this publish and its retry could not be queued, so nothing was published. Publish again." if @retrying == false
+
+    "A rebuild kept this publish waiting for an hour, so nothing was published. Publish again."
   end
 
   def retrying = @retrying == true
