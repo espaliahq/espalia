@@ -179,23 +179,67 @@ class PersonDevelopment::Projections::CurrentAssessment
     end
   end
 
-  # Deletes the rows no person-development stream's events back, as
-  # {.reset!} would, after a per-stream rebuild has replayed every stream.
+  STREAM_MODELS = [ PersonFrameworkAssignment, AssessmentLevelRating, AssessmentCycleRoleAlignment, AssessmentExploration ].freeze
+  private_constant :STREAM_MODELS
+
+  # The streams whose rows no event backs, each with the cycles of its
+  # unbacked progress rows. A progress row carries no framework, so its
+  # stream is the one its cycle's framework names: the only one a join to
+  # that cycle is written to.
   #
   # @param tenant [Tenant]
-  def self.reset_unbacked!(tenant:)
+  # @param event_store [RailsEventStore::Client]
+  # @return [Array<Hash>] each a person_id, framework_id and cycle_ids
+  # @raise [ArgumentError] when an unbacked progress row's cycle names no framework
+  def self.unbacked_streams(tenant:, event_store:)
     ActsAsTenant.with_tenant(tenant) do
-      [ PersonFrameworkAssignment, AssessmentLevelRating, AssessmentCycleRoleAlignment, AssessmentExploration ].each do |model|
-        table = model.quoted_table_name
-        backed = Projections::Replayer.backed_sql(self, tenant, ids: { person_id: "#{table}.person_id", framework_id: "#{table}.framework_id" })
-        model.where(tenant_id: tenant.id).where.not(backed).delete_all
+      streams = STREAM_MODELS.flat_map { unbacked(it, tenant).distinct.pluck(:person_id, :framework_id) }
+                             .uniq.to_h { [ it, [] ] }
+      unbacked_progress(tenant).distinct.pluck(:person_id, :cycle_id).each do |person_id, cycle_id|
+        (streams[[ person_id, cycle_framework_id(cycle_id, tenant, event_store) ]] ||= []) << cycle_id
       end
-      table = AssessmentCycleProgress.quoted_table_name
-      backed = Projections::Replayer.backed_sql(self, tenant, ids: { person_id: "#{table}.person_id", framework_id: :any },
-                                                              data: { cycle_id: "#{table}.cycle_id" })
-      AssessmentCycleProgress.where(tenant_id: tenant.id).where.not(backed).delete_all
+      streams.map { |(person_id, framework_id), cycle_ids| { person_id:, framework_id:, cycle_ids: } }
     end
   end
+
+  # Deletes one stream's rows no event backs, as {.reset!} would. Call it
+  # holding the stream's rebuild lock, so no write to it is under way.
+  #
+  # @param tenant [Tenant]
+  # @param person_id [String]
+  # @param framework_id [String]
+  # @param cycle_ids [Array<String>] the cycles of its unbacked progress rows
+  def self.reset_unbacked!(tenant:, person_id:, framework_id:, cycle_ids:)
+    ActsAsTenant.with_tenant(tenant) do
+      STREAM_MODELS.each { unbacked(it, tenant).where(person_id:, framework_id:).delete_all }
+      unbacked_progress(tenant).where(person_id:, cycle_id: cycle_ids).delete_all
+    end
+  end
+
+  def self.unbacked(model, tenant)
+    table = model.quoted_table_name
+    backed = Projections::Replayer.backed_sql(self, tenant, ids: { person_id: "#{table}.person_id", framework_id: "#{table}.framework_id" })
+    model.where(tenant_id: tenant.id).where.not(backed)
+  end
+  private_class_method :unbacked
+
+  def self.unbacked_progress(tenant)
+    table = AssessmentCycleProgress.quoted_table_name
+    backed = Projections::Replayer.backed_sql(self, tenant, ids: { person_id: "#{table}.person_id", framework_id: :any },
+                                                            data: { cycle_id: "#{table}.cycle_id" })
+    AssessmentCycleProgress.where(tenant_id: tenant.id).where.not(backed)
+  end
+  private_class_method :unbacked_progress
+
+  def self.cycle_framework_id(cycle_id, tenant, event_store)
+    defined = event_store.read.stream(EventStreamNaming.assessment_cycle_stream(cycle_id, tenant:))
+                         .of_type(AssessmentCycles::Events::CycleDefined).first
+    defined&.data&.dig(:framework_id) or
+      raise ArgumentError, "Cycle #{cycle_id} of tenant #{tenant.id} has progress rows but no CycleDefined event " \
+                           "naming its framework, so no stream lock covers them. Streams already rebuilt keep " \
+                           "their new rows, and the stamp is unchanged."
+  end
+  private_class_method :cycle_framework_id
 
   # @param event [RubyEventStore::Event]
   def call(event)

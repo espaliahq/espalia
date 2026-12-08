@@ -26,7 +26,7 @@ class Projections::ReplayerTest < ActiveSupport::TestCase
 
     Projections::Replayer::EXCEPTIONS.each do |name, how|
       klass = registered.fetch(name) { flunk "#{name} is not a registered projection" }
-      assert klass.respond_to?(:reset_stream!) && klass.respond_to?(:reset_unbacked!), name if how == :per_stream
+      assert %i[reset_stream! unbacked_streams reset_unbacked!].all? { klass.respond_to?(it) }, name if how == :per_stream
     end
   end
 

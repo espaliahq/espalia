@@ -34,7 +34,7 @@ module Projections::Replayer
     "tenant_planning_inputs/tables" => :own_reset,
     # Too large for one transaction per tenant. Each aggregate stream resets
     # and replays in its own, under a lock that writes to the stream share.
-    # Then one statement deletes the rows no stream's events back.
+    # Then each stream's rows no event backs go, under the same lock.
     "person_development/current_assessment" => :per_stream,
     "frameworks/published_state" => :per_stream
   }.freeze
@@ -189,9 +189,25 @@ module Projections::Replayer
         with_replay_mode { ActsAsTenant.with_tenant(tenant) { events.each { projection.call(it) } } }
         events.size
       end
-    end.tap { ActiveRecord::Base.transaction { projection_class.reset_unbacked!(tenant:) } }
+    end.tap { reset_unbacked_streams(projection_class, tenant, event_store) }
   end
   private_class_method :rebuild_each_stream
+
+  # Deletes the rows no stream's events back, one stream at a time under its
+  # lock, so a write to the stream either commits first and backs them or
+  # waits until the delete ends.
+  def self.reset_unbacked_streams(projection_class, tenant, event_store)
+    naming, = stream_naming(projection_class, tenant)
+    params = naming.parameters.filter_map { |type, name| name if type == :req }
+    projection_class.unbacked_streams(tenant:, event_store:).each do |ids|
+      stream = naming.call(*ids.values_at(*params), tenant:)
+      ActiveRecord::Base.transaction do
+        ProjectionVersion.lock_stream_for_rebuild!(stream, name: projection_class::PROJECTION_NAME, tenant:)
+        projection_class.reset_unbacked!(tenant:, **ids)
+      end
+    end
+  end
+  private_class_method :reset_unbacked_streams
 
   # How many of the tenant's events the projection handles sit in no stream
   # named as {.stream_naming} derives, so a per-stream rebuild would miss them.
