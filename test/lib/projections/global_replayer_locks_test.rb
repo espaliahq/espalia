@@ -52,7 +52,7 @@ class Projections::GlobalReplayerLocksTest < ActiveSupport::TestCase
 
     own_reset = Projections::Replayer::EXCEPTIONS.select { |_, how| how == :own_reset }.keys
     own_reset.each { assert_includes error.message, it }
-    assert_match(/Nothing else was reset, and nothing was stamped/, error.message)
+    assert_match(/were reset already\. Nothing else was reset, and nothing was stamped\. Run it again\./, error.message)
   ensure
     other&.close
   end

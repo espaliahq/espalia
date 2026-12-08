@@ -161,8 +161,7 @@ class ProjectionVersion < ApplicationRecord
   def self.reset_so_far(names)
     return "Nothing was reset or stamped." if names.empty?
 
-    "#{names.join(', ')} #{names.one? ? 'was' : 'were'} reset already and stay empty until it runs. " \
-      "Nothing else was reset, and nothing was stamped."
+    "#{names.join(', ')} #{names.one? ? 'was' : 'were'} reset already. Nothing else was reset, and nothing was stamped."
   end
   private_class_method :reset_so_far
 
