@@ -35,6 +35,16 @@ class Kit::ProsePreview < Lookbook::Preview
     )
   end
 
+  def task_list_and_emoji
+    render Components::Kit::Prose.new(
+      "Before the review :rocket:\n\n- [x] Draft the agenda\n- [ ] Book the room\n- Bring snacks\n  - [x] Fruit\n  - [ ] Coffee\n\n" \
+      "In order:\n\n1. [x] Collect feedback\n2. [ ] Share the summary\n\nA longer item:\n\n" \
+      "- [ ] Write up what we learned, who needs to hear it, and the two changes we will make next quarter\n\n" \
+      "- [x] Close the loop",
+      class: "text-sm text-default"
+    )
+  end
+
   def quote_and_code
     render Components::Kit::Prose.new(
       "> I'd love more detail on how you chose the rollout order.\n\n" \

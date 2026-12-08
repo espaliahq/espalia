@@ -877,6 +877,7 @@ tr[data-matrix-target="categoryHeader"][data-focused="true"] > td {
 
 .md-prose ul { list-style: disc; }
 .md-prose ol { list-style: decimal; }
+.md-prose ul > li.task { list-style: none; } /* its ☐ or ☑ is the bullet */
 
 .md-prose li + li {
   margin-top: 0.125em;
