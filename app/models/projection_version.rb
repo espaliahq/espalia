@@ -39,7 +39,7 @@ class ProjectionVersion < ApplicationRecord
   end
 
   # Raised when an operation gives up waiting for a projection's lock. Nothing
-  # has been reset or stamped by then.
+  # is stamped, and the message names anything already reset or rebuilt.
   class LockUnavailable < StandardError; end
 
   # Reported, never raised, when an unlock finds its lock already gone, as
