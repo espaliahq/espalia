@@ -429,7 +429,7 @@ class OrgGraph::CommandHandler
   # sync runs raises the no-admin issue rather than leaving it unseen.
   #
   # Every check reads admission from people's status, which a rebuild of the
-  # people columns resets before replaying, so a marking refuses while one
+  # people columns rewrites, so a marking refuses while one
   # runs. The guard is a try-lock: it never waits, so it can't close a cycle.
   # It comes before {#lock_markings} so a marking refuses at once rather than
   # queueing behind another, and it holds until the commit.

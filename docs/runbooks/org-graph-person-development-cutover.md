@@ -38,6 +38,8 @@ No deploy step: the change adds one nullable column and no projection.
 
    It recomputes the changes, reading each person's Org Graph stream again, and refuses unless the same people would have their managers cleared or be offboarded, and nothing unexpected appeared. Someone who returned since the dry run no longer counts as a leaver, so the apply refuses. A confirmation from an earlier dry run, including one printed before leavers were counted, no longer matches, so dry-run again. If it refuses, dry-run it again and check the new ids. It ends `fed from the Org Graph: yes` once it has made those changes and kept the cut-over.
 
+   The apply holds the Org Graph structure's lock exclusively from its start to its commit, so Org Graph writes in that tenant wait for it: a sign-in that records a new person, an edit to someone's facts, a structure change. Measured locally, an apply for 300 HRIS-held people took 3.6 seconds (100 took 0.9), about 12 ms a person. The dry run takes no such lock. The apply can't preview before taking it: what it confirms and refuses rests on that preview, and a change landing between the two would go unchecked.
+
 4. Run a sync. The job log's `person_development=` lists what the handler did during the sync, and a `[OrgGraph::PersonDevelopmentSweep]` line follows with the sweep's counts. Both should be empty for a tenant whose people did not change, with `errors` at 0.
 
 ## When Person Development has drifted since the last sync

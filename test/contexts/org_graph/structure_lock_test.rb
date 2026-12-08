@@ -67,10 +67,25 @@ class OrgGraph::StructureLockTest < ActiveSupport::TestCase
     end
   end
 
-  should "be asked only by checking_once's guard, never to decide whether to take a lock" do
+  should "see a shared lock as held, but not as held exclusively" do
+    ActsAsTenant.current_tenant = create(:tenant)
+    @repository.lock_structure(shared: true)
+
+    assert @repository.holds_structure_lock?
+    assert_not @repository.holds_structure_lock?(exclusively: true)
+  end
+
+  should "see an exclusive lock as held exclusively" do
+    ActsAsTenant.current_tenant = create(:tenant)
+    @repository.lock_structure
+
+    assert @repository.holds_structure_lock?(exclusively: true)
+  end
+
+  should "be asked only by guards that refuse a caller, never to decide whether to take a lock" do
     askers = Dir[Rails.root.join("{app,lib}/**/*.rb")].select { File.read(it).include?("holds_structure_lock?") }
 
-    assert_equal %w[app/contexts/org_graph/authorization.rb app/contexts/org_graph/repository.rb],
+    assert_equal %w[app/contexts/org_graph/authorization.rb app/contexts/org_graph/projections/people_columns.rb app/contexts/org_graph/repository.rb],
                  askers.map { Pathname(it).relative_path_from(Rails.root).to_s }.sort
   end
 

@@ -151,11 +151,16 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # @raise [Hris::SyncRefused] when either cut-over refuses
   # @raise [Hris::SyncDeferred] when another job holds off the cut-over, or a projection it writes is rebuilding
   def cut_over_for_first_sync
+    # Cut over while HiBob answered: sync as any cut-over tenant, without waiting on another job's hold.
+    return unless tenant.reload.hris_first_sync?
+
     ActiveRecord::Base.transaction do
-      tenant.lock!
-      next unless tenant.hris_first_sync?
       # A sweep or an erasure holding off cut-overs would make the cut-over refuse as if a sync were running.
       raise Hris::SyncDeferred, "Another job is holding off this tenant's cut-over; the first sync runs once it ends" unless cut_over_lock
+
+      ActsAsTenant.with_tenant(tenant) { OrgGraph::Repository.new.lock_structure }
+      tenant.lock!("FOR NO KEY UPDATE")
+      next unless tenant.hris_first_sync?
 
       people = OrgGraph::PeopleCutover.new(tenant, correlation_id: @sync_correlation_id).run(apply: true)
       raise Hris::SyncRefused.first_sync(people_cutover_refusal(people)) unless people.applied

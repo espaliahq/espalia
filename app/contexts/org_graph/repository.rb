@@ -88,18 +88,27 @@ class OrgGraph::Repository
 
   # Holds the write lock on the tenant's structure stream, as {#with_structure}
   # does, or shares it, as a write to a person's facts or memberships does.
-  # Take it before any person's.
+  # Every transaction that takes it takes it in one order: the cut-over key,
+  # the settings, the structure, the tenant row, then people. A plan's lock
+  # comes before the structure too. So a cut-over holding the structure
+  # exclusively and waiting on the tenant's row never waits on a transaction
+  # that holds that row and waits on the structure.
+  # Each of them locks the row FOR NO KEY UPDATE or FOR SHARE, or updates no
+  # key column, so none waits on an insert referencing the tenant, which holds
+  # the row FOR KEY SHARE.
   #
   # @param shared [Boolean]
   def lock_structure(shared: false) = lock_stream(EventStreamNaming.org_structure_stream, shared:)
 
-  # Whether this connection holds the structure stream's lock, in either mode.
-  # It exists only for {OrgGraph::Authorization#checking_once} to refuse a
-  # caller that never took the lock: never ask it to decide whether to take
-  # one. A query that fails answers no.
+  # Whether this connection holds the structure stream's lock, in either mode
+  # or only exclusively. It exists to refuse a caller that never took the
+  # lock, as {OrgGraph::Authorization#checking_once} and
+  # {OrgGraph::Projections::PeopleColumns.fold!} do: never ask it to decide
+  # whether to take one. A query that fails answers no.
   #
+  # @param exclusively [Boolean]
   # @return [Boolean]
-  def holds_structure_lock?
+  def holds_structure_lock?(exclusively: false)
     # pg_locks shows a bigint key as two oids: classid its high 32 bits, objid
     # its low 32, objsubid 1.
     sql = <<~SQL.squish
@@ -107,6 +116,7 @@ class OrgGraph::Repository
       SELECT EXISTS (
         SELECT 1 FROM pg_locks, stream
         WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted AND objsubid = 1
+          #{"AND mode = 'ExclusiveLock'" if exclusively}
           AND classid::bigint = (stream.key >> 32) & 4294967295 AND objid::bigint = stream.key & 4294967295
       )
     SQL

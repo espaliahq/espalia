@@ -2,11 +2,13 @@
 
 require "test_helper"
 require_relative "../../support/rebuild_lock"
+require_relative "../../support/advisory_lock_spy"
 
 # A tenant's first HRIS sync cuts it over to the Org Graph before it writes
 # anyone, in a short transaction of its own, and then syncs as usual.
 class Hris::FirstSyncTest < ActiveSupport::TestCase
   include RebuildLock
+  include AdvisoryLockSpy
 
   UUID = /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/
   STAMPS = %w[id tenant_id created_at updated_at learned_at superseded_at event_id learned_by_event_id superseded_by_event_id
@@ -37,6 +39,13 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     second = sync
     assert_empty second[:errors]
     assert_equal 0, second[:created]
+  end
+
+  should "try the cut-over key, then take the structure's lock, then the tenant's row, when it cuts over" do
+    taken = locks_taken { sync }
+
+    assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ], [ as_tenant { EventStreamNaming.org_structure_stream }, false ],
+                   [ :tenant_row, "NO KEY UPDATE" ] ], taken.first(3)
   end
 
   context "a tenant with people added by hand" do
@@ -147,11 +156,25 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     before = Rails.configuration.event_store.read.backward.limit(1).first.event_id
     sweeping = held_off_on_another_connection
 
-    assert_raises(Hris::SyncDeferred) { sync }
+    taken = locks_taken { assert_raises(Hris::SyncDeferred) { sync } }
 
+    assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ] ], taken, "a first sync that will wait took a lock first"
     assert_nothing_written(before)
   ensure
     release(sweeping) if sweeping
+  end
+
+  should "sync as any cut-over tenant once cut over while HiBob answered, though another job holds off cut-overs" do
+    adapter = Hris::Hibob::Adapter.new(@tenant)
+    adapter.instance_variable_set(:@client, Struct.new(:test, :employees) do
+      def search_people(**) = employees.deep_dup.tap { test.send(:cut_over_by_hand, test.instance_variable_get(:@tenant)) }
+    end.new(self, @employees))
+    adapter.define_singleton_method(:cut_over_lock) { false }
+
+    result = ActsAsTenant.with_tenant(@tenant) { adapter.sync_people }
+
+    assert_empty result[:errors]
+    as_tenant { assert_equal %w[bob-001 bob-002 bob-003], Person.hris_managed.order(:external_id).pluck(:external_id) }
   end
 
   should "write nothing and call HiBob for nothing while the Org Graph structure rebuilds, and cut over once it ends" do
