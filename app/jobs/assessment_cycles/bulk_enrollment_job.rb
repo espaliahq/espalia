@@ -14,8 +14,8 @@
 # seeding is idempotent per side.
 #
 # A person whose assessment is rebuilding is left for later: once the rest
-# are done the job enqueues itself again for whoever is still eligible and
-# not already skipped, carrying the tally, and the admin hears the outcome
+# are done the job enqueues itself again for those people alone, if they are
+# still eligible then, carrying the tally, and the admin hears the outcome
 # once, at the end. After an hour of tries, whoever is still rebuilding is
 # reported as skipped.
 #
@@ -34,8 +34,10 @@ class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
   # @param enrolled_before [Integer] people earlier runs of this request enrolled
   # @param skipped_before [Array<String>] ids of people earlier runs skipped
   # @param tries_before [Integer] earlier runs of this request
+  # @param deferred [Array<String>, nil] ids of people an earlier run left
+  #   while they were rebuilding; a retry tries only them
   # @return [void]
-  def perform(cycle, enrolled_by: nil, enrolled_before: 0, skipped_before: [], tries_before: 0)
+  def perform(cycle, enrolled_by: nil, enrolled_before: 0, skipped_before: [], tries_before: 0, deferred: nil)
     AuditMetadata.with(acting_via: :system, actor_id: enrolled_by, correlation_id: job_id) do
       ActsAsTenant.with_tenant(cycle.tenant) do
         enrolled = enrolled_before
@@ -43,7 +45,8 @@ class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
         rebuilding = []
         command_handler = AssessmentCycles::CommandHandler.new
 
-        cycle.eligible_people.where.not(id: skipped_before).find_each do |person|
+        people = deferred ? cycle.eligible_people.where(id: deferred) : cycle.eligible_people.where.not(id: skipped_before)
+        people.find_each do |person|
           role_id, level_id = assignment_role_level(cycle, person.id)
           ActiveRecord::Base.transaction do
             # wrap_event_store is the bridge that stamps the thread-local
@@ -70,7 +73,7 @@ class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
           "[BulkEnrollment] cycle=#{cycle.cycle_id} enrolled=#{enrolled} skipped=#{skipped.size} rebuilding=#{rebuilding.size}"
         )
         tries = tries_before + 1
-        next try_again_later(cycle, enrolled_by, enrolled, skipped, tries) if rebuilding.any? && tries < RETRY_ATTEMPTS
+        next try_again_later(cycle, enrolled_by, enrolled, skipped, rebuilding, tries) if rebuilding.any? && tries < RETRY_ATTEMPTS
 
         if rebuilding.any?
           Rails.logger.warn("[BulkEnrollment] cycle=#{cycle.cycle_id} skipped after #{RETRY_ATTEMPTS} tries during a rebuild: #{rebuilding.map(&:id).join(",")}")
@@ -84,9 +87,10 @@ class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
 
   private
 
-  def try_again_later(cycle, enrolled_by, enrolled, skipped, tries)
+  def try_again_later(cycle, enrolled_by, enrolled, skipped, rebuilding, tries)
     self.class.set(wait: RETRY_WAIT)
-      .perform_later(cycle, enrolled_by:, enrolled_before: enrolled, skipped_before: skipped.map(&:id), tries_before: tries)
+      .perform_later(cycle, enrolled_by:, enrolled_before: enrolled, skipped_before: skipped.map(&:id), tries_before: tries,
+                            deferred: rebuilding.map(&:id))
   end
 
   # The enqueue-time flash only promises the eligible count; the outcome —

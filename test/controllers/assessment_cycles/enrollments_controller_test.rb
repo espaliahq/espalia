@@ -174,6 +174,20 @@ class AssessmentCycles::EnrollmentsControllerTest < ActionDispatch::IntegrationT
         assert_no_enqueued_jobs only: AssessmentCycles::BulkEnrollmentJob
       end
 
+      should "retry only the person it left while rebuilding, not one enrolled and then withdrawn meanwhile" do
+        stream = EventStreamNaming.person_development_stream(@assigned_person.id, @framework_id, tenant: @tenant)
+        while_rebuilding_stream(stream) do
+          AssessmentCycles::BulkEnrollmentJob.perform_now(@cycle, enrolled_by: @admin_person.id)
+        end
+        ActsAsTenant.with_tenant(@tenant) { AssessmentCycles::CommandHandler.new.unenroll(@cycle_id, @other_assigned.id, "manual") }
+
+        perform_enqueued_jobs(only: AssessmentCycles::BulkEnrollmentJob)
+
+        statuses = ActsAsTenant.with_tenant(@tenant) { AssessmentCycleEnrollment.where(cycle_id: @cycle_id).pluck(:person_id, :status).to_h }
+        assert_equal({ @assigned_person.id => "enrolled", @other_assigned.id => "withdrawn" }, statuses)
+        assert_match(/Enrolled 2 people/, @admin_user.notifications.reload.last.inbox_body)
+      end
+
       should "report as skipped a person still rebuilding after an hour of tries, and stop" do
         stream = EventStreamNaming.person_development_stream(@assigned_person.id, @framework_id, tenant: @tenant)
 
