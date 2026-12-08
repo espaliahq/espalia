@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/advisory_lock_spy"
 
 class OrgGraph::ForgettingTest < ActiveSupport::TestCase
+  include AdvisoryLockSpy
   PROVENANCE = { provider: "hibob", effective_on: "2026-11-01" }.freeze
   TODAY = Date.new(2033, 11, 13)
 
@@ -43,6 +45,14 @@ class OrgGraph::ForgettingTest < ActiveSupport::TestCase
 
   def notify(**params)
     Noticed::Event.create!(type: "FeedbackReceivedNotifier", params: { tenant_id: @tenant.id, **params })
+  end
+
+  should "share the structure's lock before it locks the tenant's row, and take the person's after" do
+    taken = locks_taken { forgetting.forget(@leaver.id, requested_by: @admin, before_due: true) }
+
+    structure = EventStreamNaming.org_structure_stream
+    assert_equal [ [ structure, true ], [ :tenant_row, "SHARE" ] ], taken.first(2)
+    assert_operator taken.index([ EventStreamNaming.person_stream(@leaver.id), false ]), :>, taken.index([ :tenant_row, "SHARE" ])
   end
 
   context "#forget_due" do

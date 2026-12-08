@@ -9,6 +9,8 @@
 #   * `.handled_events` — Array<Class> of event classes (also the live-subscription set)
 #   * `.reset!(tenant:)` — idempotent truncation of every read model the projection writes,
 #     scoped to one tenant
+#     (`org_graph/people_columns` instead writes each person's end state there, and its
+#     replay writes nothing)
 #
 # Sync cross-stream handlers that DISPATCH commands
 # (`AssessmentCycles::SyncHandlers::PersonEnrollmentSync`,

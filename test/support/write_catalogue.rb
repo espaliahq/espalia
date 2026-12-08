@@ -182,6 +182,7 @@ module WriteCatalogue
       klass.prepend(Module.new { define_method(:call) { |event| WriteCatalogue.within(name) { super(event) } } })
       klass.singleton_class.prepend(Module.new do
         define_method(:reset!) { |**options| WriteCatalogue.within(name) { super(**options) } }
+        define_method(:fold!) { |**options| WriteCatalogue.within(name) { super(**options) } } if klass.respond_to?(:fold!)
       end)
     end
   end
