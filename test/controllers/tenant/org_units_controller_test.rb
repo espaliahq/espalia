@@ -203,6 +203,18 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_nil unit(:payments).parent_id
     end
 
+    should "bring the type rules' refusal of a move back to the drawer and move nothing" do
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                         .set_kind_parents(@org[:squad], parent_ids: [ @org[:team] ], top: false, effective_on: "2026-01-05")
+      end
+      patch tenant_org_unit_path(@org[:payments]), params: { org_unit: { parent_id: @org[:engineering] } }
+
+      follow_redirect!
+      assert_equal "Squad can't sit under Department", drawer.at_css("#org-unit-alert").text.strip
+      assert_equal @org[:checkout], unit(:payments).parent_id
+    end
+
     context "changing a unit's type" do
       should "offer only the types that fit where the unit sits and above its sub-units" do
         get edit_tenant_org_unit_path(@org[:platform])

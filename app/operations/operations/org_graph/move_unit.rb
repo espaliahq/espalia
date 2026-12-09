@@ -43,7 +43,7 @@ class Operations::OrgGraph::MoveUnit < Operations::Base
     unit = live_unit!(:unit_id)
     parent = params[:parent_id] && live_unit!(:parent_id)
     on = effective_on
-    structure_handler.move_unit(unit.id, parent&.id, effective_on: on, **plan)
+    refusing_as_parameter_errors { structure_handler.move_unit(unit.id, parent&.id, effective_on: on, **plan) }
     { unit_id: unit.id, parent_id: parent&.id, effective_on: on }
   end
 

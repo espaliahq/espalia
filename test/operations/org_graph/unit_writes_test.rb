@@ -83,6 +83,46 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
   end
 
   context "MoveUnit" do
+    context "where the unit types state where each may sit" do
+      setup do
+        @structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        ActsAsTenant.with_tenant(@tenant) do
+          @structure.set_kind_parents(@org[:squad], parent_ids: [ @org[:team] ], top: false, effective_on: "2026-01-05")
+        end
+      end
+
+      should "refuse a parent of a type the unit's type doesn't list, naming both" do
+        error = assert_raises(Operations::Base::ParameterError) do
+          call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments], parent_id: @org[:engineering])
+        end
+
+        assert_equal "Squad can't sit under Department", error.message
+        assert_equal @org[:checkout], unit(:payments).parent_id
+      end
+
+      should "refuse the top to a type that may not sit there" do
+        error = assert_raises(Operations::Base::ParameterError) { call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments]) }
+
+        assert_equal "Squad can't sit at the top", error.message
+        assert_equal @org[:checkout], unit(:payments).parent_id
+      end
+
+      should "nest a unit under its own type once the type lists itself" do
+        ledger = SecureRandom.uuid_v7
+        ActsAsTenant.with_tenant(@tenant) do
+          @structure.create_unit(ledger, "Ledger", level_id: @org[:squad], parent_id: @org[:platform], effective_on: "2026-01-05")
+        end
+        assert_raises(Operations::Base::ParameterError) { call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments], parent_id: ledger) }
+
+        ActsAsTenant.with_tenant(@tenant) do
+          @structure.set_kind_parents(@org[:squad], parent_ids: [ @org[:team], @org[:squad] ], top: false, effective_on: "2026-01-05")
+        end
+        call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments], parent_id: ledger)
+
+        assert_equal ledger, unit(:payments).parent_id
+      end
+    end
+
     should "move a unit beneath another" do
       call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments], parent_id: @org[:platform])
 
