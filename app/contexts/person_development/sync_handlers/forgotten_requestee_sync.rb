@@ -20,13 +20,14 @@ class PersonDevelopment::SyncHandlers::ForgottenRequesteeSync
 
   # Closes every pending request to the person whose subject is remembered.
   # A request about someone forgotten is already closed in the table, and
-  # its stream refuses writes.
+  # its stream refuses writes. One about the person themselves is left out
+  # by id, as their `forgotten_at` is not yet set during the erase.
   #
   # @param person_id [String] the person forgotten
   # @return [Integer] how many requests closed
   def self.close_requests_to(person_id)
     handler = PersonDevelopment::CommandHandler.new
-    EvidenceRequest.pending.about_remembered.where(requestee_person_id: person_id)
+    EvidenceRequest.pending.about_remembered.where(requestee_person_id: person_id).where.not(person_id:)
       .order(:person_id, :id).pluck(:person_id, :framework_id, :id)
       .count { |subject_id, framework_id, request_id| close(handler, subject_id, framework_id, request_id, person_id) }
   end

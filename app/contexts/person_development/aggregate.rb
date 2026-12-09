@@ -1253,7 +1253,8 @@ class PersonDevelopment::Aggregate
   #
   # A cell-scoped ask for peer evidence. The requester is the assessee or
   # someone in their manager chain (enforced by policy); the requestee is any
-  # other person. Lifecycle: pending → responded | declined | cancelled.
+  # other person. Lifecycle: pending → responded | declined | cancelled | closed
+  # (the person asked was forgotten).
 
   # Ask a colleague for evidence about a specific (capability, level) cell.
   #
