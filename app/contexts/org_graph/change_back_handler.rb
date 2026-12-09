@@ -18,6 +18,7 @@ class OrgGraph::ChangeBackHandler
   ESPALIA = OrgGraph::StructureAggregate::ESPALIA
   WHOLE_STRUCTURE = "This came with a change to a unit's own structure, so change the whole change back"
   WHOLE_MOVE = "This came with a move between structures, so change the whole change back"
+  WHOLE_RETIREMENT = "This came with a unit's retirement, so change the whole change back"
   GRANT = "Who may edit the Org Graph changes in its settings, not here"
 
   # @param actor [AuthorizationContext, Object] as for {OrgGraph::CommandHandler}
@@ -92,6 +93,9 @@ class OrgGraph::ChangeBackHandler
       authorize_move_back_across!(entry) if across?(entry)
     when "UnitKindChanged" then authorize_unit_kind!(entry.unit_id, loaded_structure.structure_left_by(entry.unit_id))
     when "TaxonomyDefined" then authorize_structure_of!(entry.unit_id)
+    when "UnitRetired"
+      authorize_new_unit!(unit_for(entry.unit_id)&.parent_id)
+      authorize_structure_of!(entry.unit_id) if withdrawal_of(entry)
     else authorize_unit!(entry.unit_id)
     end
   end
@@ -105,6 +109,7 @@ class OrgGraph::ChangeBackHandler
       build_handlers(cause_id: inverse_cause)
       inverted(entries).each do |entry|
         options = { effective_on: (effective_on || entry.effective_on).to_s, changed_back_id: entry.event_id }
+        next undo_retirement(entry, options) if entry.event_type == "UnitRetired"
         next undo_structure(entry, options, entries) if entry.subject == "structure"
         next undo_move_across(entry, options, entries) if across?(entry)
 
@@ -114,10 +119,14 @@ class OrgGraph::ChangeBackHandler
     end
   end
 
-  # The entries whose inverse is issued directly: a structure's own or a move
-  # between structures, which sends the units it retyped back as well, or
-  # else each one.
+  # The entries whose inverse is issued directly: the units a retirement
+  # ended, which bring back their structures, before the members it ended; a
+  # structure's own or a move between structures, which sends the units it
+  # retyped back as well; or else each one.
   def inverted(entries)
+    retirements = entries.select { it.event_type == "UnitRetired" }
+    return retirements + entries.select { it.event_type == "MembershipEnded" } if retirements.any?
+
     structure = entries.select { it.subject == "structure" }
     structure.presence || entries.select { across?(it) }.uniq(&:event_id).presence || entries.uniq(&:event_id)
   end
@@ -173,18 +182,25 @@ class OrgGraph::ChangeBackHandler
     causes = OrgUnitActivity.where(cause_id: entries.map(&:cause_id))
     structure_causes = causes.where(subject: "structure").distinct.pluck(:cause_id)
     move_causes = causes.where(event_type: "UnitMoved").where("after ? 'conversion'").distinct.pluck(:cause_id)
+    retirement_causes = causes.where(event_type: "UnitRetired").distinct.pluck(:cause_id)
+    retirements = entries.select { it.event_type == "UnitRetired" }
     structure = entries.find { it.subject == "structure" }
     move = entries.find { across?(it) }
-    ensure_structure_reversible!(structure, entries, apart_from:) if structure
+    if retirements.any?
+      ensure_retirement_reversible!(retirements, entries, apart_from:)
+    elsif structure
+      ensure_structure_reversible!(structure, entries, apart_from:)
+    end
     ensure_move_reversible!(move, entries, apart_from:) if move && !structure
 
     entries.each do |entry|
+      raise whole_refusal(entry.cause_id, WHOLE_RETIREMENT) if retirements.none? && retirement_causes.include?(entry.cause_id)
       raise whole_structure_refusal(entry.cause_id) if !structure && structure_causes.include?(entry.cause_id)
       raise whole_refusal(entry.cause_id, WHOLE_MOVE) if !move && move_causes.include?(entry.cause_id)
       raise GRANT if entry.grant?
       raise "#{entry.event_type.titleize} can't be changed back" unless entry == structure || entry.reversible?
       raise "This change has already been changed back" if entry.changed_back?
-      raise "#{entry.provider} supplies this; change it there" unless (entry.provider || ESPALIA) == ESPALIA
+      raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
     end
     unless entries.all? { |entry| entry.latest?(apart_from:) }
       raise "A later change has replaced this one; change that back first"
@@ -192,6 +208,49 @@ class OrgGraph::ChangeBackHandler
     return unless entries.any? { |entry| moved_start_earlier?(entry) }
 
     raise "This moved the day they joined earlier, which can't be undone yet"
+  end
+
+  # A retirement changes back whole: each unit with the structure it withdrew
+  # and the memberships it ended, as one change. A unit retired through a
+  # succession stays retired, as its successors carry on from it.
+  def ensure_retirement_reversible!(retirements, entries, apart_from:)
+    succeeded = retirements.find { it.after.to_h["succession_id"] }
+    raise "#{unit_name(unit_for(succeeded.unit_id))} was retired through a succession, so it can't come back" if succeeded
+    raise whole_refusal(retirements.first.cause_id, WHOLE_RETIREMENT) unless apart_from
+    retirements.each do |retirement|
+      parent = unit_for(retirement.unit_id)&.parent
+      next unless parent&.retired? && retirements.none? { it.unit_id == parent.id }
+
+      raise "#{parent.name} is retired too, so change its retirement back first"
+    end
+    return if entries.all? { |entry| retirements.any? { retired_with?(entry, it) } }
+
+    raise "This came with a unit's retirement, which can't be changed back yet"
+  end
+
+  def retired_with?(entry, retirement)
+    return true if entry == retirement
+    return false unless entry.unit_id == retirement.unit_id
+
+    entry.event_type == "MembershipEnded" || (entry.subject == "structure" && entry.after.nil?)
+  end
+
+  # A member an HRIS supplies comes back only through it, so the retirement
+  # can't change back whole here.
+  def supplied_elsewhere(entry, retirement)
+    return "#{entry.provider} supplies this; change it there" unless retirement && entry.person_id
+
+    "#{HrisConfig.provider_label(entry.provider)} supplies #{entry.person&.name || Person::FORMER_MEMBER}'s membership; " \
+      "change it there"
+  end
+
+  # The structure the retirement gave up, which it wrote just before itself.
+  # Outside a request the two can carry different causes.
+  def withdrawal_of(retirement)
+    previous = Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream)
+                    .backward.from(retirement.event_id).limit(1).first
+    previous if previous.is_a?(OrgGraph::Events::TaxonomyDefined) && previous.data[:levels].empty? &&
+                previous.data[:structure_unit_id] == retirement.unit_id
   end
 
   # A unit's own structure changes back whole: its declaration or withdrawal
@@ -256,6 +315,13 @@ class OrgGraph::ChangeBackHandler
 
     levels = Rails.configuration.event_store.read.event(entry.event_id).data[:previous_levels]
     @structure.change_withdrawal_back(entry.unit_id, levels:, kinds:, **options)
+  end
+
+  # The unit comes back, with any structure it withdrew, before its members do.
+  def undo_retirement(entry, options)
+    withdrawal = withdrawal_of(entry)
+    structure = withdrawal ? { levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id } : {}
+    @structure.change_retirement_back(entry.unit_id, **structure, **options)
   end
 
   # Each unit that moved goes back to the type its own entry says it held.

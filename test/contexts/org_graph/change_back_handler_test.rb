@@ -328,7 +328,9 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
         )
       end
 
-      assert_raises(RuntimeError, match: "can't be changed back") { change_back_group("approval-1") }
+      assert_raises(RuntimeError, match: "Payments was retired through a succession, so it can't come back") do
+        change_back_group("approval-1")
+      end
       assert membership(@ada, billing)
       assert_not(as_tenant { OrgUnitActivity.caused_by("approval-1").any?(&:changed_back?) })
     end

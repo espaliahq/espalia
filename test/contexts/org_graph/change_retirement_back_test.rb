@@ -1,11 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/rebuild_lock"
 
 # Changing back a unit's retirement, in the structure itself: the unit and any
 # structure it gave up come back from the retirement's date
 # ([#496](https://github.com/espaliahq/espalia/issues/496)).
 class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
+  include RebuildLock
+
   setup do
     @tenant = create(:tenant)
     @system = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
@@ -140,7 +143,142 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     end
   end
 
+  context "changing a retirement back from the unit's activity" do
+    setup do
+      @people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      @ada, @grace = as_tenant { create_list(:person, 2, tenant: @tenant) }
+      as_tenant do
+        [ @ada, @grace ].each do |person|
+          @people.record_person(person.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "employed")
+          @people.set_membership(person.id, @checkout, provider: "espalia", effective_on: @start.iso8601, allocation: 0.5)
+        end
+      end
+    end
+
+    should "bring back the unit, the structure it withdrew and every member, as one change" do
+      as_tenant do
+        @admin.declare_structure(@checkout, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
+                                             conversion: {}, effective_on: @start)
+      end
+      cause_id = retirement_cause(@checkout)
+      parts = as_tenant { OrgUnitActivity.caused_by(cause_id).to_a }
+      withdrawal = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert_not structure.unit(@checkout).retired
+      assert_equal [ @group ], structure.declared_structures.fetch(@checkout).kinds.map(&:id)
+      assert_equal [ 0.5, 0.5 ], as_tenant { OrgMembership.where(unit_id: @checkout).order(:person_id).pluck(:allocation).map(&:to_f) }
+      as_tenant do
+        assert OrgUnitActivity.caused_by(cause_id).all?(&:changed_back?)
+        assert OrgUnitActivity.find_by!(event_id: withdrawal.event_id).changed_back?
+        assert_equal 1, OrgUnitActivity.where(changes_back_id: parts.map(&:event_id)).distinct.count(:cause_id)
+      end
+    end
+
+    should "send each part of a retirement to the whole change" do
+      cause_id = retirement_cause(@checkout)
+
+      as_tenant do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        OrgUnitActivity.caused_by(cause_id).each do |entry|
+          assert_equal OrgGraph::ChangeBackHandler::WHOLE_RETIREMENT, change_back.refusal(entry)
+        end
+        assert_nil change_back.group_refusal(cause_id)
+      end
+    end
+
+    should "refuse a retirement through a succession, naming the unit" do
+      basket = create_unit("Basket", @squad, parent_id: @payments)
+      as_tenant do
+        @system.record_succession(SecureRandom.uuid_v7, predecessor_ids: [ @checkout ], successor_ids: [ basket ],
+                                                        effective_on: @retired_on, retire_predecessors: true)
+      end
+
+      assert_change_back_refused(latest_cause(@checkout), "Checkout was retired through a succession, so it can't come back")
+    end
+
+    should "refuse while the parent is retired too" do
+      child_cause = retirement_cause(@checkout)
+      as_tenant { @system.retire_unit(@payments, effective_on: @retired_on) }
+
+      assert_change_back_refused(child_cause, "Payments is retired too, so change its retirement back first")
+    end
+
+    should "refuse a member an HRIS supplies, naming them" do
+      as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @start, field: "department") }
+      engineering = SecureRandom.uuid_v7
+      as_tenant do
+        @system.create_unit(engineering, "Engineering", level_id: @department, effective_on: @start, provider: "hibob",
+                                                         external_ref: "department/dept-7")
+        @people.set_membership(@ada.id, engineering, provider: "hibob", effective_on: @start.iso8601)
+        @system.retire_unit(engineering, effective_on: @retired_on, provider: "hibob")
+      end
+
+      assert_change_back_refused(latest_cause(engineering),
+                                 "#{HrisConfig.provider_label('hibob')} supplies #{@ada.name}'s membership; change it there")
+    end
+
+    should "need the right to place the unit beneath its parent, and to its structure when one comes back" do
+      parent_owner, unit_owner, member = as_tenant { create_list(:person, 3, tenant: @tenant) }
+      as_tenant do
+        @system.add_unit_owner(@payments, parent_owner.id, effective_on: @start)
+        @system.add_unit_owner(@checkout, unit_owner.id, effective_on: @start)
+        @admin.declare_structure(@checkout, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
+                                             conversion: {}, effective_on: @start)
+      end
+      cause_id = retirement_cause(@checkout)
+
+      [ unit_owner, member ].each do |person|
+        actor = member_context(person)
+        refusal = as_tenant { OrgGraph::ChangeBackHandler.new(actor:).group_refusal(cause_id) }
+        assert_match(/can place a unit beneath Payments/, refusal)
+        assert_raises(OrgGraph::Authorization::Refused, match: refusal) do
+          as_tenant { OrgGraph::ChangeBackHandler.new(actor:).change_back_group(cause_id) }
+        end
+      end
+      owner = member_context(parent_owner)
+      assert_nil as_tenant { OrgGraph::ChangeBackHandler.new(actor: owner).group_refusal(cause_id) }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: owner).change_back_group(cause_id) }
+      assert_not as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
+    end
+
+    should "refuse while the history or the structure is rebuilt" do
+      cause_id = retirement_cause(@checkout)
+
+      [ OrgGraph::Projections::History, OrgGraph::Projections::Structure ].each do |projection|
+        while_rebuilding(@tenant, projection) do
+          assert_raises(ProjectionVersion::Rebuilding) do
+            as_tenant { OrgGraph::ChangeBackHandler.new(actor: OrgGraph::Authorization::SYSTEM).change_back_group(cause_id) }
+          end
+        end
+      end
+      assert as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
+    end
+  end
+
   private
+
+  def retirement_cause(unit_id)
+    as_tenant { @admin.retire_unit(unit_id, effective_on: @retired_on) }
+    latest_cause(unit_id)
+  end
+
+  def latest_cause(unit_id) = as_tenant { OrgUnitActivity.find_by!(event_id: latest_retirement_id, unit_id:).cause_id }
+
+  def assert_change_back_refused(cause_id, message)
+    as_tenant do
+      change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+      assert_equal message, change_back.group_refusal(cause_id)
+      assert_raises(RuntimeError, match: message) { change_back.change_back_group(cause_id) }
+    end
+  end
+
+  def member_context(person)
+    user = create(:user)
+    as_tenant { AuthorizationContext.new(user:, tenant_user: create(:tenant_user, tenant: @tenant, user:, person:), person:) }
+  end
 
   def retire(unit_id, on: @retired_on)
     as_tenant { @system.retire_unit(unit_id, effective_on: on) }
