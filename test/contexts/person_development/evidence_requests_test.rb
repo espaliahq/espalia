@@ -248,6 +248,11 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
     person.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
   end
 
+  def close!(id, requestee: @requestee)
+    @handler.close_evidence_request_for_forgotten_requestee(@assessee.id, @framework_id, id,
+      requestee_person_id: requestee.id)
+  end
+
   def reconcile = PersonDevelopment::Projections::EvidenceRequests::ForgottenReconciliation.new(@tenant).call
 
   def statuses = EvidenceRequest.order(:requested_at, :id).pluck(:id, :status).to_h
@@ -293,6 +298,48 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
 
       assert_equal before, snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
       assert_equal %w[cancelled closed], statuses.values.sort
+    end
+  end
+
+  context "closing a request whose requestee was forgotten" do
+    should "close it and keep what was asked" do
+      id = request!
+
+      assert close!(id)
+      request = EvidenceRequest.find(id)
+      assert_equal "closed", request.status
+      assert_equal "Please help", request.message
+    end
+
+    should "refuse an answer once it is closed" do
+      id = request!
+      close!(id)
+
+      assert_raises(PersonDevelopment::Aggregate::CommandError) do
+        @handler.decline_evidence_request(@assessee.id, @framework_id, id, declined_by_id: @requestee.id)
+      end
+    end
+
+    should "skip a request settled first, or one asking someone else" do
+      declined = request!
+      @handler.decline_evidence_request(@assessee.id, @framework_id, declined, declined_by_id: @requestee.id)
+      someone_else = request!(requestee: create(:person, tenant: @tenant))
+
+      assert_not close!(declined)
+      assert_not close!(someone_else)
+      assert_not close!(SecureRandom.uuid_v7)
+      assert_equal %w[declined pending], statuses.values.sort
+    end
+
+    should "close it again on a rebuild" do
+      close!(request!)
+      before = snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
+
+      PersonDevelopment::Projections::EvidenceRequests.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: PersonDevelopment::Projections::EvidenceRequests, tenant: @tenant)
+
+      assert_equal before, snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
+      assert_equal %w[closed], statuses.values
     end
   end
 

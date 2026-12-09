@@ -1361,6 +1361,24 @@ class PersonDevelopment::Aggregate
     }))
   end
 
+  # Close a request whose requestee was forgotten. A request that is no
+  # longer pending, or no longer asks that person, is left as it is: the
+  # erase that calls this must never fail on a request answered first.
+  #
+  # @param request_id [String]
+  # @param requestee_person_id [String] the person forgotten
+  # @return [Boolean] whether the request closed
+  def close_evidence_request_for_forgotten_requestee(request_id, requestee_person_id:)
+    state = @evidence_requests[request_id]
+    return false unless state && state[:status] == "pending" && state[:requestee_person_id] == requestee_person_id
+
+    apply(PersonDevelopment::Events::EvidenceRequestClosed.new(data: {
+      request_id: request_id,
+      reason: "requestee_forgotten"
+    }))
+    true
+  end
+
   # ── Comments ──
   #
   # Comments are informal-conversation context. They do not feed scoring
@@ -2038,6 +2056,11 @@ class PersonDevelopment::Aggregate
   on PersonDevelopment::Events::EvidenceRequestCancelled do |event|
     state = @evidence_requests[event.data[:request_id]]
     state[:status] = "cancelled" if state
+  end
+
+  on PersonDevelopment::Events::EvidenceRequestClosed do |event|
+    state = @evidence_requests[event.data[:request_id]]
+    state[:status] = "closed" if state
   end
 
   on PersonDevelopment::Events::CommentPosted do |event|

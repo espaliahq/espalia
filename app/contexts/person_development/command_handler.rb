@@ -882,6 +882,24 @@ class PersonDevelopment::CommandHandler
     end
   end
 
+  # Closes a pending request whose requestee was forgotten. A request
+  # answered, declined or cancelled first is skipped, decided under the
+  # stream lock, so the erase that calls this never fails on one.
+  #
+  # @param person_id [String] UUID of the person the request is about
+  # @param framework_id [String] UUID of the framework
+  # @param request_id [String]
+  # @param requestee_person_id [String] the person forgotten
+  # @return [Boolean] whether the request closed
+  # @raise [PersonDevelopment::ForgottenSubject::Forgotten] when the person it's about is forgotten
+  def close_evidence_request_for_forgotten_requestee(person_id, framework_id, request_id, requestee_person_id:)
+    closed = false
+    @repository.with_person_development(person_id, framework_id) do |aggregate|
+      closed = aggregate.close_evidence_request_for_forgotten_requestee(request_id, requestee_person_id:)
+    end
+    closed
+  end
+
   # Posts a new comment on the person's development stream.
   #
   # Caller supplies the comment_id (UUID v7) so the controller can
