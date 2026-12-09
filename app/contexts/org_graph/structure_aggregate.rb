@@ -69,6 +69,7 @@ class OrgGraph::StructureAggregate
     @fact_providers = {}
     @fact_fields = {}
     @successions = {}
+    @retirements = {}
     @kinds_change_dates = []
     @kind_timelines = {}
     @structures = {}
@@ -707,6 +708,36 @@ class OrgGraph::StructureAggregate
     retire(unit, effective_on:, retired_by_id:, provider:)
   end
 
+  # Changes a retirement back: the unit exists again from its retirement
+  # date, beneath the same parent with the same type and owners, so it reads
+  # as never retired. A structure the retirement withdrew is declared again
+  # with the same type ids. Its members come back through their own changes
+  # back, once it is live.
+  #
+  # @param unit_id [String] a unit Espalia holds, retired other than through a succession
+  # @param changed_back_id [String] the retirement
+  # @param effective_on [Date, String] the retirement's own date
+  # @param levels [Array<Hash>, nil] the types the retirement withdrew, as the
+  #   withdrawal recorded them; nil when it withdrew none
+  # @param withdrawal_id [String, nil] that withdrawal
+  # @param reinstated_by_id [String, nil]
+  # @raise [RuntimeError] naming what stands in the way
+  def change_retirement_back(unit_id, changed_back_id:, effective_on:, levels: nil, withdrawal_id: nil, reinstated_by_id: nil)
+    unit = reinstatable_unit!(unit_id, changed_back_id)
+    on = iso_date(effective_on)
+    raise "A retirement changes back on its own date, #{unit.retired_on}" unless on == unit.retired_on
+    raise ArgumentError, "A withdrawn structure needs both its types and its withdrawal" if levels.nil? != withdrawal_id.nil?
+
+    ensure_placeable!(unit.provider, unit.level_id, unit.parent_id, on:, unit_id: unit.unit_id)
+    apply(OrgGraph::Events::UnitReinstated.new(data: {
+      unit_id: unit.unit_id, provider: unit.provider, effective_on: on, reinstated_by_id:, changed_back_id:
+    }))
+    return unless withdrawal_id
+
+    change_withdrawal_back(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,
+                                         defined_by_id: reinstated_by_id)
+  end
+
   # States that the successors carry on from the predecessors: a split, a
   # merge or a replacement. Nothing else ever links two units.
   #
@@ -880,6 +911,15 @@ class OrgGraph::StructureAggregate
     unit = @units.fetch(event.data[:unit_id])
     unit.retired = true
     unit.retired_on = event.data[:effective_on]
+    @retirements[unit.unit_id] = { event_id: event.event_id, succession_id: event.data[:succession_id] }
+    touch(unit.parent_id, event.data[:effective_on])
+  end
+
+  on OrgGraph::Events::UnitReinstated do |event|
+    unit = @units.fetch(event.data[:unit_id])
+    unit.retired = false
+    unit.retired_on = nil
+    @retirements.delete(unit.unit_id)
     touch(unit.parent_id, event.data[:effective_on])
   end
 
@@ -1548,6 +1588,21 @@ class OrgGraph::StructureAggregate
     others = retiring.map(&:unit_id) - [ unit.unit_id ]
     if live_units.any? { |child| child.parent_id == unit.unit_id && !others.include?(child.unit_id) }
       raise "Move or retire its sub-units first"
+    end
+
+    unit
+  end
+
+  # A succession's successors carry on from the unit, so bringing it back
+  # would leave two units doing one job.
+  def reinstatable_unit!(unit_id, retirement_id)
+    unit = @units[require_id(unit_id, "Unit id")] or raise UnitUnavailable.new("Unit not found")
+    raise "#{unit.name} isn't retired" unless unit.retired
+    raise "This isn't #{unit.name}'s latest retirement" unless @retirements.dig(unit.unit_id, :event_id) == retirement_id
+    raise "#{unit.name} was retired through a succession, so it can't come back" if @retirements.dig(unit.unit_id, :succession_id)
+    raise "#{HrisConfig.provider_label(unit.provider)} supplies #{unit.name}; change it there" unless unit.provider == ESPALIA
+    if (parent = unit.parent_id && @units[unit.parent_id])&.retired
+      raise "#{parent.name} is retired too, so change its retirement back first"
     end
 
     unit
