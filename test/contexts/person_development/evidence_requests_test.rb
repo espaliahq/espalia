@@ -291,6 +291,26 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
         .of_type(PersonDevelopment::Events::EvidenceRequestClosed).to_a
     end
 
+    should "leave a request asking the person about themselves to their own erase" do
+      id = SecureRandom.uuid_v7
+      @handler.request_evidence(@assessee.id, @framework_id, id, requested_by_id: @requestee.id,
+        requestee_person_id: @assessee.id, capability_stable_id: @cap, level_ordinal: 3, message: "Add more please")
+
+      assert_equal 0, PersonDevelopment::SyncHandlers::ForgottenRequesteeSync.close_requests_to(@assessee.id)
+      assert_equal "pending", EvidenceRequest.find(id).status
+      assert_empty event_store.read.stream(EventStreamNaming.person_development_stream(@assessee.id, @framework_id))
+        .of_type(PersonDevelopment::Events::EvidenceRequestClosed).to_a
+    end
+
+    should "refuse a request to a forgotten person about themselves as any write about them" do
+      @assessee.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+
+      assert_raises(PersonDevelopment::ForgottenSubject::Forgotten) do
+        @handler.request_evidence(@assessee.id, @framework_id, SecureRandom.uuid_v7, requested_by_id: @requestee.id,
+          requestee_person_id: @assessee.id, capability_stable_id: @cap, level_ordinal: 3)
+      end
+    end
+
     should "close only the forgetting tenant's rows" do
       id = request!
       other = create(:tenant)

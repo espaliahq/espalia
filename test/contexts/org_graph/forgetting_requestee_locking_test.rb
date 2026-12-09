@@ -81,6 +81,7 @@ class OrgGraph::ForgettingRequesteeLockingTest < ActiveSupport::TestCase
 
       assert forgot
       assert_equal :refused, asked
+      assert_equal PersonDevelopment::CommandHandler::ASKED_FORGOTTEN, @refusal
       assert_not ActsAsTenant.with_tenant(@tenant) { EvidenceRequest.exists?(@new_request_id) }
     end
   end
@@ -110,7 +111,8 @@ class OrgGraph::ForgettingRequesteeLockingTest < ActiveSupport::TestCase
   def store
     ActsAsTenant.with_tenant(@tenant) { yield }
     :stored
-  rescue PersonDevelopment::Aggregate::CommandError
+  rescue PersonDevelopment::Aggregate::CommandError => e
+    @refusal = e.message
     :refused
   rescue RubyEventStore::WrongExpectedEventVersion
     :conflict

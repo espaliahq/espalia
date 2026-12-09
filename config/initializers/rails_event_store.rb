@@ -173,8 +173,8 @@ Rails.configuration.to_prepare do
     to: AssessmentCycles::SyncHandlers::PersonEnrollmentSync.handled_events
   )
 
-  # ForgottenRequesteeSync closes the requests to a forgotten person on their
-  # askers' streams, inside the erase. It dispatches PersonDevelopment
+  # ForgottenRequesteeSync closes the requests to a forgotten person on the
+  # streams of the people they're about, inside the erase. It dispatches PersonDevelopment
   # commands — MUST NOT be registered as a projection.
   event_store.subscribe(
     PersonDevelopment::SyncHandlers::ForgottenRequesteeSync.new,

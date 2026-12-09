@@ -820,12 +820,7 @@ class PersonDevelopment::CommandHandler
                        requested_by_id:, requestee_person_id:, capability_stable_id:,
                        level_ordinal:, message: nil, due_at: nil)
     Person.transaction do
-      # The person asked's row before the subject's, as the erase takes them:
-      # a request either waits for the erase and is refused, or commits first
-      # and the erase closes it ([#764](https://github.com/espaliahq/espalia/issues/764)).
-      if PersonDevelopment::ForgottenSubject.hold(requestee_person_id)
-        raise PersonDevelopment::Aggregate::CommandError, ASKED_FORGOTTEN
-      end
+      raise PersonDevelopment::Aggregate::CommandError, ASKED_FORGOTTEN if hold_person_asked(requestee_person_id, person_id)
 
       @repository.with_person_development(person_id, framework_id) do |aggregate|
         aggregate.request_evidence(request_id,
@@ -855,10 +850,13 @@ class PersonDevelopment::CommandHandler
   #
   # @param evidence_attributes [Hash] the keyword arguments #record_evidence takes
   def record_evidence_for_request(person_id, framework_id, request_id, evidence_id, responded_by_id:, **evidence_attributes)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
-      aggregate.record_evidence(evidence_id, request_id: request_id,
-        **evidence_attributes_for(person_id, **evidence_attributes))
-      aggregate.respond_to_evidence_request(request_id, evidence_id: evidence_id, responded_by_id: responded_by_id)
+    Person.transaction do
+      hold_person_asked(responded_by_id, person_id)
+      @repository.with_person_development(person_id, framework_id) do |aggregate|
+        aggregate.record_evidence(evidence_id, request_id: request_id,
+          **evidence_attributes_for(person_id, **evidence_attributes))
+        aggregate.respond_to_evidence_request(request_id, evidence_id: evidence_id, responded_by_id: responded_by_id)
+      end
     end
   end
 
@@ -969,6 +967,18 @@ class PersonDevelopment::CommandHandler
   end
 
   private
+
+  # Holds the person asked's row FOR KEY SHARE before the subject's, the
+  # order their erase takes them in, so a request or an answer waits for the
+  # erase or commits before it closes the request
+  # ([#764](https://github.com/espaliahq/espalia/issues/764)). An answer's
+  # evidence row would otherwise take the same lock after the stream's.
+  # Asking the subject themselves takes only the subject's lock.
+  #
+  # @return [Time, nil, false] when the person asked was forgotten
+  def hold_person_asked(person_asked_id, subject_id)
+    person_asked_id != subject_id && PersonDevelopment::ForgottenSubject.hold(person_asked_id)
+  end
 
   # The role the cycle assesses the person at — its enrollment snapshot,
   # else the live assignment. The same home {Assessments::Lens} reads.

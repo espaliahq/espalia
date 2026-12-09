@@ -312,9 +312,10 @@ class OrgGraph::Forgetting
   # The same event closes each pending request to the person on the stream
   # of the person it's about (PersonDevelopment::SyncHandlers::ForgottenRequesteeSync):
   # that person's row FOR KEY SHARE, then their stream, after the forgotten
-  # person's row and before the plan keys. A new request takes the person
-  # asked's row FOR KEY SHARE before the subject's, the same order, so it
-  # waits for the erase and is refused, or commits first and is closed.
+  # person's row and before the plan keys. A new request or an answer takes
+  # the person asked's row FOR KEY SHARE before the subject's, the same
+  # order, so it waits for the erase, or commits first and the erase finds
+  # the request settled or closes it.
   # Two people each the subject of a pending request to the other, forgotten
   # at once by #forget and #forget_due, can deadlock here; Postgres cancels
   # one erase and rolls it back whole. A close that loses its append three
