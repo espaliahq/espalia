@@ -9,10 +9,11 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
   setup do
     @tenant = create(:tenant)
     @system = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-    @admin = as_tenant do
+    @admin_context = as_tenant do
       tenant_user = create(:tenant_user, tenant: @tenant, role: :admin)
-      OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: nil))
+      AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: nil)
     end
+    @admin = OrgGraph::StructureCommandHandler.new(actor: @admin_context)
     @today = Date.current
     @start = @today - 10
     @retired_on = @today - 2
@@ -56,6 +57,21 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
 
     assert_equal [ @group ], reinstated.declared_structures.fetch(@checkout).kinds.map(&:id)
     assert_equal withdrawal.event_id, reinstated.unpublished_events.to_a.last.data[:changed_back_id]
+  end
+
+  should "show the unit live again in the structure, its history and its activity" do
+    retirement_id = retire(@checkout)
+    reinstate(@checkout, retirement_id)
+
+    as_tenant do
+      assert_nil OrgUnit.find(@checkout).retired_on
+      statuses = OrgFactPeriod.current.where(subject_id: @checkout, fact: "status").pluck(:effective_from, :effective_to, :value)
+      assert_equal [ [ @start, nil, { "status" => "live" } ] ], statuses
+      entry = OrgUnitActivity.find_by!(unit_id: @checkout, event_type: "UnitReinstated")
+      assert_equal [ retirement_id, { "reinstated" => true } ], [ entry.changes_back_id, entry.after ]
+      assert_equal entry.event_id, OrgUnitActivity.find_by!(event_id: retirement_id).changed_back_by_id
+      assert_equal "Brought the unit back", OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@checkout), actor: @admin_context).items.first.parts.first.description
+    end
   end
 
   should "refuse a unit that isn't retired, or a retirement that isn't its latest" do
