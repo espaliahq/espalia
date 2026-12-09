@@ -113,6 +113,20 @@ Forgetting erases a person's accounts, so it refuses anyone whose accounts hold 
 
 The refusal rolls back the whole erase, so the person is untouched. To clear it, ask a tenant admin to make someone else an admin. The next run forgets them.
 
+## Requests to people forgotten earlier
+
+The erase closes the pending requests to the person forgotten. For anyone forgotten before it did, close theirs with:
+
+```bash
+bin/rails evidence:requests:forgotten_requestees:dry_run
+bin/rails evidence:requests:forgotten_requestees:close
+```
+
+- The dry run prints each tenant's id and how many requests it would close. It changes nothing.
+- The close records each one on its own stream as `EvidenceRequestClosed`, with `acting_via: system`, and prints each tenant's id and how many it closed.
+- Running it twice is safe: a closed request is no longer pending, so the second run closes none.
+- A request about someone forgotten is already closed, so neither task counts it.
+
 ## If a run fails
 
 Each person is one transaction: the row, the membership, the notifications, their key in every plan, the event and the projections that handle it. A run that dies partway leaves each person either forgotten or untouched, and the next run takes whoever is still due. No checkpoint is needed.

@@ -31,6 +31,22 @@ class PersonDevelopment::SyncHandlers::ForgottenRequesteeSync
       .count { |subject_id, framework_id, request_id| close(handler, subject_id, framework_id, request_id, person_id) }
   end
 
+  # The pending requests to people forgotten before this handler ran, which
+  # `evidence:requests:forgotten_requestees` closes. Scoped to the current tenant.
+  #
+  # @return [ActiveRecord::Relation<EvidenceRequest>]
+  def self.left_open
+    EvidenceRequest.pending.about_remembered.where(requestee_person_id: Person.forgotten.select(:id))
+  end
+
+  # Closes {.left_open} as the erase would have. Safe to rerun: a closed
+  # request is no longer pending.
+  #
+  # @return [Integer] how many requests closed
+  def self.close_left_open
+    left_open.distinct.pluck(:requestee_person_id).sum { close_requests_to(it) }
+  end
+
   # @param event [RubyEventStore::Event]
   def call(event)
     ActsAsTenant.with_tenant(Tenant.find(event.metadata[:tenant_id])) do
