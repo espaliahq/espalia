@@ -34,10 +34,13 @@ module Operations::OrgGraph::UnitWrite
   end
 
   # The commands refuse a change they can't keep with a message the caller
-  # can act on, so it reaches them as a bad parameter.
+  # can act on, so it reaches them as a bad parameter. A subclass, such as
+  # FrozenError, is a bug whose message may hold a record, so it stays one.
   def refusing_as_parameter_errors
     yield
   rescue ArgumentError, RuntimeError => e
+    raise unless Operations::OrgGraph::SourceSupport::REFUSALS.include?(e.class)
+
     raise Operations::Base::ParameterError, e.message
   end
 

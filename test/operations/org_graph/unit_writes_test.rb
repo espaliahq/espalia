@@ -107,12 +107,22 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
         assert_equal @org[:checkout], unit(:payments).parent_id
       end
 
+      should "leave an error that isn't a refusal as a bug, not a message for the caller" do
+        broken = Object.new
+        def broken.move_unit(*, **) = raise(FrozenError, "can't modify frozen Hash")
+
+        OrgGraph::StructureCommandHandler.stub(:new, broken) do
+          assert_raises(FrozenError) { call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments], parent_id: @org[:platform]) }
+        end
+      end
+
       should "nest a unit under its own type once the type lists itself" do
         ledger = SecureRandom.uuid_v7
         ActsAsTenant.with_tenant(@tenant) do
           @structure.create_unit(ledger, "Ledger", level_id: @org[:squad], parent_id: @org[:platform], effective_on: "2026-01-05")
         end
-        assert_raises(Operations::Base::ParameterError) { call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments], parent_id: ledger) }
+        error = assert_raises(Operations::Base::ParameterError) { call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments], parent_id: ledger) }
+        assert_equal "Squad can't sit under Squad", error.message
 
         ActsAsTenant.with_tenant(@tenant) do
           @structure.set_kind_parents(@org[:squad], parent_ids: [ @org[:team], @org[:squad] ], top: false, effective_on: "2026-01-05")
