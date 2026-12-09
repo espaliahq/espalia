@@ -8,6 +8,9 @@
 class PersonDevelopment::CommandHandler
   CURRENT_CYCLE = Object.new.freeze
 
+  # What a request to a forgotten person says. It names no one.
+  ASKED_FORGOTTEN = "The person asked can no longer answer."
+
   # @param repository [PersonDevelopment::Repository]
   def initialize(repository: PersonDevelopment::Repository.new)
     @repository = repository
@@ -812,14 +815,24 @@ class PersonDevelopment::CommandHandler
   # @param level_ordinal [Integer]
   # @param message [String, nil]
   # @param due_at [String, nil]
+  # @raise [PersonDevelopment::Aggregate::CommandError] when the person asked has been forgotten
   def request_evidence(person_id, framework_id, request_id,
                        requested_by_id:, requestee_person_id:, capability_stable_id:,
                        level_ordinal:, message: nil, due_at: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
-      aggregate.request_evidence(request_id,
-        requested_by_id: requested_by_id, requestee_person_id: requestee_person_id,
-        capability_stable_id: capability_stable_id, level_ordinal: level_ordinal,
-        message: message, due_at: due_at)
+    Person.transaction do
+      # The person asked's row before the subject's, as the erase takes them:
+      # a request either waits for the erase and is refused, or commits first
+      # and the erase closes it ([#764](https://github.com/espaliahq/espalia/issues/764)).
+      if PersonDevelopment::ForgottenSubject.hold(requestee_person_id)
+        raise PersonDevelopment::Aggregate::CommandError, ASKED_FORGOTTEN
+      end
+
+      @repository.with_person_development(person_id, framework_id) do |aggregate|
+        aggregate.request_evidence(request_id,
+          requested_by_id: requested_by_id, requestee_person_id: requestee_person_id,
+          capability_stable_id: capability_stable_id, level_ordinal: level_ordinal,
+          message: message, due_at: due_at)
+      end
     end
   end
 

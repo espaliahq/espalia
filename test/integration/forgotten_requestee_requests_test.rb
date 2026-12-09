@@ -63,6 +63,17 @@ class ForgottenRequesteeRequestsTest < ActiveSupport::TestCase
     end
   end
 
+  should "refuse a new request to the person asked once they are forgotten, naming no one" do
+    forget_asked
+    error = ActsAsTenant.with_tenant(@tenant) do
+      assert_raises(PersonDevelopment::Aggregate::CommandError) do
+        @handler.request_evidence(@assessee.id, @framework_id, SecureRandom.uuid_v7, requested_by_id: @assessee.id,
+          requestee_person_id: @asked.id, capability_stable_id: SecureRandom.uuid_v7, level_ordinal: 3)
+      end
+    end
+    assert_equal "The person asked can no longer answer.", error.message
+  end
+
   should "leave the requester no open requests" do
     ActsAsTenant.with_tenant(@tenant) { assert_equal 1, EvidenceRequest.open.where(requested_by_id: @assessee.id).count }
     forget_asked

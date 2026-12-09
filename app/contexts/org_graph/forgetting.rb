@@ -309,14 +309,17 @@ class OrgGraph::Forgetting
   # without first waiting on the person's row. A framework publish re-keys the
   # rows without it; should the two deadlock, Postgres cancels one, and its
   # whole transaction rolls back.
-  # The same event closes each pending request to the person on its asker's
-  # stream (PersonDevelopment::SyncHandlers::ForgottenRequesteeSync): the
-  # asker's row FOR KEY SHARE, then their stream, after the person's row and
-  # before the plan keys. No request command locks the person asked. Two
-  # people who asked each other, forgotten at once by #forget and
-  # #forget_due, can deadlock here; Postgres cancels one erase and rolls it
-  # back whole. #forget_due reports it and leaves them due for the next run;
-  # #forget raises it to the admin's task.
+  # The same event closes each pending request to the person on the stream
+  # of the person it's about (PersonDevelopment::SyncHandlers::ForgottenRequesteeSync):
+  # that person's row FOR KEY SHARE, then their stream, after the forgotten
+  # person's row and before the plan keys. A new request takes the person
+  # asked's row FOR KEY SHARE before the subject's, the same order, so it
+  # waits for the erase and is refused, or commits first and is closed.
+  # Two people each the subject of a pending request to the other, forgotten
+  # at once by #forget and #forget_due, can deadlock here; Postgres cancels
+  # one erase and rolls it back whole. A close that loses its append three
+  # times raises and rolls the erase back too. #forget_due reports either and
+  # leaves them due for the next run; #forget raises it to the admin's task.
   def erase(person_id, on:, reason:, requested_by_id: nil, scheduled: false)
     within_tenant do
       Person.transaction do

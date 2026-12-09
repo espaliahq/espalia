@@ -6,14 +6,14 @@
 #
 # Subscribed, never replayed: it dispatches commands. It runs inside the
 # erase's transaction, after the forgotten person's row is held FOR UPDATE.
-# Each close takes the asking person's row FOR KEY SHARE and then their
-# stream, as every development write does; no request command locks the
-# person asked, so none waits on the erase while holding what it needs.
+# Each close takes the row of the person the request is about FOR KEY SHARE
+# and then their stream, as every development write does. A new request
+# takes the person asked's row first, so it waits for the erase.
 #
 # The requests are picked from the table before their streams are held, so
 # an answer, decline or cancel can land first. The aggregate skips a request
 # that is no longer pending, and a lost append retries on the stream as it
-# now stands, so neither fails the erase.
+# now stands. A third lost append raises and rolls the erase back.
 class PersonDevelopment::SyncHandlers::ForgottenRequesteeSync
   # @return [Array<Class>]
   def self.handled_events = [ OrgGraph::Events::PersonForgotten ]

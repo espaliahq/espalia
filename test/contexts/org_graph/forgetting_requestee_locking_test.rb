@@ -2,8 +2,8 @@
 
 require "test_helper"
 
-# A forget of the person asked and a write to their pending request, on two
-# connections. Each order holds the first write at its commit point until
+# A forget of the person asked and a write to their pending request, or a new
+# request to them, on two connections. Each order holds the first write at its commit point until
 # the second waits on it. The erase commits either way: it skips a request
 # settled first, and a write that comes second finds the request closed
 # ([#764](https://github.com/espaliahq/espalia/issues/764)).
@@ -66,7 +66,34 @@ class OrgGraph::ForgettingRequesteeLockingTest < ActiveSupport::TestCase
     end
   end
 
+  context "a forget of the person asked and a new request to them" do
+    should "close a request that committed first" do
+      asked, forgot = in_order(-> { ask_again }, forget)
+
+      assert_equal :stored, asked
+      assert forgot
+      assert_equal "closed", status(@new_request_id)
+      assert_equal 2, closes.size
+    end
+
+    should "refuse a request that comes second" do
+      forgot, asked = in_order(forget, -> { ask_again })
+
+      assert forgot
+      assert_equal :refused, asked
+      assert_not ActsAsTenant.with_tenant(@tenant) { EvidenceRequest.exists?(@new_request_id) }
+    end
+  end
+
   private
+
+  def ask_again
+    @new_request_id = SecureRandom.uuid_v7
+    store do
+      @handler.request_evidence(@assessee.id, @framework_id, @new_request_id, requested_by_id: @assessee.id,
+        requestee_person_id: @asked.id, capability_stable_id: @capability, level_ordinal: 3, message: "And the follow-up?")
+    end
+  end
 
   def respond
     store do
@@ -97,7 +124,7 @@ class OrgGraph::ForgettingRequesteeLockingTest < ActiveSupport::TestCase
     end
   end
 
-  def status = ActsAsTenant.with_tenant(@tenant) { EvidenceRequest.find(@request_id).status }
+  def status(request_id = @request_id) = ActsAsTenant.with_tenant(@tenant) { EvidenceRequest.find(request_id).status }
 
   def closes
     stream = ActsAsTenant.with_tenant(@tenant) { EventStreamNaming.person_development_stream(@assessee.id, @framework_id) }
