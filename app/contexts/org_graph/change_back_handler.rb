@@ -120,16 +120,22 @@ class OrgGraph::ChangeBackHandler
   end
 
   # The entries whose inverse is issued directly: the units a retirement
-  # ended, which bring back their structures, before the members it ended; a
+  # ended, each parent before its children, which bring back their structures,
+  # before the members it ended; a
   # structure's own or a move between structures, which sends the units it
   # retyped back as well; or else each one.
   def inverted(entries)
     retirements = entries.select { it.event_type == "UnitRetired" }
-    return retirements + entries.select { it.event_type == "MembershipEnded" } if retirements.any?
+    if retirements.any?
+      return retirements.sort_by { depth(unit_for(it.unit_id)) } +
+             entries.select { it.event_type == "MembershipEnded" }
+    end
 
     structure = entries.select { it.subject == "structure" }
     structure.presence || entries.select { across?(it) }.uniq(&:event_id).presence || entries.uniq(&:event_id)
   end
+
+  def depth(unit) = unit&.parent ? 1 + depth(unit.parent) : 0
 
   def across?(entry) = entry.event_type == "UnitMoved" && entry.after.to_h.key?("conversion")
 
@@ -185,6 +191,7 @@ class OrgGraph::ChangeBackHandler
     retirement_causes = causes.where(event_type: "UnitRetired").distinct.pluck(:cause_id)
     retirements = entries.select { it.event_type == "UnitRetired" }
     structure = entries.find { it.subject == "structure" }
+    withdrawn = retirements.any? ? entries.select { it.subject == "structure" } : [ structure ]
     move = entries.find { across?(it) }
     if retirements.any?
       ensure_retirement_reversible!(retirements, entries, apart_from:)
@@ -198,7 +205,7 @@ class OrgGraph::ChangeBackHandler
       raise whole_structure_refusal(entry.cause_id) if !structure && structure_causes.include?(entry.cause_id)
       raise whole_refusal(entry.cause_id, WHOLE_MOVE) if !move && move_causes.include?(entry.cause_id)
       raise GRANT if entry.grant?
-      raise "#{entry.event_type.titleize} can't be changed back" unless entry == structure || entry.reversible?
+      raise "#{entry.event_type.titleize} can't be changed back" unless withdrawn.include?(entry) || entry.reversible?
       raise "This change has already been changed back" if entry.changed_back?
       raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
     end

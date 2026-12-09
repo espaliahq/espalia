@@ -232,6 +232,38 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
                                  "Checkout's structure can't be matched to its retirement, so the retirement can't be changed back")
     end
 
+    should "bring back a parent before the child retired with it" do
+      cause_id = SecureRandom.uuid_v7
+      as_tenant do
+        retiring = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id:)
+        retiring.retire_unit(@checkout, effective_on: @retired_on)
+        retiring.retire_unit(@payments, effective_on: @retired_on)
+      end
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert_not structure.unit(@payments).retired
+      assert_not structure.unit(@checkout).retired
+    end
+
+    should "bring back the structure of each unit retired in one change" do
+      basket = create_unit("Basket", @squad, parent_id: @payments)
+      basket_group = SecureRandom.uuid_v7
+      declare_group(@checkout)
+      declare_group(basket, level_id: basket_group)
+      cause_id = SecureRandom.uuid_v7
+      as_tenant do
+        retiring = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id:)
+        [ @checkout, basket ].each { retiring.retire_unit(it, effective_on: @retired_on) }
+      end
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+
+      structures = as_tenant { OrgGraph::Repository.new.load_structure }.declared_structures
+      assert_equal [ [ @group ], [ basket_group ] ], [ @checkout, basket ].map { structures.fetch(it).kinds.map(&:id) }
+    end
+
     should "send each part of a retirement to the whole change" do
       cause_id = retirement_cause(@checkout)
 
@@ -330,9 +362,9 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     end
   end
 
-  def declare_group(unit_id)
+  def declare_group(unit_id, level_id: @group)
     as_tenant do
-      @admin.declare_structure(unit_id, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
+      @admin.declare_structure(unit_id, levels: [ { level_id:, name: "Group", parent_level_ids: [], top: true } ],
                                         conversion: {}, effective_on: @start)
     end
   end
