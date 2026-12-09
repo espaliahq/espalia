@@ -688,7 +688,74 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     as_tenant { assert_equal({ "parent_id" => moved.data[:parent_id] }, OrgUnitActivity.for_unit(@ledger).first.after) }
   end
 
+  should "accept a back-dated move a later move ends before the new parent's structure begins" do
+    den = back_dated_move_setup
+
+    as_tenant { @admin.move_unit(den, @hub, effective_on: @today + 2) }
+
+    moved = event_store.read.of_type(OrgGraph::Events::UnitMoved).to_a.select { it.data[:unit_id] == den }
+    assert_equal [ [ @hub, (@today + 2).iso8601 ], [ @wing, (@today + 3).iso8601 ] ],
+                 moved.map { [ it.data[:parent_id], it.data[:effective_on] ] }.sort_by(&:last)
+    assert_nil moved.find { it.data[:parent_id] == @hub }.data[:conversion]
+    assert_equal [ @stream, @wing, @payments ], [ structure.unit(den).level_id, structure.unit(den).parent_id, structure.structure_in_force(den) ]
+    assert_empty structure.misplaced_units
+  end
+
+  should "refuse a conversion on a back-dated move that never sits in the new parent's structure" do
+    den = back_dated_move_setup
+
+    error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(den, @hub, effective_on: @today + 2, conversion: { @stream => @y }) } }
+    assert_equal "Den stays in Payments's structure, so the move takes no conversion", error.message
+  end
+
+  should "refuse a back-dated move that still holds on the day the new parent's structure begins" do
+    den = back_dated_move_setup(ended_on: @today + 6)
+    begins = "Hub's structure begins on #{@today + 5}, so date the change then or later"
+
+    assert_equal begins, assert_raises(RuntimeError) { as_tenant { @admin.move_unit(den, @hub, effective_on: @today + 2, conversion: {}) } }.message
+    fin = create_unit("Fin", @stream, parent_id: @annex, on: @today + 1)
+    assert_equal begins, assert_raises(RuntimeError) { as_tenant { @admin.move_unit(fin, @hub, effective_on: @today + 2, conversion: {}) } }.message
+  end
+
+  should "accept a back-dated move a later move ends before two nested structures begin" do
+    wing, x, y = Array.new(3) { SecureRandom.uuid_v7 }
+    hall = create_unit("Hall", @tribe)
+    room = create_unit("Room", @squad, parent_id: hall)
+    nook = create_unit("Nook", @squad, parent_id: @core)
+    pip = create_unit("Pip", @pod, parent_id: @ledger)
+    as_tenant do
+      @admin.move_unit(pip, nook, effective_on: @today + 2)
+      @admin.declare_structure(hall, levels: [ { level_id: wing, name: "Wing", parent_level_ids: [], top: true } ],
+                                     conversion: { @squad => wing }, effective_on: @today + 3)
+      @admin.declare_structure(room, levels: [ { level_id: x, name: "X", parent_level_ids: [], top: true },
+                                               { level_id: y, name: "Y", parent_level_ids: [ x ], top: false } ],
+                                     conversion: {}, effective_on: @today + 4)
+    end
+
+    as_tenant { @admin.move_unit(pip, room, effective_on: @today + 1) }
+
+    assert_equal [ @pod, nook, nil ], [ structure.unit(pip).level_id, structure.unit(pip).parent_id, structure.structure_in_force(pip) ]
+    assert_empty structure.misplaced_units
+  end
+
   private
+
+  # Den sits in Payments's structure and moves to Wing on ended_on; Hub
+  # declares a structure of its own on +5.
+  def back_dated_move_setup(ended_on: @today + 3)
+    @x, @y = Array.new(2) { SecureRandom.uuid_v7 }
+    @hub = create_unit("Hub", @group, parent_id: @payments, on: @today + 1)
+    @annex = create_unit("Annex", @group, parent_id: @payments, on: @today + 1)
+    @wing = create_unit("Wing", @group, parent_id: @payments, on: @today + 1)
+    den = create_unit("Den", @stream, parent_id: @annex, on: @today + 1)
+    as_tenant do
+      @admin.move_unit(den, @wing, effective_on: ended_on)
+      @admin.declare_structure(@hub, levels: [ { level_id: @x, name: "X", parent_level_ids: [], top: true },
+                                               { level_id: @y, name: "Y", parent_level_ids: [ @x ], top: false } ],
+                                     conversion: {}, effective_on: @today + 5)
+    end
+    den
+  end
 
   def leave_and_come_back
     @admin.move_unit(@core, @payments, effective_on: @today + 6, conversion: { @tribe => @group })

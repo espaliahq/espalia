@@ -469,13 +469,13 @@ class OrgGraph::StructureAggregate
     unit_id = unit.unit_id
     parent_id = require_id(parent_id, "Parent id") if parent_id
     effective_on = dated_after_creation(unit, effective_on)
-    return move_across_structures(unit, parent_id, conversion, effective_on:, moved_by_id:) unless conversion.nil?
+    until_on = @parents[unit_id].keys.select { it > effective_on }.min
+    return move_across_structures(unit, parent_id, conversion, effective_on:, until_on:, moved_by_id:) unless conversion.nil?
     return if parent_id == parent_on(unit_id, effective_on)
 
     raise "A unit can't move beneath itself or a unit below it" if parent_id && loops?(unit_id, parent_id, from: effective_on)
-    ensure_same_structure!(unit, parent_id)
-    ensure_placeable!(unit.provider, unit.level_id, parent_id, on: effective_on, unit_id:,
-                                                              until_on: @parents[unit_id].keys.select { it > effective_on }.min)
+    ensure_same_structure!(unit, parent_id, until_on:)
+    ensure_placeable!(unit.provider, unit.level_id, parent_id, on: effective_on, unit_id:, until_on:)
 
     apply(OrgGraph::Events::UnitMoved.new(data: {
       unit_id: unit_id,
@@ -1281,6 +1281,16 @@ class OrgGraph::StructureAggregate
     @structures.key?(parent_id) ? parent_id : structure_in_force(parent_id)
   end
 
+  # A placement a later move ends on or before a structure's first declaration
+  # never sat in it, so the structure above governs the days it holds.
+  def structure_beneath_while_held(parent_id, until_on)
+    structure_unit_id = structure_beneath(parent_id)
+    while until_on && (first = first_declared_on(structure_unit_id)) && until_on <= first
+      structure_unit_id = structure_in_force(structure_unit_id)
+    end
+    structure_unit_id
+  end
+
   # The kind a unit beneath a parent answers to; nil at the top of its
   # structure, which is where a declaring unit's sub-units sit.
   def seated_parent_kind(parent_id)
@@ -1309,9 +1319,9 @@ class OrgGraph::StructureAggregate
 
   # A unit keeps the structure it sits in: moving one across a boundary
   # changes its types, so the move must say what each becomes.
-  def ensure_same_structure!(unit, parent_id)
+  def ensure_same_structure!(unit, parent_id, until_on: nil)
     from = structure_in_force(unit.unit_id)
-    to = structure_beneath(parent_id)
+    to = structure_beneath_while_held(parent_id, until_on)
     return if from == to
 
     raise "Moving #{unit.name} out of #{structure_label(from)} into #{structure_label(to)} changes its type, " \
@@ -1325,9 +1335,9 @@ class OrgGraph::StructureAggregate
   # the one it joins.
   #
   # @raise [ArgumentError, RuntimeError] naming what doesn't fit
-  def move_across_structures(unit, parent_id, conversion, effective_on:, moved_by_id:)
+  def move_across_structures(unit, parent_id, conversion, effective_on:, moved_by_id:, until_on: nil)
     live_unit!(parent_id, role: :parent) if parent_id
-    into = structure_beneath(parent_id)
+    into = structure_beneath_while_held(parent_id, until_on)
     from = structure_in_force(unit.unit_id)
     raise "#{unit.name} stays in #{structure_label(from)}, so the move takes no conversion" if into == from
     raise "A unit can't move beneath itself or a unit below it" if parent_id && loops?(unit.unit_id, parent_id, from: effective_on)
@@ -1813,11 +1823,11 @@ class OrgGraph::StructureAggregate
       raise "Parent unit is retired" if parent.retired
       raise "The parent unit was created on #{parent.created_on}" if on < parent.created_on
     end
-    structure_unit_id = structure_beneath(parent_id)
+    structure_unit_id = structure_beneath_while_held(parent_id, until_on)
     rules = kinds_at(structure_unit_id)
     raise "#{any_kind_name(level_id)} isn't a unit type of #{structure_label(structure_unit_id)}" unless rules.kind(level_id)
 
-    parent_kind = seated_parent_kind(parent_id)
+    parent_kind = parent_id && parent_id != structure_unit_id ? @units[parent_id]&.level_id : nil
     if parent_kind.nil?
       where = structure_unit_id ? "at the top of #{structure_label(structure_unit_id)}" : "at the top"
       raise "#{rules.kind(level_id).name} can't sit #{where}" if held_today && !rules.may_be_top?(level_id)
