@@ -21,15 +21,23 @@ module Operations::Integrations::HrisTitlePreview
   end
 
   # @param mapping [HrisRoleMapping, nil]
+  # @param tenant [Tenant]
   # @return [Hash, nil]
-  def mapping_payload(mapping)
+  def mapping_payload(mapping, tenant)
     return nil if mapping.nil?
 
     {
       framework_role_code: mapping.framework_role_code,
       level_ordinal: mapping.level_ordinal,
-      level_source: mapping.level_ordinal ? "fixed" : "hris_level_column"
+      level_source: level_source(mapping, tenant)
     }
+  end
+
+  def level_source(mapping, tenant)
+    return "fixed" if mapping.level_ordinal
+    return "org_graph" if tenant.person_development_fed?
+
+    "hris_level_column"
   end
 
   # Active HRIS people currently holding `title`, resolved against the
