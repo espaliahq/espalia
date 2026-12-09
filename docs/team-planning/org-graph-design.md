@@ -1037,9 +1037,11 @@ result for each kind of id separately.
 
 - A tenant sets a retention period for people who have left. The default is seven years from the
   leaving date. "Never" is allowed.
-  - The period is `Tenant#org_graph_config.retention_years`, beside the staleness threshold. Nil
-    means never. It is a setting, not an event: nothing replays it, and 8.2 records each person
-    it forgets.
+  - The period and the schedule switch are events on the tenant's `TenantSettings` stream
+    (`RetentionPeriodSet`, `ScheduledForgettingEnabled`, `ScheduledForgettingDisabled`),
+    projected to `tenant_retention_settings`. A run reads only that row. A tenant with no row
+    reads as seven years, schedule off. Nil means never. `PersonForgotten` records the period
+    that chose each person.
   - Only a tenant admin may change it, through `Operations::Tenants::UpdateRetentionPeriod`.
     An Org Graph editor may not. How long to keep a leaver is the organisation's
     data-protection decision, not a change to its structure.
@@ -1063,7 +1065,7 @@ result for each kind of id separately.
     `test/integration/forgotten_person_audit_test.rb` walks every MCP read to keep it so.
   - `org_graph/leavers` drops the person, so they leave the due list. The other Org Graph
     projections hold ids and no identifiers, so they keep their rows unchanged. The history
-    projection (3.1) handles `PersonForgotten` from its first version.
+    projection (3.1) doesn't handle `PersonForgotten`: its rows hold ids, and the history stays.
   - Each person is forgotten in one transaction: the row, the tenant membership, the names
     stored notifications copied, their key in every Team Planning plan, and the event with
     its synchronous projections. A run that
@@ -1087,7 +1089,8 @@ result for each kind of id separately.
   to identify them by. The sync skips a matching row for as long as the HRIS
   shows the person as not employed. When it shows them employed again, the sync creates a
   new person with a new id, and moves the hash's match to that record so later syncs
-  update it. The new record and the forgotten one are never linked.
+  update it. The new record and the forgotten one are never linked. This guard lives in
+  the HRIS adapter (`Hris::Hibob::Adapter`), so any new adapter must carry it too.
 
 Operational facts are retained. In a small organisation they can still point to one
 person: the only principal designer in a team is identifiable without a name. We accept
