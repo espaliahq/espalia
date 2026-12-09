@@ -199,6 +199,39 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       end
     end
 
+    should "leave a structure withdrawn by a change of its own just before the retirement" do
+      declare_group(@checkout)
+      as_tenant { @admin.withdraw_structure(@checkout, conversion: {}, effective_on: @retired_on) }
+      cause_id = retirement_cause(@checkout)
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert_not structure.unit(@checkout).retired
+      assert_not structure.declared_structures.key?(@checkout)
+    end
+
+    should "bring back the structure a retirement withdrew before retirements named it, when both share a request" do
+      declare_group(@checkout)
+      cause_id = SecureRandom.uuid_v7
+      unlinked do
+        as_tenant { OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id:).retire_unit(@checkout, effective_on: @retired_on) }
+      end
+      assert_not structure_events.last.data.key?(:withdrawal_id)
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+
+      assert_equal [ @group ], as_tenant { OrgGraph::Repository.new.load_structure }.declared_structures.fetch(@checkout).kinds.map(&:id)
+    end
+
+    should "refuse a retirement written before retirements named their structure, when the withdrawal before it came from elsewhere" do
+      declare_group(@checkout)
+      unlinked { as_tenant { @admin.retire_unit(@checkout, effective_on: @retired_on) } }
+
+      assert_change_back_refused(latest_cause(@checkout),
+                                 "Checkout's structure can't be matched to its retirement, so the retirement can't be changed back")
+    end
+
     should "send each part of a retirement to the whole change" do
       cause_id = retirement_cause(@checkout)
 
@@ -295,6 +328,19 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal message, change_back.group_refusal(cause_id)
       assert_raises(RuntimeError, match: message) { change_back.change_back_group(cause_id) }
     end
+  end
+
+  def declare_group(unit_id)
+    as_tenant do
+      @admin.declare_structure(unit_id, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
+                                        conversion: {}, effective_on: @start)
+    end
+  end
+
+  # Writes retirements as they were before UnitRetired named its withdrawal.
+  def unlinked(&)
+    build = OrgGraph::Events::UnitRetired.method(:new)
+    OrgGraph::Events::UnitRetired.stub(:new, ->(data:) { build.call(data: data.except(:withdrawal_id)) }, &)
   end
 
   def member_context(person)

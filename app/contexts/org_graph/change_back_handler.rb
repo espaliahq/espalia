@@ -232,7 +232,7 @@ class OrgGraph::ChangeBackHandler
     return true if entry == retirement
     return false unless entry.unit_id == retirement.unit_id
 
-    entry.event_type == "MembershipEnded" || (entry.subject == "structure" && entry.after.nil?)
+    entry.event_type == "MembershipEnded" || (entry.subject == "structure" && entry.event_id == withdrawal_of(retirement)&.event_id)
   end
 
   # A member an HRIS supplies comes back only through it, so the retirement
@@ -244,13 +244,21 @@ class OrgGraph::ChangeBackHandler
       "change it there"
   end
 
-  # The structure the retirement gave up, which it wrote just before itself.
-  # Outside a request the two can carry different causes.
+  # The structure the retirement gave up, as the retirement names it. One
+  # written before retirements named it gave up the withdrawal just before
+  # it, if any; that is only its own when both came from the same request,
+  # as outside one the withdrawal could have been a change of its own.
   def withdrawal_of(retirement)
-    previous = Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream)
-                    .backward.from(retirement.event_id).limit(1).first
-    previous if previous.is_a?(OrgGraph::Events::TaxonomyDefined) && previous.data[:levels].empty? &&
-                previous.data[:structure_unit_id] == retirement.unit_id
+    events = Rails.configuration.event_store.read
+    recorded = events.event(retirement.event_id).data
+    return recorded[:withdrawal_id] && events.event(recorded[:withdrawal_id]) if recorded.key?(:withdrawal_id)
+
+    previous = events.stream(EventStreamNaming.org_structure_stream).backward.from(retirement.event_id).limit(1).first
+    return unless previous.is_a?(OrgGraph::Events::TaxonomyDefined) && previous.data[:levels].empty? &&
+                  previous.data[:structure_unit_id] == retirement.unit_id
+    return previous if (previous.metadata[:correlation_id] || previous.event_id) == retirement.cause_id
+
+    raise "#{unit_name(unit_for(retirement.unit_id))}'s structure can't be matched to its retirement, so the retirement can't be changed back"
   end
 
   # A unit's own structure changes back whole: its declaration or withdrawal
