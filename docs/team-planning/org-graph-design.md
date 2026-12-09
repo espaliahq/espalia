@@ -958,8 +958,9 @@ The HiBob adapter is most of the way there, and the gaps are small.
   pair (`ResponseMapper#field_value`), and the mirror keys units on the stored id.
 - It requests the field each mirrored level names, beside the others.
 
-A unit whose people sit under two different units of its parent kind, the first kind its
-kind's list names, keeps its parent and is listed for someone to resolve, as a disagreement is (settled in 6.7).
+A unit's parent comes from the HRIS type its kind may sit under. When its people sit under
+two different units of that type, it keeps its parent and is listed for someone to
+resolve, as a disagreement is (settled in 6.7).
 
 #### Are HiBob's list values stable ids?
 

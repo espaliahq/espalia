@@ -3,8 +3,9 @@
 require "test_helper"
 
 # Settings and the MCP tools reach the same Operations, but the controllers
-# check rights before calling them (#511). Each caller must get the same
-# answer from both, for the organisation's structure and a unit's own.
+# check rights before calling them ([#511](https://github.com/espaliahq/espalia/issues/511)).
+# Each caller must get the same answer from both, for the organisation's
+# structure and a unit's own.
 class Tenant::OrgGraphSettings::StructureRightsParityTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
 
@@ -46,10 +47,14 @@ class Tenant::OrgGraphSettings::StructureRightsParityTest < ActionDispatch::Inte
     false
   end
 
-  # A refusal leaves its flash for the next request, so only where it lands tells.
+  # Settings refuses an editor, so its redirect would leave an alert behind.
+  # Home shows and clears the flash, so the next write starts clean.
   def web_allows?
     assert_response :redirect
-    response.location != root_url
+    allowed = response.location != root_url && flash[:notice].present? && flash[:alert].blank?
+    get root_path
+    assert_response :success
+    allowed
   end
 
   should "give each caller the same answer in Settings and through the Operations, in either structure" do
