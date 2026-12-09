@@ -555,8 +555,8 @@ tries again as the first. If the Org Graph is rebuilding its structure or a proj
 cut-over writes, or another job is holding off the cut-over, the first sync waits and runs
 later. Any other sync on a tenant that isn't fed is refused. When the sync creates a
 person's row it sets their first `job_title` and `status`; from then on the projection
-writes `job_title`, `manager_id` and `status`. The sync also writes `department` and
-`hris_level_ordinal` to the row. Nothing writes `level_id` or `role_id`: a person's role
+writes `job_title`, `manager_id` and `status`. The sync also writes `department` to the
+row; a person's level is their level fact alone. Nothing writes `level_id` or `role_id`: a person's role
 and level in a framework live in Person Development. Once a tenant is fed, Person
 Development's assignments, role and level moves, offboarding and reporting managers follow
 the Org Graph ([runbook](../runbooks/org-graph-person-development-cutover.md)).
