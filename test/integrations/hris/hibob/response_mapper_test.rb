@@ -67,73 +67,10 @@ class Hris::Hibob::ResponseMapperTest < ActiveSupport::TestCase
       assert_equal "active", result[:status]
     end
 
-    should "extract hris_level_ordinal from humanReadable custom column when configured" do
-      employee = @fixture["employees"][0]
-      result = Hris::Hibob::ResponseMapper.call(employee, level_field_id: "column_test_id")
+    should "leave the level out of the person's attributes, for the Org Graph's level fact to carry" do
+      result = Hris::Hibob::ResponseMapper.call(@fixture["employees"][0], level_field_id: "column_test_id")
 
-      assert_equal 5, result[:hris_level_ordinal]
-    end
-
-    should "read the same level from a field stored as its path" do
-      employee = @fixture["employees"][0]
-
-      result = Hris::Hibob::ResponseMapper.call(employee, level_field_id: "work.customColumns.column_test_id")
-
-      assert_equal 5, result[:hris_level_ordinal]
-    end
-
-    should "read a level field outside the custom columns by its path" do
-      employee = { "id" => "bob-9", "humanReadable" => { "work" => { "level" => "4" } } }
-
-      assert_equal 4, Hris::Hibob::ResponseMapper.call(employee, level_field_id: "work.level")[:hris_level_ordinal]
-    end
-
-    should "read a root field from the top of humanReadable, where HiBob puts it" do
-      employee = { "id" => "bob-9", "humanReadable" => { "grade" => "3" } }
-
-      assert_equal 3, Hris::Hibob::ResponseMapper.call(employee, level_field_id: "root.grade")[:hris_level_ordinal]
-    end
-
-    should "read no level when the path runs into a value that is not an object" do
-      employee = { "id" => "bob-9", "humanReadable" => { "work" => { "level" => "4" } } }
-
-      assert_nil Hris::Hibob::ResponseMapper.call(employee, level_field_id: "work.level.ordinal")[:hris_level_ordinal]
-    end
-
-    should "skip hris_level_ordinal when level_field_id is nil" do
-      employee = @fixture["employees"][0]
-      result = Hris::Hibob::ResponseMapper.call(employee)
-
-      assert_nil result[:hris_level_ordinal]
-    end
-
-    should "return nil ordinal when custom column value is missing" do
-      employee = { "id" => "1", "email" => "a@b.com", "firstName" => "A", "surname" => "B", "isActive" => true }
-      result = Hris::Hibob::ResponseMapper.call(employee, level_field_id: "column_missing")
-
-      assert_nil result[:hris_level_ordinal]
-    end
-
-    should "read the level label as a decimal number" do
-      ordinals = [ "08", "010", "8", "Senior" ].map do |label|
-        employee = {
-          "id" => "1", "email" => "a@b.com", "firstName" => "A", "surname" => "B", "isActive" => true,
-          "humanReadable" => { "work" => { "customColumns" => { "column_test_id" => label } } }
-        }
-        Hris::Hibob::ResponseMapper.call(employee, level_field_id: "column_test_id")[:hris_level_ordinal]
-      end
-
-      assert_equal [ 8, 10, 8, nil ], ordinals
-    end
-
-    should "return nil ordinal when value is not a valid integer string" do
-      employee = {
-        "id" => "1", "email" => "a@b.com", "firstName" => "A", "surname" => "B", "isActive" => true,
-        "humanReadable" => { "work" => { "customColumns" => { "column_test_id" => "-" } } }
-      }
-      result = Hris::Hibob::ResponseMapper.call(employee, level_field_id: "column_test_id")
-
-      assert_nil result[:hris_level_ordinal]
+      assert_not result.key?(:hris_level_ordinal)
     end
   end
 
@@ -149,6 +86,24 @@ class Hris::Hibob::ResponseMapperTest < ActiveSupport::TestCase
       mapper = Hris::Hibob::ResponseMapper.new(employee, level_field_id: "work.customColumns.column_test_id")
 
       assert_equal "Senior", mapper.level_label
+    end
+
+    should "read a level field outside the custom columns by its path" do
+      employee = { "humanReadable" => { "work" => { "level" => "4" } } }
+
+      assert_equal "4", Hris::Hibob::ResponseMapper.new(employee, level_field_id: "work.level").level_label
+    end
+
+    should "read a root field from the top of humanReadable, where HiBob puts it" do
+      employee = { "humanReadable" => { "grade" => "3" } }
+
+      assert_equal "3", Hris::Hibob::ResponseMapper.new(employee, level_field_id: "root.grade").level_label
+    end
+
+    should "read no level when the path runs into a value that is not an object" do
+      employee = { "humanReadable" => { "work" => { "level" => "4" } } }
+
+      assert_nil Hris::Hibob::ResponseMapper.new(employee, level_field_id: "work.level.ordinal").level_label
     end
 
     should "be nil without a level column or a value" do
