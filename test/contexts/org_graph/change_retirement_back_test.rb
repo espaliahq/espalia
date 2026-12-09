@@ -62,6 +62,28 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_equal withdrawal.event_id, reinstated.unpublished_events.to_a.last.data[:changed_back_id]
   end
 
+  should "name the structure it withdrew, and refuse any other withdrawal" do
+    as_tenant do
+      @admin.declare_structure(@checkout, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
+                                           conversion: {}, effective_on: @start)
+    end
+    retirement_id = retire(@checkout)
+    withdrawal, retirement = structure_events.backward.limit(2).to_a.reverse
+    assert_equal withdrawal.event_id, retirement.data[:withdrawal_id]
+
+    assert_refused("That isn't the structure Checkout's retirement withdrew") do
+      change_back(@checkout, retirement_id, levels: withdrawal.data[:previous_levels], withdrawal_id: SecureRandom.uuid_v7)
+    end
+    assert_refused("That isn't the structure Checkout's retirement withdrew") { change_back(@checkout, retirement_id) }
+  end
+
+  should "name no withdrawal when the unit had no structure of its own" do
+    retire(@checkout)
+
+    assert structure_events.last.data.key?(:withdrawal_id)
+    assert_nil structure_events.last.data[:withdrawal_id]
+  end
+
   should "show the unit live again in the structure, its history and its activity" do
     retirement_id = retire(@checkout)
     reinstate(@checkout, retirement_id)

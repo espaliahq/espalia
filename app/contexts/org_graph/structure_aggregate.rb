@@ -43,6 +43,8 @@ class OrgGraph::StructureAggregate
   REFUSALS = [ RuntimeError, ArgumentError, UnitUnavailable ].freeze
 
   ESPALIA = "espalia"
+  # A retirement written before UnitRetired named its withdrawal.
+  UNLINKED = :unlinked
   PROVIDERS = OrgGraph::PersonAggregate::PROVIDERS
   UUID = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
   # The kinds of person fact a provider supplies, one per family of person event.
@@ -719,7 +721,8 @@ class OrgGraph::StructureAggregate
   # @param effective_on [Date, String] the retirement's own date
   # @param levels [Array<Hash>, nil] the types the retirement withdrew, as the
   #   withdrawal recorded them; nil when it withdrew none
-  # @param withdrawal_id [String, nil] that withdrawal
+  # @param withdrawal_id [String, nil] that withdrawal, which the retirement
+  #   must name when it names one
   # @param reinstated_by_id [String, nil]
   # @raise [RuntimeError] naming what stands in the way
   def change_retirement_back(unit_id, changed_back_id:, effective_on:, levels: nil, withdrawal_id: nil, reinstated_by_id: nil)
@@ -727,6 +730,10 @@ class OrgGraph::StructureAggregate
     on = iso_date(effective_on)
     raise "A retirement changes back on its own date, #{unit.retired_on}" unless on == unit.retired_on
     raise ArgumentError, "A withdrawn structure needs both its types and its withdrawal" if levels.nil? != withdrawal_id.nil?
+    linked = @retirements.dig(unit.unit_id, :withdrawal)
+    unless linked == UNLINKED || linked == withdrawal_id
+      raise "That isn't the structure #{unit.name}'s retirement withdrew"
+    end
 
     ensure_placeable!(unit.provider, unit.level_id, unit.parent_id, on:, unit_id: unit.unit_id)
     apply(OrgGraph::Events::UnitReinstated.new(data: {
@@ -911,7 +918,10 @@ class OrgGraph::StructureAggregate
     unit = @units.fetch(event.data[:unit_id])
     unit.retired = true
     unit.retired_on = event.data[:effective_on]
-    @retirements[unit.unit_id] = { event_id: event.event_id, succession_id: event.data[:succession_id] }
+    @retirements[unit.unit_id] = {
+      event_id: event.event_id, succession_id: event.data[:succession_id],
+      withdrawal: event.data.key?(:withdrawal_id) ? event.data[:withdrawal_id] : UNLINKED
+    }
     touch(unit.parent_id, event.data[:effective_on])
   end
 
@@ -1630,19 +1640,21 @@ class OrgGraph::StructureAggregate
 
         withdrawn_on = last
       end
-      apply(withdrawal(unit, conversion: {}, effective_on: withdrawn_on, withdrawn_by_id: retired_by_id))
+      withdrawn = withdrawal(unit, conversion: {}, effective_on: withdrawn_on, withdrawn_by_id: retired_by_id)
+      apply(withdrawn)
     end
-    apply(retirement(unit, effective_on:, retired_by_id:, **succession))
+    apply(retirement(unit, effective_on:, retired_by_id:, withdrawal_id: withdrawn&.event_id, **succession))
   end
 
-  def retirement(unit, effective_on:, retired_by_id:, succession_id: nil, successor_ids: nil)
+  def retirement(unit, effective_on:, retired_by_id:, withdrawal_id:, succession_id: nil, successor_ids: nil)
     OrgGraph::Events::UnitRetired.new(data: {
       unit_id: unit.unit_id,
       provider: unit.provider,
       effective_on: effective_on,
       retired_by_id: retired_by_id,
       succession_id: succession_id,
-      successor_ids: successor_ids
+      successor_ids: successor_ids,
+      withdrawal_id: withdrawal_id
     })
   end
 
