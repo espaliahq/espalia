@@ -138,7 +138,7 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
                  "the activity panel would sit under the drawer"
     end
 
-    should "offer as parents only the units a level above" do
+    should "offer as parents only the units of a kind the unit's kind lists" do
       get edit_tenant_org_unit_path(@org[:platform])
 
       assert_equal [ "None (at the top)", "Engineering" ],

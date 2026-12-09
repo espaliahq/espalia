@@ -176,7 +176,8 @@ class Hris::LevelMirror
   end
 
   # @return [String, nil, :split] the one parent the unit's people share, nil
-  #   when none of them has a value at the level above, :split when they differ
+  #   when none of them has a value for the parent kind (the first its kind's
+  #   list names), :split when they differ
   def parent_reading(level_plan, key)
     above_plan = @plans[level_plan.above_id]
     return unless above_plan
