@@ -253,6 +253,8 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
       requestee_person_id: requestee.id)
   end
 
+  def event_store = Rails.configuration.event_store
+
   def reconcile = PersonDevelopment::Projections::EvidenceRequests::ForgottenReconciliation.new(@tenant).call
 
   def statuses = EvidenceRequest.order(:requested_at, :id).pluck(:id, :status).to_h
@@ -268,11 +270,25 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
       assert_equal({ pending_id => "closed", declined_id => "declined" }, statuses)
     end
 
-    should "leave a request open when only the person asked is forgotten" do
+    should "close a request to the person asked on its own stream, keeping what was asked" do
       id = request!
       forget(@requestee)
 
-      assert_equal "pending", EvidenceRequest.find(id).status
+      request = EvidenceRequest.find(id)
+      assert_equal "closed", request.status
+      assert_equal "Please help", request.message
+      assert_equal %w[requestee_forgotten], event_store.read.stream(EventStreamNaming.person_development_stream(@assessee.id, @framework_id))
+        .of_type(PersonDevelopment::Events::EvidenceRequestClosed).map { it.data[:reason] }
+    end
+
+    should "leave a request to the person asked alone when the person it's about is forgotten too" do
+      id = request!
+      forget(@assessee)
+      forget(@requestee)
+
+      assert_equal "closed", EvidenceRequest.find(id).status
+      assert_empty event_store.read.stream(EventStreamNaming.person_development_stream(@assessee.id, @framework_id))
+        .of_type(PersonDevelopment::Events::EvidenceRequestClosed).to_a
     end
 
     should "close only the forgetting tenant's rows" do

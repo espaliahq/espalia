@@ -41,7 +41,7 @@ Forgetting also settles evidence placement suggestions ([#590](https://github.co
 Forgetting also closes feedback requests ([#627](https://github.com/espaliahq/espalia/issues/627)):
 
 - **The person a request is about.** Their pending requests close inside the erase, through the `PersonForgotten` event, and leave every inbox, count, reminder and MCP read. One already answered, declined or cancelled keeps its status. Respond, decline, nudge and cancel each refuse a closed request with "This request is closed.", on the web and over MCP. Both sides see it in their thread as "Request closed", with nothing of what was asked. No text is erased: what the requester wrote stays in the events, as feedback does.
-- **Only the person asked.** The request stays pending.
+- **Only the person asked.** Their pending requests close inside the erase too ([#764](https://github.com/espaliahq/espalia/issues/764)). Each close is recorded on the asker's stream as `EvidenceRequestClosed`, so the aggregate refuses any later answer, and the request leaves every inbox, count, reminder and MCP read. One answered, declined or cancelled first keeps its status, and the erase still commits. What the requester wrote stays.
 - **People forgotten before this release.** Predeploy's `events:reconcile` (`forgotten_requests`) closes their pending requests too, and closes nothing once it has run. A rebuild of the projection gives the same table.
 
 A rationale or a dismissal reason is text someone wrote, so it stays, as above.
