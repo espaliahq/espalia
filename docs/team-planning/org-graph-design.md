@@ -456,11 +456,11 @@ while the parent is still retired; and while the history or the structure is reb
 withdrawal's change back is. No part of the retirement can be changed back alone, and nor
 can any other change the same request made to the retired unit, such as renaming it before
 it retired: those come back only with the whole change. A change the request made to
-another unit, such as a rename in the same plan, can be changed back alone. With the whole
-change it goes back as it would alone, newest first after the retirement, needing the same
-rights; one already changed back alone is passed over, and one that can't be changed back
-refuses the whole change, named. The
-change back runs through `org_graph_change_back_group` with the retirement's cause; no
+another unit, such as a rename in the same plan, can be changed back alone, unless it
+declared or withdrew that unit's structure. With the whole change it goes back as it would
+alone, newest first after the retirement, needing the same rights; one already changed back
+alone is passed over, and one that can't be changed back refuses the whole change, named.
+The change back runs through `org_graph_change_back_group` with the retirement's cause; no
 web screen reaches a retired unit's activity yet.
 
 Every write to a stream holds a lock on it until its transaction ends: the person's stream
