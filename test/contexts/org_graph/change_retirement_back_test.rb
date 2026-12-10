@@ -500,6 +500,25 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
     end
 
+    should "send the move of a unit out of the retired unit to its whole request, and bring both back" do
+      core = create_unit("Core", @tribe)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.move_unit(@checkout, core, effective_on: @retired_on)
+        planned.retire_unit(@payments, effective_on: @retired_on)
+      end
+      move = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitMoved") }
+
+      as_tenant do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        assert_equal OrgGraph::ChangeBackHandler::WHOLE_RETIREMENT, change_back.refusal(move)
+        change_back.change_back_group("plan-apply")
+      end
+
+      assert_nil as_tenant { OrgUnit.find(@payments).retired_on }
+      assert_equal @payments, as_tenant { OrgUnit.find(@checkout).parent_id }
+    end
+
     should "change back with the retirement a rename made in the same request" do
       platform = rename_with_retirement
 

@@ -204,7 +204,7 @@ class OrgGraph::ChangeBackHandler
     ensure_move_reversible!(move, entries, apart_from:) if move && !structure
 
     entries.each do |entry|
-      if retirements.none? && retired_in_cause.any? { it.cause_id == entry.cause_id && it.unit_id == entry.unit_id }
+      if retirements.none? && retired_in_cause.any? { it.cause_id == entry.cause_id && touches?(entry, it.unit_id) }
         raise whole_refusal(entry.cause_id, WHOLE_RETIREMENT)
       end
       raise whole_structure_refusal(entry.cause_id) if !structure && structure_causes.include?(entry.cause_id)
@@ -252,6 +252,10 @@ class OrgGraph::ChangeBackHandler
 
   # What came in a retirement's request apart from the retirement itself,
   # each changed back with it as it would be alone.
+  # A change to the unit itself, or a move out from under it, which can't
+  # come back while the unit stays retired.
+  def touches?(entry, unit_id) = entry.unit_id == unit_id || entry.before&.dig("parent_id") == unit_id
+
   def alongside(entries, retirements) = entries.reject { |entry| retirements.any? { retired_with?(entry, it) } }
 
   # A retirement's request changes back whole even after something else in it
