@@ -9,8 +9,10 @@
 # the event at that position. A load checks, in the caller's own transaction,
 # that the event still sits at that position. That one check covers a write
 # rolled back and a write another transaction can't see yet: either, and the
-# load drops the entry and replays in full. It sees only where that event sits,
-# so make any change but an append with the cache off
+# load drops the entry and replays in full. A load in a REPEATABLE READ or
+# SERIALIZABLE snapshot replays without dropping, as an entry newer than its
+# snapshot fails the check too. The check sees only where that event sits, so
+# make any change but an append with the cache off
 # (ORG_GRAPH_STRUCTURE_CACHE=off), as docs/architecture/event-store.md says.
 #
 # Each caller gets its own aggregate, loaded from the bytes, so a caller that
@@ -66,7 +68,7 @@ class OrgGraph::StructureCache
   private
 
   def from_entry(event_store, stream, entry)
-    return drop(stream, entry) unless event_store.position_in_stream(entry.event_id, stream) == entry.version
+    return unseen(stream, entry) unless event_store.position_in_stream(entry.event_id, stream) == entry.version
 
     # These bytes are only ever this process's own dump of an aggregate it
     # loaded (#keep). Never let them come from a store, a request or the database.
@@ -84,8 +86,24 @@ class OrgGraph::StructureCache
   rescue ActiveRecord::ActiveRecordError
     raise # A replay in a transaction the database has failed would hide it behind InFailedSqlTransaction.
   rescue StandardError => e
-    Rails.error.report(e, handled: true) unless GONE.any? { e.is_a?(it) }
+    return unseen(stream, entry) if GONE.any? { e.is_a?(it) }
+
+    Rails.error.report(e, handled: true)
     drop(stream, entry)
+  end
+
+  # An entry this load can't see is dropped, unless the load reads an older
+  # snapshot, where a newer entry would look the same.
+  def unseen(stream, entry)
+    snapshot? ? nil : drop(stream, entry)
+  end
+
+  SNAPSHOT_ISOLATIONS = [ "repeatable read", "serializable" ].freeze
+  private_constant :SNAPSHOT_ISOLATIONS
+
+  def snapshot?
+    connection = ActiveRecord::Base.connection
+    connection.transaction_open? && SNAPSHOT_ISOLATIONS.include?(connection.select_value("SHOW transaction_isolation"))
   end
 
   def replay_and_keep(event_store, stream)

@@ -61,6 +61,58 @@ class OrgGraph::StructureCacheVisibilityTest < ActiveSupport::TestCase
     assert_committed_structure
   end
 
+  should "keep a newer entry when a load in an older snapshot can't see it" do
+    snapshot_taken, committed = Queue.new, Queue.new
+    reader = Thread.new do
+      ActiveRecord::Base.connection_pool.with_connection do
+        ActsAsTenant.with_tenant(@tenant) do
+          ActiveRecord::Base.transaction(isolation: :repeatable_read) do
+            OrgUnitActivity.count
+            snapshot_taken << true
+            committed.pop(timeout: 15)
+            platform_name
+          end
+        end
+      end
+    end
+
+    snapshot_taken.pop(timeout: 15) or flunk "the reader never took its snapshot"
+    ActsAsTenant.with_tenant(@tenant) do
+      rename_platform
+      assert_equal "Platform Core", platform_name
+    end
+    newer = cached_version
+    committed << true
+
+    assert_equal "Platform", reader.join(15)&.value, "the older snapshot reads its own structure"
+    assert_equal newer, cached_version, "and leaves the newer entry in place"
+    ActsAsTenant.with_tenant(@tenant) do
+      @cache.stub(:replay, ->(*) { flunk "the newer entry was dropped" }) { assert_equal "Platform Core", platform_name }
+    end
+  end
+
+  should "replay past a rolled-back write's entry in a snapshot, and drop it on an ordinary load" do
+    committed = ActsAsTenant.with_tenant(@tenant) { full_replay.version }
+    ActsAsTenant.with_tenant(@tenant) do
+      ActiveRecord::Base.transaction do
+        rename_platform
+        assert_equal "Platform Core", platform_name
+        raise ActiveRecord::Rollback
+      end
+    end
+    assert_equal committed + 1, cached_version, "the rolled-back write leaves its entry"
+
+    in_snapshot = ActsAsTenant.with_tenant(@tenant) do
+      ActiveRecord::Base.transaction(isolation: :repeatable_read) { platform_name }
+    end
+    assert_equal "Platform", in_snapshot
+    assert_equal committed + 1, cached_version, "a snapshot load leaves the entry alone"
+
+    assert_equal "Platform", ActsAsTenant.with_tenant(@tenant) { platform_name }
+    assert_equal committed, cached_version, "an ordinary load drops it and keeps the committed structure"
+    assert_committed_structure
+  end
+
   private
 
   def rename_platform
