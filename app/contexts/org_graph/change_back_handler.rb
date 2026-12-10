@@ -188,7 +188,7 @@ class OrgGraph::ChangeBackHandler
     causes = OrgUnitActivity.where(cause_id: entries.map(&:cause_id))
     structure_causes = causes.where(subject: "structure").distinct.pluck(:cause_id)
     move_causes = causes.where(event_type: "UnitMoved").where("after ? 'conversion'").distinct.pluck(:cause_id)
-    retirement_causes = causes.where(event_type: "UnitRetired").distinct.pluck(:cause_id)
+    retired_in_cause = causes.where(event_type: "UnitRetired").to_a
     retirements = entries.select { it.event_type == "UnitRetired" }
     structure = entries.find { it.subject == "structure" }
     withdrawn = retirements.any? ? entries.select { it.subject == "structure" } : [ structure ]
@@ -201,7 +201,9 @@ class OrgGraph::ChangeBackHandler
     ensure_move_reversible!(move, entries, apart_from:) if move && !structure
 
     entries.each do |entry|
-      raise whole_refusal(entry.cause_id, WHOLE_RETIREMENT) if retirements.none? && retirement_causes.include?(entry.cause_id)
+      if retirements.none? && retired_in_cause.any? { it.cause_id == entry.cause_id && retired_with?(entry, it) }
+        raise whole_refusal(entry.cause_id, WHOLE_RETIREMENT)
+      end
       raise whole_structure_refusal(entry.cause_id) if !structure && structure_causes.include?(entry.cause_id)
       raise whole_refusal(entry.cause_id, WHOLE_MOVE) if !move && move_causes.include?(entry.cause_id)
       raise GRANT if entry.grant?
@@ -245,7 +247,7 @@ class OrgGraph::ChangeBackHandler
   # A member an HRIS supplies comes back only through it, so the retirement
   # can't change back whole here.
   def supplied_elsewhere(entry, retirement)
-    return "#{entry.provider} supplies this; change it there" unless retirement && entry.person_id
+    return "#{HrisConfig.provider_label(entry.provider)} supplies this; change it there" unless retirement && entry.person_id
 
     "#{HrisConfig.provider_label(entry.provider)} supplies #{entry.person&.name || Person::FORMER_MEMBER}'s membership; " \
       "change it there"
@@ -256,6 +258,13 @@ class OrgGraph::ChangeBackHandler
   # it, if any; that is only its own when both came from the same request,
   # as outside one the withdrawal could have been a change of its own.
   def withdrawal_of(retirement)
+    @withdrawals ||= {}
+    return @withdrawals[retirement.event_id] if @withdrawals.key?(retirement.event_id)
+
+    @withdrawals[retirement.event_id] = recorded_withdrawal(retirement)
+  end
+
+  def recorded_withdrawal(retirement)
     events = Rails.configuration.event_store.read
     recorded = events.event(retirement.event_id).data
     return recorded[:withdrawal_id] && events.event(recorded[:withdrawal_id]) if recorded.key?(:withdrawal_id)

@@ -316,6 +316,38 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
                                  "#{HrisConfig.provider_label('hibob')} supplies #{@ada.name}'s membership; change it there")
     end
 
+    should "name the HRIS that supplies a retired unit by its label" do
+      as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @start, field: "department") }
+      engineering = SecureRandom.uuid_v7
+      as_tenant do
+        @system.create_unit(engineering, "Engineering", level_id: @department, effective_on: @start, provider: "hibob",
+                                                         external_ref: "department/dept-7")
+        @system.retire_unit(engineering, effective_on: @retired_on, provider: "hibob")
+      end
+
+      assert_equal "#{HrisConfig.provider_label('hibob')} supplies this; change it there",
+                   as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal(latest_cause(engineering)) }
+    end
+
+    should "change back alone a rename made in the same request as a retirement" do
+      platform = create_unit("Platform", @tribe)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.rename_unit(platform, "Core", effective_on: @retired_on)
+        planned.retire_unit(@checkout, effective_on: @retired_on)
+      end
+      rename = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitRenamed") }
+
+      as_tenant do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        assert_nil change_back.refusal(rename)
+        change_back.change_back(rename)
+      end
+
+      assert_equal "Platform", as_tenant { OrgUnit.find(platform).name }
+      assert as_tenant { OrgUnit.find(@checkout).retired_on }
+    end
+
     should "need the right to place the unit beneath its parent, and to its structure when one comes back" do
       parent_owner, unit_owner, member = as_tenant { create_list(:person, 3, tenant: @tenant) }
       as_tenant do

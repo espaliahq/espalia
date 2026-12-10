@@ -217,7 +217,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       @handler.set_membership(@ada.id, hibob_unit, provider: "hibob", effective_on: "2026-02-01")
     end
 
-    assert_raises(RuntimeError, match: "hibob supplies this") { change_back(latest(hibob_unit)) }
+    assert_raises(RuntimeError, match: "#{HrisConfig.provider_label('hibob')} supplies this") { change_back(latest(hibob_unit)) }
     assert membership(@ada, hibob_unit)
   end
 
