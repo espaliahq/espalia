@@ -455,14 +455,14 @@ for a parent that gave up its structure with a unit retired beneath it in the sa
 while the parent is still retired; and while the history or the structure is rebuilt, as a
 withdrawal's change back is. No part of the retirement can be changed back alone, and nor
 can any other change the same request made to the retired unit, such as renaming it before
-it retired: those come back only with the whole change. A change the request made to
-another unit, such as a rename in the same plan, can be changed back alone, unless it moved
-that unit out from under the retired one or between structures, or declared or withdrew
-the unit's structure. With the whole change it goes back as it would alone, newest first
-after the retirement, needing the same rights; one already changed back alone is passed
-over, and one that can't be changed back refuses the whole change, named. The change back
-runs through `org_graph_change_back_group` with the retirement's cause; no web screen
-reaches a retired unit's activity yet.
+it retired: those come back only with the whole change, as does a unit moved out from under
+it. A change the request made to another unit, such as a rename in the same plan, can be
+changed back alone, unless the request also declared or withdrew any unit's structure
+besides the retirement's own, or moved a unit between structures. With the whole change it
+goes back as it would alone, newest first after the retirement, needing the same rights;
+one already changed back alone is passed over, and one that can't be changed back refuses
+the whole change, named. The change back runs through `org_graph_change_back_group` with
+the retirement's cause; no web screen reaches a retired unit's activity yet.
 
 Every write to a stream holds a lock on it until its transaction ends: the person's stream
 for a membership, the tenant's structure stream for the rest. A change-back takes those
