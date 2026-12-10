@@ -738,6 +738,15 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     assert_empty structure.misplaced_units
   end
 
+  should "refuse a back-dated conversion that would join the structure above the new parent's" do
+    back_dated_move_setup
+    nook = create_unit("Nook", @squad, parent_id: @core)
+    as_tenant { @admin.move_unit(@till, nook, effective_on: @today + 3) }
+
+    error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @hub, effective_on: @today + 2, conversion: { @pod => @stream }) } }
+    assert_equal "Hub's structure begins on #{@today + 5}, so date the change then or later", error.message
+  end
+
   private
 
   # Den sits in Payments's structure and moves to Wing on ended_on; Hub
