@@ -2040,6 +2040,11 @@ class PersonDevelopment::Aggregate
     state[:status] = "cancelled" if state
   end
 
+  on PersonDevelopment::Events::EvidenceRequestClosed do |event|
+    state = @evidence_requests[event.data[:request_id]]
+    state[:status] = "closed" if state
+  end
+
   on PersonDevelopment::Events::CommentPosted do |event|
     @comments[event.data[:comment_id]] = {
       commentable_type: event.data[:commentable_type],
