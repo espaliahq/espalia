@@ -589,6 +589,17 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
 
         assert_equal [ @guild ], @aggregate.leaving_ends.keys
       end
+
+      should "still read every other end after a change-back withdraws one" do
+        guild_end = @aggregate.unpublished_events.find do
+          it.is_a?(OrgGraph::Events::MembershipEnded) && it.data[:unit_id] == @guild
+        end
+        @aggregate.apply(OrgGraph::Events::MembershipSet.new(data: { person_id: @person_id, unit_id: @guild,
+          provider: "espalia", effective_on: "2026-12-15", changed_back_id: guild_end.event_id }))
+
+        assert_equal({ @squad => { ended_on: Date.new(2026, 12, 1), last_change: Date.new(2026, 11, 1) } },
+                     @aggregate.leaving_ends)
+      end
     end
 
     should "hold no end someone made by hand or changed back, even on the leaving date" do
