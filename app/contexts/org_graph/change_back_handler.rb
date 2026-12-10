@@ -204,7 +204,7 @@ class OrgGraph::ChangeBackHandler
     ensure_move_reversible!(move, entries, apart_from:) if move && !structure
 
     entries.each do |entry|
-      if retirements.none? && retired_in_cause.any? { it.cause_id == entry.cause_id && retired_with?(entry, it) }
+      if retirements.none? && retired_in_cause.any? { it.cause_id == entry.cause_id && it.unit_id == entry.unit_id }
         raise whole_refusal(entry.cause_id, WHOLE_RETIREMENT)
       end
       raise whole_structure_refusal(entry.cause_id) if !structure && structure_causes.include?(entry.cause_id)

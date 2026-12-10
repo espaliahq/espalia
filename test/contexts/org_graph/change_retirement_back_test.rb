@@ -482,6 +482,24 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal [ 0.5, 0.5 ], as_tenant { OrgMembership.where(unit_id: @checkout).order(:person_id).pluck(:allocation).map(&:to_f) }
     end
 
+    should "send a change to the retired unit itself to its whole request, and bring it back with the retirement" do
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.rename_unit(@checkout, "Checkout Old", effective_on: @retired_on)
+        planned.retire_unit(@checkout, effective_on: @retired_on)
+      end
+      rename = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitRenamed") }
+
+      as_tenant do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        assert_equal OrgGraph::ChangeBackHandler::WHOLE_RETIREMENT, change_back.refusal(rename)
+        change_back.change_back_group("plan-apply")
+      end
+
+      assert_equal "Checkout", as_tenant { OrgUnit.find(@checkout).name }
+      assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
+    end
+
     should "change back with the retirement a rename made in the same request" do
       platform = rename_with_retirement
 
