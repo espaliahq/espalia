@@ -144,6 +144,27 @@ class OrgGraph::AuthorizationTest < ActiveSupport::TestCase
       assert_equal "Only a tenant admin can choose where a fact or a level comes from", error.message
       assert_empty OrgFactProvider.fields_for("hibob")
     end
+
+    should "refuse an Org Graph editor a level handed over, handed back, or added with a provider, and facts claimed" do
+      editor = structure(context_for(@other, org_graph_editor: true))
+      region = SecureRandom.uuid_v7
+      levels = [ { level_id: region, name: "Region", provider: "hibob" }, { level_id: @department, name: "Department" },
+                 { level_id: @team, name: "Team" } ]
+
+      refusals = [
+        -> { editor.hand_over_level(@team, "hibob", field: "work.team", matches: {}, effective_on: "2026-02-01") },
+        -> { editor.hand_back_level(@team, effective_on: "2026-02-01") },
+        -> { editor.define_taxonomy(levels, effective_on: "2026-02-01") },
+        -> { editor.claim_facts([ "title" ], "hibob", effective_on: "2026-02-01") }
+      ].map { assert_raises(OrgGraph::Authorization::Refused, &it).message }
+
+      assert_equal [ "Only a tenant admin can choose where a fact or a level comes from" ], refusals.uniq
+      assert_equal %w[Department Team], OrgTaxonomyLevel.top_structure.pluck(:name)
+      assert_nil OrgFactProvider.find_by(fact: "title")
+
+      structure(context_for(@other, role: :admin)).define_taxonomy(levels, effective_on: "2026-02-01")
+      assert_equal "hibob", OrgTaxonomyLevel.find(region).provider
+    end
   end
 
   context "the taxonomy" do

@@ -36,9 +36,10 @@ class OrgGraph::StructureCommandHandler
   # @raise [ProjectionVersion::Rebuilding] while the history or the structure is rebuilt
   def define_taxonomy(levels, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
-    authorize_taxonomy!
+    check = -> { names_a_source?(levels) ? authorize_source! : authorize_taxonomy! }
+    check.call
     unless_kinds_rebuilding do
-      with_structure_checked(plan, -> { authorize_taxonomy! }) { |structure| structure.define_taxonomy(levels, **attributed(options, :defined_by_id)) }
+      with_structure_checked(plan, check) { |structure| structure.define_taxonomy(levels, **attributed(options, :defined_by_id)) }
     end
   end
 
@@ -119,18 +120,18 @@ class OrgGraph::StructureCommandHandler
   # @see OrgGraph::StructureAggregate#hand_over_level
   # @raise [ProjectionVersion::Rebuilding] while the history or the structure is rebuilt
   def hand_over_level(level_id, provider, **options)
-    authorize_structure!
+    authorize_source!
     unless_kinds_rebuilding do
-      with_structure_checked(OrgGraph::PlanReference.new, -> { authorize_structure! }) { |structure| structure.hand_over_level(level_id, provider, **attributed(options, :set_by_id)) }
+      with_structure_checked(OrgGraph::PlanReference.new, -> { authorize_source! }) { |structure| structure.hand_over_level(level_id, provider, **attributed(options, :set_by_id)) }
     end
   end
 
   # @see OrgGraph::StructureAggregate#hand_back_level
   # @raise [ProjectionVersion::Rebuilding] while the history or the structure is rebuilt
   def hand_back_level(level_id, **options)
-    authorize_structure!
+    authorize_source!
     unless_kinds_rebuilding do
-      with_structure_checked(OrgGraph::PlanReference.new, -> { authorize_structure! }) { |structure| structure.hand_back_level(level_id, **attributed(options, :set_by_id)) }
+      with_structure_checked(OrgGraph::PlanReference.new, -> { authorize_source! }) { |structure| structure.hand_back_level(level_id, **attributed(options, :set_by_id)) }
     end
   end
 
@@ -144,9 +145,9 @@ class OrgGraph::StructureCommandHandler
   # @see OrgGraph::StructureAggregate#claim_facts
   def claim_facts(facts, provider, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
-    authorize_structure!
+    authorize_source!
     claimed = []
-    with_structure_checked(plan, -> { authorize_structure! }) { |structure| claimed = structure.claim_facts(facts, provider, **attributed(options, :set_by_id)) }
+    with_structure_checked(plan, -> { authorize_source! }) { |structure| claimed = structure.claim_facts(facts, provider, **attributed(options, :set_by_id)) }
     claimed
   end
 
@@ -285,6 +286,10 @@ class OrgGraph::StructureCommandHandler
   end
 
   private
+
+  def names_a_source?(levels)
+    Array(levels).any? { |level| level.to_h.symbolize_keys[:provider].then { it.present? && it != OrgGraph::StructureAggregate::ESPALIA } }
+  end
 
   def move_across_structures(unit_id, parent_id, plan, options)
     with_structure(plan, grouped: true) do |structure|
