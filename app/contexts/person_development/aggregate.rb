@@ -2043,7 +2043,7 @@ class PersonDevelopment::Aggregate
 
   on PersonDevelopment::Events::EvidenceRequestClosed do |event|
     state = @evidence_requests[event.data[:request_id]]
-    state[:status] = "closed" if state
+    state[:status] = "closed" if state&.dig(:status) == "pending"
   end
 
   on PersonDevelopment::Events::CommentPosted do |event|
