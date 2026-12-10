@@ -37,7 +37,7 @@ module OrgGraph::Authorization
   # Runs many commands with one check of the caller: they are reread once,
   # here, and one policy built from that reread answers every check. A right
   # taken away while the block runs isn't seen until it ends. Only a level
-  # handover uses it: its caller must be an admin or an Org Graph editor, and
+  # handover uses it: its caller must be an admin, and
   # it must already hold the structure's lock, in either mode. Removing an
   # owner takes that lock, so it waits for the block. Changing the admin role
   # or the editor grant takes the account grants' lock, and a manager change
