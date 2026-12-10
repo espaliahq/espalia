@@ -57,7 +57,8 @@ class OrgGraph::ChangeBackHandler
   # writing, so a screen offers the button only where it would work. A refusal
   # that depends on the write itself, such as a person who has since left,
   # still surfaces only from {#change_back}; a retirement's request checks
-  # for one here too.
+  # for one here too. What it reads of the entry's whole cause is kept for
+  # the handler's life, which is one page.
   #
   # @param entry [OrgUnitActivity]
   # @return [String, nil] the reason, or nil when it can be changed back
@@ -77,8 +78,8 @@ class OrgGraph::ChangeBackHandler
 
   # A page asks about every part of a retirement, and each part sends it to
   # the whole cause, so a part's read answers each cause once for the
-  # handler's life. A write never takes that answer: it decides under its
-  # locks, and drops it.
+  # handler's life. A write never takes a kept cause refusal: it decides
+  # each cause under its locks, and drops those kept.
   def reading_causes
     outer, @reading_causes = @reading_causes, true
     yield

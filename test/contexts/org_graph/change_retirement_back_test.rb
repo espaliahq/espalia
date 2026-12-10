@@ -878,7 +878,6 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
 
   def checkout_feed = OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@checkout), actor: @admin_context)
 
-  # A repository that tells the block of each person's statuses it reads.
   def counting_statuses(&counted)
     as_tenant { OrgGraph::Repository.new }.tap do |repository|
       read = repository.method(:employment_statuses)
