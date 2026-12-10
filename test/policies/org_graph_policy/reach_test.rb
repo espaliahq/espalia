@@ -296,7 +296,7 @@ class OrgGraphPolicy::ReachTest < ActiveSupport::TestCase
     }.each do |revocation, (context, revoke, restore)|
       changes = cross_structure_changes.merge(provider_changes)
       # An editor is refused a source choice before the lock is taken.
-      changes = changes.slice("the organisation's types defined") if revocation.start_with?("an editor")
+      changes = changes.except(*(provider_changes.keys - [ "the organisation's types defined" ])) if revocation.start_with?("an editor")
       changes.each do |change, command|
         assert_refused_under_the_lock("#{change}, #{revocation}", command, context) { revoke.call(TenantUser.find(context.tenant_user.id)) }
       ensure
