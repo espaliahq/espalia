@@ -83,6 +83,15 @@ class OrgGraphPolicy < ApplicationPolicy
     tenant_admin? || context.org_graph_editor?
   end
 
+  # Mark someone as left, or back. Only an admin may for someone whose
+  # leaving ends an admin's access, since an editor can't change roles.
+  #
+  # @param person [Person]
+  # @return [Boolean]
+  def mark_status?(person)
+    edit_structure? && (tenant_admin? || !person.reaches_admin?)
+  end
+
   # Rename, retire, or name and remove owners.
   #
   # @param unit [OrgUnit, nil] nil for a unit the Org Graph doesn't hold,

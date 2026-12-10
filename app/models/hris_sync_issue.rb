@@ -70,7 +70,7 @@ class HrisSyncIssue < ApplicationRecord
   def self.check_no_admin(today: nil)
     transaction(requires_new: true) do
       today ||= ActsAsTenant.current_tenant.today
-      if TenantUser.exists? && !TenantUser.admitted.where(role: :admin).exists?
+      if TenantUser.exists? && !TenantUser.admitted_admins.exists?
         issue = create_or_find_by!(kind: "no_admin") do
           it.assign_attributes(provider: "espalia", first_seen_on: today, last_seen_on: today)
         end

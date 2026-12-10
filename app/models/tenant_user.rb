@@ -51,6 +51,16 @@ class TenantUser < ApplicationRecord
       .or(where(person_id: Person.unscoped.where(Person::ADMITTED).select(:id)))
   }
 
+  # The admitted admins: the one count a marked leaving and
+  # {HrisSyncIssue.check_no_admin} both use.
+  #
+  # @param leaving [ActiveRecord::Relation, nil] logins whose leaving is being weighed, left out of the count
+  # @return [ActiveRecord::Relation<TenantUser>]
+  def self.admitted_admins(leaving: nil)
+    admins = admitted.where(role: :admin)
+    leaving ? admins.where.not(user_id: leaving).or(admins.where(user_id: nil)) : admins
+  end
+
   validates_uniqueness_to_tenant :user_id
   validates :role, presence: true
   validates :user, presence: true, unless: -> { forgotten_at.present? }
