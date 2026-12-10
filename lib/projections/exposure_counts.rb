@@ -51,10 +51,14 @@ module Projections::ExposureCounts
   private_class_method :tables_of
 
   def self.rows_by_tenant(table)
-    return {} unless ActiveRecord::Base.connection.column_exists?(table, :tenant_id)
+    connection = ActiveRecord::Base.connection
+    key = if connection.column_exists?(table, :tenant_id) then "tenant_id"
+    elsif table == "tenants" then "id"
+    else raise ArgumentError, "#{table} has no tenant_id to count by"
+    end
 
-    ActiveRecord::Base.connection.select_rows(
-      "SELECT tenant_id::text, count(*) FROM #{ActiveRecord::Base.connection.quote_table_name(table)} GROUP BY tenant_id"
+    connection.select_rows(
+      "SELECT #{key}::text, count(*) FROM #{connection.quote_table_name(table)} GROUP BY #{key}"
     ).to_h { |tenant_id, count| [ tenant_id, count.to_i ] }
   end
   private_class_method :rows_by_tenant

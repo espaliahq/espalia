@@ -25,6 +25,20 @@ class Projections::ExposureCountsTest < ActiveSupport::TestCase
     assert_not_nil row.last_event_at
   end
 
+  test "count the tenant's own row in a table it owns without a tenant_id" do
+    ActsAsTenant.with_tenant(@tenant) do
+      ReferenceCurrency.create!(currency: "EUR")
+      save_planning_input!(:pay_bands, PayBand.new(currency: "EUR", period: "year", minimum: 0, midpoint: 60_000, maximum: 70_000)
+                                              .tap { it.match_on(role: create(:framework_role)) })
+    end
+
+    report = Projections::ExposureCounts.call(names: [ "tenant_planning_inputs/tables" ]).fetch("tenant_planning_inputs/tables")
+
+    assert_includes report[:tables], "tenants"
+    assert_equal 1, PayBand.unscoped.where(tenant_id: @tenant.id).count
+    assert_equal 3, report[:tenants].find { it.tenant_id == @tenant.id }.rows
+  end
+
   test "refuse to write while it counts" do
     error = assert_raises(ActiveRecord::StatementInvalid) do
       Projections::ExposureCounts.stub(:report, ->(*) { Tenant.create!(name: "x", slug: "x-#{SecureRandom.hex(3)}") }) do
