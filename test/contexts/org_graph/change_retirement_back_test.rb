@@ -268,6 +268,19 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_empty as_tenant { OrgMembership.where(unit_id: @checkout, person_id: @ada.id) }
     end
 
+    should "refuse a retirement whose member was away since, even when a sync later dates a leaving before it" do
+      cause_id = retirement_cause(@checkout)
+      mark_left(@ada, on: @retired_on + 1)
+      as_tenant do
+        marking.mark_returned(@ada.id, effective_on: @today)
+        @people.leave(@ada.id, provider: "espalia", effective_on: (@start + 1).iso8601)
+        @people.return_to_work(@ada.id, provider: "espalia", effective_on: @today.iso8601)
+      end
+      assert_equal @start + 1, as_tenant { OrgGraph::Repository.new.load_person(@ada.id) }.left_on
+
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
     should "bring back a member who left and returned before the retirement" do
       mark_left(@ada, on: @start + 2)
       as_tenant do

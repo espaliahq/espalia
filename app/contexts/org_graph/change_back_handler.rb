@@ -286,11 +286,18 @@ class OrgGraph::ChangeBackHandler
   end
 
   # A return doesn't clear it: bringing the membership back from its end
-  # would cover the days they were away. Leavings follow returns, so their
-  # latest leaving is the only one that can fall on or after the end.
+  # would cover the days they were away. Every leaving counts, not just the
+  # latest, as a sync may date one before an earlier return. A leaving that
+  # follows another corrects its date, so it replaces it.
   def left_since?(entry)
-    person = @repository.load_person(entry.person_id)
-    person.left? || (person.left_on.present? && person.left_on >= entry.effective_on.to_date)
+    leavings = []
+    status = nil
+    @repository.employment_statuses(entry.person_id).each do |to, on|
+      leavings.pop if to == "left" && status == "left"
+      leavings << on if to == "left"
+      status = to
+    end
+    status == "left" || leavings.compact.any? { it >= entry.effective_on.to_date }
   end
 
   def left_since_refusal(entry, retirements)

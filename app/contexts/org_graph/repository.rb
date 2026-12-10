@@ -8,6 +8,9 @@
 class OrgGraph::Repository
   STREAM_LOCK_KEY = "hashtextextended(?, 0)"
   private_constant :STREAM_LOCK_KEY
+  STATUS_EVENTS = [ OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonJoined,
+                    OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned ].freeze
+  private_constant :STATUS_EVENTS
 
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
   # @param structure_cache [OrgGraph::StructureCache] defaults to the process's cache
@@ -32,6 +35,22 @@ class OrgGraph::Repository
     with_locked_stream(EventStreamNaming.person_stream(person_id), cause_id, sharing:) do |stream|
       @repository.with_aggregate(OrgGraph::PersonAggregate.new, stream) do |person|
         person.within_plan(plan, &block)
+      end
+    end
+  end
+
+  # Each employment status a person's stream records, oldest first, with the
+  # date it took effect: nil for a status recorded without one.
+  #
+  # @param person_id [String] UUID of the person
+  # @return [Array<Array(String, Date)>] [employment_status, effective date] pairs
+  def employment_statuses(person_id)
+    @event_store.read.stream(EventStreamNaming.person_stream(person_id)).of_type(STATUS_EVENTS).map do |event|
+      data = event.data
+      case event
+      when OrgGraph::Events::PersonRecorded then [ data[:employment_status], data[:left_on]&.to_date ]
+      when OrgGraph::Events::PersonLeft then [ "left", data[:effective_on].to_date ]
+      else [ "employed", data[:effective_on].to_date ]
       end
     end
   end
