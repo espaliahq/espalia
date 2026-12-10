@@ -851,7 +851,10 @@ class PersonDevelopment::CommandHandler
   # @param evidence_attributes [Hash] the keyword arguments #record_evidence takes
   def record_evidence_for_request(person_id, framework_id, request_id, evidence_id, responded_by_id:, **evidence_attributes)
     Person.transaction do
-      hold_person_asked(responded_by_id, person_id)
+      if hold_person_asked(evidence_attributes.fetch(:author_id, responded_by_id), person_id)
+        raise PersonDevelopment::Aggregate::CommandError, EvidenceRequest::CLOSED_REFUSAL
+      end
+
       @repository.with_person_development(person_id, framework_id) do |aggregate|
         aggregate.record_evidence(evidence_id, request_id: request_id,
           **evidence_attributes_for(person_id, **evidence_attributes))
@@ -971,8 +974,9 @@ class PersonDevelopment::CommandHandler
   # Holds the person asked's row FOR KEY SHARE before the subject's, the
   # order their erase takes them in, so a request or an answer waits for the
   # erase or commits before it closes the request
-  # ([#764](https://github.com/espaliahq/espalia/issues/764)). An answer's
-  # evidence row would otherwise take the same lock after the stream's.
+  # ([#764](https://github.com/espaliahq/espalia/issues/764)). An answer
+  # holds its author, whose row the evidence row's key would otherwise lock
+  # after the stream.
   # Asking the subject themselves takes only the subject's lock.
   #
   # @return [Time, nil, false] when the person asked was forgotten

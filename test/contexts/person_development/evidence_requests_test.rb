@@ -291,15 +291,32 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
         .of_type(PersonDevelopment::Events::EvidenceRequestClosed).to_a
     end
 
-    should "leave a request asking the person about themselves to their own erase" do
+    should "leave a request asking the person about themselves to their own erase, which closes it in the table" do
       id = SecureRandom.uuid_v7
       @handler.request_evidence(@assessee.id, @framework_id, id, requested_by_id: @requestee.id,
         requestee_person_id: @assessee.id, capability_stable_id: @cap, level_ordinal: 3, message: "Add more please")
 
       assert_equal 0, PersonDevelopment::SyncHandlers::ForgottenRequesteeSync.close_requests_to(@assessee.id)
       assert_equal "pending", EvidenceRequest.find(id).status
+
+      forget(@assessee)
+
+      assert_equal "closed", EvidenceRequest.find(id).status
       assert_empty event_store.read.stream(EventStreamNaming.person_development_stream(@assessee.id, @framework_id))
         .of_type(PersonDevelopment::Events::EvidenceRequestClosed).to_a
+    end
+
+    should "refuse an answer by a forgotten person to a request still pending to them, with the closed wording" do
+      id = request!
+      @requestee.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+
+      error = assert_raises(PersonDevelopment::Aggregate::CommandError) do
+        @handler.record_evidence_for_request(@assessee.id, @framework_id, id, SecureRandom.uuid_v7,
+          responded_by_id: @requestee.id, capability_stable_id: @cap, level_ordinal: 3, source: "peer",
+          evidence_type: "peer_feedback", content: "Shipped it", author_id: @requestee.id, valence: "demonstrated")
+      end
+      assert_equal EvidenceRequest::CLOSED_REFUSAL, error.message
+      assert_equal "pending", EvidenceRequest.find(id).status
     end
 
     should "refuse a request to a forgotten person about themselves as any write about them" do
