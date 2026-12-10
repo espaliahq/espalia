@@ -55,7 +55,9 @@ class OrgGraph::ActivityFeed
     def changeable? = refusal.nil?
 
     # A unit's own structure changes back whole, even when it retyped no unit.
-    def self.whole_cause?(parts, unit_count) = parts.many? || unit_count > 1 || parts.first.entry.subject == "structure"
+    def self.whole_cause?(parts, unit_count)
+      parts.many? || unit_count > 1 || parts.first.entry.subject == "structure" || parts.first.entry.event_type == "UnitRetired"
+    end
 
     # @return [Boolean] whether changing it back goes through its whole cause
     def whole_cause? = self.class.whole_cause?(parts, unit_count)

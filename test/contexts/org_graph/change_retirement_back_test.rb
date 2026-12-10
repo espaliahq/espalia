@@ -99,6 +99,15 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     end
   end
 
+  should "offer the whole change back of an empty unit's retirement in its activity" do
+    cause_id = retirement_cause(@checkout)
+
+    item = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@checkout), actor: @admin_context).items.find { it.group.cause_id == cause_id } }
+
+    assert item.whole_cause?
+    assert item.changeable?, item.refusal
+  end
+
   should "refuse a unit that isn't retired, or a retirement that isn't its latest" do
     retirement_id = retire(@checkout)
     reinstate(@checkout, retirement_id)
