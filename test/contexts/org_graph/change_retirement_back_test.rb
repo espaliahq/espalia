@@ -464,6 +464,24 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal [ 0.5 ], as_tenant { OrgMembership.where(unit_id: platform, person_id: @ada.id).pluck(:allocation).map(&:to_f) }
     end
 
+    should "change back a member of the retired unit ended and set again earlier in the same request" do
+      as_tenant do
+        planned = OrgGraph::CommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.end_membership(@ada.id, @checkout, provider: "espalia", effective_on: @retired_on.iso8601)
+        planned.set_membership(@ada.id, @checkout, provider: "espalia", effective_on: @retired_on.iso8601, allocation: 0.8)
+        OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+                                         .retire_unit(@checkout, effective_on: @retired_on)
+      end
+
+      as_tenant do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        assert_nil change_back.group_refusal("plan-apply")
+        change_back.change_back_group("plan-apply")
+      end
+
+      assert_equal [ 0.5, 0.5 ], as_tenant { OrgMembership.where(unit_id: @checkout).order(:person_id).pluck(:allocation).map(&:to_f) }
+    end
+
     should "change back with the retirement a rename made in the same request" do
       platform = rename_with_retirement
 

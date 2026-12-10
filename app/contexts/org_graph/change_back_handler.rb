@@ -122,15 +122,15 @@ class OrgGraph::ChangeBackHandler
 
   # The entries whose inverse is issued directly: the units a retirement
   # ended, each parent before its children, which bring back their structures,
-  # then the members it ended, then the rest of its request in the order it
-  # would change back alone; a structure's own or a move between structures,
-  # which sends the units it retyped back as well; or else each one.
+  # then the rest of its request newest first, as it would change back alone;
+  # a structure's own or a move between structures, which sends the units it
+  # retyped back as well; or else each one.
   def inverted(entries)
     retirements = entries.select { it.event_type == "UnitRetired" }
     if retirements.any?
       return retirements.sort_by { depth(unit_for(it.unit_id)) } +
-             (entries - alongside(entries, retirements)).select { it.event_type == "MembershipEnded" } +
-             alongside(entries, retirements).uniq(&:event_id)
+             entries.reject { |entry| entry.event_type != "MembershipEnded" && retirements.any? { retired_with?(entry, it) } }
+                    .uniq(&:event_id)
     end
 
     structure = entries.select { it.subject == "structure" }
