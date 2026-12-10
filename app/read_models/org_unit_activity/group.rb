@@ -106,6 +106,7 @@ class OrgUnitActivity::Group
       owners_phrase("removed", types["UnitOwnerRemoved"]),
       structure_phrase,
       ("retired the unit" if types["UnitRetired"]),
+      ("brought the unit back" if types["UnitReinstated"]),
       editors_phrase("made", types["OrgGraphEditorAdded"]),
       editors_phrase("removed", types["OrgGraphEditorRemoved"]),
       statuses_phrase("left", types["PersonLeft"]),
