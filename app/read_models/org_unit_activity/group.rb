@@ -10,7 +10,7 @@
 class OrgUnitActivity::Group
   MEMBERSHIP_PHRASES = {
     moved_in: "moved %s in", moved_out: "moved %s out", added: "added %s",
-    changed: "changed the terms of %s", removed: "removed %s"
+    changed: "changed the terms of %s", removed: "removed %s", end_moved: "moved the last day of %s"
   }.freeze
   private_constant :MEMBERSHIP_PHRASES
 
@@ -81,6 +81,7 @@ class OrgUnitActivity::Group
     when "MembershipMoved" then part.after ? :moved_in : :moved_out
     when "MembershipSet" then membership_set_change(part)
     when "MembershipEnded" then :removed
+    when "MembershipEndMoved" then :end_moved
     end
   end
 
