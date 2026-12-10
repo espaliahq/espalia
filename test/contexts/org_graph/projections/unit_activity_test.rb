@@ -274,6 +274,51 @@ class OrgGraph::Projections::UnitActivityTest < ActiveSupport::TestCase
     end
   end
 
+  context "a membership end that moves" do
+    setup do
+      as_tenant do
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, allocation: 1.0)
+        @handler.leave(@ada.id, provider: "espalia", effective_on: "2026-04-30")
+        Rails.configuration.event_store.publish(
+          OrgGraph::Events::MembershipEndMoved.new(data: { person_id: @ada.id, unit_id: @payments, provider: "espalia",
+                                                           effective_on: "2026-05-31", was_on: "2026-04-30" },
+                                                   metadata: { tenant_id: @tenant.id }),
+          stream_name: EventStreamNaming.person_stream(@ada.id)
+        )
+      end
+    end
+
+    should "record the move as the membership's latest change, which can't be changed back" do
+      moved, ended = feed(@payments)
+
+      assert_equal %w[MembershipEndMoved MembershipEnded], [ moved.event_type, ended.event_type ]
+      assert_equal [ "membership:#{@ada.id}", @ada.id, Date.new(2026, 5, 31), nil, nil ],
+                   [ moved.subject, moved.person_id, moved.effective_on, moved.before, moved.after ]
+      assert_not moved.reversible?
+      assert_not ended.latest?
+    end
+
+    should "say what moved, in a group and in the feed" do
+      items = as_tenant do
+        admin = create(:tenant_user, tenant: @tenant, role: :admin, person: @lead)
+        reader = AuthorizationContext.new(user: admin.user, tenant_user: admin, person: @lead)
+        OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@payments), actor: reader).items
+      end
+
+      assert_equal "moved the last day of 1 person", items.first.group.summary
+      assert_equal "Moved #{@ada.name}'s last day to 31 May 2026", items.first.parts.first.description
+    end
+
+    should "keep the entries across reset! + replay" do
+      before = snapshot_read_models(OrgGraph::Projections::UnitActivity, @tenant)
+
+      OrgGraph::Projections::UnitActivity.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: OrgGraph::Projections::UnitActivity, tenant: @tenant)
+
+      assert_equal before, snapshot_read_models(OrgGraph::Projections::UnitActivity, @tenant)
+    end
+  end
+
   context "rebuild contract" do
     should "reset! + replay produce identical read-model state, including the stable ids" do
       travel_to START + 3.days

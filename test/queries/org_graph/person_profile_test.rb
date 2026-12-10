@@ -91,6 +91,21 @@ class OrgGraph::PersonProfileTest < ActiveSupport::TestCase
     assert_equal Date.new(2026, 3, 2), changes.keys.grep(/\AJoined Payments/).then { changes.fetch(it.first).effective_on }
   end
 
+  should "date a membership end that moved on its new last day" do
+    brook = @org[:brook]
+    as_tenant do
+      @handler.leave(brook.id, provider: "espalia", effective_on: "2026-03-02")
+      Rails.configuration.event_store.publish(
+        OrgGraph::Events::MembershipEndMoved.new(data: { person_id: brook.id, unit_id: @org[:platform], provider: "espalia",
+                                                         effective_on: "2026-03-10", was_on: "2026-03-02" },
+                                                 metadata: { tenant_id: @tenant.id }),
+        stream_name: EventStreamNaming.person_stream(brook.id)
+      )
+    end
+
+    assert_equal Date.new(2026, 3, 10), profile(brook).history.find { it.summary == "Left Platform" }.effective_on
+  end
+
   should "write nothing for a change that changes nothing" do
     as_tenant do
       @handler.set_membership(@org[:brook].id, @org[:checkout], allocation: 0.5, role: "Tech lead", provider: "espalia", effective_on: "2026-02-01")
