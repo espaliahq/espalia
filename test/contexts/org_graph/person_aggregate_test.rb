@@ -591,6 +591,16 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
       end
     end
 
+    should "hold no end someone made by hand or changed back, even on the leaving date" do
+      @aggregate.set_membership(@squad, provider: "espalia", effective_on: "2026-11-01")
+      @aggregate.set_membership(@guild, provider: "espalia", effective_on: "2026-11-01")
+      @aggregate.leave(provider: "hibob", effective_on: "2026-12-01")
+      @aggregate.end_membership(@squad, provider: "espalia", effective_on: "2026-12-01", ended_by_id: SecureRandom.uuid_v7)
+      @aggregate.end_membership(@guild, provider: "espalia", effective_on: "2026-12-01", changed_back_id: SecureRandom.uuid_v7)
+
+      assert_empty @aggregate.leaving_ends
+    end
+
     should "hold no end made before the leaving" do
       @aggregate.set_membership(@squad, provider: "espalia", effective_on: "2026-11-01")
       @aggregate.end_membership(@squad, provider: "espalia", effective_on: "2026-11-20")

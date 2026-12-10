@@ -683,9 +683,9 @@ class OrgGraph::PersonAggregate
   end
 
   # The ends a leaving made: what end_memberships writes while the person has
-  # left, on the leaving date or the membership's last change if later. Any
-  # other change to that unit, or a return, drops it, as the end is no longer
-  # the leaving's alone.
+  # left, with no actor and no change-back, on the leaving date or the
+  # membership's last change if later. Any other change to that unit, or a
+  # return, drops it, as the end is no longer the leaving's alone.
   def note_leaving_end(event, held)
     return if event.is_a?(OrgGraph::Events::MembershipEndMoved)
 
@@ -694,8 +694,10 @@ class OrgGraph::PersonAggregate
   end
 
   def leaving_end?(event, held)
+    data = event.data
+    on = data[:effective_on].to_s
     event.is_a?(OrgGraph::Events::MembershipEnded) && @employment_status == "left" && held &&
-      !@memberships.key?(event.data[:unit_id]) &&
-      event.data[:effective_on].to_s == [ @left_on.to_s, held[:changed_on].to_s ].max
+      data.values_at(:ended_by_id, :changed_back_id).none? && @membership_ends[data[:unit_id]] == on &&
+      on == [ @left_on.to_s, held[:changed_on].to_s ].max
   end
 end
