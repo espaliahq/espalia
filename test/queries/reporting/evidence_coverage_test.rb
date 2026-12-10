@@ -138,6 +138,13 @@ class Reporting::EvidenceCoverageTest < ActiveSupport::TestCase
       assert_equal metrics.requests_sent, parts
     end
 
+    should "leave out a closed request about a participant still here, closed because the person asked was forgotten" do
+      request(person: @first, status: "closed", requestee: @gone)
+      metrics = result.metrics
+      assert_equal 1, metrics.requests_sent
+      assert_equal 0, metrics.request_fulfillment_pct
+    end
+
     should "keep their group's head count and leave its other figures at zero" do
       group = result.groups[:manager].find { |row| row.key == @other_manager.id }
       assert_equal 1, group.metrics.participant_count

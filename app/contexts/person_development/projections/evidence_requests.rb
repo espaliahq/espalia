@@ -12,6 +12,9 @@
 # {PersonDevelopment::ForgottenSubject} refuses every write on a forgotten
 # person, so the two never disagree about a write
 # ([#627](https://github.com/espaliahq/espalia/issues/627)).
+#
+# A request to a forgotten person closes on its own stream instead, through
+# `EvidenceRequestClosed` ([#764](https://github.com/espaliahq/espalia/issues/764)).
 class PersonDevelopment::Projections::EvidenceRequests
   # Stable identifier; natural key in `projection_versions.name`.
   PROJECTION_NAME = "person_development/evidence_requests"

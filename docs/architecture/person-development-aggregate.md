@@ -515,6 +515,8 @@ All evidence for a person. Updated synchronously.
 # closed: the person the request was about has been forgotten
 # (https://github.com/espaliahq/espalia/issues/627); no event
 # on their stream records it, so every write on the request is refused.
+# Or the person asked has been forgotten: EvidenceRequestClosed on the
+# stream records it (https://github.com/espaliahq/espalia/issues/764).
 # Cycle attribution is not changed by later evidence-link events.
 ```
 

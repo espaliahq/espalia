@@ -313,6 +313,29 @@ class EvidenceHubSystemTest < ApplicationSystemTestCase
     end
   end
 
+  { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |width, size|
+    should "show the requester what they asked once the person asked is forgotten, on #{width}" do
+      page.driver.browser.manage.window.resize_to(*size)
+      request_id = make_request!
+      ActsAsTenant.with_tenant(@tenant) do
+        PersonDevelopment::CommandHandler.new.close_evidence_request_for_forgotten_requestee(@report.id, @framework_id,
+          request_id, requestee_person_id: @peer.id)
+        @peer.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      end
+
+      sign_in_as(@report_user)
+      visit evidence_conversation_path(@peer.id)
+      within("##{EvidenceRequest.dom_id(request_id)}") do
+        assert_text "Pairing notes?"
+        assert_text "The person asked can no longer answer."
+        assert_no_text "Waiting on"
+        assert_no_button
+        assert_no_link "Cancel request"
+      end
+      assert_no_sideways_overflow
+    end
+  end
+
   should "offer the requester Cancel but no Nudge once the person asked is forgotten" do
     request_id = make_request!
     ActsAsTenant.with_tenant(@tenant) do
