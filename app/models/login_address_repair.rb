@@ -122,7 +122,7 @@ class LoginAddressRepair
   # with no person; the other admins count only when admitted.
   def leaves_no_admin?(login)
     TenantUser.where(user_id: login.id, role: :admin).pluck(:tenant_id).any? do |tenant_id|
-      TenantUser.admitted.where(tenant_id:, role: :admin).where.not(user_id: login.id).includes(:user)
+      TenantUser.admitted_admins.where(tenant_id:).where.not(user_id: login.id).includes(:user)
         .none? { usable?(it.user) }
     end
   end

@@ -26,7 +26,6 @@ class TenantTodayGuardTest < ActiveSupport::TestCase
     app/operations/operations/org_graph/confirm_fact.rb
     app/operations/operations/org_graph/set_fact_provider.rb
     app/queries/org_graph/date_comparison.rb
-    app/queries/org_graph/person_profile.rb
     app/queries/team_planning/attention.rb
     app/read_models/org_leaver.rb
     app/views/evidence/conversation_chrome.rb
