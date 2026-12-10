@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 # Refuses a write to the development stream of a person who has been
-# forgotten. Only the subject counts: feedback a forgotten author wrote about
-# a live person stays writable.
+# forgotten. Only the subject is refused: feedback a forgotten author wrote
+# about a live person stays writable. A request and an answer also hold the
+# person asked, and a request its requester, before the subject, as the erase
+# takes them (PersonDevelopment::CommandHandler#hold_person_asked).
 #
 # It holds the person's row FOR KEY SHARE to the commit. An erase takes that
 # row FOR UPDATE before it writes `forgotten_at`, so it either commits first
@@ -30,7 +32,8 @@ module PersonDevelopment::ForgottenSubject
   end
 
   # Takes the same lock without refusing, for a caller that must lock before
-  # it authorises. Its first write refuses as usual.
+  # it authorises, or that locks a person other than the subject. Its first
+  # write refuses as usual.
   #
   # @param person_id [String]
   # @return [Time, nil] when the person was forgotten

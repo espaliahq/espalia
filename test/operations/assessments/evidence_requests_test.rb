@@ -217,6 +217,17 @@ class Operations::Assessments::EvidenceRequestsTest < ActiveSupport::TestCase
       end
     end
 
+    should "leave out a request closed because the person asked was forgotten, with or without about" do
+      request!
+      ActsAsTenant.with_tenant(@tenant) do
+        @peer.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+        PersonDevelopment::SyncHandlers::ForgottenRequesteeSync.close_requests_to(@peer.id)
+
+        assert_empty Operations::Assessments::EvidenceRequestsList.call(context: @report_ctx, params: {})[:outgoing]
+        assert_empty Operations::Assessments::EvidenceRequestsList.call(context: @report_ctx, params: { about: @report.id })[:outgoing]
+      end
+    end
+
     should "surface due date and reminder state" do
       due = 5.days.from_now
       result = request!(due_at: due.iso8601)

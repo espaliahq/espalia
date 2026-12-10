@@ -1253,7 +1253,8 @@ class PersonDevelopment::Aggregate
   #
   # A cell-scoped ask for peer evidence. The requester is the assessee or
   # someone in their manager chain (enforced by policy); the requestee is any
-  # other person. Lifecycle: pending → responded | declined | cancelled.
+  # other person. Lifecycle: pending → responded | declined | cancelled | closed
+  # (the person asked was forgotten).
 
   # Ask a colleague for evidence about a specific (capability, level) cell.
   #
@@ -1359,6 +1360,24 @@ class PersonDevelopment::Aggregate
       request_id: request_id,
       cancelled_by_id: cancelled_by_id
     }))
+  end
+
+  # Close a request whose requestee was forgotten. A request that is no
+  # longer pending, or no longer asks that person, is left as it is: the
+  # erase that calls this must never fail on a request answered first.
+  #
+  # @param request_id [String]
+  # @param requestee_person_id [String] the person forgotten
+  # @return [Boolean] whether the request closed
+  def close_evidence_request_for_forgotten_requestee(request_id, requestee_person_id:)
+    state = @evidence_requests[request_id]
+    return false unless state && state[:status] == "pending" && state[:requestee_person_id] == requestee_person_id
+
+    apply(PersonDevelopment::Events::EvidenceRequestClosed.new(data: {
+      request_id: request_id,
+      reason: "requestee_forgotten"
+    }))
+    true
   end
 
   # ── Comments ──

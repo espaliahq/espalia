@@ -248,6 +248,13 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
     person.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
   end
 
+  def close!(id, requestee: @requestee)
+    @handler.close_evidence_request_for_forgotten_requestee(@assessee.id, @framework_id, id,
+      requestee_person_id: requestee.id)
+  end
+
+  def event_store = Rails.configuration.event_store
+
   def reconcile = PersonDevelopment::Projections::EvidenceRequests::ForgottenReconciliation.new(@tenant).call
 
   def statuses = EvidenceRequest.order(:requested_at, :id).pluck(:id, :status).to_h
@@ -263,11 +270,62 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
       assert_equal({ pending_id => "closed", declined_id => "declined" }, statuses)
     end
 
-    should "leave a request open when only the person asked is forgotten" do
+    should "close a request to the person asked on its own stream, keeping what was asked" do
       id = request!
       forget(@requestee)
 
+      request = EvidenceRequest.find(id)
+      assert_equal "closed", request.status
+      assert_equal "Please help", request.message
+      assert_equal %w[requestee_forgotten], event_store.read.stream(EventStreamNaming.person_development_stream(@assessee.id, @framework_id))
+        .of_type(PersonDevelopment::Events::EvidenceRequestClosed).map { it.data[:reason] }
+    end
+
+    should "leave a request to the person asked alone when the person it's about is forgotten too" do
+      id = request!
+      forget(@assessee)
+      forget(@requestee)
+
+      assert_equal "closed", EvidenceRequest.find(id).status
+      assert_empty event_store.read.stream(EventStreamNaming.person_development_stream(@assessee.id, @framework_id))
+        .of_type(PersonDevelopment::Events::EvidenceRequestClosed).to_a
+    end
+
+    should "leave a request asking the person about themselves to their own erase, which closes it in the table" do
+      id = SecureRandom.uuid_v7
+      @handler.request_evidence(@assessee.id, @framework_id, id, requested_by_id: @requestee.id,
+        requestee_person_id: @assessee.id, capability_stable_id: @cap, level_ordinal: 3, message: "Add more please")
+
+      assert_equal 0, PersonDevelopment::SyncHandlers::ForgottenRequesteeSync.close_requests_to(@assessee.id)
       assert_equal "pending", EvidenceRequest.find(id).status
+
+      forget(@assessee)
+
+      assert_equal "closed", EvidenceRequest.find(id).status
+      assert_empty event_store.read.stream(EventStreamNaming.person_development_stream(@assessee.id, @framework_id))
+        .of_type(PersonDevelopment::Events::EvidenceRequestClosed).to_a
+    end
+
+    should "refuse an answer by a forgotten person to a request still pending to them, with the closed wording" do
+      id = request!
+      @requestee.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+
+      error = assert_raises(PersonDevelopment::Aggregate::CommandError) do
+        @handler.record_evidence_for_request(@assessee.id, @framework_id, id, SecureRandom.uuid_v7,
+          responded_by_id: @requestee.id, capability_stable_id: @cap, level_ordinal: 3, source: "peer",
+          evidence_type: "peer_feedback", content: "Shipped it", author_id: @requestee.id, valence: "demonstrated")
+      end
+      assert_equal EvidenceRequest::CLOSED_REFUSAL, error.message
+      assert_equal "pending", EvidenceRequest.find(id).status
+    end
+
+    should "refuse a request to a forgotten person about themselves as any write about them" do
+      @assessee.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+
+      assert_raises(PersonDevelopment::ForgottenSubject::Forgotten) do
+        @handler.request_evidence(@assessee.id, @framework_id, SecureRandom.uuid_v7, requested_by_id: @requestee.id,
+          requestee_person_id: @assessee.id, capability_stable_id: @cap, level_ordinal: 3)
+      end
     end
 
     should "close only the forgetting tenant's rows" do
@@ -293,6 +351,48 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
 
       assert_equal before, snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
       assert_equal %w[cancelled closed], statuses.values.sort
+    end
+  end
+
+  context "closing a request whose requestee was forgotten" do
+    should "close it and keep what was asked" do
+      id = request!
+
+      assert close!(id)
+      request = EvidenceRequest.find(id)
+      assert_equal "closed", request.status
+      assert_equal "Please help", request.message
+    end
+
+    should "refuse an answer once it is closed" do
+      id = request!
+      close!(id)
+
+      assert_raises(PersonDevelopment::Aggregate::CommandError) do
+        @handler.decline_evidence_request(@assessee.id, @framework_id, id, declined_by_id: @requestee.id)
+      end
+    end
+
+    should "skip a request settled first, or one asking someone else" do
+      declined = request!
+      @handler.decline_evidence_request(@assessee.id, @framework_id, declined, declined_by_id: @requestee.id)
+      someone_else = request!(requestee: create(:person, tenant: @tenant))
+
+      assert_not close!(declined)
+      assert_not close!(someone_else)
+      assert_not close!(SecureRandom.uuid_v7)
+      assert_equal %w[declined pending], statuses.values.sort
+    end
+
+    should "close it again on a rebuild" do
+      close!(request!)
+      before = snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
+
+      PersonDevelopment::Projections::EvidenceRequests.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: PersonDevelopment::Projections::EvidenceRequests, tenant: @tenant)
+
+      assert_equal before, snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
+      assert_equal %w[closed], statuses.values
     end
   end
 

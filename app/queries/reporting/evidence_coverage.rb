@@ -196,7 +196,7 @@ class Reporting::EvidenceCoverage
         withdrawn_ids: items.filter_map { |item| item.id if item.link_status == "withdrawn" }.to_set,
         feedback_directions: active.map { |item| reporting_direction(item) },
         provided_origins: active.map { |item| Reporting::OriginLabels.key_for(item.origin_system, imported: item.origin_imported) }.tally,
-        request_statuses: requests_by_person.fetch(enrollment.person_id, []).map(&:status)
+        request_statuses: requests_by_person.fetch(enrollment.person_id, []).map(&:status).excluding("closed")
       )
     end
   end
