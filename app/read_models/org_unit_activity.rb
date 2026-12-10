@@ -67,9 +67,21 @@ class OrgUnitActivity < ApplicationRecord
   # @param per_page [Integer] groups per page
   # @return [Array<OrgUnitActivity::Group>]
   def self.feed(unit_id, page: 1, per_page: 25)
-    causes = latest_causes(unit_id).offset((page.to_i.clamp(1..) - 1) * per_page).limit(per_page).pluck(:cause_id)
-    groups(unit_id, causes)
+    one_snapshot do
+      causes = latest_causes(unit_id).offset((page.to_i.clamp(1..) - 1) * per_page).limit(per_page).pluck(:cause_id)
+      groups(unit_id, causes)
+    end
   end
+
+  # Reads the page's causes and their entries from one snapshot, so a rebuild
+  # committing between them can't split a group. A transaction already open
+  # has its own isolation, which can't change.
+  def self.one_snapshot(&)
+    return yield if connection.transaction_open?
+
+    transaction(isolation: :repeatable_read, &)
+  end
+  private_class_method :one_snapshot
 
   # A unit's causes, newest first by each one's latest entry, to pluck from.
   #
