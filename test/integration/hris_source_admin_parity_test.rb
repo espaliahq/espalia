@@ -65,7 +65,8 @@ class HrisSourceAdminParityTest < ActionDispatch::IntegrationTest
     %w[org_graph_set_fact_provider org_graph_set_level_provider].zip([ fact_params, level_params ]).each do |tool, arguments|
       approval = ask_over_mcp(account, tool, arguments)
       post approve_mcp_approval_path(approval)
-      assert_not_equal "approved", approval.reload.status, tool
+      assert_equal "You are not authorized to perform this operation.", flash[:alert], tool
+      assert_equal "pending", approval.reload.status, tool
     end
   end
 
