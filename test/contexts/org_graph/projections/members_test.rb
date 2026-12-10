@@ -101,6 +101,22 @@ class OrgGraph::Projections::MembersTest < ActiveSupport::TestCase
     end
   end
 
+  should "leave everyone's memberships as they are when an ended one's last day moves" do
+    as_tenant do
+      @handler.leave(@ada.id, provider: "espalia", effective_on: "2026-04-30")
+      before = OrgMembership.order(:id).map(&:attributes)
+
+      Rails.configuration.event_store.publish(
+        OrgGraph::Events::MembershipEndMoved.new(data: { person_id: @ada.id, unit_id: @payments, provider: "espalia",
+                                                         effective_on: "2026-05-31", was_on: "2026-04-30" },
+                                                 metadata: { tenant_id: @tenant.id }),
+        stream_name: EventStreamNaming.person_stream(@ada.id)
+      )
+
+      assert_equal before, OrgMembership.order(:id).map(&:attributes)
+    end
+  end
+
   context "rebuild contract" do
     should "reset! + replay produce identical read-model state, including the stable ids" do
       as_tenant do
