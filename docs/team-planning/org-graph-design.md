@@ -635,12 +635,13 @@ marked it. The handler refuses:
 - an editor marking someone whose leaving would end an admin's access, admitted or not.
   Only a tenant admin can. `Person#reaches_admin?` reads the same logins the last-admin check
   counts. The operations check it before reading anything else about the person, once the
-  caller holds the base right, and the handler checks it again under its lock;
+  caller holds the base right, and the handler checks it again under its lock, and once more
+  after the marking is written, under the lock a role change holds, with the person read afresh;
 - a leaving that would leave the tenant with no admitted admin, counted as
   `HrisSyncIssue.check_no_admin` counts them, inside the leaving's transaction. Marked
   leavings and returns take turns on one lock per tenant, so each sees the last one's ending.
   Every leaving of someone active checks again once it is written, under the lock a role change
-  holds while it counts admins, so the two see each other. A sync can still
+  holds while it counts admins and with the person read afresh, so the two see each other. A sync can still
   land beside one, so the leaving then runs `check_no_admin` itself and raises the issue if no
   admin remains;
 - a date after today, before they started, or early enough that they would already be due

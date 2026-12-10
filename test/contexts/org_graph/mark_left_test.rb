@@ -41,6 +41,18 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
     assert_equal @editor.person.id, last_status_event(:brook).data[:marked_by_id]
   end
 
+  should "let an editor and an admin each mark an ordinary member as left, and back" do
+    [ @editor, @admin ].each do |actor|
+      member = in_tenant { create(:person, tenant: @tenant) }
+      mark_left_as(actor, member.id, effective_on: Date.current - 2)
+      assert_equal "inactive", member.reload.status
+
+      mark_returned_as(actor, member.id, effective_on: Date.current)
+      assert_equal "active", member.reload.status
+      assert_equal [ actor.person.id ] * 2, status_events_of(member).map { it.data[:marked_by_id] }
+    end
+  end
+
   should "write nothing when they already left on that date, and move the date when it differs" do
     mark_left(:brook, on: Date.current - 3)
     assert_no_difference -> { status_events(:brook).count } do

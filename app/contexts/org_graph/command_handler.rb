@@ -424,9 +424,10 @@ class OrgGraph::CommandHandler
   private_constant :ESPALIA
 
   # The ending each marking writes reaches the last-admin check of the next,
-  # as the markings take turns. Every leaving of someone active checks again
-  # once it is written, under the lock a role change holds while it counts
-  # admins, so whichever commits second sees the other. A sync or a
+  # as the markings take turns. Every marking checks the right to make it
+  # again once it is written, and every leaving of someone active checks the
+  # admins again, under the lock a role change holds while it counts admins,
+  # so whichever commits second sees the other. A sync or a
   # forgetting can still land beside one, so the same check a sync runs then
   # raises the no-admin issue rather than leaving it unseen.
   #
@@ -445,16 +446,16 @@ class OrgGraph::CommandHandler
       ProjectionVersion.unless_rebuilding(OrgGraph::Projections::PeopleColumns::PROJECTION_NAME) do
         lock_markings
         marked = nil
-        leaver = nil
+        was_active = false
         with_facts(person_id, OrgGraph::PlanReference.new, ESPALIA, :employment_status) do |person|
           row = Person.find_by(id: person_id) or raise "Person not found"
           raise "This person has been forgotten" if person.forgotten? || row.forgotten?
           with_actor_reread { authorize_marking!(row) }
 
-          leaver = row if leaving && row.status == "active"
+          was_active = row.status == "active"
           marked = yield person, row
         end
-        refuse_leaving_no_admin!(leaver) if leaver
+        recheck_under_grants!(person_id, leaving: leaving && was_active)
         HrisSyncIssue.check_no_admin
         marked
       end
@@ -470,13 +471,18 @@ class OrgGraph::CommandHandler
   end
 
   # The grants lock comes after the person's stream, row and logins in the
-  # lock order, so it is taken once the leaving is written. Both reads start
-  # after the lock is granted, so they see a role change that committed while
-  # this waited, and the count includes this leaving's own ending. A tenant a
-  # sync has already left with no admin can still mark its members as left.
-  def refuse_leaving_no_admin!(leaver)
+  # lock order, so it is taken once the marking is written. Every read here
+  # starts after the lock is granted, so it sees a role change that committed
+  # while this waited, and the person as the write left them. Authorization
+  # never reads the person's status, so the write doesn't change its answer.
+  # A tenant a sync has already left with no admin can still mark its
+  # members as left.
+  def recheck_under_grants!(person_id, leaving:)
     AccountGrants::Repository.new.hold
-    return unless leaver.reaches_admin?
+    row = Person.uncached { Person.find(person_id) }
+    with_actor_reread { authorize_marking!(row) }
+    return unless leaving && row.reaches_admin?
+
     raise "This would leave the organisation with no admin. Make someone else an admin first" unless TenantUser.uncached { TenantUser.admitted_admins.exists? }
   end
 
