@@ -10,6 +10,8 @@ module Operations::OrgGraph::SourceSupport
 
   # Rescues exactly the classes in REFUSALS, for a `rescue` clause.
   module Refusal
+    # @param error [Exception]
+    # @return [Boolean] whether the error's class is one of REFUSALS
     def self.===(error) = REFUSALS.include?(error.class)
   end
 

@@ -39,11 +39,9 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
     event_store.read.to_a.select { |event| event.metadata[:correlation_id] == cause }.map { |event| event.class.name.demodulize }
   end
 
-  # A guard's refusal and two bugs whose classes descend from a guard's.
   GUARD = -> { RuntimeError.new("Platform is retired") }
   BUGS = [ -> { FrozenError.new("can't modify frozen Hash: {secret: 1}") }, -> { Class.new(ArgumentError).new("an id: hb-1") } ].freeze
 
-  # Runs the block with a structure handler whose succession raises the error.
   def with_succession_raising(error, &)
     handler = Object.new
     handler.define_singleton_method(:create_unit) { |*, **| nil }
@@ -51,8 +49,6 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
     OrgGraph::StructureCommandHandler.stub(:new, handler, &)
   end
 
-  # Asserts the guard reaches the caller as a bad parameter in its own words,
-  # and each bug as itself.
   def assert_guards_refuse_and_bugs_surface(&write)
     with_succession_raising(GUARD.call) do
       assert_equal "Platform is retired", assert_raises(Operations::Base::ParameterError, &write).message
