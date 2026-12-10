@@ -81,6 +81,30 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     assert_not_empty groups
   end
 
+  should "read the page again after its snapshot fails to commit" do
+    feed = ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@org[:platform]), actor: context_for(@admin))
+    end
+    snapshots = 0
+    failing_commit = lambda do |**, &block|
+      block.call
+      raise ActiveRecord::ConnectionFailed, "commit failed"
+    end
+    counting = lambda do |**, &block|
+      snapshots += 1
+      block.call
+    end
+
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgUnitActivity.connection.stub(:transaction_open?, false) do
+        OrgUnitActivity.stub(:transaction, failing_commit) { assert_raises(ActiveRecord::ConnectionFailed) { feed.items } }
+        OrgUnitActivity.stub(:transaction, counting) { assert_not_empty feed.items }
+      end
+    end
+
+    assert_equal 1, snapshots, "a failed snapshot leaves nothing cached"
+  end
+
   should "give the reason a change can't be changed back" do
     created = call({ unit_id: @org[:platform] })[:groups].last
 

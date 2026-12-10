@@ -179,13 +179,14 @@ class OrgGraph::ActivityFeed
 
   # The page's keys and the groups they name come from one snapshot, so a
   # rebuild committing between the reads can't change what the page shows.
-  # Keys from a snapshot that failed are dropped, so none pairs with another.
+  # Nothing from a snapshot that failed, even at commit, is kept, so a retry
+  # reads the whole page again.
   def read_page
     return if defined?(@items)
 
-    OrgUnitActivity.one_snapshot do
+    @items = OrgUnitActivity.one_snapshot do
       organisation? ? organisation_keys : merged
-      @items = page > 1 && @lines_unavailable ? [] : page_items
+      page > 1 && @lines_unavailable ? [] : page_items
     end
   rescue StandardError
     @merged = @organisation_keys = @lines_unavailable = nil
