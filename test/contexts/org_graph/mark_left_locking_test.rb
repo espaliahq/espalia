@@ -7,8 +7,8 @@ require "test_helper"
 # admin, and a tenant admin marking one is an admin the leavings leave. Then
 # a leaving beside a role change, in both orders, including one that makes
 # the member leaving the only admin; an editor's leaving or return beside a
-# promotion of the person marked; and a leaving whose person changes address
-# after the marking first reads them.
+# promotion of the person marked; and a leaving or return whose person changes
+# address after the marking first reads them.
 class OrgGraph::MarkLeftLockingTest < ActiveSupport::TestCase
   include OrgGraphFixture
   include TwoConnectionRace
@@ -162,6 +162,42 @@ class OrgGraph::MarkLeftLockingTest < ActiveSupport::TestCase
     end
   end
 
+  context "when the person marked takes the marking admin's own address after the marking first reads them" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        @actor = create(:tenant_user, tenant: @tenant, role: :admin, person: nil, user: create(:user, email: "actor@example.com"))
+        @leaver = create(:person, tenant: @tenant, email: "leaver@example.com")
+      end
+    end
+
+    should "refuse the leaving as one of themselves, and write nothing" do
+      result = with_marking_paused_after_first_check(by: @actor) do
+        assert_equal :committed, in_thread { Person.where(id: @leaver.id).update_all(email: "actor@example.com") }.value
+      end
+
+      assert_equal "You can't mark yourself as left", result
+      assert_equal "active", @leaver.reload.status
+      assert_empty status_events_of(@leaver)
+    end
+
+    should "refuse the return as one of themselves, and write nothing" do
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgGraph::CommandHandler.new(actor: AuthorizationContext.new(user: @markers[0].user, tenant_user: @markers[0], person: @markers[0].person))
+                                .mark_left(@leaver.id, effective_on: Date.current)
+      end
+      left = status_events_of(@leaver)
+      assert_equal "inactive", @leaver.reload.status
+
+      result = with_marking_paused_after_first_check(:mark_returned, by: @actor) do
+        assert_equal :committed, in_thread { Person.where(id: @leaver.id).update_all(email: "actor@example.com") }.value
+      end
+
+      assert_equal "You can't mark yourself as returned", result
+      assert_equal "inactive", @leaver.reload.status
+      assert_equal left.map(&:event_id), status_events_of(@leaver).map(&:event_id)
+    end
+  end
+
   private
 
   def promote
@@ -177,13 +213,13 @@ class OrgGraph::MarkLeftLockingTest < ActiveSupport::TestCase
 
   # Stops the marking once its first authorization check passes, before it
   # writes, runs the block on another connection, then lets the marking finish.
-  def with_marking_paused_after_first_check
+  def with_marking_paused_after_first_check(command = :mark_left, by: @markers[0])
     @writers_unconfirmed = true
     reached, resume = Queue.new, Queue.new
     marking = in_thread do
       Thread.current.thread_variable_set(:midway, [ :marking_authorized, reached, resume ])
-      OrgGraph::CommandHandler.new(actor: AuthorizationContext.new(user: @markers[0].user, tenant_user: @markers[0], person: @markers[0].person))
-                              .mark_left(@leaver.id, effective_on: Date.current)
+      OrgGraph::CommandHandler.new(actor: AuthorizationContext.new(user: by.user, tenant_user: by, person: by.person))
+                              .public_send(command, @leaver.id, effective_on: Date.current)
     end
     reached.pop(timeout: 15) or flunk("the marking never reached its first check: #{marking.join(1)&.value.inspect}")
     yield

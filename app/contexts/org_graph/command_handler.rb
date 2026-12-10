@@ -455,7 +455,7 @@ class OrgGraph::CommandHandler
           was_active = row.status == "active"
           marked = yield person, row
         end
-        recheck_under_grants!(person_id, leaving: leaving && was_active)
+        recheck_under_grants!(person_id, as: leaving ? "left" : "returned", leaving: leaving && was_active)
         HrisSyncIssue.check_no_admin
         marked
       end
@@ -475,11 +475,12 @@ class OrgGraph::CommandHandler
   # starts after the lock is granted, so it sees a role change that committed
   # while this waited, and the person as the write left them. Authorization
   # never reads the person's status, so the write doesn't change its answer.
-  # A tenant a sync has already left with no admin can still mark its
-  # members as left.
-  def recheck_under_grants!(person_id, leaving:)
+  # The self check comes first, as it does before the write. A tenant a sync
+  # has already left with no admin can still mark its members as left.
+  def recheck_under_grants!(person_id, as:, leaving:)
     AccountGrants::Repository.new.hold
     row = Person.uncached { Person.find(person_id) }
+    ensure_not_yourself!(row, as)
     with_actor_reread { authorize_marking!(row) }
     return unless leaving && row.reaches_admin?
 
