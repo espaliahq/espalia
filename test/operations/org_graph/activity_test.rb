@@ -44,7 +44,7 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     assert_equal "Espalia", groups[1][:by], "the system's own change reads as its provider"
   end
 
-  should "leave out a group whose entries are gone by the time they're read" do
+  should "leave out a group whose entries are gone by the time they're read, inside a transaction already open" do
     move_cyril_to_platform
     read_groups = OrgUnitActivity.method(:groups)
     dropped_by_rebuild = lambda do |unit_id, causes|
@@ -59,16 +59,25 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
 
   should "read a page from one repeatable-read snapshot when no transaction is open" do
     isolations = []
+    inside = false
     snapshot = lambda do |**options, &block|
       isolations << options[:isolation]
+      inside = true
       block.call
+    ensure
+      inside = false
     end
+    outside = []
+    watch = ->(*, payload) { outside << payload[:sql] if !inside && payload[:sql].match?(/org_unit_activities|org_fact_periods/) }
 
-    groups = OrgUnitActivity.connection.stub(:transaction_open?, false) do
-      OrgUnitActivity.stub(:transaction, snapshot) { call({ unit_id: @org[:platform] })[:groups] }
+    groups = ActiveSupport::Notifications.subscribed(watch, "sql.active_record") do
+      OrgUnitActivity.connection.stub(:transaction_open?, false) do
+        OrgUnitActivity.stub(:transaction, snapshot) { call({ unit_id: @org[:platform] })[:groups] }
+      end
     end
 
     assert_equal [ :repeatable_read ], isolations
+    assert_empty outside, "every activity and reporting-line read runs in the snapshot"
     assert_not_empty groups
   end
 

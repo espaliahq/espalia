@@ -129,7 +129,8 @@ class OrgGraph::ActivityFeed
   def change_back? = @change_back_allowed
 
   # @return [Array<Item>] the page's groups and reporting-line changes, newest
-  #   first, {PER_PAGE} of them together
+  #   first, {PER_PAGE} of them together, less any group whose entries were
+  #   gone by the time they were read
   def items
     read_page
     @items
@@ -178,6 +179,7 @@ class OrgGraph::ActivityFeed
 
   # The page's keys and the groups they name come from one snapshot, so a
   # rebuild committing between the reads can't change what the page shows.
+  # Keys from a snapshot that failed are dropped, so none pairs with another.
   def read_page
     return if defined?(@items)
 
@@ -185,6 +187,9 @@ class OrgGraph::ActivityFeed
       organisation? ? organisation_keys : merged
       @items = page > 1 && @lines_unavailable ? [] : page_items
     end
+  rescue StandardError
+    @merged = @organisation_keys = @lines_unavailable = nil
+    raise
   end
 
   # A group whose entries are gone by the time they're read is left out.
