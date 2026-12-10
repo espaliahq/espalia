@@ -62,7 +62,7 @@ class OrgGraph::ChangeBackHandler
   # @param entry [OrgUnitActivity]
   # @return [String, nil] the reason, or nil when it can be changed back
   def refusal(entry)
-    refusal_for(OrgUnitActivity.where(event_id: entry.event_id).to_a)
+    reading_causes { refusal_for(OrgUnitActivity.where(event_id: entry.event_id).to_a) }
   end
 
   # As {#refusal}, for {#change_back_group}.
@@ -74,6 +74,24 @@ class OrgGraph::ChangeBackHandler
   end
 
   private
+
+  # A page asks about every part of a retirement, and each part sends it to
+  # the whole cause, so a part's read answers each cause once for the
+  # handler's life. A write never takes that answer: it decides under its
+  # locks, and drops it.
+  def reading_causes
+    outer, @reading_causes = @reading_causes, true
+    yield
+  ensure
+    @reading_causes = outer
+  end
+
+  def cause_refusal(cause_id)
+    fresh = -> { refusal_for(OrgUnitActivity.caused_by(cause_id).to_a, apart_from: cause_id) }
+    return fresh.call unless @reading_causes
+
+    (@cause_refusals ||= {}).fetch(cause_id) { @cause_refusals[cause_id] = fresh.call }
+  end
 
   def refusal_for(entries, apart_from: nil)
     entries = still_due(entries, apart_from:)
@@ -104,6 +122,7 @@ class OrgGraph::ChangeBackHandler
   end
 
   def reverse(effective_on:, apart_from: nil, inverse_cause: nil, &rows)
+    @cause_refusals = nil
     ActiveRecord::Base.transaction do
       held = lock(rows.call)
       entries = still_due(rows.call.to_a, apart_from:)
@@ -392,7 +411,7 @@ class OrgGraph::ChangeBackHandler
   # Sends the caller to the whole change, unless that is refused too.
   def whole_structure_refusal(cause_id) = whole_refusal(cause_id, WHOLE_STRUCTURE)
 
-  def whole_refusal(cause_id, refusal) = refusal_for(OrgUnitActivity.caused_by(cause_id).to_a, apart_from: cause_id) || refusal
+  def whole_refusal(cause_id, refusal) = cause_refusal(cause_id) || refusal
 
   # A set dated before the membership it changed gave that membership an
   # earlier start. No command withdraws those days

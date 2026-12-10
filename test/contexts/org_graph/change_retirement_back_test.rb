@@ -259,6 +259,78 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_empty as_tenant { OrgMembership.where(person_id: @ada.id) }
     end
 
+    should "decide a change back on the state under its locks, not on a refusal its page read before" do
+      cause_id = retirement_cause(@checkout)
+      left = "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back"
+      as_tenant do
+        part = OrgUnitActivity.find_by!(cause_id:, event_type: "MembershipEnded", person_id: @ada.id)
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        assert_equal OrgGraph::ChangeBackHandler::WHOLE_RETIREMENT, change_back.refusal(part)
+        assert_nil change_back.group_refusal(cause_id)
+
+        mark_left(@ada, on: @retired_on + 1)
+
+        assert_equal OrgGraph::ChangeBackHandler::WHOLE_RETIREMENT, change_back.refusal(part), "a part's read answers its cause once"
+        assert_equal left, change_back.group_refusal(cause_id)
+        assert_raises(RuntimeError, match: left) { change_back.change_back(part) }
+        assert_raises(RuntimeError, match: left) { change_back.change_back_group(cause_id) }
+      end
+    end
+
+    should "read each member's statuses once for the retirement on its unit's page" do
+      others = as_tenant { create_list(:person, 3, tenant: @tenant) }
+      as_tenant do
+        others.each do |person|
+          @people.record_person(person.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "employed")
+          @people.set_membership(person.id, @checkout, provider: "espalia", effective_on: @start.iso8601, allocation: 0.5)
+        end
+      end
+      cause_id = retirement_cause(@checkout)
+      reads = []
+      repository = counting_statuses { |person_id| reads << person_id }
+
+      item = as_tenant do
+        OrgGraph::Repository.stub(:new, repository) { checkout_feed.items.find { it.group.cause_id == cause_id } }
+      end
+
+      assert_equal 5, item.parts.count { it.entry.event_type == "MembershipEnded" }
+      assert item.changeable?, item.refusal
+      assert_equal ([ @ada, @grace, *others ].map(&:id) * 2).sort, reads.sort,
+                   "each member read once for the parts, however many, and once for the group"
+    end
+
+    should "read the retirement's refusals inside its page's snapshot" do
+      cause_id = retirement_cause(@checkout)
+      inside = false
+      isolations = []
+      snapshot = lambda do |**options, &block|
+        isolations << options[:isolation]
+        inside = true
+        block.call
+      ensure
+        inside = false
+      end
+      reads = []
+      repository = counting_statuses { reads << inside }
+      outside = []
+      watch = ->(*, payload) { outside << payload[:sql] if !inside && payload[:sql].include?("org_unit_activities") }
+
+      item = as_tenant do
+        ActiveSupport::Notifications.subscribed(watch, "sql.active_record") do
+          OrgUnitActivity.connection.stub(:transaction_open?, false) do
+            OrgUnitActivity.stub(:transaction, snapshot) do
+              OrgGraph::Repository.stub(:new, repository) { checkout_feed.items.find { it.group.cause_id == cause_id } }
+            end
+          end
+        end
+      end
+
+      assert item.whole_cause?
+      assert_equal [ :repeatable_read ], isolations
+      assert_equal [ true ] * 4, reads, "each member's statuses are read in the snapshot"
+      assert_empty outside, "every activity read runs in the snapshot"
+    end
+
     should "refuse a retirement whose member has left since, even once they have returned, as they were away in between" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on + 1)
@@ -769,6 +841,19 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
   end
 
   def latest_cause(unit_id) = as_tenant { OrgUnitActivity.find_by!(event_id: latest_retirement_id, unit_id:).cause_id }
+
+  def checkout_feed = OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@checkout), actor: @admin_context)
+
+  # A repository that tells the block of each person's statuses it reads.
+  def counting_statuses(&counted)
+    as_tenant { OrgGraph::Repository.new }.tap do |repository|
+      read = repository.method(:employment_statuses)
+      repository.define_singleton_method(:employment_statuses) do |person_id|
+        counted.call(person_id)
+        read.call(person_id)
+      end
+    end
+  end
 
   def marking = OrgGraph::CommandHandler.new(actor: @admin_context)
 
