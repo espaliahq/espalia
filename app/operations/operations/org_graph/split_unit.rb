@@ -47,7 +47,7 @@ class Operations::OrgGraph::SplitUnit < Operations::Base
     end
     { unit_id: unit.id, successors: successors.map { |name, id| { unit_id: id, name: name } },
       placed: placements.size, unplaced: unplaced.sort, effective_on: effective_on }
-  rescue ArgumentError => e # the aggregate's guards, such as a member who moved out meanwhile
+  rescue Operations::OrgGraph::SourceSupport::Refusal => e # the aggregate's guards, such as a member who moved out meanwhile
     raise Operations::Base::ParameterError, e.message
   end
 

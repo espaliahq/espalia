@@ -38,8 +38,11 @@ class OrgGraphDrawerTest < ActiveSupport::TestCase
       assert_equal [ [ "/drawer?on=", { status: :see_other, flash: { drawer_alert: "HiBob supplies this unit" } } ] ], drawer.redirects
     end
 
-    should "let an error it doesn't expect through" do
-      assert_raises(ArgumentError) { host.send(:write, notice: "Saved.") { raise ArgumentError } }
+    should "let a bug through, even one that descends from a guard's class" do
+      [ FrozenError.new("can't modify frozen Hash: {secret: 1}"), Class.new(ArgumentError).new("an id: hb-1") ].each do |bug|
+        raised = assert_raises(bug.class) { host.send(:write, notice: "Saved.") { raise bug } }
+        assert_same bug, raised
+      end
     end
   end
 

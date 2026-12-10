@@ -8,6 +8,11 @@ module Operations::OrgGraph::SourceSupport
   # message may carry a record.
   REFUSALS = [ *::OrgGraph::StructureAggregate::REFUSALS, ::OrgGraph::ProviderRefused ].freeze
 
+  # Rescues exactly the classes in REFUSALS, for a `rescue` clause.
+  module Refusal
+    def self.===(error) = REFUSALS.include?(error.class)
+  end
+
   private
 
   # Espalia, or the HRIS the tenant has connected. A fact or level handed to
@@ -25,9 +30,7 @@ module Operations::OrgGraph::SourceSupport
 
   def refusals
     yield
-  rescue ArgumentError, RuntimeError => e
-    raise unless REFUSALS.include?(e.class)
-
+  rescue Refusal => e
     raise Operations::Base::ParameterError, e.message
   end
 end
