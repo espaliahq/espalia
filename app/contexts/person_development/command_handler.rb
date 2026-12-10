@@ -816,6 +816,7 @@ class PersonDevelopment::CommandHandler
   # @param message [String, nil]
   # @param due_at [String, nil]
   # @raise [PersonDevelopment::Aggregate::CommandError] when the person asked has been forgotten
+  # @raise [PersonDevelopment::ForgottenSubject::Forgotten] when the requester has been forgotten
   def request_evidence(person_id, framework_id, request_id,
                        requested_by_id:, requestee_person_id:, capability_stable_id:,
                        level_ordinal:, message: nil, due_at: nil)
@@ -823,7 +824,7 @@ class PersonDevelopment::CommandHandler
       raise PersonDevelopment::Aggregate::CommandError, ASKED_FORGOTTEN if hold_person_asked(requestee_person_id, person_id)
       # Before the stream: the projection's key to the requester would otherwise
       # wait on an erase of them that waits on this stream.
-      PersonDevelopment::ForgottenSubject.hold(requested_by_id)
+      PersonDevelopment::ForgottenSubject.refuse!(requested_by_id)
 
       @repository.with_person_development(person_id, framework_id) do |aggregate|
         aggregate.request_evidence(request_id,

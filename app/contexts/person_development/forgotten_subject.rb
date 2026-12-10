@@ -3,8 +3,8 @@
 # Refuses a write to the development stream of a person who has been
 # forgotten. Only the subject is refused: feedback a forgotten author wrote
 # about a live person stays writable. A request and an answer also hold the
-# person asked, before the subject, as the erase takes them
-# (PersonDevelopment::CommandHandler#hold_person_asked).
+# person asked, and a request its requester, before the subject, as the erase
+# takes them (PersonDevelopment::CommandHandler#hold_person_asked).
 #
 # It holds the person's row FOR KEY SHARE to the commit. An erase takes that
 # row FOR UPDATE before it writes `forgotten_at`, so it either commits first

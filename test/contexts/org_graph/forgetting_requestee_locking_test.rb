@@ -96,13 +96,41 @@ class OrgGraph::ForgettingRequesteeLockingTest < ActiveSupport::TestCase
       assert_equal "pending", status(@new_request_id)
     end
 
-    should "let the request wait for the erase, then store it" do
+    should "refuse a request that waits for the erase" do
       forgot, asked = in_order(forget, -> { ask_as_the_forgotten })
 
       assert forgot
-      assert_equal :stored, asked
+      assert_equal :refused, asked
       assert_equal "closed", status
-      assert_equal "pending", status(@new_request_id)
+      assert_not ActsAsTenant.with_tenant(@tenant) { EvidenceRequest.exists?(@new_request_id) }
+    end
+
+    should "hold a request made between the erase's lock and its closes, and commit the erase" do
+      locked = Queue.new
+      go = Queue.new
+      sync = PersonDevelopment::SyncHandlers::ForgottenRequesteeSync
+      closes_after_go = sync.method(:close_requests_to)
+      pause = lambda do |person_id|
+        locked << true
+        go.pop(timeout: 30)
+        closes_after_go.call(person_id)
+      end
+
+      sync.stub(:close_requests_to, pause) do
+        eraser = Thread.new { on_another_connection { forget.call } }
+        locked.pop(timeout: 15) or flunk "the erase never reached its closes"
+        pids = Queue.new
+        requester = Thread.new { on_another_connection { |connection| pids << backend_pid(connection); ask_as_the_forgotten } }
+        wait_until_blocked(pids, requester)
+        go << true
+
+        assert eraser.value
+        assert_equal :refused, requester.value
+      ensure
+        go << true
+        [ eraser, requester ].compact.each { it.join(30) || it.kill }
+      end
+      assert_equal "closed", status
     end
   end
 

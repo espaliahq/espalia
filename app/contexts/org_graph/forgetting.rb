@@ -320,7 +320,8 @@ class OrgGraph::Forgetting
   # of the person it's about (PersonDevelopment::SyncHandlers::ForgottenRequesteeSync):
   # that person's row FOR KEY SHARE, then their stream, after the forgotten
   # person's row and before the plan keys. A new request or an answer takes
-  # the person asked's row FOR KEY SHARE before the subject's, the same
+  # the person asked's row FOR KEY SHARE, and a request its requester's,
+  # before the subject's, the same
   # order, so it waits for the erase, or commits first and the erase finds
   # the request settled or closes it.
   # Two people each the subject of a pending request to the other, forgotten
