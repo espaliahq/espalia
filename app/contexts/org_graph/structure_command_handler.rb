@@ -39,7 +39,10 @@ class OrgGraph::StructureCommandHandler
     authorize_taxonomy!
     unless_kinds_rebuilding do
       with_structure(plan) do |structure|
-        with_actor_reread { structure.sets_a_level_source?(levels) ? authorize_source! : authorize_taxonomy! }
+        with_actor_reread do
+          authorize_taxonomy!
+          authorize_source! if structure.sets_a_level_source?(levels)
+        end
         structure.define_taxonomy(levels, **attributed(options, :defined_by_id))
       end
     end
