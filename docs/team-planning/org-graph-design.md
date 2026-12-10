@@ -453,10 +453,13 @@ successors carry on; for one an HRIS supplied, or a member an HRIS supplies, nam
 unit whose type an HRIS supplies now, or whose parent's structure no longer holds its type;
 for a parent that gave up its structure with a unit retired beneath it in the same change;
 while the parent is still retired; and while the history or the structure is rebuilt, as a
-withdrawal's change back is. No part of the retirement can be changed back alone. Anything
-else in the request, such as a rename made in the same plan, changes back with the
-retirement as it would alone, needing the same rights; one already changed back alone is
-passed over, and one that can't be changed back refuses the whole change, named. The
+withdrawal's change back is. No part of the retirement can be changed back alone, and nor
+can any other change the same request made to the retired unit, such as renaming it before
+it retired: those come back only with the whole change. A change the request made to
+another unit, such as a rename in the same plan, can be changed back alone. With the whole
+change it goes back as it would alone, newest first after the retirement, needing the same
+rights; one already changed back alone is passed over, and one that can't be changed back
+refuses the whole change, named. The
 change back runs through `org_graph_change_back_group` with the retirement's cause; no
 web screen reaches a retired unit's activity yet.
 
