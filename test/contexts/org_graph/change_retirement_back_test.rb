@@ -438,6 +438,21 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
                                                "so neither can the retirement")
     end
 
+    should "refuse the whole change, readably, when a change in the same request belongs to no unit" do
+      as_tenant do
+        Rails.configuration.event_store.with_metadata(correlation_id: "plan-apply") do
+          account = create(:tenant_user, tenant: @tenant, person: create(:person, tenant: @tenant))
+          AccountGrants::CommandHandler.new.add(:org_graph_editor, account, effective_on: @retired_on)
+        end
+        OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+                                         .retire_unit(@checkout, effective_on: @retired_on)
+      end
+      assert as_tenant { OrgUnitActivity.caused_by("plan-apply").exists?(unit_id: nil) }
+
+      assert_change_back_refused("plan-apply", "Org Graph Editor Added for this unit came in the same change " \
+                                               "and can't be changed back, so neither can the retirement")
+    end
+
     should "need the right to place the unit beneath its parent, and to its structure when one comes back" do
       parent_owner, unit_owner, member = as_tenant { create_list(:person, 3, tenant: @tenant) }
       as_tenant do
