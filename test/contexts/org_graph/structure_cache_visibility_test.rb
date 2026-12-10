@@ -91,6 +91,28 @@ class OrgGraph::StructureCacheVisibilityTest < ActiveSupport::TestCase
     end
   end
 
+  should "replay past a rolled-back write's entry in a snapshot, and drop it on an ordinary load" do
+    committed = ActsAsTenant.with_tenant(@tenant) { full_replay.version }
+    ActsAsTenant.with_tenant(@tenant) do
+      ActiveRecord::Base.transaction do
+        rename_platform
+        assert_equal "Platform Core", platform_name
+        raise ActiveRecord::Rollback
+      end
+    end
+    assert_equal committed + 1, cached_version, "the rolled-back write leaves its entry"
+
+    in_snapshot = ActsAsTenant.with_tenant(@tenant) do
+      ActiveRecord::Base.transaction(isolation: :repeatable_read) { platform_name }
+    end
+    assert_equal "Platform", in_snapshot
+    assert_equal committed + 1, cached_version, "a snapshot load leaves the entry alone"
+
+    assert_equal "Platform", ActsAsTenant.with_tenant(@tenant) { platform_name }
+    assert_equal committed, cached_version, "an ordinary load drops it and keeps the committed structure"
+    assert_committed_structure
+  end
+
   private
 
   def rename_platform
