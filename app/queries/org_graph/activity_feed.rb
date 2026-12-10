@@ -252,6 +252,7 @@ class OrgGraph::ActivityFeed
     when "UnitOwnerAdded" then "Made #{person} an owner"
     when "UnitOwnerRemoved" then "Removed #{person} as an owner"
     when "UnitRetired" then "Retired the unit"
+    when "UnitReinstated" then "Brought the unit back"
     when "TaxonomyDefined" then structure_change(entry)
     when "OrgGraphEditorAdded" then editor_added(entry, person)
     when "OrgGraphEditorRemoved" then "#{person} is no longer an Org Graph editor".upcase_first
