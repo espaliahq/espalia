@@ -1599,6 +1599,7 @@ class PersonDevelopment::Aggregate
     ensure_assigned!
     state = @evidence_requests[request_id]
     raise CommandError, "No evidence request with id #{request_id}" unless state
+    raise CommandError, EvidenceRequest::CLOSED_REFUSAL if state[:status] == "closed"
     raise CommandError, "Evidence request is not pending" unless state[:status] == "pending"
 
     state
@@ -2038,6 +2039,11 @@ class PersonDevelopment::Aggregate
   on PersonDevelopment::Events::EvidenceRequestCancelled do |event|
     state = @evidence_requests[event.data[:request_id]]
     state[:status] = "cancelled" if state
+  end
+
+  on PersonDevelopment::Events::EvidenceRequestClosed do |event|
+    state = @evidence_requests[event.data[:request_id]]
+    state[:status] = "closed" if state&.dig(:status) == "pending"
   end
 
   on PersonDevelopment::Events::CommentPosted do |event|

@@ -123,7 +123,7 @@ class Tenant::UsersController < ApplicationController
   # Would changing this row leave the tenant no admitted admin? A leaver's
   # row never would, so its role stays changeable.
   def last_admin?(tenant_user)
-    admitted_admins = TenantUser.admitted.where(role: :admin)
+    admitted_admins = TenantUser.admitted_admins
     tenant_user.admin? && admitted_admins.exists?(id: tenant_user.id) &&
       !admitted_admins.where.not(id: tenant_user.id).exists?
   end
