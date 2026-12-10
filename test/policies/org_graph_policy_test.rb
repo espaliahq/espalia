@@ -75,6 +75,29 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
     end
   end
 
+  context "marking someone as left or returned" do
+    setup do
+      as_tenant { create(:tenant_user, tenant: @tenant, user: create(:user, email: @report.email), person: nil, role: :admin) }
+    end
+
+    should "let an editor mark someone no admin login reaches, but not someone a person-less admin login reaches" do
+      editor = policy_for(context_for(@other, org_graph_editor: true))
+
+      as_tenant do
+        assert editor.mark_status?(@lead)
+        assert_not editor.mark_status?(@report)
+      end
+    end
+
+    should "let an admin mark someone a person-less admin login reaches" do
+      assert as_tenant { policy_for(context_for(@other, role: :admin)).mark_status?(@report) }
+    end
+
+    should "let a member with no grant mark no one" do
+      assert_not as_tenant { policy_for(context_for(@other)).mark_status?(@lead) }
+    end
+  end
+
   context "as a unit owner" do
     setup do
       as_tenant { @handler.add_unit_owner(@payments_id, @other.id, effective_on: "2026-01-01") }

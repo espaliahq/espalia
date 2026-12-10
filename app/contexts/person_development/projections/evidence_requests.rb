@@ -26,6 +26,7 @@ class PersonDevelopment::Projections::EvidenceRequests
       PersonDevelopment::Events::EvidenceRequestResponded,
       PersonDevelopment::Events::EvidenceRequestDeclined,
       PersonDevelopment::Events::EvidenceRequestCancelled,
+      PersonDevelopment::Events::EvidenceRequestClosed,
       PersonDevelopment::Events::EvidenceRequestReminderSent,
       OrgGraph::Events::PersonForgotten
     ]
@@ -73,6 +74,7 @@ class PersonDevelopment::Projections::EvidenceRequests
     when PersonDevelopment::Events::EvidenceRequestResponded then handle_responded(event)
     when PersonDevelopment::Events::EvidenceRequestDeclined then handle_declined(event)
     when PersonDevelopment::Events::EvidenceRequestCancelled then handle_cancelled(event)
+    when PersonDevelopment::Events::EvidenceRequestClosed then handle_closed(event)
     when PersonDevelopment::Events::EvidenceRequestReminderSent then handle_reminder_sent(event)
     when OrgGraph::Events::PersonForgotten then handle_forgotten(event)
     end
@@ -124,6 +126,10 @@ class PersonDevelopment::Projections::EvidenceRequests
       cancelled_at: event.metadata[:timestamp],
       updated_at: Time.current
     )
+  end
+
+  def handle_closed(event)
+    EvidenceRequest.pending.where(id: event.data[:request_id]).update_all(status: "closed", updated_at: Time.current)
   end
 
   def handle_forgotten(event)

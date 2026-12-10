@@ -112,6 +112,8 @@ Evidence and feedback:
   EvidenceRequestResponded { request_id, evidence_id, responded_by_id }
   EvidenceRequestDeclined { request_id, declined_by_id, reason? }
   EvidenceRequestCancelled { request_id, cancelled_by_id }
+  EvidenceRequestClosed { request_id, reason }
+    reason: requestee_forgotten
   EvidenceRequestReminderSent { request_id, kind, nudged_by_id? }
     kind: no_response | due_soon | manual
   EvidenceLinkAdded { evidence_id, capability_stable_id, level_ordinal, valence,

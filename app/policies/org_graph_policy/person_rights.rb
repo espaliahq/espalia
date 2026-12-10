@@ -6,6 +6,10 @@
 # A membership an HRIS supplies stays with the HRIS; one added by hand can be
 # moved and ended here. Only someone active can join a team, since the Units
 # view shows active people only. A forgotten person has nothing left to change.
+# Someone whose employment status Espalia holds can be marked as left, or back,
+# by an admin or editor other than themselves, and only by an admin when their
+# leaving ends an admin's access. A hire who left before starting can't be
+# marked back ([#700](https://github.com/espaliahq/espalia/issues/700)).
 class OrgGraphPolicy::PersonRights
   # @param policy [OrgGraphPolicy]
   # @param person [Person]
@@ -43,7 +47,51 @@ class OrgGraphPolicy::PersonRights
   # @return [Boolean]
   def join? = join_choices.any?
 
+  # @return [Boolean] whether the viewer may mark the person as left, or as back
+  def status?
+    return @status if defined?(@status)
+
+    @status = !@person.forgotten? && @policy.mark_status?(@person) && ActsAsTenant.current_tenant.org_graph_people_projected? &&
+              !viewer? && espalia_holds_status? && (recorded? || recordable?) && !left_before_starting?
+  end
+
+  # Read from their stream, not `people.status`, which a people columns rebuild rewrites.
+  #
+  # @return [Boolean] whether the Org Graph holds them as left
+  def left? = recorded? && aggregate.left?
+
+  # @return [Date, nil] their leaving date, the earliest a return can take, while the Org Graph holds them as left
+  def left_on = left? ? aggregate.left_on : nil
+
   private
+
+  def viewer?
+    context = @policy.context
+    @person.id == context.person&.id || @person.reaches_login?(context.user)
+  end
+
+  # A hire who left before starting is recorded again as a hire, not returned.
+  def left_before_starting? = left? && aggregate.left_before_starting?
+
+  def aggregate = @aggregate ||= OrgGraph::Repository.new.load_person(@person.id)
+
+  def recorded?
+    return @recorded if defined?(@recorded)
+
+    @recorded = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id)).limit(1).to_a.any?
+  end
+
+  # Whom a marking records first: someone who left before the Org Graph held
+  # them has no leaving here to change, and an HRIS's next sync records the
+  # people it carries.
+  def recordable? = @person.status == "active" && @person.external_id.blank?
+
+  def espalia_holds_status?
+    kind = OrgGraph::PersonAggregate::FACT_KINDS.fetch(:employment_status)
+    source = @person.hris_source if @person.external_id
+    OrgGraph::CommandHandler.holder(kind, source:, providers: OrgGraph::Repository.new.fact_providers) ==
+      OrgGraph::StructureAggregate::ESPALIA
+  end
 
   def open_units
     @open_units ||= begin

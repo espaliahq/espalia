@@ -163,6 +163,84 @@ class OrgGraph::CommandHandler
     with_facts(person_id, OrgGraph::PlanReference.new(**plan), provider, :employment_status) { |person| person.return_to_work(provider:, effective_on:) }
   end
 
+  # Who supplies one kind of fact about a person: the HRIS that holds that
+  # kind, when it is the one the person came from, and Espalia otherwise.
+  #
+  # @param kind [String] a value of {OrgGraph::PersonAggregate::FACT_KINDS}
+  # @param source [String, nil] the person's `hris_source`, when they carry an external id
+  # @param providers [Hash{String => String}] as {OrgGraph::Repository#fact_providers} reads them
+  # @return [String]
+  def self.holder(kind, source:, providers:)
+    holder = providers.fetch(kind, OrgGraph::StructureAggregate::ESPALIA)
+    holder == source ? holder : OrgGraph::StructureAggregate::ESPALIA
+  end
+
+  # A leaving or return as the Org Graph holds it after {#mark_left} or
+  # {#mark_returned}: its date, and whether the call wrote it.
+  Marked = Data.define(:on, :changed)
+
+  # Marks someone whose employment status Espalia holds as having left, for
+  # an admin or Org Graph editor. It writes the same PersonLeft a sync does,
+  # so the same handlers end their access, memberships and cycles. Someone
+  # this tenant hasn't recorded yet is recorded first, from their row, as the
+  # cut-over would, but only while they are active and carry no HRIS id.
+  # Refused in a tenant whose people the Org Graph doesn't hold yet, for the
+  # actor themselves, for the last admin, and for a date ahead of today,
+  # before their start, or early enough to be forgotten at once.
+  #
+  # @param person_id [String]
+  # @param effective_on [Date] their leaving date
+  # @return [Marked] the leaving date now held, and whether this call wrote it
+  # @raise [OrgGraph::Authorization::Refused] for an actor without the right
+  # @raise [RuntimeError] with the reason, for anything else it refuses
+  def mark_left(person_id, effective_on:)
+    marking(person_id, leaving: true) do |person, row|
+      unless person.recorded?
+        raise "They aren't in the Org Graph yet; their next sync records them" if row.external_id.present?
+        raise "Their leaving isn't held in the Org Graph, so it can't be changed here" unless row.status == "active"
+
+        facts = OrgGraph::PeopleCutover.row_facts(row, on: today)
+        ensure_provides!(person_id, facts[:provider], *facts.keys)
+        person.record(person_id, **facts)
+      end
+      ensure_not_yourself!(row, "left")
+
+      ensure_leaving_date!(person, effective_on)
+      # Stands in case the actor's recheck under the lock changes: only that recheck keeps a marking tenant admin admitted.
+      raise "This would leave the organisation with no admin. Make someone else an admin first" if row.leaving_ends_every_admin?
+
+      written = person.unpublished_events.count
+      person.mark_leaving(provider: ESPALIA, effective_on:, **marker)
+      Marked.new(on: person.left_on, changed: person.unpublished_events.count > written)
+    end
+  end
+
+  # Marks someone {#mark_left} could mark as left, who has left, as back at
+  # work. Their access returns, but no token from before their leaving does.
+  #
+  # @param person_id [String]
+  # @param effective_on [Date] their return date
+  # @return [Marked] the return date now held
+  # @raise [OrgGraph::Authorization::Refused] for an actor without the right
+  # @raise [RuntimeError] with the reason, for anything else it refuses
+  def mark_returned(person_id, effective_on:)
+    marking(person_id) do |person, row|
+      ensure_not_yourself!(row, "returned")
+      if !person.recorded? && row.status != "active"
+        raise "Their leaving isn't held in the Org Graph, so it can't be undone here"
+      end
+      raise "They haven't left" unless person.recorded? && person.left?
+      raise "They left before starting; record them again as a hire" if person.left_before_starting?
+      raise "A return date can't be after today, #{today.iso8601}" if effective_on > today
+      raise "They left on #{person.left_on.iso8601}, the earliest return date" if person.left_on && effective_on < person.left_on
+
+      # A leaving takes effect the day after its date, so a return on that date waits a day to undo it.
+      effective_on = person.left_on + 1 if effective_on == person.left_on
+      person.return_to_work(provider: ESPALIA, effective_on:, **marker)
+      Marked.new(on: person.status_changed_on, changed: true)
+    end
+  end
+
   # @param person_id [String]
   # @param title [String, nil]
   def change_title(person_id, title, provider:, effective_on:, **plan)
@@ -342,6 +420,100 @@ class OrgGraph::CommandHandler
     end
   end
 
+  ESPALIA = OrgGraph::StructureAggregate::ESPALIA
+  private_constant :ESPALIA
+
+  # The ending each marking writes reaches the last-admin check of the next,
+  # as the markings take turns. Every marking checks the right to make it
+  # again once it is written, and every leaving of someone active checks the
+  # admins again, under the lock a role change holds while it counts admins,
+  # so whichever commits second sees the other. A sync or a
+  # forgetting can still land beside one, so the same check a sync runs then
+  # raises the no-admin issue rather than leaving it unseen.
+  #
+  # Every check reads admission from people's status, which a rebuild of the
+  # people columns rewrites, so a marking refuses while one
+  # runs. The guard is a try-lock: it never waits, so it can't close a cycle.
+  # It comes before {#lock_markings} so a marking refuses at once rather than
+  # queueing behind another, and it holds until the commit.
+  #
+  # @raise [ProjectionVersion::Rebuilding] while the people columns are rebuilt
+  def marking(person_id, leaving: false)
+    authorize_structure!
+    raise "This organisation's people aren't held in the Org Graph yet" unless ActsAsTenant.current_tenant.org_graph_people_projected?
+
+    ActiveRecord::Base.transaction do
+      ProjectionVersion.unless_rebuilding(OrgGraph::Projections::PeopleColumns::PROJECTION_NAME) do
+        lock_markings
+        marked = nil
+        was_active = false
+        with_facts(person_id, OrgGraph::PlanReference.new, ESPALIA, :employment_status) do |person|
+          row = Person.find_by(id: person_id) or raise "Person not found"
+          raise "This person has been forgotten" if person.forgotten? || row.forgotten?
+          with_actor_reread { authorize_marking!(row) }
+
+          was_active = row.status == "active"
+          marked = yield person, row
+        end
+        recheck_under_grants!(person_id, as: leaving ? "left" : "returned", leaving: leaving && was_active)
+        HrisSyncIssue.check_no_admin
+        marked
+      end
+    end
+  end
+
+  # Always the first lock a marking takes, before the structure's, the
+  # person's and any login's. Only leavings and returns marked here take it,
+  # so it can't close a cycle with any other lock.
+  def lock_markings
+    key = "tenant-#{ActsAsTenant.current_tenant.id}/org-graph-markings"
+    ActiveRecord::Base.connection.execute(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", key ]))
+  end
+
+  # The grants lock comes after the person's stream, row and logins in the
+  # lock order, so it is taken once the marking is written. Every read here
+  # starts after the lock is granted, so it sees a role change that committed
+  # while this waited, and the person as the write left them. Authorization
+  # never reads the person's status, so the write doesn't change its answer.
+  # The self check comes first, as it does before the write. A tenant a sync
+  # has already left with no admin can still mark its members as left.
+  def recheck_under_grants!(person_id, as:, leaving:)
+    AccountGrants::Repository.new.hold
+    row = Person.uncached { Person.find(person_id) }
+    ensure_not_yourself!(row, as)
+    with_actor_reread { authorize_marking!(row) }
+    return unless leaving && row.reaches_admin?
+
+    raise "This would leave the organisation with no admin. Make someone else an admin first" unless TenantUser.uncached { TenantUser.admitted_admins.exists? }
+  end
+
+  # Who marked a leaving or return: their person, or their account when they have none.
+  def marker = @actor.person ? { marked_by_id: @actor.person.id } : { marked_by_user_id: @actor.user&.id }
+
+  # Yourself is the actor's own person, or anyone whose reached logins
+  # include the actor's, so a login with no person carrying their address counts.
+  def ensure_not_yourself!(row, as)
+    raise "You can't mark yourself as #{as}" if row.id == @actor.person&.id || row.reaches_login?(@actor.user)
+  end
+
+  def ensure_leaving_date!(person, left_on)
+    raise "A leaving date can't be after today, #{today.iso8601}" if left_on > today
+    if person.leaves_after_start? && person.started_on && left_on < person.started_on
+      raise "They started on #{person.started_on.iso8601}, the earliest leaving date"
+    end
+    # A leaving takes effect the next day, so one dated the day before a return replaces it.
+    if person.returned_on && left_on + 1 < person.returned_on
+      raise "They returned on #{person.returned_on.iso8601}, so the earliest leaving date is #{(person.returned_on - 1).iso8601}"
+    end
+
+    forgotten_through = TenantRetentionSetting.forget_left_on_or_before(ActsAsTenant.current_tenant, [ today, OrgGraph::Forgetting.run_on ].max)
+    return unless forgotten_through && left_on <= forgotten_through
+
+    raise "A leaving that early would be forgotten at once; the earliest leaving date is #{(forgotten_through + 1).iso8601}"
+  end
+
+  def today = ActsAsTenant.current_tenant.today
+
   def leaves_before_start?(left_on, started_on)
     left_on.present? && started_on.present? && left_on.to_date < started_on.to_date
   rescue Date::Error, NoMethodError
@@ -374,8 +546,7 @@ class OrgGraph::CommandHandler
     source = Person.where(id: person_id).where.not(external_id: nil).pick(:hris_source)
     providers = @fact_providers || @repository.fact_providers
     kinds.each do |kind|
-      holder = providers.fetch(kind, OrgGraph::StructureAggregate::ESPALIA)
-      holder = OrgGraph::StructureAggregate::ESPALIA unless holder == source
+      holder = self.class.holder(kind, source:, providers:)
       raise "#{holder} supplies #{kind}; change it there" unless holder == provider.to_s
     end
   end
