@@ -73,15 +73,17 @@ class OrgUnitActivity < ApplicationRecord
     end
   end
 
-  # Reads the page's causes and their entries from one snapshot, so a rebuild
-  # committing between them can't split a group. A transaction already open
-  # has its own isolation, which can't change.
+  # Runs a page's reads in one snapshot, so a rebuild committing between them
+  # can't change what the page shows. A transaction already open has its own
+  # isolation, which can't change.
+  #
+  # @yield the reads
+  # @return [Object] what the block returns
   def self.one_snapshot(&)
     return yield if connection.transaction_open?
 
     transaction(isolation: :repeatable_read, &)
   end
-  private_class_method :one_snapshot
 
   # A unit's causes, newest first by each one's latest entry, to pluck from.
   #
@@ -93,7 +95,7 @@ class OrgUnitActivity < ApplicationRecord
 
   # @param unit_id [String, nil] nil for the organisation's own activity
   # @param causes [Array<String>] in the order to give them
-  # @return [Array<OrgUnitActivity::Group>]
+  # @return [Array<OrgUnitActivity::Group>] one per cause that still has entries
   def self.groups(unit_id, causes)
     parts = (unit_id ? for_unit(unit_id) : for_organisation).where(cause_id: causes).group_by(&:cause_id)
     causes.filter_map { |cause| parts[cause] }.map { OrgUnitActivity::Group.new(it) }

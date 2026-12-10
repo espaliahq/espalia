@@ -131,21 +131,15 @@ class OrgGraph::ActivityFeed
   # @return [Array<Item>] the page's groups and reporting-line changes, newest
   #   first, {PER_PAGE} of them together
   def items
-    return [] if page_unavailable?
-
-    @items ||= begin
-      lines = line_items(slice.grep(LineKey)).index_by { it.group.cause_id }
-      loaded = groups(slice.grep(CauseKey))
-      counts = unit_counts(loaded)
-      loaded = loaded.index_by(&:cause_id)
-      slice.map { it.is_a?(LineKey) ? lines.fetch(it.cause_id) : item(loaded.fetch(it.cause_id), counts) }
-    end
+    read_page
+    @items
   end
 
   # @return [Boolean] false on {MAX_PAGE}, which no reader may page past,
   #   and while the reporting-line changes can't be read, as no later page
   #   could be shown
   def next_page?
+    read_page
     return false if page >= MAX_PAGE || lines_unavailable?
 
     organisation? ? organisation_keys.size > PER_PAGE : merged.size > page * PER_PAGE
@@ -157,7 +151,7 @@ class OrgGraph::ActivityFeed
   def lines_unavailable?
     return false if organisation?
 
-    merged
+    read_page
     @lines_unavailable == true
   end
 
@@ -181,6 +175,26 @@ class OrgGraph::ActivityFeed
   # Every key of a unit's feed down to the end of this page, and one more to
   # tell whether a next page follows.
   def depth = (page * PER_PAGE) + 1
+
+  # The page's keys and the groups they name come from one snapshot, so a
+  # rebuild committing between the reads can't change what the page shows.
+  def read_page
+    return if defined?(@items)
+
+    OrgUnitActivity.one_snapshot do
+      organisation? ? organisation_keys : merged
+      @items = page > 1 && @lines_unavailable ? [] : page_items
+    end
+  end
+
+  # A group whose entries are gone by the time they're read is left out.
+  def page_items
+    lines = line_items(slice.grep(LineKey)).index_by { it.group.cause_id }
+    loaded = groups(slice.grep(CauseKey))
+    counts = unit_counts(loaded)
+    loaded = loaded.index_by(&:cause_id)
+    slice.filter_map { it.is_a?(LineKey) ? lines.fetch(it.cause_id) : loaded[it.cause_id]&.then { |group| item(group, counts) } }
+  end
 
   def slice = organisation? ? organisation_keys.first(PER_PAGE) : merged[(page - 1) * PER_PAGE, PER_PAGE] || []
 

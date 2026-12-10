@@ -44,6 +44,34 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     assert_equal "Espalia", groups[1][:by], "the system's own change reads as its provider"
   end
 
+  should "leave out a group whose entries are gone by the time they're read" do
+    move_cyril_to_platform
+    read_groups = OrgUnitActivity.method(:groups)
+    dropped_by_rebuild = lambda do |unit_id, causes|
+      OrgUnitActivity.where(cause_id: "request-1").delete_all
+      read_groups.call(unit_id, causes)
+    end
+
+    groups = OrgUnitActivity.stub(:groups, dropped_by_rebuild) { call({ unit_id: @org[:platform] })[:groups] }
+
+    assert_equal [ "Added Brook Tamsin", "Added Ada Quill", "Created the unit" ], groups.map { it[:parts].first[:description] }
+  end
+
+  should "read a page from one repeatable-read snapshot when no transaction is open" do
+    isolations = []
+    snapshot = lambda do |**options, &block|
+      isolations << options[:isolation]
+      block.call
+    end
+
+    groups = OrgUnitActivity.connection.stub(:transaction_open?, false) do
+      OrgUnitActivity.stub(:transaction, snapshot) { call({ unit_id: @org[:platform] })[:groups] }
+    end
+
+    assert_equal [ :repeatable_read ], isolations
+    assert_not_empty groups
+  end
+
   should "give the reason a change can't be changed back" do
     created = call({ unit_id: @org[:platform] })[:groups].last
 
