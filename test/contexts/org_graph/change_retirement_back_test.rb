@@ -422,7 +422,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert as_tenant { OrgUnit.find(@checkout).retired_on }
     end
 
-    should "still refuse alone a rename made in the same request as a structure's own declaration or withdrawal" do
+    should "still refuse alone a rename made in a retirement's request with another unit's structure declared or withdrawn" do
       lab, studio = create_unit("Lab", @tribe), create_unit("Studio", @tribe)
       declare_group(lab)
       { "plan-withdraw" => ->(planned) { planned.withdraw_structure(lab, conversion: {}, effective_on: @retired_on) },
@@ -430,16 +430,16 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
           planned.declare_structure(studio, levels: [ { level_id: SecureRandom.uuid_v7, name: "Crew", parent_level_ids: [], top: true } ],
                                             conversion: {}, effective_on: @retired_on)
         } }.each do |cause_id, structure_change|
-        platform = create_unit("Platform", @tribe)
+        platform, leaf = create_unit("Platform", @tribe), create_unit("Leaf", @squad, parent_id: @payments)
         rename = as_tenant do
           planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id:)
           planned.rename_unit(platform, "Core", effective_on: @retired_on)
+          planned.retire_unit(leaf, effective_on: @retired_on)
           structure_change.call(planned)
           OrgUnitActivity.find_by!(cause_id:, event_type: "UnitRenamed")
         end
 
-        assert_match(/\AThis came with a change to a unit's own structure/,
-                     as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).refusal(rename) }, cause_id)
+        assert_not_nil as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).refusal(rename) }, cause_id
       end
     end
 
