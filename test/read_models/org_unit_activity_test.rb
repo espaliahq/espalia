@@ -101,6 +101,28 @@ class OrgUnitActivityTest < ActiveSupport::TestCase
       assert_equal [ "added 1 person" ], second_page.map(&:summary)
       assert_equal first_page.map(&:cause_id), as_tenant { OrgUnitActivity.feed(@payments, page: 0, per_page: 1) }.map(&:cause_id)
     end
+
+    should "leave out a cause whose entries are gone by the time they're read" do
+      as_tenant do
+        moves = people(cause_id: "request-1")
+        @people.each { |person| moves.move_membership(person.id, @payments, @platform, effective_on: "2026-03-01") }
+      end
+      causes = as_tenant { OrgUnitActivity.latest_causes(@payments).pluck(:cause_id) }
+      dropped_by_rebuild = Struct.new(:causes) do
+        def offset(*) = self
+        def limit(*) = self
+
+        def pluck(*)
+          OrgUnitActivity.where(cause_id: "request-1").delete_all
+          causes
+        end
+      end
+
+      page = OrgUnitActivity.stub(:latest_causes, dropped_by_rebuild.new(causes)) { feed(@payments) }
+
+      assert_includes causes, "request-1"
+      assert_equal causes - [ "request-1" ], page.map(&:cause_id)
+    end
   end
 
   private
