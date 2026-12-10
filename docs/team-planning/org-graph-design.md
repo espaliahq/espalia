@@ -449,9 +449,14 @@ stays withdrawn. A retirement written before it named one takes the withdrawal j
 it only when both share a cause, and is refused when they don't. The change back needs the
 right to place a unit beneath the parent, and to the structure when one comes back, each
 read again under the lock. It is refused for a retirement through a succession, whose
-successors carry on; for one an HRIS supplied, or a member an HRIS supplies, named; while
-the parent is still retired; and while the history or the structure is rebuilt, as a
-withdrawal's change back is. One entry of the group can't be changed back alone. The
+successors carry on; for one an HRIS supplied, or a member an HRIS supplies, named; for a
+unit whose type an HRIS supplies now, or whose parent's structure no longer holds its type;
+for a parent that gave up its structure with a unit retired beneath it in the same change;
+while the parent is still retired; and while the history or the structure is rebuilt, as a
+withdrawal's change back is. One entry of the group can't be changed back alone. Anything
+else in the request, such as a rename made in the same plan, changes back with the
+retirement as it would alone, needing the same rights; one already changed back alone is
+passed over, and one that can't be changed back refuses the whole change, named. The
 change back runs through `org_graph_change_back_group` with the retirement's cause; no
 web screen reaches a retired unit's activity yet.
 

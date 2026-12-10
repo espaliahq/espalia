@@ -378,13 +378,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
                    as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal(latest_cause(engineering)) }
     end
 
-    should "change back alone a rename made in the same request as a retirement" do
-      platform = create_unit("Platform", @tribe)
-      as_tenant do
-        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
-        planned.rename_unit(platform, "Core", effective_on: @retired_on)
-        planned.retire_unit(@checkout, effective_on: @retired_on)
-      end
+    should "change back alone a rename made in the same request as a retirement, and the retirement after it" do
+      platform = rename_with_retirement
       rename = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitRenamed") }
 
       as_tenant do
@@ -392,9 +387,55 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         assert_nil change_back.refusal(rename)
         change_back.change_back(rename)
       end
-
       assert_equal "Platform", as_tenant { OrgUnit.find(platform).name }
       assert as_tenant { OrgUnit.find(@checkout).retired_on }
+
+      as_tenant do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        assert_nil change_back.group_refusal("plan-apply")
+        change_back.change_back_group("plan-apply")
+      end
+      assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
+    end
+
+    should "change back with the retirement a rename made in the same request" do
+      platform = rename_with_retirement
+
+      as_tenant do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        assert_nil change_back.group_refusal("plan-apply")
+        change_back.change_back_group("plan-apply")
+      end
+
+      assert_equal "Platform", as_tenant { OrgUnit.find(platform).name }
+      assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
+    end
+
+    should "refuse the whole change, writing nothing, to someone who couldn't change back the rename alone" do
+      parent_owner = as_tenant { create(:person, tenant: @tenant) }
+      as_tenant { @system.add_unit_owner(@payments, parent_owner.id, effective_on: @start) }
+      platform = rename_with_retirement
+      actor = member_context(parent_owner)
+
+      refusal = as_tenant { OrgGraph::ChangeBackHandler.new(actor:).group_refusal("plan-apply") }
+      assert_match(/can change Core/, refusal)
+      assert_raises(OrgGraph::Authorization::Refused) do
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor:).change_back_group("plan-apply") }
+      end
+
+      assert_equal "Core", as_tenant { OrgUnit.find(platform).name }
+      assert as_tenant { OrgUnit.find(@checkout).retired_on }
+    end
+
+    should "refuse the whole change, naming it, when a change in the same request can't be changed back" do
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.create_unit(SecureRandom.uuid_v7, "Basket", level_id: @squad, parent_id: @payments, effective_on: @retired_on)
+        planned.retire_unit(@checkout, effective_on: @retired_on)
+      end
+
+      assert_change_back_refused("plan-apply", "Unit Created for Basket came in the same change and can't be changed back, " \
+                                               "so neither can the retirement")
     end
 
     should "need the right to place the unit beneath its parent, and to its structure when one comes back" do
@@ -453,6 +494,16 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
   def retirement_cause(unit_id)
     as_tenant { @admin.retire_unit(unit_id, effective_on: @retired_on) }
     latest_cause(unit_id)
+  end
+
+  def rename_with_retirement
+    platform = create_unit("Platform", @tribe)
+    as_tenant do
+      planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+      planned.rename_unit(platform, "Core", effective_on: @retired_on)
+      planned.retire_unit(@checkout, effective_on: @retired_on)
+    end
+    platform
   end
 
   def latest_cause(unit_id) = as_tenant { OrgUnitActivity.find_by!(event_id: latest_retirement_id, unit_id:).cause_id }

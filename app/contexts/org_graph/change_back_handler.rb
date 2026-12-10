@@ -74,6 +74,7 @@ class OrgGraph::ChangeBackHandler
   private
 
   def refusal_for(entries, apart_from: nil)
+    entries = still_due(entries, apart_from:)
     ensure_reversible!(entries, apart_from:)
     reading { inverted(entries).each { authorize_inverse!(it) } }
     nil
@@ -103,7 +104,7 @@ class OrgGraph::ChangeBackHandler
   def reverse(effective_on:, apart_from: nil, inverse_cause: nil, &rows)
     ActiveRecord::Base.transaction do
       held = lock(rows.call)
-      entries = rows.call.to_a
+      entries = still_due(rows.call.to_a, apart_from:)
       raise "This change is still being written; try again in a moment" unless streams(entries) <= held
       ensure_reversible!(entries, apart_from:)
       build_handlers(cause_id: inverse_cause)
@@ -128,7 +129,8 @@ class OrgGraph::ChangeBackHandler
     retirements = entries.select { it.event_type == "UnitRetired" }
     if retirements.any?
       return retirements.sort_by { depth(unit_for(it.unit_id)) } +
-             entries.select { it.event_type == "MembershipEnded" }
+             entries.select { it.event_type == "MembershipEnded" } +
+             alongside(entries, retirements).reject { it.event_type == "MembershipEnded" }.uniq(&:event_id)
     end
 
     structure = entries.select { it.subject == "structure" }
@@ -233,9 +235,25 @@ class OrgGraph::ChangeBackHandler
       raise "#{parent.name} is retired too, so change its retirement back first"
     end
     ensure_no_child_beneath_withdrawal!(retirements)
-    return if entries.all? { |entry| retirements.any? { retired_with?(entry, it) } }
+    alongside(entries, retirements).each do |entry|
+      next if entry.reversible? && entry.subject != "structure" && !across?(entry)
 
-    raise "This came with a unit's retirement, which can't be changed back yet"
+      raise "#{entry.event_type.titleize} for #{unit_name(unit_for(entry.unit_id))} came in the same change " \
+            "and can't be changed back, so neither can the retirement"
+    end
+  end
+
+  # What came in a retirement's request apart from the retirement itself,
+  # each changed back with it as it would be alone.
+  def alongside(entries, retirements) = entries.reject { |entry| retirements.any? { retired_with?(entry, it) } }
+
+  # A retirement's request changes back whole even after something else in it
+  # was changed back alone; that part is passed over.
+  def still_due(entries, apart_from:)
+    retirements = entries.select { it.event_type == "UnitRetired" }
+    return entries unless apart_from && retirements.any?
+
+    entries - alongside(entries, retirements).select(&:changed_back?)
   end
 
   # The structure comes back with its unit, before the units retired beneath
