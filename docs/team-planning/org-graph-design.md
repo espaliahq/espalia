@@ -111,7 +111,7 @@ Dates for the status events and the start date:
 | Event | Records |
 |---|---|
 | `TaxonomyDefined` | The tenant's names for its levels. Redefining it is a change like any other. |
-| `UnitCreated`, `UnitRenamed`, `UnitMoved`, `UnitKindChanged`, `UnitRetired` | A unit's life. Retiring a unit ends each membership in it on that date, unless a succession moves its members to the unit that carries on. |
+| `UnitCreated`, `UnitRenamed`, `UnitMoved`, `UnitKindChanged`, `UnitRetired`, `UnitReinstated` | A unit's life. Retiring a unit ends each membership in it on that date, unless a succession moves its members to the unit that carries on. `UnitReinstated` changes a retirement back. |
 | `UnitSucceeded` | That one or more units carry on from one or more others: a split, a merge, a replacement. |
 | `UnitOwnerAdded`, `UnitOwnerRemoved` | Who may edit the unit. |
 | `LevelProviderSet`, `FactProviderSet` | Who supplies a taxonomy level, or a kind of person fact. See [Providers and provenance](#providers-and-provenance-r5). |
@@ -423,7 +423,7 @@ wherever the change itself would be. It is refused, too:
 - for a change already changed back;
 - for one a later change to the same fact has overtaken, in any unit it touched, so a
   correction never silently undoes someone else's;
-- for creating, retiring or succeeding a unit, which reshape the structure rather than
+- for creating or succeeding a unit, which reshape the structure rather than
   change one fact.
 - when the aggregate would write something else, such as ending a moved membership
   because the person has since left.
@@ -436,6 +436,22 @@ and writes nothing. Once one part has been changed back alone, the rest go back 
 at a time. A unit's feed shows only that unit's parts of a cause, but changing the group
 back reverses the cause in every unit it touched, so the sidebar (5.4) must say so. An approved succession is always refused, since it retires a unit. The
 inverses share one new cause, so the change-back reads as one entry too.
+
+**A retirement changes back whole** ([#496](https://github.com/espaliahq/espalia/issues/496)).
+A unit can't retire while it has live sub-units, so its group holds the unit, the
+withdrawal of any structure of its own, and the memberships the retirement ended. Changing
+the group back writes `UnitReinstated` for each unit, parents first, beneath the same parent
+with the same type and owners, from the retirement's date, so the unit reads as never
+retired. It declares the withdrawn structure again with the same type ids, then the members
+come back on their earlier terms. `UnitRetired` names the withdrawal it made
+(`withdrawal_id`), and only that structure comes back: one withdrawn by a change of its own
+stays withdrawn. A retirement written before it named one takes the withdrawal just before
+it only when both share a cause, and is refused when they don't. The change back needs the
+right to place a unit beneath the parent, and to the structure when one comes back, each
+read again under the lock. It is refused for a retirement through a succession, whose
+successors carry on; for one an HRIS supplied, or a member an HRIS supplies, named; while
+the parent is still retired; and while the history or the structure is rebuilt, as a
+withdrawal's change back is. One entry of the group can't be changed back alone.
 
 Every write to a stream holds a lock on it until its transaction ends: the person's stream
 for a membership, the tenant's structure stream for the rest. A change-back takes those
