@@ -762,6 +762,19 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     assert_equal "Hub's structure begins on #{@today + 5}, so date the change then or later", error.message
   end
 
+  should "refuse a back-dated move beneath a unit below it as a loop, before weighing its conversion" do
+    x = SecureRandom.uuid_v7
+    acme = create_unit("Acme", @tribe)
+    as_tenant do
+      @admin.move_unit(@ledger, acme, effective_on: @today + 3)
+      @admin.declare_structure(@till, levels: [ { level_id: x, name: "X", parent_level_ids: [], top: true } ],
+                                      conversion: { @pod => x }, effective_on: @today + 5)
+    end
+
+    error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@ledger, @till, effective_on: @today + 2, conversion: { @squad => x }) } }
+    assert_equal "A unit can't move beneath itself or a unit below it", error.message
+  end
+
   private
 
   # Den sits in Payments's structure and moves to Wing on ended_on; Hub

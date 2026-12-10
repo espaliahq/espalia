@@ -1348,8 +1348,8 @@ class OrgGraph::StructureAggregate
     live_unit!(parent_id, role: :parent) if parent_id
     into = structure_beneath_while_held(parent_id, until_on)
     from = structure_in_force(unit.unit_id)
-    raise "#{unit.name} stays in #{structure_label(from)}, so the move takes no conversion" if into == from
     raise "A unit can't move beneath itself or a unit below it" if parent_id && loops?(unit.unit_id, parent_id, from: effective_on)
+    raise "#{unit.name} stays in #{structure_label(from)}, so the move takes no conversion" if into == from
     # The command handler checks the right to change today's structure beneath
     # the parent, so a conversion can't join one above it instead.
     ensure_declared_by!(structure_beneath(parent_id), effective_on) unless into == structure_beneath(parent_id)
