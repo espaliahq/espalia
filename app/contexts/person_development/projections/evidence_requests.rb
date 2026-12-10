@@ -12,6 +12,9 @@
 # {PersonDevelopment::ForgottenSubject} refuses every write on a forgotten
 # person, so the two never disagree about a write
 # ([#627](https://github.com/espaliahq/espalia/issues/627)).
+#
+# A request to a forgotten person closes on its own stream instead, through
+# `EvidenceRequestClosed` ([#764](https://github.com/espaliahq/espalia/issues/764)).
 class PersonDevelopment::Projections::EvidenceRequests
   # Stable identifier; natural key in `projection_versions.name`.
   PROJECTION_NAME = "person_development/evidence_requests"
@@ -26,6 +29,7 @@ class PersonDevelopment::Projections::EvidenceRequests
       PersonDevelopment::Events::EvidenceRequestResponded,
       PersonDevelopment::Events::EvidenceRequestDeclined,
       PersonDevelopment::Events::EvidenceRequestCancelled,
+      PersonDevelopment::Events::EvidenceRequestClosed,
       PersonDevelopment::Events::EvidenceRequestReminderSent,
       OrgGraph::Events::PersonForgotten
     ]
@@ -73,6 +77,7 @@ class PersonDevelopment::Projections::EvidenceRequests
     when PersonDevelopment::Events::EvidenceRequestResponded then handle_responded(event)
     when PersonDevelopment::Events::EvidenceRequestDeclined then handle_declined(event)
     when PersonDevelopment::Events::EvidenceRequestCancelled then handle_cancelled(event)
+    when PersonDevelopment::Events::EvidenceRequestClosed then handle_closed(event)
     when PersonDevelopment::Events::EvidenceRequestReminderSent then handle_reminder_sent(event)
     when OrgGraph::Events::PersonForgotten then handle_forgotten(event)
     end
@@ -124,6 +129,10 @@ class PersonDevelopment::Projections::EvidenceRequests
       cancelled_at: event.metadata[:timestamp],
       updated_at: Time.current
     )
+  end
+
+  def handle_closed(event)
+    EvidenceRequest.pending.where(id: event.data[:request_id]).update_all(status: "closed", updated_at: Time.current)
   end
 
   def handle_forgotten(event)

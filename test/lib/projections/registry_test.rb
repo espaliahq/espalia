@@ -63,6 +63,7 @@ class Projections::RegistryTest < ActiveSupport::TestCase
         Frameworks::SyncHandlers::FrameworkVersionMigrationSync,
         OrgGraph::SyncHandlers::RetiredUnitMemberships,
         OrgGraph::SyncHandlers::LeaverMemberships,
+        PersonDevelopment::SyncHandlers::ForgottenRequesteeSync,
         OrgGraph::SyncHandlers::LeaverMcpAccess,
         OrgGraph::SyncHandlers::PersonDevelopmentFeed,
         FeedbackExchange::AssignmentRetry

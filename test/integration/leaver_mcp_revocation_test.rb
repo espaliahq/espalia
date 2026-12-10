@@ -217,6 +217,124 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "someone an admin marks as left in Espalia (#700)" do
+    setup do
+      @tenant = create(:tenant, :with_hibob_config, org_graph_people_projected_at: Time.current,
+                                                    person_development_fed_at: Time.current)
+      @person = in_tenant { create(:person, tenant: @tenant, email: "alice@example.com") }
+      @account = member(create(:user, email: "alice@example.com"), person: @person)
+      @admin = in_tenant { create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant)) }
+    end
+
+    should "end their token and that of a login with no person carrying their address, and no one else's" do
+      token = token_for(@account)
+      stray_login = member(create(:user, email: "stray@example.com"), person: nil)
+      stray_login.update_columns(email: "Alice@Example.com")
+      stray = token_for(stray_login)
+      bystander = token_for(member(create(:user, email: "alice+x@example.com"), person: nil))
+
+      record(Operations::OrgGraph::RecordLeaving)
+
+      assert_equal "inactive", @person.reload.status
+      assert_equal [ true, true, false ], [ token, stray, bystander ].map { it.reload.revoked? }
+    end
+
+    should "give back no token when they are marked as returned, and end one that outlived the leaving" do
+      token = token_for(@account)
+      record(Operations::OrgGraph::RecordLeaving)
+      survivor = token_for(@account)
+
+      record(Operations::OrgGraph::RecordReturn)
+
+      assert_equal "active", @person.reload.status
+      assert_equal [ true, true ], [ token, survivor ].map { it.reload.revoked? }
+      assert_not_predicate token_for(@account), :revoked?
+    end
+
+    should "undo a leaving marked today by a return marked today, recorded for tomorrow, without restoring access" do
+      token = token_for(@account)
+      today = @tenant.today
+      left = record(Operations::OrgGraph::RecordLeaving)
+
+      returned = record(Operations::OrgGraph::RecordReturn)
+
+      assert_equal [ today.iso8601, (today + 1).iso8601 ], [ left, returned ].map { it[:effective_on] }
+      assert_equal "active", @person.reload.status
+      assert_predicate token.reload, :revoked?
+      context = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)
+      started = [ today, today + 1 ].map do |day|
+        in_tenant do
+          snapshot = OrgGraph::AsOf.new(context:, date: day).call
+          assert_includes snapshot.people.map(&:id), @person.id
+          assert_not_includes snapshot.left_ids, @person.id
+          OrgGraph::PersonProfile.new(@person, today: day).employment.find { it.fact == "started" }&.since
+        end
+      end
+      assert started.all?(&:present?), "the drawer shows a start date today and tomorrow"
+      assert_equal 1, started.uniq.size, "the drawer shows one unbroken spell, today and tomorrow"
+      assert_equal %w[PersonLeft PersonReturned], status_activity
+    end
+
+    should "end access again the same day after a same-day return, and let them return once more" do
+      today = @tenant.today
+      record(Operations::OrgGraph::RecordLeaving)
+      record(Operations::OrgGraph::RecordReturn)
+      token = token_for(@account)
+
+      left = record(Operations::OrgGraph::RecordLeaving)
+
+      assert_equal today.iso8601, left[:effective_on]
+      assert_equal "inactive", @person.reload.status
+      assert_predicate token.reload, :revoked?
+      context = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)
+      tomorrow = in_tenant { OrgGraph::AsOf.new(context:, date: today + 1).call }
+      assert_includes tomorrow.left_ids, @person.id
+      assert_not_includes tomorrow.people.map(&:id), @person.id
+      assert_equal %w[PersonLeft PersonReturned PersonLeft], status_activity
+
+      assert_equal (today + 1).iso8601, record(Operations::OrgGraph::RecordReturn)[:effective_on]
+      assert_equal "active", @person.reload.status
+      assert_includes in_tenant { OrgGraph::AsOf.new(context:, date: today + 1).call }.people.map(&:id), @person.id
+      assert_equal %w[PersonLeft PersonReturned PersonLeft PersonReturned], status_activity
+    end
+
+    should "wait for approval in the app when an MCP client marks someone, either way" do
+      writer = Mcp::AccessToken.create!(application: @client, resource_owner_id: @admin.user.id, tenant_id: @tenant.id,
+                                        scopes: "read write", expires_in: 3600)
+      %w[org_graph_record_leaving org_graph_record_return].each do |tool|
+        assert_difference -> { Mcp::PendingApproval.count }, 1 do
+          post mcp_server_path, params: { jsonrpc: "2.0", id: 1, method: "tools/call",
+                                           params: { name: tool, arguments: { person_id: @person.id } } }.to_json,
+                                headers: { "Content-Type" => "application/json", "Authorization" => "Bearer #{writer.token}" }
+        end
+        assert_match(/Approval required/, response.parsed_body.dig("result", "content", 0, "text"))
+      end
+
+      assert_equal "active", @person.reload.status
+      assert_empty status_activity
+    end
+
+    should "let the HRIS overrule the leaving once a sync adopts their row and says they're employed" do
+      in_tenant do
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          .claim_facts(OrgGraph::StructureAggregate::FACTS, "hibob", effective_on: "2026-01-01")
+      end
+      token = token_for(@account)
+      record(Operations::OrgGraph::RecordLeaving)
+
+      sync(JSON.parse(Rails.root.join("test/fixtures/files/hibob/people_search_response.json").read)["employees"])
+
+      assert_equal [ "bob-001", "active" ], @person.reload.values_at(:external_id, :status)
+      returned = in_tenant do
+        Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id))
+             .of_type([ OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned ]).to_a.last
+      end
+      assert_instance_of OrgGraph::Events::PersonReturned, returned
+      assert_equal "hibob", returned.data[:provider]
+      assert_predicate token.reload, :revoked?
+    end
+  end
+
   private
 
   def in_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
@@ -230,7 +348,16 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
     Mcp::AccessToken.create!(application: @client, resource_owner_id: account.id, tenant_id: @tenant.id, scopes: "read", expires_in: 3600)
   end
 
+  def status_activity
+    in_tenant { OrgUnitActivity.where(unit_id: nil, subject: "status:#{@person.id}").order(:position).pluck(:event_type) }
+  end
+
   def employ = sync_person("employed")
+
+  def record(operation)
+    context = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)
+    in_tenant { operation.call(context:, params: { person_id: @person.id }) }
+  end
 
   def sync_person(status, effective_on: PROVENANCE[:effective_on], **dates)
     in_tenant do
