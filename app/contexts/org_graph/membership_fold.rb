@@ -11,7 +11,10 @@
 # terms left in effect on its own date.
 #
 class OrgGraph::MembershipFold
-  EVENTS = [ OrgGraph::Events::MembershipSet, OrgGraph::Events::MembershipEnded, OrgGraph::Events::MembershipMoved ].freeze
+  EVENTS = [
+    OrgGraph::Events::MembershipSet, OrgGraph::Events::MembershipEnded, OrgGraph::Events::MembershipMoved,
+    OrgGraph::Events::MembershipEndMoved
+  ].freeze
 
   # @return [Hash{String => Hash}] unit_id => allocation, role, provider, since and changed_on (ISO dates)
   attr_reader :memberships
@@ -92,6 +95,7 @@ class OrgGraph::MembershipFold
     when OrgGraph::Events::MembershipSet then set(data)
     when OrgGraph::Events::MembershipEnded then finish(data[:unit_id], data[:effective_on])
     when OrgGraph::Events::MembershipMoved then move(data)
+    when OrgGraph::Events::MembershipEndMoved then @ends[data[:unit_id]] = data[:effective_on].to_s unless @memberships.key?(data[:unit_id])
     end
   end
 
