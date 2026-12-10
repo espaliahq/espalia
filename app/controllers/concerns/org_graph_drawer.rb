@@ -15,11 +15,11 @@ module OrgGraphDrawer
 
   # Runs one or more operations, then returns to the drawer.
   #
-  # @param notice [String]
+  # @param notice [String, Proc] the notice, or one built from what the block returns
   # @yield calls the operations; an error stops at the first failure
   def write(notice:, status: :found)
-    yield
-    redirect_to drawer_path, status:, notice:
+    result = yield
+    redirect_to drawer_path, status:, notice: notice.respond_to?(:call) ? notice.call(result) : notice
   rescue *FAILURES => e
     redirect_to drawer_path, status:, flash: { drawer_alert: readable(e.message) }
   end

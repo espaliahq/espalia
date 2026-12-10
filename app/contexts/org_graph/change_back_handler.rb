@@ -20,6 +20,7 @@ class OrgGraph::ChangeBackHandler
   WHOLE_MOVE = "This came with a move between structures, so change the whole change back"
   WHOLE_RETIREMENT = "This came with a unit's retirement, so change the whole change back"
   GRANT = "Who may edit the Org Graph changes in its settings, not here"
+  STATUS = "Mark them as left or returned again instead"
 
   # @param actor [AuthorizationContext, Object] as for {OrgGraph::CommandHandler}
   # @param repository [OrgGraph::Repository]
@@ -189,6 +190,7 @@ class OrgGraph::ChangeBackHandler
 
     causes = OrgUnitActivity.where(cause_id: entries.map(&:cause_id))
     move_causes = causes.where(event_type: "UnitMoved").where("after ? 'conversion'").distinct.pluck(:cause_id)
+    status_causes = causes.where(event_type: OrgUnitActivity::STATUSES).distinct.pluck(:cause_id)
     retired_in_cause = causes.where(event_type: "UnitRetired").to_a
     structure_causes = causes.where(subject: "structure").reject { |change| retired_in_cause.any? { retired_with?(change, it) } }
                              .map(&:cause_id).uniq
@@ -210,6 +212,7 @@ class OrgGraph::ChangeBackHandler
       raise whole_structure_refusal(entry.cause_id) if !structure && structure_causes.include?(entry.cause_id)
       raise whole_refusal(entry.cause_id, WHOLE_MOVE) if !move && move_causes.include?(entry.cause_id)
       raise GRANT if entry.grant?
+      raise STATUS if entry.status? || status_causes.include?(entry.cause_id)
       raise "#{entry.event_type.titleize} can't be changed back" unless withdrawn.include?(entry) || entry.reversible?
       raise "This change has already been changed back" if entry.changed_back?
       raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA

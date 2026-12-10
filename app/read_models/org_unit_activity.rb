@@ -5,7 +5,7 @@
 # Graph learned of it. A move between units is an entry in each.
 #
 # An entry with no unit belongs to the whole organisation, such as an Org
-# Graph editor grant.
+# Graph editor grant or someone marked as left.
 #
 # Projected by {OrgGraph::Projections::UnitActivity}, and nothing else writes
 # it. The id derives from the event and the unit, so a rebuild keeps it.
@@ -24,6 +24,9 @@ class OrgUnitActivity < ApplicationRecord
 
   # Who may edit changes in the Org Graph's settings, so the feed only reports it.
   GRANTS = %w[OrgGraphEditorAdded OrgGraphEditorRemoved].freeze
+
+  # A leaving or return marked in Espalia, which is undone by marking the other.
+  STATUSES = %w[PersonLeft PersonReturned].freeze
 
   acts_as_tenant :tenant
 
@@ -102,6 +105,9 @@ class OrgUnitActivity < ApplicationRecord
 
   # @return [Boolean]
   def grant? = GRANTS.include?(event_type)
+
+  # @return [Boolean]
+  def status? = STATUSES.include?(event_type)
 
   # @param apart_from [String, nil] a cause whose own later changes don't count
   # @return [Boolean] true when nothing has changed the same fact since

@@ -645,6 +645,54 @@ A returner comes back with no membership, and a new person appears with none. No
 created for anyone automatically. A leaver who was a unit's only owner leaves it flagged as having
 none, as [Who may change it](#who-may-change-it) describes; leaving writes no ownership event.
 
+A tenant admin or Org Graph editor can mark someone as left, or as returned, when Espalia
+holds their employment status ([#700](https://github.com/espaliahq/espalia/issues/700)).
+They do it from the person drawer, or over MCP with `org_graph_record_leaving` and
+`org_graph_record_return`, each of which waits for approval in the app, as a change to someone
+else's access does. Both go through `OrgGraph::CommandHandler#mark_left` and
+`#mark_returned`, which write the same `PersonLeft` and `PersonReturned` a sync writes, with
+provider `espalia` and `marked_by_id` naming who marked it. So the same subscribers end their
+access, memberships and cycles, and the activity read shows who marked whom. An admin whose
+login has no person leaves `marked_by_id` empty, so the activity read shows Espalia as having
+marked it. The handler refuses:
+
+- a tenant whose people the Org Graph doesn't hold yet;
+- someone whose status an HRIS supplies, and someone forgotten;
+- marking yourself, or a login with no person that carries your address;
+- an editor marking someone whose leaving would end an admin's access, admitted or not.
+  Only a tenant admin can. `Person#reaches_admin?` reads the same logins the last-admin check
+  counts. The operations check it before reading anything else about the person, once the
+  caller holds the base right, and the handler checks it again under its lock, and once more
+  after the marking is written, under the lock a role change holds, with the person read afresh;
+- a leaving that would leave the tenant with no admitted admin, counted as
+  `HrisSyncIssue.check_no_admin` counts them, inside the leaving's transaction. Marked
+  leavings and returns take turns on one lock per tenant, so each sees the last one's ending.
+  Every leaving of someone active checks again once it is written, under the lock a role change
+  holds while it counts admins and with the person read afresh, so the two see each other. A sync can still
+  land beside one, so the leaving then runs `check_no_admin` itself and raises the issue if no
+  admin remains;
+- a date after today, before they started, or early enough that they would already be due
+  for forgetting. The refusal names the earliest date allowed. A return can't be dated before
+  the leaving.
+
+Someone a projected tenant never recorded is first recorded from their row, as the cut-over
+records it, then left, in one transaction; a refused leaving records nothing. Only someone
+active whom no HRIS carries is recorded this way; anyone else is refused. Marking a leaver
+again with another date corrects the date, whoever wrote the leaving; the memberships the
+first leaving ended keep their end dates, and the tool and the drawer both say so. Both operations return
+the date the Org Graph now holds, never the one asked for. Marking a leaver again with the date
+already held writes nothing, and the tool and the drawer both say nothing changed. Marking
+someone returned who hasn't left is refused with "They haven't left".
+
+A return brings back their access but not their memberships or cycles, and no token from
+before. A leaving takes effect the day after its date, so a return dated on the leaving date
+is recorded for that next day: History holds both on one day, and the later write wins, so
+every read shows them as never having left, while History and activity keep both entries.
+The drawer's notice and the tool's result give the date recorded. A later leaving can't take
+effect before the latest return; one dated the day before it takes effect with it and replaces
+it, so after a same-day undo an admin can still end their access that day. A hire who left before starting can't be returned; they are recorded again as a hire.
+Once an HRIS adopts their row and holds the fact, its sync overrules the marking.
+
 The first sync after this ships writes `PersonRecorded` for everyone. Nothing earlier can
 be reconstructed.
 
