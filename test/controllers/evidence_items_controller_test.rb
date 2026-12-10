@@ -84,22 +84,26 @@ class EvidenceItemsControllerTest < ActionDispatch::IntegrationTest
     end
 
     should "keep the in-situ link off placed feedback its giver wrote about someone since forgotten" do
+      feedback_id = SecureRandom.uuid_v7
       ActsAsTenant.with_tenant(@tenant) do
         TenantUser.find_by!(user: @other_user).update!(role: :admin)
-        PersonDevelopment::CommandHandler.new.record_evidence(@author.id, @framework_id, SecureRandom.uuid_v7,
+        PersonDevelopment::CommandHandler.new.record_evidence(@author.id, @framework_id, feedback_id,
           capability_stable_id: @cap.stable_id, level_ordinal: 2, source: "peer",
           evidence_type: "peer_feedback", content: "Peer-authored feedback", author_id: @other.id, valence: "demonstrated")
       end
+      feedback = "##{EvidenceItem.dom_id(feedback_id)}"
       sign_in @other_user
       get evidence_hub_path
-      assert_select "a", text: "View in assessment"
+      assert_select "#{feedback} a[href=?]", assessment_path(author_assignment, capability: @cap.stable_id, level_ordinal: 2),
+        text: "View in assessment"
+      assert_select "#{feedback} button", text: "Edit"
 
       @author.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
       get evidence_hub_path
 
-      assert_response :success
-      assert_match "Peer-authored feedback", response.body
-      assert_no_match "View in assessment", response.body
+      assert_select feedback, text: /Peer-authored feedback/
+      assert_select "#{feedback} a", text: "View in assessment", count: 0
+      assert_select "#{feedback} button", text: "Edit", count: 0
     end
   end
 
