@@ -281,6 +281,45 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
     end
 
+    should "refuse a retirement whose member was away across it, once a sync dates their leaving before it" do
+      cause_id = retirement_cause(@checkout)
+      mark_left(@ada, on: @retired_on + 1)
+      as_tenant do
+        @people.leave(@ada.id, provider: "espalia", effective_on: (@start + 1).iso8601)
+        marking.mark_returned(@ada.id, effective_on: @today)
+      end
+      assert_equal @start + 1, as_tenant { OrgGraph::Repository.new.load_person(@ada.id) }.left_on
+
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
+    should "refuse a retirement whose member was first recorded as left with no date and whose return moved past it" do
+      lin = as_tenant { create(:person, tenant: @tenant) }
+      as_tenant do
+        @people.record_person(lin.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "left")
+        @people.return_to_work(lin.id, provider: "espalia", effective_on: (@start + 1).iso8601)
+        @people.set_membership(lin.id, @checkout, provider: "espalia", effective_on: (@start + 1).iso8601, allocation: 0.5)
+      end
+      cause_id = retirement_cause(@checkout)
+      as_tenant { @people.return_to_work(lin.id, provider: "espalia", effective_on: @today.iso8601) }
+      assert_equal @today, as_tenant { OrgGraph::Repository.new.load_person(lin.id) }.returned_on
+
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
+    should "bring back a member whose return falls on the retirement's date" do
+      mark_left(@ada, on: @start + 2)
+      as_tenant do
+        marking.mark_returned(@ada.id, effective_on: @retired_on)
+        @people.set_membership(@ada.id, @checkout, provider: "espalia", effective_on: @retired_on.iso8601, allocation: 0.5)
+      end
+      cause_id = retirement_cause(@checkout)
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+
+      assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+    end
+
     should "bring back a member who left and returned before the retirement" do
       mark_left(@ada, on: @start + 2)
       as_tenant do
