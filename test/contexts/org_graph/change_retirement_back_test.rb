@@ -331,6 +331,19 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_not as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
     end
 
+    should "refuse a unit that isn't found, rather than ask for the right to the root" do
+      retirement_id = retire(@checkout)
+      entry = as_tenant { OrgUnitActivity.find_by!(event_id: retirement_id) }
+      as_tenant { OrgUnit.where(id: @checkout).delete_all }
+
+      as_tenant do
+        assert_equal "Unit not found", OrgGraph::ChangeBackHandler.new(actor: @admin_context).refusal(entry)
+        assert_raises(RuntimeError, match: "Unit not found") do
+          @admin.change_retirement_back(SecureRandom.uuid_v7, changed_back_id: retirement_id, effective_on: @retired_on)
+        end
+      end
+    end
+
     should "refuse while the history or the structure is rebuilt" do
       cause_id = retirement_cause(@checkout)
 

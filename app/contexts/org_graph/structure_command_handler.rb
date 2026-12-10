@@ -85,11 +85,11 @@ class OrgGraph::StructureCommandHandler
   # @raise [ProjectionVersion::Rebuilding] while the history or the structure is rebuilt
   def change_retirement_back(unit_id, **options)
     check = lambda do
-      authorize_new_unit!(unit_for(unit_id)&.parent_id)
+      authorize_new_unit!((unit_for(unit_id) or raise "Unit not found").parent_id)
       authorize_structure_of!(unit_id) if options[:withdrawal_id]
     end
-    check.call
     unless_kinds_rebuilding do
+      check.call
       with_structure_checked(OrgGraph::PlanReference.new, check, grouped: true) do |structure|
         structure.change_retirement_back(unit_id, **attributed(options, :reinstated_by_id))
       end

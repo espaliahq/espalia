@@ -94,7 +94,7 @@ class OrgGraph::ChangeBackHandler
     when "UnitKindChanged" then authorize_unit_kind!(entry.unit_id, loaded_structure.structure_left_by(entry.unit_id))
     when "TaxonomyDefined" then authorize_structure_of!(entry.unit_id)
     when "UnitRetired"
-      authorize_new_unit!(unit_for(entry.unit_id)&.parent_id)
+      authorize_new_unit!((unit_for(entry.unit_id) or raise "Unit not found").parent_id)
       authorize_structure_of!(entry.unit_id) if withdrawal_of(entry)
     else authorize_unit!(entry.unit_id)
     end
