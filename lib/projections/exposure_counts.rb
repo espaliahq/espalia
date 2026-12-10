@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# Counts, per tenant, the rows each projection owns: what a rebuild of it
-# leaves half built while it runs. Also counts the events its replay applies.
+# Counts, per tenant, the rows each projection owns and the events its replay
+# applies.
 # Reads inside a read-only transaction and takes no lock, so it is safe to
 # run beside live traffic. It prints counts, ids and timestamps only.
 module Projections::ExposureCounts
