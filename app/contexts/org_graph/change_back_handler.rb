@@ -250,12 +250,12 @@ class OrgGraph::ChangeBackHandler
     end
   end
 
-  # What came in a retirement's request apart from the retirement itself,
-  # each changed back with it as it would be alone.
   # A change to the unit itself, or a move out from under it, which can't
   # come back while the unit stays retired.
   def touches?(entry, unit_id) = entry.unit_id == unit_id || entry.before&.dig("parent_id") == unit_id
 
+  # What came in a retirement's request apart from the retirement itself,
+  # each changed back with it as it would be alone.
   def alongside(entries, retirements) = entries.reject { |entry| retirements.any? { retired_with?(entry, it) } }
 
   # A retirement's request changes back whole even after something else in it
