@@ -111,7 +111,7 @@ Dates for the status events and the start date:
 | Event | Records |
 |---|---|
 | `TaxonomyDefined` | The tenant's names for its levels. Redefining it is a change like any other. |
-| `UnitCreated`, `UnitRenamed`, `UnitMoved`, `UnitKindChanged`, `UnitRetired` | A unit's life. Retiring a unit ends each membership in it on that date, unless a succession moves its members to the unit that carries on. |
+| `UnitCreated`, `UnitRenamed`, `UnitMoved`, `UnitKindChanged`, `UnitRetired`, `UnitReinstated` | A unit's life. Retiring a unit ends each membership in it on that date, unless a succession moves its members to the unit that carries on. `UnitReinstated` changes a retirement back. |
 | `UnitSucceeded` | That one or more units carry on from one or more others: a split, a merge, a replacement. |
 | `UnitOwnerAdded`, `UnitOwnerRemoved` | Who may edit the unit. |
 | `LevelProviderSet`, `FactProviderSet` | Who supplies a taxonomy level, or a kind of person fact. See [Providers and provenance](#providers-and-provenance-r5). |
