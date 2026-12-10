@@ -551,6 +551,54 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
       pending.record(@person_id, **PROVENANCE, employment_status: "pending")
       assert_nothing_raised { pending.set_membership(@squad, **PROVENANCE) }
     end
+
+    context "ends a leaving made" do
+      setup do
+        @aggregate.set_membership(@squad, provider: "espalia", effective_on: "2026-11-01")
+        @aggregate.set_membership(@guild, provider: "espalia", effective_on: "2026-12-15")
+        @aggregate.leave(provider: "hibob", effective_on: "2026-12-01")
+        @aggregate.end_memberships(effective_on: "2026-12-01")
+      end
+
+      should "hold each end with the day its membership last changed" do
+        assert_equal({ @squad => { ended_on: Date.new(2026, 12, 1), last_change: Date.new(2026, 11, 1) },
+                       @guild => { ended_on: Date.new(2026, 12, 15), last_change: Date.new(2026, 12, 15) } },
+                     @aggregate.leaving_ends)
+      end
+
+      should "keep holding an end after it moves, at its new day" do
+        @aggregate.apply(OrgGraph::Events::MembershipEndMoved.new(data: { person_id: @person_id, unit_id: @squad,
+          provider: "espalia", effective_on: "2026-12-20", was_on: "2026-12-01" }))
+
+        assert_equal Date.new(2026, 12, 20), @aggregate.leaving_ends.dig(@squad, :ended_on)
+        @aggregate.return_to_work(provider: "hibob", effective_on: "2027-01-01")
+        assert_raises(RuntimeError, match: /before the last one ended on 2026-12-20/) do
+          @aggregate.set_membership(@squad, provider: "espalia", effective_on: "2026-12-19")
+        end
+      end
+
+      should "forget them all when the person returns" do
+        @aggregate.return_to_work(provider: "hibob", effective_on: "2027-01-01")
+
+        assert_empty @aggregate.leaving_ends
+      end
+
+      should "forget an end once anything else changes that unit" do
+        @aggregate.apply(OrgGraph::Events::MembershipSet.new(data: { person_id: @person_id, unit_id: @squad,
+          provider: "espalia", effective_on: "2026-12-01", changed_back_id: SecureRandom.uuid_v7 }))
+
+        assert_equal [ @guild ], @aggregate.leaving_ends.keys
+      end
+    end
+
+    should "hold no end made before the leaving" do
+      @aggregate.set_membership(@squad, provider: "espalia", effective_on: "2026-11-01")
+      @aggregate.end_membership(@squad, provider: "espalia", effective_on: "2026-11-20")
+      @aggregate.leave(provider: "hibob", effective_on: "2026-12-01")
+      @aggregate.end_memberships(effective_on: "2026-12-01")
+
+      assert_empty @aggregate.leaving_ends
+    end
   end
 
   context "#forget" do
