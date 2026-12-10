@@ -103,6 +103,28 @@ class Person < ApplicationRecord
     User.where(id: ids).order(:id).each { it.end_mcp_access!(tenant:) }
   end
 
+  # Whether marking this person as left would leave the tenant with no admin:
+  # every admin login {HrisSyncIssue.check_no_admin} counts as admitted is one
+  # their leaving takes out of admission, the person-less ones carrying their
+  # address included.
+  #
+  # @return [Boolean]
+  def leaving_ends_every_admin?
+    TenantUser.uncached do
+      TenantUser.admitted_admins.exists?(user_id: reached_logins) && !TenantUser.admitted_admins(leaving: reached_logins).exists?
+    end
+  end
+
+  # Whether any login their leaving would end holds this tenant's admin role,
+  # admitted or not, so a returning admin counts too.
+  #
+  # @return [Boolean]
+  def reaches_admin? = TenantUser.uncached { TenantUser.where(role: :admin).exists?(user_id: reached_logins) }
+
+  # @param user [User, nil]
+  # @return [Boolean] whether this person's leaving would end that login's access here
+  def reaches_login?(user) = user.present? && TenantUser.uncached { reached_logins.where(user_id: user.id).exists? }
+
   # The User used to deliver a notification directed at this person, lazily
   # provisioning one (with the linking TenantUser) when none exists yet — so a
   # notification reaches an HRIS-imported person who has never logged in. A

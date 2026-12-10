@@ -2,15 +2,15 @@
 
 # One unit's activity feed (#137), the read behind the Units view's sidebar,
 # or with no unit the organisation's own: who was made an Org Graph editor,
-# and who stopped being one. The organisation's feed is for admins and
-# editors. People are named through {Person}, so a forgotten person reads as
-# a former member.
+# who stopped being one, and who someone marked as left or returned. The
+# organisation's feed is for admins and editors. People are named through
+# {Person}, so a forgotten person reads as a former member.
 class Operations::OrgGraph::Activity < Operations::Base
   description "Read one Org Graph unit's activity, newest first, 25 entries a page. Leave out unit_id to " \
-              "read the organisation's own activity instead: who was made an Org Graph editor, and who " \
-              "stopped being one. These can't be changed back here. A group is every " \
-              "change made under one cause, such as one request or one approved plan change. Each " \
-              "group has its summary, who made it (a person's name, or the provider that supplied it), " \
+              "read the organisation's own activity instead: who was made an Org Graph editor, who " \
+              "stopped being one, and who someone marked as left or returned. These can't be changed " \
+              "back here. A group is every change made under one cause, such as one request or one " \
+              "approved plan change. Each group has its summary, who made it (a person's name, or the provider that supplied it), " \
               "when it took effect, when the Org Graph learned it, any plan reference, its parts and " \
               "whether the caller can change it back, with the reason when not. Each part has its own " \
               "id, description and change-back answer. Changing a group back reverses it in every unit " \

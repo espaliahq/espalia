@@ -30,6 +30,8 @@ class OrgGraph::Projections::UnitActivityTest < ActiveSupport::TestCase
 
   def grants = AccountGrants::CommandHandler.new
 
+  def marking = OrgGraph::CommandHandler.new(actor: AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @lead))
+
   def organisation = as_tenant { OrgUnitActivity.for_organisation.to_a }
 
   def feed(unit_id)
@@ -231,6 +233,44 @@ class OrgGraph::Projections::UnitActivityTest < ActiveSupport::TestCase
 
       assert_equal before, snapshot_read_models(OrgGraph::Projections::UnitActivity, @tenant)
       assert_equal 2, before[:unit_activities].count { it["unit_id"].nil? }
+    end
+  end
+
+  context "with someone marked as left in Espalia" do
+    setup do
+      @tenant.update_columns(org_graph_people_projected_at: Time.current)
+      as_tenant { @admin = create(:tenant_user, tenant: @tenant, role: :admin, person: @lead) }
+    end
+
+    should "record the leaving and the return as the organisation's, naming who marked them" do
+      as_tenant do
+        marking.mark_left(@ada.id, effective_on: Date.new(2026, 2, 1))
+        marking.mark_returned(@ada.id, effective_on: Date.new(2026, 2, 1))
+      end
+
+      returned, left = organisation
+      assert_equal %w[PersonReturned PersonLeft], [ returned.event_type, left.event_type ]
+      assert_equal [ @lead.id, @lead.id ], [ returned.actor_id, left.actor_id ]
+      assert_equal [ "status:#{@ada.id}", @ada.id, "espalia" ], [ left.subject, left.person_id, left.provider ]
+      assert left.status?
+      assert_not left.reversible?
+    end
+
+    should "leave out a leaving a sync wrote" do
+      as_tenant { @handler.leave(@ada.id, provider: "espalia", effective_on: "2026-02-01") }
+
+      assert_empty organisation
+    end
+
+    should "keep the entries and their ids across reset! + replay" do
+      as_tenant { marking.mark_left(@ada.id, effective_on: Date.new(2026, 2, 1)) }
+      before = snapshot_read_models(OrgGraph::Projections::UnitActivity, @tenant)
+
+      OrgGraph::Projections::UnitActivity.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: OrgGraph::Projections::UnitActivity, tenant: @tenant)
+
+      assert_equal before, snapshot_read_models(OrgGraph::Projections::UnitActivity, @tenant)
+      assert_equal 1, before[:unit_activities].count { it["unit_id"].nil? }
     end
   end
 
