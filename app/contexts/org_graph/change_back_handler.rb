@@ -246,7 +246,7 @@ class OrgGraph::ChangeBackHandler
     end
     ensure_no_child_beneath_withdrawal!(retirements)
     gone = entries.find { it.event_type == "MembershipEnded" && @repository.load_person(it.person_id).left? }
-    raise "Someone #{unit_name(unit_for(gone.unit_id))} lost in its retirement has left since; mark them as returned first" if gone
+    raise "Someone #{unit_name(unit_for(gone.unit_id))} lost in its retirement has left since, so the retirement can't be changed back" if gone
     alongside(entries, retirements).each do |entry|
       next if entry.reversible? && entry.subject != "structure" && !across?(entry)
 

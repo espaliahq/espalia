@@ -254,7 +254,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on + 1)
 
-      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since; mark them as returned first")
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
       assert as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
       assert_empty as_tenant { OrgMembership.where(person_id: @ada.id) }
     end
