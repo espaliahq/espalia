@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# An account was made an Org Graph editor, so it may change the providers, units and people's facts.
+# An account was made an Org Graph editor, so it may change units and people's facts.
 #
 # @!attribute [r] data
 #   @return [Hash] event data

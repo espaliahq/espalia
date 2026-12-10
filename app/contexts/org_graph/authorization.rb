@@ -116,7 +116,7 @@ module OrgGraph::Authorization
 
   def authorize_structure!
     authorize!(:edit_structure?) do
-      "Only a tenant admin or an Org Graph editor can change the providers or people's facts"
+      "Only a tenant admin or an Org Graph editor can change people's facts"
     end
   end
 
