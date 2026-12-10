@@ -40,7 +40,8 @@ class OrgGraph::Repository
   end
 
   # Each employment status a person's stream records, oldest first, with the
-  # date it took effect: nil for a status recorded without one.
+  # date it took effect. The status a person was first recorded with carries
+  # only a leaving date, so nil for any other.
   #
   # @param person_id [String] UUID of the person
   # @return [Array<Array(String, Date)>] [employment_status, effective date] pairs
