@@ -55,7 +55,7 @@ class OrgGraph::Projections::History
       OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonLeft,
       OrgGraph::Events::PersonReturned, OrgGraph::Events::StartDateChanged,
       OrgGraph::Events::MembershipSet, OrgGraph::Events::MembershipEnded, OrgGraph::Events::MembershipMoved,
-      OrgGraph::Events::UnitCreated, OrgGraph::Events::UnitRenamed, OrgGraph::Events::UnitMoved,
+      OrgGraph::Events::MembershipEndMoved, OrgGraph::Events::UnitCreated, OrgGraph::Events::UnitRenamed, OrgGraph::Events::UnitMoved,
       OrgGraph::Events::UnitKindChanged, OrgGraph::Events::UnitRetired, OrgGraph::Events::UnitReinstated,
       OrgGraph::Events::UnitSucceeded,
       OrgGraph::Events::UnitOwnerAdded, OrgGraph::Events::UnitOwnerRemoved,
@@ -101,6 +101,7 @@ class OrgGraph::Projections::History
     when OrgGraph::Events::MembershipSet then membership(@data[:unit_id], effective_on, terms)
     when OrgGraph::Events::MembershipEnded then membership(@data[:unit_id], effective_on + 1, nil)
     when OrgGraph::Events::MembershipMoved then membership_moved
+    when OrgGraph::Events::MembershipEndMoved then membership_end_moved
     when OrgGraph::Events::UnitCreated then unit_created
     when OrgGraph::Events::UnitRenamed then unit_fact("name", effective_on, @data.slice(:name))
     when OrgGraph::Events::UnitMoved then unit_fact("parent", effective_on, @data.slice(:parent_id))
@@ -190,6 +191,13 @@ class OrgGraph::Projections::History
   def membership_moved
     membership(@data[:from_unit_id], effective_on, nil)
     membership(@data[:unit_id], effective_on, terms)
+  end
+
+  def membership_end_moved
+    revise(PERSON, @data[:person_id], "membership", key: @data[:unit_id]) do |points|
+      points.reject! { |point| point.from == date(@data[:was_on]) + 1 && point.value.nil? }
+      put(points, effective_on + 1, nil)
+    end
   end
 
   # ── Structure ──
