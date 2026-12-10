@@ -269,6 +269,22 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
     end
 
+    should "name the change, not the retirement, for someone it took out of a unit that stayed live and who has since left" do
+      platform = create_unit("Platform", @tribe)
+      lin = as_tenant { create(:person, tenant: @tenant) }
+      as_tenant do
+        @people.record_person(lin.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "employed")
+        @people.set_membership(lin.id, platform, provider: "espalia", effective_on: @start.iso8601, allocation: 0.5)
+        OrgGraph::CommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+                                .end_membership(lin.id, platform, provider: "espalia", effective_on: @retired_on.iso8601)
+        OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+                                         .retire_unit(@checkout, effective_on: @retired_on)
+      end
+      mark_left(lin, on: @retired_on + 1)
+
+      assert_change_back_refused("plan-apply", "Someone this change took out of Platform has left since, so the retirement can't be changed back")
+    end
+
     should "leave a structure withdrawn by a change of its own just before the retirement" do
       declare_group(@checkout)
       as_tenant { @admin.withdraw_structure(@checkout, conversion: {}, effective_on: @retired_on) }

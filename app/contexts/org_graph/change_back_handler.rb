@@ -56,7 +56,8 @@ class OrgGraph::ChangeBackHandler
   # Why {#change_back} would refuse the entry, read without taking a lock or
   # writing, so a screen offers the button only where it would work. A refusal
   # that depends on the write itself, such as a person who has since left,
-  # still surfaces only from {#change_back}.
+  # still surfaces only from {#change_back}; a retirement's request checks
+  # for one here too.
   #
   # @param entry [OrgUnitActivity]
   # @return [String, nil] the reason, or nil when it can be changed back
@@ -246,7 +247,7 @@ class OrgGraph::ChangeBackHandler
     end
     ensure_no_child_beneath_withdrawal!(retirements)
     gone = entries.find { it.event_type == "MembershipEnded" && @repository.load_person(it.person_id).left? }
-    raise "Someone #{unit_name(unit_for(gone.unit_id))} lost in its retirement has left since, so the retirement can't be changed back" if gone
+    raise left_since_refusal(gone, retirements) if gone
     alongside(entries, retirements).each do |entry|
       next if entry.reversible? && entry.subject != "structure" && !across?(entry)
 
@@ -282,6 +283,12 @@ class OrgGraph::ChangeBackHandler
       raise "#{unit_name(unit_for(retirement.unit_id))} gave up its structure with #{unit_name(unit_for(child.unit_id))} " \
             "beneath it, so the two retirements can't be changed back yet"
     end
+  end
+
+  def left_since_refusal(entry, retirements)
+    unit = unit_name(unit_for(entry.unit_id))
+    taken = retirements.any? { retired_with?(entry, it) } ? "#{unit} lost in its retirement" : "this change took out of #{unit}"
+    "Someone #{taken} has left since, so the retirement can't be changed back"
   end
 
   def retired_with?(entry, retirement)
