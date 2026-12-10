@@ -246,7 +246,7 @@ class OrgGraph::ChangeBackHandler
       raise "#{HrisConfig.provider_label(provider)} supplies this type's units now, so #{unit_name(unit)} can't come back"
     end
     ensure_no_child_beneath_withdrawal!(retirements)
-    gone = entries.find { it.event_type == "MembershipEnded" && @repository.load_person(it.person_id).left? }
+    gone = entries.find { it.event_type == "MembershipEnded" && left_since?(it) }
     raise left_since_refusal(gone, retirements) if gone
     alongside(entries, retirements).each do |entry|
       next if entry.reversible? && entry.subject != "structure" && !across?(entry)
@@ -283,6 +283,14 @@ class OrgGraph::ChangeBackHandler
       raise "#{unit_name(unit_for(retirement.unit_id))} gave up its structure with #{unit_name(unit_for(child.unit_id))} " \
             "beneath it, so the two retirements can't be changed back yet"
     end
+  end
+
+  # A return doesn't clear it: bringing the membership back from its end
+  # would cover the days they were away. Leavings follow returns, so their
+  # latest leaving is the only one that can fall on or after the end.
+  def left_since?(entry)
+    person = @repository.load_person(entry.person_id)
+    person.left? || (person.left_on.present? && person.left_on >= entry.effective_on.to_date)
   end
 
   def left_since_refusal(entry, retirements)
