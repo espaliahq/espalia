@@ -453,7 +453,7 @@ successors carry on; for one an HRIS supplied, or a member an HRIS supplies, nam
 unit whose type an HRIS supplies now, or whose parent's structure no longer holds its type;
 for a parent that gave up its structure with a unit retired beneath it in the same change;
 while the parent is still retired; and while the history or the structure is rebuilt, as a
-withdrawal's change back is. One entry of the group can't be changed back alone. Anything
+withdrawal's change back is. No part of the retirement can be changed back alone. Anything
 else in the request, such as a rename made in the same plan, changes back with the
 retirement as it would alone, needing the same rights; one already changed back alone is
 passed over, and one that can't be changed back refuses the whole change, named. The
