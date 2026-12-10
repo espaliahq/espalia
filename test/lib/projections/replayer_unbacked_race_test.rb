@@ -26,6 +26,7 @@ class Projections::ReplayerUnbackedRaceTest < ActiveSupport::TestCase
   should "keep a row that a write backs while the sweep waits on it" do
     @writers_unconfirmed = true
     written, release = Queue.new, Queue.new
+    rebuild = nil
     writer = in_thread do
       PersonDevelopment::CommandHandler.new.assign_to_framework(@person.id, @framework_id, SecureRandom.uuid_v7, SecureRandom.uuid_v7)
       written << backend_pid
@@ -54,7 +55,7 @@ class Projections::ReplayerUnbackedRaceTest < ActiveSupport::TestCase
     assert PersonFrameworkAssignment.unscoped.exists?(@orphan.id), "the row the write backs survives the sweep"
   ensure
     release&.<< true
-    @writers_unconfirmed = false if writer.nil? || stopped?(writer)
+    @writers_unconfirmed = false if [ writer, rebuild ].compact.map { stopped?(it) }.all?
   end
 
   private
