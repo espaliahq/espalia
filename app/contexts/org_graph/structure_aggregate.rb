@@ -933,13 +933,6 @@ class OrgGraph::StructureAggregate
     touch(unit.parent_id, event.data[:effective_on])
   end
 
-  on OrgGraph::Events::UnitReinstated do |event|
-    unit = @units.fetch(event.data[:unit_id])
-    unit.retired = false
-    unit.retired_on = nil
-    touch(unit.parent_id, event.data[:effective_on])
-  end
-
   on OrgGraph::Events::UnitHandedOver do |event|
     unit = @units.fetch(event.data[:unit_id])
     unit.provider = event.data[:provider]
