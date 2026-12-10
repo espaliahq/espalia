@@ -38,6 +38,16 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
 
   def later(days = 1) = travel(days.days)
 
+  def move_end(person, unit_id, from:, to:)
+    as_tenant do
+      Rails.configuration.event_store.publish(
+        OrgGraph::Events::MembershipEndMoved.new(data: { person_id: person.id, unit_id:, provider: "espalia", effective_on: to, was_on: from },
+                                                 metadata: { tenant_id: @tenant.id }),
+        stream_name: EventStreamNaming.person_stream(person.id)
+      )
+    end
+  end
+
   # The periods the Org Graph believed at an instant, as [from, to, value].
   def timeline(subject_id, fact, key: "", known_at: Time.current)
     as_tenant do
@@ -379,6 +389,35 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
     end
   end
 
+  context "a membership end that moves" do
+    setup do
+      record(@grace)
+      as_tenant do
+        @handler.set_membership(@grace.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
+        @handler.leave(@grace.id, **ESPALIA, effective_on: "2026-04-30")
+      end
+    end
+
+    should "end the membership on its new last day, later or earlier" do
+      move_end(@grace, @payments, from: "2026-04-30", to: "2026-05-31")
+      assert_equal [ [ "2026-02-01", "2026-06-01", { "allocation" => 1.0, "role" => nil } ], [ "2026-06-01", nil, nil ] ],
+                   timeline(@grace.id, "membership", key: @payments)
+
+      move_end(@grace, @payments, from: "2026-05-31", to: "2026-03-31")
+      assert_equal [ [ "2026-02-01", "2026-04-01", { "allocation" => 1.0, "role" => nil } ], [ "2026-04-01", nil, nil ] ],
+                   timeline(@grace.id, "membership", key: @payments)
+    end
+
+    should "keep what it believed before the move" do
+      before = Time.current
+      later
+      move_end(@grace, @payments, from: "2026-04-30", to: "2026-05-31")
+
+      assert_equal [ [ "2026-02-01", "2026-05-01", { "allocation" => 1.0, "role" => nil } ], [ "2026-05-01", nil, nil ] ],
+                   timeline(@grace.id, "membership", key: @payments, known_at: before)
+    end
+  end
+
   context "rebuild contract" do
     should "reset! + replay produce identical read-model state" do
       record(@ada, title: "Engineer", started_on: "2025-06-01")
@@ -395,6 +434,9 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
         @handler.set_membership(@grace.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
         OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back(OrgUnitActivity.for_unit(@payments).first)
         @handler.leave(@grace.id, **ESPALIA, effective_on: "2026-04-30")
+      end
+      move_end(@grace, @payments, from: "2026-04-30", to: "2026-05-15")
+      as_tenant do
         @structure.rename_unit(@platform, "Platform Core", effective_on: "2026-01-15")
         @structure.add_unit_owner(@platform, @ada.id, effective_on: "2026-02-01")
         guild = SecureRandom.uuid_v7

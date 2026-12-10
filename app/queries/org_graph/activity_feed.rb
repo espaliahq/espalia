@@ -264,6 +264,7 @@ class OrgGraph::ActivityFeed
     case entry.event_type
     when "MembershipSet" then entry.before ? "Changed #{person}'s terms" : "Added #{person}"
     when "MembershipEnded" then "Removed #{person}"
+    when "MembershipEndMoved" then "Moved #{person}'s last day to #{entry.effective_on.strftime('%-d %b %Y')}"
     when "MembershipMoved" then moved(entry, person)
     when "UnitCreated" then "Created the unit"
     when "UnitRenamed" then "Renamed it from #{entry.before['name']} to #{entry.after['name']}"

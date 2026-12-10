@@ -34,7 +34,8 @@ class OrgGraph::Projections::UnitActivity
       OrgGraph::Events::UnitOwnerRemoved, OrgGraph::Events::MembershipSet, OrgGraph::Events::MembershipEnded,
       OrgGraph::Events::MembershipMoved, OrgGraph::Events::UnitHandedOver, OrgGraph::Events::UnitKindChanged,
       OrgGraph::Events::TaxonomyDefined, AccountGrants::Events::OrgGraphEditorAdded,
-      AccountGrants::Events::OrgGraphEditorRemoved, OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned
+      AccountGrants::Events::OrgGraphEditorRemoved, OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned,
+      OrgGraph::Events::MembershipEndMoved
     ]
   end
 
@@ -82,7 +83,7 @@ class OrgGraph::Projections::UnitActivity
       [ [ data[:unit_id], owner(data, before: { owner: true }) ] ]
     when OrgGraph::Events::MembershipSet
       [ [ data[:unit_id], membership(data, data[:unit_id], position, after: terms(data)) ] ]
-    when OrgGraph::Events::MembershipEnded
+    when OrgGraph::Events::MembershipEnded, OrgGraph::Events::MembershipEndMoved
       [ [ data[:unit_id], membership(data, data[:unit_id], position, after: nil) ] ]
     when AccountGrants::Events::OrgGraphEditorAdded
       [ [ nil, editor(data, after: { editor: true, already_held: data[:already_held] == true }) ] ]
