@@ -165,6 +165,50 @@ class OrgGraph::AuthorizationTest < ActiveSupport::TestCase
       structure(context_for(@other, role: :admin)).define_taxonomy(levels, effective_on: "2026-02-01")
       assert_equal "hibob", OrgTaxonomyLevel.find(region).provider
     end
+
+    should "refuse an Org Graph editor a new level that names an HRIS however its provider is keyed" do
+      editor = structure(context_for(@other, org_graph_editor: true))
+      region = SecureRandom.uuid_v7
+      existing = [ { level_id: @department, name: "Department" }, { level_id: @team, name: "Team" } ]
+
+      [ { "level_id" => region, "name" => "Region", "provider" => "hibob" },
+        { level_id: region, name: "Region", provider: "hibob" },
+        { level_id: region, name: "Region", provider: :hibob } ].each do |level|
+        error = assert_raises(OrgGraph::Authorization::Refused, level.inspect) { editor.define_taxonomy([ level, *existing ], effective_on: "2026-02-01") }
+
+        assert_equal "Only a tenant admin can choose where a fact or a level comes from", error.message
+      end
+
+      [ "HiBob", " hibob " ].each do |spelling|
+        error = assert_raises(ArgumentError, spelling) do
+          editor.define_taxonomy([ { level_id: region, name: "Region", provider: spelling }, *existing ], effective_on: "2026-02-01")
+        end
+
+        assert_equal "Unknown provider: #{spelling}", error.message
+      end
+      assert_equal %w[Department Team], OrgTaxonomyLevel.top_structure.pluck(:name)
+    end
+
+    should "let an Org Graph editor add a level with no provider or Espalia's, and restate an HRIS level's own" do
+      editor = structure(context_for(@other, org_graph_editor: true))
+      region, chapter, guild, pod = Array.new(4) { SecureRandom.uuid_v7 }
+      levels = [ { level_id: @department, name: "Department" }, { level_id: @team, name: "Team" } ]
+
+      [ { level_id: chapter, name: "Chapter" }, { "level_id" => guild, "name" => "Guild", "provider" => "espalia" },
+        { level_id: pod, name: "Pod", provider: :espalia } ].each do |level|
+        editor.define_taxonomy(levels += [ level ], effective_on: "2026-02-01")
+      end
+
+      assert_equal %w[espalia], OrgTaxonomyLevel.where(id: [ chapter, guild, pod ]).distinct.pluck(:provider)
+
+      structure(context_for(@other, role: :admin)).define_taxonomy([ { level_id: region, name: "Region", provider: "hibob" }, *levels ],
+                                                                    effective_on: "2026-02-01")
+      editor.define_taxonomy([ { level_id: region, name: "Region", provider: "hibob" }, *levels.take(1), { level_id: @team, name: "Squad" },
+                               *levels.drop(2) ], effective_on: "2026-02-01")
+
+      assert_equal %w[Region Department Squad Chapter Guild Pod], OrgTaxonomyLevel.top_structure.pluck(:name)
+      assert_equal "hibob", OrgTaxonomyLevel.find(region).provider
+    end
   end
 
   context "the taxonomy" do

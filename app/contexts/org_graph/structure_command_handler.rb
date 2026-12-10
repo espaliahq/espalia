@@ -36,10 +36,12 @@ class OrgGraph::StructureCommandHandler
   # @raise [ProjectionVersion::Rebuilding] while the history or the structure is rebuilt
   def define_taxonomy(levels, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
-    check = -> { names_a_source?(levels) ? authorize_source! : authorize_taxonomy! }
-    check.call
+    authorize_taxonomy!
     unless_kinds_rebuilding do
-      with_structure_checked(plan, check) { |structure| structure.define_taxonomy(levels, **attributed(options, :defined_by_id)) }
+      with_structure(plan) do |structure|
+        with_actor_reread { structure.sets_a_level_source?(levels) ? authorize_source! : authorize_taxonomy! }
+        structure.define_taxonomy(levels, **attributed(options, :defined_by_id))
+      end
     end
   end
 
@@ -286,10 +288,6 @@ class OrgGraph::StructureCommandHandler
   end
 
   private
-
-  def names_a_source?(levels)
-    Array(levels).any? { |level| level.to_h.symbolize_keys[:provider].then { it.present? && it != OrgGraph::StructureAggregate::ESPALIA } }
-  end
 
   def move_across_structures(unit_id, parent_id, plan, options)
     with_structure(plan, grouped: true) do |structure|
