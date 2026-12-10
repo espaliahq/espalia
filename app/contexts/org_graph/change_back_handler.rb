@@ -232,9 +232,22 @@ class OrgGraph::ChangeBackHandler
 
       raise "#{parent.name} is retired too, so change its retirement back first"
     end
+    ensure_no_child_beneath_withdrawal!(retirements)
     return if entries.all? { |entry| retirements.any? { retired_with?(entry, it) } }
 
     raise "This came with a unit's retirement, which can't be changed back yet"
+  end
+
+  # The structure comes back with its unit, before the units retired beneath
+  # it can, and the place each of those left would date after it.
+  def ensure_no_child_beneath_withdrawal!(retirements)
+    retirements.each do |retirement|
+      next unless withdrawal_of(retirement)
+
+      child = retirements.find { unit_for(it.unit_id)&.parent_id == retirement.unit_id } or next
+      raise "#{unit_name(unit_for(retirement.unit_id))} gave up its structure with #{unit_name(unit_for(child.unit_id))} " \
+            "beneath it, so the two retirements can't be changed back yet"
+    end
   end
 
   def retired_with?(entry, retirement)

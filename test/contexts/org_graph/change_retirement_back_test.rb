@@ -289,6 +289,22 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_not structure.unit(@checkout).retired
     end
 
+    should "refuse a parent whose structure it withdrew held a unit retired with it" do
+      as_tenant do
+        @admin.declare_structure(@payments, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => @group }, effective_on: @start)
+      end
+      cause_id = SecureRandom.uuid_v7
+      as_tenant do
+        retiring = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id:)
+        retiring.retire_unit(@checkout, effective_on: @retired_on)
+        retiring.retire_unit(@payments, effective_on: @retired_on)
+      end
+
+      assert_change_back_refused(cause_id, "Payments gave up its structure with Checkout beneath it, " \
+                                           "so the two retirements can't be changed back yet")
+    end
+
     should "bring back the structure of each unit retired in one change" do
       basket = create_unit("Basket", @squad, parent_id: @payments)
       basket_group = SecureRandom.uuid_v7
