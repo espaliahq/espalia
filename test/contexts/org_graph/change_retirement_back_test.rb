@@ -250,6 +250,25 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       end
     end
 
+    should "refuse, before the button shows, a retirement whose member has since been marked as left" do
+      cause_id = retirement_cause(@checkout)
+      mark_left(@ada, on: @retired_on + 1)
+
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since; mark them as returned first")
+      assert as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
+      assert_empty as_tenant { OrgMembership.where(person_id: @ada.id) }
+    end
+
+    should "bring back a member marked as left and then returned, as they are in the organisation again" do
+      cause_id = retirement_cause(@checkout)
+      mark_left(@ada, on: @retired_on + 1)
+      as_tenant { marking.mark_returned(@ada.id, effective_on: @today) }
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+
+      assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+    end
+
     should "leave a structure withdrawn by a change of its own just before the retirement" do
       declare_group(@checkout)
       as_tenant { @admin.withdraw_structure(@checkout, conversion: {}, effective_on: @retired_on) }
@@ -670,6 +689,13 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
   end
 
   def latest_cause(unit_id) = as_tenant { OrgUnitActivity.find_by!(event_id: latest_retirement_id, unit_id:).cause_id }
+
+  def marking = OrgGraph::CommandHandler.new(actor: @admin_context)
+
+  def mark_left(person, on:)
+    @tenant.update_columns(org_graph_people_projected_at: Time.current)
+    as_tenant { marking.mark_left(person.id, effective_on: on) }
+  end
 
   def assert_change_back_refused(cause_id, message)
     as_tenant do
