@@ -61,6 +61,36 @@ class OrgGraph::StructureCacheVisibilityTest < ActiveSupport::TestCase
     assert_committed_structure
   end
 
+  should "keep a newer entry when a load in an older snapshot can't see it" do
+    snapshot_taken, committed = Queue.new, Queue.new
+    reader = Thread.new do
+      ActiveRecord::Base.connection_pool.with_connection do
+        ActsAsTenant.with_tenant(@tenant) do
+          ActiveRecord::Base.transaction(isolation: :repeatable_read) do
+            OrgUnitActivity.count
+            snapshot_taken << true
+            committed.pop(timeout: 15)
+            platform_name
+          end
+        end
+      end
+    end
+
+    snapshot_taken.pop(timeout: 15) or flunk "the reader never took its snapshot"
+    ActsAsTenant.with_tenant(@tenant) do
+      rename_platform
+      assert_equal "Platform Core", platform_name
+    end
+    newer = cached_version
+    committed << true
+
+    assert_equal "Platform", reader.join(15)&.value, "the older snapshot reads its own structure"
+    assert_equal newer, cached_version, "and leaves the newer entry in place"
+    ActsAsTenant.with_tenant(@tenant) do
+      @cache.stub(:replay, ->(*) { flunk "the newer entry was dropped" }) { assert_equal "Platform Core", platform_name }
+    end
+  end
+
   private
 
   def rename_platform
