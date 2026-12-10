@@ -418,9 +418,10 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
       id = request!
       record_closed(id)
 
-      assert_raises(PersonDevelopment::Aggregate::CommandError) do
+      error = assert_raises(PersonDevelopment::Aggregate::CommandError) do
         @handler.decline_evidence_request(@assessee.id, @framework_id, id, declined_by_id: @requestee.id)
       end
+      assert_equal EvidenceRequest::CLOSED_REFUSAL, error.message
     end
 
     should "leave a request settled first as it is" do
@@ -429,6 +430,10 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
       record_closed(id)
 
       assert_equal "declined", EvidenceRequest.find(id).status
+      error = assert_raises(PersonDevelopment::Aggregate::CommandError) do
+        @handler.cancel_evidence_request(@assessee.id, @framework_id, id, cancelled_by_id: @assessee.id)
+      end
+      assert_equal "Evidence request is not pending", error.message
     end
 
     should "close it again on a rebuild" do
