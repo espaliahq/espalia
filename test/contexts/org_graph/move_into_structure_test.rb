@@ -747,6 +747,21 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     assert_equal "Hub's structure begins on #{@today + 5}, so date the change then or later", error.message
   end
 
+  should "refuse a back-dated move ended before the parent's structure begins once the unit sits in it today" do
+    x = SecureRandom.uuid_v7
+    hub = create_unit("Hub", @group, parent_id: @payments, on: @today + 1)
+    annex = create_unit("Annex", @group, parent_id: @payments, on: @today + 1)
+    den = create_unit("Den", @stream, parent_id: annex, on: @today + 1)
+    as_tenant do
+      @admin.move_unit(den, hub, effective_on: @today + 3)
+      @admin.declare_structure(hub, levels: [ { level_id: x, name: "X", parent_level_ids: [], top: true } ],
+                                    conversion: { @stream => x }, effective_on: @today + 5)
+    end
+
+    error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(den, hub, effective_on: @today + 2) } }
+    assert_equal "Hub's structure begins on #{@today + 5}, so date the change then or later", error.message
+  end
+
   private
 
   # Den sits in Payments's structure and moves to Wing on ended_on; Hub

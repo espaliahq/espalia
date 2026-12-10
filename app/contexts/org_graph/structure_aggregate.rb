@@ -474,7 +474,7 @@ class OrgGraph::StructureAggregate
     return if parent_id == parent_on(unit_id, effective_on)
 
     raise "A unit can't move beneath itself or a unit below it" if parent_id && loops?(unit_id, parent_id, from: effective_on)
-    ensure_same_structure!(unit, parent_id, until_on:)
+    ensure_same_structure!(unit, parent_id, on: effective_on, until_on:)
     ensure_placeable!(unit.provider, unit.level_id, parent_id, on: effective_on, unit_id:, until_on:)
 
     apply(OrgGraph::Events::UnitMoved.new(data: {
@@ -1319,10 +1319,12 @@ class OrgGraph::StructureAggregate
 
   # A unit keeps the structure it sits in: moving one across a boundary
   # changes its types, so the move must say what each becomes.
-  def ensure_same_structure!(unit, parent_id, until_on: nil)
+  def ensure_same_structure!(unit, parent_id, on:, until_on: nil)
     from = structure_in_force(unit.unit_id)
     to = structure_beneath_while_held(parent_id, until_on)
     return if from == to
+
+    ensure_declared_by!(structure_beneath(parent_id), on) unless to == structure_beneath(parent_id)
 
     raise "Moving #{unit.name} out of #{structure_label(from)} into #{structure_label(to)} changes its type, " \
           "so say what each type it moves becomes"
@@ -1340,10 +1342,10 @@ class OrgGraph::StructureAggregate
     into = structure_beneath_while_held(parent_id, until_on)
     from = structure_in_force(unit.unit_id)
     raise "#{unit.name} stays in #{structure_label(from)}, so the move takes no conversion" if into == from
+    raise "A unit can't move beneath itself or a unit below it" if parent_id && loops?(unit.unit_id, parent_id, from: effective_on)
     # The command handler checks the right to change today's structure beneath
     # the parent, so a conversion can't join one above it instead.
     ensure_declared_by!(structure_beneath(parent_id), effective_on) unless into == structure_beneath(parent_id)
-    raise "A unit can't move beneath itself or a unit below it" if parent_id && loops?(unit.unit_id, parent_id, from: effective_on)
 
     moved = @structures.key?(unit.unit_id) ? [ unit ] : [ unit, *governed_by(unit.unit_id) ]
     ensure_movable_across!(moved, into)
