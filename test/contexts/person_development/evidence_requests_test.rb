@@ -296,6 +296,58 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
     end
   end
 
+  def record_closed(id)
+    store = Rails.configuration.event_store
+    store.with_metadata(tenant_id: @tenant.id, person_id: @assessee.id, framework_id: @framework_id) do
+      store.publish(PersonDevelopment::Events::EvidenceRequestClosed.new(data: { request_id: id, reason: "requestee_forgotten" }),
+        stream_name: EventStreamNaming.person_development_stream(@assessee.id, @framework_id))
+    end
+  end
+
+  context "a recorded close" do
+    should "close the request and keep what was asked" do
+      id = request!
+      record_closed(id)
+
+      request = EvidenceRequest.find(id)
+      assert_equal "closed", request.status
+      assert_equal "Please help", request.message
+    end
+
+    should "refuse an answer afterwards" do
+      id = request!
+      record_closed(id)
+
+      error = assert_raises(PersonDevelopment::Aggregate::CommandError) do
+        @handler.decline_evidence_request(@assessee.id, @framework_id, id, declined_by_id: @requestee.id)
+      end
+      assert_equal EvidenceRequest::CLOSED_REFUSAL, error.message
+    end
+
+    should "leave a request settled first as it is" do
+      id = request!
+      @handler.decline_evidence_request(@assessee.id, @framework_id, id, declined_by_id: @requestee.id)
+      record_closed(id)
+
+      assert_equal "declined", EvidenceRequest.find(id).status
+      error = assert_raises(PersonDevelopment::Aggregate::CommandError) do
+        @handler.cancel_evidence_request(@assessee.id, @framework_id, id, cancelled_by_id: @assessee.id)
+      end
+      assert_equal "Evidence request is not pending", error.message
+    end
+
+    should "close it again on a rebuild" do
+      record_closed(request!)
+      before = snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
+
+      PersonDevelopment::Projections::EvidenceRequests.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: PersonDevelopment::Projections::EvidenceRequests, tenant: @tenant)
+
+      assert_equal before, snapshot_read_models(PersonDevelopment::Projections::EvidenceRequests, @tenant)
+      assert_equal %w[closed], statuses.values
+    end
+  end
+
   context "the forgotten-requests reconcile" do
     should "close the pending requests about people forgotten before, and close nothing on a second run" do
       pending_id = request!

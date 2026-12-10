@@ -73,7 +73,8 @@ class AccountGrants::CommandHandler
     grants = @repository.with_grants do |grants|
       hold_live_accounts
       AccountGrants::RoleReconciliation.new(ActsAsTenant.current_tenant, repository: @repository).reconcile(grants)
-      # Read without the people lock, so a person can leave as this commits.
+      # A leaving marked in the Org Graph counts admins under this same lock,
+      # so the two see each other. A sync's leaving takes no lock here, and
       # HrisSyncIssue.check_no_admin, after this and after every sync and
       # sweep, finds a tenant left with no admitted admin from its state.
       grants.set_role(tenant_user_id: account.id, person_id: account.person_id, role:,

@@ -41,8 +41,8 @@ class OrgGraph::PersonProfile
   attr_reader :person
 
   # @param person [Person]
-  # @param today [Date]
-  def initialize(person, today: Date.current)
+  # @param today [Date] the workspace's today by default
+  def initialize(person, today: person.tenant.today)
     @person = person
     @today = today
   end
@@ -65,6 +65,9 @@ class OrgGraph::PersonProfile
       facts + [ started ].compact
     end
   end
+
+  # @return [Boolean] whether they are a hire who hasn't started yet
+  def pending? = in_effect(STATUS)&.then { status_of(it) } == "pending"
 
   # @return [Array<Change>] newest first
   def history
