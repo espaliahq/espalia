@@ -8,6 +8,9 @@
 class PersonDevelopment::CommandHandler
   CURRENT_CYCLE = Object.new.freeze
 
+  # What a request to a forgotten person says. It names no one.
+  ASKED_FORGOTTEN = "The person asked can no longer answer."
+
   # @param repository [PersonDevelopment::Repository]
   def initialize(repository: PersonDevelopment::Repository.new)
     @repository = repository
@@ -812,14 +815,23 @@ class PersonDevelopment::CommandHandler
   # @param level_ordinal [Integer]
   # @param message [String, nil]
   # @param due_at [String, nil]
+  # @raise [PersonDevelopment::Aggregate::CommandError] when the person asked has been forgotten
+  # @raise [PersonDevelopment::ForgottenSubject::Forgotten] when the requester has been forgotten
   def request_evidence(person_id, framework_id, request_id,
                        requested_by_id:, requestee_person_id:, capability_stable_id:,
                        level_ordinal:, message: nil, due_at: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
-      aggregate.request_evidence(request_id,
-        requested_by_id: requested_by_id, requestee_person_id: requestee_person_id,
-        capability_stable_id: capability_stable_id, level_ordinal: level_ordinal,
-        message: message, due_at: due_at)
+    Person.transaction do
+      raise PersonDevelopment::Aggregate::CommandError, ASKED_FORGOTTEN if hold_person_asked(requestee_person_id, person_id)
+      # Before the stream: the projection's key to the requester would otherwise
+      # wait on an erase of them that waits on this stream.
+      PersonDevelopment::ForgottenSubject.refuse!(requested_by_id)
+
+      @repository.with_person_development(person_id, framework_id) do |aggregate|
+        aggregate.request_evidence(request_id,
+          requested_by_id: requested_by_id, requestee_person_id: requestee_person_id,
+          capability_stable_id: capability_stable_id, level_ordinal: level_ordinal,
+          message: message, due_at: due_at)
+      end
     end
   end
 
@@ -842,10 +854,16 @@ class PersonDevelopment::CommandHandler
   #
   # @param evidence_attributes [Hash] the keyword arguments #record_evidence takes
   def record_evidence_for_request(person_id, framework_id, request_id, evidence_id, responded_by_id:, **evidence_attributes)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
-      aggregate.record_evidence(evidence_id, request_id: request_id,
-        **evidence_attributes_for(person_id, **evidence_attributes))
-      aggregate.respond_to_evidence_request(request_id, evidence_id: evidence_id, responded_by_id: responded_by_id)
+    Person.transaction do
+      if hold_person_asked(evidence_attributes.fetch(:author_id, responded_by_id), person_id)
+        raise PersonDevelopment::Aggregate::CommandError, EvidenceRequest::CLOSED_REFUSAL
+      end
+
+      @repository.with_person_development(person_id, framework_id) do |aggregate|
+        aggregate.record_evidence(evidence_id, request_id: request_id,
+          **evidence_attributes_for(person_id, **evidence_attributes))
+        aggregate.respond_to_evidence_request(request_id, evidence_id: evidence_id, responded_by_id: responded_by_id)
+      end
     end
   end
 
@@ -880,6 +898,24 @@ class PersonDevelopment::CommandHandler
     @repository.with_person_development(person_id, framework_id) do |aggregate|
       aggregate.cancel_evidence_request(request_id, cancelled_by_id: cancelled_by_id)
     end
+  end
+
+  # Closes a pending request whose requestee was forgotten. A request
+  # answered, declined or cancelled first is skipped, decided under the
+  # stream lock, so the erase that calls this never fails on one.
+  #
+  # @param person_id [String] UUID of the person the request is about
+  # @param framework_id [String] UUID of the framework
+  # @param request_id [String]
+  # @param requestee_person_id [String] the person forgotten
+  # @return [Boolean] whether the request closed
+  # @raise [PersonDevelopment::ForgottenSubject::Forgotten] when the person it's about is forgotten
+  def close_evidence_request_for_forgotten_requestee(person_id, framework_id, request_id, requestee_person_id:)
+    closed = false
+    @repository.with_person_development(person_id, framework_id) do |aggregate|
+      closed = aggregate.close_evidence_request_for_forgotten_requestee(request_id, requestee_person_id:)
+    end
+    closed
   end
 
   # Posts a new comment on the person's development stream.
@@ -938,6 +974,19 @@ class PersonDevelopment::CommandHandler
   end
 
   private
+
+  # Holds the person asked's row FOR KEY SHARE before the subject's, the
+  # order their erase takes them in, so a request or an answer waits for the
+  # erase or commits before it closes the request
+  # ([#764](https://github.com/espaliahq/espalia/issues/764)). An answer
+  # holds its author, whose row the evidence row's key would otherwise lock
+  # after the stream.
+  # Asking the subject themselves takes only the subject's lock.
+  #
+  # @return [Time, nil, false] when the person asked was forgotten
+  def hold_person_asked(person_asked_id, subject_id)
+    person_asked_id != subject_id && PersonDevelopment::ForgottenSubject.hold(person_asked_id)
+  end
 
   # The role the cycle assesses the person at — its enrollment snapshot,
   # else the live assignment. The same home {Assessments::Lens} reads.
