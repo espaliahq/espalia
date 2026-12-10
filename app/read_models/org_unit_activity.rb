@@ -70,8 +70,22 @@ class OrgUnitActivity < ApplicationRecord
   # @param per_page [Integer] groups per page
   # @return [Array<OrgUnitActivity::Group>]
   def self.feed(unit_id, page: 1, per_page: 25)
-    causes = latest_causes(unit_id).offset((page.to_i.clamp(1..) - 1) * per_page).limit(per_page).pluck(:cause_id)
-    groups(unit_id, causes)
+    one_snapshot do
+      causes = latest_causes(unit_id).offset((page.to_i.clamp(1..) - 1) * per_page).limit(per_page).pluck(:cause_id)
+      groups(unit_id, causes)
+    end
+  end
+
+  # Runs a page's reads in one snapshot, so a rebuild committing between them
+  # can't change what the page shows. A transaction already open has its own
+  # isolation, which can't change.
+  #
+  # @yield the reads
+  # @return [Object] what the block returns
+  def self.one_snapshot(&)
+    return yield if connection.transaction_open?
+
+    transaction(isolation: :repeatable_read, &)
   end
 
   # A unit's causes, newest first by each one's latest entry, to pluck from.
@@ -84,10 +98,10 @@ class OrgUnitActivity < ApplicationRecord
 
   # @param unit_id [String, nil] nil for the organisation's own activity
   # @param causes [Array<String>] in the order to give them
-  # @return [Array<OrgUnitActivity::Group>]
+  # @return [Array<OrgUnitActivity::Group>] one per cause that still has entries
   def self.groups(unit_id, causes)
     parts = (unit_id ? for_unit(unit_id) : for_organisation).where(cause_id: causes).group_by(&:cause_id)
-    causes.map { |cause| OrgUnitActivity::Group.new(parts.fetch(cause)) }
+    causes.filter_map { |cause| parts[cause] }.map { OrgUnitActivity::Group.new(it) }
   end
 
   # Every entry, in any unit, written under one cause.
