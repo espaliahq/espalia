@@ -821,6 +821,9 @@ class PersonDevelopment::CommandHandler
                        level_ordinal:, message: nil, due_at: nil)
     Person.transaction do
       raise PersonDevelopment::Aggregate::CommandError, ASKED_FORGOTTEN if hold_person_asked(requestee_person_id, person_id)
+      # Before the stream: the projection's key to the requester would otherwise
+      # wait on an erase of them that waits on this stream.
+      PersonDevelopment::ForgottenSubject.hold(requested_by_id)
 
       @repository.with_person_development(person_id, framework_id) do |aggregate|
         aggregate.request_evidence(request_id,

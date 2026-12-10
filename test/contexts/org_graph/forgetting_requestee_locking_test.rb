@@ -3,7 +3,7 @@
 require "test_helper"
 
 # A forget of the person asked and a write to their pending request, or a new
-# request to them, on two connections. Each order holds the first write at its commit point until
+# request to them or by them, on two connections. Each order holds the first write at its commit point until
 # the second waits on it. The erase commits either way: it skips a request
 # settled first, and a write that comes second finds the request closed
 # ([#764](https://github.com/espaliahq/espalia/issues/764)).
@@ -86,7 +86,36 @@ class OrgGraph::ForgettingRequesteeLockingTest < ActiveSupport::TestCase
     end
   end
 
+  context "a forget of the person asked and a new request they make about the same person" do
+    should "commit the forget after a request that committed first" do
+      asked, forgot = in_order(-> { ask_as_the_forgotten }, forget)
+
+      assert_equal :stored, asked
+      assert forgot
+      assert_equal "closed", status
+      assert_equal "pending", status(@new_request_id)
+    end
+
+    should "let the request wait for the erase, then store it" do
+      forgot, asked = in_order(forget, -> { ask_as_the_forgotten })
+
+      assert forgot
+      assert_equal :stored, asked
+      assert_equal "closed", status
+      assert_equal "pending", status(@new_request_id)
+    end
+  end
+
   private
+
+  def ask_as_the_forgotten
+    @new_request_id = SecureRandom.uuid_v7
+    other = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) }
+    store do
+      @handler.request_evidence(@assessee.id, @framework_id, @new_request_id, requested_by_id: @asked.id,
+        requestee_person_id: other.id, capability_stable_id: @capability, level_ordinal: 3, message: "What did you see?")
+    end
+  end
 
   def ask_again
     @new_request_id = SecureRandom.uuid_v7
