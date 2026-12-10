@@ -39,7 +39,7 @@ class Projections::ExposureCountsTest < ActiveSupport::TestCase
     Projections::ExposureCounts.render(Projections::ExposureCounts.call(names: [ "org_graph/history" ]), io:)
 
     assert_match(/^org_graph\/history version=\S+ applied_at=\S+ tables=org_fact_periods$/, io.string)
-    assert_match(/^  tenant=#{@tenant.id} rows=\d+ events=\d+ last_event_at=\S+$/, io.string)
+    assert_match(/^  tenant=#{@tenant.id} owned_rows=\d+ events=\d+ last_event_at=\S+$/, io.string)
     assert_no_match(/#{Regexp.escape(@person.name)}/, io.string)
   end
 

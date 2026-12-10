@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# How much a past rebuild of each projection left half built while it ran:
-# per tenant, the rows it owns and the events its replay applies.
+# Counts, per tenant, the rows each projection owns: what a rebuild of it
+# leaves half built while it runs. Also counts the events its replay applies.
 # Reads inside a read-only transaction and takes no lock, so it is safe to
 # run beside live traffic. It prints counts, ids and timestamps only.
 module Projections::ExposureCounts
@@ -25,7 +25,7 @@ module Projections::ExposureCounts
       io.puts "#{name} version=#{report[:version] || 'never'} applied_at=#{report[:applied_at]&.iso8601 || 'never'} " \
               "tables=#{report[:tables].join(',')}"
       report[:tenants].each do |row|
-        io.puts "  tenant=#{row.tenant_id} rows=#{row.rows} events=#{row.events} last_event_at=#{row.last_event_at&.iso8601 || 'none'}"
+        io.puts "  tenant=#{row.tenant_id} owned_rows=#{row.rows} events=#{row.events} last_event_at=#{row.last_event_at&.iso8601 || 'none'}"
       end
     end
   end
