@@ -152,6 +152,15 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     end
   end
 
+  should "offer no change back for a unit whose type an HRIS has supplied since its retirement" do
+    solo = create_unit("Solo", @department)
+    retire(solo)
+    cause_id = latest_cause(solo)
+    as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @retired_on + 1, field: "department") }
+
+    assert_change_back_refused(cause_id, "#{HrisConfig.provider_label('hibob')} supplies this type's units now, so Solo can't come back")
+  end
+
   should "refuse while its parent is retired too, until that comes back first" do
     retirement_id = retire(@checkout)
     parent_retirement_id = retire(@payments, on: @today)

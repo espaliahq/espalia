@@ -234,6 +234,12 @@ class OrgGraph::ChangeBackHandler
 
       raise "#{parent.name} is retired too, so change its retirement back first"
     end
+    retirements.each do |retirement|
+      unit = unit_for(retirement.unit_id)
+      next unless unit&.held_by_espalia? && (provider = unit.level&.provider || ESPALIA) != ESPALIA
+
+      raise "#{HrisConfig.provider_label(provider)} supplies this type's units now, so #{unit_name(unit)} can't come back"
+    end
     ensure_no_child_beneath_withdrawal!(retirements)
     alongside(entries, retirements).each do |entry|
       next if entry.reversible? && entry.subject != "structure" && !across?(entry)
