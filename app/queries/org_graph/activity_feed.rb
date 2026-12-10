@@ -129,6 +129,7 @@ class OrgGraph::ActivityFeed
   def initialize(unit:, actor:, page: 1)
     @unit = unit
     @page = page.to_i.clamp(1..)
+    @actor = actor
     @change_back = OrgGraph::ChangeBackHandler.new(actor:)
     @change_back_allowed = OrgGraphPolicy.new(actor, :org_graph).edit_structure?
   end
@@ -187,8 +188,8 @@ class OrgGraph::ActivityFeed
 
   # The page's keys and the groups they name come from one snapshot, so a
   # rebuild committing between the reads can't change what the page shows.
-  # Nothing from a snapshot that failed, even at commit, is kept, so a retry
-  # reads the whole page again.
+  # Nothing from a snapshot that failed, even at commit, is kept, the change
+  # back's own reads included, so a retry reads the whole page again.
   def read_page
     return if defined?(@items)
 
@@ -198,6 +199,7 @@ class OrgGraph::ActivityFeed
     end
   rescue StandardError
     @merged = @organisation_keys = @lines_unavailable = @kind_names = nil
+    @change_back = OrgGraph::ChangeBackHandler.new(actor: @actor)
     raise
   end
 

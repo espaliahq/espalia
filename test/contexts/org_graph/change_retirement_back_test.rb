@@ -331,6 +331,40 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_empty outside, "every activity read runs in the snapshot"
     end
 
+    should "read the retirement's withdrawal again after its page's snapshot fails to commit" do
+      declare_group(@checkout)
+      cause_id = retirement_cause(@checkout)
+      withdrawals = []
+      build = OrgGraph::ChangeBackHandler.method(:new)
+      counting = lambda do |**options|
+        build.call(**options).tap do |handler|
+          read = handler.method(:recorded_withdrawal)
+          handler.define_singleton_method(:recorded_withdrawal) do |retirement|
+            withdrawals << retirement.event_id
+            read.call(retirement)
+          end
+        end
+      end
+      failing_commit = lambda do |**, &block|
+        block.call
+        raise ActiveRecord::ConnectionFailed, "commit failed"
+      end
+
+      as_tenant do
+        OrgGraph::ChangeBackHandler.stub(:new, counting) do
+          feed = checkout_feed
+          OrgUnitActivity.connection.stub(:transaction_open?, false) do
+            OrgUnitActivity.stub(:transaction, failing_commit) { assert_raises(ActiveRecord::ConnectionFailed) { feed.items } }
+          end
+          assert_equal [ latest_retirement_id ], withdrawals
+          withdrawals.clear
+
+          assert feed.items.find { it.group.cause_id == cause_id }.changeable?
+          assert_equal [ latest_retirement_id ], withdrawals, "the retry keeps nothing the failed snapshot read"
+        end
+      end
+    end
+
     should "refuse a retirement whose member has left since, even once they have returned, as they were away in between" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on + 1)
