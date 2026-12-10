@@ -451,7 +451,9 @@ right to place a unit beneath the parent, and to the structure when one comes ba
 read again under the lock. It is refused for a retirement through a succession, whose
 successors carry on; for one an HRIS supplied, or a member an HRIS supplies, named; while
 the parent is still retired; and while the history or the structure is rebuilt, as a
-withdrawal's change back is. One entry of the group can't be changed back alone.
+withdrawal's change back is. One entry of the group can't be changed back alone. The
+change back runs through `org_graph_change_back_group` with the retirement's cause; no
+web screen reaches a retired unit's activity yet.
 
 Every write to a stream holds a lock on it until its transaction ends: the person's stream
 for a membership, the tenant's structure stream for the rest. A change-back takes those
