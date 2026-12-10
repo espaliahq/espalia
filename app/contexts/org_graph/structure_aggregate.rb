@@ -1611,6 +1611,9 @@ class OrgGraph::StructureAggregate
     raise "This isn't #{unit.name}'s latest retirement" unless @retirements.dig(unit.unit_id, :event_id) == retirement_id
     raise "#{unit.name} was retired through a succession, so it can't come back" if @retirements.dig(unit.unit_id, :succession_id)
     raise "#{HrisConfig.provider_label(unit.provider)} supplies #{unit.name}; change it there" unless unit.provider == ESPALIA
+    unless level_provider(unit.level_id) == ESPALIA
+      raise "#{HrisConfig.provider_label(level_provider(unit.level_id))} supplies this type's units now, so #{unit.name} can't come back"
+    end
     if (parent = unit.parent_id && @units[unit.parent_id])&.retired
       raise "#{parent.name} is retired too, so change its retirement back first"
     end

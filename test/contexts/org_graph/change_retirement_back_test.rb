@@ -142,6 +142,16 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     end
   end
 
+  should "refuse a unit whose type an HRIS has supplied since its retirement" do
+    solo = create_unit("Solo", @department)
+    retirement_id = retire(solo)
+    as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @retired_on + 1, field: "department") }
+
+    assert_refused("#{HrisConfig.provider_label('hibob')} supplies this type's units now, so Solo can't come back") do
+      change_back(solo, retirement_id)
+    end
+  end
+
   should "refuse while its parent is retired too, until that comes back first" do
     retirement_id = retire(@checkout)
     parent_retirement_id = retire(@payments, on: @today)
@@ -164,6 +174,29 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     as_tenant { @system.remove_level(@squad, effective_on: @today) }
 
     assert_refused(/isn't a unit type of the organisation's structure/) { change_back(@checkout, retirement_id) }
+  end
+
+  should "refuse a type its parent's own structure has not held since" do
+    retirement_id = retire(@checkout)
+    as_tenant do
+      @admin.declare_structure(@payments, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
+                                           conversion: {}, effective_on: @retired_on + 1)
+    end
+
+    assert_refused("Squad isn't a unit type of Payments's structure") { change_back(@checkout, retirement_id) }
+  end
+
+  should "refuse a type the structure its parent has moved into doesn't hold" do
+    retirement_id = retire(@checkout)
+    host = create_unit("Host", @department)
+    area = SecureRandom.uuid_v7
+    as_tenant do
+      @admin.declare_structure(host, levels: [ { level_id: area, name: "Area", parent_level_ids: [], top: true } ],
+                                     conversion: {}, effective_on: @start)
+      @admin.move_unit(@payments, host, effective_on: @retired_on + 1, conversion: { @tribe => area, @squad => area })
+    end
+
+    assert_refused("Squad isn't a unit type of Host's structure") { change_back(@checkout, retirement_id) }
   end
 
   should "refuse any date but the retirement's own" do
