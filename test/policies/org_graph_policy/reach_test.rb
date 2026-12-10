@@ -294,7 +294,10 @@ class OrgGraphPolicy::ReachTest < ActiveSupport::TestCase
       "an admin demoted" => [ admin, ->(tenant_user) { tenant_user.update!(role: :member) },
                               ->(tenant_user) { tenant_user.update!(role: :admin) } ]
     }.each do |revocation, (context, revoke, restore)|
-      cross_structure_changes.merge(provider_changes).each do |change, command|
+      changes = cross_structure_changes.merge(provider_changes)
+      # An editor is refused a source choice before the lock is taken.
+      changes = changes.except("a type's provider set", "a fact's provider set") if revocation.start_with?("an editor")
+      changes.each do |change, command|
         assert_refused_under_the_lock("#{change}, #{revocation}", command, context) { revoke.call(TenantUser.find(context.tenant_user.id)) }
       ensure
         as_tenant { restore.call(TenantUser.find(context.tenant_user.id)) }

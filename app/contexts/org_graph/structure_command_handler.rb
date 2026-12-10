@@ -110,9 +110,9 @@ class OrgGraph::StructureCommandHandler
   # @raise [ProjectionVersion::Rebuilding] while the history or the structure is rebuilt
   def set_level_provider(level_id, provider, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
-    authorize_structure!
+    authorize_source!
     unless_kinds_rebuilding do
-      with_structure_checked(plan, -> { authorize_structure! }) { |structure| structure.set_level_provider(level_id, provider, **attributed(options, :set_by_id)) }
+      with_structure_checked(plan, -> { authorize_source! }) { |structure| structure.set_level_provider(level_id, provider, **attributed(options, :set_by_id)) }
     end
   end
 
@@ -137,8 +137,8 @@ class OrgGraph::StructureCommandHandler
   # @see OrgGraph::StructureAggregate#set_fact_provider
   def set_fact_provider(fact, provider, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
-    authorize_structure!
-    with_structure_checked(plan, -> { authorize_structure! }) { |structure| structure.set_fact_provider(fact, provider, **attributed(options, :set_by_id)) }
+    authorize_source!
+    with_structure_checked(plan, -> { authorize_source! }) { |structure| structure.set_fact_provider(fact, provider, **attributed(options, :set_by_id)) }
   end
 
   # @see OrgGraph::StructureAggregate#claim_facts

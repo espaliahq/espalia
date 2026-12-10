@@ -120,6 +120,10 @@ module OrgGraph::Authorization
     end
   end
 
+  def authorize_source!
+    authorize!(:choose_source?) { "Only a tenant admin can choose where a fact or a level comes from" }
+  end
+
   def authorize_unit!(unit_id)
     return if system?
 

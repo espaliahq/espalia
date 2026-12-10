@@ -76,6 +76,12 @@ class OrgGraphPolicy < ApplicationPolicy
     edit_structure? || (unit.present? && active_member? && reach.covers?(unit))
   end
 
+  # Choose who supplies a fact or a structure level, and read the HRIS
+  # fields to choose from.
+  #
+  # @return [Boolean]
+  def choose_source? = tenant_admin?
+
   # The providers, units at the root, and people's facts.
   #
   # @return [Boolean]
