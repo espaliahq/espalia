@@ -105,6 +105,29 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     assert_equal 1, snapshots, "a failed snapshot leaves nothing cached"
   end
 
+  should "name a type added after a snapshot that failed to commit" do
+    structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+    crew = SecureRandom.uuid_v7
+    feed = ActsAsTenant.with_tenant(@tenant) do
+      structure.change_unit_kind(@org[:platform], @org[:squad], effective_on: "2026-02-01")
+      OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@org[:platform]), actor: context_for(@admin))
+    end
+    failing_commit = lambda do |**, &block|
+      block.call
+      raise ActiveRecord::ConnectionFailed, "commit failed"
+    end
+
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgUnitActivity.connection.stub(:transaction_open?, false) do
+        OrgUnitActivity.stub(:transaction, failing_commit) { assert_raises(ActiveRecord::ConnectionFailed) { feed.items } }
+      end
+      structure.add_level(crew, "Crew", effective_on: "2026-02-02")
+      structure.change_unit_kind(@org[:platform], crew, effective_on: "2026-02-02")
+
+      assert_equal "Changed its type from Squad to Crew", feed.items.first.parts.first.description
+    end
+  end
+
   should "give the reason a change can't be changed back" do
     created = call({ unit_id: @org[:platform] })[:groups].last
 

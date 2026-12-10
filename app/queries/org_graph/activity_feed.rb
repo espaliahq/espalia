@@ -189,7 +189,7 @@ class OrgGraph::ActivityFeed
       page > 1 && @lines_unavailable ? [] : page_items
     end
   rescue StandardError
-    @merged = @organisation_keys = @lines_unavailable = nil
+    @merged = @organisation_keys = @lines_unavailable = @kind_names = nil
     raise
   end
 
