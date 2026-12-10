@@ -73,10 +73,10 @@ class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
           "[BulkEnrollment] cycle=#{cycle.cycle_id} enrolled=#{enrolled} skipped=#{skipped.size} rebuilding=#{rebuilding.size}"
         )
         tries = tries_before + 1
-        next try_again_later(cycle, enrolled_by, enrolled, skipped, rebuilding, tries) if rebuilding.any? && tries < RETRY_ATTEMPTS
+        next if rebuilding.any? && tries < RETRY_ATTEMPTS && try_again_later(cycle, enrolled_by, enrolled, skipped, rebuilding, tries)
 
         if rebuilding.any?
-          Rails.logger.warn("[BulkEnrollment] cycle=#{cycle.cycle_id} skipped after #{RETRY_ATTEMPTS} tries during a rebuild: #{rebuilding.map(&:id).join(",")}")
+          Rails.logger.warn("[BulkEnrollment] cycle=#{cycle.cycle_id} skipped after #{tries} tries during a rebuild: #{rebuilding.map(&:id).join(",")}")
           skipped.concat(rebuilding)
         end
 
@@ -88,9 +88,13 @@ class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
   private
 
   def try_again_later(cycle, enrolled_by, enrolled, skipped, rebuilding, tries)
-    self.class.set(wait: RETRY_WAIT)
+    queued = self.class.set(wait: RETRY_WAIT)
       .perform_later(cycle, enrolled_by:, enrolled_before: enrolled, skipped_before: skipped.map(&:id), tries_before: tries,
-                            deferred: rebuilding.map(&:id))
+                            deferred: rebuilding.map(&:id)) { |job| raise job.enqueue_error if job.enqueue_error }
+    queued != false
+  rescue *ENQUEUE_ERRORS => e
+    Rails.error.report(e, handled: true, context: { cycle_id: cycle.cycle_id })
+    false
   end
 
   # The enqueue-time flash only promises the eligible count; the outcome —

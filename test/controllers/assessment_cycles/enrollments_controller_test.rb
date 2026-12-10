@@ -203,6 +203,27 @@ class AssessmentCycles::EnrollmentsControllerTest < ActionDispatch::IntegrationT
         assert_match(/Enrolled 1 person.*Skipped 1: #{@assigned_person.name}\.\z/, @admin_user.notifications.reload.last.inbox_body)
       end
 
+      ApplicationJob::ENQUEUE_ERRORS.each do |error|
+        should "report the people it deferred as skipped, and tell the admin, when the queue raises #{error} for its retry" do
+          stream = EventStreamNaming.person_development_stream(@assigned_person.id, @framework_id, tenant: @tenant)
+          refuse = ->(*) { raise error, "the queue is down" }
+
+          reported = capture_error_reports(error) do
+            AssessmentCycles::BulkEnrollmentJob.queue_adapter.stub(:enqueue_at, refuse) do
+              while_rebuilding_stream(stream) do
+                AssessmentCycles::BulkEnrollmentJob.perform_now(@cycle, enrolled_by: @admin_person.id)
+              end
+            end
+          end
+
+          enrolled = ActsAsTenant.with_tenant(@tenant) { AssessmentCycleEnrollment.where(cycle_id: @cycle_id).pluck(:person_id) }
+          assert_equal [ @other_assigned.id ], enrolled
+          assert_equal 1, @admin_user.notifications.reload.count
+          assert_match(/Enrolled 1 person.*Skipped 1: #{@assigned_person.name}\.\z/, @admin_user.notifications.last.inbox_body)
+          assert_equal [ "the queue is down" ], reported.map(&:error).map(&:message)
+        end
+      end
+
       should "name a person an earlier run skipped once, and not try them again" do
         AssessmentCycles::BulkEnrollmentJob.perform_now(@cycle, enrolled_by: @admin_person.id, skipped_before: [ @other_assigned.id ])
 
