@@ -452,8 +452,10 @@ read again under the lock. It is refused for a retirement through a succession, 
 successors carry on; for one an HRIS supplied, or a member an HRIS supplies, named; for a
 unit whose type an HRIS supplies now, or whose parent's structure no longer holds its type;
 for a parent that gave up its structure with a unit retired beneath it in the same change;
-while the parent is still retired; and while the history or the structure is rebuilt, as a
-withdrawal's change back is. No part of the retirement can be changed back alone, and nor
+while the parent is still retired; while anyone whose membership the request ended was
+away on any day since it ended, even if they have returned, as bringing them back would
+cover those days; and while the history or the structure is rebuilt, as a withdrawal's
+change back is. No part of the retirement can be changed back alone, and nor
 can any other change the same request made to the retired unit, such as renaming it before
 it retired: those come back only with the whole change, as does a unit moved out from under
 it. A change the request made to another unit, such as a rename in the same plan, can be
