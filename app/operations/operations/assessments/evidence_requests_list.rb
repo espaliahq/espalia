@@ -3,7 +3,8 @@
 # Lists evidence requests addressed to the caller (incoming) and ones the
 # caller made (outgoing). Read — :none. Both lists hold only requests the
 # caller is a party to, so they need no per-record check. A request about a
-# forgotten person is left out, as their record is closed to everyone.
+# forgotten person is left out, as their record is closed to everyone, and so
+# is a closed one: no one can act on it.
 #
 # With `about`, both lists narrow to requests about that person, and
 # `asked_by_them` adds the requests they made about themselves that the
@@ -65,7 +66,7 @@ class Operations::Assessments::EvidenceRequestsList < Operations::Base
   end
 
   def serialize(scope)
-    scope = scope.about_remembered
+    scope = scope.about_remembered.where.not(status: "closed")
     scope = scope.where(person_id: about) if about
     scope = scope.where(status: params[:status]) if params[:status].present?
     scope.recent_first.includes(:requester, :requestee).map do |req|

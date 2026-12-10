@@ -11,11 +11,13 @@
 #
 # Lifecycle: pending → responded | declined | cancelled | closed. Only
 # `pending` requests are actionable; the others are terminal history.
-# Forgetting the person a request is about closes it, and nobody acts on a
-# closed request ([#627](https://github.com/espaliahq/espalia/issues/627)).
+# Forgetting the person a request is about closes it
+# ([#627](https://github.com/espaliahq/espalia/issues/627)), as does forgetting
+# the person asked ([#764](https://github.com/espaliahq/espalia/issues/764)).
+# Nobody acts on a closed request.
 class EvidenceRequest < ApplicationRecord
   # The statuses a list can filter by. A closed request is about a forgotten
-  # person, so no list shows it.
+  # person, or asked someone since forgotten, so no list shows it.
   LISTED_STATUSES = %w[pending responded declined cancelled].freeze
   STATUSES = (LISTED_STATUSES + %w[closed]).freeze
   # What every write on a closed request says. It names no one.
@@ -92,7 +94,8 @@ class EvidenceRequest < ApplicationRecord
     status == "pending"
   end
 
-  # @return [Boolean] whether forgetting the person it is about closed it
+  # @return [Boolean] whether forgetting the person it is about, or the
+  #   person asked, closed it
   def closed?
     status == "closed"
   end
