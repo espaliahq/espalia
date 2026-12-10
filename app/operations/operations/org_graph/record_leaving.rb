@@ -1,0 +1,36 @@
+# frozen_string_literal: true
+
+# Marks someone whose employment status Espalia holds as having left ([#700](https://github.com/espaliahq/espalia/issues/700)),
+# for an admin or Org Graph editor. It writes the same leaving a sync does,
+# so their access ends at once and they leave their units and cycles.
+class Operations::OrgGraph::RecordLeaving < Operations::Base
+  include Operations::OrgGraph::UnitWrite
+
+  description "Mark someone as having left the organisation, on effective_on (today by default). Only for " \
+              "someone whose employment status Espalia holds; an HRIS supplies everyone else's. Their access " \
+              "ends at once and they leave their units and cycles. They are forgotten once the retention " \
+              "period after their leaving date passes. Marking them as returned gives back their access, but " \
+              "not their units or cycles. Marking them again with another date corrects the date, but not when " \
+              "their unit memberships ended. Refused for yourself, for the organisation's last admin, and for a " \
+              "date after today, before they started, or so early they would be forgotten at once. Admins and " \
+              "Org Graph editors only, and only an admin for someone with admin access."
+  approval :in_app
+
+  parameter :person_id, String, required: true
+
+  # The base right is checked before the person is read, so a refusal says
+  # nothing of whether the id names anyone.
+  def policy_check
+    authorize :org_graph, :edit_structure?
+    person_handler.check_marking!(person_id!(:person_id))
+  end
+
+  # @return [Hash] `{ person_id, status, effective_on, changed }`, read back from the Org Graph after the write
+  def perform
+    person_id = person_id!(:person_id)
+    on = Date.iso8601(effective_on)
+    marked = refusing_as_parameter_errors { person_handler.mark_left(person_id, effective_on: on) }
+    held = { person_id:, status: "left", effective_on: marked.on&.iso8601, changed: marked.changed }
+    marked.changed ? held : held.merge(note: "Already marked as left on #{held[:effective_on]}; nothing changed")
+  end
+end

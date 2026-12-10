@@ -256,6 +256,8 @@ class OrgGraph::ActivityFeed
     when "TaxonomyDefined" then structure_change(entry)
     when "OrgGraphEditorAdded" then editor_added(entry, person)
     when "OrgGraphEditorRemoved" then "#{person} is no longer an Org Graph editor".upcase_first
+    when "PersonLeft" then "Marked #{person} as left on #{entry.effective_on.strftime('%-d %b %Y')}"
+    when "PersonReturned" then "Marked #{person} as returned on #{entry.effective_on.strftime('%-d %b %Y')}"
     else OrgUnitActivity::Group.new([ entry ]).summary.upcase_first
     end
   end

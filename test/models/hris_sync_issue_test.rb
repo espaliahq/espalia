@@ -56,6 +56,18 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       end
     end
 
+    # The only admin membership with no login is a forgotten one: the table refuses any other.
+    should "count admins as a marked leaving does, an admin membership with no login included" do
+      TenantUser.unscoped.create!(tenant: @tenant, role: :admin, user: nil, forgotten_at: Time.current)
+
+      assert_equal [ @admin ], TenantUser.admitted_admins.to_a
+      assert @admin.person.leaving_ends_every_admin?
+
+      @admin.person.update_columns(status: "inactive")
+      HrisSyncIssue.check_no_admin
+      assert HrisSyncIssue.exists?(kind: "no_admin")
+    end
+
     should "record the issue when the last admin is a login with no person whose address names a leaver" do
       @admin.update_columns(person_id: nil)
       @admin.user.update_columns(email: "gone@example.com")
