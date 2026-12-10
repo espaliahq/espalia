@@ -213,6 +213,40 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     end
   end
 
+  context "with someone marked as left" do
+    setup do
+      @tenant.update_columns(org_graph_people_projected_at: Time.current)
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgGraph::CommandHandler.new(actor: context_for(@admin)).mark_left(@org[:brook].id, effective_on: Date.new(2026, 12, 1))
+      end
+    end
+
+    should "say who marked whom as left in the organisation's activity, which marking them again undoes" do
+      group = call({})[:groups].sole
+
+      assert_equal [ "Marked Brook Tamsin as left on 1 Dec 2026", "Ada Quill" ], group.values_at(:summary, :by)
+      assert_not group[:can_change_back]
+      assert_equal OrgGraph::ChangeBackHandler::STATUS, group[:cannot_change_back_because]
+    end
+
+    should "refuse to change back the one membership a leaving ended, on the feed and by its id" do
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgGraph::CommandHandler.new(actor: context_for(@admin)).mark_left(@org[:cyril].id, effective_on: Date.new(2026, 12, 1))
+      end
+
+      removed = call({ unit_id: @org[:checkout] })[:groups].find { it[:summary] == "Removed Cyril Moss" }
+
+      assert_not removed[:can_change_back]
+      assert_equal OrgGraph::ChangeBackHandler::STATUS, removed[:cannot_change_back_because]
+      error = assert_raises(Operations::Base::ParameterError) do
+        ActsAsTenant.with_tenant(@tenant) do
+          Operations::OrgGraph::ChangeBack.call(context: context_for(@admin), params: { entry_id: removed[:parts].sole[:id] })
+        end
+      end
+      assert_equal OrgGraph::ChangeBackHandler::STATUS, error.message
+    end
+  end
+
   context "with a reporting-line change above an owner" do
     setup do
       ActsAsTenant.with_tenant(@tenant) do
