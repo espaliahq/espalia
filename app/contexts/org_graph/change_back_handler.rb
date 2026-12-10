@@ -188,9 +188,10 @@ class OrgGraph::ChangeBackHandler
     end
 
     causes = OrgUnitActivity.where(cause_id: entries.map(&:cause_id))
-    structure_causes = causes.where(subject: "structure").distinct.pluck(:cause_id)
     move_causes = causes.where(event_type: "UnitMoved").where("after ? 'conversion'").distinct.pluck(:cause_id)
     retired_in_cause = causes.where(event_type: "UnitRetired").to_a
+    structure_causes = causes.where(subject: "structure").reject { |change| retired_in_cause.any? { retired_with?(change, it) } }
+                             .map(&:cause_id).uniq
     retirements = entries.select { it.event_type == "UnitRetired" }
     structure = entries.find { it.subject == "structure" }
     withdrawn = retirements.any? ? entries.select { it.subject == "structure" } : [ structure ]

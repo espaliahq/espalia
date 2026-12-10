@@ -407,6 +407,42 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
     end
 
+    should "change back alone a rename made in the same request as a retirement that withdrew a structure" do
+      declare_group(@checkout)
+      platform = rename_with_retirement
+      rename = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitRenamed") }
+
+      as_tenant do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        assert_nil change_back.refusal(rename)
+        change_back.change_back(rename)
+      end
+
+      assert_equal "Platform", as_tenant { OrgUnit.find(platform).name }
+      assert as_tenant { OrgUnit.find(@checkout).retired_on }
+    end
+
+    should "still refuse alone a rename made in the same request as a structure's own declaration or withdrawal" do
+      lab, studio = create_unit("Lab", @tribe), create_unit("Studio", @tribe)
+      declare_group(lab)
+      { "plan-withdraw" => ->(planned) { planned.withdraw_structure(lab, conversion: {}, effective_on: @retired_on) },
+        "plan-declare" => lambda { |planned|
+          planned.declare_structure(studio, levels: [ { level_id: SecureRandom.uuid_v7, name: "Crew", parent_level_ids: [], top: true } ],
+                                            conversion: {}, effective_on: @retired_on)
+        } }.each do |cause_id, structure_change|
+        platform = create_unit("Platform", @tribe)
+        rename = as_tenant do
+          planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id:)
+          planned.rename_unit(platform, "Core", effective_on: @retired_on)
+          structure_change.call(planned)
+          OrgUnitActivity.find_by!(cause_id:, event_type: "UnitRenamed")
+        end
+
+        assert_match(/\AThis came with a change to a unit's own structure/,
+                     as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).refusal(rename) }, cause_id)
+      end
+    end
+
     should "change back with the retirement a rename made in the same request" do
       platform = rename_with_retirement
 
