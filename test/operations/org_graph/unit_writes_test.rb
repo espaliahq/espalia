@@ -116,6 +116,28 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
         end
       end
 
+      should "name the HRIS and the unit when the HRIS supplies the unit" do
+        error = assert_raises(Operations::Base::ParameterError) do
+          call(Operations::OrgGraph::MoveUnit, unit_id: @org[:engineering], parent_id: @org[:platform])
+        end
+
+        assert_equal "HiBob supplies Engineering; change it there", error.message
+      end
+
+      should "name a parent retired under the lock as a move between structures does" do
+        late = Object.new
+        def late.move_unit(*, **)
+          raise OrgGraph::StructureAggregate::UnitUnavailable.new("Parent unit is retired", role: :parent, retired_name: "Platform")
+        end
+
+        OrgGraph::StructureCommandHandler.stub(:new, late) do
+          error = assert_raises(Operations::Base::ParameterError) do
+            call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments], parent_id: @org[:platform])
+          end
+          assert_equal "Platform is retired", error.message
+        end
+      end
+
       should "nest a unit under its own type once the type lists itself" do
         ledger = SecureRandom.uuid_v7
         ActsAsTenant.with_tenant(@tenant) do
