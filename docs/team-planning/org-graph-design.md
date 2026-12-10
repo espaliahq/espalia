@@ -461,8 +461,8 @@ that unit out from under the retired one or between structures, or declared or w
 the unit's structure. With the whole change it goes back as it would alone, newest first
 after the retirement, needing the same rights; one already changed back alone is passed
 over, and one that can't be changed back refuses the whole change, named. The change back
-runs through `org_graph_change_back_group` with the retirement's cause; no
-web screen reaches a retired unit's activity yet.
+runs through `org_graph_change_back_group` with the retirement's cause; no web screen
+reaches a retired unit's activity yet.
 
 Every write to a stream holds a lock on it until its transaction ends: the person's stream
 for a membership, the tenant's structure stream for the rest. A change-back takes those
