@@ -45,6 +45,7 @@ class OrgGraph::PersonAggregate
     @membership_fold = OrgGraph::MembershipFold.new
     @memberships = @membership_fold.memberships
     @membership_ends = @membership_fold.ends
+    @leaving_ends = {}
     @forgotten = false
   end
 
@@ -340,6 +341,17 @@ class OrgGraph::PersonAggregate
   def membership_changed_on(unit_id)
     changed_on = @memberships.dig(unit_id.to_s.downcase, :changed_on)
     changed_on && Date.iso8601(changed_on.to_s)
+  end
+
+  # The memberships the person's leaving ended, which a correction to the
+  # leaving date may move.
+  #
+  # @return [Hash{String => Hash}] unit_id => ended_on, the membership's last
+  #   day, and last_change, the day before which its end can't move
+  def leaving_ends
+    @leaving_ends.to_h do |unit_id, last_change|
+      [ unit_id, { ended_on: Date.iso8601(@membership_ends.fetch(unit_id)), last_change: Date.iso8601(last_change) } ]
+    end
   end
 
   # The day {#fact} reads when given none, which the Person Development feed
@@ -641,6 +653,7 @@ class OrgGraph::PersonAggregate
       @started_on = event.data[:effective_on] if event_class == OrgGraph::Events::PersonJoined
       @left_on = event.data[:effective_on] if event_class == OrgGraph::Events::PersonLeft
       @returned_on = event.data[:effective_on] if event_class == OrgGraph::Events::PersonReturned
+      @leaving_ends.clear if event_class == OrgGraph::Events::PersonReturned
     end
   end
 
@@ -662,6 +675,29 @@ class OrgGraph::PersonAggregate
   end
 
   OrgGraph::MembershipFold::EVENTS.each do |type|
-    on(type) { |event| @membership_fold.apply(event) }
+    on(type) do |event|
+      held = @memberships[event.data[:unit_id]]
+      @membership_fold.apply(event)
+      note_leaving_end(event, held)
+    end
+  end
+
+  # The ends a leaving made: what end_memberships writes while the person has
+  # left, with no actor and no change-back, on the leaving date or the
+  # membership's last change if later. Any other change to that unit, or a
+  # return, drops it, as the end is no longer the leaving's alone.
+  def note_leaving_end(event, held)
+    return if event.is_a?(OrgGraph::Events::MembershipEndMoved)
+
+    event.data.values_at(:unit_id, :from_unit_id).compact.each { @leaving_ends.delete(it) }
+    @leaving_ends[event.data[:unit_id]] = held[:changed_on].to_s if leaving_end?(event, held)
+  end
+
+  def leaving_end?(event, held)
+    data = event.data
+    on = data[:effective_on].to_s
+    event.is_a?(OrgGraph::Events::MembershipEnded) && @employment_status == "left" && held &&
+      data.values_at(:ended_by_id, :changed_back_id).none? && @membership_ends[data[:unit_id]] == on &&
+      on == [ @left_on.to_s, held[:changed_on].to_s ].max
   end
 end

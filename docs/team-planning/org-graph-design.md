@@ -84,6 +84,7 @@ are shreddable from their first event.
 | `EmploymentChanged` | FTE and type. |
 | `MembershipSet`, `MembershipEnded` | A unit, an allocation, and the role played there. |
 | `MembershipMoved` | That a membership moved to another unit, keeping its terms. |
+| `MembershipEndMoved` | That an ended membership's last day moved, and from which day. |
 | `FactConfirmed` | That a fact Espalia holds is still true, and who said so. |
 | `PersonForgotten` | That the identifiers have been erased. |
 
@@ -161,6 +162,7 @@ doesn't. Allocations across units are not summed or capped here: an over-allocat
 is for a plan's checks to flag. The same terms from the same provider write nothing. A
 person who has left can't join a unit, and a membership can only be set in a live unit.
 `MembershipEnded` dates the last day of one membership and leaves the others.
+`MembershipEndMoved` moves that last day to another, and the membership stays ended.
 `MembershipMoved` carries a membership to another unit with its allocation, role and
 start, so a move is one fact and the person is never ended and added again. A person
 already in the destination keeps the membership they have there. For them, and for a
