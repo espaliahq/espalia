@@ -83,9 +83,12 @@ class Frameworks::PublishVersionJob < ApplicationJob
   # @return [Boolean] whether the retry was queued
   def try_again_later(publication)
     publication.update!(started_at: Time.current)
-    @retrying = retry_job(wait: 1.minute) != false
-    Rails.error.report(enqueue_error, handled: true, context: { publication_id: publication.id }) if !@retrying && enqueue_error
-    @retrying
+    queued = retry_job(wait: 1.minute)
+    raise enqueue_error if enqueue_error
+    @retrying = queued != false
+  rescue *ENQUEUE_ERRORS => e
+    Rails.error.report(e, handled: true, context: { publication_id: publication.id })
+    @retrying = false
   end
 
   def rebuild_refusal(publication)

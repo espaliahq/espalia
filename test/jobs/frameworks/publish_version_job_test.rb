@@ -107,25 +107,27 @@ class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
       assert_equal "Publishing Eng v2 failed", latest_notification.inbox_title
     end
 
-    should "fail with nothing published, report the error and notify, when its retry cannot be queued" do
-      publication = request_publication
-      refuse = ->(*) { raise ActiveJob::EnqueueError, "the queue is down" }
+    ApplicationJob::ENQUEUE_ERRORS.each do |error|
+      should "fail with nothing published, report the error and notify, when the queue raises #{error} for its retry" do
+        publication = request_publication
+        refuse = ->(*) { raise error, "the queue is down" }
 
-      reported = capture_error_reports(ActiveJob::EnqueueError) do
-        Frameworks::PublishVersionJob.queue_adapter.stub(:enqueue_at, refuse) do
-          while_rebuilding_stream(EventStreamNaming.framework_stream(@framework_id, tenant: @tenant)) do
-            Frameworks::PublishVersionJob.perform_now(publication)
+        reported = capture_error_reports(error) do
+          Frameworks::PublishVersionJob.queue_adapter.stub(:enqueue_at, refuse) do
+            while_rebuilding_stream(EventStreamNaming.framework_stream(@framework_id, tenant: @tenant)) do
+              Frameworks::PublishVersionJob.perform_now(publication)
+            end
           end
         end
-      end
 
-      publication.reload
-      assert publication.failed?
-      assert_not_nil publication.finished_at
-      assert_match(/retry could not be queued, so nothing was published/, publication.error_message)
-      assert_not FrameworkPublication.in_flight_for?(@framework_id)
-      assert_equal "Publishing Eng v2 failed", latest_notification.inbox_title
-      assert_equal [ "the queue is down" ], reported.map(&:error).map(&:message)
+        publication.reload
+        assert publication.failed?
+        assert_not_nil publication.finished_at
+        assert_match(/retry could not be queued, so nothing was published/, publication.error_message)
+        assert_not FrameworkPublication.in_flight_for?(@framework_id)
+        assert_equal "Publishing Eng v2 failed", latest_notification.inbox_title
+        assert_equal [ "the queue is down" ], reported.map(&:error).map(&:message)
+      end
     end
 
     should "leave a running publish alone when its first run is delivered again" do
