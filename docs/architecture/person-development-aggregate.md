@@ -112,6 +112,8 @@ Evidence and feedback:
   EvidenceRequestResponded { request_id, evidence_id, responded_by_id }
   EvidenceRequestDeclined { request_id, declined_by_id, reason? }
   EvidenceRequestCancelled { request_id, cancelled_by_id }
+  EvidenceRequestClosed { request_id, reason }
+    reason: requestee_forgotten
   EvidenceRequestReminderSent { request_id, kind, nudged_by_id? }
     kind: no_response | due_soon | manual
   EvidenceLinkAdded { evidence_id, capability_stable_id, level_ordinal, valence,
@@ -513,6 +515,8 @@ All evidence for a person. Updated synchronously.
 # closed: the person the request was about has been forgotten
 # (https://github.com/espaliahq/espalia/issues/627); no event
 # on their stream records it, so every write on the request is refused.
+# Or the person asked has been forgotten: EvidenceRequestClosed on the
+# stream records it (https://github.com/espaliahq/espalia/issues/764).
 # Cycle attribution is not changed by later evidence-link events.
 ```
 

@@ -45,6 +45,29 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  def ask_peer!(message)
+    request_id = SecureRandom.uuid_v7
+    ActsAsTenant.with_tenant(@tenant) do
+      @handler.request_evidence(@assessee.id, @framework_id, request_id, requested_by_id: @manager.id,
+        requestee_person_id: @peer.id, capability_stable_id: SecureRandom.uuid_v7, level_ordinal: 2, message:)
+    end
+    request_id
+  end
+
+  # Publishes the event an erase publishes, so its handlers close what they
+  # close, then marks the person forgotten as the erase does.
+  def forget_through_event!(person)
+    store = Rails.configuration.event_store
+    event = OrgGraph::Events::PersonForgotten.new(data: {
+      person_id: person.id, provider: "espalia", effective_on: "2026-12-05", reason: "retention",
+      retention_years: 1, requested_by_id: nil
+    })
+    ActsAsTenant.with_tenant(@tenant) do
+      store.with_metadata(tenant_id: @tenant.id) { store.publish(event, stream_name: EventStreamNaming.person_stream(person.id)) }
+    end
+    forget!(person)
+  end
+
   def unplaced_item = ActsAsTenant.with_tenant(@tenant) { EvidenceItem.find(@unplaced_id) }
 
   def feedback_about_manager!
@@ -382,6 +405,40 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
         end
       end
       assert_select "[data-testid='conversation-row'][data-person-id='#{@peer.id}']", text: /Request closed/
+    end
+
+    should "show the requester what they asked once the person asked is forgotten, and the request closed" do
+      request_id = ask_peer!("How did the launch review go?")
+      forget_through_event!(@peer)
+
+      sign_in @manager_user
+      get evidence_conversation_path(@peer.id)
+      assert_select "##{EvidenceRequest.dom_id(request_id)}" do
+        assert_select "*", text: /How did the launch review go\?/
+        assert_select "*", text: "The person asked can no longer answer."
+        assert_select "*", text: /Waiting on/, count: 0
+        assert_select "button", count: 0
+        assert_select "a", text: "Cancel request", count: 0
+      end
+    end
+
+    {
+      "the person it's about, then the person asked" => -> { [ @assessee, @peer ] },
+      "the person asked, then the person it's about" => -> { [ @peer, @assessee ] }
+    }.each do |order, people|
+      should "show nothing of what was asked when both are forgotten: #{order}" do
+        request_id = ask_peer!("How did the launch review go?")
+        instance_exec(&people).each { forget_through_event!(it) }
+        assert_equal "closed", ActsAsTenant.with_tenant(@tenant) { EvidenceRequest.find(request_id).status }
+
+        sign_in @manager_user
+        get evidence_conversation_path(@peer.id)
+        assert_select "##{EvidenceRequest.dom_id(request_id)}", text: /Request closed/ do
+          assert_select "*", text: /launch review/, count: 0
+          assert_select "*", text: /can no longer answer/, count: 0
+          assert_select "*", text: /asked .* for feedback/, count: 0
+        end
+      end
     end
 
     should "offer the requester Cancel but no Nudge once the person asked is forgotten" do

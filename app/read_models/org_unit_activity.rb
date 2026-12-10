@@ -5,7 +5,7 @@
 # Graph learned of it. A move between units is an entry in each.
 #
 # An entry with no unit belongs to the whole organisation, such as an Org
-# Graph editor grant.
+# Graph editor grant or someone marked as left.
 #
 # Projected by {OrgGraph::Projections::UnitActivity}, and nothing else writes
 # it. The id derives from the event and the unit, so a rebuild keeps it.
@@ -22,6 +22,9 @@ class OrgUnitActivity < ApplicationRecord
 
   # Who may edit changes in the Org Graph's settings, so the feed only reports it.
   GRANTS = %w[OrgGraphEditorAdded OrgGraphEditorRemoved].freeze
+
+  # A leaving or return marked in Espalia, which is undone by marking the other.
+  STATUSES = %w[PersonLeft PersonReturned].freeze
 
   acts_as_tenant :tenant
 
@@ -67,8 +70,22 @@ class OrgUnitActivity < ApplicationRecord
   # @param per_page [Integer] groups per page
   # @return [Array<OrgUnitActivity::Group>]
   def self.feed(unit_id, page: 1, per_page: 25)
-    causes = latest_causes(unit_id).offset((page.to_i.clamp(1..) - 1) * per_page).limit(per_page).pluck(:cause_id)
-    groups(unit_id, causes)
+    one_snapshot do
+      causes = latest_causes(unit_id).offset((page.to_i.clamp(1..) - 1) * per_page).limit(per_page).pluck(:cause_id)
+      groups(unit_id, causes)
+    end
+  end
+
+  # Runs a page's reads in one snapshot, so a rebuild committing between them
+  # can't change what the page shows. A transaction already open has its own
+  # isolation, which can't change.
+  #
+  # @yield the reads
+  # @return [Object] what the block returns
+  def self.one_snapshot(&)
+    return yield if connection.transaction_open?
+
+    transaction(isolation: :repeatable_read, &)
   end
 
   # A unit's causes, newest first by each one's latest entry, to pluck from.
@@ -81,10 +98,10 @@ class OrgUnitActivity < ApplicationRecord
 
   # @param unit_id [String, nil] nil for the organisation's own activity
   # @param causes [Array<String>] in the order to give them
-  # @return [Array<OrgUnitActivity::Group>]
+  # @return [Array<OrgUnitActivity::Group>] one per cause that still has entries
   def self.groups(unit_id, causes)
     parts = (unit_id ? for_unit(unit_id) : for_organisation).where(cause_id: causes).group_by(&:cause_id)
-    causes.map { |cause| OrgUnitActivity::Group.new(parts.fetch(cause)) }
+    causes.filter_map { |cause| parts[cause] }.map { OrgUnitActivity::Group.new(it) }
   end
 
   # Every entry, in any unit, written under one cause.
@@ -100,6 +117,9 @@ class OrgUnitActivity < ApplicationRecord
 
   # @return [Boolean]
   def grant? = GRANTS.include?(event_type)
+
+  # @return [Boolean]
+  def status? = STATUSES.include?(event_type)
 
   # @param apart_from [String, nil] a cause whose own later changes don't count
   # @return [Boolean] true when nothing has changed the same fact since
