@@ -84,7 +84,7 @@ class OrgUnitActivity < ApplicationRecord
   # @return [Array<OrgUnitActivity::Group>]
   def self.groups(unit_id, causes)
     parts = (unit_id ? for_unit(unit_id) : for_organisation).where(cause_id: causes).group_by(&:cause_id)
-    causes.map { |cause| OrgUnitActivity::Group.new(parts.fetch(cause)) }
+    causes.filter_map { |cause| parts[cause] }.map { OrgUnitActivity::Group.new(it) }
   end
 
   # Every entry, in any unit, written under one cause.
