@@ -54,7 +54,13 @@ class OrgGraph::ActivityFeed
     # @return [Boolean]
     def changeable? = refusal.nil?
 
-    # A unit's own structure changes back whole, even when it retyped no unit.
+    # A unit's own structure changes back whole, even when it retyped no unit,
+    # and so does a retirement, with the structure it withdrew and the
+    # memberships it ended.
+    #
+    # @param parts [Array<Part>] the group's parts on this unit's page
+    # @param unit_count [Integer] the units its cause touched
+    # @return [Boolean]
     def self.whole_cause?(parts, unit_count)
       parts.many? || unit_count > 1 || parts.first.entry.subject == "structure" || parts.first.entry.event_type == "UnitRetired"
     end
