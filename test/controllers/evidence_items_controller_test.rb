@@ -82,6 +82,25 @@ class EvidenceItemsControllerTest < ActionDispatch::IntegrationTest
       assert_match "Peer-authored feedback", response.body
       assert_no_match "View in assessment", response.body
     end
+
+    should "keep the in-situ link off placed feedback its giver wrote about someone since forgotten" do
+      ActsAsTenant.with_tenant(@tenant) do
+        TenantUser.find_by!(user: @other_user).update!(role: :admin)
+        PersonDevelopment::CommandHandler.new.record_evidence(@author.id, @framework_id, SecureRandom.uuid_v7,
+          capability_stable_id: @cap.stable_id, level_ordinal: 2, source: "peer",
+          evidence_type: "peer_feedback", content: "Peer-authored feedback", author_id: @other.id, valence: "demonstrated")
+      end
+      sign_in @other_user
+      get evidence_hub_path
+      assert_select "a", text: "View in assessment"
+
+      @author.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+      get evidence_hub_path
+
+      assert_response :success
+      assert_match "Peer-authored feedback", response.body
+      assert_no_match "View in assessment", response.body
+    end
   end
 
   context "POST /evidence_items" do
