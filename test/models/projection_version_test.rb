@@ -287,15 +287,16 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
     first, second = ProjectionVersion.lock_key("some/projection"), ProjectionVersion.lock_key("other/projection")
     other.exec("SELECT pg_advisory_lock(#{second})")
     connection = ActiveRecord::Base.connection
+    timeout = connection.select_value("SHOW statement_timeout")
 
     connection.execute("SET statement_timeout = '200ms'")
     assert_raises(ActiveRecord::QueryCanceled) { ProjectionVersion.take_session_locks(first, second) }
-    connection.execute("RESET statement_timeout")
+    connection.execute("SET statement_timeout = #{connection.quote(timeout)}")
 
     held = connection.select_value("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()")
     assert_equal 0, held, "a key granted before the failure stays held"
   ensure
-    ActiveRecord::Base.connection.execute("RESET statement_timeout")
+    ActiveRecord::Base.connection.execute("SET statement_timeout = #{ActiveRecord::Base.connection.quote(timeout)}") if timeout
     ActiveRecord::Base.connection.execute("SELECT pg_advisory_unlock_all()")
     other&.close
   end
