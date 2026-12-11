@@ -587,12 +587,12 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
       @system.create_unit(hris, "Imported", level_id: @region, effective_on: @today, provider: "hibob", external_ref: "r-1")
     end
     error = assert_raises(RuntimeError) { move_in(unit: hris, conversion: { @region => @group }) }
-    assert_equal "hibob supplies this unit; change it there", error.message
+    assert_equal "HiBob supplies Imported; change it there", error.message
 
     error = assert_raises(RuntimeError) do
       as_tenant { @admin.move_unit(hris, @payments, effective_on: @today + 1, provider: "hibob", conversion: { @region => @group }) }
     end
-    assert_equal "hibob supplies Imported, so it can't move into Payments's structure", error.message
+    assert_equal "HiBob supplies Imported, so it can't move into Payments's structure", error.message
     assert_equal @region, structure.unit(hris).level_id
   end
 

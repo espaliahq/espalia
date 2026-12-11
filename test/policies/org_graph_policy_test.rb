@@ -72,7 +72,7 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
 
       assert_full_rights policy
       assert policy.show_units?
-      assert_not policy.edit_settings?, "the settings screen is for admins"
+      assert policy.edit_settings?, "an editor sees the levels and freshness panels"
       assert_not policy.choose_source?, "choosing an HRIS source is for admins"
       assert policy.edit_taxonomy?
       assert [ nil, unit(@payments_id) ].all? { policy.edit_structure_of?(it) }

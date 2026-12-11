@@ -407,7 +407,7 @@ class Tenant::OrgGraphSettings::LevelsControllersTest < ActionDispatch::Integrat
   context "as an Org Graph editor" do
     setup { sign_in @editor_user }
 
-    should "add, change and remove a unit type, as the MCP tools let them, though Settings stays the admin's" do
+    should "add, change and remove a unit type, as the MCP tools let them, and see the same controls on Settings" do
       post tenant_org_graph_settings_levels_path, params: { name: "Guild" }
       assert_nil flash[:alert]
       assert_equal %w[Tribe Squad Team Guild], level_names
@@ -418,7 +418,9 @@ class Tenant::OrgGraphSettings::LevelsControllersTest < ActionDispatch::Integrat
       assert_equal %w[Tribe Squad Team], level_names
 
       get tenant_org_graph_settings_path
-      assert_select "#org-graph-level-menu-#{@squad_id}", count: 0
+      assert_response :success
+      assert_select "#org-graph-level-menu-#{@squad_id}", count: 1
+      assert_select "#org-graph-new-level"
     end
   end
 end
