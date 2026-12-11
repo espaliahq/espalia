@@ -98,7 +98,6 @@ class Integrations::HrisPersonRowTest < ActiveSupport::TestCase
 
     should "fall back to the person's level when mapping has none" do
       mapping = HrisRoleMapping.new(hris_titles: [ "x" ], framework_role_code: "E")
-      @person.hris_level_ordinal = 2
       row = build_row(mapping: mapping, level_ordinal: 5)
       assert_equal 5, row.resolved_ordinal
     end
