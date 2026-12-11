@@ -34,9 +34,10 @@ class Operations::OrgGraph::SetFactProvider < Operations::Base
   end
 
   # @return [Hash] the fact as it now reads
-  # @raise [ParameterError]
+  # @raise [ParameterError] also for a field a fact may not read from
   def perform
     provider = require_provider!(params[:provider])
+    require_selectable_fields!("fields", params[:fields].to_h.values) unless provider == ::OrgGraph::StructureAggregate::ESPALIA
     refusals do
       structure.set_fact_provider(params[:fact], provider, fields: params[:fields], effective_on: Date.current)
     end

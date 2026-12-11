@@ -27,6 +27,26 @@ module Operations::OrgGraph::SourceSupport
     raise Operations::Base::ParameterError, "provider: #{provider} is not connected; choose espalia or the connected HRIS"
   end
 
+  # Refuses, before anything is written, an HRIS field the catalogue lacks or
+  # {Hris::Field#selectable?} turns down. Reads the catalogue only, never a value.
+  #
+  # @param parameter [String] the parameter the fields came in, for the message
+  # @param field_ids [Array<String>]
+  # @raise [Operations::Base::ParameterError]
+  def require_selectable_fields!(parameter, field_ids)
+    field_ids = field_ids.compact_blank
+    return if field_ids.empty?
+
+    adapter = Hris::BaseAdapter.for(ActsAsTenant.current_tenant)
+    field_ids.each { adapter.selectable_field!(it) }
+  rescue Hris::FieldRefused => e
+    raise Operations::Base::ParameterError, "#{parameter}: #{e.message}"
+  rescue Hris::Hibob::Errors::AuthenticationError
+    raise Operations::Base::ParameterError, "The HRIS refused the stored credentials, so #{parameter} can't be checked."
+  rescue Hris::Hibob::Errors::Error
+    raise Operations::Base::ParameterError, "The HRIS's field list can't be read just now, so #{parameter} can't be checked. Try again in a minute."
+  end
+
   def structure = ::OrgGraph::StructureCommandHandler.new(actor: context)
 
   def refusals

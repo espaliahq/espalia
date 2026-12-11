@@ -79,11 +79,11 @@ class HrisSourceAdminParityTest < ActionDispatch::IntegrationTest
       assert_response :success
       get tenant_org_graph_settings_level_field_path(@region)
       assert_response :success
+      patch tenant_org_graph_settings_fact_provider_path("cost_centre"), params: { provider: "hibob", fields: { cost_centre: FIELD.id } }
+      assert_equal "hibob", as_tenant { OrgFactProvider.find_by(fact: "cost_centre").provider }
+      patch tenant_org_graph_settings_level_provider_path(@region), params: { provider: "hibob", field: FIELD.id }
+      assert_equal FIELD.id, as_tenant { OrgTaxonomyLevel.find(@region).provider_field }
     end
-    patch tenant_org_graph_settings_fact_provider_path("cost_centre"), params: { provider: "hibob", fields: { cost_centre: FIELD.id } }
-    assert_equal "hibob", as_tenant { OrgFactProvider.find_by(fact: "cost_centre").provider }
-    patch tenant_org_graph_settings_level_provider_path(@region), params: { provider: "hibob", field: FIELD.id }
-    assert_equal FIELD.id, as_tenant { OrgTaxonomyLevel.find(@region).provider_field }
 
     as_tenant do
       call(Operations::OrgGraph::SetFactProvider, account, fact: "cost_centre", provider: "espalia")

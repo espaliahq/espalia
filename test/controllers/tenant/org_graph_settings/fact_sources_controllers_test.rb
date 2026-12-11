@@ -47,11 +47,22 @@ class Tenant::OrgGraphSettings::FactSourcesControllersTest < ActionDispatch::Int
     end
 
     should "read a fact from the field chosen" do
-      patch tenant_org_graph_settings_fact_provider_path("cost_centre"),
-            params: { provider: "hibob", fields: { cost_centre: CENTRE.id } }
+      Hris::BaseAdapter.stub(:for, FakeAdapter.new) do
+        patch tenant_org_graph_settings_fact_provider_path("cost_centre"),
+              params: { provider: "hibob", fields: { cost_centre: CENTRE.id } }
+      end
 
       assert_equal "Cost centre now comes from the HiBob field you chose.", flash[:notice]
       assert_equal({ "cost_centre" => CENTRE.id }, provider_of("cost_centre").fields)
+    end
+
+    should "refuse a field a fact may not read, keeping the fact as it was" do
+      Hris::BaseAdapter.stub(:for, FakeAdapter.new) do
+        patch tenant_org_graph_settings_fact_provider_path("cost_centre"), params: { provider: "hibob", fields: { cost_centre: "home.city" } }
+      end
+
+      assert_match(/\ACost centre did not change: The HRIS has no field home.city/, flash[:alert])
+      assert_nil provider_of("cost_centre")
     end
 
     should "say why a provider this server doesn't know was refused" do

@@ -26,7 +26,7 @@ class Operations::OrgGraph::SetLevelProvider < Operations::Base
   end
 
   # @return [Hash] the level as it now reads
-  # @raise [ParameterError]
+  # @raise [ParameterError] also for a field a level may not read from
   def perform
     level = OrgTaxonomyLevel.find_by(id: params[:level_id].to_s.downcase) or
       raise ParameterError, "level_id: no structure level has that id"
@@ -34,6 +34,7 @@ class Operations::OrgGraph::SetLevelProvider < Operations::Base
     if provider != ::OrgGraph::StructureAggregate::ESPALIA && params[:field].blank?
       raise ParameterError, "field: name the HRIS field this level's units are read from"
     end
+    require_selectable_fields!("field", [ params[:field] ]) unless provider == ::OrgGraph::StructureAggregate::ESPALIA
     refusals do
       structure.set_level_provider(level.id, provider, field: params[:field], effective_on: Tenant.today)
     end
