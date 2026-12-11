@@ -460,7 +460,9 @@ It is refused:
 
 - for a retirement through a succession, whose successors carry on;
 - for one an HRIS supplied, or a member an HRIS supplies, named;
-- for a unit whose type an HRIS supplies now, or whose parent's structure no longer holds its type;
+- for a unit whose type an HRIS has supplied on any day since its retirement, even one handed
+  back since, or whose type was removed on any day since, or whose parent's structure no longer
+  holds its type;
 - for a parent that gave up its structure with a unit retired beneath it in the same change;
 - while the parent is still retired;
 - while anyone whose membership the request ended was away on any day since, even after a
