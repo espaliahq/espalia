@@ -83,6 +83,78 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
   end
 
   context "MoveUnit" do
+    context "where the unit types state where each may sit" do
+      setup do
+        @structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        ActsAsTenant.with_tenant(@tenant) do
+          @structure.set_kind_parents(@org[:squad], parent_ids: [ @org[:team] ], top: false, effective_on: "2026-01-05")
+        end
+      end
+
+      should "refuse a parent of a type the unit's type doesn't list, naming both" do
+        error = assert_raises(Operations::Base::ParameterError) do
+          call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments], parent_id: @org[:engineering])
+        end
+
+        assert_equal "Squad can't sit under Department", error.message
+        assert_equal @org[:checkout], unit(:payments).parent_id
+      end
+
+      should "refuse the top to a type that may not sit there" do
+        error = assert_raises(Operations::Base::ParameterError) { call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments]) }
+
+        assert_equal "Squad can't sit at the top", error.message
+        assert_equal @org[:checkout], unit(:payments).parent_id
+      end
+
+      should "leave an error that isn't a refusal as a bug, not a message for the caller" do
+        broken = Object.new
+        def broken.move_unit(*, **) = raise(FrozenError, "can't modify frozen Hash")
+
+        OrgGraph::StructureCommandHandler.stub(:new, broken) do
+          assert_raises(FrozenError) { call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments], parent_id: @org[:platform]) }
+        end
+      end
+
+      should "name the HRIS and the unit when the HRIS supplies the unit" do
+        error = assert_raises(Operations::Base::ParameterError) do
+          call(Operations::OrgGraph::MoveUnit, unit_id: @org[:engineering], parent_id: @org[:platform])
+        end
+
+        assert_equal "HiBob supplies Engineering; change it there", error.message
+      end
+
+      should "name a parent retired under the lock as a move between structures does" do
+        late = Object.new
+        def late.move_unit(*, **)
+          raise OrgGraph::StructureAggregate::UnitUnavailable.new("Parent unit is retired", role: :parent, retired_name: "Platform")
+        end
+
+        OrgGraph::StructureCommandHandler.stub(:new, late) do
+          error = assert_raises(Operations::Base::ParameterError) do
+            call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments], parent_id: @org[:platform])
+          end
+          assert_equal "Platform is retired", error.message
+        end
+      end
+
+      should "nest a unit under its own type once the type lists itself" do
+        ledger = SecureRandom.uuid_v7
+        ActsAsTenant.with_tenant(@tenant) do
+          @structure.create_unit(ledger, "Ledger", level_id: @org[:squad], parent_id: @org[:platform], effective_on: "2026-01-05")
+        end
+        error = assert_raises(Operations::Base::ParameterError) { call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments], parent_id: ledger) }
+        assert_equal "Squad can't sit under Squad", error.message
+
+        ActsAsTenant.with_tenant(@tenant) do
+          @structure.set_kind_parents(@org[:squad], parent_ids: [ @org[:team], @org[:squad] ], top: false, effective_on: "2026-01-05")
+        end
+        call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments], parent_id: ledger)
+
+        assert_equal ledger, unit(:payments).parent_id
+      end
+    end
+
     should "move a unit beneath another" do
       call(Operations::OrgGraph::MoveUnit, unit_id: @org[:payments], parent_id: @org[:platform])
 
