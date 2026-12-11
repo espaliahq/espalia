@@ -1140,11 +1140,12 @@ result for each kind of id separately.
   row keeps a keyed hash of the external id, enough to recognise the person and nothing
   to identify them by. The sync skips a matching row for as long as the HRIS
   shows the person as not employed. When it shows them employed again, the sync creates a
-  new person with a new id, and moves the hash's match to that record so later syncs
-  update it. The new record and the forgotten one are never linked. This guard lives in
-  the HRIS adapter (`Hris::Hibob::Adapter`), not in `Hris::BaseAdapter`, so any new
-  adapter must carry it too: the `forgotten_person` lookup, `ensure_forgotten_recognisable!`
-  and the `forgotten_skipped` count.
+  new person with a new id and clears the hash from the forgotten row in the same
+  transaction. Later syncs match the new record by its external id. The new record and the
+  forgotten one are never linked. The sync's side of this guard lives in
+  `Hris::Hibob::Adapter`, in the helpers `upsert_person` calls. A new adapter must carry all
+  of them. The forgetting run's side is `Hris::BaseAdapter#active_external_ids`, which
+  spares anyone the HRIS still holds.
 
 Operational facts are retained. In a small organisation they can still point to one
 person: the only principal designer in a team is identifiable without a name. We accept
