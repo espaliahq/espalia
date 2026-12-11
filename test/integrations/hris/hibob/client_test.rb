@@ -94,6 +94,14 @@ class Hris::Hibob::ClientTest < ActiveSupport::TestCase
     end
   end
 
+  should "ask for exactly the base fields the HRIS guide lists" do
+    guide = Rails.root.join("docs/guidelines/hris-integration.md").read
+    listed = guide[/^## Which fields a sync asks for\n.*?^```text\n(.*?)^```/m, 1]
+
+    assert listed, "the guide's list of base fields is missing"
+    assert_equal listed.split, Hris::Hibob::Client::BASE_FIELDS
+  end
+
   context "#default_fields" do
     should "not include custom level column when level_field_id is nil" do
       client = Hris::Hibob::Client.new(service_user_id: "u", api_token: "t")
