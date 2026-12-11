@@ -844,6 +844,22 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
     end
 
+    should "not pass over a rename made with a retirement whose own change back was changed back since" do
+      platform = rename_with_retirement
+      rename = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitRenamed") }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(rename) }
+      inverse = as_tenant { OrgUnitActivity.find_by!(changes_back_id: rename.event_id) }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(inverse) }
+
+      as_tenant do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        assert_match "already been changed back", change_back.group_refusal("plan-apply")
+        assert_raises(RuntimeError, match: "already been changed back") { change_back.change_back_group("plan-apply") }
+      end
+      assert_equal "Core", as_tenant { OrgUnit.find(platform).name }
+      assert as_tenant { OrgUnit.find(@checkout).retired_on }
+    end
+
     should "change back alone a rename made in the same request as a retirement that withdrew a structure" do
       declare_group(@checkout)
       platform = rename_with_retirement

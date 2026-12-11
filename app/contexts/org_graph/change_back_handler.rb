@@ -323,7 +323,11 @@ class OrgGraph::ChangeBackHandler
     retirements = entries.select { it.event_type == "UnitRetired" }
     return entries unless apart_from && retirements.any?
 
-    entries - alongside(entries, retirements).select(&:changed_back?)
+    entries - alongside(entries, retirements).select { changed_back_still?(it) }
+  end
+
+  def changed_back_still?(entry)
+    entry.changed_back? && OrgUnitActivity.where(event_id: entry.changed_back_by_id).none?(&:changed_back?)
   end
 
   # The structure comes back with its unit, before the units retired beneath
