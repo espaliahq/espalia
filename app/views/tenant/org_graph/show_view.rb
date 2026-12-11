@@ -90,11 +90,11 @@ class Views::Tenant::OrgGraph::ShowView < Views::Base
       "Org Graph",
       subtitle: "Units and who is in each, as the Org Graph knows them today. Open a unit to change it."
     ) do |heading|
-      if toggle || @viewer.admin?
+      if toggle || @viewer.settings?
         heading.action do
           div(class: "flex flex-wrap items-center gap-2") do
             toggle&.call
-            if @viewer.admin?
+            if @viewer.settings?
               render Components::Kit::Button.new(variant: :outline, tone: :neutral, size: :sm, href: tenant_org_graph_settings_path) { "Settings" }
             end
           end
