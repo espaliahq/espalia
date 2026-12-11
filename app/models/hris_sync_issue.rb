@@ -197,7 +197,11 @@ class HrisSyncIssue < ApplicationRecord
   # @param keep_levels [Boolean] true when the sync read no structure level,
   #   so their issues stand as they were
   # @return [void]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] with no current tenant, where
+  #   it would replace every tenant's issues
   def self.replace_refused_fields(provider:, refused:, today:, keep_levels: false)
+    raise ActsAsTenant::Errors::NoTenantSet unless ActsAsTenant.current_tenant
+
     by_setting = refused.index_by(&:setting)
     existing = where(kind: "refused_field").index_by(&:setting)
     existing.each do |setting, issue|

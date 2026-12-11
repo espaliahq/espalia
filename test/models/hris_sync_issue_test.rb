@@ -55,6 +55,14 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_not HrisSyncIssue.exists?
     end
 
+    should "refuse to run with no tenant, so it can't remove another tenant's issues" do
+      replace(refused("fact:country", "payroll.salary.base"), today: Date.current)
+      ActsAsTenant.current_tenant = nil
+
+      assert_raises(ActsAsTenant::Errors::NoTenantSet) { replace(today: Date.current) }
+      assert_equal 1, HrisSyncIssue.unscoped.where(tenant: @tenant, kind: "refused_field").count
+    end
+
     should "need a setting and a field" do
       issue = HrisSyncIssue.new(provider: "hibob", kind: "refused_field", first_seen_on: Date.current, last_seen_on: Date.current)
 
