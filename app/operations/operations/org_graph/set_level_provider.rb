@@ -12,7 +12,7 @@ class Operations::OrgGraph::SetLevelProvider < Operations::Base
   description "Set who supplies an Org Graph structure level from today: \"espalia\", or the connected HRIS " \
               "reading the level's units from field, which an HRIS needs. Only a level with no live units; to move a level that " \
               "holds units, compare and hand it over with integrations_hris_level_handover. Levels an HRIS " \
-              "supplies sit above the ones Espalia holds."
+              "supplies sit above the ones Espalia holds. Tenant admins only."
   category :write
   approval :in_app
 
@@ -20,9 +20,9 @@ class Operations::OrgGraph::SetLevelProvider < Operations::Base
   parameter :provider, String, required: true, allowed: ::OrgGraph::StructureAggregate::PROVIDERS
   parameter :field, String
 
-  # @raise [Pundit::NotAuthorizedError] unless the caller may change the Org Graph's structure
+  # @raise [Pundit::NotAuthorizedError] unless the caller is a tenant admin
   def policy_check
-    authorize :org_graph, :edit_structure?
+    authorize :org_graph, :choose_source?
   end
 
   # @return [Hash] the level as it now reads
