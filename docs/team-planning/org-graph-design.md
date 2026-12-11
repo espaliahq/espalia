@@ -1138,13 +1138,13 @@ result for each kind of id separately.
 - The sync must not undo it. An HRIS often keeps returning a person long after they
   leave, and a sync that upserts every row it is given would write the name back. The
   row keeps a keyed hash of the external id, enough to recognise the person and nothing
-  to identify them by. The sync skips a matching row for as long as the HRIS
-  shows the person as not employed. When it shows them employed again, the sync creates a
+  to identify them by. The sync skips a matching row until the HRIS shows the person
+  employed with a start date that has arrived. Then the sync creates a
   new person with a new id and clears the hash from the forgotten row in the same
   transaction. Later syncs match the new record by its external id. The new record and the
   forgotten one are never linked. The sync's side of this guard lives in
-  `Hris::Hibob::Adapter`, in the helpers `upsert_person` calls. A new adapter must carry all
-  of them. The forgetting run's side is `Hris::BaseAdapter#active_external_ids`, which
+  `Hris::Hibob::Adapter#sync_people` and the methods it calls, from the key check and the
+  shared cut-over lock to the row helpers. A new adapter must carry all of it. The forgetting run's side is `Hris::BaseAdapter#active_external_ids`, which
   spares anyone the HRIS still holds.
 
 Operational facts are retained. In a small organisation they can still point to one
