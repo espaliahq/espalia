@@ -60,7 +60,6 @@ class Hris::Hibob::ResponseMapper
       department: dig_human_readable_work("department") || dig_work("department"),
       hris_source: "hibob",
       status: employee["isActive"] == false ? "inactive" : "active",
-      hris_level_ordinal: extract_level_ordinal,
       hris_raw_data: employee
     }.compact
   end
@@ -188,19 +187,6 @@ class Hris::Hibob::ResponseMapper
 
   # HiBob returns root fields (`root.email`) at the top level, not under `root`.
   def path_of(field_id) = Hris::Hibob::Client.field_path(field_id).delete_prefix("root.").split(".")
-
-  # Extracts the level ordinal from the HiBob custom column.
-  #
-  # Reads the level field's path under humanReadable, which
-  # (with humanReadable=APPEND) contains the display value of the list item.
-  # The tenant's level list uses the ordinal number as the display value.
-  #
-  # @return [Integer, nil]
-  def extract_level_ordinal
-    return nil if level_field_id.blank?
-
-    OrgGraph::LevelLabel.ordinal(level_label)
-  end
 
   # HiBob returns a list field either nested (`work.department`) or flat
   # (`"/work/department" => { "value" => id }`); the label is only ever in the nested
