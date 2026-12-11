@@ -93,13 +93,13 @@ class EvidenceItemsControllerTest < ActionDispatch::IntegrationTest
       end
       feedback = "##{EvidenceItem.dom_id(feedback_id)}"
       sign_in @other_user
-      get evidence_hub_path
+      get evidence_conversation_path(@author.id)
       assert_select "#{feedback} a[href=?]", assessment_path(author_assignment, capability: @cap.stable_id, level_ordinal: 2),
         text: "View in assessment"
       assert_select "#{feedback} button", text: "Edit"
 
       @author.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
-      get evidence_hub_path
+      get evidence_conversation_path(@author.id)
 
       assert_select feedback, text: /Peer-authored feedback/
       assert_select "#{feedback} a", text: "View in assessment", count: 0
