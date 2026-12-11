@@ -144,26 +144,25 @@ class ProjectionVersion < ApplicationRecord
     release_when_transaction_ends(held) if held&.any?
   end
 
-  # Takes every stream's rebuild lock of a tenant exclusively until the
-  # current transaction ends, trying for {.rebuild_wait}, so writes to them
-  # refuse while a global replay rebuilds the tenant.
+  # Holds every stream's rebuild lock of a tenant exclusively while the block
+  # runs, trying for {.rebuild_wait}, so writes to them refuse while a global
+  # replay rebuilds the tenant. A session lock, as the replay's own-reset
+  # projections each commit before its one transaction begins.
   #
   # @param tenant [Tenant]
-  # @param already_reset [Array<String>] projections the caller reset before it, for the message
+  # @yield while no write to the tenant's streams can run
+  # @return [Object] the block's value
   # @raise [LockUnavailable] when writes hold it throughout
-  def self.lock_tenant_streams_for_rebuild!(tenant, already_reset: [])
+  def self.with_tenant_streams_locked(tenant)
     key = tenant_streams_lock_key(EventStreamNaming.org_structure_stream(tenant:)[TENANT_PREFIX])
-    try_until(rebuild_wait, REBUILD_BACKOFF_CAP) { advisory("pg_try_advisory_xact_lock", key) } or
+    try_until(rebuild_wait, REBUILD_BACKOFF_CAP) { take_session_locks(key, shared: false, wait: false).first } or
       raise LockUnavailable, "Could not lock tenant #{tenant.id}'s streams within #{rebuild_wait.inspect}: " \
-                             "writes to them kept running. #{reset_so_far(already_reset)} Run it again."
+                             "writes to them kept running. Nothing was reset or stamped. Run it again."
+    acquired = true
+    yield
+  ensure
+    release_session_locks([ key ], shared: false) if acquired
   end
-
-  def self.reset_so_far(names)
-    return "Nothing was reset or stamped." if names.empty?
-
-    "#{names.join(', ')} #{names.one? ? 'was' : 'were'} reset already. Nothing else was reset, and nothing was stamped."
-  end
-  private_class_method :reset_so_far
 
   # Takes a stream's rebuild lock exclusively until the current transaction
   # ends, trying for {.stream_wait}. Call it inside the transaction that

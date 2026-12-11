@@ -39,21 +39,29 @@ class Projections::GlobalReplayerLocksTest < ActiveSupport::TestCase
 
     assert_equal 1, held, "only the tenant's streams lock should last the replay"
   end
-  should "name the projections it already reset when a write keeps the tenant's streams" do
+  should "leave every projection as it was when a write keeps the tenant's streams" do
     key = ProjectionVersion.tenant_streams_lock_key(EventStreamNaming.org_structure_stream(tenant: @tenant)[ProjectionVersion::TENANT_PREFIX])
     cfg = ActiveRecord::Base.connection_db_config.configuration_hash
     other = PG.connect({ dbname: cfg[:database], user: cfg[:username], password: cfg[:password],
                          host: cfg[:host], port: cfg[:port] }.compact)
     other.exec("SELECT pg_advisory_lock_shared(#{key})")
+    reset = []
+    stubs = Projections::Registry.classes.map do |klass|
+      original = klass.method(:reset!)
+      klass.define_singleton_method(:reset!) { |**kw| reset << klass::PROJECTION_NAME; original.call(**kw) }
+      [ klass, original ]
+    end
 
     error = ProjectionVersion.stub(:rebuild_wait, 0.2.seconds) do
       assert_raises(ProjectionVersion::LockUnavailable) { Projections::GlobalReplayer.replay_all(tenant: @tenant) }
     end
 
-    own_reset = Projections::Replayer::EXCEPTIONS.select { |_, how| how == :own_reset }.keys
-    own_reset.each { assert_includes error.message, it }
-    assert_match(/were reset already\. Nothing else was reset, and nothing was stamped\. Run it again\./, error.message)
+    assert_empty reset
+    assert_match(/Nothing was reset or stamped\. Run it again\./, error.message)
+    stubs.each { |klass, original| klass.define_singleton_method(:reset!, original) }
+    stubs = nil
   ensure
+    stubs&.each { |klass, original| klass.define_singleton_method(:reset!, original) }
     other&.close
   end
 end
