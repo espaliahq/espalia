@@ -475,11 +475,11 @@ request made to the retired unit, such as renaming it before it retired. Those c
 with the whole change, as does a unit moved out from under it.
 
 A change the request made to another unit, such as a rename in the same plan, can be changed
-back alone. The exception is a request that also declared or withdrew another structure, or
-moved a unit between structures. With the whole change, each such change goes back as it
-would alone, newest first after the retirement, and needs the same rights. One already
-changed back alone is passed over, unless that change back was itself changed back since. One
-that can't be changed back refuses the whole change, named.
+back alone. With the whole change, each of those goes back as it would alone, newest first
+after the retirement, and needs the same rights. A request that also declared or withdrew
+another structure, or moved a unit between structures, is refused whole. One already changed
+back alone is passed over, unless that change back was itself changed back since. One that
+can't be changed back refuses the whole change, named.
 
 The change back runs through `org_graph_change_back_group` with the retirement's cause. No
 web screen reaches a retired unit's activity yet.
