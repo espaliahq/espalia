@@ -198,7 +198,6 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         managers = Hash.new { |found, ext_id| found[ext_id] = external_id_map[ext_id] || Person.find_by(external_id: ext_id) }
         org_graph_facts = {}
         mirror_readings = {}
-        recorded = OrgGraph::Projections::PeopleColumns.recorded_person_ids(tenant).to_set if withheld_parts.include?("country")
         ensure_forgotten_recognisable!
 
         # Pass 1: Upsert all employees
@@ -207,7 +206,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
           external_id_map[attrs[:external_id]] = person
           org_graph_facts[person] = { title: attrs[:job_title], level: mapper.level_label, manager_external_id: manager_ext_id,
                                       manager_supplied: mapper.manager_supplied?,
-                                      status: attrs[:status] }.compact.merge(mapper.org_graph_facts(recorded: recorded.nil? || recorded.include?(person.id)))
+                                      status: attrs[:status] }.compact.merge(mapper.org_graph_facts)
           mirror_readings[person] = mapper unless attrs[:status] == "inactive"
         end
 
@@ -254,7 +253,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     claims = Hris::Hibob::EmailClaims.new.preload([ *emails, *rows.values.map(&:email) ])
     adoptable = Person.where(forgotten_at: nil, external_id: nil, email: emails).index_by(&:id)
     employees.each do |raw_employee|
-      mapper = Hris::Hibob::ResponseMapper.new(raw_employee, **asked_fields, withheld_parts:)
+      mapper = Hris::Hibob::ResponseMapper.new(raw_employee, **asked_fields)
       # Dev-only PII guard — pass-through outside development.
       attrs = Hris::DevNameWhimsifier.call(mapper.call)
       person = upsert_person(attrs, result, claims:, rows:, adoptable:, write:, started_on: mapper.org_graph_facts[:started_on])
@@ -399,10 +398,16 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # @return [Hris::Hibob::Client]
   def checked_client = asked_fields && client
 
-  # The fact parts whose mapped field {#field_check} refused or couldn't check.
+  # The mappable facts with a part whose mapped field {#field_check} refused
+  # or couldn't check, so the Org Graph records them but doesn't compare them.
   #
   # @return [Array<String>]
-  def withheld_parts = mapped_fields.keys.map(&:to_s) - asked_fields[:mapped_fields].keys.map(&:to_s)
+  def withheld_facts
+    @withheld_facts ||= begin
+      withheld_parts = mapped_fields.keys.map(&:to_s) - asked_fields[:mapped_fields].keys.map(&:to_s)
+      OrgGraph::StructureAggregate::MAPPABLE_FIELDS.select { |_, parts| parts.intersect?(withheld_parts) }.keys
+    end
+  end
 
   # The field list needs no stored field, so it is read before {#client} is
   # built, which waits on its check.
@@ -636,7 +641,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
         result[:org_graph_events] += handler.sync_person(person.id, provider: provider_name, effective_on: today,
           employment_status: org_graph_status(row[:status], row[:started_on], today),
-          started_on: row[:started_on], left_on: row[:terminated_on], **facts)
+          started_on: row[:started_on], left_on: row[:terminated_on], withheld: withheld_facts, **facts)
       rescue => e
         result[:errors] << { person_id: person.id, error: e.message }
       end

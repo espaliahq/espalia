@@ -65,6 +65,14 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_equal 2, reads
     end
 
+    should "record a newcomer with a withheld fact as it arrived, then leave it uncompared once they're recorded" do
+      first = @handler.sync_person(@person_id, **PROVENANCE, employment_status: "employed", site: "Sydney", country: nil, withheld: %w[site])
+      repeat = @handler.sync_person(@person_id, **PROVENANCE, employment_status: "employed", site: "London", country: nil, withheld: %w[site])
+
+      assert_equal [ 1, 0 ], [ first, repeat ]
+      assert_equal [ "Sydney", nil ], stream_events.first.data.values_at(:site, :country)
+    end
+
     should "record a new person, then write only what changed" do
       first = @handler.sync_person(@person_id, **PROVENANCE, employment_status: "employed", title: "Engineer")
       repeat = @handler.sync_person(@person_id, **PROVENANCE, employment_status: "employed", title: "Engineer")
