@@ -40,12 +40,13 @@ class OrgGraph::Repository
     end
   end
 
-  # Each employment status a person's stream records, oldest first, with the
-  # date it took effect. The status a person was first recorded with carries
-  # only a leaving date, so nil for any other.
+  # Each employment status a person's stream records, oldest first, with its
+  # event's date: the first day employed for a joining or return, the last for
+  # a leaving. The status a person was first recorded with carries only a
+  # leaving date, so nil for any other.
   #
   # @param person_id [String] UUID of the person
-  # @return [Array<Array(String, Date)>] [employment_status, effective date] pairs
+  # @return [Array<Array(String, Date)>] [employment_status, date] pairs
   def employment_statuses(person_id)
     @event_store.read.stream(EventStreamNaming.person_stream(person_id)).of_type(STATUS_EVENTS).map do |event|
       data = event.data
