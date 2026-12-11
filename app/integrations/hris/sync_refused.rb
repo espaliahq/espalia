@@ -2,10 +2,11 @@
 
 # Raised when an HRIS sync refuses to write: a first sync whose cut-over
 # refused, after rolling back everything it did, or a sync for a tenant whose
-# Person Development the Org Graph does not feed. Only the feed assigns, moves
-# and offboards people, so such a sync would update their rows and leave their
-# development behind. The message says why in counts and column names, never
-# a person, and names the runbooks to follow, in order.
+# people the Org Graph does not hold or whose Person Development it does not
+# feed. Only the Org Graph writes a person's title, manager and status, and
+# only the feed assigns, moves and offboards people, so such a sync would
+# leave one or the other behind. The message says why in counts and column
+# names, never a person, and names the runbooks to follow, in order.
 class Hris::SyncRefused < StandardError
   PEOPLE_RUNBOOK = "docs/runbooks/org-graph-people-cutover.md"
   PERSON_DEVELOPMENT_RUNBOOK = "docs/runbooks/org-graph-person-development-cutover.md"
@@ -26,14 +27,16 @@ class Hris::SyncRefused < StandardError
   # @param tenant [Tenant]
   # @return [Hris::SyncRefused, nil] the refusal a sync would meet now; a first sync cuts the tenant over instead
   def self.for(tenant)
-    return if tenant.person_development_fed? || tenant.hris_first_sync?
+    return if tenant.hris_first_sync?
+    return if tenant.org_graph_people_projected? && tenant.person_development_fed?
 
-    runbooks = [ (PEOPLE_RUNBOOK unless tenant.org_graph_people_projected?), PERSON_DEVELOPMENT_RUNBOOK ].compact
+    runbooks = [ (PEOPLE_RUNBOOK unless tenant.org_graph_people_projected?),
+                 (PERSON_DEVELOPMENT_RUNBOOK unless tenant.person_development_fed?) ].compact
     new("The HRIS sync is off until this organisation is cut over to the Org Graph. Follow #{runbooks.join(', then ')}.", runbooks:)
   end
 
   # @param tenant [Tenant]
-  # @raise [Hris::SyncRefused] unless the tenant is fed
+  # @raise [Hris::SyncRefused] unless the tenant's people are cut over and its Person Development fed
   def self.check!(tenant)
     refusal = self.for(tenant)
     raise refusal if refusal

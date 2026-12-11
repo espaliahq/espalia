@@ -51,14 +51,6 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
                    [ :tenant_row, "NO KEY UPDATE" ], [ :tenant_row, "WRITE" ] ], taken
   end
 
-  should "try its key, then hold the structure's lock, then write the tenant's row, when it reverts" do
-    @cutover.run(apply: true)
-
-    taken = locks_taken { @cutover.revert! }
-
-    assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ], [ structure_stream, false ], [ :tenant_row, "WRITE" ] ], taken
-  end
-
   should "record an HRIS person as their HRIS's while a Structure rebuild has emptied the fact providers" do
     unrecorded = as_tenant { create(:person, tenant: @tenant, job_title: "Analyst", external_id: "bob-3", hris_source: "hibob") }
     OrgGraph::Projections::Structure.reset!(tenant: @tenant)
@@ -92,13 +84,6 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
 
     should "refuse a second cut-over" do
       assert_raises(ArgumentError) { @cutover.run(apply: true) }
-    end
-
-    should "revert with no data step" do
-      @cutover.revert!
-
-      assert_not @tenant.reload.org_graph_people_projected?
-      as_tenant { assert_equal "Engineer", @synced.reload.job_title }
     end
   end
 
@@ -183,7 +168,6 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
 
     error = assert_raises(RuntimeError) { @cutover.run(apply: true) }
     assert_match(/sync is running/, error.message)
-    assert_raises(RuntimeError) { @cutover.revert! }
 
     release(syncing)
     assert @cutover.run(apply: true).applied
@@ -194,10 +178,9 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
 
     taken = locks_taken do
       assert_raises(RuntimeError) { @cutover.run(apply: true) }
-      assert_raises(RuntimeError) { @cutover.revert! }
     end
 
-    assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ] ] * 2, taken
+    assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ] ], taken
   ensure
     release(syncing) if syncing
   end
