@@ -346,13 +346,15 @@ class OrgGraph::ChangeBackHandler
   # Bringing a membership back covers every day after its end, so it refuses while the person is still away, or
   # was away on any of those days: back later than the day after both the end and their last day employed.
   # A return dated on or before the leaving it follows leaves that leaving ahead, so it refuses too.
-  # A leaving or return after its own kind corrects its date, as in the aggregate.
+  # A leaving or return after its own kind corrects its date, as in the aggregate, and a later leaving replaces
+  # a leaving its return came on or before, as in the history.
   def left_since?(entry)
     ended_on = entry.effective_on.to_date
     absences = []
     status = nil
     @repository.employment_statuses(entry.person_id).each do |to, on|
       if to == "left"
+        absences.pop if status == "employed" && absences.last&.all? && absences.last[1] <= absences.last[0]
         status == "left" ? absences.last[0] = on : absences << [ on, nil ]
       elsif status == "left" || (status == "employed" && absences.last&.last)
         absences.last[1] = on
