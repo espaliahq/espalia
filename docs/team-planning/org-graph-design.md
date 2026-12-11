@@ -1092,12 +1092,21 @@ result for each kind of id separately.
 
 - A tenant sets a retention period for people who have left. The default is seven years from the
   leaving date. "Never" is allowed.
-  - The period is `Tenant#org_graph_config.retention_years`, beside the staleness threshold. Nil
-    means never. It is a setting, not an event: nothing replays it, and 8.2 records each person
-    it forgets.
-  - Only a tenant admin may change it, through `Operations::Tenants::UpdateRetentionPeriod`.
-    An Org Graph editor may not. How long to keep a leaver is the organisation's
-    data-protection decision, not a change to its structure.
+  - The period and the schedule switch are events on the tenant's `TenantSettings` stream
+    (`RetentionPeriodSet`, `ScheduledForgettingEnabled`, `ScheduledForgettingDisabled`),
+    projected to `tenant_retention_settings`. A run reads its settings from that row, and holds
+    the stream's lock shared for each erase, so a settings change waits for it. A tenant with
+    no row reads as seven years, schedule off. A nil `retention_years`, on the row or an event,
+    means never. `PersonForgotten` records the tenant's period at the time of the erase.
+    Shortening the period turns the schedule off in the same commit, so an admin confirms a
+    fresh count before turning it back on. Setting a period where it was never counts as
+    shortening. Setting it to never leaves the schedule on, with nobody due, until a period
+    is set again.
+  - Only a tenant admin may change them, through `Operations::Tenants::UpdateRetentionPeriod`,
+    `Operations::Tenants::EnableScheduledForgetting` and
+    `Operations::Tenants::DisableScheduledForgetting`. An Org Graph editor may not. How long
+    to keep a leaver is the organisation's data-protection decision, not a change to its
+    structure.
   - `OrgLeaver.due_to_be_forgotten(tenant)` returns the person ids of the leavers whose
     period has ended, and nothing else. The leaving date is the latest `PersonLeft`'s, so a corrected date counts.
     For a person the HRIS stopped returning, it is the day the sync noticed. Someone who
@@ -1118,7 +1127,7 @@ result for each kind of id separately.
     `test/integration/forgotten_person_audit_test.rb` walks every MCP read to keep it so.
   - `org_graph/leavers` drops the person, so they leave the due list. The other Org Graph
     projections hold ids and no identifiers, so they keep their rows unchanged. The history
-    projection (3.1) handles `PersonForgotten` from its first version.
+    projection (3.1) doesn't handle `PersonForgotten`: its rows hold ids, and the history stays.
   - Each person is forgotten in one transaction: the row, the tenant membership, the names
     stored notifications copied, their key in every Team Planning plan, and the event with
     its synchronous projections. A run that
@@ -1139,10 +1148,17 @@ result for each kind of id separately.
 - The sync must not undo it. An HRIS often keeps returning a person long after they
   leave, and a sync that upserts every row it is given would write the name back. The
   row keeps a keyed hash of the external id, enough to recognise the person and nothing
-  to identify them by. The sync skips a matching row for as long as the HRIS
-  shows the person as not employed. When it shows them employed again, the sync creates a
-  new person with a new id, and moves the hash's match to that record so later syncs
-  update it. The new record and the forgotten one are never linked.
+  to identify them by. The sync skips a matching row until the HRIS shows the person
+  employed with a start date that has arrived. Then the sync creates a new person, or
+  adopts a row with no HRIS id that holds the same email. In the same transaction it
+  clears the hash from the forgotten row. Later syncs match that record by its external
+  id, and it is never linked to the forgotten one. The sync's side of this guard is
+  `Hris::Hibob::Adapter#sync_people` and every method it calls. Among them are the key
+  check, the shared cut-over lock, `upsert_person`, `back_at_work?` and
+  `without_forgotten_manager`. A new adapter must carry all of it. The forgetting run's
+  side is `active_external_ids`, which each adapter implements.
+  `Hris::Hibob::Adapter#active_external_ids` spares anyone the HRIS shows as employed or
+  starting. The run asks only while an HRIS is connected.
 
 Operational facts are retained. In a small organisation they can still point to one
 person: the only principal designer in a team is identifiable without a name. We accept
