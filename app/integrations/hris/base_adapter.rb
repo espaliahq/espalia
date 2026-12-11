@@ -137,15 +137,8 @@ class Hris::BaseAdapter
 
   private
 
-  # Whether this run's leavings trip {ABSENCE_BRAKE}. The employed people the
-  # response no longer holds and those it now marks inactive count together,
-  # so a short list and a list of false inactive flags meet one limit. A trip
-  # is reported in the result's errors, with counts only. The first call for a
-  # result decides the run, so {#absent_people} keeps the verdict a provider
-  # reached before its other passes. An empty response is {#absent_people}'s
-  # to refuse, whatever the organisation's size. A trip, or an empty response,
-  # records a leavings_held {HrisSyncIssue}, and a run the brake weighs and lets
-  # through clears it.
+  # Whether this run's leavings trip {ABSENCE_BRAKE}. The first call for a
+  # result decides the run, so {#absent_people} keeps a provider's verdict.
   #
   # @param current_external_ids [Array<String>] the ids the response holds
   # @param turning_inactive [Integer] how many employed people it marks inactive
