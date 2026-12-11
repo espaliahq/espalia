@@ -795,6 +795,20 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
     end
 
+    should "refuse a retirement whose member's return dated before a leaving was followed by a later leaving still open" do
+      cause_id = reversed_pair_then_leaving
+
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
+    should "refuse a retirement whose member's return dated before a leaving was followed by a later leaving that ended after it" do
+      cause_id = reversed_pair_then_leaving
+      as_tenant { @people.sync_person(@ada.id, provider: "hibob", effective_on: @today, employment_status: "employed") }
+
+      assert_equal [ "employed", @today ], as_tenant { OrgGraph::Repository.new.employment_statuses(@ada.id).last }
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
     should "refuse a retirement whose member returned two days after it, as they were away the day after" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on - 2)
@@ -1323,6 +1337,21 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
   end
 
   private
+
+  def reversed_pair_then_leaving
+    as_tenant do
+      @ada.update_columns(external_id: "ada-7", hris_source: "hibob")
+      @system.set_fact_provider("employment_status", "hibob", effective_on: @start)
+      @people.sync_person(@ada.id, provider: "hibob", effective_on: @start + 3, employment_status: "left", left_on: @start + 5)
+      @people.sync_person(@ada.id, provider: "hibob", effective_on: @start + 3, employment_status: "employed")
+      @people.set_membership(@ada.id, @checkout, provider: "espalia", effective_on: (@start + 6).iso8601, allocation: 0.5)
+    end
+    retirement_cause(@checkout).tap do
+      as_tenant { @people.sync_person(@ada.id, provider: "hibob", effective_on: @today - 1, employment_status: "left", left_on: @retired_on) }
+      assert_equal [ [ "left", @start + 5 ], [ "employed", @start + 3 ], [ "left", @retired_on ] ],
+                   as_tenant { OrgGraph::Repository.new.employment_statuses(@ada.id).last(3) }
+    end
+  end
 
   def retirement_cause(unit_id)
     as_tenant { @admin.retire_unit(unit_id, effective_on: @retired_on) }
