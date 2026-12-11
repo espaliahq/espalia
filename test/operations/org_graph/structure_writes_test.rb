@@ -203,6 +203,21 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
       assert_equal "You can change a unit's structure if you own that unit or a unit above it, have such an owner below you in your reporting line, or are an Org Graph editor", error.message
     end
 
+    should "name Checkout's structure to an owner of another unit, whom the Units view admits" do
+      owner = ActsAsTenant.with_tenant(@tenant) do
+        create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant)).tap do |tenant_user|
+          OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                           .add_unit_owner(@org[:platform], tenant_user.person.id, effective_on: "2026-01-05")
+        end
+      end
+      named = OrgGraph::Authorization.structure_refusal(ActsAsTenant.with_tenant(@tenant) { OrgUnit.find(@org[:checkout]) })
+
+      [ -> { declare(as: owner) },
+        -> { call(Operations::OrgGraph::AddLevel, as: owner, name: "Pod", parent_ids: [ @lane ], structure_unit_id: @org[:checkout]) } ]
+        .each { |write| assert_equal named, assert_raises(OrgGraph::Authorization::Refused) { write.call }.message }
+      assert_equal %w[Stream Lane], ActsAsTenant.with_tenant(@tenant) { OrgTaxonomyLevel.in_structure(@org[:checkout]).pluck(:name) }
+    end
+
     should "refuse Checkout's owner a type from the organisation's or another unit's structure, writing nothing" do
       owner = ActsAsTenant.with_tenant(@tenant) do
         create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant)).tap do |tenant_user|
