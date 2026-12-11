@@ -8,9 +8,9 @@ class HrisLevelFieldSystemTest < ApplicationSystemTestCase
   PICKER = "#hris_connection_level_field_id"
 
   FIELDS = [
-    Hris::Field.new(id: "work.customColumns.column_test_id", name: "Level", kind: :text),
-    Hris::Field.new(id: "work.customColumns.column_grade", name: "Grade", kind: :list),
-    Hris::Field.new(id: "work.department", name: "Department", kind: :list)
+    Hris::Field.new(id: "work.customColumns.column_test_id", name: "Level", kind: :text, category: "work", field_type: "text"),
+    Hris::Field.new(id: "work.customColumns.column_grade", name: "Grade", kind: :list, category: "work", field_type: "list"),
+    Hris::Field.new(id: "work.department", name: "Department", kind: :list, category: "work", field_type: "list")
   ].freeze
 
   setup do
@@ -21,9 +21,9 @@ class HrisLevelFieldSystemTest < ApplicationSystemTestCase
     end
   end
 
-  # Answers the frame's catalogue read, on the server thread too.
+  # Answers the frame's catalogue read and the save's field check, on the server thread too.
   def with_catalogue(fields = FIELDS, error: nil, &)
-    adapter = Object.new
+    adapter = Object.new.extend(Hris::SelectableField)
     adapter.define_singleton_method(:field_catalogue) { error ? raise(error) : fields }
     adapter.define_singleton_method(:catalogue_id) { |field_id| field_id }
     Hris::BaseAdapter.stub(:for, adapter, &)
