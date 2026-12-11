@@ -15,7 +15,7 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "reads it. Also lists, under sign_ins, each person whose address changed, by a sync or by " \
               "hand, when their login couldn't change with it, by id and name, with the days it was " \
               "first and last seen. That login can't sign in by its address until an operator settles " \
-              "it. leavings_held is null unless the last sync held back every leaving, because the absence " \
+              "it. leavings_held is null while the sync is off, and unless the last sync held back every leaving, because the absence " \
               "brake held or the HRIS returned nobody; then it holds the counts alone (would_leave, missing, inactive, employed), no one's " \
               "name, the days it first and last held, and a message for the admin. sync_refused is null unless the sync is off for this organisation; then it holds why, " \
               "and the runbooks that turn it back on, in order. Admins only."
@@ -44,7 +44,11 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
     { message: refusal.message, runbooks: refusal.runbooks } if refusal
   end
 
+  # Nothing once the sync is off: no sync will let the leavings through, as the message says.
   def leavings_held
+    tenant = ActsAsTenant.current_tenant
+    return unless tenant.hris_config.configured?(tenant)
+
     issue = HrisSyncIssue.leavings_held or return
 
     issue.counts.symbolize_keys.slice(*HrisSyncIssue::HELD_COUNTS.map(&:to_sym)).merge(
