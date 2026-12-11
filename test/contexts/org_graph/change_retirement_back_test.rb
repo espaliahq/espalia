@@ -341,6 +341,13 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_change_back_refused(cause_id, "Checkout's unit type has been removed, so Checkout can't come back")
   end
 
+  should "refuse a type removed since and added again with the same id, saying it was removed" do
+    chapter, cause_id = chapter_retired_across_a_gap
+
+    assert_change_back_refused(cause_id, "Chapter One's unit type has been removed, so Chapter One can't come back")
+    assert as_tenant { OrgGraph::Repository.new.load_structure }.unit(chapter).retired
+  end
+
   should "refuse on the page, as the write does, a type that may no longer sit beneath its parent" do
     cause_id = retirement_cause(@checkout)
     as_tenant { @system.set_kind_parents(@squad, parent_ids: [], top: true, effective_on: @today) }
@@ -767,6 +774,10 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(latest_cause(@checkout),
                                  "Checkout's structure can't be matched to its retirement, so the retirement can't be changed back")
     end
+      end
+
+      assert_change_back_refused(cause_id, "Checkout's structure can't be matched to its retirement, so the retirement can't be changed back")
+    end
 
     should "bring back a parent before the child retired with it" do
       cause_id = SecureRandom.uuid_v7
@@ -1168,6 +1179,18 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       planned.retire_unit(@checkout, effective_on: @retired_on)
     end
     platform
+  end
+
+  def chapter_retired_across_a_gap
+    chapter_kind = SecureRandom.uuid_v7
+    as_tenant { @system.add_level(chapter_kind, "Chapter", effective_on: @start) }
+    chapter = create_unit("Chapter One", chapter_kind)
+    cause_id = retirement_cause(chapter)
+    as_tenant do
+      @system.remove_level(chapter_kind, effective_on: @retired_on + 1)
+      @system.add_level(chapter_kind, "Chapter", effective_on: @today)
+    end
+    [ chapter, cause_id ]
   end
 
   def latest_cause(unit_id) = as_tenant { OrgUnitActivity.find_by!(event_id: latest_retirement_id, unit_id:).cause_id }
