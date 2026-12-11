@@ -1,26 +1,27 @@
 # frozen_string_literal: true
 
 # The Org Graph's settings (#126): where its facts and levels come from, on
-# the left, and who may change it, on the right. Stacked on a phone. An
-# editor sees the unit types and freshness; the sources, the HRIS pickers, the
-# handover, the editors and forgetting are an admin's
-# ([#781](https://github.com/espaliahq/espalia/issues/781)).
+# the left, and who may change it, on the right. Stacked on a phone. Each
+# other panel shows to whoever may make its writes, so an editor sees the unit
+# types and freshness ([#781](https://github.com/espaliahq/espalia/issues/781)).
 class Views::Tenant::OrgGraph::SettingsView < Views::Base
   # @param sources [Hash] as Operations::OrgGraph::Sources returns it
-  # @param editors [Hash, nil] as Operations::OrgGraph::Editors returns it; nil for an editor
+  # @param panels [Hash{Symbol => Boolean}] whether :sources, :handover, :editors and :forgetting show
+  # @param editors [Hash, nil] as Operations::OrgGraph::Editors returns it, when the editors panel shows
   # @param editor_candidates [Array<Person>]
+  # @param forgetting [Hash, nil] the retention settings and key_set, when the forgetting panel shows
   # @param can_edit_taxonomy [Boolean] whether the viewer may add and move levels
-  # @param forgetting_key_set [Boolean] whether this server holds the key forgetting needs
-  # @param viewer [OrgGraphPolicy::Viewer] whose rights pick the shell and the panels
+  # @param viewer [OrgGraphPolicy::Viewer] whose rights pick the shell and the subtitle
   # @param user [User]
   # @param current_tenant [Tenant]
   # @param tenants [Array<Tenant>]
-  def initialize(sources:, editors:, editor_candidates:, forgetting_key_set:, can_edit_taxonomy: false, viewer:, user:, current_tenant:,
-                 tenants: [])
+  def initialize(sources:, panels:, editors:, editor_candidates:, forgetting:, viewer:, user:, current_tenant:,
+                 can_edit_taxonomy: false, tenants: [])
     @sources = sources
+    @panels = panels
     @editors = editors
     @editor_candidates = editor_candidates
-    @forgetting_key_set = forgetting_key_set
+    @forgetting = forgetting
     @can_edit_taxonomy = can_edit_taxonomy
     @viewer = viewer
     @user = user
@@ -43,20 +44,18 @@ class Views::Tenant::OrgGraph::SettingsView < Views::Base
 
   private
 
-  def admin? = @viewer.admin?
-
   def subtitle
-    return "The Org Graph's unit types, and how long a fact stays fresh." unless admin?
+    return "The Org Graph's unit types, and how long a fact stays fresh." unless @viewer.admin?
 
     "Where the Org Graph's facts come from, how long it keeps them, and who may change it."
   end
 
   def left_column
-    render Views::Tenant::OrgGraph::Settings::SourcesPanel.new(hris: @sources[:hris], facts: @sources[:facts]) if admin?
+    render Views::Tenant::OrgGraph::Settings::SourcesPanel.new(hris: @sources[:hris], facts: @sources[:facts]) if @panels[:sources]
     render Views::Tenant::OrgGraph::Settings::LevelsPanel.new(
-      hris: @sources[:hris], levels: @sources[:levels], can_edit_taxonomy: @can_edit_taxonomy, can_choose_source: admin?
+      hris: @sources[:hris], levels: @sources[:levels], can_edit_taxonomy: @can_edit_taxonomy, can_choose_source: @panels[:sources]
     )
-    render Views::Tenant::OrgGraph::Settings::HandoverPanel.new(hris: @sources[:hris], levels: @sources[:levels]) if admin?
+    render Views::Tenant::OrgGraph::Settings::HandoverPanel.new(hris: @sources[:hris], levels: @sources[:levels]) if @panels[:handover]
     Array(@sources[:structures]).each do |structure|
       render Views::Tenant::OrgGraph::Settings::LevelsPanel.new(
         hris: @sources[:hris], levels: structure[:levels], can_edit_taxonomy: @can_edit_taxonomy,
@@ -66,13 +65,8 @@ class Views::Tenant::OrgGraph::SettingsView < Views::Base
   end
 
   def right_column
-    render Views::Tenant::OrgGraph::Settings::EditorsPanel.new(editors: @editors, candidates: @editor_candidates) if admin?
+    render Views::Tenant::OrgGraph::Settings::EditorsPanel.new(editors: @editors, candidates: @editor_candidates) if @panels[:editors]
     render Views::Tenant::OrgGraph::Settings::FreshnessPanel.new(freshness: @sources[:freshness])
-    return unless admin?
-
-    render Views::Tenant::OrgGraph::Settings::ForgettingPanel.new(
-      settings: TenantRetentionSetting.for(@current_tenant),
-      key_set: @forgetting_key_set
-    )
+    render Views::Tenant::OrgGraph::Settings::ForgettingPanel.new(**@forgetting) if @panels[:forgetting]
   end
 end

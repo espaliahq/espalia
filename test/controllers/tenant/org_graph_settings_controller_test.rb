@@ -63,6 +63,42 @@ class Tenant::OrgGraphSettingsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "with one panel's predicate flipped" do
+    should "show an editor only the panel whose writes they gain" do
+      sign_in @editor_user
+
+      PANEL_PREDICATES.each do |panel, predicates|
+        with_predicates(predicates, true) { get tenant_org_graph_settings_path }
+
+        assert_equal [ panel ], admin_panels_shown, "granting #{panel}"
+      end
+    end
+
+    should "hide from an admin only the panel whose write they lose" do
+      sign_in @admin_user
+
+      PANEL_PREDICATES.each do |panel, predicates|
+        predicates.each do |predicate|
+          with_predicates([ predicate ], false) { get tenant_org_graph_settings_path }
+
+          assert_equal PANEL_PREDICATES.keys - [ panel ], admin_panels_shown, "revoking #{predicate.last}"
+        end
+      end
+    end
+
+    should "not read the editors or the retention settings for an editor" do
+      sign_in @editor_user
+
+      Operations::OrgGraph::Editors.stub(:call, ->(**) { flunk "read the editors" }) do
+        TenantRetentionSetting.stub(:for, ->(*) { flunk "read the retention settings" }) do
+          get tenant_org_graph_settings_path
+        end
+      end
+
+      assert_response :success
+    end
+  end
+
   context "as a unit owner or a manager who isn't an editor" do
     should "be turned away" do
       owner_user = create(:user)
@@ -98,5 +134,27 @@ class Tenant::OrgGraphSettingsControllerTest < ActionDispatch::IntegrationTest
 
       assert_redirected_to root_path
     end
+  end
+
+  PANEL_PREDICATES = {
+    "sources" => [ [ OrgGraphPolicy, :choose_source? ] ],
+    "handover" => [ [ IntegrationsPolicy, :hand_over_hris_level? ] ],
+    "editors" => [ [ TenantPolicy, :manage_org_graph_editors? ] ],
+    "forgetting" => [ [ TenantPolicy, :update_retention_period? ], [ TenantPolicy, :forget_person? ] ]
+  }.freeze
+
+  private
+
+  def admin_panels_shown
+    page = Nokogiri::HTML5(response.body)
+    PANEL_PREDICATES.keys.select { page.at_css("#org-graph-#{it}") }
+  end
+
+  def with_predicates(predicates, value)
+    originals = predicates.map { |klass, name| [ klass, name, klass.instance_method(name) ] }
+    predicates.each { |klass, name| klass.define_method(name) { value } }
+    yield
+  ensure
+    originals.each { |klass, name, original| klass.define_method(name, original) }
   end
 end

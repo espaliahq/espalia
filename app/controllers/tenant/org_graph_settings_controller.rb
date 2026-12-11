@@ -8,14 +8,15 @@ class Tenant::OrgGraphSettingsController < ApplicationController
   # GET /tenant/org_graph/settings
   def show
     authorize :org_graph, :edit_settings?
-    viewer = OrgGraphPolicy::Viewer.new(policy(:org_graph))
+    panels = visible_panels
     render Views::Tenant::OrgGraph::SettingsView.new(
       sources: Operations::OrgGraph::Sources.call(context: pundit_user, params: {}),
-      editors: (Operations::OrgGraph::Editors.call(context: pundit_user, params: {}) if viewer.admin?),
-      editor_candidates: viewer.admin? ? editor_candidates : [],
-      forgetting_key_set: OrgGraph::Forgetting.key.present?,
+      panels:,
+      editors: (Operations::OrgGraph::Editors.call(context: pundit_user, params: {}) if panels[:editors]),
+      editor_candidates: panels[:editors] ? editor_candidates : [],
+      forgetting: (forgetting if panels[:forgetting]),
       can_edit_taxonomy: policy(:org_graph).edit_taxonomy?,
-      viewer:,
+      viewer: OrgGraphPolicy::Viewer.new(policy(:org_graph)),
       user: current_user,
       current_tenant: ActsAsTenant.current_tenant,
       tenants: ActsAsTenant.without_tenant { current_user.tenants.to_a }
@@ -23,6 +24,24 @@ class Tenant::OrgGraphSettingsController < ApplicationController
   end
 
   private
+
+  # Each panel shows when the viewer may make its writes.
+  #
+  # @return [Hash{Symbol => Boolean}]
+  def visible_panels
+    tenant = policy(ActsAsTenant.current_tenant)
+    {
+      sources: policy(:org_graph).choose_source?,
+      handover: policy(:integrations).hand_over_hris_level?,
+      editors: tenant.manage_org_graph_editors?,
+      forgetting: tenant.update_retention_period? && tenant.forget_person?
+    }
+  end
+
+  # @return [Hash] the retention settings and whether this server holds the forgetting key
+  def forgetting
+    { settings: TenantRetentionSetting.for(ActsAsTenant.current_tenant), key_set: OrgGraph::Forgetting.key.present? }
+  end
 
   # Members still in the organisation who aren't editors yet.
   #
