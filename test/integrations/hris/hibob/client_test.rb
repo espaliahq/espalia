@@ -102,6 +102,13 @@ class Hris::Hibob::ClientTest < ActiveSupport::TestCase
     assert_equal listed.split, Hris::Hibob::Client::BASE_FIELDS
   end
 
+  should "keep the response body out of an API error's message, and on the error" do
+    error = Hris::Hibob::Errors::ApiError.new(status: 503, body: "secret-body")
+
+    assert_equal "HiBob API error 503", error.message
+    assert_equal "secret-body", error.body
+  end
+
   context "#default_fields" do
     should "not include custom level column when level_field_id is nil" do
       client = Hris::Hibob::Client.new(service_user_id: "u", api_token: "t")
