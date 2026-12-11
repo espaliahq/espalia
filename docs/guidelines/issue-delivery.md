@@ -150,7 +150,8 @@ Two of them close review threads, and they are not the same thing.
   2026, resolve no longer waits for CodeRabbit to be rate limited.
 - **One review request per push, skipped while CodeRabbit is rate limited.**
   After each push, post one plain `@coderabbitai review` (`@coderabbitai full
-  review` after a base retarget). While CodeRabbit is rate limited, post
+  review` after a base retarget), because CodeRabbit does not start a review
+  on its own for this repository today. While CodeRabbit is rate limited, post
   nothing and take the fallback in
   [Reading a PR's review](#reading-a-prs-review-what-coderabbit-can-hide).
   Don't wait on the answer to merge; the `/code-review` bar covers a commit
@@ -163,9 +164,9 @@ Two of them close review threads, and they are not the same thing.
   A finding rejected with its reason stated on the PR counts as not left open.
 - **A PR is ready to merge when** it contains main, CI is green, no thread is
   unresolved, no "changes requested" stands, and it meets the `/code-review`
-  bar with no finding left open. "Contains main" is a process rule the merge
-  queue enforces, not branch protection. A maintainer or the merge queue
-  merges it, never its author. An approval is welcome and is not a
+  bar with no finding left open. "Contains main" is a process rule the
+  merging maintainer checks, not branch protection. A maintainer merges it,
+  never its author. An approval is welcome and is not a
   condition. A stale "changes requested" that a fresh review will not clear
   goes through the resolve rule above.
 - **Nobody posts `@coderabbitai approve`.** An approval should follow a review,
