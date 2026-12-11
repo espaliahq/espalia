@@ -177,6 +177,27 @@ class McpInAppApprovalTest < ActionDispatch::IntegrationTest
       @approval.reload
       assert_equal "rejected", @approval.status # untouched
     end
+
+    # The membership ends after the approval passed its admission check: the
+    # account's global admin flag alone must not carry the operation through.
+    should "refuse a global admin whose membership ends during the approval, and run nothing" do
+      @user.update!(global_admin: true, global_admin_source: "seed")
+      approval = as_mcp_call_by(@user, @application, tenant: @tenant) { Mcp::PendingApproval.create!(
+        user: @user, tenant: @tenant, client_application: @application,
+        operation_class: "Operations::OrgGraph::UpdateStalenessThreshold", arguments: { staleness_days: 30 },
+        expires_at: Time.current + 1.hour
+      ) }
+      ActsAsTenant.without_tenant { TenantUser.where(id: @tenant_user.id).delete_all }
+
+      @user.define_singleton_method(:admitted_to?) { |_tenant| true }
+      post approve_mcp_approval_path(approval)
+
+      assert_redirected_to mcp_approval_path(approval)
+      assert_equal ApplicationController::CHOOSE_TENANT_MESSAGE, flash[:alert]
+      assert_equal "pending", approval.reload.status
+      assert_nil approval.executed_at
+      assert_equal OrgGraphConfig::DEFAULT_STALENESS_DAYS, @tenant.reload.org_graph_config.staleness_days
+    end
   end
 
   context "POST /mcp/approvals/:id/reject" do
