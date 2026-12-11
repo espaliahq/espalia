@@ -19,7 +19,7 @@ class Operations::OrgGraph::SetFactProvider < Operations::Base
   description "Set who supplies one kind of person fact from today: \"espalia\", or the connected HRIS. " \
               "Facts: #{FACTS.join(', ')}. For an HRIS, fields names the HRIS field to read a part from " \
               "(#{MAPPABLE.map { |fact, parts| "#{fact}: #{parts.join(', ')}" }.join('; ')}); leave it out to " \
-              "keep the fields already chosen. Moving a fact to another provider clears its fields. " \
+              "keep the fields already chosen. The HRIS field must be a work field of a list or text type; any other is refused. Moving a fact to another provider clears its fields. " \
               "Writes nothing when nothing changes. Tenant admins only."
   category :write
   approval :in_app

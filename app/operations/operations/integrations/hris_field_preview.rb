@@ -12,7 +12,7 @@ class Operations::Integrations::HrisFieldPreview < Operations::Base
               "level or fact. For target \"level\": the units it would create, with their labels and how " \
               "many people fall in each, largest first. For a fact (\"cost_centre\", \"country\"): how many " \
               "people have a value and how many would change from what the Org Graph holds now. Both count " \
-              "people the field is blank for and people whose record withholds it. Reads the HRIS live; " \
+              "people the field is blank for and people whose record withholds it. The HRIS field must be a work field of a list or text type; any other is refused. Reads the HRIS live; " \
               "writes nothing."
   category :read
   approval :none

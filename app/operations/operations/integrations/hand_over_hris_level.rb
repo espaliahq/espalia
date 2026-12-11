@@ -15,7 +15,7 @@ class Operations::Integrations::HandOverHrisLevel < Operations::Base
               "gives each matched unit its value, succeeds or retires every other unit, and moves memberships " \
               "to agree with the HRIS. When the comparison is over the brake, pass the memberships it ends " \
               "and the units it retires as confirm_memberships_ended and confirm_units_retired, exactly as " \
-              "the comparison gave them."
+              "the comparison gave them. The HRIS field must be a work field of a list or text type; any other is refused."
   category :write
   approval :in_app
 

@@ -12,7 +12,8 @@ class Operations::Integrations::HrisLevelHandover < Operations::Base
               "matched unit's id to succeed into, or \"retire\"). Returns the units, the field's values, how " \
               "many people differ, are blank, were added by hand or would join, the units still unresolved, " \
               "the counts the brake weighs, and a fingerprint integrations_hand_over_hris_level needs. For a " \
-              "level the HRIS already supplies, says what handing it back would keep, with its fingerprint. " \
+              "level the HRIS already supplies, says what handing it back would keep, with its fingerprint. "\
+              "The HRIS field must be a work field of a list or text type; any other is refused. " \
               "Reads the HRIS live; writes nothing."
   category :read
   approval :none
