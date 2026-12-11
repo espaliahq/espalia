@@ -8,7 +8,7 @@ The other columns stay with the sync. Name, email and external id are identifier
 
 A tenant on its first HRIS sync (`Tenant#hris_first_sync?`: no sync has finished, no one came from the HRIS, and neither cut-over has run) needs neither this runbook nor the Person Development one: that sync cuts it over to both, then syncs. Any other tenant, such as one holding people from a sync that stopped partway or one cut over by hand, follows the steps below. If that cut-over refuses, follow [When the first HRIS sync refuses](#when-the-first-hris-sync-refuses); if it keeps waiting, [When the first HRIS sync waits](#when-the-first-hris-sync-waits).
 
-The tenant's first Org Graph sync must have run ([org-graph-first-sync.md](org-graph-first-sync.md)). The cut-over records anyone still missing from their row. If the first sync never ran, it would record everyone that way, as of the cut-over day, and lose HiBob as the source of their first facts.
+No sync runs for such a tenant until it is cut over, so the cut-over records anyone the Org Graph doesn't hold yet from their row, as of the cut-over day. Once the tenant is cut over to both, its next sync writes HiBob's facts as they differ ([org-graph-first-sync.md](org-graph-first-sync.md)).
 
 The sync reads the flag once, at its start, so the cut-over refuses to run while that tenant's sync is running. If it says `A sync is running`, wait for the sync to end and run it again.
 
@@ -30,7 +30,7 @@ The deploy that ships this projection needs `REBUILD_ON_DEPLOY=org_graph/people_
    - **could not be recorded**: each id with its reason. Any entry here stops the cut-over.
    - **differs from the stream**: for each column, the people whose row disagrees with what their stream rebuilds. Any entry here stops the cut-over too.
 
-2. If there are differences, look up the ids in a console. The usual one is `manager_id`: the sync never clears a manager on the row, while the stream records a lost one. If the stream is right, accept it in step 3. If the row is right, record the correction in the stream first (see *If it goes wrong* in [org-graph-first-sync.md](org-graph-first-sync.md)), then dry-run again.
+2. If there are differences, look up the ids in a console. The usual one is `manager_id`: a row the old sync wrote can keep a manager HiBob dropped, while the stream records the loss. If the stream is right, accept it in step 3. If the row is right, record the correction in the stream first (see *If it goes wrong* in [org-graph-first-sync.md](org-graph-first-sync.md)), then dry-run again.
 
 3. Apply it:
 

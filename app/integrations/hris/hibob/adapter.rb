@@ -3,7 +3,7 @@
 # HiBob HRIS adapter. Syncs employee data from HiBob into Person records.
 #
 # Instantiated per-tenant with that tenant's credentials. Each sync upserts
-# employees, resolves managers, records Org Graph differences, records the
+# employees, records Org Graph differences, records the
 # people HiBob no longer returns as having left, and links users by email.
 # Person Development follows the Org Graph, so the sync assigns and offboards
 # no one itself.
@@ -35,7 +35,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   #
   # It runs only for a tenant whose people the Org Graph holds and whose
   # Person Development it feeds, and raises {Hris::SyncRefused} for any
-  # other. Passes 1 to 3 leave `job_title`, `manager_id` and `status` to the
+  # other. Pass 1 sets `job_title` and `status` only on a row it inserts.
+  # Every later write of them, and every write of `manager_id`, comes from the
   # Org Graph: Pass 2b's events write them through
   # {OrgGraph::Projections::PeopleColumns}, and Pass 3 records a leaving.
   # {OrgGraph::SyncHandlers::PersonDevelopmentFeed} follows each Org Graph

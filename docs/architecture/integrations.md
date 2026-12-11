@@ -37,10 +37,11 @@ No global singleton. The adapter reads both fields per tenant and constructs a f
 
 `Hris::Hibob::Adapter#sync_people`:
 
-1. **Upsert** — fetch all employees with pagination, map via `ResponseMapper`, upsert `Person` records. Matches by `external_id` first, then falls back to email (adopts manually-created people). Collects `touched_person_ids`. It never writes `job_title`, `manager_id` or `status` on an existing row.
+1. **Upsert** — fetch all employees with pagination, map via `ResponseMapper`, upsert `Person` records. Matches by `external_id` first, then falls back to email (adopts manually-created people). It never writes `job_title`, `manager_id` or `status` on an existing row.
 2. **Org Graph differences (Pass 2b)** — records people the Org Graph has not seen, then writes an event for each fact that differs: title, level, manager, employment status. `OrgGraph::Projections::PeopleColumns` writes those events through to the row's `job_title`, `manager_id` and `status`.
-3. **Leaving** — HRIS-sourced people not in the current response are recorded in the Org Graph as having left (Passes 2c and 3). Does not touch people from other HRIS sources.
-4. **Auto-link TenantUsers** — `TenantUser.where(person_id: nil)` is scanned; each is linked to a `Person` matching the user's email. This bridges Devise auth → Person domain entity.
+3. **Structure levels (Pass 2d)** — mirrors the structure levels HiBob provides, from each active person's field, into the Org Graph's units.
+4. **Leaving** — HRIS-sourced people not in the current response are recorded in the Org Graph as having left (Passes 2c and 3). Does not touch people from other HRIS sources.
+5. **Auto-link TenantUsers** — `TenantUser.where(person_id: nil)` is scanned; each is linked to a `Person` matching the user's email. This bridges Devise auth → Person domain entity.
 
 The sync assigns and offboards no one. It refuses a tenant whose people the Org Graph does not hold (`org_graph_people_projected_at`) or whose Person Development it does not feed (`person_development_fed_at`), with `Hris::SyncRefused`, and `OrgGraph::PersonDevelopmentFeed` places, moves and offboards people from the Org Graph's events. After each sync, and once a day, `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone and offboards inactive people Espalia holds ([runbook](../runbooks/org-graph-person-development-cutover.md)).
 
