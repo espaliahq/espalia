@@ -6,7 +6,7 @@ require "rake"
 class OrgGraphPeopleTaskTest < ActiveSupport::TestCase
   setup do
     Rails.application.load_tasks if Rake::Task.tasks.empty?
-    %w[org_graph:people:cut_over org_graph:people:revert].each { Rake::Task[it].reenable }
+    Rake::Task["org_graph:people:cut_over"].reenable
 
     @tenant = create(:tenant)
     @person = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, name: "Ada Lovelace", email: "ada@example.com") }
@@ -30,12 +30,9 @@ class OrgGraphPeopleTaskTest < ActiveSupport::TestCase
     assert_includes output, "leavers dated by first recorded: 1"
   end
 
-  should "cut over with APPLY=1, and revert" do
+  should "cut over with APPLY=1" do
     with_env("APPLY" => "1") { capture_io { Rake::Task["org_graph:people:cut_over"].invoke(@tenant.id) } }
     assert @tenant.reload.org_graph_people_projected?
-
-    capture_io { Rake::Task["org_graph:people:revert"].invoke(@tenant.id) }
-    assert_not @tenant.reload.org_graph_people_projected?
   end
 
   private

@@ -125,7 +125,7 @@ class TenantUser < ApplicationRecord
   private
 
   # Read from the database: the tenant may have been loaded before a cut-over.
-  # A cut-over or a revert takes the structure's lock exclusively, so the
+  # A cut-over takes the structure's lock exclusively, so the
   # answer holds while this sign-in shares it.
   def people_projected?
     ActiveRecord::Base.uncached do

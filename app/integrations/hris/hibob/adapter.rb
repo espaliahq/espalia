@@ -3,7 +3,7 @@
 # HiBob HRIS adapter. Syncs employee data from HiBob into Person records.
 #
 # Instantiated per-tenant with that tenant's credentials. Each sync upserts
-# employees, resolves managers, records Org Graph differences, records the
+# employees, records Org Graph differences, records the
 # people HiBob no longer returns as having left, and links users by email.
 # Person Development follows the Org Graph, so the sync assigns and offboards
 # no one itself.
@@ -17,7 +17,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # HiBob field types whose values come from a named list, each with an id.
   LIST_TYPES = %w[list multi-list hierarchy-list].freeze
 
-  # The columns {OrgGraph::Projections::PeopleColumns} writes once a tenant is cut over.
+  # The columns {OrgGraph::Projections::PeopleColumns} writes, which the sync sets only on a new row.
   PROJECTED_ATTRS = %i[job_title status].freeze
 
   # @return [String]
@@ -29,15 +29,15 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   #
   # The passes, in order:
   # 1. Fetch all employees, upsert Person records (without manager_id)
-  # 2. Resolve manager_id via external_id → Person lookup
   # 2b. Record new people in the Org Graph, then write an event per fact that differs
-  # 3. Deactivate HRIS-sourced people no longer in the API response
+  # 3. Record HRIS-sourced people no longer in the API response as having left
   # 4. Auto-link TenantUsers to Person records by email
   #
-  # It runs only for a tenant whose Person Development the Org Graph feeds,
-  # and raises {Hris::SyncRefused} for any other. Passes 1 to 3 leave
-  # `job_title`, `manager_id` and `status` to the Org Graph once the tenant's
-  # people are cut over: Pass 2b's events write them through
+  # It runs only for a tenant whose people the Org Graph holds and whose
+  # Person Development it feeds, and raises {Hris::SyncRefused} for any
+  # other. Pass 1 sets `job_title` and `status` only on a row it inserts.
+  # Every later write of them, and every write of `manager_id`, comes from the
+  # Org Graph: Pass 2b's events write them through
   # {OrgGraph::Projections::PeopleColumns}, and Pass 3 records a leaving.
   # {OrgGraph::SyncHandlers::PersonDevelopmentFeed} follows each Org Graph
   # write, and :person_development counts what it did.
@@ -50,7 +50,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   #   :people_skipped_while_rebuilding,
   #   :split_units (mirrored units whose people sit under different parents),
   #   :units_in_structures (mirrored units whose parent lies inside a unit's own structure)
-  # @raise [Hris::SyncRefused] when a first sync's cut-over refuses, or the Org Graph does not feed Person Development
+  # @raise [Hris::SyncRefused] when a first sync's cut-over refuses, or the Org Graph does not hold the tenant's people or feed their Person Development
   # @raise [Hris::SyncDeferred] when a first sync meets a rebuild, or another job holding off the cut-over
   def sync_people
     @sync_correlation_id = correlation_id.presence || SecureRandom.uuid_v7
@@ -196,28 +196,19 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       ActsAsTenant.with_tenant(tenant) do
         external_id_map = {}
         managers = Hash.new { |found, ext_id| found[ext_id] = external_id_map[ext_id] || Person.find_by(external_id: ext_id) }
-        manager_links = {}
         org_graph_facts = {}
         mirror_readings = {}
-        projected = tenant.org_graph_people_projected?
         ensure_forgotten_recognisable!
 
         # Pass 1: Upsert all employees
-        first_pass(employees, result, projected:) do |mapper, attrs, person|
+        first_pass(employees, result) do |mapper, attrs, person|
           manager_ext_id = mapper.manager_external_id
           external_id_map[attrs[:external_id]] = person
-          manager_links[person] = manager_ext_id if manager_ext_id.present?
           org_graph_facts[person] = { title: attrs[:job_title], level: mapper.level_label, manager_external_id: manager_ext_id,
                                       manager_supplied: mapper.manager_supplied?,
                                       status: attrs[:status] }.compact.merge(mapper.org_graph_facts)
           mirror_readings[person] = mapper unless attrs[:status] == "inactive"
         end
-
-        # Pass 2: Resolve manager relationships, unless the Org Graph writes them (Pass 2b)
-        manager_links.each do |person, manager_ext_id|
-          manager = managers[manager_ext_id]
-          person.update!(manager: manager) if manager && person.manager_id != manager.id
-        end unless projected
 
         # Pass 2b: Record new people in the Org Graph, then write each fact that differs.
         # A fed tenant's Person Development follows from these writes.
@@ -232,8 +223,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         # Pass 2c: Leave, in the Org Graph, everyone the response no longer holds
         record_org_graph_absences(absent, result)
 
-        # Pass 3: Deactivate people no longer in HRIS
-        deactivate_removed(leaving, result)
+        # Pass 3: Record people no longer in HRIS as having left
+        deactivate_in_org_graph(leaving, result)
 
         # Pass 4: Auto-link TenantUsers to Person records by email
         auto_link_tenant_users
@@ -252,12 +243,11 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   #
   # @param employees [Array<Hash>] HiBob's response
   # @param result [Hash] running tally
-  # @param projected [Boolean] whether the tenant is cut over to the Org Graph
   # @param write [Boolean]
   # @yieldparam mapper [Hris::Hibob::ResponseMapper]
   # @yieldparam attrs [Hash] the Person attributes the row was given
   # @yieldparam person [Person] the row, unsaved for a newcomer in a dry run
-  def first_pass(employees, result, projected:, write: true)
+  def first_pass(employees, result, write: true)
     rows = Person.where(external_id: employees.filter_map { it["id"].presence&.to_s }).index_by(&:external_id)
     emails = employees.filter_map { it["email"].downcase.strip if it["email"].is_a?(String) }
     claims = Hris::Hibob::EmailClaims.new.preload([ *emails, *rows.values.map(&:email) ])
@@ -266,7 +256,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       mapper = Hris::Hibob::ResponseMapper.new(raw_employee, **asked_fields)
       # Dev-only PII guard — pass-through outside development.
       attrs = Hris::DevNameWhimsifier.call(mapper.call)
-      person = upsert_person(attrs, result, claims:, rows:, adoptable:, write:, projected:, started_on: mapper.org_graph_facts[:started_on])
+      person = upsert_person(attrs, result, claims:, rows:, adoptable:, write:, started_on: mapper.org_graph_facts[:started_on])
       yield mapper, attrs, person if person
     rescue OrgGraph::Forgetting::KeyMissing
       raise
@@ -287,7 +277,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     employees = checked_client.search_people(fields: fields.uniq, show_inactive: true).select { it["id"].present? }
     ActsAsTenant.with_tenant(tenant) do
       kept = []
-      first_pass(employees, build_initial_result, projected: tenant.org_graph_people_projected?, write: false) do |mapper, attrs, person|
+      first_pass(employees, build_initial_result, write: false) do |mapper, attrs, person|
         kept << [ mapper, attrs, person ] unless attrs[:status] == "inactive"
       end
       left = OrgLeaver.where(person_id: kept.filter_map { it.last.id }).pluck(:person_id).to_set
@@ -538,9 +528,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # different identity (a rehire under a new id, say), so the row is
   # skipped and reported rather than merged into their history.
   #
-  # For a tenant cut over to the Org Graph, a new person's row starts with
-  # HiBob's title and status, so a leaver is never briefly active; from then
-  # on their stream writes both.
+  # A new person's row starts with HiBob's title and status, so a leaver is
+  # never briefly active; from then on their stream writes both.
   #
   # An id that matches a forgotten person's digest is skipped and counted as
   # `forgotten_skipped` while they are gone or yet to start. Once they are
@@ -553,10 +542,9 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # @param rows [Hash{String => Person}] each row by HRIS id so far in this walk
   # @param adoptable [Hash{String => Person}] each row with no HRIS id that holds an email in the response, by id
   # @param write [Boolean] false to decide without saving, for a preview
-  # @param projected [Boolean] whether the tenant is cut over to the Org Graph
   # @param started_on [String, nil] HiBob's start date, ISO 8601
   # @return [Person, nil] the created or updated person, nil when skipped or invalid
-  def upsert_person(attrs, result, claims:, rows:, adoptable: {}, write: true, projected: false, started_on: nil)
+  def upsert_person(attrs, result, claims:, rows:, adoptable: {}, write: true, started_on: nil)
     external_id = attrs[:external_id].to_s
     person = external_id.present? ? rows[external_id] : Person.find_by(external_id: attrs[:external_id])
     forgotten = forgotten_person(attrs[:external_id]) unless person
@@ -580,7 +568,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     is_new = person.new_record?
     held_email = person.email
 
-    person.assign_attributes(attrs.except(:hris_raw_data, *(PROJECTED_ATTRS if projected && !is_new)))
+    person.assign_attributes(attrs.except(:hris_raw_data, *(PROJECTED_ATTRS unless is_new)))
     # A dry run reads only the fields it previews, so the payload it holds is not the one the sync would store.
     person.hris_raw_data = without_forgotten_manager(attrs[:hris_raw_data]) if write
     person.hris_source = "hibob"
@@ -620,8 +608,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # each row's operational facts with their stream and writes an event for
   # each that differs. A fact the row
   # does not supply is left out, never cleared. A manager is read from the
-  # row itself, so a lost manager is recorded even though Pass 2 never
-  # clears one; a manager the sync cannot find, the person themself, or a
+  # row itself, so a lost manager is recorded too; a manager the sync cannot find, the person themself, or a
   # manager field HiBob withheld is left uncompared. A change in employment status is written too, a join
   # on the start date and a leaving on the termination date when HiBob holds
   # them; a leaver's other facts are not compared.
@@ -758,8 +745,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   end
 
   # HiBob marks a hire active before they start, so a start date still ahead
-  # means pending. The status is HiBob's, never the row's: once the tenant is
-  # cut over, the row holds only what the stream has already projected.
+  # means pending. The status is HiBob's, never the row's: the row holds only
+  # what the stream has already projected.
   #
   # @param status [String, nil] HiBob's status, "active" or "inactive"
   # @return [String] "left", "pending" or "employed"
@@ -769,24 +756,11 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     started_on.present? && Date.iso8601(started_on) > today ? "pending" : "employed"
   end
 
-  # Marks HRIS-sourced people as inactive if they no longer appear in the response.
+  # Pass 3: Pass 2c has already left everyone recorded, so this counts them
+  # and records anyone the Org Graph never saw as having left, with the facts
+  # on their row.
   #
-  # @param leaving [ActiveRecord::Relation<Person>] the absent people who were active before Pass 2c
-  # @param result [Hash] running tally
-  def deactivate_removed(leaving, result)
-    return deactivate_in_org_graph(leaving, result) if tenant.org_graph_people_projected?
-
-    leaving.find_each do |person|
-      person.update!(status: "inactive")
-      result[:deactivated] += 1
-    end
-  end
-
-  # Pass 3 for a tenant cut over to the Org Graph: Pass 2c has already left
-  # everyone recorded, so this counts them and records anyone the Org Graph
-  # never saw as having left, with the facts on their row.
-  #
-  # @param stale_people [ActiveRecord::Relation<Person>]
+  # @param stale_people [ActiveRecord::Relation<Person>] the absent people who were active before Pass 2c
   # @param result [Hash] running tally
   def deactivate_in_org_graph(stale_people, result)
     return unless org_graph_writable? # Pass 2c counted them

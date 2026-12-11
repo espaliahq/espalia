@@ -66,6 +66,13 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
 
       assert_nil call[:sync_refused]
     end
+
+    should "name only the people runbook for a fed tenant whose people the Org Graph does not hold" do
+      @tenant.update!(person_development_fed_at: Time.current, org_graph_people_projected_at: nil)
+
+      assert_equal [ Hris::SyncRefused::PEOPLE_RUNBOOK ], call[:sync_refused][:runbooks]
+      assert_includes call[:sync_refused][:message], Hris::SyncRefused::PEOPLE_RUNBOOK
+    end
   end
 
   should "name each person whose sign-in waits to be settled, by id and name only" do

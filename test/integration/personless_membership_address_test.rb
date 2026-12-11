@@ -215,40 +215,6 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
     end
   end
 
-  context "the HiBob sync in a tenant whose people it saves itself" do
-    setup do
-      @tenant = create(:tenant, :with_hibob_config)
-      sync(employees)
-      @tenant.update_columns(org_graph_people_projected_at: nil)
-      stray
-    end
-
-    should "end the membership when it saves a leaver with a new address" do
-      sync(employees(isActive: false))
-      sync(employees(isActive: false, email: NEW))
-
-      assert_stray_ended
-    end
-
-    should "end it in the run that changes the address, before a later run reads the leaving" do
-      sync(employees(email: NEW))
-      assert_stray_ended
-
-      sync(employees(isActive: false, email: NEW))
-      assert_stray_ended
-    end
-
-    should "fail only that person's row when such a login appears after the locks" do
-      result = with_login_appearing { sync(employees(email: NEW, others: { "title" => "Renamed" })) }
-
-      assert_equal [ [ "bob-001", "PersonlessMemberships::LoginAppeared" ] ],
-                   result[:errors].select { it.key?(:external_id) }.map { it.values_at(:external_id, :error) }
-      assert_equal OLD, in_tenant { Person.find_by!(external_id: "bob-001") }.email
-      assert_nil TenantUser.unscoped.find(@membership.id).forgotten_at
-      assert_equal "Renamed", in_tenant { Person.find_by!(external_id: "bob-002") }.job_title
-    end
-  end
-
   context "the HiBob sync in a tenant the Org Graph projects" do
     setup do
       @tenant = create(:tenant, :with_hibob_config)
@@ -273,6 +239,16 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
 
       assert_equal "active", in_tenant { Person.find_by!(external_id: "bob-001") }.status
       assert_stray_ended
+    end
+
+    should "fail only that person's row when such a login appears after the locks" do
+      result = with_login_appearing { sync(employees(email: NEW, others: { "title" => "Renamed" })) }
+
+      assert_equal [ [ "bob-001", "PersonlessMemberships::LoginAppeared" ] ],
+                   result[:errors].select { it.key?(:external_id) }.map { it.values_at(:external_id, :error) }
+      assert_equal OLD, in_tenant { Person.find_by!(external_id: "bob-001") }.email
+      assert_nil TenantUser.unscoped.find(@membership.id).forgotten_at
+      assert_equal "Renamed", in_tenant { Person.find_by!(external_id: "bob-002") }.job_title
     end
   end
 
