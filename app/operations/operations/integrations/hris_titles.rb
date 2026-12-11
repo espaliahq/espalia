@@ -13,7 +13,9 @@ class Operations::Integrations::HrisTitles < Operations::Base
               "resolves to (nil = unmapped, so the sync skips those people) and the people the next " \
               "sync would change. Also lists the framework's roles and their levels as mapping targets. " \
               "hris_levels and each person's hris_level are their current level: the Org Graph level " \
-              "fact once the workspace's people are fed to it, else the HRIS level field."
+              "fact once the workspace's people are fed to it, else the HRIS level field. A mapping's " \
+              "level_source is fixed when it sets level_ordinal, otherwise org_graph once the people are " \
+              "fed and hris_level_column before."
   category :read
   approval :none
 
@@ -34,18 +36,18 @@ class Operations::Integrations::HrisTitles < Operations::Base
     {
       level_column_configured: tenant.hris_config.level_field_id.present?,
       framework_roles: framework_roles(resolution),
-      titles: titles.map { |entry| title_payload(entry) }
+      titles: titles.map { |entry| title_payload(entry, tenant) }
     }
   end
 
   private
 
-  def title_payload(entry)
+  def title_payload(entry, tenant)
     {
       title: entry.title,
       people_count: entry.people_count,
       hris_levels: entry.hris_levels,
-      mapping: mapping_payload(entry.mapping),
+      mapping: mapping_payload(entry.mapping, tenant),
       needs_attention: people_payload(entry.attention_rows)
     }
   end

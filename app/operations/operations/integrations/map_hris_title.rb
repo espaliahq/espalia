@@ -49,7 +49,7 @@ class Operations::Integrations::MapHrisTitle < Operations::Base
 
       {
         title: title,
-        mapping: mapping_payload(tenant.hris_config.mapping_for(title)),
+        mapping: mapping_payload(tenant.hris_config.mapping_for(title), tenant),
         people: people_payload(rows_for_title(tenant, title))
       }
     end
