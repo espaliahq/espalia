@@ -11,6 +11,10 @@ module OrgGraphDrawer
   FAILURES = [ OrgGraph::Authorization::Refused, Operations::Base::ParameterError,
                Operations::OrgGraph::SourceSupport::Refusal ].freeze
 
+  # A guard that names its provider by key; a label already given ("HiBob") isn't one.
+  PROVIDER_KEY = /\A(#{Regexp.union(*HrisConfig::PROVIDERS, OrgGraph::StructureAggregate::ESPALIA)}) supplies/
+  private_constant :PROVIDER_KEY
+
   private
 
   # Runs one or more operations, then returns to the drawer.
@@ -26,7 +30,7 @@ module OrgGraphDrawer
 
   # A provider guard names the provider by its key ("hibob supplies this unit").
   def readable(message)
-    message.sub(/\A(\w+) supplies/) { "#{HrisConfig.provider_label(Regexp.last_match(1))} supplies" }.upcase_first
+    message.sub(PROVIDER_KEY) { "#{HrisConfig.provider_label(Regexp.last_match(1))} supplies" }.upcase_first
   end
 
   # The date a change takes effect, kept across the redirect so a run of
