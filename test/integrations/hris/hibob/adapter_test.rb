@@ -197,6 +197,30 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert recorded.all? { it.data[:site].present? && it.data[:country].nil? }
     end
 
+    should "tell the Org Graph a mappable fact is withheld whenever any part's field is refused" do
+      withheld = []
+      sync_person = OrgGraph::CommandHandler.instance_method(:sync_person)
+      OrgGraph::CommandHandler.define_method(:sync_person) do |person_id, **options|
+        withheld << options[:withheld]
+        sync_person.bind_call(self, person_id, **options)
+      end
+
+      OrgGraph::StructureAggregate::MAPPABLE_FIELDS.each do |fact, parts|
+        parts.each do |part|
+          @fields << { "id" => "refused_#{part}", "categoryId" => "payroll", "name" => part, "jsonPath" => "payroll.refused.#{part}", "type" => "text" }
+          @handler.set_fact_provider(fact, "hibob", fields: { part.to_sym => "payroll.refused.#{part}" }, effective_on: Date.current)
+          withheld.clear
+
+          sync_on_stubbed_http(@fields, @searches)
+
+          assert_not_empty withheld
+          assert(withheld.all? { it.to_a.include?(fact) }, "#{fact} wasn't withheld when its #{part} field was refused")
+        end
+      end
+    ensure
+      OrgGraph::CommandHandler.define_method(:sync_person, sync_person)
+    end
+
     should "keep the issues it found when a later field list can't be read" do
       @tenant.update_hris!(settings: { level_field_id: "payroll.salary.base" })
       sync_on_stubbed_http(@fields, @searches)
