@@ -278,6 +278,14 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
       assert_equal @org[:squad], unit(:payments).level_id
     end
 
+    should "tell a member who can't open the Units view who may change a unit's structure" do
+      error = assert_raises(OrgGraph::Authorization::Refused) do
+        call(Operations::OrgGraph::ChangeUnitKind, as: @member, unit_id: @org[:payments], level_id: @pods)
+      end
+
+      assert_equal OrgGraph::Authorization::UNIT_STRUCTURE_REFUSAL, error.message
+    end
+
     should "refuse a type id that isn't a UUID, and a type the taxonomy doesn't hold" do
       assert_raises(Operations::Base::ParameterError) do
         call(Operations::OrgGraph::ChangeUnitKind, unit_id: @org[:payments], level_id: "pod")

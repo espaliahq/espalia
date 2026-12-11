@@ -28,6 +28,7 @@ module OrgGraph::Authorization
                   "in your reporting line, manage someone in it, or are an Org Graph editor"
   UNIT_STRUCTURE_REFUSAL = "You can change a unit's structure if you own that unit or a unit above it, " \
                            "have such an owner below you in your reporting line, or are an Org Graph editor"
+  PEOPLE_FACTS_REFUSAL = "Only a tenant admin or an Org Graph editor can change people's facts"
 
   # The refusal for a change to a structure, shared with the Operations that
   # check before they read anything about it.
@@ -125,9 +126,7 @@ module OrgGraph::Authorization
   end
 
   def authorize_structure!
-    authorize!(:edit_structure?) do
-      "Only a tenant admin or an Org Graph editor can change people's facts"
-    end
+    authorize!(:edit_structure?) { PEOPLE_FACTS_REFUSAL }
   end
 
   def authorize_source!
