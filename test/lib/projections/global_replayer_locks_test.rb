@@ -2,11 +2,13 @@
 
 require "test_helper"
 require_relative "../../support/two_connection_race"
+require_relative "../../support/around_resets"
 
 # A transactional test would hold every lock its reset took until teardown,
 # so this one commits, and purges the tenant afterwards.
 class Projections::GlobalReplayerLocksTest < ActiveSupport::TestCase
   include TwoConnectionRace
+  include AroundResets
 
   self.use_transactional_tests = false
 
@@ -51,7 +53,7 @@ class Projections::GlobalReplayerLocksTest < ActiveSupport::TestCase
     assert_equal 1, during
     assert_equal 0, tenant_streams_locks_held
 
-    PersonDevelopment::Projections::EvidenceCollection.stub(:reset!, ->(**) { raise "reset failed" }) do
+    around_resets(PersonDevelopment::Projections::EvidenceCollection, ->(*) { raise "reset failed" }) do
       assert_raises(RuntimeError) { Projections::GlobalReplayer.replay_all(tenant: @tenant) }
     end
 
