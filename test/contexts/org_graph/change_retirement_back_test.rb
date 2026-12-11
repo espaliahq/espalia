@@ -744,6 +744,20 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
     end
 
+    should "refuse a retirement whose member's return is dated on the day of a leaving that comes after the retirement" do
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        @ada.update_columns(external_id: "ada-7", hris_source: "hibob")
+        @system.set_fact_provider("employment_status", "hibob", effective_on: @start)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @today, employment_status: "left", left_on: @today)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @today, employment_status: "employed")
+      end
+
+      assert_equal [ [ "left", @today ], [ "employed", @today ] ],
+                   as_tenant { OrgGraph::Repository.new.employment_statuses(@ada.id).last(2) }
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
     should "refuse a retirement whose member returned two days after it, as they were away the day after" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on - 2)
