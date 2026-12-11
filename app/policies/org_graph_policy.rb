@@ -56,11 +56,12 @@ class OrgGraphPolicy < ApplicationPolicy
   # @return [Boolean]
   def show_person?(member) = edit_structure? || report_ids.include?(member&.id)
 
-  # The settings screen: sources, levels, freshness, forgetting and who may
-  # edit. Each panel's write keeps its own predicate.
+  # The settings screen. An editor sees the levels and freshness panels; the
+  # sources, editors, forgetting and handover panels stay an admin's, as each
+  # panel's write keeps its own predicate.
   #
   # @return [Boolean]
-  def edit_settings? = tenant_admin?
+  def edit_settings? = edit_structure?
 
   # Add a type to the organisation's structure, rename one or say where it
   # may sit.
