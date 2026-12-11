@@ -1412,6 +1412,16 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
     end
 
+    should "count none of the people turned inactive while Espalia holds employment status" do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).set_fact_provider("employment_status", "espalia",
+                                                                                                    effective_on: Date.current)
+      staff = @staff.first(9).each_with_index.map { |e, i| i < 6 ? e.merge("isActive" => false) : e }
+      result = build_adapter(staff).sync_people
+
+      assert_empty result[:errors].pluck(:error).grep(/would leave at once/)
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
     should "count the people who vanish and the people turned inactive against one brake" do
       staff = @staff.first(7).each_with_index.map { |e, i| i < 3 ? e.merge("isActive" => false) : e }
       result = build_adapter(staff).sync_people
