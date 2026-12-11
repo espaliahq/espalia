@@ -348,14 +348,14 @@ class OrgGraph::ChangeBackHandler
   # A return dated on or before the leaving it follows leaves that leaving ahead, so it refuses too.
   # A leaving or return after its own kind corrects its date, as in the aggregate, and a later leaving replaces
   # a leaving its return came on or before, as in the history.
-  # A start date ever corrected to after a return refuses: the history moves that return later.
+  # A start date corrected, while employed, to later than the day after the end refuses: the history starts that spell on the corrected date.
   def left_since?(entry)
     ended_on = entry.effective_on.to_date
     absences = []
-    status = returned_on = corrected = nil
+    status = corrected = nil
     @repository.employment_statuses(entry.person_id).each do |to, on|
       if to == "started"
-        corrected ||= status == "employed" && returned_on && on && on > returned_on
+        corrected ||= status == "employed" && on && on > ended_on + 1
         next
       end
 
@@ -365,7 +365,6 @@ class OrgGraph::ChangeBackHandler
       elsif status == "left" || (status == "employed" && absences.last&.last)
         absences.last[1] = on
       end
-      returned_on = on if to == "employed" && absences.any?
       status = to
     end
     corrected || absences.any? { |from, to| to.nil? || (from && to <= from) || (to > ended_on + 1 && (from.nil? || to > from + 1)) }
