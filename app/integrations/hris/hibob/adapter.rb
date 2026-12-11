@@ -209,14 +209,18 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
           mirror_readings[person] = mapper unless attrs[:status] == "inactive"
         end
 
+        current_ids = employees.filter_map { it["id"] }
+        turning = org_graph_facts.keys.select { |person| turning_inactive?(person, org_graph_facts[person]) }
+        hold = hold_leavings?(current_ids, turning.size, result)
+
         # Pass 2b: Record new people in the Org Graph, then write each fact that differs.
         # A fed tenant's Person Development follows from these writes.
-        record_org_graph_differences(org_graph_facts, managers, result)
+        record_org_graph_differences(hold ? org_graph_facts.except(*turning) : org_graph_facts, managers, result)
 
         # Pass 2d: Mirror the structure levels HiBob provides, from each person's field
         mirror_structure_levels(mirror_readings, result)
 
-        absent = absent_people(employees.filter_map { it["id"] }, result)
+        absent = hold ? Person.none : absent_people(current_ids, result)
         leaving = Person.where(id: absent.where(status: "active").pluck(:id))
 
         # Pass 2c: Leave, in the Org Graph, everyone the response no longer holds
@@ -675,6 +679,11 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
   def employed?(attrs, started_on)
     org_graph_status(attrs[:status], started_on, Date.current) == "employed"
+  end
+
+  # Someone employed whom this response marks inactive, so Pass 2b would leave them.
+  def turning_inactive?(person, row)
+    row[:status] == "inactive" && person.status == "active" && person.hris_source == provider_name && person.external_id.present?
   end
 
   # HiBob marks a hire active before they start, so a start date still ahead

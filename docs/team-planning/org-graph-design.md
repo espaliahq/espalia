@@ -588,16 +588,16 @@ gets `PersonReturned`; the earlier `PersonLeft` stays in history as what we beli
 
 A failed or partial sync marks no missing person as left, in the Org Graph or in
 `Person.status`, so both read the same set of absent people. Someone HiBob still returns
-as inactive is Pass 2b's, and leaves whatever the brake decides. A sync is failed or partial when any of these holds
+as inactive is Pass 2b's, and leaves unless the brake holds. A sync is failed or partial when any of these holds
 ([#51](https://github.com/espaliahq/espalia/issues/51#issuecomment-6856499516)):
 
-- a page request fails;
+- the request fails;
 - the response is empty;
-- a page has no employee list;
-- the employed people missing from the response are more than 10% of the tenant's
-  employed HRIS-held people **and** more than 5 people (the brake). People already
-  inactive in `Person.status` do not count towards it. The sync result reports the
-  count and the thresholds.
+- the response has no employee list, or carries a cursor (HiBob never pages it);
+- the employed people missing from the response, together with the employed people it
+  marks inactive, are more than 10% of the tenant's employed HRIS-held people **and**
+  more than 5 people (the brake). People already inactive in `Person.status` do not
+  count towards it. The sync result reports the counts and the thresholds.
 
 A response that passes those tests and omits a few people, at or below the brake, is not
 partial: those people have left. The brake is deliberate: a partial response looks

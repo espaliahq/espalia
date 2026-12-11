@@ -1378,9 +1378,58 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
       assert_equal 0, result[:deactivated]
       assert_empty new_events
-      assert_equal [ "6 of 10 employed people are missing from hibob, more than 10% and 5 people, so no one was marked as left" ],
+      assert_equal [ "6 of 10 employed people would leave at once (6 missing from hibob, 0 marked inactive), " \
+                     "more than 10% and 5 people, so no one was marked as left. If this is a real change, contact support." ],
         result[:errors].map { it[:error] }
       ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
+    end
+
+    should "mark nobody as left when more than 10% and more than 5 people turn inactive at once" do
+      result = build_adapter(@staff.each_with_index.map { |e, i| i < 6 ? e.merge("isActive" => false) : e }).sync_people
+
+      assert_empty new_events
+      assert_equal [ "6 of 10 employed people would leave at once (0 missing from hibob, 6 marked inactive), " \
+                     "more than 10% and 5 people, so no one was marked as left. If this is a real change, contact support." ],
+        result[:errors].map { it[:error] }
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
+    end
+
+    should "count the people who vanish and the people turned inactive against one brake" do
+      staff = @staff.first(7).each_with_index.map { |e, i| i < 3 ? e.merge("isActive" => false) : e }
+      result = build_adapter(staff).sync_people
+
+      assert_equal 0, result[:deactivated]
+      assert_empty new_events.grep(OrgGraph::Events::PersonLeft)
+      assert_match(/\A6 of 10 employed people would leave at once \(3 missing from hibob, 3 marked inactive\)/, result[:errors].sole[:error])
+    end
+
+    should "still write the facts of the people staying while the brake holds" do
+      staff = @staff.each_with_index.map { |e, i| i < 6 ? e.merge("isActive" => false) : e }
+      staff[9] = staff[9].deep_merge("humanReadable" => { "work" => { "title" => "Principal Engineer" } })
+      build_adapter(staff).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) { assert_equal "Principal Engineer", Person.find_by(external_id: "syn-9").job_title }
+    end
+
+    should "mark nobody as left from a single short response" do
+      short = @staff.first(4)
+      client = Hris::Hibob::Client.new(service_user_id: "svc", api_token: "token")
+      client.define_singleton_method(:request_with_retry) { |*, **| { "employees" => short } }
+      adapter = Hris::Hibob::Adapter.new(@tenant)
+      adapter.instance_variable_set(:@client, client)
+      adapter.singleton_class.prepend(PastTheRefusal)
+
+      result = adapter.sync_people
+
+      assert_empty new_events
+      assert_match(/\A6 of 10 employed people would leave at once/, result[:errors].sole[:error])
+    end
+
+    should "let 5 people turn inactive" do
+      result = build_adapter(@staff.each_with_index.map { |e, i| i < 5 ? e.merge("isActive" => false) : e }).sync_people
+
+      assert_empty result[:errors]
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 5, Person.where(status: "active").count }
     end
 
     should "mark them left when no more than 5 vanish" do

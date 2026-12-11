@@ -137,9 +137,34 @@ class Hris::BaseAdapter
 
   private
 
+  # Whether this run's leavings trip {ABSENCE_BRAKE}. The employed people the
+  # response no longer holds and those it now marks inactive count together,
+  # so a short list and a list of false inactive flags meet one limit. A trip
+  # is reported in the result's errors, with counts only. An empty response
+  # is {#absent_people}'s to refuse.
+  #
+  # @param current_external_ids [Array<String>] the ids the response holds
+  # @param turning_inactive [Integer] how many employed people it marks inactive
+  # @param result [Hash] running tally of sync results
+  # @return [Boolean] true when nobody should be marked as left this run
+  def hold_leavings?(current_external_ids, turning_inactive, result)
+    return false if current_external_ids.empty?
+
+    employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil)
+    vanished = employed.where.not(external_id: current_external_ids).count
+    of = employed.count
+    return false unless self.class.over_brake?(vanished + turning_inactive, of)
+
+    message = "#{vanished + turning_inactive} of #{of} employed people would leave at once (#{vanished} missing from " \
+      "#{provider_name}, #{turning_inactive} marked inactive), more than #{(ABSENCE_BRAKE[:share] * 100).round}% and " \
+      "#{ABSENCE_BRAKE[:people]} people, so no one was marked as left. If this is a real change, contact support."
+    Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: #{message}")
+    result[:errors] << { error: message }
+    true
+  end
+
   # The provider's people a response no longer holds, or none when the
-  # response is empty or trips {ABSENCE_BRAKE}. A refusal is reported in
-  # the result's errors, with counts only.
+  # response is empty. Call {#hold_leavings?} first.
   #
   # @param current_external_ids [Array<String>] the ids the response holds
   # @param result [Hash] running tally of sync results
@@ -150,17 +175,7 @@ class Hris::BaseAdapter
       return Person.none
     end
 
-    held = Person.where(hris_source: provider_name).where.not(external_id: nil)
-    absent = held.where.not(external_id: current_external_ids).pluck(:id, :status)
-    employed = held.where(status: "active").count
-    vanished = absent.count { |_, status| status == "active" }
-    return Person.where(id: absent.map(&:first)) unless self.class.over_brake?(vanished, employed)
-
-    message = "#{vanished} of #{employed} employed people are missing from #{provider_name}, more than " \
-      "#{(ABSENCE_BRAKE[:share] * 100).round}% and #{ABSENCE_BRAKE[:people]} people, so no one was marked as left"
-    Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: #{message}")
-    result[:errors] << { error: message }
-    Person.none
+    Person.where(hris_source: provider_name).where.not(external_id: nil).where.not(external_id: current_external_ids)
   end
 
   # Keyed on the service user too, so reconnecting to another HRIS account
