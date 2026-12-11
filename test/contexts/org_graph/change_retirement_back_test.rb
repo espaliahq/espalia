@@ -814,7 +814,9 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         change_back.change_back_group(cause_id)
       end
 
-      assert_not as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert_not structure.unit(@checkout).retired
+      assert_not structure.declared_structures.key?(@checkout)
     end
 
     should "bring back a parent before the child retired with it" do
