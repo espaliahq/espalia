@@ -331,6 +331,7 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
 
       should "reach the settings from the Units view, change freshness, and see none of an admin's panels" do
         visit tenant_org_graph_path
+        assert_text "Units and who is in each"
         click_link_with_js_fallback("Settings", expect_text: "Org Graph settings")
         assert_no_selector "aside[aria-label='Tenant administration sections']"
         %w[sources handover editors forgetting].each { assert_no_selector "#org-graph-#{it}" }
