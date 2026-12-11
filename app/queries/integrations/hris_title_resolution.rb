@@ -57,7 +57,7 @@ class Integrations::HrisTitleResolution
     people = (people || default_people).to_a
     return [] if people.empty?
 
-    levels = OrgGraph::PersonLevels.new(people, tenant: @tenant)
+    levels = OrgGraph::PersonLevels.new(people)
     raise ProjectionVersion::Rebuilding if levels.rebuilding?
 
     assignments = PersonFrameworkAssignment.where(person_id: people.map(&:id), framework_id: framework&.framework_id)

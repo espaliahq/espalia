@@ -35,14 +35,15 @@ module OrgGraphFixture
                                                         effective_on: "2026-01-01")
 
       people = {
-        ada: FactoryBot.create(:person, tenant:, name: "Ada Quill", job_title: "Engineering Manager", hris_level_ordinal: 5),
-        brook: FactoryBot.create(:person, tenant:, name: "Brook Tamsin", job_title: "Engineer", hris_level_ordinal: 3),
+        ada: FactoryBot.create(:person, tenant:, name: "Ada Quill", job_title: "Engineering Manager"),
+        brook: FactoryBot.create(:person, tenant:, name: "Brook Tamsin", job_title: "Engineer"),
         cyril: FactoryBot.create(:person, tenant:, name: "Cyril Moss", job_title: "Product Designer"),
-        dot: FactoryBot.create(:person, tenant:, name: "Dot Fennick", job_title: "Engineer", hris_level_ordinal: 4),
-        ezra: FactoryBot.create(:person, tenant:, name: "Ezra Pell", job_title: "Analyst", hris_level_ordinal: 3),
+        dot: FactoryBot.create(:person, tenant:, name: "Dot Fennick", job_title: "Engineer"),
+        ezra: FactoryBot.create(:person, tenant:, name: "Ezra Pell", job_title: "Analyst"),
         faye: FactoryBot.create(:person, tenant:, name: "Faye Lumen", status: "inactive")
       }
-      people.each_value { |person| handler.record_person(person.id, **PROVENANCE, employment_status: "employed") }
+      levels = { ada: "5", brook: "3", dot: "4", ezra: "3" }
+      people.each { |key, person| handler.record_person(person.id, **PROVENANCE, employment_status: "employed", **{ level: levels[key] }.compact) }
 
       handler.set_membership(people[:ada].id, ids[:platform], allocation: 1, **PROVENANCE)
       handler.set_membership(people[:brook].id, ids[:platform], allocation: 0.5, **PROVENANCE)

@@ -71,14 +71,14 @@ HrisRoleMapping.new(
 )
 ```
 
-Mode 2 requires `HrisConfig.level_field_id` to name the HRIS field holding the level, as its catalogue id (e.g. `"work.customColumns.column_0000000000000"`). An admin chooses it by name on the connection form. The `Client` adds it to the requested fields; the `ResponseMapper` reads the human-readable value, and the sync records it as the person's Org Graph level fact. The sync no longer writes `person.hris_level_ordinal`.
+Mode 2 requires `HrisConfig.level_field_id` to name the HRIS field holding the level, as its catalogue id (e.g. `"work.customColumns.column_0000000000000"`). An admin chooses it by name on the connection form. The `Client` adds it to the requested fields; the `ResponseMapper` reads the human-readable value, and the sync records it as the person's Org Graph level fact. `Person` ignores the old `hris_level_ordinal` column, and nothing reads or writes it.
 
 Both modes can be mixed within one tenant's config.
 
 Resolution per person (`Integrations::HrisTitleResolution`, which the feed places people by):
 1. Look up normalized title (downcase + strip) in `role_mappings`. If not found → an unmapped title.
 2. Look up role by code. If not in framework → a missing role.
-3. `resolved_ordinal = mapping.level_ordinal || level`, where `level` is the person's level from `OrgGraph::PersonLevels`: the level fact in effect today, from whichever provider supplies it, read as a number. A tenant the feed doesn't place people for yet reads `person.hris_level_ordinal` instead. If nil → a missing ordinal. While the history projection is being rebuilt, a fed tenant's levels are withheld: resolution raises `ProjectionVersion::Rebuilding`, the pages show a rebuilding notice in place of levels, and the title tools refuse with the rebuild message before saving anything.
+3. `resolved_ordinal = mapping.level_ordinal || level`, where `level` is the person's level from `OrgGraph::PersonLevels`: the level fact in effect today, from whichever provider supplies it, read as a number. A person with no level fact has none. If nil → a missing ordinal. While the history projection is being rebuilt, every level is withheld: resolution raises `ProjectionVersion::Rebuilding`, the pages show a rebuilding notice in place of levels, and the title tools refuse with the rebuild message before saving anything.
 4. Look up `FrameworkState::Level.find_by(role_id:, ordinal: resolved_ordinal)`. If nil → a missing level.
 5. Look up existing `PersonFrameworkAssignment` and dispatch the right command (see next section).
 

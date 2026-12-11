@@ -8,6 +8,7 @@ module HrisMappingFixtures
 
   def build_hris_mapping_tenant
     @tenant = create(:tenant, :with_hibob_config)
+    @tenant.claim_hris_facts!
     @admin_user = create(:user, password: "password123")
     @member_user = create(:user, password: "password123")
 
@@ -33,12 +34,20 @@ module HrisMappingFixtures
 
   def hris_person(name, title, assigned_to:)
     person = create(:person, tenant: @tenant, name: name, email: "#{name.parameterize}@example.com",
-                    job_title: title, hris_source: "hibob", status: "active", hris_level_ordinal: 3)
+                    job_title: title, hris_source: "hibob", external_id: "hb-#{name.parameterize}", status: "active")
+    org_graph_people.record_person(person.id, provider: "hibob", effective_on: "2026-01-05", employment_status: "employed", level: "3")
     role, level = assigned_to
     create(:person_framework_assignment, tenant: @tenant, person_id: person.id,
            framework_id: @framework.framework_id, role_id: role.role_id, level_id: level.level_id)
     person
   end
+
+  # @param level [String, nil] the HRIS's level label, or nil for none
+  def change_hris_level(person, level)
+    ActsAsTenant.with_tenant(@tenant) { org_graph_people.change_level(person.id, level, provider: "hibob", effective_on: Date.current) }
+  end
+
+  def org_graph_people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
 
   def hris_context(tenant_user)
     AuthorizationContext.new(user: tenant_user.user, tenant_user: tenant_user, person: nil)
