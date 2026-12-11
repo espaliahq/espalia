@@ -181,6 +181,8 @@ An admin's choices are the level field (`HrisConfig#level_field_id`), each fact'
 - **Each one left out is a `refused_field` sync issue**, naming the setting, the field's id and its label, never a value. The HRIS page lists them under *Fields the sync leaves out*, and `integrations_hris_sync_issues` returns them as `refused_fields`. An issue clears once a sync finds the field passes or no longer stored.
 - **A catalogue that can't be read passes nothing.** The sync still runs on the base set, the result's `errors` says why every stored field was left out, and the issues already recorded stand.
 
+Custom fields in the `work` category are allowed, and `SELECTABLE_CATEGORIES` stays `work` only. The category check is the second fence. HiBob's service user should hold no payroll or personal permission beyond what the base set above needs, so HiBob itself withholds any other pay or personal field.
+
 ## Previewing a field
 
 Before an admin chooses the field a level or a fact comes from, `Integrations::HrisFieldPreview` shows what it would give ([#107](https://github.com/espaliahq/espalia/issues/107)). For a level: the units it would make, with their labels and head counts. For a fact (`cost_centre`, `country`): who has a value and who would change from what the Org Graph holds. Both count the people the field is blank for and those whose record withholds it.
