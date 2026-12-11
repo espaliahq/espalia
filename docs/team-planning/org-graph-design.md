@@ -1006,9 +1006,13 @@ screen (6.9, below) hosts them.
 #### The settings screen (6.9)
 
 `/tenant/org_graph/settings` gathers the Org Graph's settings on one page
-([#126](https://github.com/espaliahq/espalia/issues/126)). Only a tenant admin reaches it,
-and the Units view links to it. Each panel writes through the Operations above, so the
-screen and MCP share one implementation.
+([#126](https://github.com/espaliahq/espalia/issues/126)). A tenant admin and an Org Graph
+editor reach it, and the Units view links to it. An editor sees it in the app's own layout,
+with the unit types and freshness only: they add, arrange and remove types and set the
+staleness threshold, but see no Sources panel, field picker, handover, forgetting or editors
+([#781](https://github.com/espaliahq/espalia/issues/781)). Where an admin would choose a type's
+source, the editor is told so. Each panel writes through the
+Operations above, so the screen and MCP share one implementation.
 
 - **Where each fact comes from.** Each fact's provider, and, for a fact the HRIS supplies,
   the field it is read from. A field is previewed before it is chosen.
