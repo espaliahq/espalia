@@ -29,6 +29,7 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
       assert_not policy.show?
       assert_not policy.show_units?
       assert_not policy.edit_settings?
+      assert_not policy.choose_source?
       assert_not policy.edit_structure?
       assert_not policy.edit_unit?(unit(@engineering_id))
       assert_not policy.edit_membership?(@report, unit(@product_id))
@@ -42,6 +43,7 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
       assert policy.show?
       assert_not policy.show_units?
       assert_not policy.edit_settings?
+      assert_not policy.choose_source?
       assert_not policy.edit_taxonomy?
       assert_not policy.edit_structure_of?(unit(@engineering_id))
       assert_not policy.edit_structure?
@@ -58,6 +60,7 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
       assert_full_rights policy
       assert policy.show_units?
       assert policy.edit_settings?
+      assert policy.choose_source?
       assert policy.edit_taxonomy?
       assert [ nil, unit(@payments_id) ].all? { policy.edit_structure_of?(it) }
     end
@@ -70,6 +73,7 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
       assert_full_rights policy
       assert policy.show_units?
       assert_not policy.edit_settings?, "the settings screen is for admins"
+      assert_not policy.choose_source?, "choosing an HRIS source is for admins"
       assert policy.edit_taxonomy?
       assert [ nil, unit(@payments_id) ].all? { policy.edit_structure_of?(it) }
     end

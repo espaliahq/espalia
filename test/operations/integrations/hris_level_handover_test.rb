@@ -56,6 +56,13 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
 
   def compare(**params) = call(Operations::Integrations::HrisLevelHandover, field_id: TEAM.id, **params)
 
+  def level_and_membership
+    ActsAsTenant.with_tenant(@tenant) do
+      level = OrgTaxonomyLevel.find(@level_id)
+      [ level.provider, level.provider_field, OrgMembership.find_by(person_id: @person.id, unit_id: @payments).provider ]
+    end
+  end
+
   # The comparison as each direction asks for it: only handing over names a field.
   def compare_for(espalia) = espalia ? compare : call(Operations::Integrations::HrisLevelHandover)
 
@@ -191,6 +198,19 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
         error = refusing(make_bug.call, espalia:) { compare_over_mcp(espalia:) }
         assert_equal [ -32603, "internal error" ], error.values_at(:code, :message), "#{bug.class} (espalia: #{espalia})"
       end
+    end
+  end
+
+  context "a tenant admin" do
+    should "hand a level to the HRIS and back, its member following" do
+      fingerprint = compare(matches: @matches, resolutions: @resolutions)[:fingerprint]
+      call(Operations::Integrations::HandOverHrisLevel, field_id: TEAM.id, matches: @matches, resolutions: @resolutions, fingerprint:)
+
+      assert_equal [ "hibob", TEAM.id, "hibob" ], level_and_membership
+
+      call(Operations::Integrations::HandBackHrisLevel, fingerprint: call(Operations::Integrations::HrisLevelHandover)[:fingerprint])
+
+      assert_equal [ "espalia", nil, "espalia" ], level_and_membership
     end
   end
 

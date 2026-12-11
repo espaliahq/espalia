@@ -20,7 +20,7 @@ class Operations::OrgGraph::SetFactProvider < Operations::Base
               "Facts: #{FACTS.join(', ')}. For an HRIS, fields names the HRIS field to read a part from " \
               "(#{MAPPABLE.map { |fact, parts| "#{fact}: #{parts.join(', ')}" }.join('; ')}); leave it out to " \
               "keep the fields already chosen. Moving a fact to another provider clears its fields. " \
-              "Writes nothing when nothing changes."
+              "Writes nothing when nothing changes. Tenant admins only."
   category :write
   approval :in_app
 
@@ -28,9 +28,9 @@ class Operations::OrgGraph::SetFactProvider < Operations::Base
   parameter :provider, String, required: true, allowed: ::OrgGraph::StructureAggregate::PROVIDERS
   parameter :fields, Hash, schema: FIELDS_SCHEMA
 
-  # @raise [Pundit::NotAuthorizedError] unless the caller may change the Org Graph's structure
+  # @raise [Pundit::NotAuthorizedError] unless the caller is a tenant admin
   def policy_check
-    authorize :org_graph, :edit_structure?
+    authorize :org_graph, :choose_source?
   end
 
   # @return [Hash] the fact as it now reads

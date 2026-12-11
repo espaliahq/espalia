@@ -294,11 +294,24 @@ class OrgGraphPolicy::ReachTest < ActiveSupport::TestCase
       "an admin demoted" => [ admin, ->(tenant_user) { tenant_user.update!(role: :member) },
                               ->(tenant_user) { tenant_user.update!(role: :admin) } ]
     }.each do |revocation, (context, revoke, restore)|
-      cross_structure_changes.merge(provider_changes).each do |change, command|
+      changes = cross_structure_changes.merge(provider_changes)
+      # An editor is refused the other source commands before the lock is taken.
+      changes = changes.except(*(provider_changes.keys - [ "the organisation's types defined" ])) if revocation.start_with?("an editor")
+      changes.each do |change, command|
         assert_refused_under_the_lock("#{change}, #{revocation}", command, context) { revoke.call(TenantUser.find(context.tenant_user.id)) }
       ensure
         as_tenant { restore.call(TenantUser.find(context.tenant_user.id)) }
       end
+    end
+  end
+
+  should "check a source choice again under the lock for an admin made an editor meanwhile" do
+    provider_changes.except("the organisation's types defined").each do |change, command|
+      assert_refused_under_the_lock(change, command, admin) do
+        TenantUser.find(admin.tenant_user.id).update!(role: :member, org_graph_editor: true)
+      end
+    ensure
+      as_tenant { TenantUser.find(admin.tenant_user.id).update!(role: :admin, org_graph_editor: false) }
     end
   end
 
