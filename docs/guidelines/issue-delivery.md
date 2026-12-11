@@ -107,16 +107,16 @@ touches **before** writing code; do not rely on defaults.
 CodeRabbit can also post no review at all and still show a green row. Check for each skip before reading silence as clean:
 
 - **CodeRabbit's rate limit also refuses the manual `@coderabbitai review` trigger, and its "wait N minutes" is not reliable.** A limited PR shows a "Review limit reached" comment and `gh pr checks` reports the CodeRabbit row as `pass` with "Review rate limited" — a green row, no review. Posting `@coderabbitai review` inside the limit answers "Action not completed — Review rate limited" (one PR was refused 22 minutes after a "wait 7 minutes" notice; a later retry got "Review triggered"). So never read a rate-limited PR as clean, and don't keep posting the trigger: take the fallback in the next bullet. The rule is one review request per push, skipped while CodeRabbit is rate limited, as [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself) says. After a request, look for the summary comment ("No actionable comments…" / "Actionable comments posted: N") and the GraphQL unresolved-thread count. The "Run on-demand review" checkbox draws on paid capacity after the free window; leave that to a human.
-- **When CodeRabbit is rate-limited, run the two-pass `/code-review` bar and
-  land the findings before merging.** A "Review rate limited" reply means no
-  review happened, and the retry can keep failing for hours. Run the two passes
-  the `/code-review` bar in
+- **When CodeRabbit is rate-limited, meet the `/code-review` bar and land the
+  findings before merging.** A "Review rate limited" reply means no review
+  happened, and the retry can keep failing for hours. Run the pass the
+  `/code-review` bar in
   [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
-  sets for a commit CodeRabbit has not reviewed. Each pass verifies its
-  findings against the code and reports them rather than editing (so the two
-  cannot collide in the worktree). The branch owner lands the real findings as
-  stacked commits and says in the PR which were rejected and why. The two
-  passes create no GitHub review, and main requires none. If an
+  sets for a commit CodeRabbit has not reviewed. It verifies its findings
+  against the code and reports them rather than editing. The branch owner
+  lands the real findings as stacked commits and says in the PR which were
+  rejected and why. The pass creates no GitHub review, and main requires
+  none. If an
   earlier CodeRabbit review left "changes requested" or open threads, clear
   them with `@coderabbitai resolve` when both conditions in
   [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
@@ -140,9 +140,9 @@ Two of them close review threads, and they are not the same thing.
   checking nothing first.** Use it only when both of these hold:
   1. Every CodeRabbit comment has been answered in full, with a fix or a
      stated reason, including any in a review body.
-  2. The code written to answer them has met the two-pass `/code-review` bar
-     below on the branch at its latest commit, and no finding from it is left
-     open. A commit after those passes needs them again.
+  2. The code written to answer them has met the `/code-review` bar below on
+     the branch at its latest commit, and no finding from it is left open. A
+     commit after that pass needs it again.
 
   CI must also be green, and CodeRabbit's check must not still be pending on
   the head: a review still running can post new threads after the resolve.
@@ -158,8 +158,8 @@ Two of them close review threads, and they are not the same thing.
 - **The `/code-review` bar.** Every PR gets the single pass of step 10 before
   it opens. If CodeRabbit has reviewed the latest commit and left nothing
   open, that pass is enough. To merge on a commit CodeRabbit has not
-  reviewed, run two independent passes at `high` effort on the latest commit,
-  one on an Opus 5.5 agent and one on a Sonnet 5.5 agent (Tal, 21 Oct 2026).
+  reviewed, run one pass at `high` effort on the latest commit, on an Opus 5.5
+  agent (since 11 Dec 2026).
   A finding rejected with its reason stated on the PR counts as not left open.
 - **A PR is ready to merge when** it contains main, CI is green, no thread is
   unresolved, no "changes requested" stands, and it meets the `/code-review`
