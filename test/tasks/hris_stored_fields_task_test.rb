@@ -1,0 +1,53 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "rake"
+
+class HrisStoredFieldsTaskTest < ActiveSupport::TestCase
+  class FixtureAdapter < Hris::BaseAdapter
+    def provider_name = "hibob"
+
+    def fetch_field_catalogue
+      [ Hris::Field.new(id: "work.customColumns.column_test_id", name: "Level", kind: :list, category: "work", field_type: "list") ]
+    end
+  end
+
+  class FailingAdapter < Hris::BaseAdapter
+    def provider_name = "hibob"
+    def fetch_field_catalogue = raise(Hris::Hibob::Errors::ApiError.new(status: 503, body: "response body with someone's name"))
+  end
+
+  setup do
+    Rails.application.load_tasks if Rake::Task.tasks.empty?
+    Rake::Task["hris:stored_fields"].reenable
+  end
+
+  def run_task(adapter_class)
+    out = nil
+    Hris::BaseAdapter.stub(:for, ->(tenant, **) { adapter_class.new(tenant) }) do
+      out, = capture_io { Rake::Task["hris:stored_fields"].invoke }
+    end
+    out
+  end
+
+  should "print each connected tenant's stored fields, and skip tenants with no HRIS" do
+    connected = create(:tenant, :with_hibob_config)
+    unconnected = create(:tenant)
+
+    out = run_task(FixtureAdapter)
+
+    assert_match "[#{connected.id}] stored integrations level_field work.customColumns.column_test_id category=work type=list selectable=yes", out
+    assert_match "[#{connected.id}] catalogue category=work type=list fields=1", out
+    assert_no_match unconnected.id, out
+    assert_match "0 stored field(s) would be refused", out
+  end
+
+  should "name only the error's class when the catalogue can't be read" do
+    tenant = create(:tenant, :with_hibob_config)
+
+    out = run_task(FailingAdapter)
+
+    assert_match "[#{tenant.id}] failed: Hris::Hibob::Errors::ApiError", out
+    assert_no_match "someone's name", out
+  end
+end
