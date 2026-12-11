@@ -670,6 +670,13 @@ finished. To reproduce the bad plan, run `VACUUM` from a second connection
 part-way through the test: a vacuum or analyse run by hand does the same
 damage whatever the setting.
 
+## Read Database State Twice Outside the Query Cache
+
+**A test that reads database state twice with the same SQL can get the first
+answer back.** Rails' query cache is on in tests, so a second `pg_locks` read
+or a repeated count returns the cached result, and a lock that was released
+still looks held. Wrap each read in `ActiveRecord::Base.uncached { ... }`.
+
 ## Clear Any CDP Emulation You Set
 
 **A CDP emulation outlives the test that set it.** Capybara reuses one browser
