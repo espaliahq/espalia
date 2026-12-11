@@ -37,6 +37,16 @@ class OrgGraph::RecordSignedInPersonJobTest < ActiveJob::TestCase
     assert_empty stream
   end
 
+  should "record nothing and close the issue once the tenant's people are handed back to the HRIS" do
+    ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.record_unrecorded_person(person_id: @person.id) }
+    @tenant.update!(org_graph_people_projected_at: nil)
+
+    OrgGraph::RecordSignedInPersonJob.perform_now(@tenant, @person.id)
+
+    assert_empty stream
+    assert_not ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.exists?(kind: "unrecorded_person") }
+  end
+
   private
 
   def stream

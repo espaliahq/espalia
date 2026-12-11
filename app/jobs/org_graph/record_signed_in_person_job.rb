@@ -3,7 +3,8 @@
 # Records in the Org Graph a person a first sign-in created while a rebuild
 # refused it ({TenantUser#ensure_person!}). The sign-in itself went ahead;
 # this tries each minute until the rebuild ends. It does nothing for a person
-# already recorded, so a sync or a second try that got there first wins.
+# already recorded, so a sync or a second try that got there first wins, nor
+# once the tenant's people are handed back to the HRIS.
 #
 # @example
 #   OrgGraph::RecordSignedInPersonJob.perform_later(tenant, person_id)
@@ -24,21 +25,27 @@ class OrgGraph::RecordSignedInPersonJob < ApplicationJob
   # @raise [ProjectionVersion::Rebuilding] while a table the recording feeds rebuilds
   def perform(tenant, person_id)
     ActsAsTenant.with_tenant(tenant) do
-      AuditMetadata.with(acting_via: :system, correlation_id: job_id) do
-        AuditMetadata.wrap_event_store do
-          ActiveRecord::Base.transaction do
-            repository = OrgGraph::Repository.new
-            repository.lock_structure(shared: true)
-            repository.lock_person(person_id)
-            record(person_id) unless repository.load_person(person_id).recorded?
-          end
-          HrisSyncIssue.remove_unrecorded_person(person_id)
-        end
+      OrgGraph::PeopleCutover.hold_off(tenant) do
+        record_once(person_id) if tenant.org_graph_people_projected?
+        HrisSyncIssue.remove_unrecorded_person(person_id)
       end
     end
   end
 
   private
+
+  def record_once(person_id)
+    AuditMetadata.with(acting_via: :system, correlation_id: job_id) do
+      AuditMetadata.wrap_event_store do
+        ActiveRecord::Base.transaction do
+          repository = OrgGraph::Repository.new
+          repository.lock_structure(shared: true)
+          repository.lock_person(person_id)
+          record(person_id) unless repository.load_person(person_id).recorded?
+        end
+      end
+    end
+  end
 
   def record(person_id)
     person = Person.find_by(id: person_id, forgotten_at: nil) or return
