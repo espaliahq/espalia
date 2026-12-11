@@ -1147,9 +1147,9 @@ result for each kind of id separately.
   employed with a start date that has arrived. Then the sync creates a new person, or
   adopts a row with no HRIS id that holds the same email. In the same transaction it
   clears the hash from the forgotten row. Later syncs match that record by its external
-  id, and it is never linked to the forgotten one. The sync's side of this guard lives in
-  `Hris::Hibob::Adapter#sync_people` and every method it calls, among them the key check,
-  the shared cut-over lock, `upsert_person`, `back_at_work?` and
+  id, and it is never linked to the forgotten one. The sync's side of this guard is
+  `Hris::Hibob::Adapter#sync_people` and every method it calls. Among them are the key
+  check, the shared cut-over lock, `upsert_person`, `back_at_work?` and
   `without_forgotten_manager`. A new adapter must carry all of it. The forgetting run's
   side is `active_external_ids`, which each adapter implements.
   `Hris::Hibob::Adapter#active_external_ids` spares anyone the HRIS shows as employed or
