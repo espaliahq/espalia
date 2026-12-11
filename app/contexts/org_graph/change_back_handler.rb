@@ -385,8 +385,8 @@ class OrgGraph::ChangeBackHandler
     @withdrawals[retirement.event_id] = recorded_withdrawal(retirement)
   end
 
-  # A retirement written before retirements named their structure can't be told from a withdrawal of its
-  # unit's structure just before it, even under one request on one date, so changing it back is refused.
+  # A retirement written before retirements named their structure can't tell its own withdrawal from one
+  # made apart from it just before, even under one request on one date, so changing it back is refused.
   def recorded_withdrawal(retirement)
     events = Rails.configuration.event_store.read
     recorded = events.event(retirement.event_id).data
