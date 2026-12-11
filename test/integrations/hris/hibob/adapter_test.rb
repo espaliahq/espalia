@@ -163,7 +163,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
       assert_equal %i[sync preview handover], mapped.keys
       mapped.each do |read, asked|
-        assert_equal [ [ nil, {} ] ], asked.map { [ it[:level_field_id], it[:mapped_fields].slice(:cost_centre) ] }.uniq, "#{read} mapped a refused field"
+        assert_equal [ [ nil, {} ] ], asked.map { [ it[:level_field_id], it[:mapped_fields].slice("cost_centre") ] }.uniq, "#{read} mapped a refused field"
       end
     end
 
@@ -175,11 +175,26 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         (employee["humanReadable"] ||= {})["work"] = (employee.dig("humanReadable", "work") || {}).merge("customColumns" => { "column_country" => "Australia" })
       end
       sync_on_stubbed_http(@fields, @searches, employees:)
+      assert_equal [ "Australia" ], org_graph_events.grep(OrgGraph::Events::PersonRecorded).map { it.data[:country] }.uniq
       @recorded = org_graph_events.size
 
       sync_on_stubbed_http(@fields, @searches, employees:, catalogue_error: Hris::Hibob::Errors::ApiError.new(status: 503, body: "down"))
+      @fields.last["categoryId"] = "payroll"
+      sync_on_stubbed_http(@fields, @searches, employees:)
 
       assert_empty new_events.grep(OrgGraph::Events::SiteChanged)
+    end
+
+    should "record a newcomer's site, with no country, while the country field is refused" do
+      @fields << { "id" => "column_country", "categoryId" => "payroll", "name" => "Country", "jsonPath" => "work.customColumns.column_country", "type" => "text" }
+      @handler.set_fact_provider("site", "hibob", fields: { country: "work.customColumns.column_country" }, effective_on: Date.current)
+      @recorded = org_graph_events.size
+
+      sync_on_stubbed_http(@fields, @searches)
+
+      recorded = new_events.grep(OrgGraph::Events::PersonRecorded)
+      assert_not_empty recorded
+      assert recorded.all? { it.data[:site].present? && it.data[:country].nil? }
     end
 
     should "keep the issues it found when a later field list can't be read" do

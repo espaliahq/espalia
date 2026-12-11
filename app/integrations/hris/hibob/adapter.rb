@@ -198,6 +198,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         managers = Hash.new { |found, ext_id| found[ext_id] = external_id_map[ext_id] || Person.find_by(external_id: ext_id) }
         org_graph_facts = {}
         mirror_readings = {}
+        recorded = OrgGraph::Projections::PeopleColumns.recorded_person_ids(tenant).to_set if withheld_parts.include?("country")
         ensure_forgotten_recognisable!
 
         # Pass 1: Upsert all employees
@@ -206,7 +207,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
           external_id_map[attrs[:external_id]] = person
           org_graph_facts[person] = { title: attrs[:job_title], level: mapper.level_label, manager_external_id: manager_ext_id,
                                       manager_supplied: mapper.manager_supplied?,
-                                      status: attrs[:status] }.compact.merge(mapper.org_graph_facts)
+                                      status: attrs[:status] }.compact.merge(mapper.org_graph_facts(recorded: recorded.nil? || recorded.include?(person.id)))
           mirror_readings[person] = mapper unless attrs[:status] == "inactive"
         end
 

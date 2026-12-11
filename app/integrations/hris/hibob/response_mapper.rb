@@ -106,18 +106,21 @@ class Hris::Hibob::ResponseMapper
   # can't read it) is never compared, and nor is one Espalia can't read
   # ({#readable?}). A pair travels together, so FTE and type are written only
   # when both arrive, and so are a site and a mapped country. A site whose
-  # country field the sync left out is not compared either.
+  # country field the sync left out is not compared for someone recorded, so
+  # their country stands; a newcomer is recorded with the site and no country.
   # A field it sends blank, or a value the Org Graph can't hold (an FTE outside
   # 1–100, a date that isn't ISO 8601), is nil. HiBob gives a site no country,
   # so country is nil until the mapping names a field for it, and cost centre
   # is absent until the mapping names its field.
   #
+  # @param recorded [Boolean] whether the Org Graph already holds this person
   # @return [Hash] any of :site with :country, :cost_centre, :fte with
   #   :employment_type, :started_on and :terminated_on
-  def org_graph_facts
+  def org_graph_facts(recorded: true)
     facts = {}
     country = mapped_path("country")
-    if readable?(%w[work site]) && withheld_parts.exclude?("country") && (country.nil? || readable?(country))
+    country_withheld = recorded && withheld_parts.include?("country")
+    if readable?(%w[work site]) && !country_withheld && (country.nil? || readable?(country))
       facts.merge!(site: label(%w[work site]), country: (label(country) if country))
     end
     cost_centre = mapped_path("cost_centre")
