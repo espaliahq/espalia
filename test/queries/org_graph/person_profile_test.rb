@@ -78,7 +78,8 @@ class OrgGraph::PersonProfileTest < ActiveSupport::TestCase
     assert_equal "Title changed from Engineer to Senior Engineer", retitled.summary
     assert_equal Time.zone.parse("2026-03-10 09:00"), retitled.learned_at
     assert_includes history.map(&:summary), "Joined Checkout as Tech lead at 50%"
-    assert_equal [ "Started", "Level set to 3" ], history.last(2).map(&:summary)
+    assert_equal [ "Level set to 3", "Started" ], history.last(2).map(&:summary).sort,
+                 "one event records both, so neither comes first"
     assert_equal [ nil, nil ], history.last(2).map(&:actor), "the system recorded the start, not a person"
   end
 
