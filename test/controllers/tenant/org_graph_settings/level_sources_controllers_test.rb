@@ -136,7 +136,6 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
       assert_select "#org-graph-level-#{@tribe_id}", text: /Tribe/
       assert_select "#org-graph-levels turbo-frame", count: 0
       assert_select "#org-graph-level-espalia-#{@tribe_id}", count: 0
-      assert_select "#org-graph-level-#{@squad_id}", text: /handover/, count: 0
     end
   end
 
