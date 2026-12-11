@@ -20,7 +20,7 @@ class Operations::Integrations::MapHrisTitleTest < ActiveSupport::TestCase
       result = call(title: "Engineering Manager (EM3)", framework_role_code: "EM")
 
       assert_equal "EM", @tenant.reload.hris_config.mapping_for("engineering manager (em3)").framework_role_code
-      assert_equal({ framework_role_code: "EM", level_ordinal: nil, level_source: "hris_level_column" }, result[:mapping])
+      assert_equal({ framework_role_code: "EM", level_ordinal: nil, level_source: "org_graph" }, result[:mapping])
       person = result[:people].sole
       assert_equal [ "Vera Renamed", "E L3", "EM L3", "drift" ],
         person.values_at(:name, :current_assignment, :next_sync_assignment, :status)

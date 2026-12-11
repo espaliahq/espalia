@@ -98,8 +98,8 @@ class HrisConfig
   #
   # @param title [String]
   # @param framework_role_code [String]
-  # @param level_ordinal [Integer, nil] nil reads the level from the HRIS
-  #   level column (see {#level_field_id})
+  # @param level_ordinal [Integer, nil] nil reads each person's Org Graph
+  #   level fact (see {OrgGraph::PersonLevels})
   # @return [Array<HrisRoleMapping>] the new role_mappings
   def map_title(title, framework_role_code:, level_ordinal: nil)
     title = title.to_s.strip

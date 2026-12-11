@@ -46,13 +46,15 @@ class HrisSyncJobTest < ActiveSupport::TestCase
 
     should "log the titles and levels the sync could not assign, naming no one" do
       tenant = create(:tenant, :with_hibob_config)
+      tenant.claim_hris_facts!
       ActsAsTenant.with_tenant(tenant) do
         create(:framework_state)
         em = create(:framework_role, code: "EM", name: "Engineering Manager")
         create(:framework_level, role_id: em.role_id, ordinal: 6, code: "EM6")
         create(:person, tenant:, hris_source: "hibob", name: "Grace Hopper", email: "grace@example.com", job_title: "Analytics Lead")
-        create(:person, tenant:, hris_source: "hibob", name: "Alan Turing", email: "alan@example.com", job_title: "Engineering Manager",
-                        hris_level_ordinal: 9)
+        alan = create(:person, tenant:, hris_source: "hibob", external_id: "hb-alan", name: "Alan Turing", email: "alan@example.com", job_title: "Engineering Manager")
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          .record_person(alan.id, provider: "hibob", effective_on: "2026-01-05", employment_status: "employed", level: "9")
       end
       log = StringIO.new
 

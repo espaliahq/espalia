@@ -29,7 +29,7 @@ class Operations::OrgGraph::PersonGetTest < ActiveSupport::TestCase
     checkout = result[:memberships].first
     assert_equal({ unit_id: @org[:checkout], unit_name: "Checkout", role: "Tech lead", allocation: 0.5,
                    provider: "espalia", stale: nil }, checkout.except(:since))
-    assert_equal [ "started" ], result[:employment].map { |fact| fact[:fact] }
+    assert_equal %w[level started], result[:employment].map { |fact| fact[:fact] }
     assert_includes result[:history].map { |change| change[:summary] }, "Joined Platform at 50%"
     assert result[:history].all? { |change| change[:learned_at].is_a?(String) && change.key?(:actor) }
   end

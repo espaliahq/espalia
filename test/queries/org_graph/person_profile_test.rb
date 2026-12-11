@@ -37,7 +37,7 @@ class OrgGraph::PersonProfileTest < ActiveSupport::TestCase
 
     facts = profile(@org[:brook]).employment.index_by(&:fact)
 
-    assert_equal %w[title manager site employment started], facts.keys
+    assert_equal %w[title level manager site employment started], facts.keys
     assert_equal [ "Senior Engineer", "espalia", Date.new(2026, 2, 1) ], facts["title"].to_h.values_at(:value, :provider, :since)
     assert_equal "Ada Quill", facts["manager"].value
     assert_equal "Sydney, AU", facts["site"].value
@@ -78,8 +78,9 @@ class OrgGraph::PersonProfileTest < ActiveSupport::TestCase
     assert_equal "Title changed from Engineer to Senior Engineer", retitled.summary
     assert_equal Time.zone.parse("2026-03-10 09:00"), retitled.learned_at
     assert_includes history.map(&:summary), "Joined Checkout as Tech lead at 50%"
-    assert_equal "Started", history.last.summary
-    assert_nil history.last.actor, "the system recorded the start, not a person"
+    assert_equal [ "Level set to 3", "Started" ], history.last(2).map(&:summary).sort,
+                 "one event records both, so neither comes first"
+    assert_equal [ nil, nil ], history.last(2).map(&:actor), "the system recorded the start, not a person"
   end
 
   should "date a move's leaving on the day of the move, not the day before" do

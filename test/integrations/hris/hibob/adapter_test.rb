@@ -1170,15 +1170,6 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         assert_equal [ [ OrgGraph::Events::LevelChanged, "7" ] ], new_events.map { |e| [ e.class, e.data[:level] ] }
       end
 
-      should "leave the person's level column as it was when the level changes" do
-        @people["bob-002"].update_columns(hris_level_ordinal: 3)
-        employees = with_employee("bob-002") { |e| e["humanReadable"]["work"]["customColumns"]["column_test_id"] = "7" }
-
-        build_adapter(employees).sync_people
-
-        assert_equal 3, @people["bob-002"].reload.hris_level_ordinal
-      end
-
       should "record a manager the HRIS no longer names, and clear it on the row" do
         employees = with_employee("bob-001") { |e| e["work"]["reportsTo"] = nil }
         assert @people["bob-001"].reload.manager_id
