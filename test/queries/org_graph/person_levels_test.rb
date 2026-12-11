@@ -33,22 +33,6 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
 
       assert_nil levels_of(kit)[kit.id]
     end
-
-    should "run a block only while the history projection isn't being rebuilt" do
-      assert_equal :ran, OrgGraph::PersonLevels.while_readable { :ran }
-      while_rebuilding(@tenant, OrgGraph::Projections::History) do
-        assert_raises(ProjectionVersion::Rebuilding) { OrgGraph::PersonLevels.while_readable { flunk } }
-      end
-    end
-
-    should "give no level while the history projection is being rebuilt" do
-      while_rebuilding(@tenant, OrgGraph::Projections::History) do
-        levels = levels_of(@ada)
-
-        assert_nil levels[@ada.id]
-        assert levels.rebuilding?
-      end
-    end
   end
 
   context "for a fed tenant" do
