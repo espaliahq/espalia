@@ -74,7 +74,7 @@ The flag never accepts a withdrawal or unassignment for someone who has not left
 - A manager is recorded when the HRIS names one, and cleared only when the HRIS itself recorded none. A withheld or unreadable manager field leaves it alone.
 - A title mapping edited between syncs lands with the next sync's sweep.
 - A command the domain refuses rolls back alone, is logged, and is counted under `errors`; the sweep tries again after the next sync.
-- While a projection the feed reads is rebuilt, every reconcile is refused. A refused reconcile is counted under `retried`, and `OrgGraph::PersonDevelopmentReconcileJob` tries it again each minute until the rebuild ends, for up to an hour. The sweep skips everyone, since the rebuild empties the assignments it picks from, and counts them under `skipped_while_rebuilding`; the next sweep, after the next sync or the daily one, catches them up.
+- While a projection the feed reads is rebuilt, every reconcile is refused. A reconcile an Org Graph change set off is queued as `OrgGraph::PersonDevelopmentReconcileJob`, which tries again about once a minute, 60 times. An HRIS sync counts it under `retried`. The sweep skips everyone, since the rebuild empties the assignments it picks from. It counts them under `skipped_while_rebuilding`. The first sweep after the rebuild, after a sync or the daily one, catches them up.
 
 ## Going back
 
