@@ -423,7 +423,7 @@ wherever the change itself would be. It is refused, too:
 
 - for a change another provider supplied, which belongs in that provider;
 - for a change already changed back;
-- for a change to a unit retired since, which asks for that retirement to be changed back first;
+- for a change to a unit retired since, or a move back beneath a parent retired since, which asks for that retirement to be changed back first, naming the unit;
 - for one a later change to the same fact has overtaken, in any unit it touched, so a
   correction never silently undoes someone else's;
 - for creating or succeeding a unit, which reshape the structure rather than
@@ -466,6 +466,7 @@ It is refused:
   holds its type;
 - for a parent that gave up its structure with a unit retired beneath it in the same change;
 - while the parent is still retired;
+- while a unit the request moved would go back beneath a parent retired apart from it since, named;
 - while anyone whose membership the request ended was away on any day after it ended, even
   after a return, as bringing them back would cover those days;
 - while the history or the structure is rebuilt, as a withdrawal's change back is.
