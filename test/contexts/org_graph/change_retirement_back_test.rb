@@ -801,6 +801,22 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(cause_id, "Checkout's structure can't be matched to its retirement, so the retirement can't be changed back")
     end
 
+    should "change back a retirement written before retirements named their structure, when its unit had none of its own" do
+      cause_id = SecureRandom.uuid_v7
+      unlinked do
+        as_tenant { OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id:).retire_unit(@checkout, effective_on: @retired_on) }
+      end
+      assert_not structure_events.last.data.key?(:withdrawal_id)
+
+      as_tenant do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        assert_nil change_back.group_refusal(cause_id)
+        change_back.change_back_group(cause_id)
+      end
+
+      assert_not as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
+    end
+
     should "bring back a parent before the child retired with it" do
       cause_id = SecureRandom.uuid_v7
       as_tenant do
