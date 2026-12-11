@@ -7,7 +7,7 @@ class Tenant::OrgGraphSettings::LevelProvidersController < ApplicationController
 
   # PATCH /tenant/org_graph/settings/level_providers/:level_id
   def update
-    authorize :org_graph, :edit_structure?
+    authorize :org_graph, :choose_source?
 
     result = Operations::OrgGraph::SetLevelProvider.call(
       context: pundit_user, params: { level_id: params.expect(:level_id), provider: params.expect(:provider), field: params[:field].presence }.compact

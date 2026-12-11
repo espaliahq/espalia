@@ -1,14 +1,14 @@
 # frozen_string_literal: true
 
-# Lets a member change the Org Graph's providers, units and people's facts
-# (#126), unit types included.
+# Lets a member change the Org Graph's units and people's facts (#126), unit
+# types included.
 #
 # Approval is :in_app, as it changes someone's permissions.
 class Operations::OrgGraph::AddEditor < Operations::Base
   include Operations::OrgGraph::EditorSupport
 
   description "Make an active person with an account in this organisation an Org Graph editor, so they may " \
-              "change its providers, units, unit types and people's facts. Admins already may, and only " \
+              "change its units, unit types and people's facts. Admins already may, and only " \
               "admins may add an editor. A person with more than one account is refused " \
               "until the duplicate is settled. Returns the list as org_graph_editors reads it."
   category :write
