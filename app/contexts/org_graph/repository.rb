@@ -43,7 +43,8 @@ class OrgGraph::Repository
   # Each employment status a person's stream records, oldest first, with its
   # event's date: the first day employed for a joining or return, the last for
   # a leaving. The status a person was first recorded with carries only a
-  # leaving date, so nil for any other.
+  # leaving date, so nil for any other. A leaving recorded without one holds the day before the event's own
+  # date, as the history counts it left from that date.
   #
   # @param person_id [String] UUID of the person
   # @return [Array<Array(String, Date)>] [employment_status, date] pairs
@@ -51,7 +52,7 @@ class OrgGraph::Repository
     @event_store.read.stream(EventStreamNaming.person_stream(person_id)).of_type(STATUS_EVENTS).map do |event|
       data = event.data
       case event
-      when OrgGraph::Events::PersonRecorded then [ data[:employment_status], data[:left_on]&.to_date ]
+      when OrgGraph::Events::PersonRecorded then [ data[:employment_status], recorded_status_date(data) ]
       when OrgGraph::Events::PersonLeft then [ "left", data[:effective_on].to_date ]
       else [ "employed", data[:effective_on].to_date ]
       end
@@ -149,6 +150,12 @@ class OrgGraph::Repository
   end
 
   private
+
+  def recorded_status_date(data)
+    return data[:left_on].to_date if data[:left_on]
+
+    data[:effective_on].to_date - 1 if data[:employment_status] == "left"
+  end
 
   attr_reader :structure_cache
 
