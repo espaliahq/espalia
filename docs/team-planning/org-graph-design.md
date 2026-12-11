@@ -1089,9 +1089,10 @@ result for each kind of id separately.
   leaving date. "Never" is allowed.
   - The period and the schedule switch are events on the tenant's `TenantSettings` stream
     (`RetentionPeriodSet`, `ScheduledForgettingEnabled`, `ScheduledForgettingDisabled`),
-    projected to `tenant_retention_settings`. A run reads only that row. A tenant with no row
-    reads as seven years, schedule off. Nil means never. `PersonForgotten` records the period
-    that chose each person.
+    projected to `tenant_retention_settings`. A run reads its settings from that row, and holds
+    the stream's lock shared for each erase, so a settings change waits for it. A tenant with
+    no row reads as seven years, schedule off. Nil means never. `PersonForgotten` records the
+    tenant's period at the time of the erase.
   - Only a tenant admin may change it, through `Operations::Tenants::UpdateRetentionPeriod`.
     An Org Graph editor may not. How long to keep a leaver is the organisation's
     data-protection decision, not a change to its structure.
