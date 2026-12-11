@@ -41,7 +41,6 @@ class Operations::OrgGraph::MoveUnit < Operations::Base
     return move_across_structures unless conversion_option.empty?
 
     unit = live_unit!(:unit_id)
-    held_by_espalia!(unit)
     parent = params[:parent_id] && live_unit!(:parent_id)
     on = effective_on
     refusing_as_parameter_errors do

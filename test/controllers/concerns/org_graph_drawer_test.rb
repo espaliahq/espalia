@@ -38,6 +38,13 @@ class OrgGraphDrawerTest < ActiveSupport::TestCase
       assert_equal [ [ "/drawer?on=", { status: :see_other, flash: { drawer_alert: "HiBob supplies this unit" } } ] ], drawer.redirects
     end
 
+    should "keep a provider's label it was already given" do
+      drawer = host
+      drawer.send(:write, notice: "Saved.", status: :see_other) { raise "HiBob supplies Engineering; change it there" }
+
+      assert_equal "HiBob supplies Engineering; change it there", drawer.redirects.sole.last.dig(:flash, :drawer_alert)
+    end
+
     should "come back with the reason for each refusal the aggregate raises by its own class" do
       [ OrgGraph::ProviderRefused.new("hibob supplies this unit"),
         OrgGraph::StructureAggregate::UnitUnavailable.new("Platform is retired"),
