@@ -51,11 +51,42 @@ class Tenant::OrgGraphSettingsControllerTest < ActionDispatch::IntegrationTest
   context "as an Org Graph editor" do
     setup { sign_in @editor_user }
 
-    should "be turned away, as the screen is for admins" do
+    should "see the unit types and freshness in the app's own layout, and none of an admin's panels" do
       get tenant_org_graph_settings_path
 
-      assert_redirected_to root_path
-      assert_equal "You are not authorized to perform this action.", flash[:alert]
+      assert_response :success
+      assert_select "aside[aria-label='Tenant administration sections']", count: 0
+      assert_select "#org-graph-levels"
+      assert_select "#org-graph-freshness"
+      %w[sources handover editors forgetting].each { assert_select "#org-graph-#{it}", count: 0 }
+      assert_not_includes response.body, "Tenant admins only"
+    end
+  end
+
+  context "as a unit owner or a manager who isn't an editor" do
+    should "be turned away" do
+      owner_user = create(:user)
+      manager_user = create(:user)
+      ActsAsTenant.with_tenant(@tenant) do
+        owner = create(:person, tenant: @tenant, name: "Olu Owner")
+        create(:tenant_user, tenant: @tenant, user: owner_user, person: owner, role: :member)
+        manager = create(:person, tenant: @tenant, name: "Mags Manager")
+        create(:tenant_user, tenant: @tenant, user: manager_user, person: manager, role: :member)
+        create(:person, tenant: @tenant, manager:)
+        structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        level_id = SecureRandom.uuid_v7
+        unit_id = SecureRandom.uuid_v7
+        structure.define_taxonomy([ { level_id:, name: "Team" } ], effective_on: Date.current)
+        structure.create_unit(unit_id, "Payments", level_id:, effective_on: Date.current)
+        structure.add_unit_owner(unit_id, owner.id, effective_on: Date.current)
+      end
+
+      [ owner_user, manager_user ].each do |user|
+        sign_in user
+        get tenant_org_graph_settings_path
+
+        assert_redirected_to root_path
+      end
     end
   end
 

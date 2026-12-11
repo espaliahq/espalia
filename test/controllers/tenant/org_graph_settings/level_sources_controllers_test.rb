@@ -123,6 +123,21 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
 
       assert_redirected_to root_path
     end
+
+    should "see each level on Settings with no field picker and no way to hold it in Espalia" do
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                         .set_level_provider(@tribe_id, "hibob", field: TEAM.id, effective_on: Date.current)
+      end
+
+      Hris::BaseAdapter.stub(:for, @adapter) { get tenant_org_graph_settings_path }
+
+      assert_response :success
+      assert_select "#org-graph-level-#{@tribe_id}", text: /Tribe/
+      assert_select "#org-graph-levels turbo-frame", count: 0
+      assert_select "#org-graph-level-espalia-#{@tribe_id}", count: 0
+      assert_select "#org-graph-level-#{@squad_id}", text: /handover/, count: 0
+    end
   end
 
   context "as a member" do

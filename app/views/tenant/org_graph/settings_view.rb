@@ -1,60 +1,74 @@
 # frozen_string_literal: true
 
 # The Org Graph's settings (#126): where its facts and levels come from, on
-# the left, and who may change it, on the right. Stacked on a phone.
+# the left, and who may change it, on the right. Stacked on a phone. An
+# editor sees the unit types and freshness; the sources, the HRIS pickers, the
+# handover, the editors and forgetting are an admin's
+# ([#781](https://github.com/espaliahq/espalia/issues/781)).
 class Views::Tenant::OrgGraph::SettingsView < Views::Base
   # @param sources [Hash] as Operations::OrgGraph::Sources returns it
-  # @param editors [Hash] as Operations::OrgGraph::Editors returns it
+  # @param editors [Hash, nil] as Operations::OrgGraph::Editors returns it; nil for an editor
   # @param editor_candidates [Array<Person>]
   # @param can_edit_taxonomy [Boolean] whether the viewer may add and move levels
   # @param forgetting_key_set [Boolean] whether this server holds the key forgetting needs
+  # @param viewer [OrgGraphPolicy::Viewer] whose rights pick the shell and the panels
   # @param user [User]
   # @param current_tenant [Tenant]
   # @param tenants [Array<Tenant>]
-  def initialize(sources:, editors:, editor_candidates:, forgetting_key_set:, can_edit_taxonomy: false, user:, current_tenant:, tenants: [])
+  def initialize(sources:, editors:, editor_candidates:, forgetting_key_set:, can_edit_taxonomy: false, viewer:, user:, current_tenant:,
+                 tenants: [])
     @sources = sources
     @editors = editors
     @editor_candidates = editor_candidates
     @forgetting_key_set = forgetting_key_set
     @can_edit_taxonomy = can_edit_taxonomy
+    @viewer = viewer
     @user = user
     @current_tenant = current_tenant
     @tenants = tenants
   end
 
   def view_template
-    render Components::Shell::TenantAdminLayout.new(
-      active_section: :org_graph, user: @user, current_tenant: @current_tenant, tenants: @tenants
-    ) do
+    render Views::Tenant::OrgGraph::Shell.new(viewer: @viewer, user: @user, current_tenant: @current_tenant, tenants: @tenants) do
       a(href: tenant_org_graph_path, class: "text-sm text-muted hover:text-default transition-colors") { "← Org Graph" }
       h1(class: "mt-2 text-2xl font-bold text-default") { "Org Graph settings" }
       p(class: "mt-1 text-sm text-muted") do
-        "Where the Org Graph's facts come from, how long it keeps them, and who may change it. Tenant admins only."
+        "Where the Org Graph's facts come from, how long it keeps them, and who may change it."
       end
 
       div(class: "mt-6 grid gap-6 lg:grid-cols-3") do
-        div(class: "lg:col-span-2 space-y-6 min-w-0") do
-          render Views::Tenant::OrgGraph::Settings::SourcesPanel.new(hris: @sources[:hris], facts: @sources[:facts])
-          render Views::Tenant::OrgGraph::Settings::LevelsPanel.new(
-            hris: @sources[:hris], levels: @sources[:levels], can_edit_taxonomy: @can_edit_taxonomy
-          )
-          render Views::Tenant::OrgGraph::Settings::HandoverPanel.new(hris: @sources[:hris], levels: @sources[:levels])
-          Array(@sources[:structures]).each do |structure|
-            render Views::Tenant::OrgGraph::Settings::LevelsPanel.new(
-              hris: @sources[:hris], levels: structure[:levels], can_edit_taxonomy: @can_edit_taxonomy,
-              structure: structure.slice(:unit_id, :name)
-            )
-          end
-        end
-        div(class: "space-y-6 min-w-0") do
-          render Views::Tenant::OrgGraph::Settings::EditorsPanel.new(editors: @editors, candidates: @editor_candidates)
-          render Views::Tenant::OrgGraph::Settings::FreshnessPanel.new(freshness: @sources[:freshness])
-          render Views::Tenant::OrgGraph::Settings::ForgettingPanel.new(
-            settings: TenantRetentionSetting.for(@current_tenant),
-            key_set: @forgetting_key_set
-          )
-        end
+        div(class: "lg:col-span-2 space-y-6 min-w-0") { left_column }
+        div(class: "space-y-6 min-w-0") { right_column }
       end
     end
+  end
+
+  private
+
+  def admin? = @viewer.admin?
+
+  def left_column
+    render Views::Tenant::OrgGraph::Settings::SourcesPanel.new(hris: @sources[:hris], facts: @sources[:facts]) if admin?
+    render Views::Tenant::OrgGraph::Settings::LevelsPanel.new(
+      hris: @sources[:hris], levels: @sources[:levels], can_edit_taxonomy: @can_edit_taxonomy, can_choose_source: admin?
+    )
+    render Views::Tenant::OrgGraph::Settings::HandoverPanel.new(hris: @sources[:hris], levels: @sources[:levels]) if admin?
+    Array(@sources[:structures]).each do |structure|
+      render Views::Tenant::OrgGraph::Settings::LevelsPanel.new(
+        hris: @sources[:hris], levels: structure[:levels], can_edit_taxonomy: @can_edit_taxonomy,
+        structure: structure.slice(:unit_id, :name)
+      )
+    end
+  end
+
+  def right_column
+    render Views::Tenant::OrgGraph::Settings::EditorsPanel.new(editors: @editors, candidates: @editor_candidates) if admin?
+    render Views::Tenant::OrgGraph::Settings::FreshnessPanel.new(freshness: @sources[:freshness])
+    return unless admin?
+
+    render Views::Tenant::OrgGraph::Settings::ForgettingPanel.new(
+      settings: TenantRetentionSetting.for(@current_tenant),
+      key_set: @forgetting_key_set
+    )
   end
 end

@@ -4,7 +4,9 @@
 # can sit. An admin ticks the types each one can sit under, and whether it can
 # sit at the top. An empty type can be read from an HRIS field, or handed back
 # to Espalia, here; one that holds units changes hands through the handover.
-# An admin adds a type, and removes one Sources says can go today.
+# An admin adds a type, and removes one Sources says can go today. An editor
+# does the same, but sees no HRIS picker and can't hand a type back, as
+# choosing a source is an admin's.
 #
 # A unit with a structure of its own ([#494](https://github.com/espaliahq/espalia/issues/494)) gets a panel of its own, whose
 # writes name that unit. Its types are Espalia's, so it has no HRIS pickers.
@@ -33,12 +35,15 @@ class Views::Tenant::OrgGraph::Settings::LevelsPanel < Views::Base
   # @param can_edit_taxonomy [Boolean] whether the viewer may add and remove unit types, and set where each can sit
   # @param structure [Hash, nil] `{ unit_id, name }` of the unit whose own structure this is; nil for the top one
   # @param on_structure_page [Boolean] whether its writes land back on the structure's own page, not Settings
-  def initialize(hris:, levels:, can_edit_taxonomy: false, structure: nil, on_structure_page: false)
+  # @param can_choose_source [Boolean] whether the viewer may pick a type's HRIS field or hand it back to Espalia
+  def initialize(hris:, levels:, can_edit_taxonomy: false, structure: nil, on_structure_page: false,
+                 can_choose_source: false)
     @hris = hris
     @levels = levels
     @can_edit_taxonomy = can_edit_taxonomy
     @structure = structure
     @on_structure_page = on_structure_page
+    @can_choose_source = can_choose_source
   end
 
   # @param structure_unit_id [String, nil]
@@ -71,7 +76,9 @@ class Views::Tenant::OrgGraph::Settings::LevelsPanel < Views::Base
   end
 
   # An own structure's types are Espalia's, so they have no HRIS field.
-  def connected? = @structure.nil? && @hris[:connected]
+  def connected? = choosing_source? && @hris[:connected]
+
+  def choosing_source? = @structure.nil? && @can_choose_source
 
   def top_words = @structure ? words("can_sit_directly_under", unit: @structure[:name]) : words("can_sit_at_the_top")
 
@@ -100,7 +107,7 @@ class Views::Tenant::OrgGraph::Settings::LevelsPanel < Views::Base
           p(class: "text-sm text-muted") { summary(level) }
         end
         div(id: "org-graph-level-actions-#{level[:id]}", class: "flex shrink-0 items-center gap-2") do
-          hand_back_form(level) if @structure.nil? && level[:live_units].zero? && level[:provider] != ESPALIA
+          hand_back_form(level) if choosing_source? && level[:live_units].zero? && level[:provider] != ESPALIA
           level_menu(level) if @can_edit_taxonomy && level[:removable]
         end
       end
