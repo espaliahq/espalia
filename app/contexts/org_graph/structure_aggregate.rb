@@ -634,23 +634,7 @@ class OrgGraph::StructureAggregate
   # @param defined_by_id [String, nil]
   # @raise [ArgumentError, RuntimeError] naming what doesn't fit
   def change_withdrawal_back(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id: nil)
-    unit = live_unit!(unit_id)
-    raise "#{unit.name} already has its own structure" if @structures.key?(unit.unit_id)
-
-    levels = declared_levels(levels, nil, home: unit.unit_id)
-    governed = governed_by(unit.unit_id)
-    ensure_all_espalia!(governed, unit)
-    kind_of = restored_kinds!(governed, kinds, unit)
-    effective_on = structure_dated!(unit, governed, effective_on)
-    into = OrgGraph::Taxonomy.new(levels.map { it.slice(:level_id, :name, :parent_level_ids, :top) })
-    ensure_restorable!(governed, kind_of, into:, label: "#{unit.name}'s structure") do |parent_id|
-      parent_id == unit.unit_id ? nil : parent_id
-    end
-    apply(OrgGraph::Events::TaxonomyDefined.new(data: {
-      levels:, previous_levels: [], structure_unit_id: unit.unit_id, copied_from: nil,
-      conversion: restored_conversion(governed, kind_of), effective_on:, defined_by_id:, changed_back_id:
-    }))
-    restore_kinds(governed, kinds, effective_on, defined_by_id)
+    declare_withdrawn_again(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id:)
   end
 
   # Changes back a move between structures: the unit goes back beneath its
@@ -741,8 +725,8 @@ class OrgGraph::StructureAggregate
     }))
     return unless withdrawal_id
 
-    change_withdrawal_back(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,
-                                         defined_by_id: reinstated_by_id)
+    declare_withdrawn_again(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,
+                                          defined_by_id: reinstated_by_id, withdrawn_on: @structure_timelines.dig(unit.unit_id, -1, 0))
   end
 
   # States that the successors carry on from the predecessors: a split, a
@@ -1177,13 +1161,36 @@ class OrgGraph::StructureAggregate
     end.tap { ensure_every_kind_can_sit!(it) }
   end
 
-  # A structure changes on a day no later than today, and no earlier than its
-  # own last change, the declaring unit's last change of type, or the last
-  # change to any unit it governs: a unit's arrival, move or change of type,
-  # or the end of one that sat beneath.
-  def structure_dated!(unit, governed, effective_on)
+  # A retirement dated after today withdrew its structure on that day, so
+  # changing it back declares the structure again on that day, and only that.
+  def declare_withdrawn_again(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id:, withdrawn_on: nil)
+    unit = live_unit!(unit_id)
+    raise "#{unit.name} already has its own structure" if @structures.key?(unit.unit_id)
+
+    levels = declared_levels(levels, nil, home: unit.unit_id)
+    governed = governed_by(unit.unit_id)
+    ensure_all_espalia!(governed, unit)
+    kind_of = restored_kinds!(governed, kinds, unit)
+    effective_on = structure_dated!(unit, governed, effective_on, withdrawn_on:)
+    into = OrgGraph::Taxonomy.new(levels.map { it.slice(:level_id, :name, :parent_level_ids, :top) })
+    ensure_restorable!(governed, kind_of, into:, label: "#{unit.name}'s structure") do |parent_id|
+      parent_id == unit.unit_id ? nil : parent_id
+    end
+    apply(OrgGraph::Events::TaxonomyDefined.new(data: {
+      levels:, previous_levels: [], structure_unit_id: unit.unit_id, copied_from: nil,
+      conversion: restored_conversion(governed, kind_of), effective_on:, defined_by_id:, changed_back_id:
+    }))
+    restore_kinds(governed, kinds, effective_on, defined_by_id)
+  end
+
+  # A structure changes on a day no later than today, unless it is the day a
+  # withdrawal took that is going back. It changes no earlier than its own
+  # last change, the declaring unit's last change of type, or the last change
+  # to any unit it governs: a unit's arrival, move or change of type, or the
+  # end of one that sat beneath.
+  def structure_dated!(unit, governed, effective_on, withdrawn_on: nil)
     on = iso_date(effective_on)
-    raise "A structure can't change after today. Date it today or earlier" if on > today
+    raise "A structure can't change after today. Date it today or earlier" if on > today && on != withdrawn_on
     raise "#{unit.name} was created on #{unit.created_on}, so date this then or later" if on < unit.created_on
     if (last = @structure_changed_on[unit.unit_id]) && on < last
       raise "#{unit.name}'s structure last changed on #{last}, so date this then or later"

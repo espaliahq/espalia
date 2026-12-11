@@ -62,6 +62,49 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_equal withdrawal.event_id, reinstated.unpublished_events.to_a.last.data[:changed_back_id]
   end
 
+  should "declare the structure a retirement dated after today withdrew again, on that same date" do
+    declare_group(@checkout)
+    tomorrow = @today + 1
+    retirement_id = retire(@checkout, on: tomorrow)
+    withdrawal = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    assert_equal tomorrow.iso8601, withdrawal.data[:effective_on]
+
+    reinstated = change_back(@checkout, retirement_id, on: tomorrow, levels: withdrawal.data[:previous_levels],
+                                                       withdrawal_id: withdrawal.event_id)
+
+    assert_not reinstated.unit(@checkout).retired
+    assert_equal [ @group ], reinstated.declared_structures.fetch(@checkout).kinds.map(&:id)
+  end
+
+  should "change back a retirement dated after today on the page and in the write alike" do
+    declare_group(@checkout)
+    retire(@checkout, on: @today + 1)
+    cause_id = latest_cause(@checkout)
+
+    as_tenant do
+      change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+      assert_nil change_back.group_refusal(cause_id)
+      change_back.change_back_group(cause_id)
+    end
+
+    assert_not as_tenant { OrgGraph::Repository.new.load_structure.unit(@checkout).retired }
+  end
+
+  should "still refuse to change a withdrawal back after today on its own" do
+    declare_group(@checkout)
+    as_tenant { @admin.withdraw_structure(@checkout, conversion: {}, effective_on: @today) }
+    withdrawal = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+
+    assert_refused("A structure can't change after today. Date it today or earlier") do
+      as_tenant do
+        OrgGraph::Repository.new.load_structure.change_withdrawal_back(
+          @checkout, levels: withdrawal.data[:previous_levels], kinds: {}, changed_back_id: withdrawal.event_id,
+                     effective_on: @today + 1
+        )
+      end
+    end
+  end
+
   should "name the structure it withdrew, and refuse any other withdrawal" do
     as_tenant do
       @admin.declare_structure(@checkout, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
