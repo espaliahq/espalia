@@ -79,7 +79,7 @@ class Operations::OrgGraph::TaxonomyWritesTest < ActiveSupport::TestCase
     should "leave the taxonomy to a tenant admin or an Org Graph editor, naming no type to anyone else" do
       [ "Guild", "squad" ].each do |name|
         error = assert_raises(Pundit::NotAuthorizedError) { call(Operations::OrgGraph::AddLevel, as: @member, name:) }
-        assert_equal "Only a tenant admin or an Org Graph editor can change the organisation's structure", error.message
+        assert_equal OrgGraph::Authorization::UNITS_REFUSAL, error.message
       end
       assert_equal %w[Department Team Squad], level_names
 
@@ -159,7 +159,7 @@ class Operations::OrgGraph::TaxonomyWritesTest < ActiveSupport::TestCase
       error = assert_raises(Pundit::NotAuthorizedError) do
         call(Operations::OrgGraph::SetKindParents, as: @member, level_id: @guild, parent_ids: [], top: true)
       end
-      assert_equal "Only a tenant admin or an Org Graph editor can change the organisation's structure", error.message
+      assert_equal OrgGraph::Authorization::UNITS_REFUSAL, error.message
 
       call(Operations::OrgGraph::SetKindParents, as: @editor, level_id: @guild, parent_ids: [], top: true)
       assert_equal [ [], true ], kind_rules(@guild)
@@ -321,7 +321,7 @@ class Operations::OrgGraph::TaxonomyWritesTest < ActiveSupport::TestCase
 
     should "leave the taxonomy to a tenant admin or an Org Graph editor" do
       error = assert_raises(Pundit::NotAuthorizedError) { call(Operations::OrgGraph::RemoveLevel, as: @member, level_id: @guild) }
-      assert_equal "Only a tenant admin or an Org Graph editor can change the organisation's structure", error.message
+      assert_equal OrgGraph::Authorization::UNITS_REFUSAL, error.message
       assert_includes level_names, "Guild"
 
       call(Operations::OrgGraph::RemoveLevel, as: @editor, level_id: @guild)

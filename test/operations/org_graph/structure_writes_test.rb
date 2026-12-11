@@ -42,6 +42,40 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
     end
   end
 
+  # Callers with no membership here, though each holds a right that would pass the Units view.
+  def outsiders
+    editor = AuthorizationContext.new(user: create(:user), tenant_user: nil, person: nil)
+    editor.define_singleton_method(:org_graph_editor?) { true }
+    [ AuthorizationContext.new(user: create(:user, global_admin: true), tenant_user: nil, person: nil), editor ]
+  end
+
+  # A live id, a retired one and one that names nothing.
+  def unit_ids_of_each_kind
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                       .retire_unit(@org[:payments], effective_on: Date.current.iso8601)
+    end
+    [ @org[:platform], @org[:payments], SecureRandom.uuid_v7 ]
+  end
+
+  should "refuse someone who isn't a member of the tenant a type, as before, whatever right their context claims" do
+    outsiders.each do |outsider|
+      error = assert_raises(Pundit::NotAuthorizedError) do
+        ActsAsTenant.with_tenant(@tenant) { Operations::OrgGraph::AddLevel.call(context: outsider, params: { name: "Pod" }) }
+      end
+      assert_equal :show?, error.query
+    end
+    assert_not ActsAsTenant.with_tenant(@tenant) { OrgTaxonomyLevel.top_structure.exists?(name: "Pod") }
+  end
+
+  should "refuse a member who can't open the Units view alike for a live, a retired and an unknown structure" do
+    messages = unit_ids_of_each_kind.map do |structure_unit_id|
+      assert_raises(OrgGraph::Authorization::Refused) { call(Operations::OrgGraph::AddLevel, as: @member, name: "Pod", structure_unit_id:) }.message
+    end
+
+    assert_equal [ OrgGraph::Authorization::UNITS_REFUSAL ], messages.uniq
+  end
+
   def level_of(unit) = ActsAsTenant.with_tenant(@tenant) { OrgUnit.find(@org[unit]).level_id }
 
   def move_in(as: @admin, conversion: { @org[:team] => @stream })
@@ -115,7 +149,7 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
     should "refuse a unit's structure to someone with no rights over the unit" do
       error = assert_raises(Pundit::NotAuthorizedError) { declare(as: @member) }
 
-      assert_equal "You can change Checkout's structure if you own Checkout or a unit above it, have such an owner below you in your reporting line, or are an Org Graph editor", error.message
+      assert_equal OrgGraph::Authorization::UNITS_REFUSAL, error.message
       assert_equal @org[:squad], level_of(:payments)
     end
   end
@@ -165,7 +199,22 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
       error = assert_raises(Pundit::NotAuthorizedError) do
         call(Operations::OrgGraph::AddLevel, as: @member, name: "Pod", structure_unit_id: @org[:checkout])
       end
-      assert_equal "You can change Checkout's structure if you own Checkout or a unit above it, have such an owner below you in your reporting line, or are an Org Graph editor", error.message
+      assert_equal OrgGraph::Authorization::UNITS_REFUSAL, error.message
+    end
+
+    should "name Checkout's structure to an owner of another unit, whom the Units view admits" do
+      owner = ActsAsTenant.with_tenant(@tenant) do
+        create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant)).tap do |tenant_user|
+          OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                           .add_unit_owner(@org[:platform], tenant_user.person.id, effective_on: "2026-01-05")
+        end
+      end
+      named = OrgGraph::Authorization.structure_refusal(ActsAsTenant.with_tenant(@tenant) { OrgUnit.find(@org[:checkout]) })
+
+      [ -> { declare(as: owner) },
+        -> { call(Operations::OrgGraph::AddLevel, as: owner, name: "Pod", parent_ids: [ @lane ], structure_unit_id: @org[:checkout]) } ]
+        .each { |write| assert_equal named, assert_raises(OrgGraph::Authorization::Refused) { write.call }.message }
+      assert_equal %w[Stream Lane], ActsAsTenant.with_tenant(@tenant) { OrgTaxonomyLevel.in_structure(@org[:checkout]).pluck(:name) }
     end
 
     should "refuse Checkout's owner a type from the organisation's or another unit's structure, writing nothing" do

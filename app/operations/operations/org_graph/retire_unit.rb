@@ -22,6 +22,7 @@ class Operations::OrgGraph::RetireUnit < Operations::Base
   # @return [Hash] `{ unit_id, memberships_ended, effective_on }`; the count leaves out leavers
   def perform
     unit = live_unit!(:unit_id)
+    structure_handler.check_unit!(unit.id)
     held_by_espalia!(unit)
     without_live_children!(unit)
     ended = active_memberships(unit).count
