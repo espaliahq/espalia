@@ -5,6 +5,7 @@ require_relative "../../support/rebuild_lock"
 
 class OrgGraph::PersonDevelopmentFeedTest < ActiveSupport::TestCase
   include RebuildLock
+  include ActiveJob::TestHelper
 
   HIBOB = { provider: "hibob", effective_on: "2026-02-01" }.freeze
 
@@ -254,6 +255,58 @@ class OrgGraph::PersonDevelopmentFeedTest < ActiveSupport::TestCase
 
       assert_equal({ errors: 1 }, counts)
       as_tenant { assert_equal "6", OrgGraph::Repository.new.load_person(@ada.id).fact(:level) }
+    end
+
+    should "bring a manager change made during a rebuild to the stream once the rebuild ends" do
+      reconcile(@ada)
+      bea = as_tenant { create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-bea") }
+      as_tenant { @people.record_person(bea.id, **HIBOB, employment_status: "employed") }
+
+      counts = while_rebuilding(@tenant, PersonDevelopment::Projections::CurrentAssessment) do
+        OrgGraph::SyncHandlers::PersonDevelopmentFeed.tally do
+          as_tenant { @people.change_manager(@ada.id, bea.id, provider: "hibob", effective_on: "2026-03-01") }
+        end.tap do
+          assert_enqueued_jobs(1, only: OrgGraph::PersonDevelopmentReconcileJob) { perform_enqueued_jobs }
+        end
+      end
+      assert_equal({ retried: 1 }, counts)
+      assert_equal @lead.id, held(@ada).manager_id
+
+      replay(@tenant, PersonDevelopment::Projections::CurrentAssessment)
+      perform_enqueued_jobs
+
+      assert_equal bea.id, held(@ada).manager_id
+      assert_no_enqueued_jobs
+    end
+
+    should "report a reconcile it could not queue during a rebuild, without failing the Org Graph write" do
+      refuse = ->(*) { raise ActiveJob::EnqueueError, "the queue is down" }
+
+      reports = capture_error_reports(ActiveJob::EnqueueError) do
+        OrgGraph::PersonDevelopmentReconcileJob.queue_adapter.stub(:enqueue, refuse) do
+          while_rebuilding(@tenant, PersonDevelopment::Projections::CurrentAssessment) do
+            as_tenant { @people.change_level(@ada.id, "6", **HIBOB) }
+          end
+        end
+      end
+
+      assert_equal [ "the queue is down" ], reports.map { it.error.message }
+      as_tenant { assert_equal "6", OrgGraph::Repository.new.load_person(@ada.id).fact(:level) }
+    end
+
+    should "report a reconcile still refused after its last try, and enqueue no more" do
+      job = OrgGraph::PersonDevelopmentReconcileJob.new(@tenant, @ada.id)
+      job.exception_executions = { "[ProjectionVersion::Rebuilding]" => OrgGraph::PersonDevelopmentReconcileJob::RETRY_ATTEMPTS - 1 }
+      reported = []
+      subscriber = Object.new.tap { |s| s.define_singleton_method(:report) { |error, **| reported << error } }
+      Rails.error.subscribe(subscriber)
+
+      while_rebuilding(@tenant, PersonDevelopment::Projections::CurrentAssessment) { job.perform_now }
+
+      assert_equal [ ProjectionVersion::Rebuilding ], reported.map(&:class)
+      assert_no_enqueued_jobs
+    ensure
+      Rails.error.unsubscribe(subscriber)
     end
   end
 

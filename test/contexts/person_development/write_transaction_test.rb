@@ -96,14 +96,16 @@ class PersonDevelopment::WriteTransactionTest < ActiveSupport::TestCase
     assert_empty ManagerAssessmentDelegation.where(person_id: @person.id)
   end
 
-  should "store the write and project it, without waiting, while every projection it feeds is rebuilt" do
+  should "refuse the write at once, storing nothing, while a projection it feeds is rebuilt" do
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    while_rebuilding(@tenant, *PINGING) { delegate }
+    error = assert_raises(ProjectionVersion::Rebuilding) do
+      while_rebuilding(@tenant, *PINGING) { delegate }
+    end
 
     assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 5
-
-    assert_equal 1, delegation_events.size
-    assert_equal 1, ManagerAssessmentDelegation.where(person_id: @person.id).count
+    assert_equal "This assessment is being rebuilt; try again in a minute.", error.message
+    assert_empty delegation_events
+    assert_empty ManagerAssessmentDelegation.where(person_id: @person.id)
   end
 
   private

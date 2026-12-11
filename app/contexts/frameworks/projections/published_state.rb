@@ -116,6 +116,52 @@ class Frameworks::Projections::PublishedState
     end
   end
 
+  # Deletes the rows one framework's stream wrote, so a per-stream rebuild
+  # can replay that stream alone.
+  #
+  # @param tenant [Tenant]
+  # @param framework_id [String]
+  def self.reset_stream!(tenant:, framework_id:, **)
+    ActsAsTenant.with_tenant(tenant) do
+      FrameworkState::Collaborator.where(tenant_id: tenant.id, framework_id:).delete_all
+      FrameworkState::MigrationMapping.where(tenant_id: tenant.id, framework_id:).delete_all
+      FrameworkState::Framework.where(tenant_id: tenant.id, framework_id:).destroy_all
+    end
+  end
+
+  STREAM_MODELS = [ FrameworkState::Collaborator, FrameworkState::MigrationMapping, FrameworkState::Framework ].freeze
+  private_constant :STREAM_MODELS
+
+  # The framework streams whose rows no event backs.
+  #
+  # @param tenant [Tenant]
+  # @return [Array<Hash>] each a framework_id
+  def self.unbacked_streams(tenant:, **)
+    ActsAsTenant.with_tenant(tenant) do
+      STREAM_MODELS.flat_map { unbacked(it, tenant).distinct.pluck(:framework_id) }.uniq.map { { framework_id: it } }
+    end
+  end
+
+  # Deletes one framework stream's rows no event backs, as {.reset!} would.
+  # Call it holding the stream's rebuild lock, so no write to it is under way.
+  #
+  # @param tenant [Tenant]
+  # @param framework_id [String]
+  def self.reset_unbacked!(tenant:, framework_id:)
+    ActsAsTenant.with_tenant(tenant) do
+      STREAM_MODELS.each do |model|
+        rows = unbacked(model, tenant).where(framework_id:)
+        model == FrameworkState::Framework ? rows.destroy_all : rows.delete_all
+      end
+    end
+  end
+
+  def self.unbacked(model, tenant)
+    backed = Projections::Replayer.backed_sql(self, tenant, ids: { framework_id: "#{model.quoted_table_name}.framework_id" })
+    model.where(tenant_id: tenant.id).where.not(backed)
+  end
+  private_class_method :unbacked
+
   # @param event [RubyEventStore::Event]
   def call(event)
     with_tenant(event) do
