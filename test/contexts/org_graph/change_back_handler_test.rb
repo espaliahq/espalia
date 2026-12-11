@@ -93,6 +93,21 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     assert_equal "UnitRetired", latest(@payments).event_type
   end
 
+  should "refuse a move back beneath a parent retired since, on the page and in the write, naming the parent" do
+    as_tenant do
+      @structure.move_unit(@payments, @engineering, effective_on: "2026-02-01")
+      @structure.move_unit(@payments, nil, effective_on: "2026-02-01")
+    end
+    moved_out = latest(@payments)
+    as_tenant { @structure.retire_unit(@engineering, effective_on: "2026-02-01") }
+    refusal = "Engineering is retired, so change its retirement back first"
+
+    assert_equal refusal, as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).refusal(moved_out) }
+    assert_raises(RuntimeError, match: refusal) { change_back(moved_out) }
+    assert_not moved_out.reload.changed_back?
+    assert_nil as_tenant { OrgUnit.find(@payments) }.parent_id
+  end
+
   should "restore a membership's earlier terms, or the membership itself once ended" do
     as_tenant do
       @handler.set_membership(@ada.id, @payments, **ESPALIA, allocation: 1.0)
