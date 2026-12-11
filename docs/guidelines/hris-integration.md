@@ -151,6 +151,38 @@ A sync runs for a while, and a mapping can change underneath it. The adapter sta
 
 The base adapter caches the catalogue per tenant and HRIS account for an hour (`FIELD_CATALOGUE_TTL`), as plain hashes under a key that names `Hris::Field::SHAPE`, so a deploy that changes the shape never reads an old entry; providers implement only the uncached `fetch_field_catalogue`. **An HRIS failure raises** (the client's `Errors::*`, or `Errors::UnexpectedResponseError` for a body of the wrong shape) **and caches nothing**, so a caller never mistakes an outage for a tenant with no fields. HiBob documents the named lists as an array of `{ name, items }`; the adapter also reads an object keyed by list name, and a list's entries under `values` when it has no `items`, since no live response has confirmed the shape yet. A list with neither array raises. Test with `test/fixtures/files/hibob/people_fields_response.json` and `named_lists_response.json`; the test environment's null cache store means a caching test swaps in a `MemoryStore`.
 
+## Which fields a sync asks for
+
+Every HiBob people search asks for this fixed set, `Hris::Hibob::Client::BASE_FIELDS`, and nothing else unless an admin chose it:
+
+```text
+root.id
+root.email
+root.firstName
+root.surname
+root.displayName
+root.isActive
+work.title
+work.department
+work.reportsTo
+work.site
+work.startDate
+work.isManager
+payroll.employment.fte
+payroll.employment.type
+internal.terminationDate
+```
+
+The code chooses these, so the rule below doesn't apply to them. `client_test.rb` reads the block above and fails when the constant differs, so a new base field means editing both, on purpose. Give HiBob's service user what this set and the work section need and nothing more: the two `payroll.employment` fields are the only payroll fields a sync reads, and it reads no personal field beyond the names and address above.
+
+An admin's choices are the level field (`HrisConfig#level_field_id`), each fact's fields (`OrgFactProvider.fields_for`) and each mirrored structure level's field (`OrgTaxonomyLevel#provider_field`). A choice joins the search only when the catalogue lists it with category `work` and a type in `Hris::Field::SELECTABLE_FIELD_TYPES`, the test `Hris::Field#selectable?` makes. Every write that stores a choice, and the field preview, refuses one that fails (`Hris::SelectableField#selectable_field!`). The field pickers on the HRIS page and on Org Graph Settings list only fields that pass, plus the stored one when it fails, marked *left out by the sync*. Saving the connection checks only a newly chosen level field. A field stored before the rule, or one HiBob has since moved or dropped, is checked again on every sync by `Hris::StoredFieldCheck`, before anyone's record is read:
+
+- **A field that fails is left out of the request.** Its level, fact or structure level stays as it was, and everything else syncs. A site travels with its country, so a country field left out leaves a recorded person's site uncompared too, and records a newcomer with the site and no country. The adapter passes the facts with a part left out as `sync_person`'s `withheld:`, and the handler decides under the person's lock whether they are recorded.
+- **Each one left out is a `refused_field` sync issue**, naming the setting, the field's id and its label, never a value. The HRIS page lists them under *Fields the sync leaves out*, and `integrations_hris_sync_issues` returns them as `refused_fields`. An issue clears once a sync finds the field passes or no longer stored.
+- **A catalogue that can't be read passes nothing.** The sync still runs on the base set, the result's `errors` says why every stored field was left out, and the issues already recorded stand.
+
+Custom fields in the `work` category are allowed, and `SELECTABLE_CATEGORIES` stays `work` only. The category check is the second fence. HiBob's service user should hold no payroll or personal permission beyond what the base set above needs, so HiBob itself withholds any other pay or personal field.
+
 ## Previewing a field
 
 Before an admin chooses the field a level or a fact comes from, `Integrations::HrisFieldPreview` shows what it would give ([#107](https://github.com/espaliahq/espalia/issues/107)). For a level: the units it would make, with their labels and head counts. For a fact (`cost_centre`, `country`): who has a value and who would change from what the Org Graph holds. Both count the people the field is blank for and those whose record withholds it.
@@ -168,7 +200,7 @@ Before an admin chooses the field a level or a fact comes from, `Integrations::H
 To pull an additional field (e.g. employment type, cost center, location) through into `Person`:
 
 1. **Migration** — generate a new migration (`bin/rails generate migration AddXyzToPeople xyz:string`), run `bin/rails db:migrate`.
-2. **Client** — add the field to `BASE_FIELDS` in `Hris::Hibob::Client`. For custom columns, add a constructor parameter like `level_field_id` and include it via `default_fields`.
+2. **Client** — add the field to `BASE_FIELDS` in `Hris::Hibob::Client`, and to the list in [Which fields a sync asks for](#which-fields-a-sync-asks-for), whose test holds the two together. Only a work field belongs there. For custom columns, add a constructor parameter like `level_field_id` and include it via `default_fields`.
 3. **ResponseMapper** — extract from the raw or humanReadable hash and add to the attrs hash returned by `#call`. Use `dig_human_readable_work` for list-type fields, `dig_work` for plain strings. A list field whose item id matters (it survives a rename, the label doesn't) also goes in `#list_values`, which pairs the id with the label from either payload shape: nested `work.<field>`, or flat `"/work/<field>" => { "value" => id }`.
 4. **Tests** — add a case to `response_mapper_test.rb` with fixture data. Update `test/fixtures/files/hibob/people_search_response.json` if needed.
 5. **Adapter** — no changes needed if you just want the field on Person. If the field affects assignment, change `Integrations::HrisTitleResolution`, which the feed places people by.
@@ -177,7 +209,7 @@ To pull an additional field (e.g. employment type, cost center, location) throug
 
 An Org Graph fact can be read from a field each tenant chooses. The choice lives beside the fact's provider: `FactProviderSet` carries `fields`, the HRIS path for each part of the fact, and `OrgFactProvider.fields_for(provider)` reads them back. Setting a field always sets its provider in the same event, so a fact Espalia holds never has one. Moving the fact to another provider clears its fields.
 
-The HiBob adapter passes `fields_for("hibob")` to the client, which requests each path beside `BASE_FIELDS`, and to `ResponseMapper#org_graph_facts`, which reads each part from its path. Only the parts in `OrgGraph::StructureAggregate::MAPPABLE_FIELDS` can be mapped: `cost_centre`, and a site's `country`. To make another part mappable, add it there and read it in `#org_graph_facts`. Keep the rule that a fact is reported only when HiBob sends its field, and that a pair waits for both halves.
+The HiBob adapter passes `fields_for("hibob")` to the client, which requests each path beside `BASE_FIELDS`, and to `ResponseMapper#org_graph_facts`, which reads each part from its path. Only the parts in `OrgGraph::StructureAggregate::MAPPABLE_FIELDS` can be mapped: `cost_centre`, and a site's `country`. To make another part mappable, add it there and read it in `#org_graph_facts`. Keep the rule that a fact is reported only when HiBob sends its field, and that a pair waits for both halves. A fact with more than one part needs no rule of its own for a part whose field is left out: `withheld:` covers it. `adapter_test.rb` fails if a refused part doesn't withhold its fact, and `command_handler_test.rb` fails if a withheld fact with several parts is still compared.
 
 Take each path from the catalogue (`#field_catalogue`), never typed, so the search names only fields HiBob knows.
 
@@ -310,6 +342,8 @@ end
 ## Dev seeding
 
 `db/seeds.rb` seeds the Null Island demo tenant with synthetic people and no HRIS connection. To exercise a real HiBob sync in development, enter the credentials and mappings on `/tenant/integrations/hris` (they live encrypted on the tenant) and press Sync now — the framework must exist first, or the feed places no one.
+
+A dev server whose tenant has an HRIS provider set calls the real HRIS, whatever the credentials. To see the HRIS screens, run their system tests, which stub the adapter in-process; never point a dev tenant at a provider just to preview them.
 
 ## Anti-patterns
 

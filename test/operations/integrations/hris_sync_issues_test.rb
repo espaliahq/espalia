@@ -31,6 +31,17 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
                      first_seen_on: "2026-11-02", last_seen_on: "2026-11-09" } ], call[:issues]
   end
 
+  should "name each refused field by its setting, id and label, never a value" do
+    ActsAsTenant.with_tenant(@tenant) do
+      HrisSyncIssue.create!(provider: "hibob", kind: "refused_field", setting: "fact:country", field_id: "payroll.salary.base",
+                            field_label: "Salary", first_seen_on: Date.new(2026, 12, 1), last_seen_on: Date.new(2026, 12, 8))
+    end
+
+    assert_equal [ { setting: "Site's country", field_id: "payroll.salary.base", field_label: "Salary",
+                     first_seen_on: "2026-12-01", last_seen_on: "2026-12-08" } ], call[:refused_fields]
+    assert_equal 1, call[:issues].size
+  end
+
   should "say nothing of a refusal while the HRIS is not configured" do
     assert_nil call[:sync_refused]
   end

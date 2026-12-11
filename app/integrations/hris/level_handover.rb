@@ -47,7 +47,8 @@ class Hris::LevelHandover
   # @param matches [Hash{String => String}] unit_id => the value's key the admin confirmed
   # @param resolutions [Hash{String => String}] unit_id => a matched successor's unit_id, or {RETIRE}
   # @return [Comparison]
-  # @raise [Refused] when the level is not Espalia's or the field is unknown
+  # @raise [Refused] when the level is not Espalia's, or the field is unknown or
+  #   one a level may not read; raised before any value is read
   def compare(field_id:, matches: {}, resolutions: {})
     raise Refused, "#{@level.provider} already supplies the #{@level.name} level" unless espalia?
 
@@ -150,8 +151,9 @@ class Hris::LevelHandover
   def sub_units = OrgUnit.live.where(parent_id: units.map(&:id)).pluck(:parent_id).to_set
 
   def catalogue_field(field_id)
-    id = @adapter.catalogue_id(field_id)
-    @adapter.field_catalogue.find { it.id == id } or raise Refused, "The HRIS has no field #{field_id}"
+    @adapter.selectable_field!(field_id)
+  rescue Hris::FieldRefused => e
+    raise Refused, e.message
   end
 
   # A list value whose item the HRIS no longer offers reads as withheld, as

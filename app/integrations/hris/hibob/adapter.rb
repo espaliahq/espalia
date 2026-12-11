@@ -84,7 +84,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   #
   # @return [Array<Hash>] raw employee hashes
   def fetch_employees
-    client.search_people(show_inactive: true)
+    checked_client.search_people(show_inactive: true)
   end
 
   # HiBob marks a leaver `isActive: false`; a hire yet to start is active.
@@ -113,10 +113,10 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # @raise [Hris::Hibob::Errors::Error] when either call fails or answers
   #   with a body of the wrong shape
   def fetch_field_catalogue
-    fields = client.get_fields
+    fields = catalogue_client.get_fields
     unexpected!("fields response is not a list") unless fields.is_a?(Array) && fields.all?(Hash)
 
-    lists = fields.any? { list_type?(it) } ? named_lists_by_id(client.get_named_lists) : {}
+    lists = fields.any? { list_type?(it) } ? named_lists_by_id(catalogue_client.get_named_lists) : {}
     fields.filter_map { |field| catalogue_field(field, lists) }
   end
 
@@ -133,6 +133,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
     employees = fetch_employees
     result = build_initial_result
+    record_refused_fields(result)
     cut_over_for_first_sync if first_sync
 
     # The flags are read once, so a cut-over waits for this sync to finish.
@@ -252,7 +253,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     claims = Hris::Hibob::EmailClaims.new.preload([ *emails, *rows.values.map(&:email) ])
     adoptable = Person.where(forgotten_at: nil, external_id: nil, email: emails).index_by(&:id)
     employees.each do |raw_employee|
-      mapper = Hris::Hibob::ResponseMapper.new(raw_employee, level_field_id: config.level_field_id, mapped_fields:)
+      mapper = Hris::Hibob::ResponseMapper.new(raw_employee, **asked_fields)
       # Dev-only PII guard — pass-through outside development.
       attrs = Hris::DevNameWhimsifier.call(mapper.call)
       person = upsert_person(attrs, result, claims:, rows:, adoptable:, write:, started_on: mapper.org_graph_facts[:started_on])
@@ -273,7 +274,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   def placed_values(field_id, kind:, alongside:)
     fields = [ *READ_FIELD_IDENTITY, catalogue_id(field_id) ]
     fields << Hris::Hibob::ResponseMapper::FACT_PATHS.fetch(alongside).join(".") if alongside
-    employees = client.search_people(fields: fields.uniq, show_inactive: true).select { it["id"].present? }
+    employees = checked_client.search_people(fields: fields.uniq, show_inactive: true).select { it["id"].present? }
     ActsAsTenant.with_tenant(tenant) do
       kept = []
       first_pass(employees, build_initial_result, write: false) do |mapper, attrs, person|
@@ -297,11 +298,12 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     return if id.nil?
 
     name = field["name"].presence || id
-    return Hris::Field.new(id:, name:, kind: :text) unless list_type?(field)
+    about = { category: field["categoryId"].presence&.to_s, field_type: field["type"].presence&.to_s }
+    return Hris::Field.new(id:, name:, kind: :text, **about) unless list_type?(field)
 
     type_data = field["typeData"]
     list_id = type_data["listId"].to_s if type_data.is_a?(Hash)
-    Hris::Field.new(id:, name:, kind: :list, values: lists.fetch(list_id, []))
+    Hris::Field.new(id:, name:, kind: :list, values: lists.fetch(list_id, []), **about)
   end
 
   def list_type?(field) = LIST_TYPES.include?(field["type"])
@@ -372,19 +374,96 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     end
   end
 
+  # Asks for the stored fields {#field_check} passes, and no other.
+  #
   # @return [Hris::Hibob::Client]
   def client
-    @client ||= begin
-      creds = tenant.hris_secrets
-      Hris::Hibob::Client.new(
-        service_user_id: creds.service_user_id,
-        api_token: creds.api_token,
-        level_field_id: config.level_field_id,
-        mapped_fields:,
-        structure_fields: mirrored_levels.map(&:provider_field)
-      )
+    @client ||= Hris::Hibob::Client.new(service_user_id: tenant.hris_secrets.service_user_id, api_token: tenant.hris_secrets.api_token,
+                                        **asked_fields, structure_fields: checked_levels.map(&:provider_field))
+  end
+
+  # The level and fact fields {#field_check} passes. The base request can
+  # return a field the check refused, so the mapper reads only these, whoever
+  # built the client.
+  #
+  # @return [Hash{Symbol => Object}]
+  def asked_fields
+    @asked_fields ||= { level_field_id: (config.level_field_id if field_check.passes?(config.level_field_id)),
+                        mapped_fields: mapped_fields.select { |_, field_id| field_check.passes?(field_id) } }
+  end
+
+  # {#client}, once {#field_check} has run, so no one's record is read before
+  # the check, whoever built the client.
+  #
+  # @return [Hris::Hibob::Client]
+  def checked_client = asked_fields && client
+
+  # The mappable facts with a part whose mapped field {#field_check} refused
+  # or couldn't check, so the Org Graph records them but doesn't compare them.
+  #
+  # @return [Array<String>]
+  def withheld_facts
+    @withheld_facts ||= begin
+      withheld_parts = mapped_fields.keys.map(&:to_s) - asked_fields[:mapped_fields].keys.map(&:to_s)
+      OrgGraph::StructureAggregate::MAPPABLE_FIELDS.select { |_, parts| parts.intersect?(withheld_parts) }.keys
     end
   end
+
+  # The field list needs no stored field, so it is read before {#client} is
+  # built, which waits on its check.
+  #
+  # @return [Hris::Hibob::Client]
+  def catalogue_client
+    @client || (@catalogue_client ||= Hris::Hibob::Client.new(service_user_id: tenant.hris_secrets.service_user_id,
+                                                              api_token: tenant.hris_secrets.api_token))
+  end
+
+  # The stored fields checked against a catalogue read once for this sync.
+  #
+  # @return [Hris::StoredFieldCheck]
+  def field_check
+    @field_check ||= begin
+      stored = stored_fields
+      check = ->(catalogue, error = nil) { Hris::StoredFieldCheck.new(stored, catalogue:, error:, catalogue_id: method(:catalogue_id)) }
+      begin
+        check.call(stored.any? ? fetch_field_catalogue : [])
+      rescue Hris::Hibob::Errors::Error => e
+        check.call(nil, e)
+      end
+    end
+  end
+
+  # @return [Array<Hris::StoredFieldCheck::Stored>]
+  def stored_fields
+    [ Hris::StoredFieldCheck::Stored.new(setting: "level_field", field_id: config.level_field_id),
+      *mapped_fields.map { |part, field_id| Hris::StoredFieldCheck::Stored.new(setting: "fact:#{part}", field_id:) },
+      *mirrored_levels.map { Hris::StoredFieldCheck::Stored.new(setting: "level:#{it.id}", field_id: it.provider_field) } ]
+      .select { it.field_id.present? }
+  end
+
+  # Records the stored fields the request left out, once {#field_check} has
+  # built it. A field list it couldn't read checked nothing, so the issues
+  # stand and the result says why every stored field was left out.
+  #
+  # @param result [Hash]
+  # @return [void]
+  def record_refused_fields(result)
+    return unless defined?(@field_check)
+
+    if field_check.catalogue
+      ActsAsTenant.with_tenant(tenant) do
+        HrisSyncIssue.replace_refused_fields(provider: provider_name, refused: field_check.refused, today: tenant.today,
+                                             keep_levels: !org_graph_writable?)
+      end
+    elsif stored_fields.any?
+      result[:errors] << { error: "HiBob's field lists could not be read (#{field_check.error.class.name}), so no level or fact field was asked for." }
+    end
+  end
+
+  # The mirrored levels whose field passes {#field_check}.
+  #
+  # @return [Array<OrgTaxonomyLevel>]
+  def checked_levels = mirrored_levels.select { field_check.passes?(it.provider_field) }
 
   # The levels whose units this sync mirrors, top first.
   #
@@ -562,7 +641,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
         result[:org_graph_events] += handler.sync_person(person.id, provider: provider_name, effective_on: today,
           employment_status: org_graph_status(row[:status], row[:started_on], today),
-          started_on: row[:started_on], left_on: row[:terminated_on], **facts)
+          started_on: row[:started_on], left_on: row[:terminated_on], withheld: withheld_facts, **facts)
       rescue => e
         result[:errors] << { person_id: person.id, error: e.message }
       end
@@ -595,16 +674,16 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     return Hris::LevelMirror.forget_every_parent_reading unless org_graph_writable?
     return if mirrored_levels.empty?
 
-    catalogue = begin
-      fetch_field_catalogue
-    rescue Hris::Hibob::Errors::Error => e
+    unless field_check.catalogue
       Hris::LevelMirror.forget_parent_readings(mirrored_levels)
-      result[:errors] << { error: "HiBob's field lists could not be read, so no structure level was mirrored: #{e.message}" }
+      result[:errors] << { error: "HiBob's field lists could not be read (#{field_check.error.class.name}), so no structure level was mirrored." }
       return
     end
+    Hris::LevelMirror.forget_parent_readings(mirrored_levels - checked_levels)
+    return if checked_levels.empty?
 
     with_hris_event_context do
-      Hris::LevelMirror.new(provider: provider_name, catalogue:, readings:, result:, levels: mirrored_levels).call
+      Hris::LevelMirror.new(provider: provider_name, catalogue: field_check.catalogue, readings:, result:, levels: checked_levels).call
     end
   rescue ProjectionVersion::Rebuilding
     Hris::LevelMirror.forget_every_parent_reading

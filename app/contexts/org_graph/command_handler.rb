@@ -68,6 +68,8 @@ class OrgGraph::CommandHandler
   # facts are not compared, even while a rehire waits for their start date,
   # so who holds them can't refuse a leaving.
   # A leaving date before the start date contradicts it and is dropped.
+  # A withheld fact is recorded as it arrives but never compared, because
+  # part of it went unread; the person's lock decides which applies.
   #
   # @param person_id [String]
   # @param provider [String]
@@ -77,9 +79,10 @@ class OrgGraph::CommandHandler
   # @param left_on [Date, String, nil] the leaving date the provider holds
   # @param left_on_source [String, nil] where a leaving date worked out from
   #   the person's row came from; kept only when they are first recorded
+  # @param withheld [Array<String>] fact kinds, such as "site", the provider read only part of
   # @param facts [Hash] keywords accepted by {OrgGraph::PersonAggregate#apply_facts}
   # @return [Integer] how many events were written
-  def sync_person(person_id, provider:, effective_on:, employment_status:, started_on: nil, left_on: nil, left_on_source: nil, **facts)
+  def sync_person(person_id, provider:, effective_on:, employment_status:, started_on: nil, left_on: nil, left_on_source: nil, withheld: [], **facts)
     plan, facts = OrgGraph::PlanReference.extract(facts)
     authorize_structure!
     written = 0
@@ -91,6 +94,7 @@ class OrgGraph::CommandHandler
         person.change_start_date(started_on, provider:) unless was_left
         person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:)
         unless person.left?
+          facts = facts.reject { |key, _| withheld.include?(OrgGraph::PersonAggregate::FACT_KINDS[key]) }
           ensure_provides!(person_id, provider, *facts.keys)
           person.change_start_date(started_on, provider:) if was_left
           person.apply_facts(provider:, effective_on:, **facts)

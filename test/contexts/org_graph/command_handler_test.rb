@@ -65,6 +65,31 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_equal 2, reads
     end
 
+    should "record a newcomer with a withheld fact as it arrived, then leave it uncompared once they're recorded" do
+      first = @handler.sync_person(@person_id, **PROVENANCE, employment_status: "employed", site: "Sydney", country: nil, withheld: %w[site])
+      repeat = @handler.sync_person(@person_id, **PROVENANCE, employment_status: "employed", site: "London", country: nil, withheld: %w[site])
+
+      assert_equal [ 1, 0 ], [ first, repeat ]
+      assert_equal [ "Sydney", nil ], stream_events.first.data.values_at(:site, :country)
+    end
+
+    should "leave every part of a withheld composite fact alone for someone recorded" do
+      composite = OrgGraph::StructureAggregate::MAPPABLE_FIELDS.keys.filter_map do |fact|
+        keys = OrgGraph::PersonAggregate::FACT_KINDS.select { |_, kind| kind == fact }.keys
+        [ fact, keys ] if keys.size > 1
+      end
+      assert_not_empty composite
+
+      composite.each do |fact, keys|
+        person_id = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-#{fact}").id
+        @handler.sync_person(person_id, **PROVENANCE, employment_status: "employed", **keys.index_with { "Held" })
+
+        written = @handler.sync_person(person_id, **PROVENANCE, employment_status: "employed", **keys.index_with { nil }, withheld: [ fact ])
+
+        assert_equal 0, written, "a withheld #{fact} was compared"
+      end
+    end
+
     should "record a new person, then write only what changed" do
       first = @handler.sync_person(@person_id, **PROVENANCE, employment_status: "employed", title: "Engineer")
       repeat = @handler.sync_person(@person_id, **PROVENANCE, employment_status: "employed", title: "Engineer")

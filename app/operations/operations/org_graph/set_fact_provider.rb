@@ -19,7 +19,7 @@ class Operations::OrgGraph::SetFactProvider < Operations::Base
   description "Set who supplies one kind of person fact from today: \"espalia\", or the connected HRIS. " \
               "Facts: #{FACTS.join(', ')}. For an HRIS, fields names the HRIS field to read a part from " \
               "(#{MAPPABLE.map { |fact, parts| "#{fact}: #{parts.join(', ')}" }.join('; ')}); leave it out to " \
-              "keep the fields already chosen. Moving a fact to another provider clears its fields. " \
+              "keep the fields already chosen. The HRIS field must be a work field of a list or text type; any other is refused. Moving a fact to another provider clears its fields. " \
               "Writes nothing when nothing changes. Tenant admins only."
   category :write
   approval :in_app
@@ -34,11 +34,13 @@ class Operations::OrgGraph::SetFactProvider < Operations::Base
   end
 
   # @return [Hash] the fact as it now reads
-  # @raise [ParameterError]
+  # @raise [ParameterError] also for a field a fact may not read from
   def perform
     provider = require_provider!(params[:provider])
+    fields = params[:fields]&.to_h&.transform_values { field_path(it) }
+    require_selectable_fields!("fields", fields.to_h.values) unless provider == ::OrgGraph::StructureAggregate::ESPALIA
     refusals do
-      structure.set_fact_provider(params[:fact], provider, fields: params[:fields], effective_on: Date.current)
+      structure.set_fact_provider(params[:fact], provider, fields:, effective_on: Date.current)
     end
     row = OrgFactProvider.find_by(fact: params[:fact])
     { fact: params[:fact], provider: row&.provider || ::OrgGraph::StructureAggregate::ESPALIA, fields: row&.fields || {} }
