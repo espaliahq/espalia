@@ -774,6 +774,16 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(latest_cause(@checkout),
                                  "Checkout's structure can't be matched to its retirement, so the retirement can't be changed back")
     end
+
+    should "refuse a retirement written before retirements named their structure, when its request withdrew the structure on another date" do
+      declare_group(@checkout)
+      cause_id = SecureRandom.uuid_v7
+      unlinked do
+        as_tenant do
+          handler = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id:)
+          handler.withdraw_structure(@checkout, conversion: {}, effective_on: @retired_on - 3)
+          handler.retire_unit(@checkout, effective_on: @retired_on)
+        end
       end
 
       assert_change_back_refused(cause_id, "Checkout's structure can't be matched to its retirement, so the retirement can't be changed back")
