@@ -17,8 +17,8 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "hand, when their login couldn't change with it, by id and name, with the days it was " \
               "first and last seen. That login can't sign in by its address until an operator settles " \
               "it. Under refused_fields, each level, fact or structure level whose chosen HRIS field " \
-              "isn't a work field, or isn't listed any more, so the sync leaves it out of what it asks " \
-              "the HRIS for: the setting's name, the field's id and label (null once unlisted), never a " \
+              "isn't a work field of a list or text type, or isn't listed any more, so the sync leaves it " \
+              "out of what it asks the HRIS for: the setting's name, the field's id and label (null once unlisted), never a " \
               "value, with the days a sync first and last found it. sync_refused is null unless the sync is off for this organisation; then it holds why, " \
               "and the runbooks that turn it back on, in order. Admins only."
   category :read
