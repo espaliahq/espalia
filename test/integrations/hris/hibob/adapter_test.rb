@@ -1907,6 +1907,36 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
       assert_not HrisUnitParentProposal.exists?
     end
+
+    should "forget a refused level's first parent reading, so it needs two readings once its field passes" do
+      unit = SecureRandom.uuid_v7
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                       .create_unit(unit, "Engineering", level_id: @team_level, provider: "hibob",
+                                                                         external_ref: "work.department/Engineering", effective_on: "2026-01-01")
+      HrisUnitParentProposal.create!(unit_id: unit, parent_id: SecureRandom.uuid_v7, first_seen_on: Date.new(2026, 11, 12))
+      adapter = build_adapter(@fixture["employees"])
+      adapter.define_singleton_method(:fetch_field_catalogue) { [ Hris::Field.new(id: "work.department", name: "Department", kind: :text, category: "work", field_type: "number") ] }
+
+      adapter.sync_people
+
+      assert_not HrisUnitParentProposal.exists?
+    end
+
+    should "forget only the refused level's parent readings while another level is mirrored" do
+      structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      region_level, region = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+      structure.add_level(region_level, "Region", parent_ids: [], effective_on: "2026-01-01")
+      structure.set_level_provider(region_level, "hibob", field: "work.site", effective_on: "2026-01-01")
+      structure.create_unit(region, "Europe", level_id: region_level, provider: "hibob", external_ref: "work.site/Europe", effective_on: "2026-01-01")
+      HrisUnitParentProposal.create!(unit_id: region, parent_id: SecureRandom.uuid_v7, first_seen_on: Date.new(2026, 11, 12))
+      adapter = build_adapter(@fixture["employees"])
+      adapter.define_singleton_method(:fetch_field_catalogue) { [ Hris::Field.new(id: "work.department", name: "Department", kind: :text, category: "work", field_type: "text") ] }
+
+      adapter.sync_people
+
+      assert OrgUnit.live.exists?(level_id: @team_level, external_ref: "work.department/Engineering")
+      assert_not HrisUnitParentProposal.exists?(unit_id: region)
+    end
   end
 
   private

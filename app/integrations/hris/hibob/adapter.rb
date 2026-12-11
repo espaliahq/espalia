@@ -679,6 +679,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       result[:errors] << { error: "HiBob's field lists could not be read (#{field_check.error.class.name}), so no structure level was mirrored." }
       return
     end
+    Hris::LevelMirror.forget_parent_readings(mirrored_levels - checked_levels)
     return if checked_levels.empty?
 
     with_hris_event_context do
