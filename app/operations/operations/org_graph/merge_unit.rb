@@ -34,11 +34,17 @@ class Operations::OrgGraph::MergeUnit < Operations::Base
     without_live_children!(unit)
     moved = active_memberships(unit).count
 
+    merge(unit, into)
+    { unit_id: unit.id, into_unit_id: into.id, memberships_moved: moved, effective_on: effective_on }
+  end
+
+  private
+
+  def merge(unit, into)
     structure_handler(cause_id: SecureRandom.uuid_v7)
       .apply_succession(SecureRandom.uuid_v7, predecessor_ids: [ unit.id ], successor_ids: [ into.id ],
                                               effective_on: effective_on, **plan)
-    { unit_id: unit.id, into_unit_id: into.id, memberships_moved: moved, effective_on: effective_on }
-  rescue Operations::OrgGraph::SourceSupport::Refusal => e # the aggregate's guards
+  rescue Operations::OrgGraph::SourceSupport::Refusal => e
     raise Operations::Base::ParameterError, e.message
   end
 end

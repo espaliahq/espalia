@@ -49,6 +49,11 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
     OrgGraph::StructureCommandHandler.stub(:new, handler, &)
   end
 
+  def assert_bug_before_the_aggregate_surfaces(&write)
+    bug = RuntimeError.new("undefined step")
+    Person.stub(:active, -> { raise bug }) { assert_same bug, assert_raises(RuntimeError, &write) }
+  end
+
   def assert_guards_refuse_and_bugs_surface(&write)
     with_succession_raising(GUARD.call) do
       assert_equal "Platform is retired", assert_raises(Operations::Base::ParameterError, &write).message
@@ -184,11 +189,23 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
         call(Operations::OrgGraph::MergeUnit, unit_id: @org[:payments], into_unit_id: @org[:platform])
       end
     end
+
+    should "let a RuntimeError raised before the aggregate surface as itself" do
+      assert_bug_before_the_aggregate_surfaces do
+        call(Operations::OrgGraph::MergeUnit, unit_id: @org[:payments], into_unit_id: @org[:platform])
+      end
+    end
   end
 
   context "SplitUnit" do
     should "refuse with the aggregate's guard and let a bug surface as itself" do
       assert_guards_refuse_and_bugs_surface do
+        call(Operations::OrgGraph::SplitUnit, unit_id: @org[:platform], successor_names: %w[Core Edge])
+      end
+    end
+
+    should "let a RuntimeError raised before the aggregate surface as itself" do
+      assert_bug_before_the_aggregate_surfaces do
         call(Operations::OrgGraph::SplitUnit, unit_id: @org[:platform], successor_names: %w[Core Edge])
       end
     end
