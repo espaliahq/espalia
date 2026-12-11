@@ -37,6 +37,6 @@ class Hris::FirstSyncRefusedRollbackTest < ActiveSupport::TestCase
   def adapter_finding_nobody
     client = Minitest::Mock.new
     client.expect(:search_people, [], show_inactive: true)
-    Hris::Hibob::Adapter.new(@tenant).tap { it.instance_variable_set(:@client, client) }
+    hand_in(Hris::Hibob::Adapter.new(@tenant), client)
   end
 end

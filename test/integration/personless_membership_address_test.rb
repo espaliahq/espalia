@@ -355,7 +355,7 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
     adapter = Hris::Hibob::Adapter.new(@tenant)
     client = Minitest::Mock.new
     client.expect(:search_people, list, show_inactive: true)
-    adapter.instance_variable_set(:@client, client)
+    hand_in(adapter, client)
     in_tenant { adapter.sync_people }
   end
 end

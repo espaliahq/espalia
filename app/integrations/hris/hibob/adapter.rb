@@ -84,7 +84,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   #
   # @return [Array<Hash>] raw employee hashes
   def fetch_employees
-    client.search_people(show_inactive: true)
+    checked_client.search_people(show_inactive: true)
   end
 
   # HiBob marks a leaver `isActive: false`; a hire yet to start is active.
@@ -284,7 +284,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   def placed_values(field_id, kind:, alongside:)
     fields = [ *READ_FIELD_IDENTITY, catalogue_id(field_id) ]
     fields << Hris::Hibob::ResponseMapper::FACT_PATHS.fetch(alongside).join(".") if alongside
-    employees = client.search_people(fields: fields.uniq, show_inactive: true).select { it["id"].present? }
+    employees = checked_client.search_people(fields: fields.uniq, show_inactive: true).select { it["id"].present? }
     ActsAsTenant.with_tenant(tenant) do
       kept = []
       first_pass(employees, build_initial_result, projected: tenant.org_graph_people_projected?, write: false) do |mapper, attrs, person|
@@ -388,21 +388,25 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   #
   # @return [Hris::Hibob::Client]
   def client
-    @client ||= begin
-      creds = tenant.hris_secrets
-      @asked_fields = { level_field_id: (config.level_field_id if field_check.passes?(config.level_field_id)),
-                        mapped_fields: mapped_fields.select { |_, field_id| field_check.passes?(field_id) } }
-      Hris::Hibob::Client.new(service_user_id: creds.service_user_id, api_token: creds.api_token, **@asked_fields,
-                              structure_fields: checked_levels.map(&:provider_field))
-    end
+    @client ||= Hris::Hibob::Client.new(service_user_id: tenant.hris_secrets.service_user_id, api_token: tenant.hris_secrets.api_token,
+                                        **asked_fields, structure_fields: checked_levels.map(&:provider_field))
   end
 
-  # The level and fact fields {#client} asked for. The base request can return
-  # a field the check refused, so the mapper reads only these. A client handed
-  # in from outside was asked for the stored fields as they stand.
+  # The level and fact fields {#field_check} passes. The base request can
+  # return a field the check refused, so the mapper reads only these, whoever
+  # built the client.
   #
   # @return [Hash{Symbol => Object}]
-  def asked_fields = @asked_fields || { level_field_id: config.level_field_id, mapped_fields: }
+  def asked_fields
+    @asked_fields ||= { level_field_id: (config.level_field_id if field_check.passes?(config.level_field_id)),
+                        mapped_fields: mapped_fields.select { |_, field_id| field_check.passes?(field_id) } }
+  end
+
+  # {#client}, once {#field_check} has run, so no one's record is read before
+  # the check, whoever built the client.
+  #
+  # @return [Hris::Hibob::Client]
+  def checked_client = asked_fields && client
 
   # The field list needs no stored field, so it is read before {#client} is
   # built, which waits on its check.
