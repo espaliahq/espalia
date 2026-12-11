@@ -7,6 +7,10 @@
 # - +in_structure+: the HRIS places a unit inside a unit's own structure
 #   ([#494](https://github.com/espaliahq/espalia/issues/494)), whose types aren't the HRIS's to use, so {Hris::LevelMirror}
 #   leaves the unit where it was and records why. The sync owns these rows.
+# - +leavings_held+: the absence brake held a sync, so nobody was marked as
+#   left ({Hris::BaseAdapter::ABSENCE_BRAKE}). It names no one: one row per
+#   tenant, with the brake's counts, cleared by the next sync the brake lets
+#   through, an empty response when nobody is employed, or disconnecting.
 # - +login_address+: a person's address changed and their login couldn't
 #   move with it ({LoginFollowsAddress}). It names the login and the person by
 #   id only, and stands until the login's address is its person's again.
@@ -26,7 +30,10 @@ class HrisSyncIssue < ApplicationRecord
 
   belongs_to :tenant
 
-  KINDS = %w[in_structure login_address no_admin unrecorded_person].freeze
+  KINDS = %w[in_structure leavings_held login_address no_admin unrecorded_person].freeze
+
+  # What a leavings_held issue counts, and all it holds of the people held.
+  HELD_COUNTS = %w[would_leave missing inactive employed].freeze
 
   # An issue with the units it names, loaded for display.
   Row = Data.define(:issue, :unit, :parent, :structure_unit)
@@ -48,6 +55,7 @@ class HrisSyncIssue < ApplicationRecord
   validates :unit_id, presence: true, if: -> { kind == "in_structure" }
   validates :user_id, :person_id, presence: true, if: -> { kind == "login_address" }
   validates :person_id, presence: true, if: -> { kind == "unrecorded_person" }
+  validates :counts, presence: true, if: -> { kind == "leavings_held" }
 
   # Reported to the error tracker, handled, when a tenant is first found with
   # no admitted admin. It carries no one's name; the report adds the tenant id.
@@ -121,6 +129,49 @@ class HrisSyncIssue < ApplicationRecord
     issue.update!(person_id:, provider:, last_seen_on: today)
   end
 
+  # @return [HrisSyncIssue, nil] the current tenant's leavings_held issue
+  def self.leavings_held = find_by(kind: "leavings_held")
+
+  # Records, or sees again, a sync the absence brake held, by counts alone.
+  #
+  # @param provider [String]
+  # @param would_leave [Integer] the employed people the sync would have left
+  # @param missing [Integer] of those, the ones the response no longer held
+  # @param inactive [Integer] of those, the ones it marked inactive
+  # @param employed [Integer] the employed people the brake weighed them against
+  # @param today [Date, nil] the tenant's today when nil
+  # @return [HrisSyncIssue]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.record_leavings_held(provider:, would_leave:, missing:, inactive:, employed:, today: nil)
+    tenant = Tenant.current!
+    today ||= tenant.today
+    counts = { "would_leave" => would_leave, "missing" => missing, "inactive" => inactive, "employed" => employed }
+    issue = create_or_find_by!(kind: "leavings_held") do
+      it.assign_attributes(provider:, counts:, first_seen_on: today, last_seen_on: today)
+    end
+    issue.update!(provider:, counts:, last_seen_on: today) unless issue.previously_new_record?
+    issue
+  end
+
+  # Clears the current tenant's leavings_held issue, once nothing is held: a
+  # sync that writes its leavings, or the HRIS disconnected.
+  #
+  # @return [void]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.clear_leavings_held
+    where(tenant: Tenant.current!, kind: "leavings_held").delete_all
+  end
+
+  # What a leavings_held issue tells an admin: what the brake held, who keeps
+  # access while it holds, and what to do.
+  #
+  # @return [String]
+  def leavings_held_message
+    "Since #{first_seen_on.strftime('%-d %b %Y')}, each HRIS sync has marked nobody as left: #{held_counts_sentence} " \
+      "Anyone who has really left keeps their access until a sync lets the leavings through. Last held on " \
+      "#{last_seen_on.strftime('%-d %b %Y')}. If this is a real change, contact support."
+  end
+
   # Records, or sees again, a person the Org Graph never recorded.
   #
   # @param person_id [String]
@@ -170,5 +221,16 @@ class HrisSyncIssue < ApplicationRecord
       (existing[unit_id] || new(kind: "in_structure", unit_id:, first_seen_on: today))
         .update!(provider:, parent_id: issue[:parent_id], structure_unit_id: issue[:structure_unit_id], last_seen_on: today)
     end
+  end
+
+  private
+
+  def held_counts_sentence
+    would_leave, missing, inactive, employed = counts.values_at(*HELD_COUNTS)
+    provider_label = HrisConfig.provider_label(provider)
+    return "#{provider_label} returned none of the #{employed} employed people." if missing == employed
+
+    "#{would_leave} of #{employed} employed people would have left at once (#{missing} missing from #{provider_label}, " \
+      "#{inactive} marked inactive), more than the sync lets go in one run."
   end
 end

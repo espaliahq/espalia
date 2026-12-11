@@ -1373,14 +1373,114 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       @recorded = org_graph_events.size
     end
 
+    should "record the held leavings by counts alone, and still stamp the sync" do
+      @tenant.hris_config.last_synced_at = nil
+      @tenant.save!
+      build_adapter(@staff.first(4)).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 }, HrisSyncIssue.leavings_held.counts)
+      end
+      assert @tenant.reload.hris_config.last_synced_at
+    end
+
+    should "clear the held leavings once a sync no longer holds" do
+      build_adapter(@staff.first(4)).sync_people
+      build_adapter(@staff).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
     should "mark nobody as left when more than 10% and more than 5 people vanish at once" do
       result = build_adapter(@staff.first(4)).sync_people
 
       assert_equal 0, result[:deactivated]
       assert_empty new_events
-      assert_equal [ "6 of 10 employed people are missing from hibob, more than 10% and 5 people, so no one was marked as left" ],
+      assert_equal [ "6 of 10 employed people would leave at once (6 missing from HiBob, 0 marked inactive), " \
+                     "more than 10% and 5 people, so no one was marked as left. If this is a real change, contact support." ],
         result[:errors].map { it[:error] }
       ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
+    end
+
+    should "mark nobody as left when more than 10% and more than 5 people turn inactive at once" do
+      result = build_adapter(@staff.each_with_index.map { |e, i| i < 6 ? e.merge("isActive" => false) : e }).sync_people
+
+      assert_empty new_events
+      assert_equal [ "6 of 10 employed people would leave at once (0 missing from HiBob, 6 marked inactive), " \
+                     "more than 10% and 5 people, so no one was marked as left. If this is a real change, contact support." ],
+        result[:errors].map { it[:error] }
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
+    end
+
+    should "keep the held leavings, and the day they were first held, through a sync during a rebuild" do
+      build_adapter(@staff.first(4)).sync_people
+      first_held = ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.leavings_held.first_seen_on }
+
+      travel 1.day do
+        while_rebuilding(@tenant, OrgGraph::Projections::Structure) { build_adapter(@staff).sync_people }
+      end
+
+      ActsAsTenant.with_tenant(@tenant) { assert_equal first_held, HrisSyncIssue.leavings_held&.first_seen_on }
+    end
+
+    should "count none of the people turned inactive while Espalia holds employment status" do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).set_fact_provider("employment_status", "espalia",
+                                                                                                    effective_on: Date.current)
+      staff = @staff.first(9).each_with_index.map { |e, i| i < 6 ? e.merge("isActive" => false) : e }
+      result = build_adapter(staff).sync_people
+
+      assert_empty result[:errors].pluck(:error).grep(/would leave at once/)
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
+    should "count the people who vanish and the people turned inactive against one brake" do
+      staff = @staff.first(7).each_with_index.map { |e, i| i < 3 ? e.merge("isActive" => false) : e }
+      result = build_adapter(staff).sync_people
+
+      assert_equal 0, result[:deactivated]
+      assert_empty new_events.grep(OrgGraph::Events::PersonLeft)
+      assert_match(/\A6 of 10 employed people would leave at once \(3 missing from HiBob, 3 marked inactive\)/, result[:errors].sole[:error])
+    end
+
+    should "still write the facts of the people staying while the brake holds" do
+      staff = @staff.each_with_index.map { |e, i| i < 6 ? e.merge("isActive" => false) : e }
+      staff[9] = staff[9].deep_merge("humanReadable" => { "work" => { "title" => "Principal Engineer" } })
+      build_adapter(staff).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) { assert_equal "Principal Engineer", Person.find_by(external_id: "syn-9").job_title }
+    end
+
+    should "mark nobody as left from a single short response" do
+      short = @staff.first(4)
+      client = Hris::Hibob::Client.new(service_user_id: "svc", api_token: "token")
+      client.define_singleton_method(:request_with_retry) { |*, **| { "employees" => short } }
+      adapter = Hris::Hibob::Adapter.new(@tenant)
+      adapter.instance_variable_set(:@client, client)
+      adapter.singleton_class.prepend(PastTheRefusal)
+
+      result = adapter.sync_people
+
+      assert_empty new_events
+      assert_match(/\A6 of 10 employed people would leave at once/, result[:errors].sole[:error])
+    end
+
+    should "run no pass when the response carries a cursor" do
+      paged = @staff.first(4)
+      client = Hris::Hibob::Client.new(service_user_id: "svc", api_token: "token")
+      client.define_singleton_method(:request_with_retry) { |*, **| { "employees" => paged, "cursor" => "next-page-token" } }
+      adapter = Hris::Hibob::Adapter.new(@tenant)
+      adapter.instance_variable_set(:@client, client)
+      adapter.singleton_class.prepend(PastTheRefusal)
+
+      assert_raises(Hris::Hibob::Errors::UnexpectedResponseError) { adapter.sync_people }
+      assert_empty new_events
+    end
+
+    should "let 5 people turn inactive" do
+      result = build_adapter(@staff.each_with_index.map { |e, i| i < 5 ? e.merge("isActive" => false) : e }).sync_people
+
+      assert_empty result[:errors]
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 5, Person.where(status: "active").count }
     end
 
     should "mark them left when no more than 5 vanish" do
@@ -1451,6 +1551,31 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_equal [ @em_role.role_id, @em_level_6.level_id ], [ assignment.role_id, assignment.level_id ]
     end
 
+    should "hold nothing, show no notice and leave nobody when people vanish while Espalia holds employment status" do
+      staff = synthetic_employees(10)
+      build_adapter(@fixture["employees"] + staff).sync_people
+      OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant)
+      vanishing = ActsAsTenant.with_tenant(@tenant) { Person.where(external_id: staff.drop(3).pluck("id")).pluck(:id) }
+      assert_equal 7, ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.where(person_id: vanishing).count }
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).set_fact_provider("employment_status", "espalia",
+                                                                                                    effective_on: Date.current)
+      @recorded = org_graph_events.size
+      development_events = person_development_event_count
+
+      result = build_adapter(@fixture["employees"] + staff.first(3)).sync_people
+
+      assert_empty result[:errors].pluck(:error).grep(/would leave at once/)
+      assert_equal 0, result[:deactivated]
+      assert_empty new_events
+      assert_equal development_events, person_development_event_count
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_nil HrisSyncIssue.leavings_held
+        assert_equal [ "active" ], Person.where(id: vanishing).distinct.pluck(:status)
+        assert_equal 7, PersonFrameworkAssignment.where(person_id: vanishing).count
+        assert_empty AssessmentCycleEnrollment.where(person_id: vanishing, status: "withdrawn")
+      end
+    end
+
     should "withdraw and unassign someone HiBob stops returning" do
       result = build_adapter(@fixture["employees"].reject { it["id"] == "bob-001" }).sync_people
 
@@ -1505,9 +1630,11 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       result = build_adapter([], past_the_refusal: false).sync_people
 
       assert_equal 0, result[:deactivated]
-      assert_equal [ "hibob returned nobody, so no one was marked as left" ], result[:errors].map { it[:error] }
+      assert_equal [ "HiBob returned nobody, so no one was marked as left" ], result[:errors].map { it[:error] }
       assert_empty result[:person_development]
       ActsAsTenant.with_tenant(@tenant) do
+        held = HrisSyncIssue.leavings_held
+        assert_equal [ held.counts["employed"], 0 ], [ held.counts["missing"], held.counts["inactive"] ]
         assert_equal "active", @alice.reload.status
         assert_operator assigned, :>, 0
         assert_equal assigned, PersonFrameworkAssignment.count

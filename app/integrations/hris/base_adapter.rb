@@ -137,31 +137,75 @@ class Hris::BaseAdapter
 
   private
 
-  # The provider's people a response no longer holds, or none when the
-  # response is empty or trips {ABSENCE_BRAKE}. A refusal is reported in
-  # the result's errors, with counts only.
+  # Whether this run's leavings trip {ABSENCE_BRAKE}. The first call for a
+  # result decides the run, so {#absent_people} keeps a provider's verdict.
+  #
+  # @param current_external_ids [Array<String>] the ids the response holds
+  # @param turning_inactive [Integer] how many employed people it marks inactive
+  # @param result [Hash] running tally of sync results
+  # @return [Boolean] true when nobody should be marked as left this run
+  def hold_leavings?(current_external_ids, turning_inactive, result)
+    return @leavings_held.last if @leavings_held&.first.equal?(result)
+
+    held = brake_trips?(current_external_ids, turning_inactive, result)
+    @leavings_held = [ result, held ]
+    held
+  end
+
+  # The provider's people a response no longer holds. None when the response
+  # is empty, or when {#hold_leavings?} holds this run, so a provider that
+  # calls only this is still braked.
   #
   # @param current_external_ids [Array<String>] the ids the response holds
   # @param result [Hash] running tally of sync results
+  # @param turning_inactive [Integer] how many employed people it marks inactive
   # @return [ActiveRecord::Relation<Person>]
-  def absent_people(current_external_ids, result)
+  def absent_people(current_external_ids, result, turning_inactive: 0)
     if current_external_ids.empty?
-      result[:errors] << { error: "#{provider_name} returned nobody, so no one was marked as left" }
+      record_empty_response
+      result[:errors] << { error: "#{provider_label} returned nobody, so no one was marked as left" }
       return Person.none
     end
+    return Person.none if hold_leavings?(current_external_ids, turning_inactive, result)
 
-    held = Person.where(hris_source: provider_name).where.not(external_id: nil)
-    absent = held.where.not(external_id: current_external_ids).pluck(:id, :status)
-    employed = held.where(status: "active").count
-    vanished = absent.count { |_, status| status == "active" }
-    return Person.where(id: absent.map(&:first)) unless self.class.over_brake?(vanished, employed)
+    Person.where(hris_source: provider_name).where.not(external_id: nil).where.not(external_id: current_external_ids)
+  end
 
-    message = "#{vanished} of #{employed} employed people are missing from #{provider_name}, more than " \
-      "#{(ABSENCE_BRAKE[:share] * 100).round}% and #{ABSENCE_BRAKE[:people]} people, so no one was marked as left"
+  def record_empty_response
+    employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil).count
+    return HrisSyncIssue.clear_leavings_held if employed.zero? || !writes_leavings?
+
+    HrisSyncIssue.record_leavings_held(provider: provider_name, would_leave: employed, missing: employed, inactive: 0, employed:)
+  end
+
+  def brake_trips?(current_external_ids, turning_inactive, result)
+    return false if current_external_ids.empty?
+
+    employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil)
+    vanished = employed.where.not(external_id: current_external_ids).count
+    of = employed.count
+    unless writes_leavings? && self.class.over_brake?(vanished + turning_inactive, of)
+      HrisSyncIssue.clear_leavings_held if org_graph_writable?
+      return false
+    end
+
+    HrisSyncIssue.record_leavings_held(provider: provider_name, would_leave: vanished + turning_inactive, missing: vanished,
+                                       inactive: turning_inactive, employed: of)
+    message = "#{vanished + turning_inactive} of #{of} employed people would leave at once (#{vanished} missing from " \
+      "#{provider_label}, #{turning_inactive} marked inactive), more than #{(ABSENCE_BRAKE[:share] * 100).round}% and " \
+      "#{ABSENCE_BRAKE[:people]} people, so no one was marked as left. If this is a real change, contact support."
     Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: #{message}")
     result[:errors] << { error: message }
-    Person.none
+    true
   end
+
+  def provider_label = HrisConfig.provider_label(provider_name)
+
+  # Whether this run writes its leavings; a provider that holds them back during a rebuild says no.
+  def org_graph_writable? = true
+
+  # Whether this provider may write leavings at all. When it may not, the brake counts nothing.
+  def writes_leavings? = true
 
   # Keyed on the service user too, so reconnecting to another HRIS account
   # never serves the old account's fields.
