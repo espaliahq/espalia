@@ -105,6 +105,8 @@ A rebuild never queues for a lock. Postgres makes a later shared request wait be
 
 Run the rebuild again once the write that held the lock has ended: after the sync, the publish or the cycle close. A stream-at-a-time rebuild resets and replays each stream whole, so the streams it already rebuilt come out the same the second time.
 
+A global replay holds its tenant's streams lock on its database connection. If its process is cut off without closing that connection, the tenant's writes keep refusing until the database drops the connection.
+
 ### An orphan cycle
 
 A `person_development/current_assessment` rebuild stops with `ArgumentError` when it finds a person's cycle progress for a cycle whose stream has no `CycleDefined` event. That is an orphan cycle: its rows name a cycle the event store never defined, so the rebuild can't tell which stream's lock covers them, and it won't delete them without one. Streams already rebuilt keep their new rows, the orphan's rows stay, and the stamp is unchanged. Clearing an orphan cycle's rows is a production write: don't make it without the maintainer's word.
