@@ -58,8 +58,6 @@ class Projections::GlobalReplayerLocksTest < ActiveSupport::TestCase
 
     assert_empty reset
     assert_match(/Nothing was reset or stamped\. Run it again\./, error.message)
-    stubs.each { |klass, original| klass.define_singleton_method(:reset!, original) }
-    stubs = nil
   ensure
     stubs&.each { |klass, original| klass.define_singleton_method(:reset!, original) }
     other&.close
