@@ -84,10 +84,11 @@ class OrgGraph::RepositoryTest < ActiveSupport::TestCase
 
   context "#employment_statuses" do
     should "give no date for a leaving recorded with neither a leaving date nor an effective date" do
-      ActsAsTenant.with_tenant(create(:tenant)) do
+      tenant = create(:tenant)
+      ActsAsTenant.with_tenant(tenant) do
         person_id = SecureRandom.uuid_v7
-        Rails.configuration.event_store.append(OrgGraph::Events::PersonRecorded.new(data: { employment_status: "left", left_on: nil }),
-                                               stream_name: EventStreamNaming.person_stream(person_id))
+        event = OrgGraph::Events::PersonRecorded.new(data: { employment_status: "left", left_on: nil }, metadata: { tenant_id: tenant.id })
+        Rails.configuration.event_store.append(event, stream_name: EventStreamNaming.person_stream(person_id))
 
         assert_equal [ [ "left", nil ] ], OrgGraph::Repository.new.employment_statuses(person_id)
       end
