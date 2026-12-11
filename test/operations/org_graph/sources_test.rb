@@ -164,8 +164,10 @@ class Operations::OrgGraph::SourcesTest < ActiveSupport::TestCase
     should "ask the HRIS for nothing when no field is named, or the fact goes to Espalia" do
       @adapter = FakeAdapter.new(RuntimeError.new("asked the HRIS"))
 
-      call(Operations::OrgGraph::SetFactProvider, fact: "cost_centre", provider: "hibob")
-      call(Operations::OrgGraph::SetFactProvider, fact: "cost_centre", provider: "espalia")
+      assert_nothing_raised do
+        call(Operations::OrgGraph::SetFactProvider, fact: "cost_centre", provider: "hibob")
+        call(Operations::OrgGraph::SetFactProvider, fact: "cost_centre", provider: "espalia")
+      end
     end
 
     should "let a bug inside the aggregate surface as itself, not as a parameter error" do
