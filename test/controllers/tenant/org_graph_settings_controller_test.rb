@@ -74,16 +74,51 @@ class Tenant::OrgGraphSettingsControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
-    should "hide from an admin only the panel whose write they lose" do
+    should "hide from an admin only the panel whose writes they lose" do
       sign_in @admin_user
 
       PANEL_PREDICATES.each do |panel, predicates|
-        predicates.each do |predicate|
-          with_predicates([ predicate ], false) { get tenant_org_graph_settings_path }
+        with_predicates(predicates, false) { get tenant_org_graph_settings_path }
 
-          assert_equal PANEL_PREDICATES.keys - [ panel ], admin_panels_shown, "revoking #{predicate.last}"
-        end
+        assert_equal PANEL_PREDICATES.keys - [ panel ], admin_panels_shown, "revoking #{panel}"
       end
+    end
+
+    should "show each Forgetting form under its own predicate, and the panel for either" do
+      sign_in @editor_user
+
+      with_predicates([ [ TenantPolicy, :update_retention_period? ] ], true) { get tenant_org_graph_settings_path }
+      assert_select "#org-graph-forgetting #org-graph-retention"
+      assert_select "#org-graph-forgetting-schedule", count: 0
+
+      with_predicates([ [ TenantPolicy, :forget_person? ] ], true) { get tenant_org_graph_settings_path }
+      assert_select "#org-graph-forgetting #org-graph-forgetting-schedule"
+      assert_select "#org-graph-retention", count: 0
+
+      sign_in @admin_user
+      with_predicates(PANEL_PREDICATES["forgetting"], false) { get tenant_org_graph_settings_path }
+      assert_select "#org-graph-forgetting", count: 0
+    end
+
+    should "point at the handover below a type with units only when the handover shows" do
+      tenant = create(:tenant, :with_hibob_config)
+      admin_user = create(:user)
+      ActsAsTenant.with_tenant(tenant) do
+        create(:tenant_user, tenant:, user: admin_user, role: :admin)
+        structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        level_id = SecureRandom.uuid_v7
+        structure.define_taxonomy([ { level_id:, name: "Team" } ], effective_on: Date.current)
+        structure.create_unit(SecureRandom.uuid_v7, "Payments", level_id:, effective_on: Date.current)
+      end
+      sign_in admin_user
+      hint = "It has units, so it changes hands through the handover below."
+
+      get tenant_org_graph_settings_path
+      assert_select "#org-graph-levels p", text: hint
+
+      with_predicates([ [ IntegrationsPolicy, :hand_over_hris_level? ] ], false) { get tenant_org_graph_settings_path }
+      assert_select "#org-graph-handover", count: 0
+      assert_select "#org-graph-levels p", text: hint, count: 0
     end
 
     should "not read the editors or the retention settings for an editor" do

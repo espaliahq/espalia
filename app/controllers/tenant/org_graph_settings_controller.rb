@@ -15,7 +15,7 @@ class Tenant::OrgGraphSettingsController < ApplicationController
       panels:,
       editors: (Operations::OrgGraph::Editors.call(context: pundit_user, params: {}) if panels[:editors]),
       editor_candidates: panels[:editors] ? editor_candidates : [],
-      forgetting: (forgetting if panels[:forgetting]),
+      forgetting: (forgetting(panels) if panels[:forgetting]),
       can_edit_taxonomy: policy(:org_graph).edit_taxonomy?,
       viewer: OrgGraphPolicy::Viewer.new(policy(:org_graph)),
       user: current_user,
@@ -26,22 +26,31 @@ class Tenant::OrgGraphSettingsController < ApplicationController
 
   private
 
-  # Each panel shows when the viewer may make its writes.
+  # Each panel shows when the viewer may make its writes. Forgetting has
+  # two, so it shows for either, with each form under its own predicate.
   #
   # @return [Hash{Symbol => Boolean}]
   def visible_panels
     tenant = policy(ActsAsTenant.current_tenant)
+    retention = tenant.update_retention_period?
+    forget = tenant.forget_person?
     {
       sources: policy(:org_graph).choose_source?,
       handover: policy(:integrations).hand_over_hris_level?,
       editors: tenant.manage_org_graph_editors?,
-      forgetting: tenant.update_retention_period? && tenant.forget_person?
+      forgetting: retention || forget,
+      retention:,
+      forget:
     }
   end
 
-  # @return [Hash] the retention settings and whether this server holds the forgetting key
-  def forgetting
-    { settings: TenantRetentionSetting.for(ActsAsTenant.current_tenant), key_set: OrgGraph::Forgetting.key.present? }
+  # @param panels [Hash{Symbol => Boolean}]
+  # @return [Hash] the Forgetting panel's settings, key and which of its forms show
+  def forgetting(panels)
+    {
+      settings: TenantRetentionSetting.for(ActsAsTenant.current_tenant), key_set: OrgGraph::Forgetting.key.present?,
+      can_set_retention: panels[:retention], can_forget: panels[:forget]
+    }
   end
 
   # Members still in the organisation who aren't editors yet.

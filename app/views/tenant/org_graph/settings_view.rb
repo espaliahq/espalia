@@ -10,7 +10,7 @@ class Views::Tenant::OrgGraph::SettingsView < Views::Base
   # @param panels [Hash{Symbol => Boolean}] whether :sources, :handover, :editors and :forgetting show
   # @param editors [Hash, nil] as Operations::OrgGraph::Editors returns it, when the editors panel shows
   # @param editor_candidates [Array<Person>]
-  # @param forgetting [Hash, nil] the retention settings and key_set, when the forgetting panel shows
+  # @param forgetting [Hash, nil] the Forgetting panel's arguments, when it shows
   # @param can_edit_taxonomy [Boolean] whether the viewer may add and move levels
   # @param viewer [OrgGraphPolicy::Viewer] whose rights pick the shell and the subtitle
   # @param user [User]
@@ -54,7 +54,8 @@ class Views::Tenant::OrgGraph::SettingsView < Views::Base
   def left_column
     render Views::Tenant::OrgGraph::Settings::SourcesPanel.new(hris: @sources[:hris], facts: @sources[:facts]) if @panels[:sources]
     render Views::Tenant::OrgGraph::Settings::LevelsPanel.new(
-      hris: @sources[:hris], levels: @sources[:levels], can_edit_taxonomy: @can_edit_taxonomy, can_choose_source: @panels[:sources]
+      hris: @sources[:hris], levels: @sources[:levels], can_edit_taxonomy: @can_edit_taxonomy,
+      can_choose_source: @panels[:sources], shows_handover: @panels[:handover]
     )
     render Views::Tenant::OrgGraph::Settings::HandoverPanel.new(hris: @sources[:hris], levels: @sources[:levels]) if @panels[:handover]
     Array(@sources[:structures]).each do |structure|

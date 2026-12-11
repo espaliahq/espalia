@@ -36,14 +36,16 @@ class Views::Tenant::OrgGraph::Settings::LevelsPanel < Views::Base
   # @param structure [Hash, nil] `{ unit_id, name }` of the unit whose own structure this is; nil for the top one
   # @param on_structure_page [Boolean] whether its writes land back on the structure's own page, not Settings
   # @param can_choose_source [Boolean] whether the viewer may pick a type's HRIS field or hand it back to Espalia
+  # @param shows_handover [Boolean] whether the handover panel shows below
   def initialize(hris:, levels:, can_edit_taxonomy: false, structure: nil, on_structure_page: false,
-                 can_choose_source: false)
+                 can_choose_source: false, shows_handover: false)
     @hris = hris
     @levels = levels
     @can_edit_taxonomy = can_edit_taxonomy
     @structure = structure
     @on_structure_page = on_structure_page
     @can_choose_source = can_choose_source
+    @shows_handover = shows_handover
   end
 
   # @param structure_unit_id [String, nil]
@@ -121,7 +123,7 @@ class Views::Tenant::OrgGraph::Settings::LevelsPanel < Views::Base
       if level[:live_units].zero?
         picker = self.class.picker(level[:id], level[:name])
         div(class: "mt-3") { render Views::Tenant::OrgGraph::Settings::FieldPickerFrame.new(picker:, src: picker.url) }
-      else
+      elsif @shows_handover
         p(class: "mt-1 text-sm text-muted") { "It has units, so it changes hands through the handover below." }
       end
     end
