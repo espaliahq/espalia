@@ -189,6 +189,40 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "the HiBob sync in a tenant the Org Graph projects" do
+    setup do
+      @tenant = create(:tenant, :with_hibob_config)
+      in_tenant do
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          .claim_facts(OrgGraph::StructureAggregate::FACTS, "hibob", effective_on: "2020-01-01")
+      end
+      @employees = JSON.parse(Rails.root.join("test/fixtures/files/hibob/people_search_response.json").read)["employees"]
+      sync(@employees)
+      assert_predicate @tenant.reload, :org_graph_people_projected?
+      assert_predicate @tenant, :person_development_fed?
+      @person = in_tenant { Person.find_by!(external_id: "bob-001") }
+      @account = member(create(:user, email: @person.email), person: @person)
+      @token = token_for(@account)
+    end
+
+    should "end the token of a person it reads as inactive, and keep it ended when it takes them back" do
+      sync(@employees.map { it["id"] == "bob-001" ? it.merge("isActive" => false) : it })
+      assert_equal "inactive", @person.reload.status
+      assert_predicate @token.reload, :revoked?
+
+      sync(@employees)
+      assert_equal "active", @person.reload.status
+      assert_predicate @token.reload, :revoked?
+    end
+
+    should "end the token of a person it no longer returns" do
+      sync(@employees.reject { it["id"] == "bob-001" })
+
+      assert_equal "inactive", @person.reload.status
+      assert_predicate @token.reload, :revoked?
+    end
+  end
+
   context "someone an admin marks as left in Espalia (#700)" do
     setup do
       @tenant = create(:tenant, :with_hibob_config, org_graph_people_projected_at: Time.current,
