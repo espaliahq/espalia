@@ -19,6 +19,11 @@
 #   a gap that heals itself: the daily sweep tries again, and the row goes once
 #   that job records them, or the next try after the tenant's people go back
 #   to the HRIS.
+# - +refused_field+: a stored level, fact or structure level field fails the
+#   rule an admin's choice meets ({Hris::Field#selectable?}), so the sync
+#   leaves it out of what it asks the HRIS for ({Hris::StoredFieldCheck}). It
+#   names the setting, the field's id and its label, never a value, and stands
+#   until a sync that reads the field list no longer refuses it.
 # Nothing projects these rows.
 #
 class HrisSyncIssue < ApplicationRecord
@@ -26,13 +31,19 @@ class HrisSyncIssue < ApplicationRecord
 
   belongs_to :tenant
 
-  KINDS = %w[in_structure login_address no_admin unrecorded_person].freeze
+  KINDS = %w[in_structure login_address no_admin unrecorded_person refused_field].freeze
+
+  # The facts a refused_field setting may name, as {Hris::StoredFieldCheck::Stored#setting} spells them.
+  REFUSED_FACTS = { "fact:cost_centre" => "Cost centre", "fact:country" => "Site's country" }.freeze
 
   # An issue with the units it names, loaded for display.
   Row = Data.define(:issue, :unit, :parent, :structure_unit)
 
   # A login_address issue with the person it names.
   LoginRow = Data.define(:issue, :person)
+
+  # A refused_field issue with what its setting is called.
+  RefusedRow = Data.define(:issue, :setting_name)
 
   # @param scope [ActiveRecord::Relation] the in_structure issues to show
   # @return [Array<Row>] oldest first, each with its units, any of which may
@@ -48,6 +59,7 @@ class HrisSyncIssue < ApplicationRecord
   validates :unit_id, presence: true, if: -> { kind == "in_structure" }
   validates :user_id, :person_id, presence: true, if: -> { kind == "login_address" }
   validates :person_id, presence: true, if: -> { kind == "unrecorded_person" }
+  validates :setting, :field_id, presence: true, if: -> { kind == "refused_field" }
 
   # Reported to the error tracker, handled, when a tenant is first found with
   # no admitted admin. It carries no one's name; the report adds the tenant id.
@@ -151,6 +163,51 @@ class HrisSyncIssue < ApplicationRecord
     raise ArgumentError, "name a person or a login, not both or neither" unless named.one?
 
     unscoped.where(kind: "login_address", **named).delete_all
+  end
+
+  # The refused_field issues, each with its setting's name.
+  #
+  # @return [Array<RefusedRow>] oldest first
+  def self.refused_rows
+    issues = where(kind: "refused_field").order(:first_seen_on, :setting).to_a
+    levels = OrgTaxonomyLevel.where(id: issues.filter_map { it.setting.delete_prefix("level:") if it.setting.start_with?("level:") })
+      .index_by(&:id)
+    issues.map { RefusedRow.new(issue: it, setting_name: refused_setting_name(it.setting, levels)) }
+  end
+
+  # @param setting [String]
+  # @param levels [Hash{String => OrgTaxonomyLevel}]
+  # @return [String]
+  def self.refused_setting_name(setting, levels)
+    return "Level" if setting == "level_field"
+    return REFUSED_FACTS.fetch(setting, setting) unless setting.start_with?("level:")
+
+    level = levels[setting.delete_prefix("level:")]
+    level ? "Structure level: #{level.name}" : "A structure level no longer held"
+  end
+  private_class_method :refused_setting_name
+
+  # Replaces the refused_field issues with the ones a sync found, keeping the
+  # day each was first seen, so a field no longer refused, or no longer
+  # stored, loses its issue.
+  #
+  # @param provider [String]
+  # @param refused [Array<Hris::StoredFieldCheck::Refused>]
+  # @param today [Date]
+  # @param keep_levels [Boolean] true when the sync read no structure level,
+  #   so their issues stand as they were
+  # @return [void]
+  def self.replace_refused_fields(provider:, refused:, today:, keep_levels: false)
+    by_setting = refused.index_by(&:setting)
+    existing = where(kind: "refused_field").index_by(&:setting)
+    existing.each do |setting, issue|
+      issue.destroy! unless by_setting.key?(setting) || (keep_levels && setting.start_with?("level:"))
+    end
+    by_setting.each do |setting, found|
+      issue = existing[setting] || new(kind: "refused_field", setting:, first_seen_on: today)
+      issue.first_seen_on = today if issue.field_id && issue.field_id != found.field_id
+      issue.update!(provider:, field_id: found.field_id, field_label: found.field&.name, last_seen_on: today)
+    end
   end
 
   # Replaces the in-structure issues for the units a sync read: the ones it

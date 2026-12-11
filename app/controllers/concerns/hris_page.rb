@@ -36,6 +36,7 @@ module HrisPage
       sync_issues: HrisSyncIssue.rows,
       first_sync_stopped: saved.hris_first_sync_stopped,
       login_issues: HrisSyncIssue.login_rows,
+      refused_fields: HrisSyncIssue.refused_rows,
       mapping_options: mapping_options(resolution, titles, saved),
       can_edit_mappings: policy(:integrations).update_role_mappings?,
       can_edit_connection: policy(:integrations).update_hris_connection?,

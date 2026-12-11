@@ -28,6 +28,42 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
     end
   end
 
+  context ".replace_refused_fields" do
+    setup do
+      @salary = Hris::Field.new(id: "payroll.salary.base", name: "Salary", kind: :text, category: "payroll", field_type: "currency")
+    end
+
+    should "keep the day a field was first refused, and start again for a new field" do
+      replace(refused("level_field", "payroll.salary.base", @salary), today: Date.new(2026, 12, 1))
+      replace(refused("level_field", "payroll.salary.base", @salary), today: Date.new(2026, 12, 8))
+      assert_equal [ Date.new(2026, 12, 1), Date.new(2026, 12, 8), "Salary" ],
+        HrisSyncIssue.find_by!(setting: "level_field").values_at(:first_seen_on, :last_seen_on, :field_label)
+
+      replace(refused("level_field", "root.dateOfBirth"), today: Date.new(2026, 12, 9))
+      issue = HrisSyncIssue.find_by!(setting: "level_field")
+      assert_equal [ Date.new(2026, 12, 9), "root.dateOfBirth", nil ], issue.values_at(:first_seen_on, :field_id, :field_label)
+    end
+
+    should "remove the issues a sync no longer finds, but keep a structure level's while levels went unread" do
+      level = "level:#{SecureRandom.uuid_v7}"
+      replace(refused("fact:country", "payroll.salary.base"), refused(level, "payroll.salary.base"), today: Date.current)
+
+      replace(today: Date.current, keep_levels: true)
+      assert_equal [ level ], HrisSyncIssue.pluck(:setting)
+
+      replace(today: Date.current)
+      assert_not HrisSyncIssue.exists?
+    end
+
+    should "need a setting and a field" do
+      issue = HrisSyncIssue.new(provider: "hibob", kind: "refused_field", first_seen_on: Date.current, last_seen_on: Date.current)
+
+      assert_not issue.valid?
+      assert_includes issue.errors.attribute_names, :setting
+      assert_includes issue.errors.attribute_names, :field_id
+    end
+  end
+
   context ".check_no_admin" do
     setup do
       @admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant))
@@ -147,5 +183,13 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
   should "refuse to remove login_address issues unless named by exactly one of a person or a login" do
     assert_raises(ArgumentError) { HrisSyncIssue.remove_login_rows }
     assert_raises(ArgumentError) { HrisSyncIssue.remove_login_rows(person_id: SecureRandom.uuid, user_id: SecureRandom.uuid) }
+  end
+
+  private
+
+  def refused(setting, field_id, field = nil) = Hris::StoredFieldCheck::Refused.new(setting:, field_id:, field:)
+
+  def replace(*found, today:, keep_levels: false)
+    HrisSyncIssue.replace_refused_fields(provider: "hibob", refused: found, today:, keep_levels:)
   end
 end

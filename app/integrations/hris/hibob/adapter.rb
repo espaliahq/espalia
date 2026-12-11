@@ -133,6 +133,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
     employees = fetch_employees
     result = build_initial_result
+    record_refused_fields(result)
     cut_over_for_first_sync if first_sync
 
     # The flags are read once, so a cut-over waits for this sync to finish.
@@ -429,6 +430,23 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       *mapped_fields.map { |part, field_id| Hris::StoredFieldCheck::Stored.new(setting: "fact:#{part}", field_id:) },
       *mirrored_levels.map { Hris::StoredFieldCheck::Stored.new(setting: "level:#{it.id}", field_id: it.provider_field) } ]
       .select { it.field_id.present? }
+  end
+
+  # Records the stored fields the request left out, once {#field_check} has
+  # built it. A field list it couldn't read checked nothing, so the issues
+  # stand and the result says why every stored field was left out.
+  #
+  # @param result [Hash]
+  # @return [void]
+  def record_refused_fields(result)
+    return unless defined?(@field_check)
+
+    if field_check.catalogue
+      HrisSyncIssue.replace_refused_fields(provider: provider_name, refused: field_check.refused, today: tenant.today,
+                                           keep_levels: !org_graph_writable?)
+    elsif stored_fields.any?
+      result[:errors] << { error: "HiBob's field lists could not be read, so no level or fact field was asked for: #{field_check.error.message}" }
+    end
   end
 
   # The mirrored levels whose field passes {#field_check}.

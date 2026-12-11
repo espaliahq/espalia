@@ -45,6 +45,8 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_includes searched_fields, "work.customColumns.column_cc"
       assert_includes searched_fields, "work.customColumns.column_test_id"
       assert_equal 3, result[:created]
+      assert_equal [ [ "fact:country", "payroll.salary.base", "Salary" ] ],
+        HrisSyncIssue.where(kind: "refused_field").pluck(:setting, :field_id, :field_label)
     end
 
     should "leave a refused level field out of the people search" do
@@ -53,6 +55,29 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       sync_on_stubbed_http(@fields, @searches)
 
       assert_not_includes searched_fields, "payroll.salary.base"
+      assert_equal [ "Level" ], HrisSyncIssue.refused_rows.map(&:setting_name)
+    end
+
+    should "clear the issue once the stored field passes, keeping no value" do
+      @tenant.update_hris!(settings: { level_field_id: "payroll.salary.base" })
+      sync_on_stubbed_http(@fields, @searches)
+      @tenant.update_hris!(settings: { level_field_id: "work.customColumns.column_test_id" })
+
+      sync_on_stubbed_http(@fields, @searches)
+
+      assert_not HrisSyncIssue.exists?(kind: "refused_field")
+    end
+
+    should "name a mirrored structure level whose field is refused, and leave it unmirrored" do
+      team = SecureRandom.uuid_v7
+      @handler.define_taxonomy([ { level_id: team, name: "Team" } ], effective_on: Date.current)
+      @handler.set_level_provider(team, "hibob", field: "payroll.salary.base", effective_on: Date.current)
+
+      sync_on_stubbed_http(@fields, @searches)
+
+      assert_not_includes searched_fields, "payroll.salary.base"
+      assert_equal [ "Structure level: Team" ], HrisSyncIssue.refused_rows.map(&:setting_name)
+      assert_not OrgUnit.exists?(level_id: team)
     end
 
     should "leave a field the HRIS no longer lists out of the people search" do
@@ -61,6 +86,8 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       sync_on_stubbed_http(@fields, @searches)
 
       assert_not_includes searched_fields, "work.customColumns.column_gone"
+      assert_equal [ [ "level_field", "work.customColumns.column_gone", nil ] ],
+        HrisSyncIssue.where(kind: "refused_field").pluck(:setting, :field_id, :field_label)
     end
 
     should "leave every stored field out, and still sync, when the field list can't be read" do
@@ -71,6 +98,16 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_not_includes searched_fields, "work.customColumns.column_cc"
       assert_not_includes searched_fields, "work.customColumns.column_test_id"
       assert_equal 3, result[:created]
+      assert(result[:errors].any? { it[:error].include?("no level or fact field was asked for") })
+    end
+
+    should "keep the issues it found when a later field list can't be read" do
+      @tenant.update_hris!(settings: { level_field_id: "payroll.salary.base" })
+      sync_on_stubbed_http(@fields, @searches)
+
+      sync_on_stubbed_http({ "error" => "down" }, @searches)
+
+      assert HrisSyncIssue.exists?(kind: "refused_field", setting: "level_field")
     end
   end
 
