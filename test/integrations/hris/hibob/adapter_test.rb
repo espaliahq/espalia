@@ -23,6 +23,57 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     ActsAsTenant.current_tenant = nil
   end
 
+  context "a stored field a level or fact may not read" do
+    setup do
+      @searches = []
+      @fields = [
+        { "id" => "column_test_id", "categoryId" => "work", "name" => "Level", "jsonPath" => "work.customColumns.column_test_id", "type" => "text" },
+        { "id" => "column_cc", "categoryId" => "work", "name" => "Cost centre", "jsonPath" => "work.customColumns.column_cc", "type" => "text" },
+        { "id" => "salary", "categoryId" => "payroll", "name" => "Salary", "jsonPath" => "payroll.salary.base", "type" => "currency" }
+      ]
+      @handler = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+    end
+
+    should "be left out of the people search, while the fields that pass are asked for" do
+      @handler.set_fact_provider("cost_centre", "hibob", fields: { cost_centre: "work.customColumns.column_cc" }, effective_on: Date.current)
+      @handler.set_fact_provider("site", "hibob", fields: { country: "payroll.salary.base" }, effective_on: Date.current)
+
+      result = sync_on_stubbed_http(@fields, @searches)
+
+      assert_equal 1, @searches.size
+      assert_not_includes searched_fields, "payroll.salary.base"
+      assert_includes searched_fields, "work.customColumns.column_cc"
+      assert_includes searched_fields, "work.customColumns.column_test_id"
+      assert_equal 3, result[:created]
+    end
+
+    should "leave a refused level field out of the people search" do
+      @tenant.update_hris!(settings: { level_field_id: "payroll.salary.base" })
+
+      sync_on_stubbed_http(@fields, @searches)
+
+      assert_not_includes searched_fields, "payroll.salary.base"
+    end
+
+    should "leave a field the HRIS no longer lists out of the people search" do
+      @tenant.update_hris!(settings: { level_field_id: "work.customColumns.column_gone" })
+
+      sync_on_stubbed_http(@fields, @searches)
+
+      assert_not_includes searched_fields, "work.customColumns.column_gone"
+    end
+
+    should "leave every stored field out, and still sync, when the field list can't be read" do
+      @handler.set_fact_provider("cost_centre", "hibob", fields: { cost_centre: "work.customColumns.column_cc" }, effective_on: Date.current)
+
+      result = sync_on_stubbed_http({ "error" => "down" }, @searches)
+
+      assert_not_includes searched_fields, "work.customColumns.column_cc"
+      assert_not_includes searched_fields, "work.customColumns.column_test_id"
+      assert_equal 3, result[:created]
+    end
+  end
+
   context "a person already forgotten" do
     setup do
       @employees = @fixture["employees"]
@@ -1098,7 +1149,12 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).set_fact_provider("cost_centre", "hibob",
           fields: { cost_centre: "work.customColumns.column_cc" }, effective_on: Date.current)
 
-        assert_includes Hris::Hibob::Adapter.new(@tenant).send(:client).default_fields, "work.customColumns.column_cc"
+        adapter = Hris::Hibob::Adapter.new(@tenant)
+        adapter.define_singleton_method(:fetch_field_catalogue) do
+          [ Hris::Field.new(id: "work.customColumns.column_cc", name: "Cost centre", kind: :text, category: "work", field_type: "text") ]
+        end
+
+        assert_includes adapter.send(:client).default_fields, "work.customColumns.column_cc"
       end
 
       should "write an EmploymentChanged for a new FTE, keeping HiBob's own type label" do
@@ -1657,7 +1713,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
     should "place each person in the unit their record names" do
       adapter = build_adapter(@fixture["employees"])
-      adapter.define_singleton_method(:fetch_field_catalogue) { [ Hris::Field.new(id: "work.department", name: "Department", kind: :text) ] }
+      adapter.define_singleton_method(:fetch_field_catalogue) { [ Hris::Field.new(id: "work.department", name: "Department", kind: :text, category: "work", field_type: "text") ] }
 
       adapter.sync_people
 
@@ -1668,7 +1724,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
     should "skip the Org Graph half, never as an error, while the members are rebuilt" do
       adapter = build_adapter(@fixture["employees"])
-      adapter.define_singleton_method(:fetch_field_catalogue) { [ Hris::Field.new(id: "work.department", name: "Department", kind: :text) ] }
+      adapter.define_singleton_method(:fetch_field_catalogue) { [ Hris::Field.new(id: "work.department", name: "Department", kind: :text, category: "work", field_type: "text") ] }
 
       reading = HrisUnitParentProposal.create!(unit_id: SecureRandom.uuid_v7, parent_id: SecureRandom.uuid_v7, first_seen_on: Date.current)
 
@@ -1796,6 +1852,31 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     adapter.instance_variable_set(:@client, mock_client)
     adapter.singleton_class.prepend(PastTheRefusal) if past_the_refusal
     adapter
+  end
+
+  def searched_fields = @searches.flat_map { it["fields"] }
+
+  # Syncs through real clients on a stubbed connection, which answers the
+  # field list from `fields` and records each people search body in `searches`.
+  def sync_on_stubbed_http(fields, searches, employees: @fixture["employees"])
+    stubs = Faraday::Adapter::Test::Stubs.new
+    stubs.get("/v1/company/people/fields") { [ 200, { "Content-Type" => "application/json" }, fields ] }
+    stubs.get("/v1/company/named-lists") { [ 200, { "Content-Type" => "application/json" }, [] ] }
+    stubs.post("/v1/people/search") do |env|
+      searches << JSON.parse(env.body)
+      [ 200, { "Content-Type" => "application/json" }, { "employees" => employees } ]
+    end
+    connection = Faraday.new(url: Hris::Hibob::Client::BASE_URL) do |f|
+      f.request :json
+      f.response :json
+      f.response :raise_error
+      f.adapter :test, stubs
+    end
+    build = Hris::Hibob::Client.method(:new)
+    on_stubs = ->(**options) { build.call(**options).tap { it.instance_variable_set(:@connection, connection) } }
+    adapter = Hris::Hibob::Adapter.new(@tenant)
+    adapter.singleton_class.prepend(PastTheRefusal)
+    Hris::Hibob::Client.stub(:new, on_stubs) { adapter.sync_people }
   end
 
   # @param fields [Object] what the stubbed client's get_fields returns

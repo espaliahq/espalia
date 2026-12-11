@@ -113,10 +113,10 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # @raise [Hris::Hibob::Errors::Error] when either call fails or answers
   #   with a body of the wrong shape
   def fetch_field_catalogue
-    fields = client.get_fields
+    fields = catalogue_client.get_fields
     unexpected!("fields response is not a list") unless fields.is_a?(Array) && fields.all?(Hash)
 
-    lists = fields.any? { list_type?(it) } ? named_lists_by_id(client.get_named_lists) : {}
+    lists = fields.any? { list_type?(it) } ? named_lists_by_id(catalogue_client.get_named_lists) : {}
     fields.filter_map { |field| catalogue_field(field, lists) }
   end
 
@@ -383,6 +383,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     end
   end
 
+  # Asks for the stored fields {#field_check} passes, and no other.
+  #
   # @return [Hris::Hibob::Client]
   def client
     @client ||= begin
@@ -390,12 +392,49 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       Hris::Hibob::Client.new(
         service_user_id: creds.service_user_id,
         api_token: creds.api_token,
-        level_field_id: config.level_field_id,
-        mapped_fields:,
-        structure_fields: mirrored_levels.map(&:provider_field)
+        level_field_id: (config.level_field_id if field_check.passes?(config.level_field_id)),
+        mapped_fields: mapped_fields.select { |_, field_id| field_check.passes?(field_id) },
+        structure_fields: checked_levels.map(&:provider_field)
       )
     end
   end
+
+  # The field list needs no stored field, so it is read before {#client} is
+  # built, which waits on its check.
+  #
+  # @return [Hris::Hibob::Client]
+  def catalogue_client
+    @client || (@catalogue_client ||= Hris::Hibob::Client.new(service_user_id: tenant.hris_secrets.service_user_id,
+                                                              api_token: tenant.hris_secrets.api_token))
+  end
+
+  # The stored fields checked against a catalogue read once for this sync.
+  #
+  # @return [Hris::StoredFieldCheck]
+  def field_check
+    @field_check ||= begin
+      stored = stored_fields
+      check = ->(catalogue, error = nil) { Hris::StoredFieldCheck.new(stored, catalogue:, error:, catalogue_id: method(:catalogue_id)) }
+      begin
+        check.call(stored.any? ? fetch_field_catalogue : [])
+      rescue Hris::Hibob::Errors::Error => e
+        check.call(nil, e)
+      end
+    end
+  end
+
+  # @return [Array<Hris::StoredFieldCheck::Stored>]
+  def stored_fields
+    [ Hris::StoredFieldCheck::Stored.new(setting: "level_field", field_id: config.level_field_id),
+      *mapped_fields.map { |part, field_id| Hris::StoredFieldCheck::Stored.new(setting: "fact:#{part}", field_id:) },
+      *mirrored_levels.map { Hris::StoredFieldCheck::Stored.new(setting: "level:#{it.id}", field_id: it.provider_field) } ]
+      .select { it.field_id.present? }
+  end
+
+  # The mirrored levels whose field passes {#field_check}.
+  #
+  # @return [Array<OrgTaxonomyLevel>]
+  def checked_levels = mirrored_levels.select { field_check.passes?(it.provider_field) }
 
   # The levels whose units this sync mirrors, top first.
   #
@@ -609,16 +648,15 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     return Hris::LevelMirror.forget_every_parent_reading unless org_graph_writable?
     return if mirrored_levels.empty?
 
-    catalogue = begin
-      fetch_field_catalogue
-    rescue Hris::Hibob::Errors::Error => e
+    unless field_check.catalogue
       Hris::LevelMirror.forget_parent_readings(mirrored_levels)
-      result[:errors] << { error: "HiBob's field lists could not be read, so no structure level was mirrored: #{e.message}" }
+      result[:errors] << { error: "HiBob's field lists could not be read, so no structure level was mirrored: #{field_check.error.message}" }
       return
     end
+    return if checked_levels.empty?
 
     with_hris_event_context do
-      Hris::LevelMirror.new(provider: provider_name, catalogue:, readings:, result:, levels: mirrored_levels).call
+      Hris::LevelMirror.new(provider: provider_name, catalogue: field_check.catalogue, readings:, result:, levels: checked_levels).call
     end
   rescue ProjectionVersion::Rebuilding
     Hris::LevelMirror.forget_every_parent_reading

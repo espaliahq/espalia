@@ -343,7 +343,7 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
 
     def get_fields
       watch(:get_fields)
-      [ { "id" => "work.department", "jsonPath" => "work.department", "name" => "Department", "type" => "text" } ]
+      [ { "id" => "work.department", "jsonPath" => "work.department", "name" => "Department", "type" => "text", "categoryId" => "work" } ]
     end
 
     def get_named_lists
