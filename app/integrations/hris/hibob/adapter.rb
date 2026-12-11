@@ -220,7 +220,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         # Pass 2d: Mirror the structure levels HiBob provides, from each person's field
         mirror_structure_levels(mirror_readings, result)
 
-        absent = hold ? Person.none : absent_people(current_ids, result)
+        absent = absent_people(current_ids, result)
         leaving = Person.where(id: absent.where(status: "active").pluck(:id))
 
         # Pass 2c: Leave, in the Org Graph, everyone the response no longer holds

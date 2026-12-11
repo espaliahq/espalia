@@ -140,14 +140,42 @@ class Hris::BaseAdapter
   # Whether this run's leavings trip {ABSENCE_BRAKE}. The employed people the
   # response no longer holds and those it now marks inactive count together,
   # so a short list and a list of false inactive flags meet one limit. A trip
-  # is reported in the result's errors, with counts only. An empty response
-  # is {#absent_people}'s to refuse.
+  # is reported in the result's errors, with counts only. The first call for a
+  # result decides the run, so {#absent_people} keeps the verdict a provider
+  # reached before its other passes. An empty response is {#absent_people}'s
+  # to refuse.
   #
   # @param current_external_ids [Array<String>] the ids the response holds
   # @param turning_inactive [Integer] how many employed people it marks inactive
   # @param result [Hash] running tally of sync results
   # @return [Boolean] true when nobody should be marked as left this run
   def hold_leavings?(current_external_ids, turning_inactive, result)
+    return @leavings_held.last if @leavings_held&.first.equal?(result)
+
+    held = brake_trips?(current_external_ids, turning_inactive, result)
+    @leavings_held = [ result, held ]
+    held
+  end
+
+  # The provider's people a response no longer holds. None when the response
+  # is empty, or when {#hold_leavings?} holds this run, so a provider that
+  # calls only this is still braked.
+  #
+  # @param current_external_ids [Array<String>] the ids the response holds
+  # @param result [Hash] running tally of sync results
+  # @param turning_inactive [Integer] how many employed people it marks inactive
+  # @return [ActiveRecord::Relation<Person>]
+  def absent_people(current_external_ids, result, turning_inactive: 0)
+    if current_external_ids.empty?
+      result[:errors] << { error: "#{provider_label} returned nobody, so no one was marked as left" }
+      return Person.none
+    end
+    return Person.none if hold_leavings?(current_external_ids, turning_inactive, result)
+
+    Person.where(hris_source: provider_name).where.not(external_id: nil).where.not(external_id: current_external_ids)
+  end
+
+  def brake_trips?(current_external_ids, turning_inactive, result)
     return false if current_external_ids.empty?
 
     employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil)
@@ -156,27 +184,14 @@ class Hris::BaseAdapter
     return false unless self.class.over_brake?(vanished + turning_inactive, of)
 
     message = "#{vanished + turning_inactive} of #{of} employed people would leave at once (#{vanished} missing from " \
-      "#{provider_name}, #{turning_inactive} marked inactive), more than #{(ABSENCE_BRAKE[:share] * 100).round}% and " \
+      "#{provider_label}, #{turning_inactive} marked inactive), more than #{(ABSENCE_BRAKE[:share] * 100).round}% and " \
       "#{ABSENCE_BRAKE[:people]} people, so no one was marked as left. If this is a real change, contact support."
     Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: #{message}")
     result[:errors] << { error: message }
     true
   end
 
-  # The provider's people a response no longer holds, or none when the
-  # response is empty. Call {#hold_leavings?} first.
-  #
-  # @param current_external_ids [Array<String>] the ids the response holds
-  # @param result [Hash] running tally of sync results
-  # @return [ActiveRecord::Relation<Person>]
-  def absent_people(current_external_ids, result)
-    if current_external_ids.empty?
-      result[:errors] << { error: "#{provider_name} returned nobody, so no one was marked as left" }
-      return Person.none
-    end
-
-    Person.where(hris_source: provider_name).where.not(external_id: nil).where.not(external_id: current_external_ids)
-  end
+  def provider_label = HrisConfig.provider_label(provider_name)
 
   # Keyed on the service user too, so reconnecting to another HRIS account
   # never serves the old account's fields.

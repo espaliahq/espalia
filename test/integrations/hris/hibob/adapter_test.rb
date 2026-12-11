@@ -1378,7 +1378,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
       assert_equal 0, result[:deactivated]
       assert_empty new_events
-      assert_equal [ "6 of 10 employed people would leave at once (6 missing from hibob, 0 marked inactive), " \
+      assert_equal [ "6 of 10 employed people would leave at once (6 missing from HiBob, 0 marked inactive), " \
                      "more than 10% and 5 people, so no one was marked as left. If this is a real change, contact support." ],
         result[:errors].map { it[:error] }
       ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
@@ -1388,7 +1388,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       result = build_adapter(@staff.each_with_index.map { |e, i| i < 6 ? e.merge("isActive" => false) : e }).sync_people
 
       assert_empty new_events
-      assert_equal [ "6 of 10 employed people would leave at once (0 missing from hibob, 6 marked inactive), " \
+      assert_equal [ "6 of 10 employed people would leave at once (0 missing from HiBob, 6 marked inactive), " \
                      "more than 10% and 5 people, so no one was marked as left. If this is a real change, contact support." ],
         result[:errors].map { it[:error] }
       ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
@@ -1400,7 +1400,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
       assert_equal 0, result[:deactivated]
       assert_empty new_events.grep(OrgGraph::Events::PersonLeft)
-      assert_match(/\A6 of 10 employed people would leave at once \(3 missing from hibob, 3 marked inactive\)/, result[:errors].sole[:error])
+      assert_match(/\A6 of 10 employed people would leave at once \(3 missing from HiBob, 3 marked inactive\)/, result[:errors].sole[:error])
     end
 
     should "still write the facts of the people staying while the brake holds" do
@@ -1566,7 +1566,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       result = build_adapter([], past_the_refusal: false).sync_people
 
       assert_equal 0, result[:deactivated]
-      assert_equal [ "hibob returned nobody, so no one was marked as left" ], result[:errors].map { it[:error] }
+      assert_equal [ "HiBob returned nobody, so no one was marked as left" ], result[:errors].map { it[:error] }
       assert_empty result[:person_development]
       ActsAsTenant.with_tenant(@tenant) do
         assert_equal "active", @alice.reload.status

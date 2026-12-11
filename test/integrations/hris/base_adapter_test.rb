@@ -17,9 +17,15 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     end
   end
 
+  class AbsenceOnlyAdapter < Hris::BaseAdapter
+    def provider_name = "hibob"
+  end
+
   setup do
     @tenant = create(:tenant, :with_hibob_config)
   end
+
+  def absent(ids, **) = ActsAsTenant.with_tenant(@tenant) { @adapter.send(:absent_people, ids, @result, **).pluck(:external_id) }
 
   # The test environment's null store caches nothing.
   def run(...)
@@ -81,6 +87,53 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
 
       assert_equal [ "Job title" ], adapter.field_catalogue.map(&:name)
       assert_equal 2, adapter.fetches
+    end
+  end
+
+  context "#absent_people" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        10.times { |i| create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-#{i}", status: "active") }
+      end
+      @adapter = AbsenceOnlyAdapter.new(@tenant)
+      @result = { errors: [] }
+    end
+
+    should "brake a provider that calls it without hold_leavings?" do
+      assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3])
+      assert_equal [ "6 of 10 employed people would leave at once (6 missing from HiBob, 0 marked inactive), " \
+                     "more than 10% and 5 people, so no one was marked as left. If this is a real change, contact support." ],
+        @result[:errors].map { it[:error] }
+    end
+
+    should "count the people marked inactive it is told of" do
+      assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6], turning_inactive: 3)
+      assert_match(/\A6 of 10 employed people would leave at once \(3 missing from HiBob, 3 marked inactive\)/, @result[:errors].sole[:error])
+    end
+
+    should "keep the first verdict of a sync, and report it once" do
+      ActsAsTenant.with_tenant(@tenant) { assert @adapter.send(:hold_leavings?, %w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6], 3, @result) }
+
+      assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6])
+      assert_equal 1, @result[:errors].size
+    end
+
+    should "decide afresh for the next sync's result" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      @result = { errors: [] }
+
+      assert_equal %w[syn-9], absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6 syn-7 syn-8])
+      assert_empty @result[:errors]
+    end
+
+    should "return the people missing when no more than 5 are" do
+      assert_equal %w[syn-5 syn-6 syn-7 syn-8 syn-9].sort, absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4]).sort
+      assert_empty @result[:errors]
+    end
+
+    should "name the provider by its label when the response holds nobody" do
+      assert_empty absent([])
+      assert_equal [ "HiBob returned nobody, so no one was marked as left" ], @result[:errors].map { it[:error] }
     end
   end
 
