@@ -3,7 +3,7 @@
 require "test_helper"
 
 # The taxonomy tools wait for approval in the app, and refuse there from their
-# policy step, before the command runs, with the command's own sentence.
+# policy step, before the command runs.
 class OrgGraphTaxonomyRefusalMcpTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
 

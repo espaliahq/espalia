@@ -22,7 +22,7 @@ module Operations::OrgGraph::UnitWrite
   # a refusal tells them nothing about an id. Everyone who can change a unit
   # passes it.
   #
-  # @raise [OrgGraph::Authorization::Refused] with a sentence that names no unit
+  # @raise [OrgGraph::Authorization::Refused] with one sentence for every write, which names no unit
   def policy_check
     authorize :org_graph, :show?
     return if Pundit.policy!(context, :org_graph).show_units?

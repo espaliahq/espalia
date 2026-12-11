@@ -8,12 +8,12 @@
 # ([#494](https://github.com/espaliahq/espalia/issues/494)) when
 # {#structure_unit} returns that unit.
 module Operations::OrgGraph::TaxonomyWrite
-  # Overrides UnitWrite's check, so include this after it. It
-  # refuses before the write reads the structure's types, with the command's
-  # own sentence.
+  # Overrides UnitWrite's check, so include this after it. It refuses
+  # before the write reads the structure's types: anyone who can't open the
+  # Units view with UnitWrite's one sentence, and anyone else without the
+  # right with the structure's own, which names no type.
   #
-  # @raise [OrgGraph::Authorization::Refused] unless the caller may change the structure,
-  #   with the command's own sentence, which names no type
+  # @raise [OrgGraph::Authorization::Refused] unless the caller may change the structure
   def policy_check
     authorize :org_graph, :show?
     policy = Pundit.policy!(context, :org_graph)
