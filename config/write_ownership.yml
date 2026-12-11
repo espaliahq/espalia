@@ -326,7 +326,7 @@ hris_sync_issues:
     Each sync rebuilds them from what the HRIS reports; a to-do list, not a record. A login whose
     address can't follow its person adds one, and settling the login removes it. A sign-in whose
     person a rebuild kept out of the Org Graph for an hour adds one, and recording them, or the next try
-    after the tenant's people go back to the HRIS, removes it.
+    in a tenant not cut over, removes it.
   writers:
     - app/integrations/hris/level_handover.rb
     - app/models/concerns/login_follows_address.rb
