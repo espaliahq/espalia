@@ -66,8 +66,8 @@ class Projections::GlobalReplayerLocksTest < ActiveSupport::TestCase
     other.exec("SELECT pg_advisory_lock_shared(#{key})")
     reset = []
     stubs = Projections::Registry.classes.map do |klass|
-      original = klass.method(:reset!)
-      klass.define_singleton_method(:reset!) { |**kw| reset << klass::PROJECTION_NAME; original.call(**kw) }
+      original = own_reset(klass)
+      klass.define_singleton_method(:reset!) { |**kw| reset << klass::PROJECTION_NAME; original.bind_call(klass, **kw) }
       [ klass, original ]
     end
 
@@ -78,11 +78,19 @@ class Projections::GlobalReplayerLocksTest < ActiveSupport::TestCase
     assert_empty reset
     assert_match(/Nothing was reset or stamped\. Run it again\./, error.message)
   ensure
-    stubs&.each { |klass, original| klass.define_singleton_method(:reset!, original) }
+    stubs&.each { |klass, original| klass.singleton_class.define_method(:reset!, original) }
     other&.close
   end
 
   private
+
+  # The class's own reset!, not the write catalogue's wrapper prepended over it:
+  # putting the wrapper back as the class's own method leaves its super nothing to call.
+  def own_reset(klass)
+    method = klass.method(:reset!)
+    method = method.super_method until method.owner == klass.singleton_class
+    method.unbind
+  end
 
   def tenant_streams_locks_held
     key = ProjectionVersion.tenant_streams_lock_key(EventStreamNaming.org_structure_stream(tenant: @tenant)[ProjectionVersion::TENANT_PREFIX])
