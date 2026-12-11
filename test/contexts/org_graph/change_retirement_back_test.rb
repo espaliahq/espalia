@@ -325,12 +325,37 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_refused(/Squad can't sit under Tribe/) { change_back(@checkout, retirement_id) }
   end
 
-  should "refuse a type removed since" do
+  should "refuse a type removed since, saying it was removed" do
     retirement_id = retire(@checkout)
     as_tenant { @system.remove_level(@pod, effective_on: @today) }
     as_tenant { @system.remove_level(@squad, effective_on: @today) }
 
-    assert_refused(/isn't a unit type of the organisation's structure/) { change_back(@checkout, retirement_id) }
+    assert_refused("Checkout's unit type has been removed, so Checkout can't come back") { change_back(@checkout, retirement_id) }
+  end
+
+  should "refuse on the page, as the write does, a type removed since" do
+    cause_id = retirement_cause(@checkout)
+    as_tenant { @system.remove_level(@pod, effective_on: @today) }
+    as_tenant { @system.remove_level(@squad, effective_on: @today) }
+
+    assert_change_back_refused(cause_id, "Checkout's unit type has been removed, so Checkout can't come back")
+  end
+
+  should "refuse on the page, as the write does, a type that may no longer sit beneath its parent" do
+    cause_id = retirement_cause(@checkout)
+    as_tenant { @system.set_kind_parents(@squad, parent_ids: [], top: true, effective_on: @today) }
+
+    assert_change_back_refused(cause_id, "Squad can't sit under Tribe")
+  end
+
+  should "refuse on the page, as the write does, a type its parent's own structure has not held since" do
+    cause_id = retirement_cause(@checkout)
+    as_tenant do
+      @admin.declare_structure(@payments, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
+                                           conversion: {}, effective_on: @retired_on + 1)
+    end
+
+    assert_change_back_refused(cause_id, "Squad isn't a unit type of Payments's structure")
   end
 
   should "refuse a type its parent's own structure has not held since" do

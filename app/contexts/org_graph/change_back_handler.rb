@@ -274,6 +274,23 @@ class OrgGraph::ChangeBackHandler
       raise "#{entry.event_type.titleize} for #{unit_name(unit_for(entry.unit_id))} came in the same change " \
             "and can't be changed back, so neither can the retirement"
     end
+    ensure_retirements_return!(retirements)
+  end
+
+  # Brings the units back on a structure loaded for the check alone, as the
+  # write will, so the page refuses what the write's own checks would.
+  def ensure_retirements_return!(retirements)
+    trial = @repository.load_structure
+    retirements.sort_by { depth(unit_for(it.unit_id)) }.each do |retirement|
+      next unless unit_for(retirement.unit_id)&.held_by_espalia?
+
+      withdrawal = withdrawal_of(retirement)
+      structure = withdrawal ? { levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id } : {}
+      trial.change_retirement_back(retirement.unit_id, effective_on: retirement.effective_on.to_s,
+                                                       changed_back_id: retirement.event_id, **structure)
+    end
+  rescue *OrgGraph::StructureAggregate::REFUSALS => e
+    raise e.message
   end
 
   # A change to the unit itself, or a move out from under it, which can't

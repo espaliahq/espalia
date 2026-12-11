@@ -982,7 +982,8 @@ class OrgGraph::StructureAggregate
 
     points = @kind_timelines.fetch(unit.level_id, [])
     since = points.drop(points.rindex { it.first <= unit.retired_on } || 0)
-    provider = [ *since.filter_map { it.last&.fetch(:provider) }, level_provider(unit.level_id) ].find { it != ESPALIA }
+    current = kind_home(unit.level_id) ? [ level_provider(unit.level_id) ] : []
+    provider = [ *since.filter_map { it.last&.fetch(:provider) }, *current ].find { it != ESPALIA }
     return unless provider
 
     "#{HrisConfig.provider_label(provider)} has supplied #{any_kind_name(unit.level_id)} since #{unit.name}'s retirement, " \
@@ -1644,6 +1645,7 @@ class OrgGraph::StructureAggregate
     if (refusal = supplied_since_retirement_refusal(unit.unit_id))
       raise refusal
     end
+    raise "#{unit.name}'s unit type has been removed, so #{unit.name} can't come back" unless kind_home(unit.level_id)
     if (parent = unit.parent_id && @units[unit.parent_id])&.retired
       raise "#{parent.name} is retired too, so change its retirement back first"
     end
