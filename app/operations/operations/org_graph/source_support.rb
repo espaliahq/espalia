@@ -31,10 +31,10 @@ module Operations::OrgGraph::SourceSupport
   # {Hris::Field#selectable?} turns down. Reads the catalogue only, never a value.
   #
   # @param parameter [String] the parameter the fields came in, for the message
-  # @param field_ids [Array<String>]
+  # @param field_ids [Array<String>] each as {#field_path} gives it
   # @raise [Operations::Base::ParameterError]
   def require_selectable_fields!(parameter, field_ids)
-    field_ids = field_ids.compact_blank
+    field_ids = field_ids.map { field_path(it) }.compact_blank
     return if field_ids.empty?
 
     adapter = Hris::BaseAdapter.for(ActsAsTenant.current_tenant)
@@ -46,6 +46,12 @@ module Operations::OrgGraph::SourceSupport
   rescue Hris::Hibob::Errors::Error
     raise Operations::Base::ParameterError, "The HRIS's field list can't be read just now, so #{parameter} can't be checked. Try again in a minute."
   end
+
+  # The path as it is both checked and stored, so the two can't differ.
+  #
+  # @param value [Object] a path as the caller sent it
+  # @return [String]
+  def field_path(value) = value.to_s.strip
 
   def structure = ::OrgGraph::StructureCommandHandler.new(actor: context)
 

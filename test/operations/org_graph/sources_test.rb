@@ -13,7 +13,7 @@ class Operations::OrgGraph::SourcesTest < ActiveSupport::TestCase
   FakeAdapter = Struct.new(:error) do
     include Hris::SelectableField
 
-    def catalogue_id(field_id) = field_id
+    def catalogue_id(field_id) = Hris::Hibob::Client.field_path(field_id)
     def field_catalogue = error ? raise(error) : CATALOGUE
     def read_field(*, **) = raise("read a value")
   end
@@ -151,6 +151,22 @@ class Operations::OrgGraph::SourcesTest < ActiveSupport::TestCase
       assert_nil ActsAsTenant.with_tenant(@tenant) { OrgFactProvider.find_by(fact: "site") }
     end
 
+    should "refuse a field that isn't a string as a parameter, writing nothing" do
+      error = assert_raises(Operations::Base::ParameterError) do
+        call(Operations::OrgGraph::SetFactProvider, fact: "site", provider: "hibob", fields: { "country" => 123 })
+      end
+
+      assert_match(/\Afields: /, error.message)
+      assert_nil ActsAsTenant.with_tenant(@tenant) { OrgFactProvider.find_by(fact: "site") }
+    end
+
+    should "accept a padded path, checking and storing it without the padding" do
+      result = call(Operations::OrgGraph::SetFactProvider, fact: "site", provider: "hibob", fields: { "country" => " #{COUNTRY} " })
+
+      assert_equal({ "country" => COUNTRY }, result[:fields])
+      assert_equal({ "country" => COUNTRY }, ActsAsTenant.with_tenant(@tenant) { OrgFactProvider.find_by(fact: "site").fields })
+    end
+
     should "refuse when the HRIS can't list its fields, naming no response" do
       @adapter = FakeAdapter.new(Hris::Hibob::Errors::ApiError.new(status: 503, body: "a body"))
 
@@ -219,6 +235,12 @@ class Operations::OrgGraph::SourcesTest < ActiveSupport::TestCase
 
       assert_match(/\Afield: .*can't be used/, error.message)
       assert_equal "espalia", ActsAsTenant.with_tenant(@tenant) { OrgTaxonomyLevel.find(@empty).provider }
+    end
+
+    should "accept a padded field, checking and storing it without the padding" do
+      result = call(Operations::OrgGraph::SetLevelProvider, level_id: @empty, provider: "hibob", field: " work.region ")
+
+      assert_equal "work.region", result[:field]
     end
 
     should "refuse an HRIS level with no field to read its units from" do
