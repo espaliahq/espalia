@@ -260,10 +260,10 @@ class OrgGraph::ChangeBackHandler
       raise "#{parent.name} is retired too, so change its retirement back first"
     end
     retirements.each do |retirement|
-      unit = unit_for(retirement.unit_id)
-      next unless unit&.held_by_espalia? && (provider = unit.level&.provider || ESPALIA) != ESPALIA
+      next unless unit_for(retirement.unit_id)&.held_by_espalia?
 
-      raise "#{HrisConfig.provider_label(provider)} supplies this type's units now, so #{unit_name(unit)} can't come back"
+      refusal = loaded_structure.supplied_since_retirement_refusal(retirement.unit_id)
+      raise refusal if refusal
     end
     ensure_no_child_beneath_withdrawal!(retirements)
     gone = entries.find { it.event_type == "MembershipEnded" && left_since?(it) }

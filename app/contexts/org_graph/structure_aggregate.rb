@@ -982,6 +982,25 @@ class OrgGraph::StructureAggregate
   # @return [Hash{String => OrgGraph::Taxonomy}] each declared structure, by its declaring unit's id
   def declared_structures = @structures.dup
 
+  # A retired unit can't come back over days an HRIS supplied its type, even
+  # if the type has since come back to Espalia: the HRIS held it empty then.
+  #
+  # @param unit_id [String] a retired unit
+  # @return [String, nil] why it can't, or nil if Espalia supplied its type
+  #   every day from its retirement on
+  def supplied_since_retirement_refusal(unit_id)
+    unit = @units.fetch(unit_id.to_s.downcase)
+    return unless unit.retired
+
+    points = @kind_timelines.fetch(unit.level_id, [])
+    since = points.drop(points.rindex { it.first <= unit.retired_on } || 0)
+    provider = [ *since.filter_map { it.last&.fetch(:provider) }, level_provider(unit.level_id) ].find { it != ESPALIA }
+    return unless provider
+
+    "#{HrisConfig.provider_label(provider)} has supplied #{any_kind_name(unit.level_id)} since #{unit.name}'s retirement, " \
+      "so #{unit.name} can't come back"
+  end
+
   # The live units sitting where their kind's rules no longer allow, each
   # judged by the structure in force where it sits. A unit directly beneath a
   # declaring unit sits at the top of that unit's structure.
@@ -1611,8 +1630,8 @@ class OrgGraph::StructureAggregate
     raise "This isn't #{unit.name}'s latest retirement" unless @retirements.dig(unit.unit_id, :event_id) == retirement_id
     raise "#{unit.name} was retired through a succession, so it can't come back" if @retirements.dig(unit.unit_id, :succession_id)
     raise "#{HrisConfig.provider_label(unit.provider)} supplies #{unit.name}; change it there" unless unit.provider == ESPALIA
-    unless level_provider(unit.level_id) == ESPALIA
-      raise "#{HrisConfig.provider_label(level_provider(unit.level_id))} supplies this type's units now, so #{unit.name} can't come back"
+    if (refusal = supplied_since_retirement_refusal(unit.unit_id))
+      raise refusal
     end
     if (parent = unit.parent_id && @units[unit.parent_id])&.retired
       raise "#{parent.name} is retired too, so change its retirement back first"

@@ -147,9 +147,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     retirement_id = retire(solo)
     as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @retired_on + 1, field: "department") }
 
-    assert_refused("#{HrisConfig.provider_label('hibob')} supplies this type's units now, so Solo can't come back") do
-      change_back(solo, retirement_id)
-    end
+    assert_refused(supplied_since("Solo")) { change_back(solo, retirement_id) }
   end
 
   should "offer no change back for a unit whose type an HRIS has supplied since its retirement" do
@@ -158,7 +156,39 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     cause_id = latest_cause(solo)
     as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @retired_on + 1, field: "department") }
 
-    assert_change_back_refused(cause_id, "#{HrisConfig.provider_label('hibob')} supplies this type's units now, so Solo can't come back")
+    assert_change_back_refused(cause_id, supplied_since("Solo"))
+  end
+
+  should "refuse a unit whose type an HRIS supplied after its retirement and has since handed back" do
+    solo = create_unit("Solo", @department)
+    retirement_id = retire(solo)
+    cause_id = latest_cause(solo)
+    as_tenant do
+      @admin.set_level_provider(@department, "hibob", effective_on: @retired_on + 1, field: "department")
+      @admin.hand_back_level(@department, effective_on: @retired_on + 2)
+    end
+
+    assert_refused(supplied_since("Solo")) { change_back(solo, retirement_id) }
+    assert_change_back_refused(cause_id, supplied_since("Solo"))
+  end
+
+  should "bring back a unit whose type Espalia has supplied throughout" do
+    solo = create_unit("Solo", @department)
+    retirement_id = retire(solo)
+
+    assert_not change_back(solo, retirement_id).unit(solo).retired
+  end
+
+  should "bring back a unit whose type an HRIS supplied and handed back before its retirement" do
+    as_tenant do
+      @admin.set_level_provider(@department, "hibob", effective_on: @start + 1, field: "department")
+      @admin.hand_back_level(@department, effective_on: @start + 2)
+    end
+    solo = SecureRandom.uuid_v7
+    as_tenant { @system.create_unit(solo, "Solo", level_id: @department, effective_on: @start + 3) }
+    retirement_id = retire(solo)
+
+    assert_not change_back(solo, retirement_id).unit(solo).retired
   end
 
   should "refuse while its parent is retired too, until that comes back first" do
@@ -894,6 +924,9 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     @tenant.update_columns(org_graph_people_projected_at: Time.current)
     as_tenant { marking.mark_left(person.id, effective_on: on) }
   end
+
+  def supplied_since(name) = "#{HrisConfig.provider_label('hibob')} has supplied Department since #{name}'s retirement, " \
+                              "so #{name} can't come back"
 
   def assert_change_back_refused(cause_id, message)
     as_tenant do
