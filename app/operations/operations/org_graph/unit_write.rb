@@ -17,10 +17,16 @@ module Operations::OrgGraph::UnitWrite
     base.parameter :effective_on, String, allow_blank: false
   end
 
-  # The commands check {OrgGraphPolicy} against the unit itself, so this
-  # only keeps out callers who aren't in the tenant.
+  # The commands check {OrgGraphPolicy} against the unit itself. This keeps
+  # out anyone who can't open the Units view, before any unit is looked up, so
+  # a refusal tells them nothing about an id. Everyone who can change a unit
+  # passes it.
+  #
+  # @raise [OrgGraph::Authorization::Refused] with a sentence that names no unit
   def policy_check
-    authorize :org_graph, :show?
+    return if Pundit.policy!(context, :org_graph).show_units?
+
+    raise ::OrgGraph::Authorization::Refused, ::OrgGraph::Authorization::UNITS_REFUSAL
   end
 
   private

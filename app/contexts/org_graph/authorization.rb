@@ -27,6 +27,13 @@ module OrgGraph::Authorization
   #
   # @param unit [OrgUnit, nil] the declaring unit, nil for the organisation's
   # @return [String]
+  # What a caller who can't open the Units view hears from a unit write. It
+  # names no unit, so it tells them nothing about the id they sent.
+  UNITS_REFUSAL = "You can change a unit if you own it or a unit above it, have such an owner below you " \
+                  "in your reporting line, manage someone in it, or are an Org Graph editor"
+  UNIT_STRUCTURE_REFUSAL = "You can change a unit's structure if you own that unit or a unit above it, " \
+                           "have such an owner below you in your reporting line, or are an Org Graph editor"
+
   def self.structure_refusal(unit)
     return "Only a tenant admin or an Org Graph editor can change the organisation's structure" unless unit
 

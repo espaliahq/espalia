@@ -34,7 +34,7 @@ class OrgGraphTaxonomyRefusalMcpTest < ActionDispatch::IntegrationTest
       assert_refused ask_over_mcp(tool, arguments),
                      "Only a tenant admin or an Org Graph editor can change the organisation's structure"
       assert_refused ask_over_mcp(tool, arguments.merge(structure_unit_id: @payments)),
-                     "You can change Payments's structure if you own Payments or a unit above it, " \
+                     "You can change a unit's structure if you own that unit or a unit above it, " \
                      "have such an owner below you in your reporting line, or are an Org Graph editor"
     end
     assert_equal %w[Squad], ActsAsTenant.with_tenant(@tenant) { OrgTaxonomyLevel.top_structure.pluck(:name) }

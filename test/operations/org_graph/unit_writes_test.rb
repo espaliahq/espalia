@@ -32,7 +32,25 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
     ActsAsTenant.with_tenant(@tenant) { OrgMembership.find_by(person_id: @org[person].id, unit_id: @org[key]) }
   end
 
+  # A live id, a retired one and one that names nothing.
+  def unit_ids_of_each_kind
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                       .retire_unit(@org[:payments], effective_on: Date.current.iso8601)
+    end
+    [ @org[:platform], @org[:payments], SecureRandom.uuid_v7 ]
+  end
+
   context "RenameUnit" do
+    should "refuse a member who can't open the Units view alike for a live, a retired and an unknown unit" do
+      messages = unit_ids_of_each_kind.map do |unit_id|
+        assert_raises(OrgGraph::Authorization::Refused) { call(Operations::OrgGraph::RenameUnit, as: @member, unit_id:, name: "Mine") }.message
+      end
+
+      assert_equal 1, messages.uniq.size
+      assert_no_match(/Platform|Payments/, messages.first)
+    end
+
     should "rename a unit from the day given, with the caller as actor" do
       result = call(Operations::OrgGraph::RenameUnit, unit_id: @org[:platform], name: " Core Platform ",
                                                       effective_on: "2026-11-01")

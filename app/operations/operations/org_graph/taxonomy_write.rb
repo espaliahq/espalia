@@ -8,20 +8,28 @@
 # ([#494](https://github.com/espaliahq/espalia/issues/494)) when
 # {#structure_unit} returns that unit.
 module Operations::OrgGraph::TaxonomyWrite
-  # Overrides UnitWrite's tenant-wide check, so include this after it. It
+  # Overrides UnitWrite's check, so include this after it. It
   # refuses before the write reads the structure's types, with the command's
   # own sentence.
   #
   # @raise [OrgGraph::Authorization::Refused] unless the caller may change the structure,
   #   with the command's own sentence, which names no type
   def policy_check
-    authorize :org_graph, :show?
-    return if Pundit.policy!(context, :org_graph).edit_structure_of?(structure_unit)
+    policy = Pundit.policy!(context, :org_graph)
+    raise OrgGraph::Authorization::Refused, unseen_structure_refusal unless policy.show_units?
+    return if policy.edit_structure_of?(structure_unit)
 
     raise OrgGraph::Authorization::Refused, OrgGraph::Authorization.structure_refusal(structure_unit)
   end
 
   private
+
+  # Read before {#structure_unit}, which would say whether the id names a unit.
+  def unseen_structure_refusal
+    return OrgGraph::Authorization::UNIT_STRUCTURE_REFUSAL if params.values_at(:structure_unit_id, :unit_id).any?
+
+    OrgGraph::Authorization.structure_refusal(nil)
+  end
 
   # @return [OrgUnit, nil] the unit whose own structure this writes, nil for the top structure
   def structure_unit

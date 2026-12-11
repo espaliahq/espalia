@@ -42,6 +42,24 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
     end
   end
 
+  # A live id, a retired one and one that names nothing.
+  def unit_ids_of_each_kind
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                       .retire_unit(@org[:payments], effective_on: Date.current.iso8601)
+    end
+    [ @org[:platform], @org[:payments], SecureRandom.uuid_v7 ]
+  end
+
+  should "refuse a member who can't open the Units view alike for a live, a retired and an unknown structure" do
+    messages = unit_ids_of_each_kind.map do |structure_unit_id|
+      assert_raises(OrgGraph::Authorization::Refused) { call(Operations::OrgGraph::AddLevel, as: @member, name: "Pod", structure_unit_id:) }.message
+    end
+
+    assert_equal 1, messages.uniq.size
+    assert_no_match(/Platform|Payments/, messages.first)
+  end
+
   def level_of(unit) = ActsAsTenant.with_tenant(@tenant) { OrgUnit.find(@org[unit]).level_id }
 
   def move_in(as: @admin, conversion: { @org[:team] => @stream })
@@ -115,7 +133,7 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
     should "refuse a unit's structure to someone with no rights over the unit" do
       error = assert_raises(Pundit::NotAuthorizedError) { declare(as: @member) }
 
-      assert_equal "You can change Checkout's structure if you own Checkout or a unit above it, have such an owner below you in your reporting line, or are an Org Graph editor", error.message
+      assert_equal "You can change a unit's structure if you own that unit or a unit above it, have such an owner below you in your reporting line, or are an Org Graph editor", error.message
       assert_equal @org[:squad], level_of(:payments)
     end
   end
@@ -165,7 +183,7 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
       error = assert_raises(Pundit::NotAuthorizedError) do
         call(Operations::OrgGraph::AddLevel, as: @member, name: "Pod", structure_unit_id: @org[:checkout])
       end
-      assert_equal "You can change Checkout's structure if you own Checkout or a unit above it, have such an owner below you in your reporting line, or are an Org Graph editor", error.message
+      assert_equal "You can change a unit's structure if you own that unit or a unit above it, have such an owner below you in your reporting line, or are an Org Graph editor", error.message
     end
 
     should "refuse Checkout's owner a type from the organisation's or another unit's structure, writing nothing" do
