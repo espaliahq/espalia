@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/rebuild_lock"
 
 class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
+  include RebuildLock
+
   setup do
     @tenant = create(:tenant)
     @user = create(:user)
@@ -62,6 +65,81 @@ class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
       assert_not framework.draft_in_progress
       assert_equal "Eng v2 is live", latest_notification.inbox_title
       assert_not FrameworkPublication.in_flight_for?(@framework_id)
+    end
+
+    should "try again while the framework rebuilds, never failing or notifying, then publish once" do
+      publication = request_publication
+
+      while_rebuilding_stream(EventStreamNaming.framework_stream(@framework_id, tenant: @tenant)) do
+        assert_enqueued_with(job: Frameworks::PublishVersionJob) { Frameworks::PublishVersionJob.perform_now(publication) }
+        assert_enqueued_jobs(1, only: Frameworks::PublishVersionJob) { perform_enqueued_jobs }
+      end
+
+      publication.reload
+      assert publication.running?
+      assert_nil publication.finished_at
+      assert_nil latest_notification
+      assert_not FrameworkPublication.stale.exists?(id: publication.id)
+
+      perform_enqueued_jobs
+      assert publication.reload.succeeded?
+      assert_equal 2, publication.published_version
+      assert_equal 1, Noticed::Notification.where(recipient: @user).count
+      assert_no_enqueued_jobs only: Frameworks::PublishVersionJob
+    end
+
+    should "fail with nothing published, and notify, once an hour of rebuilds runs out" do
+      job = Frameworks::PublishVersionJob.new
+      publication = request_publication(status: :running, job_id: job.job_id, started_at: Time.current)
+      job.arguments = [ publication ]
+      job.executions = Frameworks::PublishVersionJob::RETRY_ATTEMPTS - 1
+
+      while_rebuilding_stream(EventStreamNaming.framework_stream(@framework_id, tenant: @tenant)) do
+        assert_no_enqueued_jobs(only: Frameworks::PublishVersionJob) { job.perform_now }
+      end
+
+      publication.reload
+      assert publication.failed?
+      assert_not_nil publication.finished_at
+      assert_match(/nothing was published/, publication.error_message)
+      assert framework.draft_in_progress
+      assert_not FrameworkPublication.in_flight_for?(@framework_id)
+      assert_equal "Publishing Eng v2 failed", latest_notification.inbox_title
+    end
+
+    ApplicationJob::ENQUEUE_ERRORS.each do |error|
+      should "fail with nothing published, report the error and notify, when the queue raises #{error} for its retry" do
+        publication = request_publication
+        refuse = ->(*) { raise error, "the queue is down" }
+
+        reported = capture_error_reports(error) do
+          Frameworks::PublishVersionJob.queue_adapter.stub(:enqueue_at, refuse) do
+            while_rebuilding_stream(EventStreamNaming.framework_stream(@framework_id, tenant: @tenant)) do
+              Frameworks::PublishVersionJob.perform_now(publication)
+            end
+          end
+        end
+
+        publication.reload
+        assert publication.failed?
+        assert_not_nil publication.finished_at
+        assert_match(/retry could not be queued, so nothing was published/, publication.error_message)
+        assert_not FrameworkPublication.in_flight_for?(@framework_id)
+        assert_equal "Publishing Eng v2 failed", latest_notification.inbox_title
+        assert_equal [ "the queue is down" ], reported.map(&:error).map(&:message)
+      end
+    end
+
+    should "leave a running publish alone when its first run is delivered again" do
+      job = Frameworks::PublishVersionJob.new
+      publication = request_publication(status: :running, job_id: job.job_id, started_at: Time.current)
+      job.arguments = [ publication ]
+
+      job.perform_now
+
+      assert publication.reload.running?
+      assert framework.draft_in_progress
+      assert_nil latest_notification
     end
 
     should "record a domain refusal as failed and tell the requester why" do

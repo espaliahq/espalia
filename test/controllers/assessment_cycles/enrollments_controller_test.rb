@@ -1,9 +1,12 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/rebuild_lock"
 
 class AssessmentCycles::EnrollmentsControllerTest < ActionDispatch::IntegrationTest
   include ActiveJob::TestHelper
+  include RebuildLock
+
   setup do
     @tenant = create(:tenant)
     @admin_user = create(:user, password: "password123")
@@ -145,6 +148,88 @@ class AssessmentCycles::EnrollmentsControllerTest < ActionDispatch::IntegrationT
         notification = @admin_user.notifications.reload.last
         assert_not_nil notification, "the enrolling admin must be told the outcome"
         assert_match(/Enrolled 2 people/, notification.inbox_body)
+      end
+
+      should "enroll the rest, then a person whose assessment was rebuilding, once each, and tell the admin once" do
+        sign_in @admin_user
+        post bulk_assessment_cycle_enrollments_path(@cycle)
+        stream = EventStreamNaming.person_development_stream(@assigned_person.id, @framework_id, tenant: @tenant)
+
+        while_rebuilding_stream(stream) do
+          assert_enqueued_jobs(1, only: AssessmentCycles::BulkEnrollmentJob) do
+            perform_enqueued_jobs(only: AssessmentCycles::BulkEnrollmentJob)
+          end
+        end
+        enrolled = -> { ActsAsTenant.with_tenant(@tenant) { AssessmentCycleEnrollment.where(cycle_id: @cycle_id).pluck(:person_id) } }
+        assert_equal [ @other_assigned.id ], enrolled.call
+        assert_empty @admin_user.notifications.reload
+
+        perform_enqueued_jobs(only: AssessmentCycles::BulkEnrollmentJob)
+
+        assert_equal [ @assigned_person.id, @other_assigned.id ].sort, enrolled.call.sort
+        cycle_stream = EventStreamNaming.assessment_cycle_stream(@cycle_id, tenant: @tenant)
+        assert_equal 2, Rails.configuration.event_store.read.stream(cycle_stream).of_type(AssessmentCycles::Events::PersonEnrolled).count
+        assert_equal 1, @admin_user.notifications.reload.count
+        assert_match(/Enrolled 2 people/, @admin_user.notifications.last.inbox_body)
+        assert_no_enqueued_jobs only: AssessmentCycles::BulkEnrollmentJob
+      end
+
+      should "retry only the person it left while rebuilding, not one enrolled and then withdrawn meanwhile" do
+        stream = EventStreamNaming.person_development_stream(@assigned_person.id, @framework_id, tenant: @tenant)
+        while_rebuilding_stream(stream) do
+          AssessmentCycles::BulkEnrollmentJob.perform_now(@cycle, enrolled_by: @admin_person.id)
+        end
+        ActsAsTenant.with_tenant(@tenant) { AssessmentCycles::CommandHandler.new.unenroll(@cycle_id, @other_assigned.id, "manual") }
+
+        perform_enqueued_jobs(only: AssessmentCycles::BulkEnrollmentJob)
+
+        statuses = ActsAsTenant.with_tenant(@tenant) { AssessmentCycleEnrollment.where(cycle_id: @cycle_id).pluck(:person_id, :status).to_h }
+        assert_equal({ @assigned_person.id => "enrolled", @other_assigned.id => "withdrawn" }, statuses)
+        assert_match(/Enrolled 2 people/, @admin_user.notifications.reload.last.inbox_body)
+      end
+
+      should "report as skipped a person still rebuilding after an hour of tries, and stop" do
+        stream = EventStreamNaming.person_development_stream(@assigned_person.id, @framework_id, tenant: @tenant)
+
+        while_rebuilding_stream(stream) do
+          assert_no_enqueued_jobs(only: AssessmentCycles::BulkEnrollmentJob) do
+            AssessmentCycles::BulkEnrollmentJob.perform_now(@cycle, enrolled_by: @admin_person.id,
+              tries_before: AssessmentCycles::BulkEnrollmentJob::RETRY_ATTEMPTS - 1)
+          end
+        end
+
+        enrolled = ActsAsTenant.with_tenant(@tenant) { AssessmentCycleEnrollment.where(cycle_id: @cycle_id).pluck(:person_id) }
+        assert_equal [ @other_assigned.id ], enrolled
+        assert_match(/Enrolled 1 person.*Skipped 1: #{@assigned_person.name}\.\z/, @admin_user.notifications.reload.last.inbox_body)
+      end
+
+      ApplicationJob::ENQUEUE_ERRORS.each do |error|
+        should "report the people it deferred as skipped, and tell the admin, when the queue raises #{error} for its retry" do
+          stream = EventStreamNaming.person_development_stream(@assigned_person.id, @framework_id, tenant: @tenant)
+          refuse = ->(*) { raise error, "the queue is down" }
+
+          reported = capture_error_reports(error) do
+            AssessmentCycles::BulkEnrollmentJob.queue_adapter.stub(:enqueue_at, refuse) do
+              while_rebuilding_stream(stream) do
+                AssessmentCycles::BulkEnrollmentJob.perform_now(@cycle, enrolled_by: @admin_person.id)
+              end
+            end
+          end
+
+          enrolled = ActsAsTenant.with_tenant(@tenant) { AssessmentCycleEnrollment.where(cycle_id: @cycle_id).pluck(:person_id) }
+          assert_equal [ @other_assigned.id ], enrolled
+          assert_equal 1, @admin_user.notifications.reload.count
+          assert_match(/Enrolled 1 person.*Skipped 1: #{@assigned_person.name}\.\z/, @admin_user.notifications.last.inbox_body)
+          assert_equal [ "the queue is down" ], reported.map(&:error).map(&:message)
+        end
+      end
+
+      should "name a person an earlier run skipped once, and not try them again" do
+        AssessmentCycles::BulkEnrollmentJob.perform_now(@cycle, enrolled_by: @admin_person.id, skipped_before: [ @other_assigned.id ])
+
+        enrolled = ActsAsTenant.with_tenant(@tenant) { AssessmentCycleEnrollment.where(cycle_id: @cycle_id).pluck(:person_id) }
+        assert_equal [ @assigned_person.id ], enrolled
+        assert_match(/Enrolled 1 person.*Skipped 1: #{@other_assigned.name}\.\z/, @admin_user.notifications.reload.last.inbox_body)
       end
 
       should "skip already-enrolled people without erroring" do

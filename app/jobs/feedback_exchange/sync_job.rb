@@ -8,7 +8,7 @@
 # through a page redoes that page next time; the ledger makes that safe.
 #
 # Retries follow HrisSyncJob: a rate limit or a peer error is retried with
-# backoff; a rejected signature is discarded, since a human has to fix it. A 404
+# backoff, and a rebuild a minute later; a rejected signature is discarded, since a human has to fix it. A 404
 # means the peer has the exchange off, so the run stops without a retry, and a
 # 409 to an ack is logged as the bug it is while the run carries on.
 #
@@ -26,6 +26,8 @@ class FeedbackExchange::SyncJob < ApplicationJob
 
   retry_on FeedbackExchange::Errors::RateLimitError, wait: :polynomially_longer, attempts: 5
   retry_on FeedbackExchange::Errors::ApiError, wait: :polynomially_longer, attempts: 3
+  # A record refused while its assessment rebuilds is pulled again with its page.
+  retry_on ProjectionVersion::Rebuilding, wait: 1.minute, attempts: 15
 
   discard_on FeedbackExchange::Errors::AuthenticationError do |job, error|
     Rails.logger.error("[FeedbackExchange::SyncJob] The peer rejected our signature for tenant #{job.arguments.first.id}: #{error.message}")
