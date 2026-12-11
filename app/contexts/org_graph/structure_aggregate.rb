@@ -1465,7 +1465,7 @@ class OrgGraph::StructureAggregate
   def ensure_movable_across!(moved, into)
     return unless (supplied = moved.find { it.provider != ESPALIA })
 
-    raise "#{supplied.provider} supplies #{supplied.name}, so it can't move into #{structure_label(into)}"
+    raise "#{HrisConfig.provider_label(supplied.provider)} supplies #{supplied.name}, so it can't move into #{structure_label(into)}"
   end
 
   # The move can't predate the unit joining the structure it leaves, the
@@ -1631,7 +1631,9 @@ class OrgGraph::StructureAggregate
 
   def editable_unit!(unit_id, provider)
     unit = live_unit!(unit_id)
-    raise "#{unit.provider} supplies this unit; change it there" unless require_provider(provider) == unit.provider
+    unless require_provider(provider) == unit.provider
+      raise "#{HrisConfig.provider_label(unit.provider)} supplies #{unit.name}; change it there"
+    end
 
     unit
   end
