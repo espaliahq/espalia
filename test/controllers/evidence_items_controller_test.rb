@@ -82,11 +82,16 @@ class EvidenceItemsControllerTest < ActionDispatch::IntegrationTest
       assert_match "Peer-authored feedback", response.body
       assert_no_match "View in assessment", response.body
     end
+  end
 
-    should "keep the in-situ link off placed feedback its giver wrote about someone since forgotten" do
+  context "GET /evidence/with/:person_id as a tenant admin who gave feedback" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) { TenantUser.find_by!(user: @other_user).update!(role: :admin) }
+    end
+
+    should "drop the in-situ link and Edit from feedback about someone since forgotten, and keep Withdraw" do
       feedback_id = SecureRandom.uuid_v7
       ActsAsTenant.with_tenant(@tenant) do
-        TenantUser.find_by!(user: @other_user).update!(role: :admin)
         PersonDevelopment::CommandHandler.new.record_evidence(@author.id, @framework_id, feedback_id,
           capability_stable_id: @cap.stable_id, level_ordinal: 2, source: "peer",
           evidence_type: "peer_feedback", content: "Peer-authored feedback", author_id: @other.id, valence: "demonstrated")
@@ -104,6 +109,7 @@ class EvidenceItemsControllerTest < ActionDispatch::IntegrationTest
       assert_select feedback, text: /Peer-authored feedback/
       assert_select "#{feedback} a", text: "View in assessment", count: 0
       assert_select "#{feedback} button", text: "Edit", count: 0
+      assert_select "#{feedback} form[action=?]", evidence_item_path(feedback_id)
     end
   end
 
