@@ -101,6 +101,16 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert(result[:errors].any? { it[:error].include?("no level or fact field was asked for") })
     end
 
+    should "never put the HRIS's answer into the errors when the field list can't be read" do
+      @handler.set_fact_provider("cost_centre", "hibob", fields: { cost_centre: "work.customColumns.column_cc" }, effective_on: Date.current)
+      error = Hris::Hibob::Errors::ApiError.new(status: 503, body: "secret-body")
+
+      result = sync_on_stubbed_http(@fields, @searches, catalogue_error: error)
+
+      assert(result[:errors].any? { it[:error] == "HiBob's field lists could not be read (Hris::Hibob::Errors::ApiError), so no level or fact field was asked for." })
+      assert(result[:errors].none? { it[:error].include?("secret-body") })
+    end
+
     should "keep the issues it found when a later field list can't be read" do
       @tenant.update_hris!(settings: { level_field_id: "payroll.salary.base" })
       sync_on_stubbed_http(@fields, @searches)
@@ -1775,12 +1785,13 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
     should "mirror nothing when HiBob's field lists can't be read" do
       adapter = build_adapter(@fixture["employees"])
-      adapter.define_singleton_method(:fetch_field_catalogue) { raise Hris::Hibob::Errors::ApiError.new(status: 503, body: "timeout") }
+      adapter.define_singleton_method(:fetch_field_catalogue) { raise Hris::Hibob::Errors::ApiError.new(status: 503, body: "secret-body") }
 
       result = adapter.sync_people
 
       assert_not OrgUnit.exists?(level_id: @team_level)
-      assert(result[:errors].any? { it[:error].include?("no structure level was mirrored") })
+      assert(result[:errors].any? { it[:error] == "HiBob's field lists could not be read (Hris::Hibob::Errors::ApiError), so no structure level was mirrored." })
+      assert(result[:errors].none? { it[:error].include?("secret-body") })
     end
 
     should "forget a unit's first parent reading when HiBob's field lists can't be read" do
@@ -1895,7 +1906,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
   # Syncs through real clients on a stubbed connection, which answers the
   # field list from `fields` and records each people search body in `searches`.
-  def sync_on_stubbed_http(fields, searches, employees: @fixture["employees"])
+  def sync_on_stubbed_http(fields, searches, employees: @fixture["employees"], catalogue_error: nil)
     stubs = Faraday::Adapter::Test::Stubs.new
     stubs.get("/v1/company/people/fields") { [ 200, { "Content-Type" => "application/json" }, fields ] }
     stubs.get("/v1/company/named-lists") { [ 200, { "Content-Type" => "application/json" }, [] ] }
@@ -1913,6 +1924,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     on_stubs = ->(**options) { build.call(**options).tap { it.instance_variable_set(:@connection, connection) } }
     adapter = Hris::Hibob::Adapter.new(@tenant)
     adapter.singleton_class.prepend(PastTheRefusal)
+    adapter.define_singleton_method(:fetch_field_catalogue) { raise catalogue_error } if catalogue_error
     Hris::Hibob::Client.stub(:new, on_stubs) { adapter.sync_people }
   end
 

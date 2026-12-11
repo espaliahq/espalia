@@ -445,7 +445,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       HrisSyncIssue.replace_refused_fields(provider: provider_name, refused: field_check.refused, today: tenant.today,
                                            keep_levels: !org_graph_writable?)
     elsif stored_fields.any?
-      result[:errors] << { error: "HiBob's field lists could not be read, so no level or fact field was asked for: #{field_check.error.message}" }
+      result[:errors] << { error: "HiBob's field lists could not be read (#{field_check.error.class.name}), so no level or fact field was asked for." }
     end
   end
 
@@ -668,7 +668,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
     unless field_check.catalogue
       Hris::LevelMirror.forget_parent_readings(mirrored_levels)
-      result[:errors] << { error: "HiBob's field lists could not be read, so no structure level was mirrored: #{field_check.error.message}" }
+      result[:errors] << { error: "HiBob's field lists could not be read (#{field_check.error.class.name}), so no structure level was mirrored." }
       return
     end
     return if checked_levels.empty?
