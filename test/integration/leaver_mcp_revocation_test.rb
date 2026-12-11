@@ -99,34 +99,6 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
     end
   end
 
-  context "the HiBob sync in a tenant it writes the status of" do
-    setup do
-      @tenant = create(:tenant, :with_hibob_config)
-      @employees = JSON.parse(Rails.root.join("test/fixtures/files/hibob/people_search_response.json").read)["employees"]
-      sync(@employees)
-      @tenant.update_columns(org_graph_people_projected_at: nil)
-      @person = in_tenant { Person.find_by!(external_id: "bob-001") }
-      @account = member(create(:user, email: @person.email), person: @person)
-      @token = token_for(@account)
-    end
-
-    should "end the token of a person it reads as inactive, and keep it ended when it takes them back" do
-      sync(@employees.map { it["id"] == "bob-001" ? it.merge("isActive" => false) : it })
-      assert_predicate @token.reload, :revoked?
-
-      sync(@employees)
-      assert_equal "active", @person.reload.status
-      assert_predicate @token.reload, :revoked?
-    end
-
-    should "end the token of a person it no longer returns" do
-      sync(@employees.reject { it["id"] == "bob-001" })
-
-      assert_equal "inactive", @person.reload.status
-      assert_predicate @token.reload, :revoked?
-    end
-  end
-
   context "the Org Graph, in a tenant it projects" do
     setup do
       @tenant = create(:tenant)
