@@ -343,8 +343,8 @@ class OrgGraph::ChangeBackHandler
     end
   end
 
-  # Bringing a membership back covers every day after its end, so an absence then refuses it, return or not;
-  # a return by the day after the end passes. A leaving or return after its own kind corrects its date, as in the aggregate.
+  # Bringing a membership back covers every day after its end, so it refuses while the person was away on any
+  # of those days: still away, or back later than the day after the end. A leaving or return after its own kind corrects its date, as in the aggregate.
   def left_since?(entry)
     ended_on = entry.effective_on.to_date
     absences = []
@@ -357,7 +357,7 @@ class OrgGraph::ChangeBackHandler
       end
       status = to
     end
-    absences.any? { |from, to| to.nil? || to > ended_on + 1 || (from && from >= ended_on) }
+    absences.any? { |_from, to| to.nil? || to > ended_on + 1 }
   end
 
   def left_since_refusal(entry, retirements)
