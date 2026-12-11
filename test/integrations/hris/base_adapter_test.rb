@@ -189,6 +189,7 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
 
       should "clear what a response that held nobody recorded on the next sync the brake lets through" do
         absent([])
+        assert held_issue
         next_sync
         absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
 
