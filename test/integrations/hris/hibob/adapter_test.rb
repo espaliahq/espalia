@@ -1552,6 +1552,23 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     end
   end
 
+  context "#sync_people in a fed tenant whose people the Org Graph does not hold" do
+    setup do
+      @tenant.update_columns(person_development_fed_at: Time.current, org_graph_people_projected_at: nil)
+    end
+
+    should "refuse before asking HiBob for anyone, naming the people runbook alone, and write nothing" do
+      adapter = Hris::Hibob::Adapter.new(@tenant)
+      adapter.define_singleton_method(:fetch_employees) { flunk "a refused sync fetched the roster" }
+
+      error = assert_raises(Hris::SyncRefused) { adapter.sync_people }
+
+      assert_equal [ Hris::SyncRefused::PEOPLE_RUNBOOK ], error.runbooks
+      assert_equal 0, Person.count
+      assert_empty org_graph_events
+    end
+  end
+
   context "a sync while the units are rebuilt" do
     should "write nothing to the Org Graph, so no title or status, counting the people apart from the errors" do
       build_adapter(@fixture["employees"]).sync_people
