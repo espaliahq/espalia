@@ -100,6 +100,17 @@ class Tenant::HrisConnectionsControllerTest < ActionDispatch::IntegrationTest
       assert_not @tenant.hris_config.sync_enabled?
       assert_equal "hibob", @tenant.hris_config.provider
     end
+
+    should "clear what the absence brake held" do
+      @tenant.update_hris!(settings: { provider: "hibob", sync_enabled: true }, service_user_id: "svc-1", api_token: "tok-secret")
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 7, inactive: 0, employed: 40)
+      end
+
+      delete tenant_hris_connection_path
+
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
   end
 
   context "as a tenant member" do

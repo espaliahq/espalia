@@ -180,7 +180,7 @@ class Hris::BaseAdapter
 
   def record_empty_response
     employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil).count
-    return if employed.zero?
+    return HrisSyncIssue.clear_leavings_held if employed.zero?
 
     HrisSyncIssue.record_leavings_held(provider: provider_name, would_leave: employed, missing: employed, inactive: 0, employed:)
   end

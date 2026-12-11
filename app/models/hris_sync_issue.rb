@@ -10,7 +10,7 @@
 # - +leavings_held+: the absence brake held a sync, so nobody was marked as
 #   left ({Hris::BaseAdapter::ABSENCE_BRAKE}). It names no one: one row per
 #   tenant, with the brake's counts, cleared by the next sync the brake lets
-#   through.
+#   through, an empty response when nobody is employed, or disconnecting.
 # - +login_address+: a person's address changed and their login couldn't
 #   move with it ({LoginFollowsAddress}). It names the login and the person by
 #   id only, and stands until the login's address is its person's again.
@@ -153,8 +153,8 @@ class HrisSyncIssue < ApplicationRecord
     issue
   end
 
-  # Clears the current tenant's leavings_held issue, once a sync the brake
-  # weighed lets the leavings through.
+  # Clears the current tenant's leavings_held issue, once nothing is held: a
+  # sync that writes its leavings, or the HRIS disconnected.
   #
   # @return [void]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant

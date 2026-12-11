@@ -204,6 +204,16 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
         ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
       end
 
+      should "clear the row on a response that holds nobody when nobody is employed" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        ActsAsTenant.with_tenant(@tenant) { Person.update_all(status: "inactive") }
+
+        absent([])
+
+        ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+      end
+
       should "leave another tenant's row alone" do
         other = create(:tenant)
         ActsAsTenant.with_tenant(other) do
