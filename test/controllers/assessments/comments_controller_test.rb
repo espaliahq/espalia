@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/rebuild_lock"
 
 class Assessments::CommentsControllerTest < ActionDispatch::IntegrationTest
+  include RebuildLock
   setup do
     @tenant = create(:tenant)
     @assessee_user = create(:user, password: "password123")
@@ -110,6 +112,55 @@ class Assessments::CommentsControllerTest < ActionDispatch::IntegrationTest
       assert_match "capability=#{@cap.stable_id}", response.location
       assert_match "category=#{@cat.category_id}", response.location
       assert_match "level_ordinal=2", response.location
+    end
+
+    context "while the assessment rebuilds" do
+      setup do
+        @stream = EventStreamNaming.person_development_stream(@assessee.id, @assignment.framework_id, tenant: @tenant)
+        @params = { comment: { capability_stable_id: @cap.stable_id, level_ordinal: 2, body: "Sent mid-rebuild." } }
+        sign_in @assessee_user
+      end
+
+      should "send a page back with why, and store nothing" do
+        while_rebuilding_stream(@stream) do
+          post assessment_comments_path(@assignment), params: @params, headers: { "Referer" => assessment_url(@assignment) }
+        end
+
+        assert_redirected_to assessment_url(@assignment)
+        assert_response :see_other
+        assert_equal "This assessment is being rebuilt; try again in a minute.", flash[:alert]
+        assert_empty ActsAsTenant.with_tenant(@tenant) { PersonDevelopmentComment.all.to_a }
+      end
+
+      should "send a Turbo Stream submission to the page with why, as Turbo follows the redirect" do
+        while_rebuilding_stream(@stream) do
+          post assessment_comments_path(@assignment), params: @params, as: :turbo_stream,
+               headers: { "Referer" => assessment_url(@assignment) }
+        end
+
+        assert_response :see_other
+        assert_equal "This assessment is being rebuilt; try again in a minute.", flash[:alert]
+      end
+
+      should "answer a frame with why, a 503 and when to try again" do
+        while_rebuilding_stream(@stream) do
+          post assessment_comments_path(@assignment), params: @params, headers: { "Turbo-Frame" => "cell" }
+        end
+
+        assert_response :service_unavailable
+        assert_equal "60", response.headers["Retry-After"]
+        assert_select "turbo-frame#cell", text: /This assessment is being rebuilt; try again in a minute./
+      end
+
+      should "answer JSON with why, a 503 and when to try again" do
+        while_rebuilding_stream(@stream) do
+          post assessment_comments_path(@assignment), params: @params, as: :json
+        end
+
+        assert_response :service_unavailable
+        assert_equal "60", response.headers["Retry-After"]
+        assert_equal({ "error" => "This assessment is being rebuilt; try again in a minute." }, response.parsed_body)
+      end
     end
 
     should "reject blank body" do

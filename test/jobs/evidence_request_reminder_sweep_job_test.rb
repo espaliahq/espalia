@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../support/rebuild_lock"
 
 # The reminder sweep end to end: eligibility query → due_reminder_kind →
 # remind_evidence_request → EvidenceRequests projection stamps. Fine-grained
@@ -8,6 +9,7 @@ require "test_helper"
 # pin the wiring and the once-only behaviour of a re-run.
 class EvidenceRequestReminderSweepJobTest < ActiveSupport::TestCase
   include ActiveSupport::Testing::TimeHelpers
+  include RebuildLock
 
   setup do
     @tenant = create(:tenant)
@@ -22,10 +24,10 @@ class EvidenceRequestReminderSweepJobTest < ActiveSupport::TestCase
 
   teardown { ActsAsTenant.current_tenant = nil }
 
-  def request_at!(time, due_at: nil)
+  def request_at!(time, due_at: nil, assessee: @assessee)
     id = SecureRandom.uuid_v7
     travel_to(time) do
-      @handler.request_evidence(@assessee.id, @framework_id, id,
+      @handler.request_evidence(assessee.id, @framework_id, id,
         requested_by_id: @assessee.id, requestee_person_id: @requestee.id,
         capability_stable_id: SecureRandom.uuid_v7, level_ordinal: 2, due_at: due_at&.iso8601)
     end
@@ -76,6 +78,20 @@ class EvidenceRequestReminderSweepJobTest < ActiveSupport::TestCase
     req = EvidenceRequest.find(id)
     assert_nil req.last_reminded_at
     assert_empty req.reminder_history
+  end
+
+  should "skip a request whose assessment rebuilds, remind the rest, and take it up on the next run" do
+    rebuilding = create(:person, tenant: @tenant)
+    @handler.assign_to_framework(rebuilding.id, @framework_id, SecureRandom.uuid_v7, SecureRandom.uuid_v7)
+    skipped = request_at!(8.days.ago, assessee: rebuilding)
+    reminded = request_at!(8.days.ago)
+
+    while_rebuilding_stream(EventStreamNaming.person_development_stream(rebuilding.id, @framework_id)) { sweep! }
+
+    assert_nil EvidenceRequest.find(skipped).no_response_reminded_at
+    assert_not_nil EvidenceRequest.find(reminded).no_response_reminded_at
+    sweep!
+    assert_not_nil EvidenceRequest.find(skipped).no_response_reminded_at
   end
 
   should "not remind again on a re-run" do

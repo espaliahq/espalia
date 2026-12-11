@@ -670,6 +670,32 @@ finished. To reproduce the bad plan, run `VACUUM` from a second connection
 part-way through the test: a vacuum or analyse run by hand does the same
 damage whatever the setting.
 
+## Read Database State Twice Outside the Query Cache
+
+**A test that reads database state twice with the same SQL can get the first
+answer back.** Rails' query cache is on in tests, so a second `pg_locks` read
+or a repeated count returns the cached result, and a lock that was released
+still looks held. Wrap each read in `ActiveRecord::Base.uncached { ... }`.
+
+**Put back a stubbed class method by its own owner, not by `klass.method`.**
+With `WRITE_CATALOGUE=1`, as CI runs, the write catalogue prepends a wrapper
+over each projection's `reset!` and other writers. `klass.method(:reset!)`
+returns that wrapper. Restore it with `define_singleton_method` and the wrapper
+becomes the class's own method, so its `super` has nothing to call: every later
+call raises "no superclass method", in tests that never touched the stub.
+Walk `super_method` until the owner is `klass.singleton_class`, and restore
+that. Minitest's `stub` of a wrapped method breaks it too: once it unstubs,
+the method calls itself until the stack overflows. To make a reset
+fail or wait, use `around_resets` from `test/support/around_resets.rb`. A plain
+`bin/rails test` leaves the catalogue off, so only a CI-shaped run shows these.
+
+**Put back the session's `statement_timeout`, not the server's.** `RESET
+statement_timeout` returns to the server's default, none unless the server's
+configuration sets one, not the two minutes `config/database.yml` sets on
+connect. In a non-transactional test the change
+outlives the test, and a later check of the timeout fails. Read it with
+`SHOW statement_timeout` first and `SET` that value back.
+
 ## Clear Any CDP Emulation You Set
 
 **A CDP emulation outlives the test that set it.** Capybara reuses one browser
