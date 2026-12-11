@@ -42,6 +42,13 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
     end
   end
 
+  # Callers with no membership here, though each holds a right that would pass the Units view.
+  def outsiders
+    editor = AuthorizationContext.new(user: create(:user), tenant_user: nil, person: nil)
+    editor.define_singleton_method(:org_graph_editor?) { true }
+    [ AuthorizationContext.new(user: create(:user, global_admin: true), tenant_user: nil, person: nil), editor ]
+  end
+
   # A live id, a retired one and one that names nothing.
   def unit_ids_of_each_kind
     ActsAsTenant.with_tenant(@tenant) do
@@ -49,6 +56,16 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
                                        .retire_unit(@org[:payments], effective_on: Date.current.iso8601)
     end
     [ @org[:platform], @org[:payments], SecureRandom.uuid_v7 ]
+  end
+
+  should "refuse someone who isn't a member of the tenant a type, as before, whatever right their context claims" do
+    outsiders.each do |outsider|
+      error = assert_raises(Pundit::NotAuthorizedError) do
+        ActsAsTenant.with_tenant(@tenant) { Operations::OrgGraph::AddLevel.call(context: outsider, params: { name: "Pod" }) }
+      end
+      assert_equal :show?, error.query
+    end
+    assert_not ActsAsTenant.with_tenant(@tenant) { OrgTaxonomyLevel.top_structure.exists?(name: "Pod") }
   end
 
   should "refuse a member who can't open the Units view alike for a live, a retired and an unknown structure" do

@@ -24,6 +24,7 @@ module Operations::OrgGraph::UnitWrite
   #
   # @raise [OrgGraph::Authorization::Refused] with a sentence that names no unit
   def policy_check
+    authorize :org_graph, :show?
     return if Pundit.policy!(context, :org_graph).show_units?
 
     raise ::OrgGraph::Authorization::Refused, ::OrgGraph::Authorization::UNITS_REFUSAL

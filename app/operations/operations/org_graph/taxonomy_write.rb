@@ -15,6 +15,7 @@ module Operations::OrgGraph::TaxonomyWrite
   # @raise [OrgGraph::Authorization::Refused] unless the caller may change the structure,
   #   with the command's own sentence, which names no type
   def policy_check
+    authorize :org_graph, :show?
     policy = Pundit.policy!(context, :org_graph)
     raise OrgGraph::Authorization::Refused, unseen_structure_refusal unless policy.show_units?
     return if policy.edit_structure_of?(structure_unit)
