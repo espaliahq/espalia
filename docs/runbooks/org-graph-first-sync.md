@@ -23,7 +23,7 @@ Every later sync writes only what changed: a person HiBob now shows as inactive 
 ## Steps
 
 1. Deploy as usual.
-2. A sync runs only for a tenant whose Person Development the Org Graph feeds, or one that has never synced, whose first sync cuts it over itself. For any other tenant the sync is off, and **Integrations → HRIS** says so. Cut it over first: its people ([org-graph-people-cutover.md](org-graph-people-cutover.md)), which records anyone not yet recorded from their row, then its Person Development ([org-graph-person-development-cutover.md](org-graph-person-development-cutover.md)). Then wait for the scheduled sync (`HrisSyncAllTenantsJob`, every 6 hours), or start one now. Either press **Sync now** on **Integrations → HRIS**, or run this in a console:
+2. A sync runs only for a tenant whose people the Org Graph holds and whose Person Development it feeds, or one that has never synced, whose first sync cuts it over itself. For any other tenant the sync is off, and **Integrations → HRIS** says so. Cut it over first: its people ([org-graph-people-cutover.md](org-graph-people-cutover.md)), which records anyone not yet recorded from their row, then its Person Development ([org-graph-person-development-cutover.md](org-graph-person-development-cutover.md)). Then wait for the scheduled sync (`HrisSyncAllTenantsJob`, every 6 hours), or start one now. Either press **Sync now** on **Integrations → HRIS**, or run this in a console:
 
    ```ruby
    HrisSyncJob.perform_later(Tenant.find("<tenant id>"))

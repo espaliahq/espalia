@@ -16,7 +16,7 @@ Four focused classes, each with one responsibility:
 ```
 HrisSyncAllTenantsJob (recurring, every 6h)
   └─ HrisSyncJob (per tenant)
-       └─ Hris::Hibob::Adapter (orchestrates 5-pass sync)
+       └─ Hris::Hibob::Adapter (orchestrates the sync's passes)
             ├─ Hris::Hibob::Client (HTTP + auth + pagination + retries)
             └─ Hris::Hibob::ResponseMapper (pure JSON → Person attrs)
 ```
@@ -24,7 +24,7 @@ HrisSyncAllTenantsJob (recurring, every 6h)
 - **`Hris::BaseAdapter`** — abstract interface with `sync_people`, `fetch_employees`, `field_catalogue` (over each provider's `fetch_field_catalogue`), `provider_name`. New providers subclass this.
 - **`Hris::Hibob::Client`** — Faraday-based HTTP client. Per-instance credentials (no global state). Handles cursor pagination, exponential-backoff retries, and raises typed errors (`AuthenticationError`, `RateLimitError`, `ApiError`).
 - **`Hris::Hibob::ResponseMapper`** — pure data-mapping with no side effects. Transforms HiBob JSON into flat `Person`-compatible attribute hashes. Easy to test with fixtures.
-- **`Hris::Hibob::Adapter`** — orchestrator that runs the 5-pass sync inside a transaction.
+- **`Hris::Hibob::Adapter`** — orchestrator that runs the sync's passes inside a transaction.
 
 ### Per-tenant credential storage
 
@@ -33,16 +33,17 @@ HrisSyncAllTenantsJob (recurring, every 6h)
 
 No global singleton. The adapter reads both fields per tenant and constructs a fresh client each time.
 
-### The 5-pass sync
+### The sync's passes
 
 `Hris::Hibob::Adapter#sync_people`:
 
-1. **Upsert** — fetch all employees with pagination, map via `ResponseMapper`, upsert `Person` records. Matches by `external_id` first, then falls back to email (adopts manually-created people). Collects `touched_person_ids`. An employee present with `isActive: false` is upserted with `status: "inactive"`.
-2. **Manager resolution** — second pass, builds `external_id → Person` map, sets `manager_id` from `reportsTo.id`.
-3. **Deactivation** — HRIS-sourced people not in the current response are marked `status: "inactive"`. Does not touch people from other HRIS sources.
-4. **Auto-link TenantUsers** — `TenantUser.where(person_id: nil)` is scanned; each is linked to a `Person` matching the user's email. This bridges Devise auth → Person domain entity.
+1. **Upsert** — fetch all employees with pagination, map via `ResponseMapper`, upsert `Person` records. Matches by `external_id` first, then falls back to email (adopts manually-created people). It never writes `job_title`, `manager_id` or `status` on an existing row.
+2. **Org Graph differences (Pass 2b)** — records people the Org Graph has not seen, then writes an event for each fact that differs: title, level, manager, employment status. `OrgGraph::Projections::PeopleColumns` writes those events through to the row's `job_title`, `manager_id` and `status`.
+3. **Structure levels (Pass 2d)** — mirrors the structure levels HiBob provides, from each active person's field, into the Org Graph's units.
+4. **Leaving** — HRIS-sourced people not in the current response are recorded in the Org Graph as having left (Passes 2c and 3). Does not touch people from other HRIS sources.
+5. **Auto-link TenantUsers** — `TenantUser.where(person_id: nil)` is scanned; each is linked to a `Person` matching the user's email. This bridges Devise auth → Person domain entity.
 
-The sync assigns and offboards no one. It refuses a tenant whose Person Development the Org Graph does not feed (`Hris::SyncRefused`), and `OrgGraph::PersonDevelopmentFeed` places, moves and offboards people from the Org Graph's events. After each sync, and once a day, `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone and offboards inactive people Espalia holds ([runbook](../runbooks/org-graph-person-development-cutover.md)).
+The sync assigns and offboards no one. It refuses a tenant whose people the Org Graph does not hold (`org_graph_people_projected_at`) or whose Person Development it does not feed (`person_development_fed_at`), with `Hris::SyncRefused`, and `OrgGraph::PersonDevelopmentFeed` places, moves and offboards people from the Org Graph's events. After each sync, and once a day, `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone and offboards inactive people Espalia holds ([runbook](../runbooks/org-graph-person-development-cutover.md)).
 
 **Reactivation (seasonal / boomerang returnees)** is the normal new-hire path, not a special case: when the person reappears in the response, Pass 2b writes `PersonReturned` and the feed re-assigns them (their assignment row was removed at offboarding, so it fires a second `PersonAssignedToFramework` on the same PersonDevelopment stream), and `AutoEnrollNewAssignments` enrolls them into any open cycle with a fresh progress slate (plus prior-aligned-cycle rating seeds, if any).
 

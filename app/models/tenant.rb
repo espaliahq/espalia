@@ -59,7 +59,8 @@ class Tenant < ApplicationRecord
   encrypts :slack_credentials
 
   # Whether the Org Graph person streams write this tenant's `job_title`,
-  # `manager_id` and `status`, rather than the HRIS sync (story 1.4).
+  # `manager_id` and `status` (story 1.4). The HRIS sync refuses a tenant that
+  # isn't cut over, so nothing else writes them.
   #
   # @return [Boolean]
   def org_graph_people_projected?
