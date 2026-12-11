@@ -1091,9 +1091,10 @@ result for each kind of id separately.
     (`RetentionPeriodSet`, `ScheduledForgettingEnabled`, `ScheduledForgettingDisabled`),
     projected to `tenant_retention_settings`. A run reads its settings from that row, and holds
     the stream's lock shared for each erase, so a settings change waits for it. A tenant with
-    no row reads as seven years, schedule off. Nil means never. `PersonForgotten` records the
-    tenant's period at the time of the erase.
-  - Only a tenant admin may change it, through `Operations::Tenants::UpdateRetentionPeriod`.
+    no row reads as seven years, schedule off. A nil `retention_years`, on the row or an event,
+    means never. `PersonForgotten` records the tenant's period at the time of the erase.
+  - Only a tenant admin may change them, through `Operations::Tenants::UpdateRetentionPeriod`,
+    `EnableScheduledForgetting` and `DisableScheduledForgetting`.
     An Org Graph editor may not. How long to keep a leaver is the organisation's
     data-protection decision, not a change to its structure.
   - `OrgLeaver.due_to_be_forgotten(tenant)` returns the person ids of the leavers whose
@@ -1141,7 +1142,9 @@ result for each kind of id separately.
   shows the person as not employed. When it shows them employed again, the sync creates a
   new person with a new id, and moves the hash's match to that record so later syncs
   update it. The new record and the forgotten one are never linked. This guard lives in
-  the HRIS adapter (`Hris::Hibob::Adapter`), so any new adapter must carry it too.
+  the HRIS adapter (`Hris::Hibob::Adapter`), not in `Hris::BaseAdapter`, so any new
+  adapter must carry it too: the `forgotten_person` lookup, `ensure_forgotten_recognisable!`
+  and the `forgotten_skipped` count.
 
 Operational facts are retained. In a small organisation they can still point to one
 person: the only principal designer in a team is identifiable without a name. We accept
