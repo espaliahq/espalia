@@ -684,11 +684,15 @@ returns that wrapper. Restore it with `define_singleton_method` and the wrapper
 becomes the class's own method, so its `super` has nothing to call: every later
 call raises "no superclass method", in tests that never touched the stub.
 Walk `super_method` until the owner is `klass.singleton_class`, and restore
-that. A plain `bin/rails test` leaves the catalogue off, so only a CI-shaped run shows it.
+that. Minitest's `stub` of a wrapped method breaks it too: once it unstubs,
+the method calls itself until the stack overflows. To make a reset
+fail or wait, use `around_resets` from `test/support/around_resets.rb`. A plain
+`bin/rails test` leaves the catalogue off, so only a CI-shaped run shows these.
 
 **Put back the session's `statement_timeout`, not the server's.** `RESET
-statement_timeout` returns to Postgres's default of none, not the two minutes
-`config/database.yml` sets on connect. In a non-transactional test the change
+statement_timeout` returns to the server's default, none unless the server's
+configuration sets one, not the two minutes `config/database.yml` sets on
+connect. In a non-transactional test the change
 outlives the test, and a later check of the timeout fails. Read it with
 `SHOW statement_timeout` first and `SET` that value back.
 
