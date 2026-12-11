@@ -21,6 +21,7 @@ class OrgGraph::ChangeBackHandler
   WHOLE_RETIREMENT = "This came with a unit's retirement, so change the whole change back"
   GRANT = "Who may edit the Org Graph changes in its settings, not here"
   STATUS = "Mark them as left or returned again instead"
+  NOT_NOW = "This can't be changed back right now"
 
   # @param actor [AuthorizationContext, Object] as for {OrgGraph::CommandHandler}
   # @param repository [OrgGraph::Repository]
@@ -63,7 +64,7 @@ class OrgGraph::ChangeBackHandler
   # @param entry [OrgUnitActivity]
   # @return [String, nil] the reason, or nil when it can be changed back
   def refusal(entry)
-    reading_causes { refusal_for(OrgUnitActivity.where(event_id: entry.event_id).to_a) }
+    previewing { reading_causes { refusal_for(OrgUnitActivity.where(event_id: entry.event_id).to_a) } }
   end
 
   # As {#refusal}, for {#change_back_group}.
@@ -71,10 +72,19 @@ class OrgGraph::ChangeBackHandler
   # @param cause_id [String]
   # @return [String, nil]
   def group_refusal(cause_id)
-    refusal_for(OrgUnitActivity.caused_by(cause_id).to_a, apart_from: cause_id)
+    previewing { refusal_for(OrgUnitActivity.caused_by(cause_id).to_a, apart_from: cause_id) }
   end
 
   private
+
+  # A page fails closed: a fault in a check refuses the button, where a write
+  # lets the fault raise.
+  def previewing
+    outer, @previewing = @previewing, true
+    yield
+  ensure
+    @previewing = outer
+  end
 
   # A page asks about every part of a retirement, and each part sends it to
   # the whole cause, so a part's read answers each cause once for the
@@ -278,7 +288,8 @@ class OrgGraph::ChangeBackHandler
   end
 
   # Brings the units back on a structure loaded for the check alone, as the
-  # write will, so the page refuses what the write's own checks would.
+  # write will, so the page refuses what the write's own checks would. The
+  # trial is never stored: its events go nowhere.
   def ensure_retirements_return!(retirements)
     trial = @repository.load_structure
     retirements.sort_by { depth(unit_for(it.unit_id)) }.each do |retirement|
@@ -289,8 +300,12 @@ class OrgGraph::ChangeBackHandler
       trial.change_retirement_back(retirement.unit_id, effective_on: retirement.effective_on.to_s,
                                                        changed_back_id: retirement.event_id, **structure)
     end
-  rescue *OrgGraph::StructureAggregate::REFUSALS => e
-    raise e.message
+  rescue StandardError => e
+    raise e.message if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
+    raise unless @previewing
+
+    Rails.error.report(e, handled: true)
+    raise NOT_NOW
   end
 
   # A change to the unit itself, or a move out from under it, which can't

@@ -358,6 +358,46 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_change_back_refused(cause_id, "Squad isn't a unit type of Payments's structure")
   end
 
+  should "leave the structure as it was after the page tries the retirement's return" do
+    cause_id = retirement_cause(@checkout)
+    event_store = Rails.configuration.event_store
+    cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 8, max_entry_bytes: 16.megabytes)
+    repository = OrgGraph::Repository.new(event_store:, structure_cache: cache)
+    stream = as_tenant { EventStreamNaming.org_structure_stream }
+    version = event_store.read.stream(stream).count
+
+    as_tenant do
+      change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context, repository:)
+      event_store.stub(:publish, ->(*) { flunk "the page stored the trial" }) do
+        assert_nil change_back.group_refusal(cause_id)
+      end
+
+      assert_equal version, event_store.read.stream(stream).count
+      assert change_back.send(:loaded_structure).unit(@checkout).retired
+      assert repository.load_structure.unit(@checkout).retired
+    end
+  end
+
+  should "refuse on the page, and report, a fault in trying the retirement's return, while the write raises it" do
+    cause_id = retirement_cause(@checkout)
+    repository = OrgGraph::Repository.new
+    faulty = lambda do
+      structure = OrgGraph::Repository.new.load_structure
+      structure.define_singleton_method(:change_retirement_back) { |*, **| raise NoMethodError, "a fault" }
+      structure
+    end
+
+    as_tenant do
+      repository.stub(:load_structure, faulty) do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context, repository:)
+        assert_error_reported(NoMethodError) do
+          assert_equal OrgGraph::ChangeBackHandler::NOT_NOW, change_back.group_refusal(cause_id)
+        end
+        assert_raises(NoMethodError, match: "a fault") { change_back.change_back_group(cause_id) }
+      end
+    end
+  end
+
   should "refuse a type its parent's own structure has not held since" do
     retirement_id = retire(@checkout)
     as_tenant do
