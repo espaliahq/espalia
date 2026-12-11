@@ -24,6 +24,7 @@ class Views::Tenant::OrgGraph::ShowViewTest < ActiveSupport::TestCase
 
   StubViewer = Struct.new(:admin, :editor) do
     def admin? = admin
+    def settings? = admin
     def editor? = editor
     def person?(_person) = editor
   end
