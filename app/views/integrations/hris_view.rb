@@ -342,7 +342,7 @@ class Views::Integrations::HrisView < Views::Base
         "Fields the sync leaves out",
         subtitle: "Fields chosen for a level or a fact that aren't a work field of a list or text type, or that the HRIS " \
                   "no longer lists. The sync doesn't ask the HRIS for them, so each level or fact stays as it " \
-                  "was until someone chooses a work field for it."
+                  "was until the HRIS lists its field as a work field of a list or text type, or someone chooses one that is."
       )
 
       render Components::Kit::Card.new(variant: :flush) do |card|
