@@ -457,6 +457,27 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "as an Org Graph editor who isn't an admin" do
+    setup do
+      editor_user = create(:user, password: "password123")
+      ActsAsTenant.with_tenant(@tenant) do
+        editor = create(:tenant_user, tenant: @tenant, user: editor_user, role: :member,
+                                      person: create(:person, tenant: @tenant, name: "Rowan Grant"))
+        AccountGrants::CommandHandler.new.add(:org_graph_editor, editor)
+      end
+      sign_in editor_user
+    end
+
+    should "show Settings in the app's own layout" do
+      build_org_graph(@tenant)
+      get tenant_org_graph_path
+
+      assert_response :success
+      assert_select "a[href='#{tenant_org_graph_settings_path}']", text: "Settings"
+      assert_not_includes response.body, "Tenant administration"
+    end
+  end
+
   context "as a unit owner who isn't an admin" do
     setup do
       @org = build_org_graph(@tenant)

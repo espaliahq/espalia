@@ -11,9 +11,13 @@ class Views::Tenant::OrgGraph::Settings::ForgettingPanel < Views::Base
 
   # @param settings [TenantRetentionSetting]
   # @param key_set [Boolean] whether this server holds the key forgetting needs
-  def initialize(settings:, key_set:)
+  # @param can_set_retention [Boolean] whether the viewer may change the retention period
+  # @param can_forget [Boolean] whether the viewer may forget people and run the schedule
+  def initialize(settings:, key_set:, can_set_retention:, can_forget:)
     @settings = settings
     @key_set = key_set
+    @can_set_retention = can_set_retention
+    @can_forget = can_forget
   end
 
   def view_template
@@ -23,8 +27,8 @@ class Views::Tenant::OrgGraph::Settings::ForgettingPanel < Views::Base
           "Some time after a person leaves, the Org Graph erases their name and identifiers. " \
             "Their history stays, shown as a former member."
         end
-        retention_form
-        schedule
+        retention_form if @can_set_retention
+        schedule if @can_forget
       end
     end
   end
@@ -47,7 +51,7 @@ class Views::Tenant::OrgGraph::Settings::ForgettingPanel < Views::Base
   end
 
   def schedule
-    div(class: "mt-4 space-y-3 text-sm") do
+    div(id: "org-graph-forgetting-schedule", class: "mt-4 space-y-3 text-sm") do
       missing_key unless @key_set
       if @settings.scheduled_forgetting
         scheduled
