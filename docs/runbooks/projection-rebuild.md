@@ -121,7 +121,7 @@ Use when the rebuild fits comfortably inside the predeploy window (small to medi
 
 No `CODE_VERSION` bump and no `REBUILD_ON_DEPLOY`. The reset folds each recorded person's stream through the handlers' own code and writes the three columns in one statement. Its replay then writes nothing, and a rebuild ends on the same columns as before. The replayer still counts every event it reads, but for this projection the reset writes the columns and the replay writes none of them.
 
-A rebuild shares the Org Graph structure's lock, then takes one person's, in a short transaction per person. Each person's columns go from their old values straight to where their stream ends, so no step admits someone the rebuild ends by refusing. A change to the structure holds the rebuild back until it commits. A cut-over waits for the person being written, and the rebuild stops before the next.
+A rebuild shares the Org Graph structure's lock, then takes one person's, in a short transaction per person. Each person's columns go from their old values straight to where their stream ends, so no step admits someone the rebuild ends by refusing. A change to the structure holds the rebuild back until it commits.
 
 The people cut-over folds the same way inside its own transaction, holding the structure's lock exclusively until it commits. No write to anyone's stream lands while it runs, so none is lost, and Org Graph writes in that tenant wait for it. Measured locally, a cut-over of 300 recorded people took 3.2 seconds (100 took 1.1 and 500 took 5.0), about 10 ms a person. On a tenant's first sync the lock lasts through the whole first-sync transaction, the Person Development cut-over included.
 

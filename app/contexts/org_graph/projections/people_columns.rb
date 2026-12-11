@@ -68,9 +68,7 @@ class OrgGraph::Projections::PeopleColumns
   # Writes each recorded person of a cut-over tenant the columns their stream
   # ends on. A replay then has nothing to write, so no one passes through an
   # earlier state: a leaver never reads as active. Leaves anyone without a
-  # stream, a tenant the sync still writes, and `forgotten_at`, alone.
-  # Locking each person, it stops before the next once the tenant is handed
-  # back to the sync, keeping what it already wrote.
+  # stream, a tenant not cut over, and `forgotten_at`, alone.
   #
   # @param tenant [Tenant]
   # @param lock [Symbol] one of {LOCKS}
