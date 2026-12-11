@@ -203,6 +203,19 @@ Pundit's `authorize` passes none.
 | Set, end or confirm a membership (`edit_membership?(member, unit)`, through `place?(member, unit)`) | Anyone in the member's manager chain while the member is active and not forgotten, or whoever holds rights over the unit. A refusal names the member only while they're active and the caller may open the Units view, which lists them; anyone else, and an id that matches no one, reads "that person". The membership and unit-owner tools run this check before they look the person up, so a caller without the right never learns whether the id names anyone |
 | Move a membership (`move_membership?(member, from, to)`) | The manager chain while the member is active and not forgotten, or rights over both units. Its refusal names the member as a set or an end does |
 
+The unit and structure write tools (`Operations::OrgGraph::UnitWrite` and
+`TaxonomyWrite`) first need `show?`, then `show_units?`, before they look up
+anything the caller sent. Recording a leaving or a return checks
+`edit_structure?` there instead. A caller `show_units?` refuses hears one
+sentence that names no unit, so it tells them nothing about an id:
+
+- a unit or membership write says who may change a unit (`OrgGraph::Authorization::UNITS_REFUSAL`);
+- a change of type, or a write to a unit's own structure, says who may change a unit's structure (`UNIT_STRUCTURE_REFUSAL`);
+- a write to the organisation's structure says only an admin or an editor may change it;
+- confirming a person fact says only an admin or an editor may change people's facts (`PEOPLE_FACTS_REFUSAL`).
+
+A caller it admits then meets the check the table names, whose refusal may name the unit.
+
 A caller's **reach** (`OrgGraphPolicy::Reach`) is every live unit owned by an
 active person in their subtree, themselves included, and every unit beneath
 those. So an owner's manager, and their manager's manager, hold the owner's
