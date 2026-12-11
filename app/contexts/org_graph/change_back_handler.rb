@@ -302,7 +302,8 @@ class OrgGraph::ChangeBackHandler
     end
   rescue StandardError => e
     raise e.message if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
-    raise unless @previewing
+    # A failed statement has ended the page's snapshot; the feed retries it.
+    raise if !@previewing || e.is_a?(ActiveRecord::ActiveRecordError) || e.is_a?(ProjectionVersion::Rebuilding)
 
     Rails.error.report(e, handled: true)
     raise NOT_NOW

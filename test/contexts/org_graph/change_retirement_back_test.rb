@@ -398,6 +398,25 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     end
   end
 
+  should "let a database error in trying the retirement's return reach the page as itself, unreported" do
+    cause_id = retirement_cause(@checkout)
+    repository = OrgGraph::Repository.new
+    failing = lambda do
+      structure = OrgGraph::Repository.new.load_structure
+      structure.define_singleton_method(:change_retirement_back) { |*, **| raise ActiveRecord::StatementInvalid, "a failed statement" }
+      structure
+    end
+
+    as_tenant do
+      repository.stub(:load_structure, failing) do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context, repository:)
+        assert_no_error_reported do
+          assert_raises(ActiveRecord::StatementInvalid, match: "a failed statement") { change_back.group_refusal(cause_id) }
+        end
+      end
+    end
+  end
+
   should "refuse a type its parent's own structure has not held since" do
     retirement_id = retire(@checkout)
     as_tenant do
