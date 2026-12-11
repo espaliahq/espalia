@@ -33,10 +33,11 @@ class Mcp::ApprovalsController < ApplicationController
         @approval = locked
         return redirect_to mcp_approval_path(@approval), alert: stale_alert
       end
-      return redirect_to mcp_approval_path(@approval), alert: CHOOSE_TENANT_MESSAGE unless current_user.admitted_to?(locked.tenant_id)
+      tenant_user = admitted_tenant_user(locked)
+      return redirect_to mcp_approval_path(@approval), alert: CHOOSE_TENANT_MESSAGE unless tenant_user
 
       ActsAsTenant.with_tenant(locked.tenant) do
-        result = locked.operation.call(context: approval_context(locked), params: locked.arguments)
+        result = locked.operation.call(context: approval_context(tenant_user), params: locked.arguments)
         locked.update!(status: :approved, executed_at: Time.current, result_payload: { value: result })
       end
       @approval = locked
@@ -103,25 +104,31 @@ class Mcp::ApprovalsController < ApplicationController
     redirect_to root_path, alert: "Not found."
   end
 
-  # Rebuilds the AuthorizationContext against the approval's tenant — the
-  # tenant the MCP token was bound to at consent time, which may differ
-  # from the user's currently-active web session tenant.
-  def approval_context(approval)
-    tenant_user = ActsAsTenant.without_tenant do
-      TenantUser.admitted.find_by(tenant_id: approval.tenant_id, user_id: current_user.id)
+  # The account's membership in the approval's tenant: the tenant the MCP
+  # token was bound to at consent time, which may differ from the user's
+  # currently-active web session tenant. Nil once the account has left it.
+  #
+  # @return [TenantUser, nil]
+  def admitted_tenant_user(approval)
+    ActiveRecord::Base.uncached do
+      ActsAsTenant.without_tenant { current_user.admitted_tenant_users.find_by(tenant_id: approval.tenant_id) }
     end
-    AuthorizationContext.new(
-      user: current_user,
-      tenant_user: tenant_user,
-      person: tenant_user&.person
-    )
+  end
+
+  # Built from the one membership read that admitted the approval, so the
+  # operation never runs on the account's global flag alone.
+  def approval_context(tenant_user)
+    AuthorizationContext.new(user: current_user, tenant_user: tenant_user, person: tenant_user.person)
   end
 
   def approval_notice
     return unless @approval.resolvable?
 
+    tenant_user = admitted_tenant_user(@approval)
+    return unless tenant_user
+
     ActsAsTenant.with_tenant(@approval.tenant) do
-      @approval.operation.approval_notice(context: approval_context(@approval), params: @approval.arguments)
+      @approval.operation.approval_notice(context: approval_context(tenant_user), params: @approval.arguments)
     end
   rescue StandardError => e
     # The notice is a courtesy; a failure in it must not keep the user from
