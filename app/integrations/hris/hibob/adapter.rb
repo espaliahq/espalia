@@ -53,7 +53,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # @raise [Hris::SyncDeferred] when a first sync meets a rebuild, or another job holding off the cut-over
   def sync_people
     @sync_correlation_id = correlation_id.presence || SecureRandom.uuid_v7
-    unless_structure_rebuilding do |writable|
+    unless_org_graph_rebuilding do |writable|
       @org_graph_writable = writable
       sync_people_with_org_graph
     end
@@ -395,16 +395,18 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   end
 
   # Every Org Graph write checks who provides a fact, and the mirror reads
-  # its levels, from tables `org_graph/structure` rebuilds. So a sync holds
-  # that projection's guard from before it reads them until it finishes, and
-  # a sync that starts during a rebuild writes nothing to the Org Graph: the
-  # people it skips are counted apart from the errors, and the next sync
-  # writes them. `writable` tells the block which.
+  # its levels, from tables `org_graph/structure` rebuilds; and a write is
+  # refused while any table its events feed rebuilds. So a sync holds the
+  # guard of the structure and of every reader of the events it writes from
+  # before it reads them until it finishes, and a sync that starts during
+  # any of those rebuilds writes nothing to the Org Graph: the people it
+  # skips are counted apart from the errors, and the next sync writes them.
+  # `writable` tells the block which.
   #
   # @yieldparam writable [Boolean]
-  def unless_structure_rebuilding
+  def unless_org_graph_rebuilding
     entered = false
-    ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME) do
+    ProjectionVersion.unless_rebuilding(*org_graph_readers) do
       entered = true
       return yield(true)
     end
@@ -412,6 +414,13 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     raise if entered
 
     yield(false)
+  end
+
+  # A sync never forgets anyone, so the readers of a forgetting aren't held.
+  def org_graph_readers
+    written = OrgGraph::Events.constants.map { OrgGraph::Events.const_get(it) }.grep(Class) - [ OrgGraph::Events::PersonForgotten ]
+    ([ OrgGraph::Projections::Structure::PROJECTION_NAME ] +
+      Projections::RebuildReaders.by_event.values_at(*written).compact.flatten).uniq.sort
   end
 
   # Outside a sync, as for a field preview, nothing is held back.

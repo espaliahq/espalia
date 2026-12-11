@@ -7,9 +7,9 @@ module OrgGraphDrawer
   extend ActiveSupport::Concern
   include PlainParam
 
-  # What every drawer write can raise: a refusal, a bad parameter, or a guard
-  # in the aggregate such as another provider holding the fact.
-  FAILURES = [ OrgGraph::Authorization::Refused, Operations::Base::ParameterError, RuntimeError ].freeze
+  # Guards match by exact class, so a subclass such as FrozenError surfaces as the bug it is.
+  FAILURES = [ OrgGraph::Authorization::Refused, Operations::Base::ParameterError,
+               Operations::OrgGraph::SourceSupport::Refusal ].freeze
 
   private
 

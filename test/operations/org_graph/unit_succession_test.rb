@@ -39,6 +39,30 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
     event_store.read.to_a.select { |event| event.metadata[:correlation_id] == cause }.map { |event| event.class.name.demodulize }
   end
 
+  GUARD = -> { RuntimeError.new("Platform is retired") }
+  BUGS = [ -> { FrozenError.new("can't modify frozen Hash: {secret: 1}") }, -> { Class.new(ArgumentError).new("an id: hb-1") } ].freeze
+
+  def with_succession_raising(error, &)
+    handler = Object.new
+    handler.define_singleton_method(:create_unit) { |*, **| nil }
+    handler.define_singleton_method(:apply_succession) { |*, **| raise error }
+    OrgGraph::StructureCommandHandler.stub(:new, handler, &)
+  end
+
+  def assert_bug_before_the_aggregate_surfaces(&write)
+    bug = RuntimeError.new("undefined step")
+    Person.stub(:active, -> { raise bug }) { assert_same bug, assert_raises(RuntimeError, &write) }
+  end
+
+  def assert_guards_refuse_and_bugs_surface(&write)
+    with_succession_raising(GUARD.call) do
+      assert_equal "Platform is retired", assert_raises(Operations::Base::ParameterError, &write).message
+    end
+    BUGS.map(&:call).each do |bug|
+      with_succession_raising(bug) { assert_same bug, assert_raises(bug.class, &write) }
+    end
+  end
+
   # Faye has left, and her row in the unit stays until it retires.
   def with_leaver_in(key)
     ActsAsTenant.with_tenant(@tenant) do
@@ -159,9 +183,33 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
       assert_equal [ ledger ], units_of(:dot)
       assert_equal @org[:squad], unit(ledger).level_id
     end
+
+    should "refuse with the aggregate's guard and let a bug surface as itself" do
+      assert_guards_refuse_and_bugs_surface do
+        call(Operations::OrgGraph::MergeUnit, unit_id: @org[:payments], into_unit_id: @org[:platform])
+      end
+    end
+
+    should "let a RuntimeError raised before the aggregate surface as itself" do
+      assert_bug_before_the_aggregate_surfaces do
+        call(Operations::OrgGraph::MergeUnit, unit_id: @org[:payments], into_unit_id: @org[:platform])
+      end
+    end
   end
 
   context "SplitUnit" do
+    should "refuse with the aggregate's guard and let a bug surface as itself" do
+      assert_guards_refuse_and_bugs_surface do
+        call(Operations::OrgGraph::SplitUnit, unit_id: @org[:platform], successor_names: %w[Core Edge])
+      end
+    end
+
+    should "let a RuntimeError raised before the aggregate surface as itself" do
+      assert_bug_before_the_aggregate_surfaces do
+        call(Operations::OrgGraph::SplitUnit, unit_id: @org[:platform], successor_names: %w[Core Edge])
+      end
+    end
+
     should "let an owner split a unit beneath theirs, naming the successors it has just created" do
       result = call(Operations::OrgGraph::SplitUnit, as: @owner, unit_id: @org[:payments], successor_names: [ "Core", "Edge" ],
                                                      placements: { @org[:dot].id => "Core" }, effective_on: Date.current.iso8601)

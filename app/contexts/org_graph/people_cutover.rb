@@ -35,12 +35,11 @@ class OrgGraph::PeopleCutover
   # @param tenant [Tenant]
   # @yield the work that must not straddle a cut-over
   def self.hold_off(tenant)
-    connection = ActiveRecord::Base.connection
-    connection.select_value(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_lock_shared(?)", lock_key(tenant) ]))
+    held = ProjectionVersion.take_session_locks(lock_key(tenant)).first
     tenant.reload
     yield
   ensure
-    connection&.select_value(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_unlock_shared(?)", lock_key(tenant) ]))
+    ProjectionVersion.release_session_locks([ lock_key(tenant) ]) if held
   end
 
   # Whether {hold_off} would start at once: false while a cut-over of
@@ -50,12 +49,9 @@ class OrgGraph::PeopleCutover
   # @param tenant [Tenant]
   # @return [Boolean]
   def self.clear_to_hold?(tenant)
-    ActiveRecord::Base.uncached do
-      connection = ActiveRecord::Base.connection
-      held = connection.select_value(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_try_advisory_lock_shared(?)", lock_key(tenant) ]))
-      held && connection.select_value(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_unlock_shared(?)", lock_key(tenant) ]))
-      held
-    end
+    held = ProjectionVersion.take_session_locks(lock_key(tenant), wait: false).first
+    ProjectionVersion.release_session_locks([ lock_key(tenant) ]) if held
+    held
   end
 
   # @param tenant [Tenant]

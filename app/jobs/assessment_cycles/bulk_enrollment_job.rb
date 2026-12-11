@@ -13,23 +13,40 @@
 # the job is safe: already-enrolled people are skipped by the aggregate and
 # seeding is idempotent per side.
 #
+# A person whose assessment is rebuilding is left for later: once the rest
+# are done the job enqueues itself again for those people alone, if they are
+# still eligible then, carrying the tally, and the admin hears the outcome
+# once, at the end. After an hour of tries, whoever is still rebuilding is
+# reported as skipped.
+#
 # Events carry `acting_via: "system"` provenance with the enrolling admin as
 # `actor_id` (and as the domain-level `enrolled_by` on each event); the job id
 # correlates everything one run produced.
 class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
   queue_as :default
 
+  RETRY_WAIT = 1.minute
+  # An hour of tries, as {OrgGraph::RecordSignedInPersonJob} has it.
+  RETRY_ATTEMPTS = 60
+
   # @param cycle [AssessmentCycle] the open cycle to fill
   # @param enrolled_by [String, nil] person_id of the admin who requested it
+  # @param enrolled_before [Integer] people earlier runs of this request enrolled
+  # @param skipped_before [Array<String>] ids of people earlier runs skipped
+  # @param tries_before [Integer] earlier runs of this request
+  # @param deferred [Array<String>, nil] ids of people an earlier run left
+  #   while they were rebuilding; a retry tries only them
   # @return [void]
-  def perform(cycle, enrolled_by: nil)
+  def perform(cycle, enrolled_by: nil, enrolled_before: 0, skipped_before: [], tries_before: 0, deferred: nil)
     AuditMetadata.with(acting_via: :system, actor_id: enrolled_by, correlation_id: job_id) do
       ActsAsTenant.with_tenant(cycle.tenant) do
-        enrolled = 0
-        skipped = []
+        enrolled = enrolled_before
+        skipped = Person.where(id: skipped_before).to_a
+        rebuilding = []
         command_handler = AssessmentCycles::CommandHandler.new
 
-        cycle.eligible_people.find_each do |person|
+        people = deferred ? cycle.eligible_people.where(id: deferred) : cycle.eligible_people.where.not(id: skipped_before)
+        people.find_each do |person|
           role_id, level_id = assignment_role_level(cycle, person.id)
           ActiveRecord::Base.transaction do
             # wrap_event_store is the bridge that stamps the thread-local
@@ -43,6 +60,8 @@ class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
             end
           end
           enrolled += 1
+        rescue ProjectionVersion::Rebuilding
+          rebuilding << person
         rescue RuntimeError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => e
           skipped << person
           Rails.logger.warn(
@@ -51,14 +70,32 @@ class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
         end
 
         Rails.logger.info(
-          "[BulkEnrollment] cycle=#{cycle.cycle_id} enrolled=#{enrolled} skipped=#{skipped.size}"
+          "[BulkEnrollment] cycle=#{cycle.cycle_id} enrolled=#{enrolled} skipped=#{skipped.size} rebuilding=#{rebuilding.size}"
         )
+        tries = tries_before + 1
+        next if rebuilding.any? && tries < RETRY_ATTEMPTS && try_again_later(cycle, enrolled_by, enrolled, skipped, rebuilding, tries)
+
+        if rebuilding.any?
+          Rails.logger.warn("[BulkEnrollment] cycle=#{cycle.cycle_id} skipped after #{tries} tries during a rebuild: #{rebuilding.map(&:id).join(",")}")
+          skipped.concat(rebuilding)
+        end
+
         notify_outcome(cycle, enrolled_by, enrolled, skipped)
       end
     end
   end
 
   private
+
+  def try_again_later(cycle, enrolled_by, enrolled, skipped, rebuilding, tries)
+    queued = self.class.set(wait: RETRY_WAIT)
+      .perform_later(cycle, enrolled_by:, enrolled_before: enrolled, skipped_before: skipped.map(&:id), tries_before: tries,
+                            deferred: rebuilding.map(&:id)) { |job| raise job.enqueue_error if job.enqueue_error }
+    queued != false
+  rescue *ENQUEUE_ERRORS => e
+    Rails.error.report(e, handled: true, context: { cycle_id: cycle.cycle_id })
+    false
+  end
 
   # The enqueue-time flash only promises the eligible count; the outcome —
   # especially partial outcomes — must reach the admin, not just the logs.

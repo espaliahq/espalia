@@ -90,9 +90,28 @@ So:
 - an HRIS sync during a rebuild still updates people's rows, and counts what it held back apart from the errors: `levels_skipped_while_rebuilding` for a mirror refused by a members rebuild, `people_skipped_while_rebuilding` for the people it wrote nothing for during a structure rebuild. A leaver HiBob holds keeps their assignment until the next sync writes `PersonLeft` and the feed offboards them.
 - a fed tenant's reconcile during one of those three rebuilds is refused. The handler counts it under `errors`. The sweep skips everyone and counts them under `skipped_while_rebuilding`, and the next sync's sweep catches it up. The Person Development cut-over refuses to start.
 - a plan's unit type check skips during a structure rebuild, and says so. `team_planning_attention` lists `misfits` under `unchecked`, and the Checks tab reads "Unit types not checked: the Org Graph is being rebuilt. Try again in a minute." in place of "Everything fits". `team_planning_units` and `team_planning_scenario_map` list `unit_types` under `unchecked` and give each unit the type the plan holds, which can be its type on the base date ([#515](https://github.com/espaliahq/espalia/issues/515)).
-- a rebuild that starts during a write waits for it to finish. A structure rebuild waits for a running HRIS sync, HiBob fetch included.
+- a rebuild that starts during a write waits for it, up to a limit, then stops. A structure rebuild waits for a running HRIS sync, HiBob fetch included. See [When a rebuild stops](#when-a-rebuild-stops).
 
 **The guard covers only rebuilds that start after it ships.** A rebuild that runs in the same deploy as the guard, through `REBUILD_ON_DEPLOY`, runs while the old release still serves traffic, and the old release takes no lock. Rebuild `org_graph/members` or `org_graph/structure` in a quiet window until one deploy carrying the guard has gone out.
+
+## When a rebuild stops
+
+A rebuild never queues for a lock. Postgres makes a later shared request wait behind a queued exclusive one, so a queued rebuild would refuse every write for as long as it waited. It tries instead, backing off between tries, and stops with `ProjectionVersion::LockUnavailable` when its limit runs out. The message says what it had already changed. A stop never moves the stamp, so the predeploy guard still sees the projection as stale.
+
+| Lock | Limit | Who holds it | What a stop leaves |
+|---|---|---|---|
+| A projection's own lock (`with_operation_lock`), and a global replay's lock on a tenant's streams | 10 minutes (`REBUILD_WAIT`) | Another rebuild, or a write that plans from the projection. An HRIS sync holds it through its HiBob fetch. | Nothing reset |
+| One stream's lock, in a rebuild that goes a stream at a time (`person_development/current_assessment`, `frameworks/published_state`) | 30 seconds per stream (`STREAM_WAIT`) | A write to that stream. A framework publish or a cycle close holds every stream it writes to until its transaction commits. | Streams already rebuilt keep their new rows, and the rest keep their old |
+
+Run the rebuild again once the write that held the lock has ended: after the sync, the publish or the cycle close. A stream-at-a-time rebuild resets and replays each stream whole, so the streams it already rebuilt come out the same the second time.
+
+A replay that fails after the own-reset projections ran leaves them rebuilt; rerun it.
+
+A global replay holds its tenant's streams lock on its database connection. If its process is cut off without closing that connection, the tenant's writes keep refusing until the database drops the connection.
+
+### An orphan cycle
+
+A `person_development/current_assessment` rebuild stops with `ArgumentError` when it finds a person's cycle progress for a cycle whose stream has no `CycleDefined` event. That is an orphan cycle: its rows name a cycle the event store never defined, so the rebuild can't tell which stream's lock covers them, and it won't delete them without one. Streams already rebuilt keep their new rows, the orphan's rows stay, and the stamp is unchanged. Clearing an orphan cycle's rows is a production write: don't make it without the maintainer's word.
 
 ## Deploy choreography
 

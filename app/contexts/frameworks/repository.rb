@@ -48,7 +48,7 @@ class Frameworks::Repository
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
   def initialize(event_store: Rails.configuration.event_store)
     @event_store = event_store
-    @repository = AggregateRoot::Repository.new(event_store)
+    @repository = Projections::GuardedRepository.new(event_store, refusal: "This framework is being rebuilt; try again in a minute.")
   end
 
   # Loads the framework aggregate, yields it, stores any new events, and
@@ -137,13 +137,15 @@ class Frameworks::Repository
     result = nil
 
     ActiveRecord::Base.transaction do
-      @event_store.with_metadata(tenant_id: tenant.id) do
-        @repository.with_aggregate(Frameworks::Aggregate.new, stream) do |aggregate|
-          result = block.call(aggregate)
-          # AggregateRoot::Repository#with_aggregate saves events on block
-          # exit. We run the snapshot here so it sees the post-command state
-          # *and* lands in the same outer AR transaction as the event write.
-          snapshot_after(aggregate)
+      ProjectionVersion.writing_stream(stream, what: "This framework") do
+        @event_store.with_metadata(tenant_id: tenant.id) do
+          @repository.with_aggregate(Frameworks::Aggregate.new, stream) do |aggregate|
+            result = block.call(aggregate)
+            # AggregateRoot::Repository#with_aggregate saves events on block
+            # exit. We run the snapshot here so it sees the post-command state
+            # *and* lands in the same outer AR transaction as the event write.
+            snapshot_after(aggregate)
+          end
         end
       end
     end

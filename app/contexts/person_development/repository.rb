@@ -9,7 +9,7 @@ class PersonDevelopment::Repository
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
   def initialize(event_store: Rails.configuration.event_store)
     @event_store = event_store
-    @repository = AggregateRoot::Repository.new(event_store)
+    @repository = Projections::GuardedRepository.new(event_store, refusal: "This assessment is being rebuilt; try again in a minute.")
   end
 
   # The writes a forgotten person's stream still takes. Each call that skips
@@ -32,7 +32,13 @@ class PersonDevelopment::Repository
     tenant = ActsAsTenant.current_tenant
     raise ArgumentError, "No tenant context available" unless tenant
 
-    store = -> { @event_store.with_metadata(tenant_id: tenant.id, person_id: person_id, framework_id: framework_id) { @repository.with_aggregate(PersonDevelopment::Aggregate.new, stream, &block) } }
+    store = lambda do
+      ProjectionVersion.writing_stream(stream, what: "This assessment") do
+        @event_store.with_metadata(tenant_id: tenant.id, person_id: person_id, framework_id: framework_id) do
+          @repository.with_aggregate(PersonDevelopment::Aggregate.new, stream, &block)
+        end
+      end
+    end
     # An exception opens no transaction of its own, so its handlers and
     # broadcasts run exactly as they did before the refusal existed.
     return store.call if forgotten

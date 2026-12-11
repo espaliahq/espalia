@@ -47,5 +47,8 @@ class EvidenceRequestReminderSweepJob < ApplicationJob
     # Lost a race (responded / already reminded) — the whole point of the
     # aggregate guard. Skip and keep sweeping.
     Rails.logger.info("[EvidenceRequestReminderSweep] Skipped #{request.id}: #{e.message}")
+  rescue ProjectionVersion::Rebuilding
+    # Nothing was sent, so the next hourly run finds it a candidate again.
+    Rails.logger.info("[EvidenceRequestReminderSweep] Skipped #{request.id} while its assessment rebuilds")
   end
 end
