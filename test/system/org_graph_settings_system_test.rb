@@ -316,6 +316,34 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
     end
   end
 
+  { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
+    context "as an Org Graph editor at #{viewport}" do
+      setup do
+        editor_user = FactoryBot.create(:user)
+        ActsAsTenant.with_tenant(@tenant) do
+          editor = FactoryBot.create(:tenant_user, tenant: @tenant, user: editor_user, role: :member,
+                                                   person: FactoryBot.create(:person, tenant: @tenant, name: "Eve Editor"))
+          AccountGrants::CommandHandler.new.add(:org_graph_editor, editor)
+        end
+        page.driver.browser.manage.window.resize_to(*size)
+        sign_in_as(editor_user)
+      end
+
+      should "reach the settings from the Units view, change freshness, and see none of an admin's panels" do
+        visit tenant_org_graph_path
+        click_link_with_js_fallback("Settings", expect_text: "Org Graph settings")
+        assert_no_selector "aside[aria-label='Tenant administration sections']"
+        %w[sources handover editors forgetting].each { assert_no_selector "#org-graph-#{it}" }
+        assert_selector "#org-graph-levels"
+
+        select "30 days", from: "Stale after"
+        click_button_with_js_fallback("org-graph-freshness-save", expect_text: "A fact now counts as stale after 30 days.")
+        assert_no_sideways_overflow
+        screenshot("editor_settings_#{viewport}")
+      end
+    end
+  end
+
   context "a level's menu at mobile" do
     setup do
       page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
