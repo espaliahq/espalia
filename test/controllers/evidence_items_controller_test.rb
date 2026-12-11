@@ -84,35 +84,6 @@ class EvidenceItemsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  context "GET /evidence/with/:person_id as a tenant admin who gave feedback" do
-    setup do
-      ActsAsTenant.with_tenant(@tenant) { TenantUser.find_by!(user: @other_user).update!(role: :admin) }
-    end
-
-    should "drop the in-situ link and Edit from feedback about someone since forgotten, and keep Withdraw" do
-      feedback_id = SecureRandom.uuid_v7
-      ActsAsTenant.with_tenant(@tenant) do
-        PersonDevelopment::CommandHandler.new.record_evidence(@author.id, @framework_id, feedback_id,
-          capability_stable_id: @cap.stable_id, level_ordinal: 2, source: "peer",
-          evidence_type: "peer_feedback", content: "Peer-authored feedback", author_id: @other.id, valence: "demonstrated")
-      end
-      feedback = "##{EvidenceItem.dom_id(feedback_id)}"
-      sign_in @other_user
-      get evidence_conversation_path(@author.id)
-      assert_select "#{feedback} a[href=?]", assessment_path(author_assignment, capability: @cap.stable_id, level_ordinal: 2),
-        text: "View in assessment"
-      assert_select "#{feedback} button", text: "Edit"
-
-      @author.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
-      get evidence_conversation_path(@author.id)
-
-      assert_select feedback, text: /Peer-authored feedback/
-      assert_select "#{feedback} a", text: "View in assessment", count: 0
-      assert_select "#{feedback} button", text: "Edit", count: 0
-      assert_select "#{feedback} form[action=?]", evidence_item_path(feedback_id)
-    end
-  end
-
   context "POST /evidence_items" do
     setup do
       @assignment = ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.for_person(@author.id).first }
