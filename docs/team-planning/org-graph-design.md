@@ -423,6 +423,7 @@ wherever the change itself would be. It is refused, too:
 
 - for a change another provider supplied, which belongs in that provider;
 - for a change already changed back;
+- for a change to a unit retired since, which asks for that retirement to be changed back first;
 - for one a later change to the same fact has overtaken, in any unit it touched, so a
   correction never silently undoes someone else's;
 - for creating or succeeding a unit, which reshape the structure rather than
@@ -451,7 +452,7 @@ Then the members come back on their earlier terms.
 `UnitRetired` names the withdrawal it made (`withdrawal_id`), and only that structure comes
 back. A structure withdrawn by a change of its own stays withdrawn. A retirement written
 before retirements named their withdrawal takes the one just before it, but only when both
-share a cause. Otherwise it is refused.
+share a cause and a date. Otherwise it is refused.
 
 The change back needs the right to place a unit beneath the parent. It also needs the right
 to the structure when one comes back. Both are read again under the lock.
