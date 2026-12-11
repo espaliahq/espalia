@@ -1093,8 +1093,10 @@ result for each kind of id separately.
     the stream's lock shared for each erase, so a settings change waits for it. A tenant with
     no row reads as seven years, schedule off. A nil `retention_years`, on the row or an event,
     means never. `PersonForgotten` records the tenant's period at the time of the erase.
-    Shortening the period, which includes setting one where it was never, turns the schedule
-    off in the same commit, so an admin confirms a fresh count before turning it back on.
+    Shortening the period turns the schedule off in the same commit, so an admin confirms a
+    fresh count before turning it back on. Setting a period where it was never counts as
+    shortening. Setting it to never leaves the schedule on, with nobody due, until a period
+    is set again.
   - Only a tenant admin may change them, through `Operations::Tenants::UpdateRetentionPeriod`,
     `Operations::Tenants::EnableScheduledForgetting` and
     `Operations::Tenants::DisableScheduledForgetting`. An Org Graph editor may not. How long
@@ -1143,13 +1145,14 @@ result for each kind of id separately.
   row keeps a keyed hash of the external id, enough to recognise the person and nothing
   to identify them by. The sync skips a matching row until the HRIS shows the person
   employed with a start date that has arrived. Then the sync creates a new person with a
-  new id and clears the hash from the forgotten row in the same transaction. Later syncs
-  match the new record by its external id. The new record and the forgotten one are never
-  linked. The sync's side of this guard lives in `Hris::Hibob::Adapter#sync_people` and the
-  methods it calls, from the key check and the shared cut-over lock to the row helpers. A
-  new adapter must carry all of it. The forgetting run's side is
-  `Hris::BaseAdapter#active_external_ids`, which spares anyone the HRIS shows as employed
-  or starting.
+  new id, or adopts an unlinked row that holds the same email, and clears the hash from the
+  forgotten row in the same transaction. Later syncs match that record by its external id.
+  It and the forgotten one are never linked. The sync's side of this guard lives in
+  `Hris::Hibob::Adapter#sync_people` and the methods it calls: the key check, the shared
+  cut-over lock, `upsert_person` and `back_at_work?`. A new adapter must carry all of it.
+  The forgetting run's side is `active_external_ids`, which each adapter implements;
+  `Hris::Hibob::Adapter`'s spares anyone the HRIS shows as employed or starting. The run
+  asks only while an HRIS is connected.
 
 Operational facts are retained. In a small organisation they can still point to one
 person: the only principal designer in a team is identifiable without a name. We accept

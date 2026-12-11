@@ -1,6 +1,6 @@
 # Direct writes
 
-Every table is written by a projection from events, or it is not. This page lists the writes that are not: who makes them, from where, and whether the table should stay plain state or move to events. It is the catalogue part 2a of [#539](https://github.com/espaliahq/espalia/issues/539) asked for. Part 2b works through the recommendations; nothing here has been moved yet.
+Every table is written by a projection from events, or it is not. This page lists the writes that are not: who makes them, from where, and whether the table should stay plain state or move to events. It is the catalogue part 2a of [#539](https://github.com/espaliahq/espalia/issues/539) asked for. Part 2b works through the recommendations. Two have landed: `role` ([#540](https://github.com/espaliahq/espalia/issues/540)) and the retention settings, now on the `TenantSettings` stream.
 
 Of the 74 tables, 47 are read models. The other 27 are below, with the columns on read-model tables that something besides their projection writes.
 
@@ -142,7 +142,7 @@ Each section names the writers the run saw and recommends one of two things: **k
 
 `tenant_setting_changes` records each change to `time_zone` and to `comparison_config`'s smallest group. `Tenant#record_setting_changes` writes it in the save that makes the change, and the migration that created it wrote a baseline row per tenant ([#553](https://github.com/espaliahq/espalia/issues/553); see [domain-models.md](domain-models.md#setting-history)).
 
-**Recommendation.** Keep credentials, connection settings, theme, time zone and the operational stamps as plain state: they configure the tenant. The time zone's past values are kept in `tenant_setting_changes`, as past Org Graph reads use them. The retention period and scheduled forgetting have moved to events on the `TenantSettings` stream, since they decide when people's data is deleted and an admin may need to show who changed them and when. The scoring vocabulary and comparisons are borderline; they change what people read, not what is kept, so keep them unless 2b finds a reader for their history.
+**Recommendation.** Keep credentials, connection settings, theme, time zone and the operational stamps as plain state: they configure the tenant. The time zone's past values are kept in `tenant_setting_changes`, as past Org Graph reads use them. The retention period and scheduled forgetting have moved to events on the `TenantSettings` stream. They decide when people's data is deleted, so an admin can show who changed them and when. The scoring vocabulary and comparisons are borderline; they change what people read, not what is kept, so keep them unless 2b finds a reader for their history.
 
 ### `people`
 
