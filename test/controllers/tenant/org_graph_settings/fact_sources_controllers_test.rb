@@ -6,6 +6,7 @@ class Tenant::OrgGraphSettings::FactSourcesControllersTest < ActionDispatch::Int
   include Devise::Test::IntegrationHelpers
 
   CENTRE = Hris::Field.new(id: "work.customColumns.column_centre", name: "Cost centre code", kind: :text, category: "work", field_type: "text")
+  SALARY = Hris::Field.new(id: "payroll.salary.base", name: "Base salary", kind: :text, category: "payroll", field_type: "currency")
   FRAME = "turbo-frame#org-graph-field-cost_centre"
 
   FakeAdapter = Struct.new(:error) do
@@ -15,7 +16,7 @@ class Tenant::OrgGraphSettings::FactSourcesControllersTest < ActionDispatch::Int
     include Hris::SelectableField
 
     def catalogue_id(field_id) = field_id
-    def field_catalogue = error ? raise(error) : [ CENTRE ]
+    def field_catalogue = error ? raise(error) : [ CENTRE, SALARY ]
     def read_field(_field_id, kind:, alongside: nil) = { "hb-1" => Hris::FieldValue.new(state: :value, id: nil, label: "CC-7") }
   end
 
@@ -77,6 +78,23 @@ class Tenant::OrgGraphSettings::FactSourcesControllersTest < ActionDispatch::Int
       assert_response :success
       assert_select "#{FRAME} select[name=field_id] option", text: "Cost centre code"
       assert_select "#{FRAME} #org-graph-field-use-cost_centre", count: 0
+    end
+
+    should "list only the fields a fact may read" do
+      Hris::BaseAdapter.stub(:for, FakeAdapter.new) { get tenant_org_graph_settings_fact_field_path("cost_centre") }
+
+      assert_select "#{FRAME} select[name=field_id] option[value='#{SALARY.id}']", count: 0
+    end
+
+    should "keep a stored field the sync leaves out, selected and marked so" do
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgFactProvider.create!(fact: "cost_centre", provider: "hibob", effective_on: Date.current, fields: { "cost_centre" => SALARY.id })
+      end
+
+      Hris::BaseAdapter.stub(:for, FakeAdapter.new) { get tenant_org_graph_settings_fact_field_path("cost_centre") }
+
+      assert_select "#{FRAME} select[name=field_id] option[value='#{SALARY.id}'][selected]", count: 1,
+                                                                                             text: "Base salary (in use, left out by the sync)"
     end
 
     should "preview a field before it is chosen, and offer to choose it" do
