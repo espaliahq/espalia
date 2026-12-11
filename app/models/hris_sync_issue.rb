@@ -15,8 +15,9 @@
 #   an admitted admin exists again ({.check_no_admin}).
 # - +unrecorded_person+: a first sign-in created a person while a rebuild
 #   kept the Org Graph from recording them, and an hour of tries failed
-#   ({OrgGraph::RecordSignedInPersonJob}). It names the person by id, and
-#   stands until that job records them.
+#   ({OrgGraph::RecordSignedInPersonJob}). It names the person by id. It marks
+#   a gap that heals itself: the daily sweep tries again, and the row goes once
+#   that job records them.
 # Nothing projects these rows.
 #
 class HrisSyncIssue < ApplicationRecord
