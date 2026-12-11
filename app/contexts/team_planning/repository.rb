@@ -6,19 +6,23 @@
 # event's metadata, as the other contexts' repositories do.
 #
 class TeamPlanning::Repository
+  REBUILDING = "This plan is being rebuilt; try again in a minute."
+
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
   def initialize(event_store: Rails.configuration.event_store)
     @event_store = event_store
-    @repository = AggregateRoot::Repository.new(event_store)
+    @repository = Projections::GuardedRepository.new(event_store, refusal: REBUILDING)
   end
 
   # Loads a plan, yields it, and stores any new events, holding the stream's
-  # lock until the transaction ends.
+  # lock until the transaction ends. Refuses while a table its events feed
+  # rebuilds ({Projections::GuardedRepository}).
   #
   # @param plan_id [String]
   # @yield [TeamPlanning::PlanAggregate]
   # @return [TeamPlanning::PlanAggregate] the plan as stored
   # @raise [ArgumentError] if no tenant context is available
+  # @raise [ProjectionVersion::Rebuilding] while a table its events feed rebuilds
   def with_plan(plan_id, &block)
     stream = EventStreamNaming.plan_stream(plan_id)
     plan = TeamPlanning::PlanAggregate.new

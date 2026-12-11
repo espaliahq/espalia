@@ -1,11 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/rebuild_lock"
 
 # Requesting a rating revisit records the session event AND (via the
 # CalibrationRevisitSync handler, same transaction) mirrors it onto the
 # person's PD stream so the rater's assessment feed carries the nudge.
 class Operations::CalibrationSessions::RequestRatingRevisitTest < ActiveSupport::TestCase
+  include RebuildLock
+
   setup do
     @tenant = create(:tenant)
     ActsAsTenant.current_tenant = @tenant
@@ -79,6 +82,11 @@ class Operations::CalibrationSessions::RequestRatingRevisitTest < ActiveSupport:
     )
   end
 
+  def session_revisit_events
+    Rails.configuration.event_store.read.stream(EventStreamNaming.calibration_session_stream(@session_id))
+      .of_type(AssessmentCycles::Events::CalibrationRatingRevisitRequested).to_a
+  end
+
   def pd_revisit_events(person)
     stream = EventStreamNaming.person_development_stream(person.id, @framework_id)
     Rails.configuration.event_store.read.stream(stream).to_a
@@ -128,6 +136,19 @@ class Operations::CalibrationSessions::RequestRatingRevisitTest < ActiveSupport:
       err = assert_raises(Operations::Base::ParameterError) { revisit! }
       assert_match(/already requested/, err.message)
       assert_equal 1, pd_revisit_events(@report).size
+      assert_equal 1, session_revisit_events.size
+    end
+
+    should "record neither the session's ask nor its mirror while the person's assessment rebuilds" do
+      err = while_rebuilding_stream(EventStreamNaming.person_development_stream(@report.id, @framework_id)) do
+        assert_raises(Operations::Base::ParameterError) { revisit! }
+      end
+
+      assert_equal "This assessment is being rebuilt; try again in a minute.", err.message
+      assert_empty session_revisit_events
+      assert_empty pd_revisit_events(@report)
+      revisit!
+      assert_equal [ 1, 1 ], [ session_revisit_events.size, pd_revisit_events(@report).size ]
     end
   end
 

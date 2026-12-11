@@ -47,8 +47,6 @@ class Operations::OrgGraph::SplitUnit < Operations::Base
     end
     { unit_id: unit.id, successors: successors.map { |name, id| { unit_id: id, name: name } },
       placed: placements.size, unplaced: unplaced.sort, effective_on: effective_on }
-  rescue ArgumentError => e # the aggregate's guards, such as a member who moved out meanwhile
-    raise Operations::Base::ParameterError, e.message
   end
 
   private
@@ -84,5 +82,7 @@ class Operations::OrgGraph::SplitUnit < Operations::Base
       handler.apply_succession(SecureRandom.uuid_v7, predecessor_ids: [ unit.id ], successor_ids: successors.values,
                                                      effective_on: effective_on, placements: placements, **plan)
     end
+  rescue Operations::OrgGraph::SourceSupport::Refusal => e # such as a member who moved out meanwhile
+    raise Operations::Base::ParameterError, e.message
   end
 end

@@ -67,7 +67,9 @@ touches **before** writing code; do not rely on defaults.
    lists them, and say in the PR that you did.
 10. **Run `/code-review` on the branch diff before opening the PR.** Verify each
     finding against the code, land the real ones as their own stacked commits,
-    and say in your final report which you skipped and why.
+    and say in your final report which you skipped and why. Whether this pass
+    is enough to merge is set by the `/code-review` bar in
+    [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself).
 11. **Update the guidelines your change falsifies** — in the same PR, not as a
     follow-up. If the change adds or changes a user-facing read/write surface,
     either route it through `Operations::*` or state in the PR why MCP exposure
@@ -99,26 +101,27 @@ touches **before** writing code; do not rely on defaults.
 - **Always `--paginate`** on `gh api repos/{owner}/{repo}/pulls/<n>/comments` — the default page is 30 and a multi-round PR exceeds it quietly.
 - `gh pr view <n> --json reviews --jq '…coderabbitai…'` still covers review-level bodies (walkthrough, "actionable comments posted: N").
 - Replying does NOT resolve a thread; a fix push usually gets auto-resolved by CodeRabbit once verified. Check the unresolved count again after replies/pushes rather than assuming.
-- **CodeRabbit is an approver, and an open thread blocks the merge.** `reviews.auto_approvals.enabled: true` in `.coderabbit.yaml` (as `request_changes_workflow`, flipped 2026-10-21) makes CodeRabbit submit "changes requested" while any of its threads is unresolved and an approving review once every one is resolved, the latest commit has been reviewed and no pre-merge check is failing; that approval satisfies main's one required review, so a PR with no human reviewer still merges on CodeRabbit's say-so. Before that flip, CodeRabbit only ever commented, and a docs PR sat `REVIEW_REQUIRED` with every thread answered. A thread left open is a merge you are waiting on; [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself) says when you may close one, and when you may close them all.
-- **Retargeting a PR's base dismisses CodeRabbit's approval, and the only way back is a fresh review.** GitHub drops every approving review when `gh pr edit --base` moves the base, so each step of a stacked landing needs `@coderabbitai full review` after the retarget; a plain `@coderabbitai review` answers "Already reviewed the last commit" and changes nothing. Its "Review rate limited" refusal can last hours on a large PR (one was refused for three hours on 2026-10-21 while a smaller PR got through), so plan a stack's landing around it. When CodeRabbit is rate limited, don't wait: take the `/code-review` fallback below.
+- **An open thread or a standing "changes requested" blocks the merge; CodeRabbit's approval does not gate it.** Main requires no approving review. It does require every conversation resolved, and a standing "changes requested" review blocks the merge even with no approval required. `reviews.auto_approvals.enabled: true` in `.coderabbit.yaml` makes CodeRabbit submit "changes requested" while any of its threads is unresolved. It approves once every thread is resolved, the latest commit has been reviewed and no pre-merge check is failing. A thread left open is a merge you are waiting on; [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself) says when you may close one, and when you may close them all. Main stopped requiring an approval on 11 Dec 2026: CodeRabbit's free plan reviews about one push an hour, and every push dismissed the approval, so finished work queued for a review slot.
+- **After a base retarget, only `@coderabbitai full review` gets the PR reviewed again.** GitHub drops every approving review when `gh pr edit --base` moves the base. That approval no longer gates the merge, but the diff against the new base still needs a review. So post `@coderabbitai full review` after each retarget in a stacked landing; a plain `@coderabbitai review` answers "Already reviewed the last commit" and changes nothing. Its "Review rate limited" refusal can last hours on a large PR (one was refused for three hours on 2026-10-21 while a smaller PR got through). When CodeRabbit is rate limited, don't wait: take the `/code-review` fallback below.
 
 CodeRabbit can also post no review at all and still show a green row. Check for each skip before reading silence as clean:
 
-- **CodeRabbit's rate limit also refuses the manual `@coderabbitai review` trigger, and its "wait N minutes" is not reliable.** A limited PR shows a "Review limit reached" comment and `gh pr checks` reports the CodeRabbit row as `pass` with "Review rate limited" — a green row, no review. Posting `@coderabbitai review` inside the limit answers "Action not completed — Review rate limited" (one PR was refused 22 minutes after a "wait 7 minutes" notice; a later retry got "Review triggered"). So never read a rate-limited PR as clean, and don't keep posting the trigger: take the fallback in the next bullet. Outside a rate limit, ask once for a review as [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself) says, then look for the summary comment ("No actionable comments…" / "Actionable comments posted: N") and the GraphQL unresolved-thread count. The "Run on-demand review" checkbox draws on paid capacity after the free window; leave that to a human.
-- **When CodeRabbit is rate-limited, run `/code-review` twice, on two models, and
-  land the findings before merging.** A "Review rate limited" reply means no
-  review happened, and the retry can keep failing for hours. The fallback (Tal,
-  21 Oct 2026) is two independent `/code-review` passes at `high` effort over
-  the branch diff, one on an Opus 5.5 agent and one on a Sonnet 5.5 agent, each
-  verifying its findings against the code and reporting them rather than editing
-  (so the two cannot collide in the worktree). The branch owner lands the real
-  findings as stacked commits and says in the PR which were rejected and why.
-  The two passes create no GitHub review, and main still requires one. That
-  comes from `@coderabbitai resolve` when every condition in
+- **CodeRabbit's rate limit also refuses the manual `@coderabbitai review` trigger, and its "wait N minutes" is not reliable.** A limited PR shows a "Review limit reached" comment and `gh pr checks` reports the CodeRabbit row as `pass` with "Review rate limited" — a green row, no review. Posting `@coderabbitai review` inside the limit answers "Action not completed — Review rate limited" (one PR was refused 22 minutes after a "wait 7 minutes" notice; a later retry got "Review triggered"). So never read a rate-limited PR as clean, and don't keep posting the trigger: take the fallback in the next bullet. The rule is one review request per push, skipped while CodeRabbit is rate limited, as [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself) says. After a request, look for the summary comment ("No actionable comments…" / "Actionable comments posted: N") and the GraphQL unresolved-thread count. The "Run on-demand review" checkbox draws on paid capacity after the free window; leave that to a human.
+- **When CodeRabbit is rate-limited, meet the `/code-review` bar and land the
+  findings before merging.** A "Review rate limited" reply means no review
+  happened, and the retry can keep failing for hours. Run the pass the
+  `/code-review` bar in
   [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
-  holds, or else from an independent GitHub approval or a maintainer's admin
-  merge recorded in a PR comment. Once the limit lifts, one plain
-  `@coderabbitai review` is welcome but no longer gates the merge.
+  sets for a commit CodeRabbit has not reviewed. It verifies its findings
+  against the code and reports them rather than editing. The branch owner
+  lands the real findings as stacked commits and says in the PR which were
+  rejected and why. The pass creates no GitHub review, and main requires
+  none. If an
+  earlier CodeRabbit review left "changes requested" or open threads, clear
+  them with `@coderabbitai resolve` when both conditions in
+  [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
+  hold. Once the limit lifts, one plain `@coderabbitai review` is welcome but
+  does not gate the merge.
 - **CodeRabbit does not auto-review a PR whose base is not the default branch.** It posts "Review skipped — Auto reviews are disabled on base/target branches other than the default branch" and nothing else, which reads exactly like a clean review. This bites every stacked PR (base = the branch below it), which is the shape this repo asks for when work is split across issues. Two remedies: comment `@coderabbitai review` to trigger a single review while the PR is still stacked, and re-check after `gh pr edit <n> --base <next>` retargets it as the stack lands. Never treat the absence of CodeRabbit comments on a stacked PR as "no findings" — check for the skip notice first (`gh pr view <n> --json comments -q '.comments[]|select(.author.login=="coderabbitai")|.body'`). Repo-wide auto-review on other bases would need `reviews.auto_review.base_branches` in `.coderabbit.yaml`; it is deliberately not set today.
 - **A PR opened by a bot gets no review.** Every Dependabot PR is unreviewed; see [dependencies.md](dependencies.md).
 
@@ -134,23 +137,38 @@ Two of them close review threads, and they are not the same thing.
   ones it sees fixed on its own. Doing it by hand clears the thread, but not a
   stale "changes requested" verdict.
 - **`@coderabbitai resolve` closes every thread at once and approves the PR,
-  checking nothing first.** Use it only when all three hold:
-  1. CodeRabbit is rate limited: your request for a review of the latest
-     commit was refused with "Review rate limited".
-  2. Every CodeRabbit comment has been answered in full, with a fix or a
+  checking nothing first.** Use it only when both of these hold:
+  1. Every CodeRabbit comment has been answered in full, with a fix or a
      stated reason, including any in a review body.
-  3. The code written to answer them has been through the fallback:
-     `/code-review` on the branch at its latest commit, twice, on two models
-     (see the rate-limit bullets above). A commit after those passes needs
-     them again.
+  2. The code written to answer them has met the `/code-review` bar below on
+     the branch at its latest commit, and no finding from it is left open. A
+     commit after that pass needs it again.
 
-  CI must also be green. Say on the PR that all three hold before you post it.
-- **Outside a rate limit, ask once for a review.** When CodeRabbit's verdict
-  has not updated for the latest commit, post one plain `@coderabbitai review`
-  (`@coderabbitai full review` after a base retarget). If it answers "Already
-  reviewed the last commit" and the stale verdict stays, the required review
-  comes from an independent GitHub approval or a maintainer's admin merge
-  recorded in a PR comment.
+  CI must also be green, and CodeRabbit's check must not still be pending on
+  the head: a review still running can post new threads after the resolve.
+  Say on the PR that both conditions hold before you post it. Since 11 Dec
+  2026, resolve no longer waits for CodeRabbit to be rate limited.
+- **One review request per push, skipped while CodeRabbit is rate limited.**
+  After each push, post one plain `@coderabbitai review` (`@coderabbitai full
+  review` after a base retarget). While CodeRabbit is rate limited, post
+  nothing and take the fallback in
+  [Reading a PR's review](#reading-a-prs-review-what-coderabbit-can-hide).
+  Don't wait on the answer to merge; the `/code-review` bar covers a commit
+  CodeRabbit has not reviewed.
+- **The `/code-review` bar.** Every PR gets the single pass of step 10 before
+  it opens. If CodeRabbit has reviewed the latest commit and left nothing
+  open, that pass is enough. To merge on a commit CodeRabbit has not
+  reviewed, run one pass at `high` effort on the latest commit, on an Opus 5.5
+  agent (since 11 Dec 2026).
+  A finding rejected with its reason stated on the PR counts as not left open.
+- **A PR is ready to merge when** it contains main, CI is green, no thread is
+  unresolved, no "changes requested" stands, and it meets the `/code-review`
+  bar with no finding left open. "Contains main" is a process rule the
+  merging maintainer checks, not branch protection. A maintainer merges it,
+  never its author; CI merges trusted Dependabot PRs (see
+  [.github/AGENTS.md](../../.github/AGENTS.md)). An approval is welcome and is not a
+  condition. A stale "changes requested" that a fresh review will not clear
+  goes through the resolve rule above.
 - **Nobody posts `@coderabbitai approve`.** An approval should follow a review,
   and this command skips the review.
 
@@ -168,10 +186,10 @@ re-check for a result that will arrive on its own.
 
 CodeRabbit is the exception: its review arrives with no notification, so it has
 to be checked for. Once CI is green, wait a few minutes, then read the
-unresolved threads and the review bodies; re-check once after each push. If
-the verdict has not updated, ask once for a review as
+unresolved threads and the review bodies; re-check once after each push. Make
+one review request per push, skipped while CodeRabbit is rate limited, as
 [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
-says; if CodeRabbit is rate limited, take the fallback instead (see
+says; while it is rate limited, take the fallback instead (see
 [Reading a PR's review](#reading-a-prs-review-what-coderabbit-can-hide)).
 
 ## Working alongside other agents
