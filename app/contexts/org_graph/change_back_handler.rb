@@ -79,8 +79,7 @@ class OrgGraph::ChangeBackHandler
 
   private
 
-  # A page fails closed: a fault in a check refuses the button, where a write
-  # lets the fault raise.
+  # A page fails closed: a fault in a check refuses the button, where a write raises it.
   def previewing
     outer, @previewing = @previewing, true
     yield
@@ -88,10 +87,7 @@ class OrgGraph::ChangeBackHandler
     @previewing = outer
   end
 
-  # A page asks about every part of a retirement, and each part sends it to
-  # the whole cause, so a part's read answers each cause once for the
-  # handler's life. A write never takes a kept cause refusal: it decides
-  # each cause under its locks, and drops those kept.
+  # Every part of a retirement asks about its whole cause, so a page answers each once; a write decides under its locks.
   def reading_causes
     outer, @reading_causes = @reading_causes, true
     yield
@@ -159,11 +155,8 @@ class OrgGraph::ChangeBackHandler
     end
   end
 
-  # The entries whose inverse is issued directly: the units a retirement
-  # ended, each parent before its children, which bring back their structures,
-  # then the rest of its request newest first, as it would change back alone;
-  # a structure's own or a move between structures, which sends the units it
-  # retyped back as well; or else each one.
+  # A retirement's units go first, each parent before its children, since each brings back its structure;
+  # a structure's own change or a move between structures sends back the units it retyped as well.
   def inverted(entries)
     retirements = entries.select { it.event_type == "UnitRetired" }
     if retirements.any?
@@ -263,9 +256,7 @@ class OrgGraph::ChangeBackHandler
     raise "This moved the day they joined earlier, which can't be undone yet"
   end
 
-  # A retirement changes back whole: each unit with the structure it withdrew
-  # and the memberships it ended, as one change. A unit retired through a
-  # succession stays retired, as its successors carry on from it.
+  # A unit retired through a succession stays retired, as its successors carry on from it.
   def ensure_retirement_reversible!(retirements, entries, apart_from:)
     succeeded = retirements.find { it.after.to_h["succession_id"] }
     raise "#{unit_name(unit_for(succeeded.unit_id))} was retired through a succession, so it can't come back" if succeeded
@@ -294,9 +285,7 @@ class OrgGraph::ChangeBackHandler
     ensure_retirements_return!(retirements)
   end
 
-  # Brings the units back on a structure loaded for the check alone, as the
-  # write will, so the page refuses what the write's own checks would. The
-  # trial is never stored: its events go nowhere.
+  # Tries the write's own checks on a structure loaded for this alone; the trial is never stored.
   def ensure_retirements_return!(retirements)
     trial = @repository.load_structure
     retirements.sort_by { depth(unit_for(it.unit_id)) }.each do |retirement|
@@ -316,16 +305,12 @@ class OrgGraph::ChangeBackHandler
     raise NOT_NOW
   end
 
-  # A change to the unit itself, or a move out from under it, which can't
-  # come back while the unit stays retired.
+  # A change that can't come back while the unit stays retired.
   def touches?(entry, unit_id) = entry.unit_id == unit_id || entry.before&.dig("parent_id") == unit_id
 
-  # What came in a retirement's request apart from the retirement itself,
-  # each changed back with it as it would be alone.
   def alongside(entries, retirements) = entries.reject { |entry| retirements.any? { retired_with?(entry, it) } }
 
-  # A retirement's request changes back whole even after something else in it
-  # was changed back alone; that part is passed over.
+  # A part changed back alone, and not redone since, is passed over.
   def still_due(entries, apart_from:)
     retirements = entries.select { it.event_type == "UnitRetired" }
     return entries unless apart_from && retirements.any?
@@ -337,8 +322,7 @@ class OrgGraph::ChangeBackHandler
     entry.changed_back? && OrgUnitActivity.where(event_id: entry.changed_back_by_id).none?(&:changed_back?)
   end
 
-  # The structure comes back with its unit, before the units retired beneath
-  # it can, and the place each of those left would date after it.
+  # A structure has to come back before the units retired beneath it can.
   def ensure_no_child_beneath_withdrawal!(retirements)
     retirements.each do |retirement|
       next unless withdrawal_of(retirement)
@@ -349,11 +333,8 @@ class OrgGraph::ChangeBackHandler
     end
   end
 
-  # Whether they were away on any day from the membership's end: bringing it
-  # back from then would cover those days, return or not. Each leaving opens
-  # an absence and the next return closes it. A leaving or return that
-  # follows its own kind corrects its date, as in the aggregate. Only an
-  # absence closed by the end passes.
+  # Bringing a membership back covers every day since its end, so an absence then refuses it, return or not;
+  # only one closed by the end passes. A leaving or return after its own kind corrects its date, as in the aggregate.
   def left_since?(entry)
     ended_on = entry.effective_on.to_date
     absences = []
@@ -382,8 +363,7 @@ class OrgGraph::ChangeBackHandler
     entry.event_type == "MembershipEnded" || (entry.subject == "structure" && entry.event_id == withdrawal_of(retirement)&.event_id)
   end
 
-  # A member an HRIS supplies comes back only through it, so the retirement
-  # can't change back whole here.
+  # A member an HRIS supplies comes back only through it.
   def supplied_elsewhere(entry, retirement)
     return "#{HrisConfig.provider_label(entry.provider)} supplies this; change it there" unless retirement && entry.person_id
 
@@ -391,10 +371,8 @@ class OrgGraph::ChangeBackHandler
       "change it there"
   end
 
-  # The structure the retirement gave up, as the retirement names it. One
-  # written before retirements named it gave up the withdrawal just before
-  # it, if any; that is only its own when both came from the same request,
-  # as outside one the withdrawal could have been a change of its own.
+  # A retirement written before retirements named their structure owns the withdrawal just before it
+  # only when both came from one request; otherwise that withdrawal may have been a change of its own.
   def withdrawal_of(retirement)
     @withdrawals ||= {}
     return @withdrawals[retirement.event_id] if @withdrawals.key?(retirement.event_id)
