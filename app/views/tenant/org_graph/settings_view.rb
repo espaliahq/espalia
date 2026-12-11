@@ -7,7 +7,7 @@
 # types and freshness ([#781](https://github.com/espaliahq/espalia/issues/781)).
 class Views::Tenant::OrgGraph::SettingsView < Views::Base
   # @param sources [Hash] as Operations::OrgGraph::Sources returns it
-  # @param panels [Hash{Symbol => Boolean}] whether :sources, :handover, :editors and :forgetting show
+  # @param panels [Hash{Symbol => Boolean}] whether :sources, :handover, :editors, :forgetting, :retention and :forget show
   # @param editors [Hash, nil] as Operations::OrgGraph::Editors returns it, when the editors panel shows
   # @param editor_candidates [Array<Person>]
   # @param forgetting [Hash, nil] the Forgetting panel's arguments, when it shows
