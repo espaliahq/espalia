@@ -1,6 +1,6 @@
 # Direct writes
 
-Every table is written by a projection from events, or it is not. This page lists the writes that are not: who makes them, from where, and whether the table should stay plain state or move to events. It is the catalogue part 2a of [#539](https://github.com/espaliahq/espalia/issues/539) asked for. Part 2b works through the recommendations. Two have landed: `role` ([#540](https://github.com/espaliahq/espalia/issues/540)) and the retention settings, now on the `TenantSettings` stream.
+Every table is written by a projection from events, or it is not. This page lists the writes that are not: who makes them, from where, and whether the table should stay plain state or move to events. It is the catalogue part 2a of [#539](https://github.com/espaliahq/espalia/issues/539) asked for. Part 2b works through the recommendations. Some have landed, among them the planning inputs, `role` ([#540](https://github.com/espaliahq/espalia/issues/540)) and the retention settings; each section says where its table stands.
 
 Of the 74 tables, 47 are read models. The other 27 are below, with the columns on read-model tables that something besides their projection writes.
 

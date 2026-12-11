@@ -1144,15 +1144,16 @@ result for each kind of id separately.
   leave, and a sync that upserts every row it is given would write the name back. The
   row keeps a keyed hash of the external id, enough to recognise the person and nothing
   to identify them by. The sync skips a matching row until the HRIS shows the person
-  employed with a start date that has arrived. Then the sync creates a new person with a
-  new id, or adopts an unlinked row that holds the same email, and clears the hash from the
-  forgotten row in the same transaction. Later syncs match that record by its external id.
-  It and the forgotten one are never linked. The sync's side of this guard lives in
-  `Hris::Hibob::Adapter#sync_people` and the methods it calls: the key check, the shared
-  cut-over lock, `upsert_person` and `back_at_work?`. A new adapter must carry all of it.
-  The forgetting run's side is `active_external_ids`, which each adapter implements;
-  `Hris::Hibob::Adapter`'s spares anyone the HRIS shows as employed or starting. The run
-  asks only while an HRIS is connected.
+  employed with a start date that has arrived. Then the sync creates a new person, or
+  adopts a row with no HRIS id that holds the same email. In the same transaction it
+  clears the hash from the forgotten row. Later syncs match that record by its external
+  id, and it is never linked to the forgotten one. The sync's side of this guard lives in
+  `Hris::Hibob::Adapter#sync_people` and every method it calls, among them the key check,
+  the shared cut-over lock, `upsert_person`, `back_at_work?` and
+  `without_forgotten_manager`. A new adapter must carry all of it. The forgetting run's
+  side is `active_external_ids`, which each adapter implements.
+  `Hris::Hibob::Adapter#active_external_ids` spares anyone the HRIS shows as employed or
+  starting. The run asks only while an HRIS is connected.
 
 Operational facts are retained. In a small organisation they can still point to one
 person: the only principal designer in a team is identifiable without a name. We accept
