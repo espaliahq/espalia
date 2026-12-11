@@ -77,6 +77,9 @@ module OrgGraph::Authorization
   def check_unit!(unit_id) = authorize_unit!(unit_id)
 
   # @see #check_membership!
+  def check_succession!(unit_ids) = authorize_succession!(unit_ids)
+
+  # @see #check_membership!
   def check_structure! = authorize_structure!
 
   # The marking's own check, for an Operation to run once the caller holds

@@ -15,6 +15,7 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
     ActsAsTenant.with_tenant(@tenant) do
       @admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant))
       @owner = create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant, name: "Gil Ostrom"))
+      @stranger = create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant))
       OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
                                        .add_unit_owner(@org[:checkout], @owner.person.id, effective_on: "2026-01-05")
     end
@@ -44,6 +45,7 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
 
   def with_succession_raising(error, &)
     handler = Object.new
+    handler.define_singleton_method(:check_succession!) { |*| nil }
     handler.define_singleton_method(:create_unit) { |*, **| nil }
     handler.define_singleton_method(:apply_succession) { |*, **| raise error }
     OrgGraph::StructureCommandHandler.stub(:new, handler, &)
@@ -61,6 +63,13 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
     BUGS.map(&:call).each do |bug|
       with_succession_raising(bug) { assert_same bug, assert_raises(bug.class, &write) }
     end
+  end
+
+  # The rights refusal comes first, so it gives away nothing the caller
+  # couldn't already read: not the HRIS, a sub-unit or a member.
+  def assert_refused_before(*hidden, &write)
+    error = assert_raises(OrgGraph::Authorization::Refused, &write)
+    hidden.each { |detail| assert_no_match(/#{detail}/, error.message) }
   end
 
   # Faye has left, and her row in the unit stays until it retires.
@@ -119,6 +128,14 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
       assert_match(/owner of Platform/, error.message)
       assert_not unit(@org[:platform]).retired?
     end
+
+    should "refuse someone who can't change the unit before saying who supplies it or what sits beneath it" do
+      assert_refused_before("HiBob", "Platform", "Checkout") do
+        call(Operations::OrgGraph::RetireUnit, as: @stranger, unit_id: @org[:engineering])
+      end
+      assert_refused_before("Payments") { call(Operations::OrgGraph::RetireUnit, as: @stranger, unit_id: @org[:checkout]) }
+      assert_not unit(@org[:checkout]).retired?
+    end
   end
 
   context "MergeUnit" do
@@ -155,6 +172,16 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
     should "refuse an owner merging into a unit they can't change" do
       assert_raises(OrgGraph::Authorization::Refused) do
         call(Operations::OrgGraph::MergeUnit, as: @owner, unit_id: @org[:payments], into_unit_id: @org[:platform])
+      end
+      assert_not unit(@org[:payments]).retired?
+    end
+
+    should "refuse someone who can't change both units before saying who supplies one or what sits beneath it" do
+      assert_refused_before("HiBob") do
+        call(Operations::OrgGraph::MergeUnit, as: @owner, unit_id: @org[:payments], into_unit_id: @org[:engineering])
+      end
+      assert_refused_before("Payments") do
+        call(Operations::OrgGraph::MergeUnit, as: @stranger, unit_id: @org[:checkout], into_unit_id: @org[:platform])
       end
       assert_not unit(@org[:payments]).retired?
     end
@@ -198,6 +225,20 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
   end
 
   context "SplitUnit" do
+    should "refuse someone who can't change the unit before saying who supplies it, what sits beneath it or who is in it" do
+      assert_refused_before("HiBob", "Platform", "Checkout") do
+        call(Operations::OrgGraph::SplitUnit, as: @stranger, unit_id: @org[:engineering], successor_names: %w[Core Edge])
+      end
+      assert_refused_before("Payments") do
+        call(Operations::OrgGraph::SplitUnit, as: @stranger, unit_id: @org[:checkout], successor_names: %w[Core Edge])
+      end
+      assert_refused_before(@org[:cyril].id, "not in") do
+        call(Operations::OrgGraph::SplitUnit, as: @stranger, unit_id: @org[:platform], successor_names: %w[Core Edge],
+                                              placements: { @org[:cyril].id => "Core" })
+      end
+      assert_equal 4, ActsAsTenant.with_tenant(@tenant) { OrgUnit.count }
+    end
+
     should "refuse with the aggregate's guard and let a bug surface as itself" do
       assert_guards_refuse_and_bugs_surface do
         call(Operations::OrgGraph::SplitUnit, unit_id: @org[:platform], successor_names: %w[Core Edge])

@@ -36,6 +36,7 @@ class Operations::OrgGraph::SplitUnit < Operations::Base
   # @return [Hash] `{ unit_id, successors: [{ unit_id, name }], placed, unplaced, effective_on }`
   def perform
     unit = live_unit!(:unit_id)
+    structure_handler.check_succession!([ unit.id ])
     held_by_espalia!(unit)
     without_live_children!(unit)
     successors = successor_names.index_with { SecureRandom.uuid_v7 }

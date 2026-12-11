@@ -29,6 +29,7 @@ class Operations::OrgGraph::MergeUnit < Operations::Base
     unit = live_unit!(:unit_id)
     into = live_unit!(:into_unit_id)
     raise Operations::Base::ParameterError, "A unit can't merge into itself" if unit == into
+    structure_handler.check_succession!([ unit.id, into.id ])
     held_by_espalia!(unit)
     held_by_espalia!(into)
     without_live_children!(unit)
