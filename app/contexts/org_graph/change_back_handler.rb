@@ -22,6 +22,8 @@ class OrgGraph::ChangeBackHandler
   GRANT = "Who may edit the Org Graph changes in its settings, not here"
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
+  # Matched by exact class, so a bug that subclasses one still raises.
+  UNREADABLE = [ RubyEventStore::EventNotFound, KeyError ].freeze
 
   # @param actor [AuthorizationContext, Object] as for {OrgGraph::CommandHandler}
   # @param repository [OrgGraph::Repository]
@@ -111,6 +113,11 @@ class OrgGraph::ChangeBackHandler
     nil
   rescue Refused, RuntimeError => e
     e.message
+  rescue *UNREADABLE => e
+    raise unless @previewing && UNREADABLE.include?(e.class)
+
+    Rails.error.report(e, handled: true)
+    NOT_NOW
   end
 
   # The check the handler behind each undo_* makes.

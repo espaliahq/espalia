@@ -417,6 +417,54 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     end
   end
 
+  should "refuse on the page, and report, a retirement whose withdrawal can't be read, while the write raises it" do
+    cause_id = retirement_cause(@checkout)
+
+    as_tenant do
+      change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+      change_back.define_singleton_method(:recorded_withdrawal) { |*| raise RubyEventStore::EventNotFound, "gone" }
+      assert_error_reported(RubyEventStore::EventNotFound) do
+        assert_equal OrgGraph::ChangeBackHandler::NOT_NOW, change_back.group_refusal(cause_id)
+      end
+      assert_raises(RubyEventStore::EventNotFound) { change_back.change_back_group(cause_id) }
+    end
+  end
+
+  should "refuse on the page, and report, a retirement whose unit the structure can't find, while the write raises it" do
+    cause_id = retirement_cause(@checkout)
+    repository = OrgGraph::Repository.new
+    missing = lambda do
+      structure = OrgGraph::Repository.new.load_structure
+      structure.define_singleton_method(:supplied_since_retirement_refusal) { |*| raise KeyError, "no unit" }
+      structure
+    end
+
+    as_tenant do
+      repository.stub(:load_structure, missing) do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context, repository:)
+        assert_error_reported(KeyError) do
+          assert_equal OrgGraph::ChangeBackHandler::NOT_NOW, change_back.group_refusal(cause_id)
+        end
+        assert_raises(KeyError, match: "no unit") { change_back.change_back_group(cause_id) }
+      end
+    end
+  end
+
+  should "let any other fault in reading a retirement's withdrawal reach the page as itself" do
+    cause_id = retirement_cause(@checkout)
+    narrower = Class.new(KeyError)
+
+    [ narrower, NoMethodError ].each do |fault|
+      as_tenant do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        change_back.define_singleton_method(:recorded_withdrawal) { |*| raise fault, "a fault" }
+        assert_no_error_reported do
+          assert_raises(fault, match: "a fault") { change_back.group_refusal(cause_id) }
+        end
+      end
+    end
+  end
+
   should "refuse a type its parent's own structure has not held since" do
     retirement_id = retire(@checkout)
     as_tenant do
