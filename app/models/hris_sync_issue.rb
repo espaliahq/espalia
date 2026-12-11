@@ -167,12 +167,9 @@ class HrisSyncIssue < ApplicationRecord
   #
   # @return [String]
   def leavings_held_message
-    would_leave, missing, inactive, employed = counts.values_at(*HELD_COUNTS)
-    "Since #{first_seen_on.strftime('%-d %b %Y')}, each HRIS sync has marked nobody as left: #{would_leave} of #{employed} " \
-      "employed people would have left at once (#{missing} missing from #{HrisConfig.provider_label(provider)}, " \
-      "#{inactive} marked inactive), more than the sync lets go in one run. Anyone who has really left keeps their " \
-      "access until a sync lets the leavings through. Last held on #{last_seen_on.strftime('%-d %b %Y')}. " \
-      "If this is a real change, contact support."
+    "Since #{first_seen_on.strftime('%-d %b %Y')}, each HRIS sync has marked nobody as left: #{held_counts_sentence} " \
+      "Anyone who has really left keeps their access until a sync lets the leavings through. Last held on " \
+      "#{last_seen_on.strftime('%-d %b %Y')}. If this is a real change, contact support."
   end
 
   # Records, or sees again, a person the Org Graph never recorded.
@@ -224,5 +221,16 @@ class HrisSyncIssue < ApplicationRecord
       (existing[unit_id] || new(kind: "in_structure", unit_id:, first_seen_on: today))
         .update!(provider:, parent_id: issue[:parent_id], structure_unit_id: issue[:structure_unit_id], last_seen_on: today)
     end
+  end
+
+  private
+
+  def held_counts_sentence
+    would_leave, missing, inactive, employed = counts.values_at(*HELD_COUNTS)
+    provider_label = HrisConfig.provider_label(provider)
+    return "#{provider_label} returned none of the #{employed} employed people." if missing == employed
+
+    "#{would_leave} of #{employed} employed people would have left at once (#{missing} missing from #{provider_label}, " \
+      "#{inactive} marked inactive), more than the sync lets go in one run."
   end
 end

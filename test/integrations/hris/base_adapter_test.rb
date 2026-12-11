@@ -180,12 +180,27 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
         ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
       end
 
-      should "keep it through a response that holds nobody, which the brake never weighs" do
-        absent(%w[syn-0 syn-1 syn-2 syn-3])
+      should "record a response that holds nobody as every employed person missing" do
+        assert_empty absent([])
+
+        assert_equal({ "would_leave" => 10, "missing" => 10, "inactive" => 0, "employed" => 10 }, held_issue.counts)
+        assert_equal [ "HiBob returned nobody, so no one was marked as left" ], @result[:errors].map { it[:error] }
+      end
+
+      should "clear what a response that held nobody recorded on the next sync the brake lets through" do
+        absent([])
         next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+
+        ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+      end
+
+      should "record nothing for a response that holds nobody when nobody is employed" do
+        ActsAsTenant.with_tenant(@tenant) { Person.update_all(status: "inactive") }
+
         absent([])
 
-        assert held_issue
+        ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
       end
 
       should "leave another tenant's row alone" do

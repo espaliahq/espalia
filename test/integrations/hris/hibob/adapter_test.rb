@@ -1587,6 +1587,8 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_equal [ "HiBob returned nobody, so no one was marked as left" ], result[:errors].map { it[:error] }
       assert_empty result[:person_development]
       ActsAsTenant.with_tenant(@tenant) do
+        held = HrisSyncIssue.leavings_held
+        assert_equal [ held.counts["employed"], 0 ], [ held.counts["missing"], held.counts["inactive"] ]
         assert_equal "active", @alice.reload.status
         assert_operator assigned, :>, 0
         assert_equal assigned, PersonFrameworkAssignment.count

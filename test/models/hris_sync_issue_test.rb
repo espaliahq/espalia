@@ -192,6 +192,14 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
                    "has really left keeps their access until a sync lets the leavings through. Last held on 3 Dec 2026. " \
                    "If this is a real change, contact support.", HrisSyncIssue.leavings_held.leavings_held_message
     end
+
+    should "say every employed person was missing when the provider returned none of them" do
+      record_held(today: Date.new(2026, 12, 1), missing: 3, employed: 3)
+
+      assert_equal "Since 1 Dec 2026, each HRIS sync has marked nobody as left: HiBob returned none of the 3 employed " \
+                   "people. Anyone who has really left keeps their access until a sync lets the leavings through. Last " \
+                   "held on 1 Dec 2026. If this is a real change, contact support.", HrisSyncIssue.leavings_held.leavings_held_message
+    end
   end
 
   should "refuse to remove login_address issues unless named by exactly one of a person or a login" do
@@ -201,8 +209,8 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
 
   private
 
-  def record_held(today: Date.current, would_leave: nil, missing: 7, inactive: 0)
+  def record_held(today: Date.current, would_leave: nil, missing: 7, inactive: 0, employed: 40)
     HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: would_leave || missing + inactive, missing:, inactive:,
-                                       employed: 40, today:)
+                                       employed:, today:)
   end
 end

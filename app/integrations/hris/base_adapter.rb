@@ -143,8 +143,9 @@ class Hris::BaseAdapter
   # is reported in the result's errors, with counts only. The first call for a
   # result decides the run, so {#absent_people} keeps the verdict a provider
   # reached before its other passes. An empty response is {#absent_people}'s
-  # to refuse. A trip records a leavings_held {HrisSyncIssue}, and a run the
-  # brake weighs and lets through clears it.
+  # to refuse, whatever the organisation's size. A trip, or an empty response,
+  # records a leavings_held {HrisSyncIssue}, and a run the brake weighs and lets
+  # through clears it.
   #
   # @param current_external_ids [Array<String>] the ids the response holds
   # @param turning_inactive [Integer] how many employed people it marks inactive
@@ -168,12 +169,20 @@ class Hris::BaseAdapter
   # @return [ActiveRecord::Relation<Person>]
   def absent_people(current_external_ids, result, turning_inactive: 0)
     if current_external_ids.empty?
+      record_empty_response
       result[:errors] << { error: "#{provider_label} returned nobody, so no one was marked as left" }
       return Person.none
     end
     return Person.none if hold_leavings?(current_external_ids, turning_inactive, result)
 
     Person.where(hris_source: provider_name).where.not(external_id: nil).where.not(external_id: current_external_ids)
+  end
+
+  def record_empty_response
+    employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil).count
+    return if employed.zero?
+
+    HrisSyncIssue.record_leavings_held(provider: provider_name, would_leave: employed, missing: employed, inactive: 0, employed:)
   end
 
   def brake_trips?(current_external_ids, turning_inactive, result)
