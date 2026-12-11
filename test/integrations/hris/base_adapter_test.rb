@@ -214,6 +214,24 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
         ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
       end
 
+      should "count no one, and clear the row, while the provider may not write leavings" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        @adapter.define_singleton_method(:writes_leavings?) { false }
+
+        assert_equal 6, absent(%w[syn-0 syn-1 syn-2 syn-3]).size
+        assert_empty @result[:errors]
+        ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+      end
+
+      should "record nothing for a response that holds nobody while the provider may not write leavings" do
+        @adapter.define_singleton_method(:writes_leavings?) { false }
+
+        absent([])
+
+        ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+      end
+
       should "leave another tenant's row alone" do
         other = create(:tenant)
         ActsAsTenant.with_tenant(other) do

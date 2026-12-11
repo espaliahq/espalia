@@ -173,7 +173,7 @@ class Hris::BaseAdapter
 
   def record_empty_response
     employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil).count
-    return HrisSyncIssue.clear_leavings_held if employed.zero?
+    return HrisSyncIssue.clear_leavings_held if employed.zero? || !writes_leavings?
 
     HrisSyncIssue.record_leavings_held(provider: provider_name, would_leave: employed, missing: employed, inactive: 0, employed:)
   end
@@ -184,7 +184,7 @@ class Hris::BaseAdapter
     employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil)
     vanished = employed.where.not(external_id: current_external_ids).count
     of = employed.count
-    unless self.class.over_brake?(vanished + turning_inactive, of)
+    unless writes_leavings? && self.class.over_brake?(vanished + turning_inactive, of)
       HrisSyncIssue.clear_leavings_held if org_graph_writable?
       return false
     end
@@ -203,6 +203,9 @@ class Hris::BaseAdapter
 
   # Whether this run writes its leavings; a provider that holds them back during a rebuild says no.
   def org_graph_writable? = true
+
+  # Whether this provider may write leavings at all. When it may not, the brake counts nothing.
+  def writes_leavings? = true
 
   # Keyed on the service user too, so reconnecting to another HRIS account
   # never serves the old account's fields.

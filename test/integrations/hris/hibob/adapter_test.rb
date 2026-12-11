@@ -1551,6 +1551,31 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_equal [ @em_role.role_id, @em_level_6.level_id ], [ assignment.role_id, assignment.level_id ]
     end
 
+    should "hold nothing, show no notice and leave nobody when people vanish while Espalia holds employment status" do
+      staff = synthetic_employees(10)
+      build_adapter(@fixture["employees"] + staff).sync_people
+      OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant)
+      vanishing = ActsAsTenant.with_tenant(@tenant) { Person.where(external_id: staff.drop(3).pluck("id")).pluck(:id) }
+      assert_equal 7, ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.where(person_id: vanishing).count }
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).set_fact_provider("employment_status", "espalia",
+                                                                                                    effective_on: Date.current)
+      @recorded = org_graph_events.size
+      development_events = person_development_event_count
+
+      result = build_adapter(@fixture["employees"] + staff.first(3)).sync_people
+
+      assert_empty result[:errors].pluck(:error).grep(/would leave at once/)
+      assert_equal 0, result[:deactivated]
+      assert_empty new_events
+      assert_equal development_events, person_development_event_count
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_nil HrisSyncIssue.leavings_held
+        assert_equal [ "active" ], Person.where(id: vanishing).distinct.pluck(:status)
+        assert_equal 7, PersonFrameworkAssignment.where(person_id: vanishing).count
+        assert_empty AssessmentCycleEnrollment.where(person_id: vanishing, status: "withdrawn")
+      end
+    end
+
     should "withdraw and unassign someone HiBob stops returning" do
       result = build_adapter(@fixture["employees"].reject { it["id"] == "bob-001" }).sync_people
 
