@@ -133,6 +133,12 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
         assert_equal "HiBob supplies Engineering; change it there", error.message
       end
 
+      should "check the caller's rights before saying the HRIS supplies the unit" do
+        assert_raises(OrgGraph::Authorization::Refused) do
+          call(Operations::OrgGraph::MoveUnit, as: @owner, unit_id: @org[:engineering], parent_id: @org[:checkout])
+        end
+      end
+
       should "name a parent retired under the lock as a move between structures does" do
         late = Object.new
         def late.move_unit(*, **)
