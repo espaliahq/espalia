@@ -710,6 +710,16 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
     end
 
+    should "bring back a member who left on the retirement's date and returned the next day, as no day was lost" do
+      cause_id = retirement_cause(@checkout)
+      mark_left(@ada, on: @retired_on)
+      as_tenant { marking.mark_returned(@ada.id, effective_on: @retired_on + 1) }
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+
+      assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+    end
+
     should "refuse a retirement whose member returned two days after it, as they were away the day after" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on - 2)
