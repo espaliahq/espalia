@@ -130,7 +130,7 @@ Each section names the writers the run saw and recommends one of two things: **k
 | `slack_credentials`, `slack_team_id` | `Tenant#connect_slack!`, `#disconnect_slack!` |
 | `feedback_exchange_*`, `inbound_key_id`, `previous_inbound_key_id` | `Tenant#update_feedback_exchange!`, `#disconnect_feedback_exchange!` |
 | `ai_config`, `ai_credentials`, `settings` | `Tenant#update_ai_model!`, `#remove_ai_api_key!` |
-| `org_graph_config` | `UpdateRetentionPeriod`, `EnableScheduledForgetting`, `DisableScheduledForgetting`, `UpdateStalenessThreshold` |
+| `org_graph_config` | `UpdateStalenessThreshold`; `TenantSettings::CommandHandler`, which removes the retired retention keys |
 | `time_zone` | `SetTimeZone` |
 | `theme`, `custom_theme`, `settings` | `UpdateTheme` |
 | `comparison_config` | `UpdateComparisons` |
@@ -142,7 +142,7 @@ Each section names the writers the run saw and recommends one of two things: **k
 
 `tenant_setting_changes` records each change to `time_zone` and to `comparison_config`'s smallest group. `Tenant#record_setting_changes` writes it in the save that makes the change, and the migration that created it wrote a baseline row per tenant ([#553](https://github.com/espaliahq/espalia/issues/553); see [domain-models.md](domain-models.md#setting-history)).
 
-**Recommendation.** Keep credentials, connection settings, theme, time zone and the operational stamps as plain state: they configure the tenant. The time zone's past values are kept in `tenant_setting_changes`, as past Org Graph reads use them. Move the retention period and scheduled forgetting (`org_graph_config`) to events, since they decide when people's data is deleted and an admin may need to show who changed them and when. The scoring vocabulary and comparisons are borderline; they change what people read, not what is kept, so keep them unless 2b finds a reader for their history.
+**Recommendation.** Keep credentials, connection settings, theme, time zone and the operational stamps as plain state: they configure the tenant. The time zone's past values are kept in `tenant_setting_changes`, as past Org Graph reads use them. The retention period and scheduled forgetting have moved to events on the `TenantSettings` stream, since they decide when people's data is deleted and an admin may need to show who changed them and when. The scoring vocabulary and comparisons are borderline; they change what people read, not what is kept, so keep them unless 2b finds a reader for their history.
 
 ### `people`
 

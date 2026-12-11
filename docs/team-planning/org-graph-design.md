@@ -1093,12 +1093,13 @@ result for each kind of id separately.
     the stream's lock shared for each erase, so a settings change waits for it. A tenant with
     no row reads as seven years, schedule off. A nil `retention_years`, on the row or an event,
     means never. `PersonForgotten` records the tenant's period at the time of the erase.
-    Shortening the period turns the schedule off in the same commit, so an admin confirms a
-    fresh count before turning it back on.
+    Shortening the period, which includes setting one where it was never, turns the schedule
+    off in the same commit, so an admin confirms a fresh count before turning it back on.
   - Only a tenant admin may change them, through `Operations::Tenants::UpdateRetentionPeriod`,
     `Operations::Tenants::EnableScheduledForgetting` and
-    `Operations::Tenants::DisableScheduledForgetting`. An Org Graph editor may not. How long to keep a leaver is the organisation's
-    data-protection decision, not a change to its structure.
+    `Operations::Tenants::DisableScheduledForgetting`. An Org Graph editor may not. How long
+    to keep a leaver is the organisation's data-protection decision, not a change to its
+    structure.
   - `OrgLeaver.due_to_be_forgotten(tenant)` returns the person ids of the leavers whose
     period has ended, and nothing else. The leaving date is the latest `PersonLeft`'s, so a corrected date counts.
     For a person the HRIS stopped returning, it is the day the sync noticed. Someone who
