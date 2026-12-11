@@ -16,7 +16,7 @@ require "zlib"
 class ProjectionVersion < ApplicationRecord
   # A write refused by {.unless_rebuilding}. Operations show its message.
   class Rebuilding < StandardError
-    def initialize(message = "The Org Graph is being rebuilt; try again in a minute.") = super
+    def initialize(message = nil) = super(message || "The Org Graph is being rebuilt; try again in a minute.")
   end
 
   self.primary_key = :name
@@ -38,6 +38,24 @@ class ProjectionVersion < ApplicationRecord
     find(projection_class::PROJECTION_NAME)
   end
 
+  # Raised when an operation gives up waiting for a projection's lock. Nothing
+  # is stamped, and the message names anything already reset or rebuilt.
+  class LockUnavailable < StandardError; end
+
+  # Reported, never raised, when an unlock finds its lock already gone, as
+  # after a reconnect: the guard it stood for was lost while its block ran.
+  class LockLost < StandardError; end
+
+  # The session-level locks a connection holds through {.take_session_locks},
+  # and whether it is to be thrown away once it holds none. It lives on the
+  # connection, so it goes with it.
+  SessionLocks = Struct.new(:held, :doomed)
+
+  # How long an operation keeps trying for a projection's lock, and the
+  # longest pause between tries.
+  REBUILD_WAIT = 10.minutes
+  REBUILD_BACKOFF_CAP = 5.seconds
+
   # Serialises every operation that reads or writes a projection's stamp — a
   # rebuild (reset, replay, restamp), the predeploy stale check that decides
   # whether to rebuild, and a Path B promotion — on one session-level
@@ -47,26 +65,152 @@ class ProjectionVersion < ApplicationRecord
   # multi-minute replay is not wrapped in one transaction; the lock is
   # reentrant within a session, so a task may take it around a nested one.
   #
+  # Tries for the lock rather than queueing for it: Postgres makes a later
+  # shared request wait behind a queued exclusive one, so a queued rebuild
+  # would refuse every {.unless_rebuilding} write for as long as it waited.
+  #
   # @param name [String] a `PROJECTION_NAME`
+  # @param tenant [Tenant, nil] the tenant the operation is for, named if it gives up
   # @yield while the lock is held
   # @return [Object] the block's value
-  def self.with_operation_lock(name)
+  # @raise [LockUnavailable] when the lock stays held for {.rebuild_wait}
+  def self.with_operation_lock(name, tenant: nil)
     key = lock_key(name)
-    advisory("pg_advisory_lock", key)
+    acquire_exclusive!(key, name:, tenant:)
+    acquired = true
     yield
   ensure
-    advisory("pg_advisory_unlock", key)
+    release_session_locks([ key ], shared: false) if acquired
   end
 
   # {.with_operation_lock} on several projections at once, taken in name
   # order, so two callers that each take several cannot deadlock.
   #
   # @param names [Array<String>]
+  # @param tenant [Tenant, nil]
   # @yield while every lock is held
   # @return [Object] the block's value
-  def self.with_operation_locks(names, &block)
-    names.sort.reverse.reduce(block) { |inner, name| -> { with_operation_lock(name, &inner) } }.call
+  def self.with_operation_locks(names, tenant: nil, &block)
+    names.sort.reverse.reduce(block) { |inner, name| -> { with_operation_lock(name, tenant:, &inner) } }.call
   end
+
+  # @return [ActiveSupport::Duration]
+  def self.rebuild_wait = REBUILD_WAIT
+
+  def self.acquire_exclusive!(key, name:, tenant:)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + rebuild_wait.to_f
+    pause = 0.05
+    until take_session_locks(key, shared: false, wait: false).first
+      remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      if remaining <= 0
+        raise LockUnavailable, "Could not lock #{name} for #{tenant ? "tenant #{tenant.id}" : 'every tenant'} " \
+                               "within #{rebuild_wait.inspect}: another rebuild or a write holds it. " \
+                               "Nothing was reset or stamped. Run it again once that finishes."
+      end
+
+      sleep([ pause, remaining ].min)
+      pause = [ pause * 2, REBUILD_BACKOFF_CAP.to_f ].min
+    end
+  end
+  private_class_method :acquire_exclusive!
+
+  # How long a per-stream rebuild tries for one stream's lock. A write to the
+  # stream holds it only while that write runs.
+  STREAM_WAIT = 30.seconds
+  TENANT_PREFIX = %r{\A[^/]+}
+  STREAM_BACKOFF_CAP = 1.second
+
+  # Shares a stream's rebuild lock, and its tenant's, while a write appends
+  # to the stream and its synchronous projections apply the events, or
+  # refuses the write while a rebuild holds either: a per-stream rebuild
+  # holds the stream's, a tenant's global replay the tenant's. It never
+  # waits, so it joins no lock order. Inside a transaction the locks last
+  # until that ends, as an append becomes visible only then.
+  #
+  # @param stream [String] the stream's full name, which starts with its tenant
+  # @param what [String] what the stream holds, as the refusal names it
+  # @yield while no rebuild of the stream can run
+  # @return [Object] the block's value
+  # @raise [Rebuilding] when a rebuild holds the stream or its tenant
+  def self.writing_stream(stream, what:)
+    keys = [ tenant_streams_lock_key(stream[TENANT_PREFIX]), stream_lock_key(stream) ]
+    session = !in_real_transaction?
+    taken = session ? take_session_locks(*keys, wait: false) : take_xact_locks(keys)
+    held = keys.zip(taken).filter_map { |key, ok| key if ok && session }
+    raise Rebuilding, "#{what} is being rebuilt; try again in a minute." unless taken.all?
+
+    yield
+  ensure
+    release_when_transaction_ends(held) if held&.any?
+  end
+
+  # Holds every stream's rebuild lock of a tenant exclusively while the block
+  # runs, trying for {.rebuild_wait}, so writes to them refuse while a global
+  # replay rebuilds the tenant. A session lock, as the replay's own-reset
+  # projections each commit before its one transaction begins.
+  #
+  # @param tenant [Tenant]
+  # @yield while no write to the tenant's streams can run
+  # @return [Object] the block's value
+  # @raise [LockUnavailable] when writes hold it throughout
+  def self.with_tenant_streams_locked(tenant)
+    key = tenant_streams_lock_key(EventStreamNaming.org_structure_stream(tenant:)[TENANT_PREFIX])
+    try_until(rebuild_wait, REBUILD_BACKOFF_CAP) { take_session_locks(key, shared: false, wait: false).first } or
+      raise LockUnavailable, "Could not lock tenant #{tenant.id}'s streams within #{rebuild_wait.inspect}: " \
+                             "writes to them kept running. Nothing was reset or stamped. Run it again."
+    acquired = true
+    yield
+  ensure
+    release_session_locks([ key ], shared: false) if acquired
+  end
+
+  # Takes a stream's rebuild lock exclusively until the current transaction
+  # ends, trying for {.stream_wait}. Call it inside the transaction that
+  # resets and replays the stream.
+  #
+  # @param stream [String]
+  # @param name [String] the projection being rebuilt
+  # @param tenant [Tenant]
+  # @raise [LockUnavailable] when a write holds the stream throughout
+  def self.lock_stream_for_rebuild!(stream, name:, tenant:)
+    key = stream_lock_key(stream)
+    try_until(stream_wait, STREAM_BACKOFF_CAP) { advisory("pg_try_advisory_xact_lock", key) } or
+      raise LockUnavailable, "Could not lock stream #{stream} to rebuild #{name} for tenant #{tenant.id} " \
+                             "within #{stream_wait.inspect}: a write to it is still running. Streams already " \
+                             "rebuilt keep their new rows, the rest their old, and the stamp is unchanged. " \
+                             "Run the rebuild again."
+  end
+
+  def self.try_until(wait, backoff_cap)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + wait.to_f
+    pause = 0.05
+    until yield
+      remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      return false if remaining <= 0
+
+      sleep([ pause, remaining ].min)
+      pause = [ pause * 2, backoff_cap.to_f ].min
+    end
+    true
+  end
+  private_class_method :try_until
+
+  # @return [ActiveSupport::Duration]
+  def self.stream_wait = STREAM_WAIT
+
+  # 64 bits, as a tenant may hold hundreds of thousands of streams, and two
+  # sharing a key would refuse each other's writes.
+  #
+  # @param stream [String]
+  # @return [Integer]
+  def self.stream_lock_key(stream) = wide_key("projection_streams:#{stream}")
+
+  # @param prefix [String] a tenant's stream prefix, such as "tenant-<id>"
+  # @return [Integer]
+  def self.tenant_streams_lock_key(prefix) = wide_key("projection_tenant_streams:#{prefix}")
+
+  def self.wide_key(text) = Digest::SHA256.digest(text).unpack1("q>")
+  private_class_method :wide_key
 
   # Runs a write that plans from these projections' tables, unless one of
   # them is being rebuilt. A rebuild holds {.with_operation_lock} from its
@@ -78,16 +222,17 @@ class ProjectionVersion < ApplicationRecord
   # replay without the write.
   #
   # @param names [Array<String>] `PROJECTION_NAME`s
+  # @param message [String, nil] what the refusal tells the person
   # @yield while no rebuild can start
   # @return [Object] the block's value
   # @raise [Rebuilding] when a rebuild holds any of them
-  def self.unless_rebuilding(*names, &)
-    return unless_rebuilding_until_commit(names, &) if in_real_transaction?
+  def self.unless_rebuilding(*names, message: nil, &)
+    return unless_rebuilding_until_commit(names, message, &) if in_real_transaction?
 
     held = []
     names.each do |name|
       key = lock_key(name)
-      raise Rebuilding unless advisory("pg_try_advisory_lock_shared", key)
+      raise Rebuilding, message unless take_session_locks(key, wait: false).first
 
       held << key
     end
@@ -98,8 +243,8 @@ class ProjectionVersion < ApplicationRecord
 
   # Postgres frees a transaction's own locks when it ends, which no failing
   # commit callback can skip.
-  def self.unless_rebuilding_until_commit(names)
-    names.each { |name| raise Rebuilding unless advisory("pg_try_advisory_xact_lock_shared", lock_key(name)) }
+  def self.unless_rebuilding_until_commit(names, message)
+    names.each { |name| raise Rebuilding, message unless advisory("pg_try_advisory_xact_lock_shared", lock_key(name)) }
     yield
   end
   private_class_method :unless_rebuilding_until_commit
@@ -118,28 +263,149 @@ class ProjectionVersion < ApplicationRecord
   # transaction a write can join ends, or at once.
   def self.release_when_transaction_ends(keys)
     transaction = connection.current_transaction
-    return release_shared(keys) unless transaction.joinable?
+    return release_session_locks(keys) unless transaction.joinable?
 
-    transaction.after_commit { release_shared(keys) }
-    transaction.after_rollback { release_shared(keys) }
+    transaction.after_commit { release_session_locks(keys) }
+    transaction.after_rollback { release_session_locks(keys) }
+  rescue ActiveRecord::ConnectionNotEstablished => e
+    Rails.error.report(e, handled: true, context: { projection_lock: keys })
   end
   private_class_method :release_when_transaction_ends
 
+  def self.take_xact_locks(keys)
+    sql = sanitize_sql_array([ "SELECT #{keys.map { 'pg_try_advisory_xact_lock_shared(?)' }.join(', ')}", *keys ])
+    uncached { connection.select_rows(sql).first }
+  end
+  private_class_method :take_xact_locks
+
+  # Takes session-level advisory locks, counting each one taken on the
+  # connection. Every session-level lock the app takes goes through here, so
+  # {.release_session_locks} knows when a connection holds no other.
+  #
+  # @param keys [Array<Integer>]
+  # @param shared [Boolean]
+  # @param wait [Boolean] whether to wait for each lock rather than try once
+  # @return [Array<Boolean>] whether each lock was taken
+  def self.take_session_locks(*keys, shared: true, wait: true)
+    function = "pg_#{'try_' unless wait}advisory_lock#{'_shared' if shared}"
+    granted = []
+    keys.map do |key|
+      taken = advisory(function, key)
+      taken = true if wait
+      next false unless taken
+
+      session_locks.held += 1
+      granted << key
+      true
+    end
+  rescue StandardError => e
+    let_go_after_failed_take(granted, shared:, error: e)
+    raise e
+  end
+
+  # A session lock outlives the statement that failed after it was granted,
+  # so the keys already taken go before the failure reaches the caller.
+  def self.let_go_after_failed_take(granted, shared:, error:)
+    release_session_locks(granted, shared:) if granted&.any?
+  rescue StandardError => cleanup
+    Rails.error.report(cleanup, handled: true, context: { projection_lock: granted, while_raising: error.class.name })
+  end
+  private_class_method :let_go_after_failed_take
+
+  # Lets go of session-level locks taken through {.take_session_locks}. Each
+  # is let go, or goes with its connection, and an outer guard is never let go
+  # while its block runs. That holds for a thread that keeps its connection
+  # until the release; one that has lost it leaves the count and the mark on
+  # a connection this code no longer sees.
+  #
   # A failed statement aborts the transaction around it, and an aborted
-  # transaction runs nothing more, an unlock included, until it ends. A caller
-  # that rescues the failure ends it with COMMIT, which Postgres runs as a
-  # rollback, so the unlock waits on either.
-  def self.release_shared(keys)
+  # transaction runs nothing more, an unlock included, until it ends. A
+  # caller that rescues the failure ends it with COMMIT, which Postgres runs
+  # as a rollback, so inside a transaction the unlock runs once more as it
+  # ends. The retry is kept on the connection's transaction: Rails' public
+  # one runs a callback at once when no write can join it. An unlock that
+  # fails with no transaction open, or fails again, is reported once and its
+  # connection marked. A marked connection is thrown away, which lets go of
+  # every lock it held, once it holds no other and no transaction is open.
+  # Until then its outer guards keep their locks. A failed unlock is
+  # reported, never raised, even on a thread with no connection left, so a
+  # caller's own failure is the one it sees.
+  #
+  # @param keys [Array<Integer>]
+  # @param shared [Boolean]
+  # @return [void]
+  def self.release_session_locks(keys, shared: true, again: true)
+    function = "pg_advisory_unlock#{'_shared' if shared}"
     keys.each_with_index do |key, index|
-      advisory("pg_advisory_unlock_shared", key)
-    rescue ActiveRecord::StatementInvalid
-      remaining = keys.drop(index)
-      current_transaction.after_commit { release_shared(remaining) }
-      current_transaction.after_rollback { release_shared(remaining) }
+      released = advisory(function, key)
+      count_released(1)
+      report_lost(function, key) unless released
+    rescue ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished => e
+      return unless retry_or_give_up(e, keys.drop(index), shared:, again:)
+
       break
     end
+    settle
   end
-  private_class_method :release_shared
+
+  # A thread with no connection left fails again at each look at one, so
+  # that unlock failure is reported once and nothing more is tried.
+  def self.retry_or_give_up(error, remaining, shared:, again:)
+    if again && connection.transaction_open?
+      transaction = connection.current_transaction
+      transaction.after_commit { release_session_locks(remaining, shared:, again: false) }
+      transaction.after_rollback { release_session_locks(remaining, shared:, again: false) }
+    else
+      give_up(error, remaining.size)
+    end
+    true
+  rescue ActiveRecord::ConnectionNotEstablished
+    Rails.error.report(error, handled: true, context: { projection_lock: "goes with its connection" })
+    false
+  end
+  private_class_method :retry_or_give_up
+
+  def self.session_locks
+    connection.instance_variable_get(:@projection_session_locks) ||
+      connection.instance_variable_set(:@projection_session_locks, SessionLocks.new(0, false))
+  end
+  private_class_method :session_locks
+
+  def self.report_lost(function, key)
+    lost = LockLost.new("#{function}(#{key}) found no lock to let go")
+    Rails.error.report(lost, handled: true, context: { projection_lock: key })
+  end
+  private_class_method :report_lost
+
+  # Never below none: a reconnect loses locks the count still holds.
+  def self.count_released(count)
+    locks = session_locks
+    locks.held = [ locks.held - count, 0 ].max
+  end
+  private_class_method :count_released
+
+  # Locks a connection still holds after their unlock failed go with it. Its
+  # outermost transaction ending settles it, as nothing else may be let go
+  # on it later.
+  def self.give_up(error, count)
+    Rails.error.report(error, handled: true, context: { projection_lock: "goes with its connection" })
+    count_released(count)
+    session_locks.doomed = true
+    outermost = connection.transaction_manager.instance_variable_get(:@stack).first
+    outermost&.after_commit { settle }
+    outermost&.after_rollback { settle }
+  end
+  private_class_method :give_up
+
+  def self.settle
+    locks = session_locks
+    return unless locks.doomed && locks.held.zero? && !connection.transaction_open?
+
+    connection.throw_away!
+  rescue StandardError => e
+    Rails.error.report(e, handled: true, context: { projection_lock: "goes with its connection" })
+  end
+  private_class_method :settle
 
   # Uncached: the query cache would answer a repeated lock or unlock without
   # running it.

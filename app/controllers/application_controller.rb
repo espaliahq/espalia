@@ -23,6 +23,7 @@ class ApplicationController < ActionController::Base
 
   rescue_from Pundit::NotAuthorizedError, with: :user_not_authorized
   rescue_from AccountGrants::Aggregate::LinkRefused, with: :link_refused
+  rescue_from ProjectionVersion::Rebuilding, with: :rebuilding
 
   # The only actions a request with no tenant reaches, by controller path; every other is
   # refused before its controller runs. :all covers a gem's controller.
@@ -44,6 +45,7 @@ class ApplicationController < ActionController::Base
 
   NO_TENANT_MESSAGE = "That page belongs to a workspace your account isn't in."
   CHOOSE_TENANT_MESSAGE = "You're no longer in that workspace. Choose one of yours from your account menu."
+  REBUILD_RETRY_AFTER = 1.minute
 
   private
 
@@ -168,14 +170,32 @@ class ApplicationController < ActionController::Base
     end
   end
 
+  # A write refused while its record is rebuilt. Nothing was stored, so the
+  # person sees why and can send it again once the rebuild ends.
+  #
+  # @param exception [ProjectionVersion::Rebuilding]
+  # @return [void]
+  def rebuilding(exception)
+    if request.format.json?
+      response.set_header("Retry-After", REBUILD_RETRY_AFTER.to_i.to_s)
+      render json: { error: exception.message }, status: :service_unavailable
+    elsif turbo_frame_request?
+      response.set_header("Retry-After", REBUILD_RETRY_AFTER.to_i.to_s)
+      render_turbo_frame_recovery(exception.message, status: :service_unavailable)
+    else
+      redirect_back fallback_location: root_path, alert: exception.message, status: :see_other
+    end
+  end
+
   # Renders the requested Turbo Frame wrapping a recoverable message + a
   # top-level reload link, so a denied/expired frame fetch degrades into a
   # clean refresh rather than a silent broken frame. Intentionally NOT
   # auto-reloading — a persistently-denied frame would otherwise loop.
   #
   # @param message [String]
+  # @param status [Symbol]
   # @return [void]
-  def render_turbo_frame_recovery(message)
+  def render_turbo_frame_recovery(message, status: :ok)
     content = helpers.turbo_frame_tag(turbo_frame_request_id) do
       helpers.safe_join([
         helpers.tag.p(message, class: "p-4 text-sm text-gray-600 dark:text-gray-300"),
@@ -187,7 +207,7 @@ class ApplicationController < ActionController::Base
           class: "mx-4 mb-4 inline-block text-sm font-medium text-primary-ink underline")
       ])
     end
-    render html: content, layout: false
+    render html: content, layout: false, status:
   end
 
   # Ensures the TenantUser has a linked Person — the invariant that lets

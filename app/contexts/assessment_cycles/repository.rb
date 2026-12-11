@@ -9,7 +9,7 @@ class AssessmentCycles::Repository
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
   def initialize(event_store: Rails.configuration.event_store)
     @event_store = event_store
-    @repository = AggregateRoot::Repository.new(event_store)
+    @repository = Projections::GuardedRepository.new(event_store, refusal: "Assessment cycles are being rebuilt; try again in a minute.")
   end
 
   # Loads the assessment cycle aggregate, yields it, and stores any new events.
@@ -24,9 +24,7 @@ class AssessmentCycles::Repository
     tenant = ActsAsTenant.current_tenant
     raise ArgumentError, "No tenant context available" unless tenant
 
-    @event_store.with_metadata(tenant_id: tenant.id) do
-      @repository.with_aggregate(AssessmentCycles::Aggregate.new, stream, &block)
-    end
+    in_one_transaction(tenant) { @repository.with_aggregate(AssessmentCycles::Aggregate.new, stream, &block) }
   end
 
   # Loads a calibration session aggregate, yields it, and stores any
@@ -40,8 +38,15 @@ class AssessmentCycles::Repository
     tenant = ActsAsTenant.current_tenant
     raise ArgumentError, "No tenant context available" unless tenant
 
-    @event_store.with_metadata(tenant_id: tenant.id) do
-      @repository.with_aggregate(AssessmentCycles::CalibrationSessionAggregate.new, stream, &block)
-    end
+    in_one_transaction(tenant) { @repository.with_aggregate(AssessmentCycles::CalibrationSessionAggregate.new, stream, &block) }
+  end
+
+  private
+
+  # The event store commits an append before its synchronous handlers run,
+  # so without this a handler's refusal would leave the event standing
+  # while the person's stream never heard of it.
+  def in_one_transaction(tenant, &)
+    ActiveRecord::Base.transaction { @event_store.with_metadata(tenant_id: tenant.id, &) }
   end
 end

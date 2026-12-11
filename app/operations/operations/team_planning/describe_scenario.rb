@@ -34,11 +34,7 @@ class Operations::TeamPlanning::DescribeScenario < Operations::Base
   private
 
   def current(plan_id, scenario_id)
-    row = ProjectionVersion.unless_rebuilding(::TeamPlanning::Projections::Scenarios::PROJECTION_NAME) do
-      TeamPlanningScenario.find_by(id: scenario_id, plan_id:)
-    end
+    row = TeamPlanningScenario.find_by(id: scenario_id, plan_id:)
     row ? row.description&.reveal : ::TeamPlanning::PlanAggregate::UNKNOWN
-  rescue ProjectionVersion::Rebuilding
-    ::TeamPlanning::PlanAggregate::UNKNOWN
   end
 end

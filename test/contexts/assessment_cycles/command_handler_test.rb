@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/rebuild_lock"
 
 class AssessmentCycles::CommandHandlerTest < ActiveSupport::TestCase
+  include RebuildLock
+
   setup do
     @tenant = create(:tenant)
     ActsAsTenant.current_tenant = @tenant
@@ -21,6 +24,22 @@ class AssessmentCycles::CommandHandlerTest < ActiveSupport::TestCase
   end
 
   context "define_cycle + enroll + close" do
+    should "enroll no one whose assessment refuses the join while it rebuilds" do
+      @handler.define_cycle(@cycle_id, @framework_id, "Q1 2026", "regular", 1)
+      person_stream = EventStreamNaming.person_development_stream(@person_id, @framework_id)
+
+      error = while_rebuilding_stream(person_stream) do
+        assert_raises(ProjectionVersion::Rebuilding) { @handler.enroll(@cycle_id, @person_id) }
+      end
+
+      cycle_events = Rails.configuration.event_store.read.stream(EventStreamNaming.assessment_cycle_stream(@cycle_id)).to_a
+      assert_equal "This assessment is being rebuilt; try again in a minute.", error.message
+      assert_equal [ AssessmentCycles::Events::CycleDefined ], cycle_events.map(&:class)
+      assert_not AssessmentCycleEnrollment.exists?(cycle_id: @cycle_id, person_id: @person_id)
+      @handler.enroll(@cycle_id, @person_id)
+      assert AssessmentCycleEnrollment.exists?(cycle_id: @cycle_id, person_id: @person_id)
+    end
+
     should "publish events to the cycle stream and propagate to the person stream" do
       @handler.define_cycle(@cycle_id, @framework_id, "Q1 2026", "regular", 1)
       @handler.enroll(@cycle_id, @person_id)

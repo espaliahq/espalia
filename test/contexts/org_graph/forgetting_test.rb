@@ -2,9 +2,11 @@
 
 require "test_helper"
 require_relative "../../support/advisory_lock_spy"
+require_relative "../../support/rebuild_lock"
 
 class OrgGraph::ForgettingTest < ActiveSupport::TestCase
   include AdvisoryLockSpy
+  include RebuildLock
   PROVENANCE = { provider: "hibob", effective_on: "2026-11-01" }.freeze
   TODAY = Date.new(2033, 11, 13)
 
@@ -56,6 +58,19 @@ class OrgGraph::ForgettingTest < ActiveSupport::TestCase
   end
 
   context "#forget_due" do
+    should "skip and count each person refused while a table their forgetting feeds rebuilds, then forget them next run" do
+      other = leaver("hb-2", left_on: "2026-10-01")
+
+      report = while_rebuilding(@tenant, PersonDevelopment::Projections::EvidenceRequests) { forgetting.forget_due(on: TODAY) }
+
+      assert_equal OrgGraph::Forgetting::Report.new(count: 0, person_ids: [], skipped: 2), report
+      [ @leaver, other ].each do |person|
+        assert_not person.reload.forgotten?
+        assert_not_nil person.external_id
+      end
+      assert_equal 2, forgetting.forget_due(on: TODAY).count
+    end
+
     should "leave no tenant-scoped query able to name or reach the person" do
       member = create(:tenant_user, tenant: @tenant, person: @leaver, slack_user_id: "U-EXAMPLE")
       name, email = @leaver.name, @leaver.email
