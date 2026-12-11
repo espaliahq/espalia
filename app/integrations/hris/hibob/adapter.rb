@@ -681,7 +681,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     org_graph_status(attrs[:status], started_on, Date.current) == "employed"
   end
 
-  # Pass 2b can leave someone only while HiBob supplies employment status, as {#record_as_left} checks.
+  # Only while HiBob holds employment status: otherwise OrgGraph::CommandHandler#ensure_provides!
+  # refuses #sync_person (Passes 2b and 3) and #record_absence (Pass 2c).
   def writes_leavings?
     OrgGraph::CommandHandler.holder("employment_status", source: provider_name,
                                                          providers: OrgGraph::Repository.new.fact_providers) == provider_name
