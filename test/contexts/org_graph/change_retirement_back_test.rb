@@ -843,6 +843,74 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
     end
 
+    should "refuse a retirement whose member's start was corrected to after their return, as they were away the day after" do
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        on_hibob(@ada)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on - 1, employment_status: "left", left_on: @retired_on - 1)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on + 1, employment_status: "employed")
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on + 2, employment_status: "employed", started_on: @retired_on + 2)
+      end
+
+      assert_equal [ @retired_on + 2 ], start_corrections(@ada)
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
+    should "bring back a member who returned the day after the retirement" do
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        on_hibob(@ada)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on - 1, employment_status: "left", left_on: @retired_on - 1)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on + 1, employment_status: "employed")
+      end
+
+      assert_empty start_corrections(@ada)
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+      assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+    end
+
+    should "bring back a member whose return the day after the retirement carried its own start date" do
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        on_hibob(@ada)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on - 1, employment_status: "left", left_on: @retired_on - 1)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on + 1, employment_status: "employed", started_on: @retired_on + 1)
+      end
+
+      assert_equal [ @retired_on + 1 ], start_corrections(@ada)
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+      assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+    end
+
+    should "bring back a member whose start was corrected to after a return that a later leaving and return then followed" do
+      as_tenant do
+        on_hibob(@ada)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @start + 1, employment_status: "left", left_on: @start + 1)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @start + 3, employment_status: "employed")
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @start + 4, employment_status: "employed", started_on: @start + 4)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @start + 5, employment_status: "left", left_on: @start + 5)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @start + 6, employment_status: "employed")
+        @people.set_membership(@ada.id, @checkout, provider: "espalia", effective_on: (@start + 6).iso8601, allocation: 0.5)
+      end
+      cause_id = retirement_cause(@checkout)
+
+      assert_equal [ @start + 4 ], start_corrections(@ada)
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+      assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+    end
+
+    should "refuse a retirement whose member's start was corrected while they were still away" do
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        on_hibob(@ada)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on - 1, employment_status: "left", left_on: @retired_on - 1)
+        OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date(@retired_on + 1, provider: "hibob") }
+      end
+
+      assert_equal [ @retired_on + 1 ], start_corrections(@ada)
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
     should "name the change, not the retirement, for someone it took out of a unit that stayed live and who has since left" do
       platform = create_unit("Platform", @tribe)
       lin = as_tenant { create(:person, tenant: @tenant) }
@@ -1395,6 +1463,18 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
   end
 
   def marking = OrgGraph::CommandHandler.new(actor: @admin_context)
+
+  def on_hibob(person)
+    person.update_columns(external_id: "#{person.id}-hris", hris_source: "hibob")
+    @system.set_fact_provider("employment_status", "hibob", effective_on: @start)
+  end
+
+  def start_corrections(person)
+    as_tenant do
+      Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person.id))
+           .of_type(OrgGraph::Events::StartDateChanged).map { it.data[:started_on].to_date }
+    end
+  end
 
   def mark_left(person, on:)
     @tenant.update_columns(org_graph_people_projected_at: Time.current)
