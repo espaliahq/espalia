@@ -6,7 +6,8 @@
 # Authorize against the `:org_graph` symbol. A unit predicate takes the
 # {OrgUnit} it acts on, a membership predicate the {Person} and the unit.
 #
-# - A tenant admin or an Org Graph editor may change anything.
+# - A tenant admin or an Org Graph editor may change anything but where a fact
+#   or a level comes from, which only a tenant admin chooses.
 # - A unit's owners, and everyone above them in the current reporting line,
 #   may change that unit and every unit beneath it, its structure included
 #   ({Reach}). Owning any unit up the chain counts.
@@ -76,7 +77,13 @@ class OrgGraphPolicy < ApplicationPolicy
     edit_structure? || (unit.present? && active_member? && reach.covers?(unit))
   end
 
-  # The providers, units at the root, and people's facts.
+  # Choose who supplies a fact or a structure level, and read the HRIS
+  # fields to choose from.
+  #
+  # @return [Boolean]
+  def choose_source? = tenant_admin?
+
+  # Units at the root, and people's facts.
   #
   # @return [Boolean]
   def edit_structure?
