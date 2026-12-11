@@ -682,6 +682,29 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_equal "Squad", catalogue["work.customColumns.column_1700000000001"].name
     end
 
+    should "keep each field's category and HiBob type" do
+      catalogue = catalogue_adapter.fetch_field_catalogue.index_by(&:id)
+
+      assert_equal [ "root", "text" ], catalogue["root.id"].then { [ it.category, it.field_type ] }
+      assert_equal [ "work", "hierarchy-list" ],
+                   catalogue["work.customColumns.column_1700000000001"].then { [ it.category, it.field_type ] }
+      assert_equal [ "work", "employee-reference" ], catalogue["work.reportsTo"].then { [ it.category, it.field_type ] }
+    end
+
+    should "leave the category and type empty when HiBob sends none" do
+      bare = [ { "id" => "work.site", "jsonPath" => "work.site", "name" => "Site", "type" => "" } ]
+      client = Minitest::Mock.new
+      client.expect(:get_fields, bare)
+      adapter = Hris::Hibob::Adapter.new(@tenant)
+      adapter.instance_variable_set(:@client, client)
+
+      site = adapter.fetch_field_catalogue.sole
+
+      assert_nil site.category
+      assert_nil site.field_type
+      assert_not_predicate site, :selectable?
+    end
+
     should "read a field that is neither list nor text as text, since its values have no ids" do
       catalogue = catalogue_adapter.fetch_field_catalogue.index_by(&:id)
 

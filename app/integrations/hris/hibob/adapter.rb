@@ -307,11 +307,12 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     return if id.nil?
 
     name = field["name"].presence || id
-    return Hris::Field.new(id:, name:, kind: :text) unless list_type?(field)
+    about = { category: field["categoryId"].presence&.to_s, field_type: field["type"].presence&.to_s }
+    return Hris::Field.new(id:, name:, kind: :text, **about) unless list_type?(field)
 
     type_data = field["typeData"]
     list_id = type_data["listId"].to_s if type_data.is_a?(Hash)
-    Hris::Field.new(id:, name:, kind: :list, values: lists.fetch(list_id, []))
+    Hris::Field.new(id:, name:, kind: :list, values: lists.fetch(list_id, []), **about)
   end
 
   def list_type?(field) = LIST_TYPES.include?(field["type"])
