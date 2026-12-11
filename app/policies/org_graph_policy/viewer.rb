@@ -10,12 +10,16 @@ class OrgGraphPolicy::Viewer
   # @param policy [OrgGraphPolicy]
   def initialize(policy)
     @policy = policy
-    @admin = policy.edit_settings?
+    @admin = policy.tenant_admin?
+    @settings = policy.edit_settings?
     @editor = policy.edit_structure?
   end
 
-  # @return [Boolean] whether the view sits in the admin shell, with Settings
+  # @return [Boolean] whether the view sits in the admin shell
   def admin? = @admin
+
+  # @return [Boolean] whether the Settings button shows
+  def settings? = @settings
 
   # @return [Boolean] whether titles, allocations and the organisation's activity show
   def editor? = @editor
