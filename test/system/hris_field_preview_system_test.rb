@@ -5,7 +5,7 @@ require "application_system_test_case"
 # What an HRIS field would give before an admin chooses it (#107).
 class HrisFieldPreviewSystemTest < ApplicationSystemTestCase
   FRAME = "turbo-frame##{Views::Integrations::HrisFieldPreviewFrame::FRAME_ID}".freeze
-  TEAM = Hris::Field.new(id: "work.customColumns.column_team", name: "Team", kind: :list)
+  TEAM = Hris::Field.new(id: "work.customColumns.column_team", name: "Team", kind: :list, category: "work", field_type: "list")
 
   setup do
     @tenant = FactoryBot.create(:tenant, :with_hibob_config)
@@ -29,6 +29,7 @@ class HrisFieldPreviewSystemTest < ApplicationSystemTestCase
     }
     adapter = Object.new
     adapter.extend(Hris::FieldRows)
+    adapter.extend(Hris::SelectableField)
     adapter.define_singleton_method(:provider_name) { "hibob" }
     adapter.define_singleton_method(:catalogue_id) { |field_id| field_id }
     adapter.define_singleton_method(:field_catalogue) { [ TEAM ] }

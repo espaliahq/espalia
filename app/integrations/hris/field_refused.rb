@@ -8,8 +8,9 @@ class Hris::FieldRefused < StandardError
   attr_reader :field_id
 
   # @param field_id [String, nil]
-  def initialize(field_id)
+  # @param held [Boolean] whether the catalogue holds the field
+  def initialize(field_id, held: true)
     @field_id = field_id
-    super("The HRIS field #{field_id.inspect} can't be used. Choose a field from the HRIS's work section.")
+    super(held ? "The HRIS field #{field_id.inspect} can't be used. Choose a field from the HRIS's work section." : "The HRIS has no field #{field_id}")
   end
 end

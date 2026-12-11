@@ -8,12 +8,14 @@ require "test_helper"
 class HrisSourceAdminParityTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
 
-  FIELD = Hris::Field.new(id: "work.customColumns.column_centre", name: "Cost centre code", kind: :text)
+  FIELD = Hris::Field.new(id: "work.customColumns.column_centre", name: "Cost centre code", kind: :text, category: "work", field_type: "text")
 
   FakeAdapter = Struct.new(:unused) do
     include Hris::FieldRows
 
     def provider_name = "hibob"
+    include Hris::SelectableField
+
     def catalogue_id(field_id) = field_id
     def field_catalogue = [ FIELD ]
   end

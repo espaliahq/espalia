@@ -4,13 +4,15 @@ require "application_system_test_case"
 
 # The Org Graph settings screen (#126), a panel at a time, at both widths.
 class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
-  CENTRE = Hris::Field.new(id: "work.customColumns.column_centre", name: "Cost centre code", kind: :text)
+  CENTRE = Hris::Field.new(id: "work.customColumns.column_centre", name: "Cost centre code", kind: :text, category: "work", field_type: "text")
 
   # Answers as a connected HiBob would, so nothing here reaches a real HRIS.
   FakeAdapter = Struct.new(:values) do
     include Hris::FieldRows
 
     def provider_name = "hibob"
+    include Hris::SelectableField
+
     def catalogue_id(field_id) = field_id
     def field_catalogue = [ CENTRE ]
     def read_field(_field_id, kind:, alongside: nil) = values

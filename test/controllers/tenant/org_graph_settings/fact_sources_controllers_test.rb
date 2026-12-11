@@ -5,13 +5,15 @@ require "test_helper"
 class Tenant::OrgGraphSettings::FactSourcesControllersTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
 
-  CENTRE = Hris::Field.new(id: "work.customColumns.column_centre", name: "Cost centre code", kind: :text)
+  CENTRE = Hris::Field.new(id: "work.customColumns.column_centre", name: "Cost centre code", kind: :text, category: "work", field_type: "text")
   FRAME = "turbo-frame#org-graph-field-cost_centre"
 
   FakeAdapter = Struct.new(:error) do
     include Hris::FieldRows
 
     def provider_name = "hibob"
+    include Hris::SelectableField
+
     def catalogue_id(field_id) = field_id
     def field_catalogue = error ? raise(error) : [ CENTRE ]
     def read_field(_field_id, kind:, alongside: nil) = { "hb-1" => Hris::FieldValue.new(state: :value, id: nil, label: "CC-7") }
