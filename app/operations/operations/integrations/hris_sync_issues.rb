@@ -15,10 +15,13 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "reads it. Also lists, under sign_ins, each person whose address changed, by a sync or by " \
               "hand, when their login couldn't change with it, by id and name, with the days it was " \
               "first and last seen. That login can't sign in by its address until an operator settles " \
-              "it. leavings_held is null while the sync is off, and unless the last sync held back every leaving, because the absence " \
-              "brake held or the HRIS returned nobody; then it holds the counts alone (would_leave, missing, inactive, employed), no one's " \
-              "name, the days it first and last held, and a message for the admin. sync_refused is null unless the sync is off for this organisation; then it holds why, " \
-              "and the runbooks that turn it back on, in order. Admins only."
+              "it. leavings_held is null unless the HRIS sync is configured. When it is, leavings_held " \
+              "holds something only if the last sync held back every leaving, because the absence brake " \
+              "held or the HRIS returned nobody. Then it holds the counts alone (would_leave, missing, " \
+              "inactive, employed), with no one's name. It also holds the days it first and last held, " \
+              "and a message for the admin. sync_refused is separate. It is null unless the sync is " \
+              "refused for this organisation. Then it holds why, and the runbooks that turn it back on, " \
+              "in order. Admins only."
   category :read
   approval :none
 
