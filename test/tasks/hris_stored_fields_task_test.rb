@@ -49,5 +49,6 @@ class HrisStoredFieldsTaskTest < ActiveSupport::TestCase
 
     assert_match "[#{tenant.id}] failed: Hris::Hibob::Errors::ApiError", out
     assert_no_match "someone's name", out
+    assert_match "0 stored field(s) would be refused among the tenants read; 1 tenant(s) could not be read", out
   end
 end
