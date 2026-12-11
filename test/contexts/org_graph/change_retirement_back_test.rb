@@ -882,7 +882,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
     end
 
-    should "bring back a member whose start was corrected to after a return that a later leaving and return then followed" do
+    should "refuse a retirement whose member's start was corrected to after a return, even once a later leaving and return followed" do
       as_tenant do
         on_hibob(@ada)
         @people.sync_person(@ada.id, provider: "hibob", effective_on: @start + 1, employment_status: "left", left_on: @start + 1)
@@ -895,8 +895,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       cause_id = retirement_cause(@checkout)
 
       assert_equal [ @start + 4 ], start_corrections(@ada)
-      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
-      assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
     end
 
     should "refuse a retirement whose member's start was corrected while they were still away" do
@@ -908,6 +907,21 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       end
 
       assert_equal [ @retired_on + 1 ], start_corrections(@ada)
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
+    should "refuse a retirement whose member's start was corrected past the day after it, even after a later leaving and return" do
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        on_hibob(@ada)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on - 1, employment_status: "left", left_on: @retired_on - 1)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on + 1, employment_status: "employed")
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @today, employment_status: "employed", started_on: @retired_on + 5)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @today, employment_status: "left", left_on: @retired_on + 10)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on + 11, employment_status: "employed")
+      end
+
+      assert_equal [ @retired_on + 5 ], start_corrections(@ada)
       assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
     end
 

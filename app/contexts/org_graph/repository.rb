@@ -47,7 +47,7 @@ class OrgGraph::Repository
   # date, as the history counts it left from that date. A start date correction reads as "started", with its new date.
   #
   # @param person_id [String] UUID of the person
-  # @return [Array<Array(String, Date)>] [employment_status, date] pairs
+  # @return [Array<Array(String, Date, nil)>] [employment_status or "started", date or nil] pairs
   def employment_statuses(person_id)
     @event_store.read.stream(EventStreamNaming.person_stream(person_id)).of_type(STATUS_EVENTS).map do |event|
       data = event.data

@@ -365,7 +365,7 @@ class OrgGraph::ChangeBackHandler
       elsif status == "left" || (status == "employed" && absences.last&.last)
         absences.last[1] = on
       end
-      returned_on, corrected = on, false if to == "employed" && absences.any?
+      returned_on = on if to == "employed" && absences.any?
       status = to
     end
     corrected || absences.any? { |from, to| to.nil? || (from && to <= from) || (to > ended_on + 1 && (from.nil? || to > from + 1)) }
