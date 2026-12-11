@@ -1425,6 +1425,18 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_match(/\A6 of 10 employed people would leave at once/, result[:errors].sole[:error])
     end
 
+    should "run no pass when the response carries a cursor" do
+      paged = @staff.first(4)
+      client = Hris::Hibob::Client.new(service_user_id: "svc", api_token: "token")
+      client.define_singleton_method(:request_with_retry) { |*, **| { "employees" => paged, "cursor" => "next-page-token" } }
+      adapter = Hris::Hibob::Adapter.new(@tenant)
+      adapter.instance_variable_set(:@client, client)
+      adapter.singleton_class.prepend(PastTheRefusal)
+
+      assert_raises(Hris::Hibob::Errors::UnexpectedResponseError) { adapter.sync_people }
+      assert_empty new_events
+    end
+
     should "let 5 people turn inactive" do
       result = build_adapter(@staff.each_with_index.map { |e, i| i < 5 ? e.merge("isActive" => false) : e }).sync_people
 
