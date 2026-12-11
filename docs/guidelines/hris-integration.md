@@ -343,6 +343,8 @@ end
 
 `db/seeds.rb` seeds the Null Island demo tenant with synthetic people and no HRIS connection. To exercise a real HiBob sync in development, enter the credentials and mappings on `/tenant/integrations/hris` (they live encrypted on the tenant) and press Sync now — the framework must exist first, or the feed places no one.
 
+A dev server whose tenant has an HRIS provider set calls the real HRIS, whatever the credentials. To see the HRIS screens, run their system tests, which stub the adapter in-process; never point a dev tenant at a provider just to preview them.
+
 ## Anti-patterns
 
 ```ruby
