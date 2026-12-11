@@ -949,12 +949,14 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         assert_equal 3, @people["bob-002"].reload.hris_level_ordinal
       end
 
-      should "record a manager the HRIS no longer names, which Pass 2 keeps" do
+      should "record a manager the HRIS no longer names, and clear it on the row" do
         employees = with_employee("bob-001") { |e| e["work"]["reportsTo"] = nil }
+        assert @people["bob-001"].reload.manager_id
 
         build_adapter(employees).sync_people
 
         assert_equal [ [ OrgGraph::Events::ManagerChanged, nil ] ], new_events.map { |e| [ e.class, e.data[:manager_id] ] }
+        assert_nil @people["bob-001"].reload.manager_id
       end
 
       should "keep the manager when HiBob withholds the field or sends one it cannot read" do
