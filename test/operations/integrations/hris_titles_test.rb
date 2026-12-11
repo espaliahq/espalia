@@ -25,6 +25,14 @@ class Operations::Integrations::HrisTitlesTest < ActiveSupport::TestCase
     assert_equal [ "Vera Renamed" ], renamed[:needs_attention].map { |p| p[:name] }
   end
 
+  should "name the Org Graph as a mapping's level source once the workspace is fed" do
+    @tenant.update!(person_development_fed_at: Time.current)
+
+    settled = call[:titles].find { |t| t[:title] == "Software Engineer" }
+
+    assert_equal "org_graph", settled.dig(:mapping, :level_source)
+  end
+
   should "narrow to unmapped titles on request" do
     assert_equal [ "Analytics Lead", "Engineering Manager (EM3)" ],
       call(unmapped_only: true)[:titles].map { |t| t[:title] }
