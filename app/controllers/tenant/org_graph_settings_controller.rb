@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
-# The Org Graph's settings screen (#126), for admins and editors
-# ([#781](https://github.com/espaliahq/espalia/issues/781)). It reads through
+# The Org Graph's settings screen
+# ([#126](https://github.com/espaliahq/espalia/issues/126)), for admins and
+# editors ([#781](https://github.com/espaliahq/espalia/issues/781)). It reads through
 # the Operations the MCP server shares, and each panel's writes have a
 # controller of their own under {Tenant::OrgGraphSettings}.
 class Tenant::OrgGraphSettingsController < ApplicationController

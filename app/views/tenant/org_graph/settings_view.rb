@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
-# The Org Graph's settings (#126): where its facts and levels come from, on
-# the left, and who may change it, on the right. Stacked on a phone. Each
+# The Org Graph's settings
+# ([#126](https://github.com/espaliahq/espalia/issues/126)): where its facts
+# and levels come from, on the left, and who may change it, on the right. Stacked on a phone. Each
 # other panel shows to whoever may make its writes, so an editor sees the unit
 # types and freshness ([#781](https://github.com/espaliahq/espalia/issues/781)).
 class Views::Tenant::OrgGraph::SettingsView < Views::Base
