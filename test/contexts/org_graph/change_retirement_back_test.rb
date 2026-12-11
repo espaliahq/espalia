@@ -1076,6 +1076,21 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal @payments, as_tenant { OrgUnit.find(@checkout).parent_id }
     end
 
+    should "refuse the whole request, naming the parent, when a unit it moved would go back beneath a parent retired apart since" do
+      core = create_unit("Core", @tribe)
+      platform = create_unit("Platform", @tribe)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.move_unit(@checkout, core, effective_on: @retired_on)
+        planned.retire_unit(platform, effective_on: @retired_on)
+        @admin.retire_unit(@payments, effective_on: @retired_on)
+      end
+
+      assert_change_back_refused("plan-apply", "Payments is retired, so change its retirement back first")
+      assert_equal @retired_on, as_tenant { OrgUnit.find(platform).retired_on }
+      assert_equal core, as_tenant { OrgUnit.find(@checkout).parent_id }
+    end
+
     should "send a member's move out of the retired unit to its whole request, on both units, and bring both back" do
       platform = create_unit("Platform", @tribe)
       as_tenant do
