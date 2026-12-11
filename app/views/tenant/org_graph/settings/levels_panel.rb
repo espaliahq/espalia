@@ -6,7 +6,7 @@
 # to Espalia, here; one that holds units changes hands through the handover.
 # An admin adds a type, and removes one Sources says can go today. An editor
 # does the same, but sees no HRIS picker and can't hand a type back, as
-# choosing a source is an admin's.
+# choosing a source is an admin's; a row where an admin would choose says so.
 #
 # A unit with a structure of its own ([#494](https://github.com/espaliahq/espalia/issues/494)) gets a panel of its own, whose
 # writes name that unit. Its types are Espalia's, so it has no HRIS pickers.
@@ -82,6 +82,11 @@ class Views::Tenant::OrgGraph::Settings::LevelsPanel < Views::Base
 
   def choosing_source? = @structure.nil? && @can_choose_source
 
+  # The rows where an admin sees a field picker or "Hold it in Espalia".
+  def admin_chooses_source?(level)
+    @structure.nil? && !@can_choose_source && (@hris[:connected] || level[:provider] != ESPALIA)
+  end
+
   def top_words = @structure ? words("can_sit_directly_under", unit: @structure[:name]) : words("can_sit_at_the_top")
 
   def top_place = @structure ? "directly under #{@structure[:name]}" : "at the top"
@@ -107,6 +112,9 @@ class Views::Tenant::OrgGraph::Settings::LevelsPanel < Views::Base
         div(class: "min-w-0") do
           p(class: "text-sm font-medium text-default") { level[:name] }
           p(class: "text-sm text-muted") { summary(level) }
+          if admin_chooses_source?(level)
+            p(class: "text-sm text-muted") { "A tenant admin chooses where this type is read from." }
+          end
         end
         div(id: "org-graph-level-actions-#{level[:id]}", class: "flex shrink-0 items-center gap-2") do
           hand_back_form(level) if choosing_source? && level[:live_units].zero? && level[:provider] != ESPALIA
@@ -117,9 +125,6 @@ class Views::Tenant::OrgGraph::Settings::LevelsPanel < Views::Base
         rules_form(level)
       else
         p(class: "mt-1 text-sm text-default", id: "org-graph-level-rules-#{level[:id]}") { rules_sentence(level) }
-      end
-      if @structure.nil? && !choosing_source? && level[:provider] != ESPALIA
-        p(class: "mt-1 text-sm text-muted") { "A tenant admin chooses where this type is read from." }
       end
       next unless connected?
 

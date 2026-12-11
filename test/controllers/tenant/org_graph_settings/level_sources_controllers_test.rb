@@ -50,6 +50,15 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
       assert_equal "Tribe now comes from Espalia.", flash[:notice]
     end
 
+    should "not tell an admin that an admin chooses a type's source" do
+      patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
+
+      Hris::BaseAdapter.stub(:for, @adapter) { get tenant_org_graph_settings_path }
+
+      assert_response :success
+      assert_select "#org-graph-levels", text: /A tenant admin chooses/, count: 0
+    end
+
     should "offer to hold a fact or an empty level in Espalia again once the HRIS is disconnected" do
       patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
       patch tenant_org_graph_settings_fact_provider_path("cost_centre"), params: { provider: "hibob" }
@@ -138,6 +147,20 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
       assert_select "#org-graph-levels turbo-frame", count: 0
       assert_select "#org-graph-level-espalia-#{@tribe_id}", count: 0
       assert_select "#org-graph-level-#{@tribe_id}", text: /A tenant admin chooses where this type is read from\./
+      assert_select "#org-graph-level-#{@squad_id}", text: /A tenant admin chooses/
+    end
+
+    should "say an admin chooses only for a type an HRIS supplies once the HRIS is disconnected" do
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                         .set_level_provider(@tribe_id, "hibob", field: TEAM.id, effective_on: Date.current)
+      end
+      @tenant.reload.disconnect_hris!
+
+      get tenant_org_graph_settings_path
+
+      assert_select "#org-graph-level-#{@tribe_id}", text: /A tenant admin chooses/
+      assert_select "#org-graph-level-#{@squad_id}", text: /A tenant admin chooses/, count: 0
     end
   end
 
