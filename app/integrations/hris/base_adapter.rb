@@ -192,7 +192,7 @@ class Hris::BaseAdapter
     vanished = employed.where.not(external_id: current_external_ids).count
     of = employed.count
     unless self.class.over_brake?(vanished + turning_inactive, of)
-      HrisSyncIssue.clear_leavings_held
+      HrisSyncIssue.clear_leavings_held if org_graph_writable?
       return false
     end
 
@@ -207,6 +207,9 @@ class Hris::BaseAdapter
   end
 
   def provider_label = HrisConfig.provider_label(provider_name)
+
+  # Whether this run writes its leavings; a provider that holds them back during a rebuild says no.
+  def org_graph_writable? = true
 
   # Keyed on the service user too, so reconnecting to another HRIS account
   # never serves the old account's fields.

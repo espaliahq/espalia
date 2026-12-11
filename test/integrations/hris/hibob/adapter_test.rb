@@ -1412,6 +1412,17 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
     end
 
+    should "keep the held leavings, and the day they were first held, through a sync during a rebuild" do
+      build_adapter(@staff.first(4)).sync_people
+      first_held = ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.leavings_held.first_seen_on }
+
+      travel 1.day do
+        while_rebuilding(@tenant, OrgGraph::Projections::Structure) { build_adapter(@staff).sync_people }
+      end
+
+      ActsAsTenant.with_tenant(@tenant) { assert_equal first_held, HrisSyncIssue.leavings_held&.first_seen_on }
+    end
+
     should "count none of the people turned inactive while Espalia holds employment status" do
       OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).set_fact_provider("employment_status", "espalia",
                                                                                                     effective_on: Date.current)
