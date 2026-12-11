@@ -5,7 +5,7 @@ require "test_helper"
 class Hris::BaseAdapterTest < ActiveSupport::TestCase
   class CountingAdapter < Hris::BaseAdapter
     attr_reader :fetches
-    attr_accessor :failure
+    attr_accessor :failure, :fields
 
     def provider_name = "counting"
 
@@ -13,7 +13,7 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       @fetches = fetches.to_i + 1
       raise failure if failure
 
-      [ Hris::Field.new(id: "work.title", name: "Job title", kind: :text) ]
+      fields || [ Hris::Field.new(id: "work.title", name: "Job title", kind: :text) ]
     end
   end
 
@@ -81,6 +81,47 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
 
       assert_equal [ "Job title" ], adapter.field_catalogue.map(&:name)
       assert_equal 2, adapter.fetches
+    end
+
+    should "never serve a catalogue cached before the field gained its category and type" do
+      adapter = CountingAdapter.new(@tenant)
+      key = adapter.send(:field_catalogue_cache_key)
+      Rails.cache.write([ *key[0...-1], "id,name,kind,values,id,name" ], [ { id: "work.title", name: "Old", kind: :text, values: [] } ])
+
+      assert_equal [ "Job title" ], adapter.field_catalogue.map(&:name)
+      assert_equal 1, adapter.fetches
+    end
+  end
+
+  context "#selectable_field!" do
+    setup do
+      @adapter = CountingAdapter.new(@tenant)
+      @adapter.fields = [
+        Hris::Field.new(id: "work.title", name: "Job title", kind: :list, category: "work", field_type: "list"),
+        Hris::Field.new(id: "home.city", name: "City", kind: :text, category: "home", field_type: "text")
+      ]
+    end
+
+    should "give the catalogue field a level or a fact may read" do
+      assert_equal "Job title", @adapter.selectable_field!("work.title").name
+    end
+
+    should "refuse a field the catalogue holds but may not be read" do
+      error = assert_raises(Hris::FieldRefused) { @adapter.selectable_field!("home.city") }
+
+      assert_equal "home.city", error.field_id
+    end
+
+    should "refuse a field the catalogue doesn't hold, and a blank one" do
+      assert_raises(Hris::FieldRefused) { @adapter.selectable_field!("work.missing") }
+      assert_raises(Hris::FieldRefused) { @adapter.selectable_field!(nil) }
+      assert_raises(Hris::FieldRefused) { @adapter.selectable_field!("") }
+    end
+
+    should "refuse when the catalogue can't be read" do
+      @adapter.failure = Hris::Hibob::Errors::ApiError.new(status: 503, body: "down")
+
+      assert_raises(Hris::Hibob::Errors::ApiError) { @adapter.selectable_field!("work.title") }
     end
   end
 
