@@ -32,9 +32,7 @@ class Views::Tenant::OrgGraph::SettingsView < Views::Base
     render Views::Tenant::OrgGraph::Shell.new(viewer: @viewer, user: @user, current_tenant: @current_tenant, tenants: @tenants) do
       a(href: tenant_org_graph_path, class: "text-sm text-muted hover:text-default transition-colors") { "← Org Graph" }
       h1(class: "mt-2 text-2xl font-bold text-default") { "Org Graph settings" }
-      p(class: "mt-1 text-sm text-muted") do
-        "Where the Org Graph's facts come from, how long it keeps them, and who may change it."
-      end
+      p(class: "mt-1 text-sm text-muted") { subtitle }
 
       div(class: "mt-6 grid gap-6 lg:grid-cols-3") do
         div(class: "lg:col-span-2 space-y-6 min-w-0") { left_column }
@@ -46,6 +44,12 @@ class Views::Tenant::OrgGraph::SettingsView < Views::Base
   private
 
   def admin? = @viewer.admin?
+
+  def subtitle
+    return "The Org Graph's unit types, and how long a fact stays fresh." unless admin?
+
+    "Where the Org Graph's facts come from, how long it keeps them, and who may change it."
+  end
 
   def left_column
     render Views::Tenant::OrgGraph::Settings::SourcesPanel.new(hris: @sources[:hris], facts: @sources[:facts]) if admin?

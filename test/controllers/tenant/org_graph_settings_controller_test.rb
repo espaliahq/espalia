@@ -59,7 +59,7 @@ class Tenant::OrgGraphSettingsControllerTest < ActionDispatch::IntegrationTest
       assert_select "#org-graph-levels"
       assert_select "#org-graph-freshness"
       %w[sources handover editors forgetting].each { assert_select "#org-graph-#{it}", count: 0 }
-      assert_not_includes response.body, "Tenant admins only"
+      assert_select "p", text: "The Org Graph's unit types, and how long a fact stays fresh."
     end
   end
 
