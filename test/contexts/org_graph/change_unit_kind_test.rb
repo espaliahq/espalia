@@ -71,7 +71,7 @@ class OrgGraph::ChangeUnitKindTest < ActiveSupport::TestCase
     @system.create_unit(north, "North", level_id: @region, provider: "hibob", external_ref: "r-1", effective_on: "2026-12-01")
 
     error = assert_raises(RuntimeError) { @system.change_unit_kind(north, @tribe, effective_on: "2026-12-10") }
-    assert_equal "hibob supplies this unit; change it there", error.message
+    assert_equal "HiBob supplies North; change it there", error.message
 
     error = assert_raises(RuntimeError) { @system.change_unit_kind(@commerce, @region, effective_on: "2026-12-10") }
     assert_equal "hibob supplies Region units", error.message

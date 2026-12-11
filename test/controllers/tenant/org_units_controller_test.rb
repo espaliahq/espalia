@@ -249,7 +249,7 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_redirected_to edit_tenant_org_unit_path(@org[:engineering])
       assert_equal "Engineering", unit(:engineering).name
       follow_redirect!
-      assert_equal "HiBob supplies this unit; change it there", drawer.at_css("#org-unit-alert").text.strip
+      assert_equal "HiBob supplies Engineering; change it there", drawer.at_css("#org-unit-alert").text.strip
     end
 
     should "say who may make a change the command refuses" do

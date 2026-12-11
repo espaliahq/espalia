@@ -124,6 +124,21 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
         assert_equal "HiBob supplies Engineering; change it there", error.message
       end
 
+      should "name the HRIS and the unit when a move with a conversion meets a unit the HRIS supplies" do
+        error = assert_raises(Operations::Base::ParameterError) do
+          call(Operations::OrgGraph::MoveUnit, unit_id: @org[:engineering], parent_id: @org[:platform],
+                                               conversion: { @org[:department] => @org[:team] })
+        end
+
+        assert_equal "HiBob supplies Engineering; change it there", error.message
+      end
+
+      should "check the caller's rights before saying the HRIS supplies the unit" do
+        assert_raises(OrgGraph::Authorization::Refused) do
+          call(Operations::OrgGraph::MoveUnit, as: @owner, unit_id: @org[:engineering], parent_id: @org[:checkout])
+        end
+      end
+
       should "name a parent retired under the lock as a move between structures does" do
         late = Object.new
         def late.move_unit(*, **)
