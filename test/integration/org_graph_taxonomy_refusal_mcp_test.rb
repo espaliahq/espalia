@@ -3,7 +3,7 @@
 require "test_helper"
 
 # The taxonomy tools wait for approval in the app, and refuse there from their
-# policy step, before the command runs, with the command's own sentence.
+# policy step, before the command runs.
 class OrgGraphTaxonomyRefusalMcpTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
 
@@ -23,7 +23,7 @@ class OrgGraphTaxonomyRefusalMcpTest < ActionDispatch::IntegrationTest
     sign_in @user
   end
 
-  should "refuse a member with no rights each taxonomy write on approval, with the command's sentence and no type's name" do
+  should "refuse a member with no rights each taxonomy write on approval, with one sentence and no type's name" do
     calls = {
       "org_graph_add_level" => { name: "Guild" },
       "org_graph_remove_level" => { level_id: @squad },
@@ -31,11 +31,8 @@ class OrgGraphTaxonomyRefusalMcpTest < ActionDispatch::IntegrationTest
     }
 
     calls.each do |tool, arguments|
-      assert_refused ask_over_mcp(tool, arguments),
-                     "Only a tenant admin or an Org Graph editor can change the organisation's structure"
-      assert_refused ask_over_mcp(tool, arguments.merge(structure_unit_id: @payments)),
-                     "You can change Payments's structure if you own Payments or a unit above it, " \
-                     "have such an owner below you in your reporting line, or are an Org Graph editor"
+      assert_refused ask_over_mcp(tool, arguments), OrgGraph::Authorization::UNITS_REFUSAL
+      assert_refused ask_over_mcp(tool, arguments.merge(structure_unit_id: @payments)), OrgGraph::Authorization::UNITS_REFUSAL
     end
     assert_equal %w[Squad], ActsAsTenant.with_tenant(@tenant) { OrgTaxonomyLevel.top_structure.pluck(:name) }
     assert_empty ActsAsTenant.with_tenant(@tenant) { OrgTaxonomyLevel.in_structure(@payments).to_a }

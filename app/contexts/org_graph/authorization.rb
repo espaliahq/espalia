@@ -22,6 +22,12 @@ module OrgGraph::Authorization
   # The actor for writes nobody makes in person.
   SYSTEM = Object.new.tap { |system| system.define_singleton_method(:inspect) { "OrgGraph::Authorization::SYSTEM" } }.freeze
 
+  # What a caller who can't open the Units view hears from any unit or
+  # structure write. It names no unit, no person and no right, so it tells
+  # them nothing about what they sent.
+  UNITS_REFUSAL = "You can't make this change. A tenant admin or an Org Graph editor can."
+  PEOPLE_FACTS_REFUSAL = "Only a tenant admin or an Org Graph editor can change people's facts"
+
   # The refusal for a change to a structure, shared with the Operations that
   # check before they read anything about it.
   #
@@ -77,6 +83,9 @@ module OrgGraph::Authorization
   def check_unit!(unit_id) = authorize_unit!(unit_id)
 
   # @see #check_membership!
+  def check_succession!(unit_ids) = authorize_succession!(unit_ids)
+
+  # @see #check_membership!
   def check_structure! = authorize_structure!
 
   # The marking's own check, for an Operation to run once the caller holds
@@ -115,9 +124,7 @@ module OrgGraph::Authorization
   end
 
   def authorize_structure!
-    authorize!(:edit_structure?) do
-      "Only a tenant admin or an Org Graph editor can change people's facts"
-    end
+    authorize!(:edit_structure?) { PEOPLE_FACTS_REFUSAL }
   end
 
   def authorize_source!
