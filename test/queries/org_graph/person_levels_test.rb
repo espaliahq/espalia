@@ -35,9 +35,9 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
     end
 
     should "run a block only while the history projection isn't being rebuilt" do
-      assert_equal :ran, OrgGraph::PersonLevels.while_readable(@tenant) { :ran }
+      assert_equal :ran, OrgGraph::PersonLevels.while_readable { :ran }
       while_rebuilding(@tenant, OrgGraph::Projections::History) do
-        assert_raises(ProjectionVersion::Rebuilding) { OrgGraph::PersonLevels.while_readable(@tenant) { flunk } }
+        assert_raises(ProjectionVersion::Rebuilding) { OrgGraph::PersonLevels.while_readable { flunk } }
       end
     end
 
@@ -82,9 +82,9 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
     end
 
     should "run a block only while the history projection isn't being rebuilt" do
-      assert_equal :ran, OrgGraph::PersonLevels.while_readable(@tenant) { :ran }
+      assert_equal :ran, OrgGraph::PersonLevels.while_readable { :ran }
       while_rebuilding(@tenant, OrgGraph::Projections::History) do
-        assert_raises(ProjectionVersion::Rebuilding) { OrgGraph::PersonLevels.while_readable(@tenant) { flunk } }
+        assert_raises(ProjectionVersion::Rebuilding) { OrgGraph::PersonLevels.while_readable { flunk } }
       end
     end
 
@@ -93,7 +93,7 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
       rebuild = PG.connect({ dbname: config[:database], user: config[:username], password: config[:password],
                              host: config[:host], port: config[:port] }.compact)
       key = ProjectionVersion.lock_key(OrgGraph::Projections::History::PROJECTION_NAME)
-      started = OrgGraph::PersonLevels.while_readable(@tenant) { rebuild.exec("SELECT pg_try_advisory_lock(#{key})").getvalue(0, 0) }
+      started = OrgGraph::PersonLevels.while_readable { rebuild.exec("SELECT pg_try_advisory_lock(#{key})").getvalue(0, 0) }
 
       assert_equal "f", started
     ensure
@@ -118,7 +118,7 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
     end
 
     should "read every person's level in one query" do
-      levels = OrgGraph::PersonLevels.new([ @ada, @lin ], tenant: @tenant)
+      levels = OrgGraph::PersonLevels.new([ @ada, @lin ])
 
       assert_queries_match(/FROM "org_fact_periods"/, count: 1) { as_tenant { [ levels[@ada.id], levels[@lin.id] ] } }
     end
@@ -135,7 +135,7 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
 
   private
 
-  def levels_of(*people) = as_tenant { OrgGraph::PersonLevels.new(people, tenant: @tenant).tap(&:rebuilding?) }
+  def levels_of(*people) = as_tenant { OrgGraph::PersonLevels.new(people).tap(&:rebuilding?) }
 
   def as_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
 end

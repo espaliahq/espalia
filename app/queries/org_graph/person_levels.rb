@@ -12,19 +12,16 @@ class OrgGraph::PersonLevels
   LEVEL = "level"
 
   # @param people [Enumerable<Person>]
-  # @param tenant [Tenant]
-  def initialize(people, tenant: ActsAsTenant.current_tenant)
+  def initialize(people)
     @people = people.to_a
-    @tenant = tenant
   end
 
   # Runs the block while the history projection can't start a rebuild, so
   # levels read inside it stay readable to the end.
   #
-  # @param tenant [Tenant]
   # @raise [ProjectionVersion::Rebuilding] when the history projection is being rebuilt
   # @return [Object] the block's result
-  def self.while_readable(_tenant, &)
+  def self.while_readable(&)
     ProjectionVersion.unless_rebuilding(OrgGraph::Projections::History::PROJECTION_NAME, &)
   end
 

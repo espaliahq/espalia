@@ -42,7 +42,7 @@ module Operations::Integrations::HrisTitlePreview
 
   # Saves and previews under one hold, so a mapping is never saved behind a
   # preview that can't be read.
-  def with_levels_readable(tenant, &) = OrgGraph::PersonLevels.while_readable(tenant, &)
+  def with_levels_readable(&) = OrgGraph::PersonLevels.while_readable(&)
 
   # Saves the tenant's HRIS config under a row lock. A validation failure
   # is the caller's input, so it leaves as a ParameterError (-32602 over MCP)

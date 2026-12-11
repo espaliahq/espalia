@@ -23,7 +23,7 @@ class Operations::Integrations::UnmapHrisTitle < Operations::Base
   def perform
     title = params[:title].strip
     tenant = ActsAsTenant.current_tenant
-    with_levels_readable(tenant) do
+    with_levels_readable do
       save_hris_config!(tenant) do |config|
         raise ParameterError, "title: '#{title}' is not mapped" if config.mapping_for(title).nil?
 
