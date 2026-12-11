@@ -46,6 +46,17 @@ class HrisRefusedFieldsSystemTest < ApplicationSystemTestCase
     end
   end
 
+  should "show the first seen day on a desktop's table" do
+    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    sign_in_as(@admin_user)
+    visit tenant_integration_path("hris")
+
+    within("#refused-fields") do
+      assert_selector "th", text: /first seen/i
+      within("tr[data-refused-field='level_field']") { assert_text "1 Dec 2026" }
+    end
+  end
+
   should "keep the first seen day off a phone's table" do
     page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
     sign_in_as(@admin_user)
