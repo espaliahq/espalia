@@ -77,7 +77,7 @@ module Projections::ExposureCounts
       GROUP BY 1
     SQL
     ActiveRecord::Base.connection.select_rows(sql).to_h do |tenant_id, count, last_at|
-      [ tenant_id, [ count.to_i, last_at && Time.zone.parse(last_at.to_s) ] ]
+      [ tenant_id, [ count.to_i, last_at ] ]
     end
   end
   private_class_method :events_by_tenant

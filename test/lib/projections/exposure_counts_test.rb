@@ -25,6 +25,17 @@ class Projections::ExposureCountsTest < ActiveSupport::TestCase
     assert_not_nil row.last_event_at
   end
 
+  test "report the last event's time exactly, whatever the app's zone" do
+    created_at = Time.find_zone("UTC").parse(ActiveRecord::Base.connection.select_value("SELECT max(created_at)::text FROM event_store_events"))
+
+    last_at = Time.use_zone("Australia/Sydney") do
+      Projections::ExposureCounts.call(names: [ "org_graph/history" ])
+        .fetch("org_graph/history")[:tenants].find { it.tenant_id == @tenant.id }.last_event_at
+    end
+
+    assert_in_delta created_at.to_f, last_at.to_f, 0.001
+  end
+
   test "count the tenant's own row in a table it owns without a tenant_id" do
     ActsAsTenant.with_tenant(@tenant) do
       ReferenceCurrency.create!(currency: "EUR")
