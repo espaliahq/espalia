@@ -451,8 +451,8 @@ Then the members come back on their earlier terms.
 
 `UnitRetired` names the withdrawal it made (`withdrawal_id`), and only that structure comes
 back. A structure withdrawn by a change of its own stays withdrawn. A retirement written
-before retirements named their withdrawal takes the one just before it, but only when both
-share a cause and a date. Otherwise it is refused.
+before retirements named their withdrawal can't tell its own from one made apart from it, so
+it is refused when its unit's structure was withdrawn just before it.
 
 The change back needs the right to place a unit beneath the parent. It also needs the right
 to the structure when one comes back. Both are read again under the lock.

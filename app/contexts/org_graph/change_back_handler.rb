@@ -378,8 +378,8 @@ class OrgGraph::ChangeBackHandler
       "change it there"
   end
 
-  # A retirement written before retirements named their structure owns the withdrawal just before it
-  # only when both came from one request on one date; otherwise that withdrawal may have been a change of its own.
+  # A retirement written before retirements named their structure can't tell its own withdrawal from one
+  # made apart from it, even under the same request on the same date, so one just before it is refused.
   def withdrawal_of(retirement)
     @withdrawals ||= {}
     return @withdrawals[retirement.event_id] if @withdrawals.key?(retirement.event_id)
@@ -395,8 +395,6 @@ class OrgGraph::ChangeBackHandler
     previous = events.stream(EventStreamNaming.org_structure_stream).backward.from(retirement.event_id).limit(1).first
     return unless previous.is_a?(OrgGraph::Events::TaxonomyDefined) && previous.data[:levels].empty? &&
                   previous.data[:structure_unit_id] == retirement.unit_id
-    return previous if (previous.metadata[:correlation_id] || previous.event_id) == retirement.cause_id &&
-                       previous.data[:effective_on].to_s == recorded[:effective_on].to_s
 
     raise "#{unit_name(unit_for(retirement.unit_id))}'s structure can't be matched to its retirement, so the retirement can't be changed back"
   end

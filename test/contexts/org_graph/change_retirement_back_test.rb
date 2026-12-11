@@ -754,7 +754,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_not structure.declared_structures.key?(@checkout)
     end
 
-    should "bring back the structure a retirement withdrew before retirements named it, when both share a request" do
+    should "refuse a retirement written before retirements named their structure, even when it withdrew that structure itself" do
       declare_group(@checkout)
       cause_id = SecureRandom.uuid_v7
       unlinked do
@@ -762,9 +762,21 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       end
       assert_not structure_events.last.data.key?(:withdrawal_id)
 
-      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+      assert_change_back_refused(cause_id, "Checkout's structure can't be matched to its retirement, so the retirement can't be changed back")
+    end
 
-      assert_equal [ @group ], as_tenant { OrgGraph::Repository.new.load_structure }.declared_structures.fetch(@checkout).kinds.map(&:id)
+    should "refuse a retirement written before retirements named their structure, when its request withdrew the structure on the same date" do
+      declare_group(@checkout)
+      cause_id = SecureRandom.uuid_v7
+      unlinked do
+        as_tenant do
+          handler = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id:)
+          handler.withdraw_structure(@checkout, conversion: {}, effective_on: @retired_on)
+          handler.retire_unit(@checkout, effective_on: @retired_on)
+        end
+      end
+
+      assert_change_back_refused(cause_id, "Checkout's structure can't be matched to its retirement, so the retirement can't be changed back")
     end
 
     should "refuse a retirement written before retirements named their structure, when the withdrawal before it came from elsewhere" do
