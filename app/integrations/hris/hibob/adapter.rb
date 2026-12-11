@@ -80,7 +80,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     placed_values(field_id, kind:, alongside:).map { |_, person_id, value| [ person_id, value ] }
   end
 
-  # Fetches all employees from HiBob, handling pagination.
+  # Fetches every employee from HiBob, inactive ones included, in one response.
   #
   # @return [Array<Hash>] raw employee hashes
   def fetch_employees

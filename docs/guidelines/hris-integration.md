@@ -249,7 +249,7 @@ setup do
   @client.instance_variable_set(:@connection, stubbed)
 end
 
-should "fetch all pages" do
+should "fetch every employee in one response" do
   @stubs.post("/v1/people/search") { [200, {}, fixture_hash] }
   employees = @client.search_people
   @stubs.verify_stubbed_calls
