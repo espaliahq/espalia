@@ -130,7 +130,7 @@ Each section names the writers the run saw and recommends one of two things: **k
 | `slack_credentials`, `slack_team_id` | `Tenant#connect_slack!`, `#disconnect_slack!` |
 | `feedback_exchange_*`, `inbound_key_id`, `previous_inbound_key_id` | `Tenant#update_feedback_exchange!`, `#disconnect_feedback_exchange!` |
 | `ai_config`, `ai_credentials`, `settings` | `Tenant#update_ai_model!`, `#remove_ai_api_key!` |
-| `org_graph_config` | `UpdateStalenessThreshold`; `TenantSettings::CommandHandler`, which removes the retired retention keys |
+| `org_graph_config` | `Operations::OrgGraph::UpdateStalenessThreshold`; `TenantSettings::CommandHandler`, which deletes the retired retention keys |
 | `time_zone` | `SetTimeZone` |
 | `theme`, `custom_theme`, `settings` | `UpdateTheme` |
 | `comparison_config` | `UpdateComparisons` |
