@@ -4,8 +4,7 @@
 # tenant may choose, and turning the structure aggregate's refusals into
 # parameter errors.
 module Operations::OrgGraph::SourceSupport
-  # Matched by exact class: a subclass, such as FrozenError, is a bug, and its
-  # message may carry a record.
+  # Exact classes only: a subclass such as FrozenError is a bug, and may carry a record.
   REFUSALS = [ *::OrgGraph::StructureAggregate::REFUSALS, ::OrgGraph::ProviderRefused ].freeze
 
   # Rescues exactly the classes in REFUSALS, for a `rescue` clause.
