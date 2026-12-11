@@ -730,7 +730,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
     end
 
-    should "refuse a retirement whose member an HRIS shows back before a leaving dated after the retirement" do
+    should "refuse a retirement whose member's return is dated before a leaving that comes after the retirement" do
       cause_id = retirement_cause(@checkout)
       as_tenant do
         @ada.update_columns(external_id: "ada-7", hris_source: "hibob")
