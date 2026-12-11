@@ -440,33 +440,46 @@ back reverses the cause in every unit it touched, so the sidebar (5.4) must say 
 inverses share one new cause, so the change-back reads as one entry too.
 
 **A retirement changes back whole** ([#496](https://github.com/espaliahq/espalia/issues/496)).
-A unit can't retire while it has live sub-units, so its group holds the unit, the
-withdrawal of any structure of its own, and the memberships the retirement ended. Changing
-the group back writes `UnitReinstated` for each unit, parents first, beneath the same parent
-with the same type and owners, from the retirement's date, so the unit reads as never
-retired. It declares the withdrawn structure again with the same type ids, then the members
-come back on their earlier terms. `UnitRetired` names the withdrawal it made
-(`withdrawal_id`), and only that structure comes back: one withdrawn by a change of its own
-stays withdrawn. A retirement written before it named one takes the withdrawal just before
-it only when both share a cause, and is refused when they don't. The change back needs the
-right to place a unit beneath the parent, and to the structure when one comes back, each
-read again under the lock. It is refused for a retirement through a succession, whose
-successors carry on; for one an HRIS supplied, or a member an HRIS supplies, named; for a
-unit whose type an HRIS supplies now, or whose parent's structure no longer holds its type;
-for a parent that gave up its structure with a unit retired beneath it in the same change;
-while the parent is still retired; while anyone whose membership the request ended was
-away on any day since it ended, even if they have returned, as bringing them back would
-cover those days; and while the history or the structure is rebuilt, as a withdrawal's
-change back is. No part of the retirement can be changed back alone, and nor
-can any other change the same request made to the retired unit, such as renaming it before
-it retired: those come back only with the whole change, as does a unit moved out from under
-it. A change the request made to another unit, such as a rename in the same plan, can be
-changed back alone, unless the request also declared or withdrew any unit's structure
-besides the retirement's own, or moved a unit between structures. With the whole change it
-goes back as it would alone, newest first after the retirement, needing the same rights;
-one already changed back alone is passed over, and one that can't be changed back refuses
-the whole change, named. The change back runs through `org_graph_change_back_group` with
-the retirement's cause; no web screen reaches a retired unit's activity yet.
+A unit can't retire while it has live sub-units. Its group holds the unit, the withdrawal of
+any structure of its own, and the memberships the retirement ended.
+
+Changing the group back writes `UnitReinstated` for each unit, parents first. Each comes back
+beneath the same parent, with the same type and owners, from the retirement's date, so it
+reads as never retired. The withdrawn structure is declared again with the same type ids.
+Then the members come back on their earlier terms.
+
+`UnitRetired` names the withdrawal it made (`withdrawal_id`), and only that structure comes
+back. A structure withdrawn by a change of its own stays withdrawn. A retirement written
+before retirements named their withdrawal takes the one just before it, but only when both
+share a cause. Otherwise it is refused.
+
+The change back needs the right to place a unit beneath the parent. It also needs the right
+to the structure when one comes back. Both are read again under the lock.
+
+It is refused:
+
+- for a retirement through a succession, whose successors carry on;
+- for one an HRIS supplied, or a member an HRIS supplies, named;
+- for a unit whose type an HRIS supplies now, or whose parent's structure no longer holds its type;
+- for a parent that gave up its structure with a unit retired beneath it in the same change;
+- while the parent is still retired;
+- while anyone whose membership the request ended was away on any day since, even after a
+  return, as bringing them back would cover those days;
+- while the history or the structure is rebuilt, as a withdrawal's change back is.
+
+No part of the retirement can be changed back alone. Nor can any other change the same
+request made to the retired unit, such as renaming it before it retired. Those come back only
+with the whole change, as does a unit moved out from under it.
+
+A change the request made to another unit, such as a rename in the same plan, can be changed
+back alone. The exception is a request that also declared or withdrew another structure, or
+moved a unit between structures. With the whole change, each such change goes back as it
+would alone, newest first after the retirement, and needs the same rights. One already
+changed back alone is passed over, unless that change back was itself changed back since. One
+that can't be changed back refuses the whole change, named.
+
+The change back runs through `org_graph_change_back_group` with the retirement's cause. No
+web screen reaches a retired unit's activity yet.
 
 Every write to a stream holds a lock on it until its transaction ends: the person's stream
 for a membership, the tenant's structure stream for the rest. A change-back takes those
