@@ -126,6 +126,19 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         ActsAsTenant.without_tenant { HrisSyncIssue.where(kind: "refused_field").pluck(:tenant_id, :setting).sort }
     end
 
+    should "write no level or fact from a refused field the base request returns anyway" do
+      @fields << { "id" => "type", "categoryId" => "payroll", "name" => "Employment type", "jsonPath" => "payroll.employment.type", "type" => "list" }
+      @tenant.update_hris!(settings: { level_field_id: "payroll.employment.type" })
+      @handler.set_fact_provider("cost_centre", "hibob", fields: { cost_centre: "payroll.employment.type" }, effective_on: Date.current)
+      @recorded = org_graph_events.size
+
+      sync_on_stubbed_http(@fields, @searches)
+
+      recorded = new_events.grep(OrgGraph::Events::PersonRecorded)
+      assert_not_empty recorded
+      assert_equal [ nil ], recorded.map { it.data.values_at(:level, :cost_centre).uniq }.flatten.uniq
+    end
+
     should "keep the issues it found when a later field list can't be read" do
       @tenant.update_hris!(settings: { level_field_id: "payroll.salary.base" })
       sync_on_stubbed_http(@fields, @searches)

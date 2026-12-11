@@ -263,7 +263,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     claims = Hris::Hibob::EmailClaims.new.preload([ *emails, *rows.values.map(&:email) ])
     adoptable = Person.where(forgotten_at: nil, external_id: nil, email: emails).index_by(&:id)
     employees.each do |raw_employee|
-      mapper = Hris::Hibob::ResponseMapper.new(raw_employee, level_field_id: config.level_field_id, mapped_fields:)
+      mapper = Hris::Hibob::ResponseMapper.new(raw_employee, **asked_fields)
       # Dev-only PII guard — pass-through outside development.
       attrs = Hris::DevNameWhimsifier.call(mapper.call)
       person = upsert_person(attrs, result, claims:, rows:, adoptable:, write:, projected:, started_on: mapper.org_graph_facts[:started_on])
@@ -390,15 +390,19 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   def client
     @client ||= begin
       creds = tenant.hris_secrets
-      Hris::Hibob::Client.new(
-        service_user_id: creds.service_user_id,
-        api_token: creds.api_token,
-        level_field_id: (config.level_field_id if field_check.passes?(config.level_field_id)),
-        mapped_fields: mapped_fields.select { |_, field_id| field_check.passes?(field_id) },
-        structure_fields: checked_levels.map(&:provider_field)
-      )
+      @asked_fields = { level_field_id: (config.level_field_id if field_check.passes?(config.level_field_id)),
+                        mapped_fields: mapped_fields.select { |_, field_id| field_check.passes?(field_id) } }
+      Hris::Hibob::Client.new(service_user_id: creds.service_user_id, api_token: creds.api_token, **@asked_fields,
+                              structure_fields: checked_levels.map(&:provider_field))
     end
   end
+
+  # The level and fact fields {#client} asked for. The base request can return
+  # a field the check refused, so the mapper reads only these. A client handed
+  # in from outside was asked for the stored fields as they stand.
+  #
+  # @return [Hash{Symbol => Object}]
+  def asked_fields = @asked_fields || { level_field_id: config.level_field_id, mapped_fields: }
 
   # The field list needs no stored field, so it is read before {#client} is
   # built, which waits on its check.
