@@ -720,6 +720,30 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
     end
 
+    should "bring back a member who left the day after the retirement and returned the same day, as no day was lost" do
+      cause_id = retirement_cause(@checkout)
+      mark_left(@ada, on: @retired_on + 1)
+      as_tenant { marking.mark_returned(@ada.id, effective_on: @retired_on + 1) }
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+
+      assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+    end
+
+    should "refuse a retirement whose member an HRIS shows back before a leaving dated after the retirement" do
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        @ada.update_columns(external_id: "ada-7", hris_source: "hibob")
+        @system.set_fact_provider("employment_status", "hibob", effective_on: @start)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @today, employment_status: "left", left_on: @today + 5)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @today, employment_status: "employed")
+      end
+
+      assert_equal [ [ "left", @today + 5 ], [ "employed", @today ] ],
+                   as_tenant { OrgGraph::Repository.new.employment_statuses(@ada.id).last(2) }
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
     should "refuse a retirement whose member returned two days after it, as they were away the day after" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on - 2)
