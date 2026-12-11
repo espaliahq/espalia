@@ -22,9 +22,9 @@ class Views::Tenant::OrgGraph::ShowViewTest < ActiveSupport::TestCase
     def view_template = p(id: "comparison-bar") { "Since 1 Oct" }
   end
 
-  StubViewer = Struct.new(:admin, :editor) do
+  StubViewer = Struct.new(:admin, :editor, :settings) do
     def admin? = admin
-    def settings? = admin
+    def settings? = settings.nil? ? admin : settings
     def editor? = editor
     def person?(_person) = editor
   end
@@ -60,8 +60,9 @@ class Views::Tenant::OrgGraph::ShowViewTest < ActiveSupport::TestCase
     end
   end
 
-  should "offer Settings to an admin only" do
+  should "offer Settings to whoever may open it" do
     assert render_page.at_xpath("//a[normalize-space()='Settings']")
+    assert render_page(viewer: StubViewer.new(false, true, true)).at_xpath("//a[normalize-space()='Settings']")
     assert_nil render_page(viewer: StubViewer.new(false, false)).at_xpath("//a[normalize-space()='Settings']")
   end
 
