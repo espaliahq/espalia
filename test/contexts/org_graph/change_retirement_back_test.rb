@@ -654,7 +654,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
 
     should "refuse a retirement whose member has left since, even once they have returned, as they were away in between" do
       cause_id = retirement_cause(@checkout)
-      mark_left(@ada, on: @retired_on + 1)
+      mark_left(@ada, on: @retired_on)
       as_tenant { marking.mark_returned(@ada.id, effective_on: @today) }
 
       assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
