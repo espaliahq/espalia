@@ -4,6 +4,8 @@ require "test_helper"
 require "fugit"
 
 class OrgGraph::PersonDevelopmentDailySweepJobTest < ActiveSupport::TestCase
+  include ActiveJob::TestHelper
+
   setup do
     @tenant = create(:tenant, person_development_fed_at: Time.current)
     @people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
@@ -51,6 +53,26 @@ class OrgGraph::PersonDevelopmentDailySweepJobTest < ActiveSupport::TestCase
     end
   ensure
     cutover&.close
+  end
+
+  should "try again to record each person whose recording gave up, in any tenant" do
+    other = create(:tenant)
+    stranded = ActsAsTenant.with_tenant(other) { create(:person, tenant: other) }
+    ActsAsTenant.with_tenant(other) { HrisSyncIssue.record_unrecorded_person(person_id: stranded.id) }
+
+    assert_enqueued_with(job: OrgGraph::RecordSignedInPersonJob, args: [ other, stranded.id ]) do
+      OrgGraph::PersonDevelopmentDailySweepJob.perform_now
+    end
+  end
+
+  should "sweep every tenant even when trying again to record someone fails" do
+    ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.record_unrecorded_person(person_id: @ada.id) }
+
+    OrgGraph::RecordSignedInPersonJob.stub(:perform_later, ->(*) { raise ActiveJob::EnqueueError, "queue down" }) do
+      travel_to(Date.current + 10) do
+        assert_equal({ @tenant.id => { record_manager: 1 } }, OrgGraph::PersonDevelopmentDailySweepJob.perform_now)
+      end
+    end
   end
 
   should "run every day in production" do

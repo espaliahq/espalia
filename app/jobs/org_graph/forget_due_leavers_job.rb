@@ -27,7 +27,8 @@ class OrgGraph::ForgetDueLeaversJob < ApplicationJob
   def forget_in(tenant)
     report = OrgGraph::Forgetting.new(tenant).forget_due(scheduled: true)
     Rails.logger.info("[OrgGraph::Forgetting] scheduled tenant=#{tenant.id} reason=retention " \
-                      "count=#{report.count} held_back=#{report.held_back} person_ids=#{report.person_ids.join(',')}")
+                      "count=#{report.count} held_back=#{report.held_back} skipped=#{report.skipped} " \
+                      "person_ids=#{report.person_ids.join(',')}")
     report_held_back(tenant, report.held_back) if report.held_back.positive?
     ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.check_no_admin }
   rescue => e

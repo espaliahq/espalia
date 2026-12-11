@@ -3,7 +3,7 @@
 # Something an admin should settle that Espalia would not write itself, kept
 # until it no longer stands.
 #
-# Two kinds:
+# Its kinds:
 # - +in_structure+: the HRIS places a unit inside a unit's own structure
 #   ([#494](https://github.com/espaliahq/espalia/issues/494)), whose types aren't the HRIS's to use, so {Hris::LevelMirror}
 #   leaves the unit where it was and records why. The sync owns these rows.
@@ -13,6 +13,12 @@
 # - +no_admin+: the tenant has members and none is an admitted admin, so no
 #   one can manage it. It names nothing, one row per tenant, and stands until
 #   an admitted admin exists again ({.check_no_admin}).
+# - +unrecorded_person+: a first sign-in created a person while a rebuild
+#   kept the Org Graph from recording them, and an hour of tries failed
+#   ({OrgGraph::RecordSignedInPersonJob}). It names the person by id. It marks
+#   a gap that heals itself: the daily sweep tries again, and the row goes once
+#   that job records them, or the next try after the tenant's people go back
+#   to the HRIS.
 # Nothing projects these rows.
 #
 class HrisSyncIssue < ApplicationRecord
@@ -20,7 +26,7 @@ class HrisSyncIssue < ApplicationRecord
 
   belongs_to :tenant
 
-  KINDS = %w[in_structure login_address no_admin].freeze
+  KINDS = %w[in_structure login_address no_admin unrecorded_person].freeze
 
   # An issue with the units it names, loaded for display.
   Row = Data.define(:issue, :unit, :parent, :structure_unit)
@@ -41,6 +47,7 @@ class HrisSyncIssue < ApplicationRecord
   validates :kind, inclusion: { in: KINDS }
   validates :unit_id, presence: true, if: -> { kind == "in_structure" }
   validates :user_id, :person_id, presence: true, if: -> { kind == "login_address" }
+  validates :person_id, presence: true, if: -> { kind == "unrecorded_person" }
 
   # Reported to the error tracker, handled, when a tenant is first found with
   # no admitted admin. It carries no one's name; the report adds the tenant id.
@@ -112,6 +119,24 @@ class HrisSyncIssue < ApplicationRecord
     issue = find_or_initialize_by(kind: "login_address", user_id:)
     issue.first_seen_on = today if issue.new_record? || issue.person_id != person_id
     issue.update!(person_id:, provider:, last_seen_on: today)
+  end
+
+  # Records, or sees again, a person the Org Graph never recorded.
+  #
+  # @param person_id [String]
+  # @param today [Date]
+  # @return [void]
+  def self.record_unrecorded_person(person_id:, today: ActsAsTenant.current_tenant.today)
+    issue = find_or_initialize_by(kind: "unrecorded_person", person_id:)
+    issue.first_seen_on ||= today
+    issue.update!(provider: "espalia", last_seen_on: today)
+  end
+
+  # @param person_id [String] a person the Org Graph has now recorded, or one
+  #   it will not record because the tenant's people went back to the HRIS
+  # @return [void]
+  def self.remove_unrecorded_person(person_id)
+    where(kind: "unrecorded_person", person_id:).delete_all
   end
 
   # Removes the login_address issues naming a person or a login, in every
