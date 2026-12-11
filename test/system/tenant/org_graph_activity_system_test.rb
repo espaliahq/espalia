@@ -49,6 +49,24 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
     end
   end
 
+  def retire_payments
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .set_membership(@org[:ada].id, @org[:payments], provider: "espalia", effective_on: "2026-02-01", allocation: 0.5)
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: "retire-payments")
+                                       .retire_unit(@org[:payments], effective_on: "2026-03-01")
+    end
+  end
+
+  # A retired unit can't be opened here, so it comes back as it would over MCP.
+  def change_payments_back
+    ActsAsTenant.with_tenant(@tenant) do
+      admin = TenantUser.find_by!(user: @admin_user)
+      OrgGraph::ChangeBackHandler.new(actor: AuthorizationContext.new(user: @admin_user, tenant_user: admin, person: nil))
+                                 .change_back_group("retire-payments")
+    end
+  end
+
   context "at desktop width" do
     setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
 
@@ -86,6 +104,17 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       within("#unit-#{@org[:platform]}") { assert_no_text "Cyril Moss" }
       visit tenant_org_graph_path(unit: @org[:payments])
       within("#unit-#{@org[:payments]}") { assert_text "Dot Fennick" }
+    end
+
+    should "show a unit brought back with its members, and say so in its activity" do
+      retire_payments
+      change_payments_back
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:payments])
+
+      within("#unit-#{@org[:payments]}") { assert_text "Ada Quill" }
+      within(SIDEBAR) { assert_text "brought the unit back" }
+      screenshot("unit_brought_back")
     end
 
     should "show a reporting-line change in full to an admin, and only that it happened to the owner" do
@@ -230,6 +259,20 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
       click_selector_with_js_fallback(change_back_button("entry_id", brook_added.id), expect_text: "Changed back.")
       within(SIDEBAR) { assert_text "Removed Brook Tamsin" }
+    end
+
+    should "show a unit brought back, and say so in the panel, with no sideways scroll" do
+      retire_payments
+      change_payments_back
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:payments])
+      assert_selector "#unit-#{@org[:payments]}", text: "Ada Quill"
+      assert_no_sideways_overflow
+
+      toggle_activity_panel
+      assert_selector SIDEBAR, visible: true, text: "brought the unit back"
+      screenshot("unit_brought_back_phone")
+      assert_no_sideways_overflow
     end
 
     should "close the panel once a unit is chosen from the page" do

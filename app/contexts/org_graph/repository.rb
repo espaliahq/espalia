@@ -9,6 +9,9 @@
 class OrgGraph::Repository
   STREAM_LOCK_KEY = "hashtextextended(?, 0)"
   private_constant :STREAM_LOCK_KEY
+  STATUS_EVENTS = [ OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonJoined,
+                    OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned, OrgGraph::Events::StartDateChanged ].freeze
+  private_constant :STATUS_EVENTS
 
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
   # @param structure_cache [OrgGraph::StructureCache] defaults to the process's cache
@@ -33,6 +36,26 @@ class OrgGraph::Repository
     with_locked_stream(EventStreamNaming.person_stream(person_id), cause_id, sharing:) do |stream|
       @repository.with_aggregate(OrgGraph::PersonAggregate.new, stream) do |person|
         person.within_plan(plan, &block)
+      end
+    end
+  end
+
+  # Each employment status a person's stream records, oldest first, with its
+  # event's date: the first day employed for a joining or return, the last for
+  # a leaving. The status a person was first recorded with carries only a
+  # leaving date, so nil for any other. A leaving recorded without one holds the day before the event's own
+  # date, as the history counts it left from that date. A start date correction reads as "started", with its new date.
+  #
+  # @param person_id [String] UUID of the person
+  # @return [Array<Array(String, (Date, nil))>] [employment_status or "started", date or nil] pairs
+  def employment_statuses(person_id)
+    @event_store.read.stream(EventStreamNaming.person_stream(person_id)).of_type(STATUS_EVENTS).map do |event|
+      data = event.data
+      case event
+      when OrgGraph::Events::PersonRecorded then [ data[:employment_status], recorded_status_date(data) ]
+      when OrgGraph::Events::PersonLeft then [ "left", data[:effective_on].to_date ]
+      when OrgGraph::Events::StartDateChanged then [ "started", data[:started_on]&.to_date ]
+      else [ "employed", data[:effective_on].to_date ]
       end
     end
   end
@@ -128,6 +151,12 @@ class OrgGraph::Repository
   end
 
   private
+
+  def recorded_status_date(data)
+    return data[:left_on].to_date if data[:left_on]
+
+    data[:effective_on]&.to_date&.-(1) if data[:employment_status] == "left"
+  end
 
   attr_reader :structure_cache
 

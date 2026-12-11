@@ -81,6 +81,33 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     assert_not ended.reload.changed_back?
   end
 
+  should "refuse a change to a unit retired since, on the page and in the write, and write nothing" do
+    as_tenant { @structure.rename_unit(@payments, "Payments Core", effective_on: "2026-02-01") }
+    renamed = latest(@payments)
+    as_tenant { @structure.retire_unit(@payments, effective_on: "2026-02-01") }
+    refusal = "Payments Core is retired, so change its retirement back first"
+
+    assert_equal refusal, as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).refusal(renamed) }
+    assert_raises(RuntimeError, match: refusal) { change_back(renamed) }
+    assert_not renamed.reload.changed_back?
+    assert_equal "UnitRetired", latest(@payments).event_type
+  end
+
+  should "refuse a move back beneath a parent retired since, on the page and in the write, naming the parent" do
+    as_tenant do
+      @structure.move_unit(@payments, @engineering, effective_on: "2026-02-01")
+      @structure.move_unit(@payments, nil, effective_on: "2026-02-01")
+    end
+    moved_out = latest(@payments)
+    as_tenant { @structure.retire_unit(@engineering, effective_on: "2026-02-01") }
+    refusal = "Engineering is retired, so change its retirement back first"
+
+    assert_equal refusal, as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).refusal(moved_out) }
+    assert_raises(RuntimeError, match: refusal) { change_back(moved_out) }
+    assert_not moved_out.reload.changed_back?
+    assert_nil as_tenant { OrgUnit.find(@payments) }.parent_id
+  end
+
   should "restore a membership's earlier terms, or the membership itself once ended" do
     as_tenant do
       @handler.set_membership(@ada.id, @payments, **ESPALIA, allocation: 1.0)
@@ -217,7 +244,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       @handler.set_membership(@ada.id, hibob_unit, provider: "hibob", effective_on: "2026-02-01")
     end
 
-    assert_raises(RuntimeError, match: "hibob supplies this") { change_back(latest(hibob_unit)) }
+    assert_raises(RuntimeError, match: "#{HrisConfig.provider_label('hibob')} supplies this") { change_back(latest(hibob_unit)) }
     assert membership(@ada, hibob_unit)
   end
 
@@ -328,7 +355,9 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
         )
       end
 
-      assert_raises(RuntimeError, match: "can't be changed back") { change_back_group("approval-1") }
+      assert_raises(RuntimeError, match: "Payments was retired through a succession, so it can't come back") do
+        change_back_group("approval-1")
+      end
       assert membership(@ada, billing)
       assert_not(as_tenant { OrgUnitActivity.caused_by("approval-1").any?(&:changed_back?) })
     end

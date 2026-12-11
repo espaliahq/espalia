@@ -423,9 +423,10 @@ wherever the change itself would be. It is refused, too:
 
 - for a change another provider supplied, which belongs in that provider;
 - for a change already changed back;
+- for a change to a unit retired since, or a move back beneath a parent retired since, which asks for that retirement to be changed back first, naming the unit;
 - for one a later change to the same fact has overtaken, in any unit it touched, so a
   correction never silently undoes someone else's;
-- for creating, retiring or succeeding a unit, which reshape the structure rather than
+- for creating or succeeding a unit, which reshape the structure rather than
   change one fact.
 - when the aggregate would write something else, such as ending a moved membership
   because the person has since left.
@@ -438,6 +439,51 @@ and writes nothing. Once one part has been changed back alone, the rest go back 
 at a time. A unit's feed shows only that unit's parts of a cause, but changing the group
 back reverses the cause in every unit it touched, so the sidebar (5.4) must say so. An approved succession is always refused, since it retires a unit. The
 inverses share one new cause, so the change-back reads as one entry too.
+
+**A retirement changes back whole** ([#496](https://github.com/espaliahq/espalia/issues/496)).
+A unit can't retire while it has live sub-units. Its group holds the unit, the withdrawal of
+any structure of its own, and the memberships the retirement ended.
+
+Changing the group back writes `UnitReinstated` for each unit, parents first. Each comes back
+beneath the same parent, with the same type and owners, from the retirement's date, so it
+reads as never retired. The withdrawn structure is declared again with the same type ids.
+Then the members come back on their earlier terms.
+
+`UnitRetired` names the withdrawal it made (`withdrawal_id`), and only that structure comes
+back. A structure withdrawn by a change of its own stays withdrawn. A retirement written
+before retirements named their withdrawal can't tell its own from one made apart from it, so
+it is refused when its unit's structure was withdrawn just before it.
+
+The change back needs the right to place a unit beneath the parent. It also needs the right
+to the structure when one comes back. Both are read again under the lock.
+
+It is refused:
+
+- for a retirement through a succession, whose successors carry on;
+- for one an HRIS supplied, or a member an HRIS supplies, named;
+- for a unit whose type an HRIS has supplied on any day since its retirement, even one handed
+  back since, or whose type was removed on any day since, or whose parent's structure no longer
+  holds its type;
+- for a parent that gave up its structure with a unit retired beneath it in the same change;
+- while the parent is still retired;
+- while a unit the request moved would go back beneath a parent retired apart from it since, named;
+- while anyone whose membership the request ended was away on any day after it ended, even
+  after a return, as bringing them back would cover those days;
+- while the history or the structure is rebuilt, as a withdrawal's change back is.
+
+No part of the retirement can be changed back alone. Nor can any other change the same
+request made to the retired unit, such as renaming it before it retired. Those come back only
+with the whole change, as does a unit moved out from under it.
+
+A change the request made to another unit, such as a rename in the same plan, can be changed
+back alone. With the whole change, each of those goes back as it would alone, newest first
+after the retirement, and needs the same rights. A request that also declared or withdrew
+another structure, or moved a unit between structures, is refused whole. One already changed
+back alone is passed over, unless that change back was itself changed back since. One that
+can't be changed back refuses the whole change, named.
+
+The change back runs through `org_graph_change_back_group` with the retirement's cause. No
+web screen reaches a retired unit's activity yet.
 
 Every write to a stream holds a lock on it until its transaction ends: the person's stream
 for a membership, the tenant's structure stream for the rest. A change-back takes those

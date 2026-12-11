@@ -84,6 +84,24 @@ class OrgGraph::StructureCommandHandler
     end
   end
 
+  # Needs the right to place the unit beneath its parent, and to its own
+  # structure when one comes back.
+  #
+  # @see OrgGraph::StructureAggregate#change_retirement_back
+  # @raise [ProjectionVersion::Rebuilding] while the history or the structure is rebuilt
+  def change_retirement_back(unit_id, **options)
+    check = lambda do
+      authorize_new_unit!((unit_for(unit_id) or raise "Unit not found").parent_id)
+      authorize_structure_of!(unit_id) if options[:withdrawal_id]
+    end
+    unless_kinds_rebuilding do
+      check.call
+      with_structure_checked(OrgGraph::PlanReference.new, check, grouped: true) do |structure|
+        structure.change_retirement_back(unit_id, **attributed(options, :reinstated_by_id))
+      end
+    end
+  end
+
   # @see OrgGraph::StructureAggregate#add_level
   # @raise [ProjectionVersion::Rebuilding] while the history or the structure is rebuilt
   def add_level(level_id, name, **options)

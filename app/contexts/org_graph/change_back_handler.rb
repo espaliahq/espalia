@@ -18,8 +18,12 @@ class OrgGraph::ChangeBackHandler
   ESPALIA = OrgGraph::StructureAggregate::ESPALIA
   WHOLE_STRUCTURE = "This came with a change to a unit's own structure, so change the whole change back"
   WHOLE_MOVE = "This came with a move between structures, so change the whole change back"
+  WHOLE_RETIREMENT = "This came with a unit's retirement, so change the whole change back"
   GRANT = "Who may edit the Org Graph changes in its settings, not here"
   STATUS = "Mark them as left or returned again instead"
+  NOT_NOW = "This can't be changed back right now"
+  # Matched by exact class, so a bug that subclasses one still raises.
+  UNREADABLE = [ RubyEventStore::EventNotFound, KeyError ].freeze
 
   # @param actor [AuthorizationContext, Object] as for {OrgGraph::CommandHandler}
   # @param repository [OrgGraph::Repository]
@@ -55,12 +59,14 @@ class OrgGraph::ChangeBackHandler
   # Why {#change_back} would refuse the entry, read without taking a lock or
   # writing, so a screen offers the button only where it would work. A refusal
   # that depends on the write itself, such as a person who has since left,
-  # still surfaces only from {#change_back}.
+  # still surfaces only from {#change_back}; a retirement's request checks
+  # for one here too. What it reads of the entry's whole cause is kept for
+  # the handler's life, which is one page.
   #
   # @param entry [OrgUnitActivity]
   # @return [String, nil] the reason, or nil when it can be changed back
   def refusal(entry)
-    refusal_for(OrgUnitActivity.where(event_id: entry.event_id).to_a)
+    previewing { reading_causes { refusal_for(OrgUnitActivity.where(event_id: entry.event_id).to_a) } }
   end
 
   # As {#refusal}, for {#change_back_group}.
@@ -68,17 +74,46 @@ class OrgGraph::ChangeBackHandler
   # @param cause_id [String]
   # @return [String, nil]
   def group_refusal(cause_id)
-    refusal_for(OrgUnitActivity.caused_by(cause_id).to_a, apart_from: cause_id)
+    previewing { refusal_for(OrgUnitActivity.caused_by(cause_id).to_a, apart_from: cause_id) }
   end
 
   private
 
+  # A page fails closed: a fault in a check refuses the button, where a write raises it.
+  def previewing
+    outer, @previewing = @previewing, true
+    yield
+  ensure
+    @previewing = outer
+  end
+
+  # Every part of a retirement asks about its whole cause, so a page answers each once; a write decides under its locks.
+  def reading_causes
+    outer, @reading_causes = @reading_causes, true
+    yield
+  ensure
+    @reading_causes = outer
+  end
+
+  def cause_refusal(cause_id)
+    fresh = -> { refusal_for(OrgUnitActivity.caused_by(cause_id).to_a, apart_from: cause_id) }
+    return fresh.call unless @reading_causes
+
+    (@cause_refusals ||= {}).fetch(cause_id) { @cause_refusals[cause_id] = fresh.call }
+  end
+
   def refusal_for(entries, apart_from: nil)
+    entries = still_due(entries, apart_from:)
     ensure_reversible!(entries, apart_from:)
     reading { inverted(entries).each { authorize_inverse!(it) } }
     nil
   rescue Refused, RuntimeError => e
     e.message
+  rescue *UNREADABLE => e
+    raise unless @previewing && UNREADABLE.include?(e.class)
+
+    Rails.error.report(e, handled: true)
+    NOT_NOW
   end
 
   # The check the handler behind each undo_* makes.
@@ -93,19 +128,24 @@ class OrgGraph::ChangeBackHandler
       authorize_move_back_across!(entry) if across?(entry)
     when "UnitKindChanged" then authorize_unit_kind!(entry.unit_id, loaded_structure.structure_left_by(entry.unit_id))
     when "TaxonomyDefined" then authorize_structure_of!(entry.unit_id)
+    when "UnitRetired"
+      authorize_new_unit!((unit_for(entry.unit_id) or raise "Unit not found").parent_id)
+      authorize_structure_of!(entry.unit_id) if withdrawal_of(entry)
     else authorize_unit!(entry.unit_id)
     end
   end
 
   def reverse(effective_on:, apart_from: nil, inverse_cause: nil, &rows)
+    @cause_refusals = nil
     ActiveRecord::Base.transaction do
       held = lock(rows.call)
-      entries = rows.call.to_a
+      entries = still_due(rows.call.to_a, apart_from:)
       raise "This change is still being written; try again in a moment" unless streams(entries) <= held
       ensure_reversible!(entries, apart_from:)
       build_handlers(cause_id: inverse_cause)
       inverted(entries).each do |entry|
         options = { effective_on: (effective_on || entry.effective_on).to_s, changed_back_id: entry.event_id }
+        next undo_retirement(entry, options) if entry.event_type == "UnitRetired"
         next undo_structure(entry, options, entries) if entry.subject == "structure"
         next undo_move_across(entry, options, entries) if across?(entry)
 
@@ -115,13 +155,21 @@ class OrgGraph::ChangeBackHandler
     end
   end
 
-  # The entries whose inverse is issued directly: a structure's own or a move
-  # between structures, which sends the units it retyped back as well, or
-  # else each one.
+  # A retirement's units go first, each parent before its children, since each brings back its structure;
+  # a structure's own change or a move between structures sends back the units it retyped as well.
   def inverted(entries)
+    retirements = entries.select { it.event_type == "UnitRetired" }
+    if retirements.any?
+      return retirements.sort_by { depth(unit_for(it.unit_id)) } +
+             entries.reject { |entry| entry.event_type != "MembershipEnded" && retirements.any? { retired_with?(entry, it) } }
+                    .uniq(&:event_id)
+    end
+
     structure = entries.select { it.subject == "structure" }
     structure.presence || entries.select { across?(it) }.uniq(&:event_id).presence || entries.uniq(&:event_id)
   end
+
+  def depth(unit) = unit&.parent ? 1 + depth(unit.parent) : 0
 
   def across?(entry) = entry.event_type == "UnitMoved" && entry.after.to_h.key?("conversion")
 
@@ -172,22 +220,35 @@ class OrgGraph::ChangeBackHandler
     end
 
     causes = OrgUnitActivity.where(cause_id: entries.map(&:cause_id))
-    structure_causes = causes.where(subject: "structure").distinct.pluck(:cause_id)
     move_causes = causes.where(event_type: "UnitMoved").where("after ? 'conversion'").distinct.pluck(:cause_id)
     status_causes = causes.where(event_type: OrgUnitActivity::STATUSES).distinct.pluck(:cause_id)
+    retired_in_cause = causes.where(event_type: "UnitRetired").to_a
+    structure_causes = causes.where(subject: "structure").reject { |change| retired_in_cause.any? { retired_with?(change, it) } }
+                             .map(&:cause_id).uniq
+    retirements = entries.select { it.event_type == "UnitRetired" }
     structure = entries.find { it.subject == "structure" }
+    withdrawn = retirements.any? ? entries.select { it.subject == "structure" } : [ structure ]
     move = entries.find { across?(it) }
-    ensure_structure_reversible!(structure, entries, apart_from:) if structure
+    if retirements.any?
+      ensure_retirement_reversible!(retirements, entries, apart_from:)
+    elsif structure
+      ensure_structure_reversible!(structure, entries, apart_from:)
+    end
     ensure_move_reversible!(move, entries, apart_from:) if move && !structure
 
     entries.each do |entry|
+      if retirements.none? && retired_in_cause.any? { it.cause_id == entry.cause_id && touches?(entry, it.unit_id) }
+        raise whole_refusal(entry.cause_id, WHOLE_RETIREMENT)
+      end
+      retired = retired_since(entry, retirements)
+      raise retired_since_refusal(retired) if retired
       raise whole_structure_refusal(entry.cause_id) if !structure && structure_causes.include?(entry.cause_id)
       raise whole_refusal(entry.cause_id, WHOLE_MOVE) if !move && move_causes.include?(entry.cause_id)
       raise GRANT if entry.grant?
       raise STATUS if entry.status? || status_causes.include?(entry.cause_id)
-      raise "#{entry.event_type.titleize} can't be changed back" unless entry == structure || entry.reversible?
+      raise "#{entry.event_type.titleize} can't be changed back" unless withdrawn.include?(entry) || entry.reversible?
       raise "This change has already been changed back" if entry.changed_back?
-      raise "#{entry.provider} supplies this; change it there" unless (entry.provider || ESPALIA) == ESPALIA
+      raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
     end
     unless entries.all? { |entry| entry.latest?(apart_from:) }
       raise "A later change has replaced this one; change that back first"
@@ -195,6 +256,160 @@ class OrgGraph::ChangeBackHandler
     return unless entries.any? { |entry| moved_start_earlier?(entry) }
 
     raise "This moved the day they joined earlier, which can't be undone yet"
+  end
+
+  # A unit retired through a succession stays retired, as its successors carry on from it.
+  def ensure_retirement_reversible!(retirements, entries, apart_from:)
+    succeeded = retirements.find { it.after.to_h["succession_id"] }
+    raise "#{unit_name(unit_for(succeeded.unit_id))} was retired through a succession, so it can't come back" if succeeded
+    raise whole_refusal(retirements.first.cause_id, WHOLE_RETIREMENT) unless apart_from
+    retirements.each do |retirement|
+      parent = unit_for(retirement.unit_id)&.parent
+      next unless parent&.retired? && retirements.none? { it.unit_id == parent.id }
+
+      raise "#{parent.name} is retired too, so change its retirement back first"
+    end
+    retirements.each do |retirement|
+      next unless unit_for(retirement.unit_id)&.held_by_espalia?
+
+      refusal = loaded_structure.supplied_since_retirement_refusal(retirement.unit_id)
+      raise refusal if refusal
+    end
+    ensure_no_child_beneath_withdrawal!(retirements)
+    gone = entries.find { it.event_type == "MembershipEnded" && left_since?(it) }
+    raise left_since_refusal(gone, retirements) if gone
+    alongside(entries, retirements).each do |entry|
+      next if entry.reversible? && entry.subject != "structure" && !across?(entry)
+
+      raise "#{entry.event_type.titleize} for #{unit_name(unit_for(entry.unit_id))} came in the same change " \
+            "and can't be changed back, so neither can the retirement"
+    end
+    ensure_retirements_return!(retirements)
+  end
+
+  # Tries the write's own checks on a structure loaded for this alone; the trial is never stored.
+  def ensure_retirements_return!(retirements)
+    trial = @repository.load_structure
+    retirements.sort_by { depth(unit_for(it.unit_id)) }.each do |retirement|
+      next unless unit_for(retirement.unit_id)&.held_by_espalia?
+
+      withdrawal = withdrawal_of(retirement)
+      structure = withdrawal ? { levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id } : {}
+      trial.change_retirement_back(retirement.unit_id, effective_on: retirement.effective_on.to_s,
+                                                       changed_back_id: retirement.event_id, **structure)
+    end
+  rescue StandardError => e
+    raise e.message if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
+    # A failed statement has ended the page's snapshot; the feed retries it.
+    raise if !@previewing || e.is_a?(ActiveRecord::ActiveRecordError) || e.is_a?(ProjectionVersion::Rebuilding)
+
+    Rails.error.report(e, handled: true)
+    raise NOT_NOW
+  end
+
+  # The unit, or the parent a move would put it back beneath, retired since.
+  def retired_since(entry, retirements)
+    [ entry.unit_id, entry.before&.dig("parent_id") ].compact.uniq.filter_map { unit_for(it) }
+                                                       .find { |unit| unit.retired? && retirements.none? { it.unit_id == unit.id } }
+  end
+
+  def retired_since_refusal(unit) = "#{unit_name(unit)} is retired, so change its retirement back first"
+
+  # A change that can't come back while the unit stays retired.
+  def touches?(entry, unit_id) = entry.unit_id == unit_id || entry.before&.dig("parent_id") == unit_id
+
+  def alongside(entries, retirements) = entries.reject { |entry| retirements.any? { retired_with?(entry, it) } }
+
+  # A part changed back alone, and not redone since, is passed over.
+  def still_due(entries, apart_from:)
+    retirements = entries.select { it.event_type == "UnitRetired" }
+    return entries unless apart_from && retirements.any?
+
+    entries - alongside(entries, retirements).select { changed_back_still?(it) }
+  end
+
+  def changed_back_still?(entry)
+    entry.changed_back? && OrgUnitActivity.where(event_id: entry.changed_back_by_id).none?(&:changed_back?)
+  end
+
+  # A structure has to come back before the units retired beneath it can.
+  def ensure_no_child_beneath_withdrawal!(retirements)
+    retirements.each do |retirement|
+      next unless withdrawal_of(retirement)
+
+      child = retirements.find { unit_for(it.unit_id)&.parent_id == retirement.unit_id } or next
+      raise "#{unit_name(unit_for(retirement.unit_id))} gave up its structure with #{unit_name(unit_for(child.unit_id))} " \
+            "beneath it, so the two retirements can't be changed back yet"
+    end
+  end
+
+  # Bringing a membership back covers every day after its end, so it refuses while the person is still away, or
+  # was away on any of those days: back later than the day after both the end and their last day employed.
+  # A return dated on or before the leaving it follows leaves that leaving ahead, so it refuses too.
+  # A leaving or return after its own kind corrects its date, as in the aggregate, and a later leaving replaces
+  # a leaving its return came on or before, as in the history.
+  # A start date corrected, while employed, to later than the day after the end refuses: the history starts that spell on the corrected date.
+  def left_since?(entry)
+    ended_on = entry.effective_on.to_date
+    absences = []
+    status = corrected = nil
+    @repository.employment_statuses(entry.person_id).each do |to, on|
+      if to == "started"
+        corrected ||= status == "employed" && on && on > ended_on + 1
+        next
+      end
+
+      if to == "left"
+        absences.pop if status == "employed" && absences.last&.all? && absences.last[1] <= absences.last[0]
+        status == "left" ? absences.last[0] = on : absences << [ on, nil ]
+      elsif status == "left" || (status == "employed" && absences.last&.last)
+        absences.last[1] = on
+      end
+      status = to
+    end
+    corrected || absences.any? { |from, to| to.nil? || (from && to <= from) || (to > ended_on + 1 && (from.nil? || to > from + 1)) }
+  end
+
+  def left_since_refusal(entry, retirements)
+    unit = unit_name(unit_for(entry.unit_id))
+    taken = retirements.any? { retired_with?(entry, it) } ? "#{unit} lost in its retirement" : "this change took out of #{unit}"
+    "Someone #{taken} has left since, so the retirement can't be changed back"
+  end
+
+  def retired_with?(entry, retirement)
+    return true if entry == retirement
+    return false unless entry.unit_id == retirement.unit_id
+
+    entry.event_type == "MembershipEnded" || (entry.subject == "structure" && entry.event_id == withdrawal_of(retirement)&.event_id)
+  end
+
+  # A member an HRIS supplies comes back only through it.
+  def supplied_elsewhere(entry, retirement)
+    return "#{HrisConfig.provider_label(entry.provider)} supplies this; change it there" unless retirement && entry.person_id
+
+    "#{HrisConfig.provider_label(entry.provider)} supplies #{entry.person&.name || Person::FORMER_MEMBER}'s membership; " \
+      "change it there"
+  end
+
+  def withdrawal_of(retirement)
+    @withdrawals ||= {}
+    return @withdrawals[retirement.event_id] if @withdrawals.key?(retirement.event_id)
+
+    @withdrawals[retirement.event_id] = recorded_withdrawal(retirement)
+  end
+
+  # A retirement written before retirements named their structure can't tell its own withdrawal from one
+  # made apart from it just before, even under one request on one date, so changing it back is refused.
+  def recorded_withdrawal(retirement)
+    events = Rails.configuration.event_store.read
+    recorded = events.event(retirement.event_id).data
+    return recorded[:withdrawal_id] && events.event(recorded[:withdrawal_id]) if recorded.key?(:withdrawal_id)
+
+    previous = events.stream(EventStreamNaming.org_structure_stream).backward.from(retirement.event_id).limit(1).first
+    return unless previous.is_a?(OrgGraph::Events::TaxonomyDefined) && previous.data[:levels].empty? &&
+                  previous.data[:structure_unit_id] == retirement.unit_id
+
+    raise "#{unit_name(unit_for(retirement.unit_id))}'s structure can't be matched to its retirement, so the retirement can't be changed back"
   end
 
   # A unit's own structure changes back whole: its declaration or withdrawal
@@ -238,7 +453,7 @@ class OrgGraph::ChangeBackHandler
   # Sends the caller to the whole change, unless that is refused too.
   def whole_structure_refusal(cause_id) = whole_refusal(cause_id, WHOLE_STRUCTURE)
 
-  def whole_refusal(cause_id, refusal) = refusal_for(OrgUnitActivity.caused_by(cause_id).to_a, apart_from: cause_id) || refusal
+  def whole_refusal(cause_id, refusal) = cause_refusal(cause_id) || refusal
 
   # A set dated before the membership it changed gave that membership an
   # earlier start. No command withdraws those days
@@ -259,6 +474,13 @@ class OrgGraph::ChangeBackHandler
 
     levels = Rails.configuration.event_store.read.event(entry.event_id).data[:previous_levels]
     @structure.change_withdrawal_back(entry.unit_id, levels:, kinds:, **options)
+  end
+
+  # The unit comes back, with any structure it withdrew, before its members do.
+  def undo_retirement(entry, options)
+    withdrawal = withdrawal_of(entry)
+    structure = withdrawal ? { levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id } : {}
+    @structure.change_retirement_back(entry.unit_id, **structure, **options)
   end
 
   # Each unit that moved goes back to the type its own entry says it held.
