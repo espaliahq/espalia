@@ -70,6 +70,19 @@ class HrisLevelFieldSystemTest < ApplicationSystemTestCase
         assert_text "work.customColumns.column_grade" # the configuration summary
         screenshot("level_field_saved_#{viewport}")
       end
+
+      should "keep a stored field the sync leaves out, selected and marked so" do
+        salary = Hris::Field.new(id: "work.customColumns.column_test_id", name: "Salary", kind: :text, category: "payroll", field_type: "text")
+        with_catalogue([ salary, *FIELDS.drop(1) ]) do
+          open_connection_settings
+          picker = find(PICKER)
+          assert_equal "work.customColumns.column_test_id", picker.value
+          assert_equal [ "None", "Salary (left out by the sync)", "Department · list", "Grade · list" ],
+                       picker.all("option").map(&:text)
+          assert_no_sideways_overflow
+          screenshot("level_field_left_out_#{viewport}")
+        end
+      end
     end
   end
 

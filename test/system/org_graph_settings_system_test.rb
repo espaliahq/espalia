@@ -5,6 +5,7 @@ require "application_system_test_case"
 # The Org Graph settings screen (#126), a panel at a time, at both widths.
 class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
   CENTRE = Hris::Field.new(id: "work.customColumns.column_centre", name: "Cost centre code", kind: :text, category: "work", field_type: "text")
+  SALARY = Hris::Field.new(id: "payroll.salary.base", name: "Base salary", kind: :text, category: "payroll", field_type: "currency")
 
   # Answers as a connected HiBob would, so nothing here reaches a real HRIS.
   FakeAdapter = Struct.new(:values) do
@@ -14,7 +15,7 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
     include Hris::SelectableField
 
     def catalogue_id(field_id) = field_id
-    def field_catalogue = [ CENTRE ]
+    def field_catalogue = [ CENTRE, SALARY ]
     def read_field(_field_id, kind:, alongside: nil) = values
   end
 
@@ -134,6 +135,24 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
           click_button_with_js_fallback("org-graph-field-use-cost_centre", expect_text: "the HiBob field you chose")
           assert_selector "turbo-frame#org-graph-field-cost_centre[complete]", visible: :all
           within("#org-graph-fact-cost_centre") { assert_select "HRIS field for the cost centre", selected: "Cost centre code (in use)" }
+        end
+      end
+
+      should "keep a stored fact field the sync leaves out, selected and marked so" do
+        connect_hibob
+        ActsAsTenant.with_tenant(@tenant) do
+          OrgFactProvider.create!(fact: "cost_centre", provider: "hibob", effective_on: Date.current, fields: { "cost_centre" => SALARY.id })
+        end
+
+        Hris::BaseAdapter.stub(:for, FakeAdapter.new({})) do
+          visit tenant_org_graph_settings_path
+          assert_selector "turbo-frame#org-graph-field-cost_centre[complete]", visible: :all
+          within("#org-graph-fact-cost_centre") do
+            assert_select "HRIS field for the cost centre", selected: "Base salary (in use, left out by the sync)",
+                                                            options: [ "Choose a field", "Base salary (in use, left out by the sync)", "Cost centre code" ]
+          end
+          assert_no_sideways_overflow
+          screenshot("fact_field_left_out_#{viewport}")
         end
       end
 
