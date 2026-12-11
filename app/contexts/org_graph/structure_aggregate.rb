@@ -78,6 +78,7 @@ class OrgGraph::StructureAggregate
     @structure_timelines = {}
     @structure_levels = {}
     @structure_changed_on = {}
+    @withdrawals = {}
   end
 
   # Defines or redefines the tenant's taxonomy, top level first.
@@ -718,6 +719,8 @@ class OrgGraph::StructureAggregate
     unless linked == UNLINKED || linked == withdrawal_id
       raise "That isn't the structure #{unit.name}'s retirement withdrew"
     end
+    withdrawn = withdrawal_id && @withdrawals[withdrawal_id]
+    raise "That isn't a withdrawal of #{unit.name}'s structure" if withdrawal_id && withdrawn&.fetch(:unit_id) != unit.unit_id
 
     ensure_placeable!(unit.provider, unit.level_id, unit.parent_id, on:, unit_id: unit.unit_id)
     apply(OrgGraph::Events::UnitReinstated.new(data: {
@@ -726,7 +729,7 @@ class OrgGraph::StructureAggregate
     return unless withdrawal_id
 
     declare_withdrawn_again(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,
-                                          defined_by_id: reinstated_by_id, withdrawn_on: @structure_timelines.dig(unit.unit_id, -1, 0))
+                                          defined_by_id: reinstated_by_id, withdrawn_on: withdrawn.fetch(:on))
   end
 
   # States that the successors carry on from the predecessors: a split, a
@@ -831,6 +834,7 @@ class OrgGraph::StructureAggregate
     levels = event.data[:levels].map { |level| level.to_h.symbolize_keys }
     if (structure_unit_id = event.data[:structure_unit_id])
       define_declared_structure(structure_unit_id, levels, event.data[:effective_on])
+      @withdrawals[event.event_id] = { unit_id: structure_unit_id, on: event.data[:effective_on].to_s } if levels.empty?
     else
       define_top_structure(levels, event)
     end

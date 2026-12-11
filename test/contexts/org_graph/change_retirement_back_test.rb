@@ -90,6 +90,48 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_not as_tenant { OrgGraph::Repository.new.load_structure.unit(@checkout).retired }
   end
 
+  should "date a structure back from the withdrawal it names, not from the structure's last change" do
+    declare_group(@checkout)
+    as_tenant { @admin.withdraw_structure(@checkout, conversion: {}, effective_on: @start + 1) }
+    earlier = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    as_tenant do
+      @admin.declare_structure(@checkout, levels: [ { level_id: SecureRandom.uuid_v7, name: "Crew", parent_level_ids: [], top: true } ],
+                                           conversion: {}, effective_on: @start + 2)
+    end
+    tomorrow = @today + 1
+    unlinked { as_tenant { @system.retire_unit(@checkout, effective_on: tomorrow) } }
+    retirement_id = latest_retirement_id
+
+    assert_refused("A structure can't change after today. Date it today or earlier") do
+      change_back(@checkout, retirement_id, on: tomorrow, levels: earlier.data[:previous_levels], withdrawal_id: earlier.event_id)
+    end
+  end
+
+  should "refuse a withdrawal the structure never went through" do
+    declare_group(@checkout)
+    unlinked { as_tenant { @system.retire_unit(@checkout, effective_on: @retired_on) } }
+    retirement_id = latest_retirement_id
+    levels = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last.data[:previous_levels]
+
+    assert_refused("That isn't a withdrawal of Checkout's structure") do
+      change_back(@checkout, retirement_id, levels:, withdrawal_id: SecureRandom.uuid_v7)
+    end
+  end
+
+  should "refuse another unit's withdrawal" do
+    declare_group(@checkout)
+    hub = create_unit("Hub", @tribe)
+    declare_group(hub, level_id: SecureRandom.uuid_v7)
+    as_tenant { @admin.withdraw_structure(hub, conversion: {}, effective_on: @start + 1) }
+    other = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    unlinked { as_tenant { @system.retire_unit(@checkout, effective_on: @retired_on) } }
+    retirement_id = latest_retirement_id
+
+    assert_refused("That isn't a withdrawal of Checkout's structure") do
+      change_back(@checkout, retirement_id, levels: other.data[:previous_levels], withdrawal_id: other.event_id)
+    end
+  end
+
   should "still refuse to change a withdrawal back after today on its own" do
     declare_group(@checkout)
     as_tenant { @admin.withdraw_structure(@checkout, conversion: {}, effective_on: @today) }
