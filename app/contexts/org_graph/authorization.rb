@@ -22,11 +22,6 @@ module OrgGraph::Authorization
   # The actor for writes nobody makes in person.
   SYSTEM = Object.new.tap { |system| system.define_singleton_method(:inspect) { "OrgGraph::Authorization::SYSTEM" } }.freeze
 
-  # The refusal for a change to a structure, shared with the Operations that
-  # check before they read anything about it.
-  #
-  # @param unit [OrgUnit, nil] the declaring unit, nil for the organisation's
-  # @return [String]
   # What a caller who can't open the Units view hears from a unit write. It
   # names no unit, so it tells them nothing about the id they sent.
   UNITS_REFUSAL = "You can change a unit if you own it or a unit above it, have such an owner below you " \
@@ -34,6 +29,11 @@ module OrgGraph::Authorization
   UNIT_STRUCTURE_REFUSAL = "You can change a unit's structure if you own that unit or a unit above it, " \
                            "have such an owner below you in your reporting line, or are an Org Graph editor"
 
+  # The refusal for a change to a structure, shared with the Operations that
+  # check before they read anything about it.
+  #
+  # @param unit [OrgUnit, nil] the declaring unit, nil for the organisation's
+  # @return [String]
   def self.structure_refusal(unit)
     return "Only a tenant admin or an Org Graph editor can change the organisation's structure" unless unit
 
