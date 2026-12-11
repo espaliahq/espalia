@@ -39,6 +39,25 @@ class Projections::GlobalReplayerLocksTest < ActiveSupport::TestCase
 
     assert_equal 1, held, "only the tenant's streams lock should last the replay"
   end
+  should "let go of the tenant's streams lock when it returns and when it raises" do
+    during = nil
+    test = self
+    spy = Object.new
+    spy.define_singleton_method(:call) { |_event| during = test.send(:tenant_streams_locks_held) }
+    PersonDevelopment::Projections::EvidenceCollection.stub(:new, ->(*) { spy }) do
+      Projections::GlobalReplayer.replay_all(tenant: @tenant)
+    end
+
+    assert_equal 1, during
+    assert_equal 0, tenant_streams_locks_held
+
+    PersonDevelopment::Projections::EvidenceCollection.stub(:reset!, ->(**) { raise "reset failed" }) do
+      assert_raises(RuntimeError) { Projections::GlobalReplayer.replay_all(tenant: @tenant) }
+    end
+
+    assert_equal 0, tenant_streams_locks_held
+  end
+
   should "leave every projection as it was when a write keeps the tenant's streams" do
     key = ProjectionVersion.tenant_streams_lock_key(EventStreamNaming.org_structure_stream(tenant: @tenant)[ProjectionVersion::TENANT_PREFIX])
     cfg = ActiveRecord::Base.connection_db_config.configuration_hash
@@ -61,5 +80,18 @@ class Projections::GlobalReplayerLocksTest < ActiveSupport::TestCase
   ensure
     stubs&.each { |klass, original| klass.define_singleton_method(:reset!, original) }
     other&.close
+  end
+
+  private
+
+  def tenant_streams_locks_held
+    key = ProjectionVersion.tenant_streams_lock_key(EventStreamNaming.org_structure_stream(tenant: @tenant)[ProjectionVersion::TENANT_PREFIX])
+    ActiveRecord::Base.uncached do
+      ActiveRecord::Base.connection.select_value(<<~SQL.squish)
+        SELECT count(*) FROM pg_locks
+        WHERE locktype = 'advisory' AND pid = pg_backend_pid()
+          AND classid = #{(key >> 32) & 0xFFFFFFFF} AND objid = #{key & 0xFFFFFFFF} AND objsubid = 1
+      SQL
+    end
   end
 end
