@@ -73,8 +73,7 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
       assert_raises(OrgGraph::Authorization::Refused) { call(Operations::OrgGraph::AddLevel, as: @member, name: "Pod", structure_unit_id:) }.message
     end
 
-    assert_equal 1, messages.uniq.size
-    assert_no_match(/Platform|Payments/, messages.first)
+    assert_equal [ OrgGraph::Authorization::UNITS_REFUSAL ], messages.uniq
   end
 
   def level_of(unit) = ActsAsTenant.with_tenant(@tenant) { OrgUnit.find(@org[unit]).level_id }
@@ -150,7 +149,7 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
     should "refuse a unit's structure to someone with no rights over the unit" do
       error = assert_raises(Pundit::NotAuthorizedError) { declare(as: @member) }
 
-      assert_equal "You can change a unit's structure if you own that unit or a unit above it, have such an owner below you in your reporting line, or are an Org Graph editor", error.message
+      assert_equal OrgGraph::Authorization::UNITS_REFUSAL, error.message
       assert_equal @org[:squad], level_of(:payments)
     end
   end
@@ -200,7 +199,7 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
       error = assert_raises(Pundit::NotAuthorizedError) do
         call(Operations::OrgGraph::AddLevel, as: @member, name: "Pod", structure_unit_id: @org[:checkout])
       end
-      assert_equal "You can change a unit's structure if you own that unit or a unit above it, have such an owner below you in your reporting line, or are an Org Graph editor", error.message
+      assert_equal OrgGraph::Authorization::UNITS_REFUSAL, error.message
     end
 
     should "name Checkout's structure to an owner of another unit, whom the Units view admits" do

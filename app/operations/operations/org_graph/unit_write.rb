@@ -27,13 +27,10 @@ module Operations::OrgGraph::UnitWrite
     authorize :org_graph, :show?
     return if Pundit.policy!(context, :org_graph).show_units?
 
-    raise ::OrgGraph::Authorization::Refused, units_refusal
+    raise ::OrgGraph::Authorization::Refused, ::OrgGraph::Authorization::UNITS_REFUSAL
   end
 
   private
-
-  # A write that needs a wider right than changing a unit names that right.
-  def units_refusal = ::OrgGraph::Authorization::UNITS_REFUSAL
 
   # @return [String] ISO date, today unless the caller named one
   # @raise [Operations::Base::ParameterError]

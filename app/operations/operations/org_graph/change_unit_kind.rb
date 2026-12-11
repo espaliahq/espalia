@@ -27,8 +27,4 @@ class Operations::OrgGraph::ChangeUnitKind < Operations::Base
     refusing_as_parameter_errors { structure_handler.change_unit_kind(unit.id, level_id, effective_on: on) }
     { unit_id: unit.id, level_id:, previous_level_id: unit.level_id, effective_on: on }
   end
-
-  private
-
-  def units_refusal = ::OrgGraph::Authorization::UNIT_STRUCTURE_REFUSAL
 end

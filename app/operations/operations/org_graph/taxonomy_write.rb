@@ -17,20 +17,13 @@ module Operations::OrgGraph::TaxonomyWrite
   def policy_check
     authorize :org_graph, :show?
     policy = Pundit.policy!(context, :org_graph)
-    raise OrgGraph::Authorization::Refused, unseen_structure_refusal unless policy.show_units?
+    raise OrgGraph::Authorization::Refused, OrgGraph::Authorization::UNITS_REFUSAL unless policy.show_units?
     return if policy.edit_structure_of?(structure_unit)
 
     raise OrgGraph::Authorization::Refused, OrgGraph::Authorization.structure_refusal(structure_unit)
   end
 
   private
-
-  # Read before {#structure_unit}, which would say whether the id names a unit.
-  def unseen_structure_refusal
-    return OrgGraph::Authorization::UNIT_STRUCTURE_REFUSAL if params.values_at(:structure_unit_id, :unit_id).any?
-
-    OrgGraph::Authorization.structure_refusal(nil)
-  end
 
   # @return [OrgUnit, nil] the unit whose own structure this writes, nil for the top structure
   def structure_unit

@@ -66,8 +66,7 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
         assert_raises(OrgGraph::Authorization::Refused) { call(Operations::OrgGraph::RenameUnit, as: @member, unit_id:, name: "Mine") }.message
       end
 
-      assert_equal 1, messages.uniq.size
-      assert_no_match(/Platform|Payments/, messages.first)
+      assert_equal [ OrgGraph::Authorization::UNITS_REFUSAL ], messages.uniq
     end
 
     should "rename a unit from the day given, with the caller as actor" do
@@ -278,14 +277,6 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
       assert_equal @org[:squad], unit(:payments).level_id
     end
 
-    should "tell a member who can't open the Units view who may change a unit's structure" do
-      error = assert_raises(OrgGraph::Authorization::Refused) do
-        call(Operations::OrgGraph::ChangeUnitKind, as: @member, unit_id: @org[:payments], level_id: @pods)
-      end
-
-      assert_equal OrgGraph::Authorization::UNIT_STRUCTURE_REFUSAL, error.message
-    end
-
     should "refuse a type id that isn't a UUID, and a type the taxonomy doesn't hold" do
       assert_raises(Operations::Base::ParameterError) do
         call(Operations::OrgGraph::ChangeUnitKind, unit_id: @org[:payments], level_id: "pod")
@@ -326,6 +317,16 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
   end
 
   context "members" do
+    should "refuse a member who can't open the Units view alike for a live, a retired and an unknown unit" do
+      messages = unit_ids_of_each_kind.map do |unit_id|
+        assert_raises(OrgGraph::Authorization::Refused) do
+          call(Operations::OrgGraph::AddMember, as: @member, unit_id:, person_id: @org[:ezra].id)
+        end.message
+      end
+
+      assert_equal [ OrgGraph::Authorization::UNITS_REFUSAL ], messages.uniq
+    end
+
     should "add a person with a role and allocation" do
       call(Operations::OrgGraph::AddMember, unit_id: @org[:platform], person_id: @org[:ezra].id,
                                             role: "Analyst", allocation: 0.4, effective_on: "2026-11-02")

@@ -66,12 +66,6 @@ class Operations::OrgGraph::ConfirmFactTest < ActiveSupport::TestCase
     assert_match(/Only a fact Espalia holds/, error.message)
   end
 
-  should "tell a member who can't open the Units view who may change people's facts, for a person fact" do
-    error = assert_raises(OrgGraph::Authorization::Refused) { call(as: @member, person_id: @org[:ada].id, fact: "title") }
-
-    assert_equal "Only a tenant admin or an Org Graph editor can change people's facts", error.message
-  end
-
   should "refuse someone with no rights over the membership" do
     assert_raises(OrgGraph::Authorization::Refused) do
       call(as: @member, person_id: @org[:brook].id, fact: "membership", unit_id: @org[:platform])

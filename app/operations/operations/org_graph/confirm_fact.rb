@@ -39,12 +39,4 @@ class Operations::OrgGraph::ConfirmFact < Operations::Base
     person_handler.confirm_fact(person.id, fact, unit_id:, effective_on: confirmed_on)
     { person_id: person.id, fact:, unit_id:, confirmed_on: }
   end
-
-  private
-
-  def units_refusal
-    return super if params[:fact] == ::OrgGraph::FactConfirmation::MEMBERSHIP
-
-    ::OrgGraph::Authorization::PEOPLE_FACTS_REFUSAL
-  end
 end
