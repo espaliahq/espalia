@@ -9,7 +9,7 @@ class Tenant::OrgGraphSettings::FactProvidersController < ApplicationController
 
   # PATCH /tenant/org_graph/settings/fact_providers/:fact
   def update
-    authorize :org_graph, :edit_structure?
+    authorize :org_graph, :choose_source?
 
     result = Operations::OrgGraph::SetFactProvider.call(context: pundit_user, params: fact_params)
     source = HrisConfig.provider_label(result[:provider])

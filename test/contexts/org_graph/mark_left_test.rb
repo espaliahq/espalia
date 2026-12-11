@@ -417,7 +417,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
         mark_returned_as(platform, @org[:brook].id, effective_on: Date.current)
       end
       error = assert_raises(OrgGraph::Authorization::Refused) { mark_returned_as(stray, @org[:brook].id, effective_on: Date.current) }
-      assert_equal "Only a tenant admin or an Org Graph editor can change the providers or people's facts", error.message
+      assert_equal "Only a tenant admin or an Org Graph editor can change people's facts", error.message
       assert_equal "inactive", @org[:brook].reload.status
     end
 
