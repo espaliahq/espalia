@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Moves one tenant's `job_title`, `manager_id` and `status` from the HRIS
-# sync to {OrgGraph::Projections::PeopleColumns}, or back.
+# sync to {OrgGraph::Projections::PeopleColumns}, for good.
 #
 # The cut-over records every person who has no stream yet, from their row,
 # then rebuilds the columns from the streams and compares them with the rows
@@ -13,7 +13,6 @@
 #   cutover = OrgGraph::PeopleCutover.new(tenant)
 #   cutover.run(apply: false) # => #<data Report ...>
 #   cutover.run(apply: true)
-#   cutover.revert!
 class OrgGraph::PeopleCutover
   # What a run found and did. Ids only, never names or emails.
   #
@@ -31,7 +30,7 @@ class OrgGraph::PeopleCutover
   # Holds off a cut-over of the tenant while the block runs, so a sync that
   # read the flag at its start finishes before the flag can change. Any
   # number of holders can overlap. The tenant is reloaded once the lock is
-  # held, so the block reads the flag as the last cut-over or revert left it.
+  # held, so the block reads the flag as the last cut-over left it.
   #
   # @param tenant [Tenant]
   # @yield the work that must not straddle a cut-over
@@ -44,8 +43,8 @@ class OrgGraph::PeopleCutover
     connection&.select_value(ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_unlock_shared(?)", lock_key(tenant) ]))
   end
 
-  # Whether {hold_off} would start at once: false while a cut-over or
-  # revert of the tenant holds the lock. Holds nothing once it answers.
+  # Whether {hold_off} would start at once: false while a cut-over of
+  # the tenant holds the lock. Holds nothing once it answers.
   # Uncached, as a job's query cache would replay the first answer.
   #
   # @param tenant [Tenant]
@@ -147,19 +146,6 @@ class OrgGraph::PeopleCutover
     end
     @tenant.reload
     report
-  end
-
-  # Hands the columns back to the HRIS sync. The next sync writes them as it
-  # did before the cut-over; the streams keep everything they hold.
-  def revert!
-    ActiveRecord::Base.transaction do
-      raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
-
-      # A rebuild writing a person shares this lock, so the revert waits for
-      # that person, and the rebuild finds the tenant handed back before the next.
-      lock_structure
-      @tenant.update!(org_graph_people_projected_at: nil)
-    end
   end
 
   private

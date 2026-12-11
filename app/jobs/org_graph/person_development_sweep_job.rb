@@ -9,8 +9,8 @@
 # once a day ({OrgGraph::PersonDevelopmentDailySweepJob}).
 #
 # Each person is one short transaction under their stream lock and the
-# cut-over hold, so the run never holds the sync's lock and a revert waits
-# for one person, not the whole sweep. Running it twice changes nothing the
+# cut-over hold, so the run never holds the sync's lock and a cut-over
+# waits for one person, not the whole sweep. Running it twice changes nothing the
 # second time. A projection rebuild refuses the sweep, or a person's
 # reconcile, and those it skips are counted under `skipped_while_rebuilding`;
 # the next sync's sweep takes them up. Refused whole, it cannot tell who takes
