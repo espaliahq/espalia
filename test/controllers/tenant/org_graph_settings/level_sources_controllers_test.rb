@@ -104,6 +104,27 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
     end
   end
 
+  context "as an Org Graph editor" do
+    setup do
+      editor = create(:user)
+      ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: editor, role: :member, org_graph_editor: true) }
+      sign_in editor
+    end
+
+    should "not change a level's source" do
+      patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
+
+      assert_redirected_to root_path
+      assert_equal "espalia", level(@tribe_id).provider
+    end
+
+    should "not list the HRIS's fields" do
+      Hris::BaseAdapter.stub(:for, @adapter) { get tenant_org_graph_settings_level_field_path(@tribe_id) }
+
+      assert_redirected_to root_path
+    end
+  end
+
   context "as a member" do
     setup { sign_in @member_user }
 
