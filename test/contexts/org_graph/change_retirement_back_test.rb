@@ -780,6 +780,21 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
     end
 
+    should "refuse a retirement whose member was recorded as left without a leaving date after it, with a return dated before" do
+      lin = as_tenant { create(:person, tenant: @tenant) }
+      @tenant.update_columns(org_graph_people_projected_at: Time.current)
+      as_tenant do
+        @people.record_person(lin.id, provider: "espalia", effective_on: @today.iso8601, employment_status: "left")
+        marking.mark_returned(lin.id, effective_on: @retired_on - 1)
+        @people.set_membership(lin.id, @checkout, provider: "espalia", effective_on: (@retired_on - 1).iso8601, allocation: 0.5)
+      end
+      cause_id = retirement_cause(@checkout)
+
+      assert_equal [ [ "left", @today - 1 ], [ "employed", @retired_on - 1 ] ],
+                   as_tenant { OrgGraph::Repository.new.employment_statuses(lin.id) }
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
     should "refuse a retirement whose member returned two days after it, as they were away the day after" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on - 2)
