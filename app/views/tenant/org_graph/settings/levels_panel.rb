@@ -118,6 +118,9 @@ class Views::Tenant::OrgGraph::Settings::LevelsPanel < Views::Base
       else
         p(class: "mt-1 text-sm text-default", id: "org-graph-level-rules-#{level[:id]}") { rules_sentence(level) }
       end
+      if @structure.nil? && !choosing_source? && level[:provider] != ESPALIA
+        p(class: "mt-1 text-sm text-muted") { "A tenant admin chooses where this type is read from." }
+      end
       next unless connected?
 
       if level[:live_units].zero?

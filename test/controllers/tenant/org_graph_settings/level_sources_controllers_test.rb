@@ -61,6 +61,7 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
       assert_select "#org-graph-fact-cost_centre select[name=provider] option", text: "Espalia"
       assert_select "#org-graph-fact-title select", count: 0
       assert_select "#org-graph-level-espalia-#{@tribe_id}"
+      assert_select "#org-graph-level-#{@tribe_id}", text: /A tenant admin chooses/, count: 0
     end
 
     should "say why a level that holds units can't change hands here" do
@@ -136,6 +137,7 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
       assert_select "#org-graph-level-#{@tribe_id}", text: /Tribe/
       assert_select "#org-graph-levels turbo-frame", count: 0
       assert_select "#org-graph-level-espalia-#{@tribe_id}", count: 0
+      assert_select "#org-graph-level-#{@tribe_id}", text: /A tenant admin chooses where this type is read from\./
     end
   end
 
