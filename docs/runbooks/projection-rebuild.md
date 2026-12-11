@@ -105,6 +105,8 @@ A rebuild never queues for a lock. Postgres makes a later shared request wait be
 
 Run the rebuild again once the write that held the lock has ended: after the sync, the publish or the cycle close. A stream-at-a-time rebuild resets and replays each stream whole, so the streams it already rebuilt come out the same the second time.
 
+A replay that fails after the own-reset projections ran leaves them rebuilt; rerun it.
+
 A global replay holds its tenant's streams lock on its database connection. If its process is cut off without closing that connection, the tenant's writes keep refusing until the database drops the connection.
 
 ### An orphan cycle
