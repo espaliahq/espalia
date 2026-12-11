@@ -77,6 +77,12 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
 
         assert_select "#hris-mapping-level option[value='']", text: "From each person’s level"
       end
+
+      should "say each person's level comes from the Org Graph" do
+        get tenant_integration_path("hris")
+
+        assert_select "#hris-mapping-level-hint", text: /Each person’s level comes from the Org Graph/
+      end
     end
 
     context "GET /integrations/hris without an HRIS level field" do
@@ -159,7 +165,7 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
 
     context "POST /integrations/hris/sync" do
       should "enqueue HrisSyncJob and redirect with notice" do
-        @tenant.update!(person_development_fed_at: Time.current)
+        @tenant.update!(org_graph_people_projected_at: Time.current, person_development_fed_at: Time.current)
 
         assert_enqueued_with(job: HrisSyncJob) do
           post sync_tenant_integration_path("hris")
@@ -223,7 +229,7 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
       end
 
       should "show no notice and enable Sync now once the tenant is fed" do
-        @tenant.update!(person_development_fed_at: Time.current)
+        @tenant.update!(org_graph_people_projected_at: Time.current, person_development_fed_at: Time.current)
 
         get tenant_integration_path("hris")
 

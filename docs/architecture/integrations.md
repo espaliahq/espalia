@@ -16,7 +16,7 @@ Four focused classes, each with one responsibility:
 ```
 HrisSyncAllTenantsJob (recurring, every 6h)
   └─ HrisSyncJob (per tenant)
-       └─ Hris::Hibob::Adapter (orchestrates 5-pass sync)
+       └─ Hris::Hibob::Adapter (orchestrates the sync's passes)
             ├─ Hris::Hibob::Client (HTTP + auth + pagination + retries)
             └─ Hris::Hibob::ResponseMapper (pure JSON → Person attrs)
 ```
@@ -24,7 +24,7 @@ HrisSyncAllTenantsJob (recurring, every 6h)
 - **`Hris::BaseAdapter`** — abstract interface with `sync_people`, `fetch_employees`, `field_catalogue` (over each provider's `fetch_field_catalogue`), `provider_name`. New providers subclass this.
 - **`Hris::Hibob::Client`** — Faraday-based HTTP client. Per-instance credentials (no global state). Handles cursor pagination, exponential-backoff retries, and raises typed errors (`AuthenticationError`, `RateLimitError`, `ApiError`).
 - **`Hris::Hibob::ResponseMapper`** — pure data-mapping with no side effects. Transforms HiBob JSON into flat `Person`-compatible attribute hashes. Easy to test with fixtures.
-- **`Hris::Hibob::Adapter`** — orchestrator that runs the 5-pass sync inside a transaction.
+- **`Hris::Hibob::Adapter`** — orchestrator that runs the sync's passes inside a transaction.
 
 ### Per-tenant credential storage
 
@@ -33,16 +33,17 @@ HrisSyncAllTenantsJob (recurring, every 6h)
 
 No global singleton. The adapter reads both fields per tenant and constructs a fresh client each time.
 
-### The 5-pass sync
+### The sync's passes
 
 `Hris::Hibob::Adapter#sync_people`:
 
-1. **Upsert** — fetch all employees with pagination, map via `ResponseMapper`, upsert `Person` records. Matches by `external_id` first, then falls back to email (adopts manually-created people). Collects `touched_person_ids`. An employee present with `isActive: false` is upserted with `status: "inactive"`.
-2. **Manager resolution** — second pass, builds `external_id → Person` map, sets `manager_id` from `reportsTo.id`.
-3. **Deactivation** — HRIS-sourced people not in the current response are marked `status: "inactive"`. Does not touch people from other HRIS sources.
-4. **Auto-link TenantUsers** — `TenantUser.where(person_id: nil)` is scanned; each is linked to a `Person` matching the user's email. This bridges Devise auth → Person domain entity.
+1. **Upsert** — fetch all employees with pagination, map via `ResponseMapper`, upsert `Person` records. Matches by `external_id` first, then falls back to email (adopts manually-created people). It never writes `job_title`, `manager_id` or `status` on an existing row.
+2. **Org Graph differences (Pass 2b)** — records people the Org Graph has not seen, then writes an event for each fact that differs: title, level, manager, employment status. `OrgGraph::Projections::PeopleColumns` writes those events through to the row's `job_title`, `manager_id` and `status`.
+3. **Structure levels (Pass 2d)** — mirrors the structure levels HiBob provides, from each active person's field, into the Org Graph's units.
+4. **Leaving** — HRIS-sourced people not in the current response are recorded in the Org Graph as having left (Passes 2c and 3). Does not touch people from other HRIS sources.
+5. **Auto-link TenantUsers** — `TenantUser.where(person_id: nil)` is scanned; each is linked to a `Person` matching the user's email. This bridges Devise auth → Person domain entity.
 
-The sync assigns and offboards no one. It refuses a tenant whose Person Development the Org Graph does not feed (`Hris::SyncRefused`), and `OrgGraph::PersonDevelopmentFeed` places, moves and offboards people from the Org Graph's events. After each sync, and once a day, `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone and offboards inactive people Espalia holds ([runbook](../runbooks/org-graph-person-development-cutover.md)).
+The sync assigns and offboards no one. It refuses a tenant whose people the Org Graph does not hold (`org_graph_people_projected_at`) or whose Person Development it does not feed (`person_development_fed_at`), with `Hris::SyncRefused`, and `OrgGraph::PersonDevelopmentFeed` places, moves and offboards people from the Org Graph's events. After each sync, and once a day, `OrgGraph::PersonDevelopmentSweepJob` reconciles everyone and offboards inactive people Espalia holds ([runbook](../runbooks/org-graph-person-development-cutover.md)).
 
 **Reactivation (seasonal / boomerang returnees)** is the normal new-hire path, not a special case: when the person reappears in the response, Pass 2b writes `PersonReturned` and the feed re-assigns them (their assignment row was removed at offboarding, so it fires a second `PersonAssignedToFramework` on the same PersonDevelopment stream), and `AutoEnrollNewAssignments` enrolls them into any open cycle with a fresh progress slate (plus prior-aligned-cycle rating seeds, if any).
 
@@ -70,14 +71,14 @@ HrisRoleMapping.new(
 )
 ```
 
-Mode 2 requires `HrisConfig.level_field_id` to name the HRIS field holding the level, as its catalogue id (e.g. `"work.customColumns.column_0000000000000"`). An admin chooses it by name on the connection form. The `Client` adds it to the requested fields; the `ResponseMapper` reads the human-readable value, and the sync records it as the person's Org Graph level fact. The sync no longer writes `person.hris_level_ordinal`.
+Mode 2 requires `HrisConfig.level_field_id` to name the HRIS field holding the level, as its catalogue id (e.g. `"work.customColumns.column_0000000000000"`). An admin chooses it by name on the connection form. The `Client` adds it to the requested fields; the `ResponseMapper` reads the human-readable value, and the sync records it as the person's Org Graph level fact. `Person` ignores the old `hris_level_ordinal` column, and nothing reads or writes it.
 
 Both modes can be mixed within one tenant's config.
 
 Resolution per person (`Integrations::HrisTitleResolution`, which the feed places people by):
 1. Look up normalized title (downcase + strip) in `role_mappings`. If not found → an unmapped title.
 2. Look up role by code. If not in framework → a missing role.
-3. `resolved_ordinal = mapping.level_ordinal || level`, where `level` is the person's level from `OrgGraph::PersonLevels`: the level fact in effect today, from whichever provider supplies it, read as a number. A tenant the feed doesn't place people for yet reads `person.hris_level_ordinal` instead. If nil → a missing ordinal. While the history projection is being rebuilt, a fed tenant's levels are withheld: resolution raises `ProjectionVersion::Rebuilding`, the pages show a rebuilding notice in place of levels, and the title tools refuse with the rebuild message before saving anything.
+3. `resolved_ordinal = mapping.level_ordinal || level`, where `level` is the person's level from `OrgGraph::PersonLevels`: the level fact in effect today, from whichever provider supplies it, read as a number. A person with no level fact has none. If nil → a missing ordinal. While the history projection is being rebuilt, every level is withheld: resolution raises `ProjectionVersion::Rebuilding`, the pages show a rebuilding notice in place of levels, and the title tools refuse with the rebuild message before saving anything.
 4. Look up `FrameworkState::Level.find_by(role_id:, ordinal: resolved_ordinal)`. If nil → a missing level.
 5. Look up existing `PersonFrameworkAssignment` and dispatch the right command (see next section).
 

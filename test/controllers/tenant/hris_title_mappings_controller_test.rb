@@ -36,7 +36,7 @@ class Tenant::HrisTitleMappingsControllerTest < ActionDispatch::IntegrationTest
       end
 
       should "say so when a holder's level has no place on the role" do
-        ActsAsTenant.with_tenant(@tenant) { @unmapped.update!(hris_level_ordinal: 7) }
+        change_hris_level(@unmapped, "7")
 
         post tenant_hris_title_mapping_path, params: {
           hris_title_mapping: { title: "Analytics Lead", framework_role_code: "AE", level_ordinal: "" }
@@ -46,7 +46,7 @@ class Tenant::HrisTitleMappingsControllerTest < ActionDispatch::IntegrationTest
       end
 
       should "tell a missing level apart from a missing framework level" do
-        ActsAsTenant.with_tenant(@tenant) { @unmapped.update!(hris_level_ordinal: nil) }
+        change_hris_level(@unmapped, nil)
 
         post tenant_hris_title_mapping_path, params: {
           hris_title_mapping: { title: "Analytics Lead", framework_role_code: "AE", level_ordinal: "" }

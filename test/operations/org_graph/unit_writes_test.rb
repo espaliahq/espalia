@@ -32,7 +32,43 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
     ActsAsTenant.with_tenant(@tenant) { OrgMembership.find_by(person_id: @org[person].id, unit_id: @org[key]) }
   end
 
+  # Callers with no membership here, though each holds a right that would pass the Units view.
+  def outsiders
+    editor = AuthorizationContext.new(user: create(:user), tenant_user: nil, person: nil)
+    editor.define_singleton_method(:org_graph_editor?) { true }
+    [ AuthorizationContext.new(user: create(:user, global_admin: true), tenant_user: nil, person: nil), editor ]
+  end
+
+  # A live id, a retired one and one that names nothing.
+  def unit_ids_of_each_kind
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                       .retire_unit(@org[:payments], effective_on: Date.current.iso8601)
+    end
+    [ @org[:platform], @org[:payments], SecureRandom.uuid_v7 ]
+  end
+
   context "RenameUnit" do
+    should "refuse someone who isn't a member of the tenant, as before, whatever right their context claims" do
+      outsiders.each do |outsider|
+        error = assert_raises(Pundit::NotAuthorizedError) do
+          ActsAsTenant.with_tenant(@tenant) do
+            Operations::OrgGraph::RenameUnit.call(context: outsider, params: { unit_id: @org[:platform], name: "Mine" })
+          end
+        end
+        assert_equal :show?, error.query
+      end
+      assert_equal "Platform", unit(:platform).name
+    end
+
+    should "refuse a member who can't open the Units view alike for a live, a retired and an unknown unit" do
+      messages = unit_ids_of_each_kind.map do |unit_id|
+        assert_raises(OrgGraph::Authorization::Refused) { call(Operations::OrgGraph::RenameUnit, as: @member, unit_id:, name: "Mine") }.message
+      end
+
+      assert_equal [ OrgGraph::Authorization::UNITS_REFUSAL ], messages.uniq
+    end
+
     should "rename a unit from the day given, with the caller as actor" do
       result = call(Operations::OrgGraph::RenameUnit, unit_id: @org[:platform], name: " Core Platform ",
                                                       effective_on: "2026-11-01")
@@ -281,6 +317,16 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
   end
 
   context "members" do
+    should "refuse a member who can't open the Units view alike for a live, a retired and an unknown unit" do
+      messages = unit_ids_of_each_kind.map do |unit_id|
+        assert_raises(OrgGraph::Authorization::Refused) do
+          call(Operations::OrgGraph::AddMember, as: @member, unit_id:, person_id: @org[:ezra].id)
+        end.message
+      end
+
+      assert_equal [ OrgGraph::Authorization::UNITS_REFUSAL ], messages.uniq
+    end
+
     should "add a person with a role and allocation" do
       call(Operations::OrgGraph::AddMember, unit_id: @org[:platform], person_id: @org[:ezra].id,
                                             role: "Analyst", allocation: 0.4, effective_on: "2026-11-02")

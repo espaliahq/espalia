@@ -571,8 +571,8 @@ Org Graph.
 The flow is HRIS, then Org Graph, then Person Development. The sync writes the Org Graph
 and issues no Person Development commands. A handler on the Org Graph's events applies the
 title mapping and issues them, so there is one write path whichever provider supplies a
-fact. A sync for a tenant whose Person Development the Org Graph doesn't feed yet refuses
-to write until the tenant is cut over.
+fact. A sync for a tenant whose people the Org Graph doesn't hold, or whose Person
+Development it doesn't feed, refuses to write until the tenant is cut over to both.
 
 ## How the sync writes
 

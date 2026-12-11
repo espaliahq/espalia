@@ -80,7 +80,7 @@ These are writes around a projection. None were fixed in this run; the table mar
 | Table or column | Written from | Why it matters | Suggested for 2b |
 |---|---|---|---|
 | `framework_capability_categories.deficit_threshold` | Was `lib/tasks/seed_framework.rake`, after publishing | A rebuild of `frameworks/published_state` lost the threshold. | Fixed in [#571](https://github.com/espaliahq/espalia/issues/571): the seed dispatches `set_category_deficit_threshold`. A threshold seeded before then has no event, and a rebuild still loses it. |
-| `people.manager_id`, `job_title`, `status` | HiBob adapter: `sync_people_with_org_graph` (line 169), `save_person` (507), `deactivate_removed` (678) | `org_graph/people_columns` owns these once a tenant is cut over. The adapter writes them only before cut-over, by design. | Remove the pre-cut-over path once every tenant is cut over. |
+| `people.job_title`, `status` | HiBob adapter: `upsert_person`, on a row it inserts | `org_graph/people_columns` owns these and `manager_id`. A new person's row starts with HiBob's title and status, and the sync refuses a tenant that isn't cut over. | Keep. |
 | `people.manager_id` | `lib/tasks/calibration_history_seed.rb`, when this ran | A development seed moves reporting lines on the row and records the reporting manager beside it. | Done ([#572](https://github.com/espaliahq/espalia/issues/572)): the seeds cut the demo tenant over, and the seed moves lines with `change_manager`. |
 | Framework, evidence and assignment read models | `lib/tasks/evidence_suggestions_eval.rb` (lines 99 to 134) | The evaluation builds a throwaway tenant by inserting read-model rows, then rolls the transaction back. Nothing persists. | Keep. Say in the file that it never commits. |
 
@@ -136,7 +136,7 @@ Each section names the writers the run saw and recommends one of two things: **k
 | `comparison_config` | `UpdateComparisons` |
 | `*_label_translations` | `UpdateScoringVocabulary` |
 | `pay_bands_changed_at` | `tenant_planning_inputs/tables`, from the TenantPlanningInputs stream |
-| `org_graph_people_projected_at` | `OrgGraph::PeopleCutover#run`, `#revert!` |
+| `org_graph_people_projected_at` | `OrgGraph::PeopleCutover#run` |
 | `person_development_fed_at` | `OrgGraph::PersonDevelopmentCutover#feed!` |
 | rows | the example and stress seeds; the evidence evaluation (rolled back) |
 
@@ -152,7 +152,7 @@ Each section names the writers the run saw and recommends one of two things: **k
 | `manager_id`, `job_title`, `status` | see Findings |
 | identifiers (`name`, `email`, `external_id`, `hris_raw_data`, `forgotten_*`) | forgetting (`erase_identifiers`, `scrub_reports_raw_data`) |
 
-**Recommendation.** Keep. The row holds a person's identifiers, which must be erasable, and the Org Graph streams already hold the facts by reference. Retire the pre-cut-over writes listed under Findings once every tenant is cut over.
+**Recommendation.** Keep. The row holds a person's identifiers, which must be erasable, and the Org Graph streams already hold the facts by reference.
 
 ### Pay and cost inputs
 

@@ -7,12 +7,13 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
   include RebuildLock
 
   setup do
-    # A tenant that synced before the Org Graph; Hris::FirstSyncTest covers a first sync.
+    # A tenant that synced before the Org Graph, then cut its people over; Hris::FirstSyncTest covers a first sync.
     @tenant = create(:tenant, :with_hibob_config)
     @tenant.hris_config.last_synced_at = 1.week.ago
     @tenant.save!
     ActsAsTenant.current_tenant = @tenant
     @tenant.claim_hris_facts!
+    assert OrgGraph::PeopleCutover.new(@tenant).run(apply: true).applied
 
     @fixture = JSON.parse(
       File.read(Rails.root.join("test/fixtures/files/hibob/people_search_response.json"))
@@ -939,21 +940,14 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         assert_equal [ [ OrgGraph::Events::LevelChanged, "7" ] ], new_events.map { |e| [ e.class, e.data[:level] ] }
       end
 
-      should "leave the person's level column as it was when the level changes" do
-        @people["bob-002"].update_columns(hris_level_ordinal: 3)
-        employees = with_employee("bob-002") { |e| e["humanReadable"]["work"]["customColumns"]["column_test_id"] = "7" }
-
-        build_adapter(employees).sync_people
-
-        assert_equal 3, @people["bob-002"].reload.hris_level_ordinal
-      end
-
-      should "record a manager the HRIS no longer names, which Pass 2 keeps" do
+      should "record a manager the HRIS no longer names, and clear it on the row" do
         employees = with_employee("bob-001") { |e| e["work"]["reportsTo"] = nil }
+        assert @people["bob-001"].reload.manager_id
 
         build_adapter(employees).sync_people
 
         assert_equal [ [ OrgGraph::Events::ManagerChanged, nil ] ], new_events.map { |e| [ e.class, e.data[:manager_id] ] }
+        assert_nil @people["bob-001"].reload.manager_id
       end
 
       should "keep the manager when HiBob withholds the field or sends one it cannot read" do
@@ -1199,7 +1193,6 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
     context "once the tenant is cut over to the Org Graph" do
       setup do
-        assert OrgGraph::PeopleCutover.new(@tenant).run(apply: true).applied
         @alice = @people["bob-001"]
       end
 
@@ -1370,26 +1363,6 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
         assert_equal [ "inactive", "Analyst", @alice.id ], stray.reload.values_at(:status, :job_title, :manager_id)
       end
-
-      should "hand the columns back to the sync once reverted" do
-        @alice.update_columns(job_title: "Stale")
-        OrgGraph::PeopleCutover.new(@tenant).revert!
-
-        build_adapter(@fixture["employees"]).sync_people
-
-        assert_equal "Software Engineer", @alice.reload.job_title
-      end
-    end
-
-    should "see a cut-over that commits after the job loaded its tenant" do
-      adapter = build_adapter(@fixture["employees"])
-      assert OrgGraph::PeopleCutover.new(Tenant.find(@tenant.id)).run(apply: true).applied
-      alice = @people["bob-001"]
-      alice.update_columns(job_title: "Stale")
-
-      adapter.sync_people
-
-      assert_equal "Stale", alice.reload.job_title
     end
   end
 
@@ -1450,7 +1423,6 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         AssessmentCycles::CommandHandler.new.define_cycle(@cycle_id, @framework.framework_id, "Q1", "regular", 1)
       end
       build_adapter(@fixture["employees"]).sync_people
-      assert OrgGraph::PeopleCutover.new(@tenant).run(apply: true).applied
       @tenant.update!(person_development_fed_at: Time.current)
       OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant)
       ActsAsTenant.with_tenant(@tenant) do
@@ -1559,7 +1531,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     should "refuse, naming the runbooks, and write nothing" do
       error = assert_raises(Hris::SyncRefused) { build_adapter(@fixture["employees"], past_the_refusal: false).sync_people }
 
-      assert_equal [ Hris::SyncRefused::PEOPLE_RUNBOOK, Hris::SyncRefused::PERSON_DEVELOPMENT_RUNBOOK ], error.runbooks
+      assert_equal [ Hris::SyncRefused::PERSON_DEVELOPMENT_RUNBOOK ], error.runbooks
       assert_equal 0, Person.count
       assert_empty org_graph_events
       assert_in_delta 1.week.ago, @tenant.reload.hris_config.last_synced_at, 1.minute
@@ -1573,8 +1545,25 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     end
   end
 
+  context "#sync_people in a fed tenant whose people the Org Graph does not hold" do
+    setup do
+      @tenant.update_columns(person_development_fed_at: Time.current, org_graph_people_projected_at: nil)
+    end
+
+    should "refuse before asking HiBob for anyone, naming the people runbook alone, and write nothing" do
+      adapter = Hris::Hibob::Adapter.new(@tenant)
+      adapter.define_singleton_method(:fetch_employees) { flunk "a refused sync fetched the roster" }
+
+      error = assert_raises(Hris::SyncRefused) { adapter.sync_people }
+
+      assert_equal [ Hris::SyncRefused::PEOPLE_RUNBOOK ], error.runbooks
+      assert_equal 0, Person.count
+      assert_empty org_graph_events
+    end
+  end
+
   context "a sync while the units are rebuilt" do
-    should "update the rows but write nothing to the Org Graph, counting the people apart from the errors" do
+    should "write nothing to the Org Graph, so no title or status, counting the people apart from the errors" do
       build_adapter(@fixture["employees"]).sync_people
       employees = @fixture["employees"].reject { it["id"] == "bob-002" }
       alice = employees.find { it["id"] == "bob-001" }
@@ -1588,8 +1577,8 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_empty result[:errors]
       assert_equal 0, result[:org_graph_events]
       assert_equal 3, result[:people_skipped_while_rebuilding], "two people returned and one absent"
-      assert_equal "Staff Engineer", Person.find_by!(external_id: "bob-001").job_title
-      assert_equal "inactive", Person.find_by!(external_id: "bob-002").status
+      assert_equal "Software Engineer", Person.find_by!(external_id: "bob-001").job_title
+      assert_equal "active", Person.find_by!(external_id: "bob-002").status
 
       replay(@tenant, OrgGraph::Projections::Structure)
       after = build_adapter(employees).sync_people
@@ -1597,6 +1586,8 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_empty after[:errors]
       assert_equal 0, after[:people_skipped_while_rebuilding]
       assert_operator after[:org_graph_events], :>=, 2, "the title and the leaving are written once the rebuild ends"
+      assert_equal "Staff Engineer", Person.find_by!(external_id: "bob-001").job_title
+      assert_equal "inactive", Person.find_by!(external_id: "bob-002").status
     end
   end
 
@@ -1752,7 +1743,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     ActsAsTenant.with_tenant(@tenant) do
       held = Person.ids.to_set
       rows = []
-      adapter.send(:first_pass, employees, adapter.send(:build_initial_result), projected: false, write:) do |_, attrs, person|
+      adapter.send(:first_pass, employees, adapter.send(:build_initial_result), write:) do |_, attrs, person|
         rows << [ attrs[:external_id], (person.id if held.include?(person.id)) ]
       end
       rows
@@ -1760,8 +1751,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
   end
 
   # The sync refuses a tenant the Org Graph does not feed. Most of these tests
-  # cover passes that run the same either way, or branches only an unfed
-  # tenant reaches, so they sync past the refusal.
+  # cover passes that run the same either way, so they sync past the refusal.
   module PastTheRefusal
     def sync_people = Hris::SyncRefused.stub(:check!, nil) { super }
   end
