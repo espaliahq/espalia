@@ -144,8 +144,65 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
     end
   end
 
+  context "leavings_held" do
+    should "keep one row for the tenant, by counts alone, with the day it first held" do
+      record_held(today: Date.new(2026, 12, 1), would_leave: 6, missing: 4, inactive: 2)
+      record_held(today: Date.new(2026, 12, 3))
+
+      issue = HrisSyncIssue.leavings_held
+      assert_equal 1, HrisSyncIssue.where(kind: "leavings_held").count
+      assert_equal({ "would_leave" => 7, "missing" => 7, "inactive" => 0, "employed" => 40 }, issue.counts)
+      assert_equal [ Date.new(2026, 12, 1), Date.new(2026, 12, 3) ], [ issue.first_seen_on, issue.last_seen_on ]
+      assert_equal [ nil, nil, nil ], [ issue.person_id, issue.unit_id, issue.user_id ]
+    end
+
+    should "clear only the current tenant's row" do
+      other = create(:tenant)
+      ActsAsTenant.with_tenant(other) { record_held }
+      record_held
+
+      HrisSyncIssue.clear_leavings_held
+
+      assert_nil HrisSyncIssue.leavings_held
+      assert ActsAsTenant.with_tenant(other) { HrisSyncIssue.leavings_held }
+    end
+
+    should "refuse to record or clear outside a tenant" do
+      ActsAsTenant.current_tenant = nil
+
+      assert_raises(ActsAsTenant::Errors::NoTenantSet) { record_held }
+      assert_raises(ActsAsTenant::Errors::NoTenantSet) { HrisSyncIssue.clear_leavings_held }
+    end
+
+    should "stay out of what the other kinds' readers return" do
+      record_held
+
+      assert_empty HrisSyncIssue.rows
+      assert_empty HrisSyncIssue.login_rows
+      HrisSyncIssue.check_no_admin
+      assert HrisSyncIssue.leavings_held
+    end
+
+    should "say what was held, that leavers keep their access, and what to do" do
+      record_held(today: Date.new(2026, 12, 1), missing: 4, inactive: 3)
+      record_held(today: Date.new(2026, 12, 3), missing: 4, inactive: 3)
+
+      assert_equal "Since 1 Dec 2026, each HRIS sync has marked nobody as left: 7 of 40 employed people would have left " \
+                   "at once (4 missing from HiBob, 3 marked inactive), more than the sync lets go in one run. Anyone who " \
+                   "has really left keeps their access until a sync lets the leavings through. Last held on 3 Dec 2026. " \
+                   "If this is a real change, contact support.", HrisSyncIssue.leavings_held.leavings_held_message
+    end
+  end
+
   should "refuse to remove login_address issues unless named by exactly one of a person or a login" do
     assert_raises(ArgumentError) { HrisSyncIssue.remove_login_rows }
     assert_raises(ArgumentError) { HrisSyncIssue.remove_login_rows(person_id: SecureRandom.uuid, user_id: SecureRandom.uuid) }
+  end
+
+  private
+
+  def record_held(today: Date.current, would_leave: nil, missing: 7, inactive: 0)
+    HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: would_leave || missing + inactive, missing:, inactive:,
+                                       employed: 40, today:)
   end
 end

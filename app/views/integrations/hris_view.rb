@@ -44,6 +44,7 @@ class Views::Integrations::HrisView < Views::Base
   # @param sync_issues [Array<HrisSyncIssue::Row>]
   # @param first_sync_stopped [String, nil] {Tenant#hris_first_sync_stopped}
   # @param login_issues [Array<HrisSyncIssue::LoginRow>]
+  # @param leavings_held [HrisSyncIssue, nil] the absence brake's hold, while it stands
   # @param can_edit_mappings [Boolean]
   # @param hris_connected [Boolean] whether the level field picker can read the HRIS
   # @param user [User, nil]
@@ -51,7 +52,8 @@ class Views::Integrations::HrisView < Views::Base
   # @param tenants [Array<Tenant>]
   def initialize(hris_config:, hris_secrets_stored:, person_rows:, person_units:, role_mapping_rows:,
                  form_config: nil, can_edit_connection: false, errors: [],
-                 unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, login_issues: [], mapping_options: {}, can_edit_mappings: false,
+                 unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, login_issues: [], leavings_held: nil,
+                 mapping_options: {}, can_edit_mappings: false,
                  hris_connected: false, people_rebuilding: false, user: nil, current_tenant: nil, tenants: [])
     @hris_config = hris_config
     @hris_secrets_stored = hris_secrets_stored
@@ -65,6 +67,7 @@ class Views::Integrations::HrisView < Views::Base
     @sync_issues = sync_issues
     @first_sync_stopped = first_sync_stopped
     @login_issues = login_issues
+    @leavings_held = leavings_held
     @mapping_options = mapping_options
     @can_edit_mappings = can_edit_mappings
     @hris_connected = hris_connected
@@ -83,6 +86,7 @@ class Views::Integrations::HrisView < Views::Base
           data: { controller: "modal", action: "keydown.esc@window->modal#escape" }) do
         page_header
         first_sync_stopped_alert
+        leavings_held_alert
         configuration_section
         connection_settings_section if @can_edit_connection
         sync_issues_section
@@ -133,6 +137,14 @@ class Views::Integrations::HrisView < Views::Base
           class: "underline") { "Read the runbook" }
       end
       plain refused ? first_sync_refused_text : first_sync_waited_text
+    end
+  end
+
+  def leavings_held_alert
+    return unless @leavings_held
+
+    render(Components::Kit::Alert.new(tone: :warning, id: "leavings-held", title: "Nobody is being marked as left")) do
+      plain @leavings_held.leavings_held_message
     end
   end
 

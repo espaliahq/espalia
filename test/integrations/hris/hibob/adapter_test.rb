@@ -1373,6 +1373,24 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       @recorded = org_graph_events.size
     end
 
+    should "record the held leavings by counts alone, and still stamp the sync" do
+      @tenant.hris_config.last_synced_at = nil
+      @tenant.save!
+      build_adapter(@staff.first(4)).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 }, HrisSyncIssue.leavings_held.counts)
+      end
+      assert @tenant.reload.hris_config.last_synced_at
+    end
+
+    should "clear the held leavings once a sync no longer holds" do
+      build_adapter(@staff.first(4)).sync_people
+      build_adapter(@staff).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
     should "mark nobody as left when more than 10% and more than 5 people vanish at once" do
       result = build_adapter(@staff.first(4)).sync_people
 

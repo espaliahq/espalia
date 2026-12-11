@@ -31,6 +31,21 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
                      first_seen_on: "2026-11-02", last_seen_on: "2026-11-09" } ], call[:issues]
   end
 
+  should "say what the absence brake held, by counts alone, with what to do" do
+    issue = ActsAsTenant.with_tenant(@tenant) do
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40, today: Date.new(2026, 12, 1))
+    end
+
+    assert_equal({ would_leave: 7, missing: 4, inactive: 3, employed: 40, provider: "hibob",
+                   first_seen_on: "2026-12-01", last_seen_on: "2026-12-01", message: issue.leavings_held_message },
+                 call[:leavings_held])
+    assert_equal [ "in_structure" ], call[:issues].map { it[:kind] }
+  end
+
+  should "hold no leavings_held while the brake holds nothing" do
+    assert_nil call[:leavings_held]
+  end
+
   should "say nothing of a refusal while the HRIS is not configured" do
     assert_nil call[:sync_refused]
   end

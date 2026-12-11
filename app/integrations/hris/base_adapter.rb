@@ -143,7 +143,8 @@ class Hris::BaseAdapter
   # is reported in the result's errors, with counts only. The first call for a
   # result decides the run, so {#absent_people} keeps the verdict a provider
   # reached before its other passes. An empty response is {#absent_people}'s
-  # to refuse.
+  # to refuse. A trip records a leavings_held {HrisSyncIssue}, and a run the
+  # brake weighs and lets through clears it.
   #
   # @param current_external_ids [Array<String>] the ids the response holds
   # @param turning_inactive [Integer] how many employed people it marks inactive
@@ -181,8 +182,13 @@ class Hris::BaseAdapter
     employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil)
     vanished = employed.where.not(external_id: current_external_ids).count
     of = employed.count
-    return false unless self.class.over_brake?(vanished + turning_inactive, of)
+    unless self.class.over_brake?(vanished + turning_inactive, of)
+      HrisSyncIssue.clear_leavings_held
+      return false
+    end
 
+    HrisSyncIssue.record_leavings_held(provider: provider_name, would_leave: vanished + turning_inactive, missing: vanished,
+                                       inactive: turning_inactive, employed: of)
     message = "#{vanished + turning_inactive} of #{of} employed people would leave at once (#{vanished} missing from " \
       "#{provider_label}, #{turning_inactive} marked inactive), more than #{(ABSENCE_BRAKE[:share] * 100).round}% and " \
       "#{ABSENCE_BRAKE[:people]} people, so no one was marked as left. If this is a real change, contact support."

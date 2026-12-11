@@ -27,6 +27,13 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
 
   def absent(ids, **) = ActsAsTenant.with_tenant(@tenant) { @adapter.send(:absent_people, ids, @result, **).pluck(:external_id) }
 
+  def held_issue = ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.leavings_held || flunk("no leavings_held row") }
+
+  def next_sync
+    @adapter = AbsenceOnlyAdapter.new(@tenant)
+    @result = { errors: [] }
+  end
+
   # The test environment's null store caches nothing.
   def run(...)
     Rails.stub(:cache, ActiveSupport::Cache::MemoryStore.new) { super }
@@ -134,6 +141,66 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     should "name the provider by its label when the response holds nobody" do
       assert_empty absent([])
       assert_equal [ "HiBob returned nobody, so no one was marked as left" ], @result[:errors].map { it[:error] }
+    end
+
+    context "recording what the brake held" do
+      setup { travel_to Time.zone.local(2026, 12, 1, 12) }
+
+      should "write one row for the tenant, by counts alone" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+
+        issue = held_issue
+        assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 }, issue.counts)
+        assert_equal [ Date.new(2026, 12, 1), Date.new(2026, 12, 1) ], [ issue.first_seen_on, issue.last_seen_on ]
+        assert_equal [ nil, nil, nil ], [ issue.person_id, issue.unit_id, issue.user_id ]
+      end
+
+      should "count the people marked inactive it is told of" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6], turning_inactive: 3)
+
+        assert_equal({ "would_leave" => 6, "missing" => 3, "inactive" => 3, "employed" => 10 }, held_issue.counts)
+      end
+
+      should "keep the day it first held and move the day it last held" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        travel 2.days
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2])
+
+        issue = held_issue
+        assert_equal [ Date.new(2026, 12, 1), Date.new(2026, 12, 3) ], [ issue.first_seen_on, issue.last_seen_on ]
+        assert_equal 7, issue.counts["would_leave"]
+      end
+
+      should "clear it on the next sync the brake lets through" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+
+        ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+      end
+
+      should "keep it through a response that holds nobody, which the brake never weighs" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent([])
+
+        assert held_issue
+      end
+
+      should "leave another tenant's row alone" do
+        other = create(:tenant)
+        ActsAsTenant.with_tenant(other) do
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 9, missing: 9, inactive: 0, employed: 20, today: Date.new(2026, 11, 1))
+        end
+
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+
+        other_issue = ActsAsTenant.with_tenant(other) { HrisSyncIssue.leavings_held }
+        assert_equal [ 9, Date.new(2026, 11, 1) ], [ other_issue.counts["would_leave"], other_issue.last_seen_on ]
+      end
     end
   end
 

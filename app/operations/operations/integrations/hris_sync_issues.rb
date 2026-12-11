@@ -15,7 +15,9 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "reads it. Also lists, under sign_ins, each person whose address changed, by a sync or by " \
               "hand, when their login couldn't change with it, by id and name, with the days it was " \
               "first and last seen. That login can't sign in by its address until an operator settles " \
-              "it. sync_refused is null unless the sync is off for this organisation; then it holds why, " \
+              "it. leavings_held is null unless the last sync the absence brake weighed held back every " \
+              "leaving; then it holds the counts alone (would_leave, missing, inactive, employed), no one's " \
+              "name, the days it first and last held, and a message for the admin. sync_refused is null unless the sync is off for this organisation; then it holds why, " \
               "and the runbooks that turn it back on, in order. Admins only."
   category :read
   approval :none
@@ -29,6 +31,7 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
     {
       issues: HrisSyncIssue.rows.map { |row| issue_payload(row) },
       sign_ins: HrisSyncIssue.login_rows.map { |row| sign_in_payload(row) },
+      leavings_held:,
       sync_refused:
     }
   end
@@ -39,6 +42,17 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
     tenant = ActsAsTenant.current_tenant
     refusal = Hris::SyncRefused.for(tenant) if tenant.hris_config.configured?(tenant)
     { message: refusal.message, runbooks: refusal.runbooks } if refusal
+  end
+
+  def leavings_held
+    issue = HrisSyncIssue.leavings_held or return
+
+    issue.counts.symbolize_keys.slice(*HrisSyncIssue::HELD_COUNTS.map(&:to_sym)).merge(
+      provider: issue.provider,
+      first_seen_on: issue.first_seen_on.iso8601,
+      last_seen_on: issue.last_seen_on.iso8601,
+      message: issue.leavings_held_message
+    )
   end
 
   def sign_in_payload(row)
