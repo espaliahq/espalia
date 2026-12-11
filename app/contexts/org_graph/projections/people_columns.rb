@@ -4,8 +4,8 @@
 # person streams: `job_title`, `manager_id` and `status`.
 #
 # Writes only those columns, and only for a tenant cut over to the Org Graph
-# ({Tenant#org_graph_people_projected?}). Until then the HRIS sync writes
-# them and this projection writes nothing. The identifier columns, and the
+# ({Tenant#org_graph_people_projected?}). Until then this projection writes
+# nothing, and the HRIS sync refuses to run. The identifier columns, and the
 # framework mapping the sync derives, stay with the sync.
 #
 # A title or manager dated before one the stream already holds fills in
@@ -111,10 +111,8 @@ class OrgGraph::Projections::PeopleColumns
 
   # Folds the person's stream through the handlers' own {#columns} and writes
   # the result in one statement. Locking each person, it answers false,
-  # writing nothing, once the tenant has been handed back to the sync: a
-  # revert takes the structure's lock exclusively, so it can't commit between
-  # this check and the write. A caller holding that lock already shuts a
-  # revert out.
+  # writing nothing, unless the tenant is still cut over. Nothing clears that
+  # flag today, so the check never fails.
   def rewrite(person_id, lock:)
     ActiveRecord::Base.transaction do
       if lock == :each_person
