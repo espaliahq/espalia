@@ -96,8 +96,7 @@ module HrisPage
       roles: resolution.roles,
       level_ordinals_by_role_code: resolution.level_ordinals_by_role_code,
       hris_titles: titles.map(&:title),
-      level_column_configured: tenant.hris_config.level_field_id.present?,
-      levels_from_org_graph: tenant.person_development_fed?
+      level_column_configured: tenant.hris_config.level_field_id.present?
     }
   end
 end

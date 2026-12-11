@@ -17,14 +17,11 @@ class Views::Integrations::HrisMappingModal < Views::Base
   # @param level_ordinals_by_role_code [Hash{String => Array<Integer>}]
   # @param hris_titles [Array<String>] titles HRIS people hold, offered as suggestions
   # @param level_column_configured [Boolean] whether "from each person's level" is a choice
-  # @param levels_from_org_graph [Boolean] whether people's levels are read from the Org Graph
-  def initialize(roles: [], level_ordinals_by_role_code: {}, hris_titles: [], level_column_configured: false,
-                 levels_from_org_graph: false)
+  def initialize(roles: [], level_ordinals_by_role_code: {}, hris_titles: [], level_column_configured: false)
     @roles = roles
     @level_ordinals_by_role_code = level_ordinals_by_role_code
     @hris_titles = hris_titles
     @level_column_configured = level_column_configured
-    @levels_from_org_graph = levels_from_org_graph
   end
 
   def view_template
@@ -116,12 +113,10 @@ class Views::Integrations::HrisMappingModal < Views::Base
   def level_source_sentence
     if !@level_column_configured
       "“#{FROM_EACH_PERSON}” needs a level field set on the HRIS connection. Until one is set, each title needs a fixed level."
-    elsif @levels_from_org_graph
+    else
       "Each person’s level comes from the Org Graph, supplied by the HRIS unless the workspace set another provider. " \
         "“#{FROM_EACH_PERSON}” is offered while the HRIS connection has a level field. " \
         "A fixed level suits a title that names one."
-    else
-      "Each person’s level comes from the HRIS level field. A fixed level suits a title that names one."
     end
   end
 

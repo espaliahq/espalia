@@ -39,8 +39,7 @@ class Views::Integrations::HrisView < Views::Base
   # @param people_rebuilding [Boolean] whether the people and titles are
   #   held back because the Org Graph's levels are being rebuilt
   # @param mapping_options [Hash] roles, level ordinals by role code, HRIS
-  #   titles, whether a level column is configured, and whether levels are
-  #   read from the Org Graph (`levels_from_org_graph`) — see
+  #   titles, and whether a level column is configured — see
   #   {Views::Integrations::HrisMappingModal}
   # @param sync_issues [Array<HrisSyncIssue::Row>]
   # @param first_sync_stopped [String, nil] {Tenant#hris_first_sync_stopped}
