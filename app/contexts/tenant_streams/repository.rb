@@ -18,7 +18,7 @@ class TenantStreams::Repository
   # @param event_store [RubyEventStore::Client]
   def initialize(event_store: Rails.configuration.event_store)
     @event_store = event_store
-    @repository = AggregateRoot::Repository.new(event_store)
+    @repository = Projections::GuardedRepository.new(event_store, refusal: "These settings are being rebuilt; try again in a minute.")
   end
 
   # Loads the aggregate under the lock, yields it, then appends what it applied.

@@ -317,6 +317,8 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     locks = []
     counter = lambda do |*, payload|
       sql = payload[:sql]
+      next if sql.include?("unlock")
+
       if sql.include?("pg_advisory")
         key = sql[/hashtextextended\('([^']*)'/, 1] || "N"
         locks << (key.start_with?("plan-keys/") ? "plan-keys" : key.sub(@tenant.id, "T").sub(@leaver.id, "P"))

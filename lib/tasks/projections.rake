@@ -92,15 +92,12 @@ namespace :events do
 
       # One lock from first reset to final restamp: a promotion cannot slip
       # in between and be overwritten (see ProjectionVersion.with_operation_lock).
-      ProjectionVersion.with_operation_lock(name) do
+      ProjectionVersion.with_operation_lock(name, tenant: (tenants.first if single_tenant)) do
         total_applied = 0
         tenants.each do |tenant|
           ActsAsTenant.with_tenant(tenant) do
-            puts "[#{tenant.id}] resetting #{name}…"
-            klass.reset!(tenant: tenant)
-
-            puts "[#{tenant.id}] replaying…"
-            applied = Projections::Replayer.replay(projection_class: klass, tenant: tenant)
+            puts "[#{tenant.id}] rebuilding #{name}…"
+            applied = Projections::Replayer.rebuild(projection_class: klass, tenant: tenant)
             total_applied += applied
             puts "[#{tenant.id}] done — #{applied} events"
           end
@@ -118,11 +115,11 @@ namespace :events do
     end
 
     # What the predeploy hook runs for each REBUILD_ON_DEPLOY name. A rebuild
-    # truncates the projection's live tables and replays them while the
-    # previous release is still serving traffic, so every needless rebuild is
-    # a minute or two of empty assessments in production. A variable left set
-    # after its deploy (the runbook says to remove it; it was once forgotten
-    # for four deploys) must therefore be inert once the stamp is current.
+    # runs while the previous release still serves traffic, and writes that
+    # its tables' events feed are refused until it commits, so every needless
+    # rebuild is a minute or two of refused writes in production. A variable
+    # left set after its deploy (the runbook says to remove it; it was once
+    # forgotten for four deploys) must therefore be inert once the stamp is current.
     desc "Rebuild a projection only if its stamped version is behind CODE_VERSION (predeploy)."
     task :rebuild_if_stale, [ :name ] => :environment do |_, args|
       name = args.fetch(:name) { abort "Usage: events:projections:rebuild_if_stale[<name>]" }
@@ -203,6 +200,12 @@ namespace :events do
 
       puts "Stamped #{name} as rebuilt at version #{row.version} (#{row.applied_at})."
       puts "NOTE: this is an escape valve — only use it when you have verifiably rebuilt the projection by other means."
+    end
+
+    desc "Count, per tenant, the rows each projection owns and the events its replay applies. Writes nothing. Args: [names]"
+    task :exposure, [ :names ] => :environment do |_, args|
+      names = args[:names].present? ? args[:names].split(/[ ;]+/).reject(&:blank?) : Projections::Registry.names
+      Projections::ExposureCounts.render(Projections::ExposureCounts.call(names:))
     end
 
     desc "Run only the projection contract + rebuild round-trip tests (used by precommit)."

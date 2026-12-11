@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-# Loads and stores Org Graph aggregates via RailsEventStore.
+# Loads and stores Org Graph aggregates via RailsEventStore. Refuses while a
+# table its events feed rebuilds ({Projections::GuardedRepository}).
 #
 # Uses EventStreamNaming to build tenant-namespaced stream names.
 # Injects tenant_id into event metadata automatically.
@@ -13,7 +14,7 @@ class OrgGraph::Repository
   # @param structure_cache [OrgGraph::StructureCache] defaults to the process's cache
   def initialize(event_store: Rails.configuration.event_store, structure_cache: OrgGraph::StructureCache.instance)
     @event_store = event_store
-    @repository = AggregateRoot::Repository.new(event_store)
+    @repository = Projections::GuardedRepository.new(event_store, refusal: "The Org Graph is being rebuilt; try again in a minute.")
     @structure_cache = structure_cache
   end
 
@@ -95,7 +96,8 @@ class OrgGraph::Repository
   # that holds that row and waits on the structure.
   # Each of them locks the row FOR NO KEY UPDATE or FOR SHARE, or updates no
   # key column, so none waits on an insert referencing the tenant, which holds
-  # the row FOR KEY SHARE.
+  # the row FOR KEY SHARE. The rebuild guard's try-locks never wait, so they
+  # join no order.
   #
   # @param shared [Boolean]
   def lock_structure(shared: false) = lock_stream(EventStreamNaming.org_structure_stream, shared:)

@@ -15,7 +15,8 @@
 #
 # Every result is a count and person ids, never a name or an email. Anyone
 # held back because they hold the tenant's only admin account is a count
-# alone.
+# alone, as is anyone skipped because a table their forgetting feeds was
+# rebuilding; they stay due for the next run.
 #
 # @example
 #   forgetting = OrgGraph::Forgetting.new(tenant)
@@ -70,12 +71,13 @@ class OrgGraph::Forgetting
   # @!attribute count [Integer]
   # @!attribute person_ids [Array<String>]
   # @!attribute held_back [Integer] how many are due but hold the only admin account
-  Report = Data.define(:count, :person_ids, :retention_years, :held_back) do
-    def self.of(person_ids, retention_years: nil, held_back: 0)
-      new(count: person_ids.size, person_ids:, retention_years:, held_back:)
+  # @!attribute skipped [Integer] how many were due but refused while a table rebuilt
+  Report = Data.define(:count, :person_ids, :retention_years, :held_back, :skipped) do
+    def self.of(person_ids, retention_years: nil, held_back: 0, skipped: 0)
+      new(count: person_ids.size, person_ids:, retention_years:, held_back:, skipped:)
     end
 
-    def initialize(count:, person_ids:, retention_years: nil, held_back: 0) = super
+    def initialize(count:, person_ids:, retention_years: nil, held_back: 0, skipped: 0) = super
   end
 
   # Notification params that copy a person's name by value, each beside the
@@ -202,7 +204,8 @@ class OrgGraph::Forgetting
   # doesn't show as employed or starting again. Each person is checked again
   # against the tenant's settings as they stand when their turn comes, so a
   # longer retention period spares them, and a scheduled run stops once the
-  # schedule is off.
+  # schedule is off. A person refused while a table rebuilds is skipped and
+  # counted, and the run goes on to the next.
   #
   # @param on [Date]
   # @param scheduled [Boolean] whether the daily schedule is running this
@@ -211,16 +214,17 @@ class OrgGraph::Forgetting
   def forget_due(on: self.class.run_on, scheduled: false)
     self.class.key!
     forgotten = []
-    held_back = 0
+    held_back = skipped = 0
     candidates(on).each do |person_id|
       case erase_due(person_id, on:, scheduled:)
       when true then forgotten << person_id
       when :held_back then held_back += 1
+      when :skipped then skipped += 1
       end
     end
-    Report.of(forgotten, held_back:)
+    Report.of(forgotten, held_back:, skipped:)
   rescue ScheduleTurnedOff
-    Report.of(forgotten, held_back:)
+    Report.of(forgotten, held_back:, skipped:)
   end
 
   # Forgets one leaver at a tenant admin's request. A leaver not yet due is
@@ -282,6 +286,8 @@ class OrgGraph::Forgetting
     raise
   rescue LastAdmin
     :held_back
+  rescue ProjectionVersion::Rebuilding
+    :skipped
   rescue => e
     Rails.error.report(e, context: { tenant_id: @tenant.id, person_id: })
     Rails.logger.error("[OrgGraph::Forgetting] tenant=#{@tenant.id} person=#{person_id} failed: #{e.class}")

@@ -431,10 +431,10 @@ class OrgGraph::DeclareStructureTest < ActiveSupport::TestCase
       assert_not_includes sources[:structures].map { it[:unit_id] }, @basket
     end
 
-    should "refuse a retirement, succession or applied succession that withdraws a structure while the kinds are rebuilt, and retire any other unit" do
+    should "refuse a retirement, succession or applied succession while the kinds are rebuilt, with or without a structure" do
       declare(unit: @basket, levels: [ { level_id: @lane, name: "Lane" } ], conversion: {})
       till, ledger = %w[Till Ledger].map { create_unit(it, @pod, parent_id: @checkout) }
-      while_rebuilding(@tenant, OrgGraph::Projections::History) { as_tenant { @handler.retire_unit(ledger, effective_on: @retire_on) } }
+      as_tenant { @handler.retire_unit(ledger, effective_on: @retire_on) }
       assert structure.unit(ledger).retired
 
       before = event_store.read.stream(as_tenant { EventStreamNaming.org_structure_stream }).count
@@ -443,6 +443,7 @@ class OrgGraph::DeclareStructureTest < ActiveSupport::TestCase
         while_rebuilding(@tenant, projection) do
           as_tenant do
             assert_raises(ProjectionVersion::Rebuilding) { @handler.retire_unit(@basket, effective_on: @retire_on) }
+            assert_raises(ProjectionVersion::Rebuilding) { @handler.retire_unit(till, effective_on: @retire_on) }
             assert_raises(ProjectionVersion::Rebuilding) do
               @handler.record_succession(SecureRandom.uuid_v7, predecessor_ids: [ @basket ], successor_ids: [ till ],
                                                                effective_on: @retire_on, retire_predecessors: true)
