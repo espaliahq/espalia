@@ -290,6 +290,34 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
       assert_select "#{item} button", text: "Withdraw"
     end
 
+    should "drop View in assessment from an admin's own placed feedback once its subject is forgotten" do
+      ActsAsTenant.with_tenant(@tenant) { TenantUser.find_by!(user: @peer_user).update!(role: :admin) }
+      cap = ActsAsTenant.with_tenant(@tenant) do
+        cat = create(:framework_capability_category, framework_id: @framework_id, name: "Thinking", ordinal: 1)
+        create(:framework_capability, category_id: cat.category_id, name: "Critical Thinking")
+      end
+      placed_id = SecureRandom.uuid_v7
+      ActsAsTenant.with_tenant(@tenant) do
+        @handler.record_evidence(@assessee.id, @framework_id, placed_id,
+          capability_stable_id: cap.stable_id, level_ordinal: 2, source: "peer", evidence_type: "peer_feedback",
+          content: "Paired well on the migration.", author_id: @peer.id, valence: "demonstrated")
+      end
+      assignment = ActsAsTenant.with_tenant(@tenant) do
+        PersonFrameworkAssignment.find_by!(person_id: @assessee.id, framework_id: @framework_id)
+      end
+      item = "##{EvidenceItem.dom_id(placed_id)}"
+      sign_in @peer_user
+
+      get evidence_conversation_path(@assessee.id)
+      assert_select "#{item} a[href=?]", assessment_path(assignment, capability: cap.stable_id, level_ordinal: 2),
+        text: "View in assessment"
+
+      forget!(@assessee)
+      get evidence_conversation_path(@assessee.id)
+      assert_select item, text: /Paired well on the migration\./
+      assert_select "#{item} a", text: "View in assessment", count: 0
+    end
+
     should "keep feedback about a forgotten person on its author's hub, with no Edit and no name" do
       forget!(@assessee)
       sign_in @peer_user
