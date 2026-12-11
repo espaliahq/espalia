@@ -240,6 +240,7 @@ class OrgGraph::ChangeBackHandler
       if retirements.none? && retired_in_cause.any? { it.cause_id == entry.cause_id && touches?(entry, it.unit_id) }
         raise whole_refusal(entry.cause_id, WHOLE_RETIREMENT)
       end
+      raise retired_since_refusal(entry) if retired_since?(entry, retirements)
       raise whole_structure_refusal(entry.cause_id) if !structure && structure_causes.include?(entry.cause_id)
       raise whole_refusal(entry.cause_id, WHOLE_MOVE) if !move && move_causes.include?(entry.cause_id)
       raise GRANT if entry.grant?
@@ -304,6 +305,12 @@ class OrgGraph::ChangeBackHandler
     Rails.error.report(e, handled: true)
     raise NOT_NOW
   end
+
+  def retired_since?(entry, retirements)
+    unit_for(entry.unit_id)&.retired? && retirements.none? { it.unit_id == entry.unit_id }
+  end
+
+  def retired_since_refusal(entry) = "#{unit_name(unit_for(entry.unit_id))} is retired, so change its retirement back first"
 
   # A change that can't come back while the unit stays retired.
   def touches?(entry, unit_id) = entry.unit_id == unit_id || entry.before&.dig("parent_id") == unit_id

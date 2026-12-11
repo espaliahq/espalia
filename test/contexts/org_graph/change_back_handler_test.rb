@@ -81,6 +81,18 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     assert_not ended.reload.changed_back?
   end
 
+  should "refuse a change to a unit retired since, on the page and in the write, and write nothing" do
+    as_tenant { @structure.rename_unit(@payments, "Payments Core", effective_on: "2026-02-01") }
+    renamed = latest(@payments)
+    as_tenant { @structure.retire_unit(@payments, effective_on: "2026-02-01") }
+    refusal = "Payments Core is retired, so change its retirement back first"
+
+    assert_equal refusal, as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).refusal(renamed) }
+    assert_raises(RuntimeError, match: refusal) { change_back(renamed) }
+    assert_not renamed.reload.changed_back?
+    assert_equal "UnitRetired", latest(@payments).event_type
+  end
+
   should "restore a membership's earlier terms, or the membership itself once ended" do
     as_tenant do
       @handler.set_membership(@ada.id, @payments, **ESPALIA, allocation: 1.0)
