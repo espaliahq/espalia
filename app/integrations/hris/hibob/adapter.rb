@@ -253,7 +253,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     claims = Hris::Hibob::EmailClaims.new.preload([ *emails, *rows.values.map(&:email) ])
     adoptable = Person.where(forgotten_at: nil, external_id: nil, email: emails).index_by(&:id)
     employees.each do |raw_employee|
-      mapper = Hris::Hibob::ResponseMapper.new(raw_employee, **asked_fields)
+      mapper = Hris::Hibob::ResponseMapper.new(raw_employee, **asked_fields, withheld_parts:)
       # Dev-only PII guard — pass-through outside development.
       attrs = Hris::DevNameWhimsifier.call(mapper.call)
       person = upsert_person(attrs, result, claims:, rows:, adoptable:, write:, started_on: mapper.org_graph_facts[:started_on])
@@ -397,6 +397,11 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   #
   # @return [Hris::Hibob::Client]
   def checked_client = asked_fields && client
+
+  # The fact parts whose mapped field {#field_check} refused or couldn't check.
+  #
+  # @return [Array<String>]
+  def withheld_parts = mapped_fields.keys.map(&:to_s) - asked_fields[:mapped_fields].keys.map(&:to_s)
 
   # The field list needs no stored field, so it is read before {#client} is
   # built, which waits on its check.

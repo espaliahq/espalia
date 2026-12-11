@@ -167,6 +167,21 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       end
     end
 
+    should "leave a site alone, rather than blank its country, when the country field goes unchecked" do
+      @fields << { "id" => "column_country", "categoryId" => "work", "name" => "Country", "jsonPath" => "work.customColumns.column_country", "type" => "text" }
+      @handler.set_fact_provider("site", "hibob", fields: { country: "work.customColumns.column_country" }, effective_on: Date.current)
+      employees = @fixture["employees"].deep_dup.each do |employee|
+        employee["work"]["customColumns"] = { "column_country" => "AU" }
+        (employee["humanReadable"] ||= {})["work"] = (employee.dig("humanReadable", "work") || {}).merge("customColumns" => { "column_country" => "Australia" })
+      end
+      sync_on_stubbed_http(@fields, @searches, employees:)
+      @recorded = org_graph_events.size
+
+      sync_on_stubbed_http(@fields, @searches, employees:, catalogue_error: Hris::Hibob::Errors::ApiError.new(status: 503, body: "down"))
+
+      assert_empty new_events.grep(OrgGraph::Events::SiteChanged)
+    end
+
     should "keep the issues it found when a later field list can't be read" do
       @tenant.update_hris!(settings: { level_field_id: "payroll.salary.base" })
       sync_on_stubbed_http(@fields, @searches)

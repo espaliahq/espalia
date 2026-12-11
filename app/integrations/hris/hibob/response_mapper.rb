@@ -44,10 +44,12 @@ class Hris::Hibob::ResponseMapper
   # @param level_field_id [String, nil] the level field's path, or a bare custom-column id
   # @param mapped_fields [Hash{String => String}] the field the tenant's mapping
   #   names for each part of a fact, as {OrgFactProvider.fields_for} gives them
-  def initialize(employee, level_field_id: nil, mapped_fields: {})
+  # @param withheld_parts [Array<String>] the parts whose mapped field the sync left out
+  def initialize(employee, level_field_id: nil, mapped_fields: {}, withheld_parts: [])
     @employee = employee
     @level_field_id = level_field_id
     @mapped_fields = mapped_fields.transform_keys(&:to_s)
+    @withheld_parts = withheld_parts.map(&:to_s)
   end
 
   # @return [Hash] mapped Person attributes
@@ -103,7 +105,8 @@ class Hris::Hibob::ResponseMapper
   # the payload carries its field, so one HiBob withholds (the service user
   # can't read it) is never compared, and nor is one Espalia can't read
   # ({#readable?}). A pair travels together, so FTE and type are written only
-  # when both arrive, and so are a site and a mapped country.
+  # when both arrive, and so are a site and a mapped country. A site whose
+  # country field the sync left out is not compared either.
   # A field it sends blank, or a value the Org Graph can't hold (an FTE outside
   # 1–100, a date that isn't ISO 8601), is nil. HiBob gives a site no country,
   # so country is nil until the mapping names a field for it, and cost centre
@@ -114,7 +117,7 @@ class Hris::Hibob::ResponseMapper
   def org_graph_facts
     facts = {}
     country = mapped_path("country")
-    if readable?(%w[work site]) && (country.nil? || readable?(country))
+    if readable?(%w[work site]) && withheld_parts.exclude?("country") && (country.nil? || readable?(country))
       facts.merge!(site: label(%w[work site]), country: (label(country) if country))
     end
     cost_centre = mapped_path("cost_centre")
@@ -176,7 +179,7 @@ class Hris::Hibob::ResponseMapper
 
   private
 
-  attr_reader :employee, :level_field_id, :mapped_fields
+  attr_reader :employee, :level_field_id, :mapped_fields, :withheld_parts
 
   def level_path = path_of(level_field_id)
 
