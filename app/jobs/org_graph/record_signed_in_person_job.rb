@@ -4,7 +4,7 @@
 # refused it ({TenantUser#ensure_person!}). The sign-in itself went ahead;
 # this tries each minute until the rebuild ends. It does nothing for a person
 # already recorded, so a sync or a second try that got there first wins, nor
-# once the tenant's people are handed back to the HRIS.
+# for a tenant not cut over to the Org Graph. Nothing clears a cut-over today.
 #
 # @example
 #   OrgGraph::RecordSignedInPersonJob.perform_later(tenant, person_id)
