@@ -84,6 +84,7 @@ are shreddable from their first event.
 | `EmploymentChanged` | FTE and type. |
 | `MembershipSet`, `MembershipEnded` | A unit, an allocation, and the role played there. |
 | `MembershipMoved` | That a membership moved to another unit, keeping its terms. |
+| `MembershipEndMoved` | That an ended membership's last day moved, and from which day. |
 | `FactConfirmed` | That a fact Espalia holds is still true, and who said so. |
 | `PersonForgotten` | That the identifiers have been erased. |
 
@@ -161,6 +162,7 @@ doesn't. Allocations across units are not summed or capped here: an over-allocat
 is for a plan's checks to flag. The same terms from the same provider write nothing. A
 person who has left can't join a unit, and a membership can only be set in a live unit.
 `MembershipEnded` dates the last day of one membership and leaves the others.
+`MembershipEndMoved` moves that last day to another, and the membership stays ended.
 `MembershipMoved` carries a membership to another unit with its allocation, role and
 start, so a move is one fact and the person is never ended and added again. A person
 already in the destination keeps the membership they have there. For them, and for a
@@ -555,8 +557,8 @@ tries again as the first. If the Org Graph is rebuilding its structure or a proj
 cut-over writes, or another job is holding off the cut-over, the first sync waits and runs
 later. Any other sync on a tenant that isn't fed is refused. When the sync creates a
 person's row it sets their first `job_title` and `status`; from then on the projection
-writes `job_title`, `manager_id` and `status`. The sync also writes `department` and
-`hris_level_ordinal` to the row. Nothing writes `level_id` or `role_id`: a person's role
+writes `job_title`, `manager_id` and `status`. The sync also writes `department` to the
+row; a person's level is their level fact alone. Nothing writes `level_id` or `role_id`: a person's role
 and level in a framework live in Person Development. Once a tenant is fed, Person
 Development's assignments, role and level moves, offboarding and reporting managers follow
 the Org Graph ([runbook](../runbooks/org-graph-person-development-cutover.md)).

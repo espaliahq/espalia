@@ -79,7 +79,7 @@ class Views::Evidence::ConversationMessage < Views::Base
 
   def request_body
     kicker("Feedback request")
-    return closed_request if @details[:closed_ids].include?(@request.id)
+    return closed_request if @details[:closed_ids].include?(@request.id) && !closed_for_the_person_asked?
 
     p(class: "text-sm font-medium text-default") do
       "#{who(@request.requested_by_id, @request.requester)} asked #{whom(@request.requestee_person_id, @request.requestee)} for feedback"
@@ -89,7 +89,25 @@ class Views::Evidence::ConversationMessage < Views::Base
       chip(cell_label(@details[:cells][@request.id], @request.level_ordinal))
     end
     p(class: "text-sm text-muted italic") { "“#{Prose.to_plain(@request.message)}”" } if @request.message.present?
-    @request.pending? ? pending_request : resolved_request
+    return pending_request if @request.pending?
+
+    closed_for_the_person_asked? ? closed_for_asked : resolved_request
+  end
+
+  # A close that keeps what was asked: the person asked is forgotten, and the
+  # person it's about is not ([#764](https://github.com/espaliahq/espalia/issues/764)).
+  # The other two writers of a closed request, the EvidenceRequests
+  # projection's handle_forgotten and its ForgottenReconciliation, close it
+  # because its subject was forgotten, so the third test keeps their text out.
+  def closed_for_the_person_asked?
+    @request.closed? && @request.requestee&.forgotten? && @request.assessee.present? && !@request.assessee.forgotten?
+  end
+
+  def closed_for_asked
+    div(class: "flex flex-wrap items-center gap-2") do
+      chip("Closed")
+      p(class: "text-sm text-muted") { "The person asked can no longer answer." }
+    end
   end
 
   def pending_request

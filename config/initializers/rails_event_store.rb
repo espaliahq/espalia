@@ -173,6 +173,14 @@ Rails.configuration.to_prepare do
     to: AssessmentCycles::SyncHandlers::PersonEnrollmentSync.handled_events
   )
 
+  # ForgottenRequesteeSync closes the requests to a forgotten person on the
+  # streams of the people they're about, inside the erase. It dispatches PersonDevelopment
+  # commands — MUST NOT be registered as a projection.
+  event_store.subscribe(
+    PersonDevelopment::SyncHandlers::ForgottenRequesteeSync.new,
+    to: PersonDevelopment::SyncHandlers::ForgottenRequesteeSync.handled_events
+  )
+
   # AutoEnrollNewAssignments dispatches the AssessmentCycles enroll command
   # (which then cascades via PersonEnrollmentSync to PersonDev). Same
   # projection-rebuild hazard as above — MUST NOT be registered as a projection.

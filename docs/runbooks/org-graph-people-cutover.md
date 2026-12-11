@@ -2,7 +2,7 @@
 
 Use this to move a tenant's `people.job_title`, `manager_id` and `status` from the HRIS sync to the Org Graph person streams (story 1.4). Afterwards `OrgGraph::Projections::PeopleColumns` is the only writer of those three columns, so the row always agrees with the stream. Readers of `people` see no change.
 
-The other columns stay with the sync. Name, email and external id are identifiers and never go in an event. `department` waits for a level mirrored from an HRIS field (6.7). `level_id`, `role_id` and `hris_level_ordinal` are the framework mapping, which E9 moves.
+The other columns stay with the sync. Name, email and external id are identifiers and never go in an event. `department` waits for a level mirrored from an HRIS field (6.7). `level_id` and `role_id` are the framework mapping, which E9 moves. The sync no longer writes `hris_level_ordinal`: a person's level is their Org Graph level fact.
 
 ## Before you start
 

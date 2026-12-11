@@ -11,7 +11,7 @@ class Tenant::OrgGraphSettings::LevelFieldsController < ApplicationController
 
   # GET /tenant/org_graph/settings/level_fields/:level_id?field_id=<catalogue id>
   def show
-    authorize :org_graph, :edit_structure?
+    authorize :org_graph, :choose_source?
     level = OrgTaxonomyLevel.find_by(id: params.expect(:level_id).to_s.downcase) or return head(:not_found)
 
     render Views::Tenant::OrgGraph::Settings::FieldPickerFrame.new(

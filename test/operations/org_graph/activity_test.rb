@@ -44,6 +44,90 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     assert_equal "Espalia", groups[1][:by], "the system's own change reads as its provider"
   end
 
+  should "leave out a group whose entries are gone by the time they're read, inside a transaction already open" do
+    move_cyril_to_platform
+    read_groups = OrgUnitActivity.method(:groups)
+    dropped_by_rebuild = lambda do |unit_id, causes|
+      OrgUnitActivity.where(cause_id: "request-1").delete_all
+      read_groups.call(unit_id, causes)
+    end
+
+    groups = OrgUnitActivity.stub(:groups, dropped_by_rebuild) { call({ unit_id: @org[:platform] })[:groups] }
+
+    assert_equal [ "Added Brook Tamsin", "Added Ada Quill", "Created the unit" ], groups.map { it[:parts].first[:description] }
+  end
+
+  should "read a page from one repeatable-read snapshot when no transaction is open" do
+    isolations = []
+    inside = false
+    snapshot = lambda do |**options, &block|
+      isolations << options[:isolation]
+      inside = true
+      block.call
+    ensure
+      inside = false
+    end
+    outside = []
+    watch = ->(*, payload) { outside << payload[:sql] if !inside && payload[:sql].match?(/org_unit_activities|org_fact_periods/) }
+
+    groups = ActiveSupport::Notifications.subscribed(watch, "sql.active_record") do
+      OrgUnitActivity.connection.stub(:transaction_open?, false) do
+        OrgUnitActivity.stub(:transaction, snapshot) { call({ unit_id: @org[:platform] })[:groups] }
+      end
+    end
+
+    assert_equal [ :repeatable_read ], isolations
+    assert_empty outside, "every activity and reporting-line read runs in the snapshot"
+    assert_not_empty groups
+  end
+
+  should "read the page again after its snapshot fails to commit" do
+    feed = ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@org[:platform]), actor: context_for(@admin))
+    end
+    snapshots = 0
+    failing_commit = lambda do |**, &block|
+      block.call
+      raise ActiveRecord::ConnectionFailed, "commit failed"
+    end
+    counting = lambda do |**, &block|
+      snapshots += 1
+      block.call
+    end
+
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgUnitActivity.connection.stub(:transaction_open?, false) do
+        OrgUnitActivity.stub(:transaction, failing_commit) { assert_raises(ActiveRecord::ConnectionFailed) { feed.items } }
+        OrgUnitActivity.stub(:transaction, counting) { assert_not_empty feed.items }
+      end
+    end
+
+    assert_equal 1, snapshots, "a failed snapshot leaves nothing cached"
+  end
+
+  should "name a type added after a snapshot that failed to commit" do
+    structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+    crew = SecureRandom.uuid_v7
+    feed = ActsAsTenant.with_tenant(@tenant) do
+      structure.change_unit_kind(@org[:platform], @org[:squad], effective_on: "2026-02-01")
+      OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@org[:platform]), actor: context_for(@admin))
+    end
+    failing_commit = lambda do |**, &block|
+      block.call
+      raise ActiveRecord::ConnectionFailed, "commit failed"
+    end
+
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgUnitActivity.connection.stub(:transaction_open?, false) do
+        OrgUnitActivity.stub(:transaction, failing_commit) { assert_raises(ActiveRecord::ConnectionFailed) { feed.items } }
+      end
+      structure.add_level(crew, "Crew", effective_on: "2026-02-02")
+      structure.change_unit_kind(@org[:platform], crew, effective_on: "2026-02-02")
+
+      assert_equal "Changed its type from Squad to Crew", feed.items.first.parts.first.description
+    end
+  end
+
   should "give the reason a change can't be changed back" do
     created = call({ unit_id: @org[:platform] })[:groups].last
 
