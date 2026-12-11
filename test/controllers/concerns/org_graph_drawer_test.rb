@@ -38,6 +38,17 @@ class OrgGraphDrawerTest < ActiveSupport::TestCase
       assert_equal [ [ "/drawer?on=", { status: :see_other, flash: { drawer_alert: "HiBob supplies this unit" } } ] ], drawer.redirects
     end
 
+    should "come back with the reason for each refusal the aggregate raises by its own class" do
+      [ OrgGraph::ProviderRefused.new("hibob supplies this unit"),
+        OrgGraph::StructureAggregate::UnitUnavailable.new("Platform is retired"),
+        ArgumentError.new("That unit type doesn't exist") ].each do |refusal|
+        drawer = host
+        drawer.send(:write, notice: "Saved.") { raise refusal }
+
+        assert_equal [ { drawer_alert: refusal.message.sub("hibob", "HiBob") } ], drawer.redirects.map { |_, options| options[:flash] }
+      end
+    end
+
     should "let a bug through, even one that descends from a guard's class" do
       [ FrozenError.new("can't modify frozen Hash: {secret: 1}"), Class.new(ArgumentError).new("an id: hb-1") ].each do |bug|
         raised = assert_raises(bug.class) { host.send(:write, notice: "Saved.") { raise bug } }
