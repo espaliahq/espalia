@@ -341,7 +341,7 @@ class Views::Integrations::HrisView < Views::Base
     div(id: "refused-fields") do
       render Components::Kit::SectionHeading.new(
         "Fields the sync leaves out",
-        subtitle: "Fields chosen for a level or a fact that aren't in the HRIS's work section, or that the HRIS " \
+        subtitle: "Fields chosen for a level or a fact that aren't a work field of a list or text type, or that the HRIS " \
                   "no longer lists. The sync doesn't ask the HRIS for them, so each level or fact stays as it " \
                   "was until someone chooses a work field for it."
       )

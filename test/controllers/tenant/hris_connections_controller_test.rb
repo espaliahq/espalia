@@ -69,7 +69,7 @@ class Tenant::HrisConnectionsControllerTest < ActionDispatch::IntegrationTest
       end
 
       assert_response :unprocessable_content
-      assert_includes response.body, "Choose a field from the HRIS&#39;s work section."
+      assert_includes response.body, "Choose a work field of a list or text type."
       @tenant.reload
       assert_nil @tenant.hris_config.level_field_id
       assert_equal "tok-old", @tenant.hris_secrets.api_token

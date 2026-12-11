@@ -28,6 +28,7 @@ class HrisRefusedFieldsSystemTest < ApplicationSystemTestCase
       should "name each setting and the field it leaves out" do
         within("#refused-fields") do
           assert_text "Fields the sync leaves out"
+          assert_text "that aren't a work field of a list or text type"
           within("tr[data-refused-field='level_field']") do
             assert_text "Level"
             assert_text "Salary"

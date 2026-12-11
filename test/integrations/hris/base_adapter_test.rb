@@ -98,7 +98,8 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       @adapter = CountingAdapter.new(@tenant)
       @adapter.fields = [
         Hris::Field.new(id: "work.title", name: "Job title", kind: :list, category: "work", field_type: "list"),
-        Hris::Field.new(id: "home.city", name: "City", kind: :text, category: "home", field_type: "text")
+        Hris::Field.new(id: "home.city", name: "City", kind: :text, category: "home", field_type: "text"),
+        Hris::Field.new(id: "work.startDate", name: "Start date", kind: :text, category: "work", field_type: "date")
       ]
     end
 
@@ -110,6 +111,12 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       error = assert_raises(Hris::FieldRefused) { @adapter.selectable_field!("home.city") }
 
       assert_equal "home.city", error.field_id
+    end
+
+    should "name both conditions when a work field fails on its type" do
+      error = assert_raises(Hris::FieldRefused) { @adapter.selectable_field!("work.startDate") }
+
+      assert_equal %(The HRIS field "work.startDate" can't be used. Choose a work field of a list or text type.), error.message
     end
 
     should "refuse a field the catalogue doesn't hold, and a blank one" do
