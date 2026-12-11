@@ -111,6 +111,21 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert(result[:errors].none? { it[:error].include?("secret-body") })
     end
 
+    should "record its refused fields for its own tenant when the job sets none" do
+      other = create(:tenant)
+      ActsAsTenant.with_tenant(other) do
+        HrisSyncIssue.create!(kind: "refused_field", provider: "hibob", setting: "level_field", field_id: "payroll.salary.base",
+                              first_seen_on: Date.current, last_seen_on: Date.current)
+      end
+      @tenant.update_hris!(settings: { level_field_id: "payroll.salary.base" })
+      ActsAsTenant.current_tenant = nil
+
+      sync_on_stubbed_http(@fields, @searches)
+
+      assert_equal [ [ @tenant.id, "level_field" ], [ other.id, "level_field" ] ].sort,
+        ActsAsTenant.without_tenant { HrisSyncIssue.where(kind: "refused_field").pluck(:tenant_id, :setting).sort }
+    end
+
     should "keep the issues it found when a later field list can't be read" do
       @tenant.update_hris!(settings: { level_field_id: "payroll.salary.base" })
       sync_on_stubbed_http(@fields, @searches)

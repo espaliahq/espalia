@@ -442,8 +442,10 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     return unless defined?(@field_check)
 
     if field_check.catalogue
-      HrisSyncIssue.replace_refused_fields(provider: provider_name, refused: field_check.refused, today: tenant.today,
-                                           keep_levels: !org_graph_writable?)
+      ActsAsTenant.with_tenant(tenant) do
+        HrisSyncIssue.replace_refused_fields(provider: provider_name, refused: field_check.refused, today: tenant.today,
+                                             keep_levels: !org_graph_writable?)
+      end
     elsif stored_fields.any?
       result[:errors] << { error: "HiBob's field lists could not be read (#{field_check.error.class.name}), so no level or fact field was asked for." }
     end
