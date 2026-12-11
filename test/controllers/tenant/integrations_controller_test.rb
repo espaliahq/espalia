@@ -77,6 +77,12 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
 
         assert_select "#hris-mapping-level option[value='']", text: "From each person’s level"
       end
+
+      should "say each person's level comes from the Org Graph" do
+        get tenant_integration_path("hris")
+
+        assert_select "#hris-mapping-level-hint", text: /Each person’s level comes from the Org Graph/
+      end
     end
 
     context "GET /integrations/hris without an HRIS level field" do

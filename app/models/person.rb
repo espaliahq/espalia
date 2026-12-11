@@ -13,6 +13,10 @@
 class Person < ApplicationRecord
   acts_as_tenant :tenant
 
+  # A person's level is their Org Graph level fact. The old column is ignored
+  # before it is dropped, so no running server still selects it when it goes.
+  self.ignored_columns += [ "hris_level_ordinal" ]
+
   include HasTypeId
   has_typeid :per
   include LoginFollowsAddress

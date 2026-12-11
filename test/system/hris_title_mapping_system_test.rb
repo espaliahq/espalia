@@ -36,6 +36,7 @@ class HrisTitleMappingSystemTest < ApplicationSystemTestCase
         select "Engineering Manager (EM)", from: "Framework role"
         assert_selector "#hris-mapping-level option[value='2'][disabled]", visible: :all
         assert_selector "#hris-mapping-level option[value='4']:not([disabled])", visible: :all
+        assert_selector "#hris-mapping-level-hint", text: "Each person’s level comes from the Org Graph"
         screenshot("mapping_modal_#{viewport}")
 
         click_button_with_js_fallback("Save mapping",

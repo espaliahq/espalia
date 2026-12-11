@@ -25,9 +25,9 @@ class PersonLevelFromOrgGraphTest < ActionDispatch::IntegrationTest
       @e_role = create(:framework_role, code: "E", name: "Software Engineer")
       [ 5, 6 ].each { create(:framework_level, role_id: @e_role.role_id, ordinal: it, code: "E#{it}", title: "E#{it}") }
       @ada = create(:person, tenant: @tenant, name: "Ada Quill", job_title: "Software Engineer", hris_source: "hibob",
-                             external_id: "hb-ada", status: "active", hris_level_ordinal: 5)
+                             external_id: "hb-ada", status: "active")
       @kit = create(:person, tenant: @tenant, name: "Kit Lark", job_title: "Data Wrangler", hris_source: "hibob",
-                             external_id: "hb-kit", status: "active", hris_level_ordinal: 2)
+                             external_id: "hb-kit", status: "active")
       people.record_person(@ada.id, **HIBOB, employment_status: "employed", title: "Software Engineer", level: "5")
       people.record_person(@kit.id, **HIBOB, employment_status: "employed", title: "Data Wrangler", level: "2")
 

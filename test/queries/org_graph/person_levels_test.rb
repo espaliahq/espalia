@@ -13,18 +13,26 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
     @tenant.claim_hris_facts!
     @people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
     as_tenant do
-      @ada = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-ada", hris_level_ordinal: 5)
-      @lin = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-lin", hris_level_ordinal: 2)
+      @ada = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-ada")
+      @lin = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-lin")
       @people.record_person(@ada.id, **HIBOB, employment_status: "employed", level: "5")
       @people.record_person(@lin.id, **HIBOB, employment_status: "employed", level: "Senior")
     end
   end
 
-  should "read the HRIS level column for a tenant the feed doesn't place people for" do
-    levels = levels_of(@ada, @lin)
+  context "for a tenant the feed doesn't place people for" do
+    should "read the level fact in effect today" do
+      levels = levels_of(@ada, @lin)
 
-    assert_equal [ 5, 2 ], [ levels[@ada.id], levels[@lin.id] ]
-    assert_not levels.rebuilding?
+      assert_equal [ 5, nil ], [ levels[@ada.id], levels[@lin.id] ]
+      assert_not levels.rebuilding?
+    end
+
+    should "give no level to a person with no level fact" do
+      kit = as_tenant { create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-kit") }
+
+      assert_nil levels_of(kit)[kit.id]
+    end
   end
 
   context "for a fed tenant" do
@@ -58,9 +66,9 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
     end
 
     should "run a block only while the history projection isn't being rebuilt" do
-      assert_equal :ran, OrgGraph::PersonLevels.while_readable(@tenant) { :ran }
+      assert_equal :ran, OrgGraph::PersonLevels.while_readable { :ran }
       while_rebuilding(@tenant, OrgGraph::Projections::History) do
-        assert_raises(ProjectionVersion::Rebuilding) { OrgGraph::PersonLevels.while_readable(@tenant) { flunk } }
+        assert_raises(ProjectionVersion::Rebuilding) { OrgGraph::PersonLevels.while_readable { flunk } }
       end
     end
 
@@ -69,7 +77,7 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
       rebuild = PG.connect({ dbname: config[:database], user: config[:username], password: config[:password],
                              host: config[:host], port: config[:port] }.compact)
       key = ProjectionVersion.lock_key(OrgGraph::Projections::History::PROJECTION_NAME)
-      started = OrgGraph::PersonLevels.while_readable(@tenant) { rebuild.exec("SELECT pg_try_advisory_lock(#{key})").getvalue(0, 0) }
+      started = OrgGraph::PersonLevels.while_readable { rebuild.exec("SELECT pg_try_advisory_lock(#{key})").getvalue(0, 0) }
 
       assert_equal "f", started
     ensure
@@ -94,12 +102,12 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
     end
 
     should "read every person's level in one query" do
-      levels = OrgGraph::PersonLevels.new([ @ada, @lin ], tenant: @tenant)
+      levels = OrgGraph::PersonLevels.new([ @ada, @lin ])
 
       assert_queries_match(/FROM "org_fact_periods"/, count: 1) { as_tenant { [ levels[@ada.id], levels[@lin.id] ] } }
     end
 
-    should "give no level, not the HRIS level column, while the history projection is being rebuilt" do
+    should "give no level while the history projection is being rebuilt" do
       while_rebuilding(@tenant, OrgGraph::Projections::History) do
         levels = levels_of(@ada, @lin)
 
@@ -111,7 +119,7 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
 
   private
 
-  def levels_of(*people) = as_tenant { OrgGraph::PersonLevels.new(people, tenant: @tenant).tap(&:rebuilding?) }
+  def levels_of(*people) = as_tenant { OrgGraph::PersonLevels.new(people).tap(&:rebuilding?) }
 
   def as_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
 end
