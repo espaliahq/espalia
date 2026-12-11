@@ -276,6 +276,39 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_not change_back(solo, retirement_id).unit(solo).retired
   end
 
+  should "read the type's providers past a rename, a change of rules and a handover since the retirement" do
+    solo = create_unit("Solo", @department)
+    retire(solo)
+    as_tenant do
+      @system.define_taxonomy([ { level_id: @department, name: "Division" }, { level_id: @tribe, name: "Tribe" },
+                                { level_id: @squad, name: "Squad" }, { level_id: @pod, name: "Pod" } ],
+                              effective_on: @retired_on + 1)
+      @system.set_kind_parents(@department, parent_ids: [], top: true, effective_on: @retired_on + 1)
+    end
+    assert_nil supplied_since_refusal(solo)
+
+    as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @today, field: "department") }
+
+    assert_equal "#{HrisConfig.provider_label('hibob')} has supplied Division since Solo's retirement, so Solo can't come back",
+                 supplied_since_refusal(solo)
+  end
+
+  should "find no HRIS for a type removed since the retirement, or one of a unit's own structure" do
+    hub = create_unit("Hub", @tribe)
+    declare_group(hub)
+    crew = SecureRandom.uuid_v7
+    as_tenant { @system.create_unit(crew, "Crew", level_id: @group, parent_id: hub, effective_on: @start) }
+    retire(crew)
+    retire(@checkout)
+    as_tenant do
+      @system.remove_level(@pod, effective_on: @today)
+      @system.remove_level(@squad, effective_on: @today)
+    end
+
+    assert_nil supplied_since_refusal(@checkout)
+    assert_nil supplied_since_refusal(crew)
+  end
+
   should "refuse while its parent is retired too, until that comes back first" do
     retirement_id = retire(@checkout)
     parent_retirement_id = retire(@payments, on: @today)
@@ -1009,6 +1042,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     @tenant.update_columns(org_graph_people_projected_at: Time.current)
     as_tenant { marking.mark_left(person.id, effective_on: on) }
   end
+
+  def supplied_since_refusal(unit_id) = as_tenant { OrgGraph::Repository.new.load_structure.supplied_since_retirement_refusal(unit_id) }
 
   def supplied_since(name) = "#{HrisConfig.provider_label('hibob')} has supplied Department since #{name}'s retirement, " \
                               "so #{name} can't come back"
