@@ -1,6 +1,6 @@
 # Runbook: Cut a tenant's people columns over to the Org Graph
 
-Use this to move a tenant's `people.job_title`, `manager_id` and `status` from the HRIS sync to the Org Graph person streams (story 1.4). Afterwards `OrgGraph::Projections::PeopleColumns` is the only writer of those three columns, so the row always agrees with the stream. Readers of `people` see no change.
+Use this to hand a tenant's `people.job_title`, `manager_id` and `status` to the Org Graph person streams (story 1.4). Afterwards `OrgGraph::Projections::PeopleColumns` is the only writer of those three columns, so the row always agrees with the stream. The HRIS sync refuses to run for a tenant until it is cut over, as it writes those columns only through the streams. Readers of `people` see no change.
 
 The other columns stay with the sync. Name, email and external id are identifiers and never go in an event. `department` waits for a level mirrored from an HRIS field (6.7). `level_id` and `role_id` are the framework mapping, which E9 moves. The sync no longer writes `hris_level_ordinal`: a person's level is their Org Graph level fact.
 
@@ -10,7 +10,7 @@ A tenant on its first HRIS sync (`Tenant#hris_first_sync?`: no sync has finished
 
 The tenant's first Org Graph sync must have run ([org-graph-first-sync.md](org-graph-first-sync.md)). The cut-over records anyone still missing from their row. If the first sync never ran, it would record everyone that way, as of the cut-over day, and lose HiBob as the source of their first facts.
 
-The sync reads the flag once, at its start, so the cut-over and its revert refuse to run while that tenant's sync is running. If one says `A sync is running`, wait for the sync to end and run it again.
+The sync reads the flag once, at its start, so the cut-over refuses to run while that tenant's sync is running. If it says `A sync is running`, wait for the sync to end and run it again.
 
 ## Deploy
 
@@ -40,7 +40,7 @@ The deploy that ships this projection needs `REBUILD_ON_DEPLOY=org_graph/people_
 
    Add `ACCEPT_STREAM=1` to take the stream's values for the differences the dry run listed. It ends `cut over: yes` when it has kept the cut-over.
 
-4. Run a sync. `errors=` should be 0. A title, manager or status HiBob changed now reaches the row through its event, and someone HiBob stops returning gets `PersonLeft`. After cut-over a failed absence write delays offboarding by one sync and is reported: the person stays active with an entry in `errors`, and the next sync writes their `PersonLeft`. Before cut-over the sync marks them inactive at once.
+4. Run a sync. `errors=` should be 0. A title, manager or status HiBob changed now reaches the row through its event, and someone HiBob stops returning gets `PersonLeft`. A failed absence write delays offboarding by one sync and is reported: the person stays active with an entry in `errors`, and the next sync writes their `PersonLeft`.
 
 ## When the first HRIS sync refuses
 
@@ -71,12 +71,6 @@ A first sync waits, writing nothing, while a sweep or an erasure holds off this 
 
 A first sync that stops after the cut-over commits leaves the tenant cut over and fed but never synced. That needs nothing from you: the next sync runs as any fed tenant's does.
 
-## Reverting
+## There is no way back
 
-```bash
-bin/rails "org_graph:people:revert[<tenant id>]"
-```
-
-The next sync writes the three columns as it did before. No data step is needed, and the streams keep everything. Cutting over again rebuilds the columns from the streams and compares them with the rows again, as in step 1.
-
-A later change removes the flag and the sync's direct writes once every tenant has cut over.
+A cut-over is for good. The HRIS sync has no direct write to the three columns to hand them back to, and the streams keep everything. To correct a person's title, manager or status, record the change in their stream.

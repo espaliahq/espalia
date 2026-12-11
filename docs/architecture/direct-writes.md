@@ -136,7 +136,7 @@ Each section names the writers the run saw and recommends one of two things: **k
 | `comparison_config` | `UpdateComparisons` |
 | `*_label_translations` | `UpdateScoringVocabulary` |
 | `pay_bands_changed_at` | `tenant_planning_inputs/tables`, from the TenantPlanningInputs stream |
-| `org_graph_people_projected_at` | `OrgGraph::PeopleCutover#run`, `#revert!` |
+| `org_graph_people_projected_at` | `OrgGraph::PeopleCutover#run` |
 | `person_development_fed_at` | `OrgGraph::PersonDevelopmentCutover#feed!` |
 | rows | the example and stress seeds; the evidence evaluation (rolled back) |
 
