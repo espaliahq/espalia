@@ -13,7 +13,7 @@ class Tenant::OrgGraphSettings::FactFieldsController < ApplicationController
 
   # GET /tenant/org_graph/settings/fact_fields/:fact?field_id=<catalogue id>
   def show
-    authorize :org_graph, :edit_structure?
+    authorize :org_graph, :choose_source?
     fact = params.expect(:fact)
     return head(:not_found) unless MAPPABLE.key?(fact)
 

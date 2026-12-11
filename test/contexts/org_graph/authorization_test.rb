@@ -64,10 +64,12 @@ class OrgGraph::AuthorizationTest < ActiveSupport::TestCase
       end
 
       assert_kind_of Pundit::NotAuthorizedError, error
-      assert_match "Only a tenant admin or an Org Graph editor", error.message
+      assert_equal "Only a tenant admin can choose where a fact or a level comes from", error.message
       assert_raises(OrgGraph::Authorization::Refused) do
         structure(@actor).set_fact_provider("cost_centre", "hibob", fields: { cost_centre: "root.id" }, effective_on: "2026-02-01")
       end
+      error = assert_raises(OrgGraph::Authorization::Refused) { structure(@actor).create_unit(SecureRandom.uuid_v7, "Design", level_id: @department, effective_on: "2026-02-01") }
+      assert_match "Only a tenant admin or an Org Graph editor", error.message
       assert_raises(OrgGraph::Authorization::Refused) { people(@actor).change_title(@report.id, "Lead", **ESPALIA) }
       assert_raises(OrgGraph::Authorization::Refused) { people(@actor).record_absence(@report.id, **ESPALIA) }
     end
@@ -113,17 +115,99 @@ class OrgGraph::AuthorizationTest < ActiveSupport::TestCase
       setup { @actor = context_for(@other, **grant) }
 
       should "change anything Espalia holds" do
-        structure(@actor).set_fact_provider("title", "espalia", effective_on: "2026-02-01")
-        structure(@actor).set_fact_provider("cost_centre", "hibob", fields: { cost_centre: "root.id" }, effective_on: "2026-02-01")
         structure(@actor).create_unit(SecureRandom.uuid_v7, "Design", level_id: @department, effective_on: "2026-02-01")
         structure(@actor).move_unit(@payments_id, @product_id, effective_on: "2026-02-01")
         people(@actor).change_title(@report.id, "Lead", **ESPALIA)
         people(@actor).set_membership(@report.id, @product_id, **ESPALIA)
 
-        assert_equal({ "cost_centre" => "root.id" }, OrgFactProvider.fields_for("hibob"))
         assert_equal @product_id, OrgUnit.find(@payments_id).parent_id
         assert OrgMembership.exists?(person_id: @report.id, unit_id: @product_id)
       end
+    end
+  end
+
+  context "choosing where a fact comes from" do
+    should "be left to a tenant admin" do
+      admin = context_for(@other, role: :admin)
+      structure(admin).set_fact_provider("title", "espalia", effective_on: "2026-02-01")
+      structure(admin).set_fact_provider("cost_centre", "hibob", fields: { cost_centre: "root.id" }, effective_on: "2026-02-01")
+
+      assert_equal({ "cost_centre" => "root.id" }, OrgFactProvider.fields_for("hibob"))
+    end
+
+    should "be refused an Org Graph editor" do
+      error = assert_raises(OrgGraph::Authorization::Refused) do
+        structure(context_for(@other, org_graph_editor: true)).set_fact_provider("cost_centre", "hibob", fields: { cost_centre: "root.id" },
+                                                                                                          effective_on: "2026-02-01")
+      end
+
+      assert_equal "Only a tenant admin can choose where a fact or a level comes from", error.message
+      assert_empty OrgFactProvider.fields_for("hibob")
+    end
+
+    should "refuse an Org Graph editor a level handed over, handed back, or added with a provider, and facts claimed" do
+      editor = structure(context_for(@other, org_graph_editor: true))
+      region = SecureRandom.uuid_v7
+      levels = [ { level_id: region, name: "Region", provider: "hibob" }, { level_id: @department, name: "Department" },
+                 { level_id: @team, name: "Team" } ]
+
+      refusals = [
+        -> { editor.hand_over_level(@team, "hibob", field: "work.team", matches: {}, effective_on: "2026-02-01") },
+        -> { editor.hand_back_level(@team, effective_on: "2026-02-01") },
+        -> { editor.define_taxonomy(levels, effective_on: "2026-02-01") },
+        -> { editor.claim_facts([ "title" ], "hibob", effective_on: "2026-02-01") }
+      ].map { assert_raises(OrgGraph::Authorization::Refused, &it).message }
+
+      assert_equal [ "Only a tenant admin can choose where a fact or a level comes from" ], refusals.uniq
+      assert_equal %w[Department Team], OrgTaxonomyLevel.top_structure.pluck(:name)
+      assert_nil OrgFactProvider.find_by(fact: "title")
+
+      structure(context_for(@other, role: :admin)).define_taxonomy(levels, effective_on: "2026-02-01")
+      assert_equal "hibob", OrgTaxonomyLevel.find(region).provider
+    end
+
+    should "refuse an Org Graph editor a new level that names an HRIS however its provider is keyed" do
+      editor = structure(context_for(@other, org_graph_editor: true))
+      region = SecureRandom.uuid_v7
+      existing = [ { level_id: @department, name: "Department" }, { level_id: @team, name: "Team" } ]
+
+      [ { "level_id" => region, "name" => "Region", "provider" => "hibob" },
+        { level_id: region, name: "Region", provider: "hibob" },
+        { level_id: region, name: "Region", provider: :hibob } ].each do |level|
+        error = assert_raises(OrgGraph::Authorization::Refused, level.inspect) { editor.define_taxonomy([ level, *existing ], effective_on: "2026-02-01") }
+
+        assert_equal "Only a tenant admin can choose where a fact or a level comes from", error.message
+      end
+
+      [ "HiBob", " hibob " ].each do |spelling|
+        error = assert_raises(ArgumentError, spelling) do
+          editor.define_taxonomy([ { level_id: region, name: "Region", provider: spelling }, *existing ], effective_on: "2026-02-01")
+        end
+
+        assert_equal "Unknown provider: #{spelling}", error.message
+      end
+      assert_equal %w[Department Team], OrgTaxonomyLevel.top_structure.pluck(:name)
+    end
+
+    should "let an Org Graph editor add a level with no provider or Espalia's, and restate an HRIS level's own" do
+      editor = structure(context_for(@other, org_graph_editor: true))
+      region, chapter, guild, pod = Array.new(4) { SecureRandom.uuid_v7 }
+      levels = [ { level_id: @department, name: "Department" }, { level_id: @team, name: "Team" } ]
+
+      [ { level_id: chapter, name: "Chapter" }, { "level_id" => guild, "name" => "Guild", "provider" => "espalia" },
+        { level_id: pod, name: "Pod", provider: :espalia } ].each do |level|
+        editor.define_taxonomy(levels += [ level ], effective_on: "2026-02-01")
+      end
+
+      assert_equal %w[espalia], OrgTaxonomyLevel.where(id: [ chapter, guild, pod ]).distinct.pluck(:provider)
+
+      structure(context_for(@other, role: :admin)).define_taxonomy([ { level_id: region, name: "Region", provider: "hibob" }, *levels ],
+                                                                    effective_on: "2026-02-01")
+      editor.define_taxonomy([ { level_id: region, name: "Region", provider: "hibob" }, *levels.take(1), { level_id: @team, name: "Squad" },
+                               *levels.drop(2) ], effective_on: "2026-02-01")
+
+      assert_equal %w[Region Department Squad Chapter Guild Pod], OrgTaxonomyLevel.top_structure.pluck(:name)
+      assert_equal "hibob", OrgTaxonomyLevel.find(region).provider
     end
   end
 

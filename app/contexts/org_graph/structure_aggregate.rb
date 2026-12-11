@@ -102,6 +102,13 @@ class OrgGraph::StructureAggregate
     write_taxonomy(levels, effective_on:, defined_by_id:)
   end
 
+  # Whether {#define_taxonomy} would set a provider: a new level that names an HRIS.
+  #
+  # @param levels [Array<Hash>] as for {#define_taxonomy}
+  # @return [Boolean]
+  # @raise [ArgumentError, RuntimeError] as {#define_taxonomy} would for a provider it refuses
+  def sets_a_level_source?(levels) = new_level_providers(levels).any?
+
   # Says which kinds a kind's units may sit under, and whether they may sit at
   # the top. A kind may list itself, so its units can nest. Refused while a
   # live unit would be left where the new rule doesn't let it sit.

@@ -58,7 +58,7 @@ class OrgGraph::MarkLeftLockingTest < ActiveSupport::TestCase
     end
     race(first: -> { mark_left(1, by: @admins[0]) }, second:)
 
-    assert_equal "Only a tenant admin or an Org Graph editor can change the providers or people's facts", refusal
+    assert_equal "Only a tenant admin or an Org Graph editor can change people's facts", refusal
     assert_equal %w[active inactive], @admins.map { it.person.reload.status }
   end
 

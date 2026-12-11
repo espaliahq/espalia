@@ -92,11 +92,26 @@ class Tenant::OrgGraphSettings::FactSourcesControllersTest < ActionDispatch::Int
   end
 
   context "as an Org Graph editor" do
-    should "be turned away from a preview, as the HRIS's values are for admins" do
+    setup do
       editor = create(:user)
       ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: editor, role: :member, org_graph_editor: true) }
       sign_in editor
+    end
 
+    should "not change a fact's source" do
+      patch tenant_org_graph_settings_fact_provider_path("title"), params: { provider: "hibob" }
+
+      assert_redirected_to root_path
+      assert_nil provider_of("title")
+    end
+
+    should "not list the HRIS's fields" do
+      Hris::BaseAdapter.stub(:for, FakeAdapter.new) { get tenant_org_graph_settings_fact_field_path("cost_centre") }
+
+      assert_redirected_to root_path
+    end
+
+    should "be turned away from a preview, as the HRIS's values are for admins" do
       Hris::BaseAdapter.stub(:for, FakeAdapter.new) do
         get tenant_org_graph_settings_fact_field_path("cost_centre"), params: { field_id: CENTRE.id }
       end
