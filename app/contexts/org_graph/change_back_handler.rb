@@ -348,7 +348,7 @@ class OrgGraph::ChangeBackHandler
   # A return dated on or before the leaving it follows leaves that leaving ahead, so it refuses too.
   # A leaving or return after its own kind corrects its date, as in the aggregate, and a later leaving replaces
   # a leaving its return came on or before, as in the history.
-  # A start date corrected to after the latest return refuses: the history moves that return later.
+  # A start date ever corrected to after a return refuses: the history moves that return later.
   def left_since?(entry)
     ended_on = entry.effective_on.to_date
     absences = []
