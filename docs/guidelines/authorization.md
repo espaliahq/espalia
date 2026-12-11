@@ -206,15 +206,11 @@ Pundit's `authorize` passes none.
 The unit and structure write tools (`Operations::OrgGraph::UnitWrite` and
 `TaxonomyWrite`) first need `show?`, then `show_units?`, before they look up
 anything the caller sent. Recording a leaving or a return checks
-`edit_structure?` there instead. A caller `show_units?` refuses hears one
-sentence that names no unit, so it tells them nothing about an id:
-
-- a unit or membership write says who may change a unit (`OrgGraph::Authorization::UNITS_REFUSAL`);
-- a change of type, or a write to a unit's own structure, says who may change a unit's structure (`UNIT_STRUCTURE_REFUSAL`);
-- a write to the organisation's structure says only an admin or an editor may change it;
-- confirming a person fact says only an admin or an editor may change people's facts (`PEOPLE_FACTS_REFUSAL`).
-
-A caller it admits then meets the check the table names, whose refusal may name the unit.
+`edit_structure?` there instead. Every caller `show_units?` refuses hears the
+same sentence, `OrgGraph::Authorization::UNITS_REFUSAL`: "You can't make this
+change. A tenant admin or an Org Graph editor can." It names no unit, person
+or right, so it tells them nothing about what they sent. A caller it admits
+then meets the check the table names, whose refusal may name the unit.
 
 A caller's **reach** (`OrgGraphPolicy::Reach`) is every live unit owned by an
 active person in their subtree, themselves included, and every unit beneath
