@@ -37,7 +37,7 @@ class OrgGraph::RecordSignedInPersonJobTest < ActiveJob::TestCase
     assert_empty stream
   end
 
-  should "record nothing and close the issue once the tenant's people are handed back to the HRIS" do
+  should "record nothing and close the issue for a tenant not cut over" do
     ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.record_unrecorded_person(person_id: @person.id) }
     # Only a test clears the flag; nothing in the app does.
     @tenant.update!(org_graph_people_projected_at: nil)
