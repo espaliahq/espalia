@@ -12,7 +12,8 @@
 #
 # It also tries again to record each person a first sign-in created whose
 # recording gave up during a rebuild (the open +unrecorded_person+ issues);
-# the issue closes once {OrgGraph::RecordSignedInPersonJob} records them.
+# the issue closes once {OrgGraph::RecordSignedInPersonJob} records them, or
+# once the tenant's people go back to the HRIS.
 #
 # It runs the sweep inline, outside that job's concurrency limit, so it can
 # overlap a post-sync sweep of the same tenant; the second reconcile of a

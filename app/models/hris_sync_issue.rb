@@ -17,7 +17,7 @@
 #   kept the Org Graph from recording them, and an hour of tries failed
 #   ({OrgGraph::RecordSignedInPersonJob}). It names the person by id. It marks
 #   a gap that heals itself: the daily sweep tries again, and the row goes once
-#   that job records them.
+#   that job records them, or once the tenant's people go back to the HRIS.
 # Nothing projects these rows.
 #
 class HrisSyncIssue < ApplicationRecord
@@ -131,7 +131,8 @@ class HrisSyncIssue < ApplicationRecord
     issue.update!(provider: "espalia", last_seen_on: today)
   end
 
-  # @param person_id [String] a person the Org Graph has now recorded
+  # @param person_id [String] a person the Org Graph has now recorded, or one
+  #   it no longer records because the tenant's people went back to the HRIS
   # @return [void]
   def self.remove_unrecorded_person(person_id)
     where(kind: "unrecorded_person", person_id:).delete_all
