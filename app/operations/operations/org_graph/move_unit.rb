@@ -41,9 +41,14 @@ class Operations::OrgGraph::MoveUnit < Operations::Base
     return move_across_structures unless conversion_option.empty?
 
     unit = live_unit!(:unit_id)
+    held_by_espalia!(unit)
     parent = params[:parent_id] && live_unit!(:parent_id)
     on = effective_on
-    structure_handler.move_unit(unit.id, parent&.id, effective_on: on, **plan)
+    refusing_as_parameter_errors do
+      structure_handler.move_unit(unit.id, parent&.id, effective_on: on, **plan)
+    rescue OrgGraph::StructureAggregate::UnitUnavailable => e
+      raise Operations::Base::ParameterError, unavailable_message(e)
+    end
     { unit_id: unit.id, parent_id: parent&.id, effective_on: on }
   end
 
