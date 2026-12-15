@@ -1499,10 +1499,29 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       result = build_adapter(@staff.first(4)).sync_people
 
       assert_empty result[:errors]
-      assert_equal "voided", confirmation.reload.outcome
+      confirmation.reload
+      assert_equal [ "attempted", 1 ], [ confirmation.outcome, confirmation.attempts.size ]
       ActsAsTenant.with_tenant(@tenant) do
         assert_nil HrisSyncIssue.leavings_held
         assert_equal 4, Person.where(status: "active").count
+      end
+    end
+
+    should "settle a confirmation attempted, with nobody left, when its run raised before any leaving and the people came back" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      adapter = build_adapter(@staff.first(4))
+      adapter.define_singleton_method(:record_org_graph_differences) { |*| raise "Pass 2b failed" }
+
+      assert_raises(RuntimeError) { adapter.sync_people }
+      result = build_adapter(@staff).sync_people
+
+      assert_empty result[:errors]
+      confirmation.reload
+      assert_equal [ "attempted", 1 ], [ confirmation.outcome, confirmation.attempts.size ]
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_nil HrisSyncIssue.leavings_held
+        assert_equal 10, Person.where(status: "active").count
       end
     end
 

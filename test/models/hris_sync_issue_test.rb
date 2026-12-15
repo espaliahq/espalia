@@ -230,6 +230,16 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_equal "voided", ours.reload.outcome
       assert_equal "pending", ActsAsTenant.with_tenant(other) { theirs.reload.outcome }
     end
+
+    should "settle the tenant's pending confirmation attempted as it clears, once a run set out to apply it" do
+      ours = create(:hris_leavings_confirmation)
+      ours.record_attempt!(correlation_id: "run-1")
+      record_held
+
+      HrisSyncIssue.clear_leavings_held
+
+      assert_equal "attempted", ours.reload.outcome
+    end
   end
 
   should "refuse to remove login_address issues unless named by exactly one of a person or a login" do

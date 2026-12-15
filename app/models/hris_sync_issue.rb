@@ -160,7 +160,7 @@ class HrisSyncIssue < ApplicationRecord
 
   # Clears the current tenant's leavings_held issue, once nothing is held: a
   # sync that writes its leavings, or the HRIS disconnected. A confirmation
-  # still pending answered a hold that is gone, so it is voided with it.
+  # still pending answered a hold that is gone, so it is settled with it.
   #
   # @return [void]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant

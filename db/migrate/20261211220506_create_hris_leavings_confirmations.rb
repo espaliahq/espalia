@@ -25,7 +25,7 @@ class CreateHrisLeavingsConfirmations < ActiveRecord::Migration[8.1]
     end
     add_index :hris_leavings_confirmations, :tenant_id, unique: true, where: "outcome = 'pending'",
                                                          name: "index_hris_leavings_confirmations_one_pending_per_tenant"
-    add_check_constraint :hris_leavings_confirmations, "outcome IN ('pending', 'applied', 'voided')",
+    add_check_constraint :hris_leavings_confirmations, "outcome IN ('pending', 'applied', 'attempted', 'voided')",
                          name: "hris_leavings_confirmations_outcome"
     add_check_constraint :hris_leavings_confirmations, "(outcome = 'pending') = (settled_at IS NULL)",
                          name: "hris_leavings_confirmations_settled_unless_pending"

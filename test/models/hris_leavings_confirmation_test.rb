@@ -70,6 +70,13 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       end
     end
 
+    should "settle it attempted, not voided, when a run had set out to apply it and anything differs" do
+      @confirmation.record_attempt!(correlation_id: "run-1")
+
+      assert_nil take(people_digest: "e" * 64)
+      assert @confirmation.reload.attempted?
+    end
+
     should "give nothing when nothing is pending" do
       @confirmation.update_columns(outcome: "voided", settled_at: Time.current)
 
@@ -136,6 +143,17 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
 
       assert @confirmation.reload.voided?
       assert_equal COUNTS, @confirmation.settled_counts
+    end
+
+    should "settle it attempted once a run set out to apply it" do
+      @confirmation.record_attempt!(correlation_id: "run-1")
+
+      HrisLeavingsConfirmation.void_pending!(counts: COUNTS)
+
+      @confirmation.reload
+      assert @confirmation.attempted?
+      assert_equal [ COUNTS, [ "run-1" ] ], [ @confirmation.settled_counts, @confirmation.attempts.pluck("correlation_id") ]
+      assert @confirmation.settled_at
     end
   end
 

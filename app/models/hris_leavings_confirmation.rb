@@ -8,8 +8,10 @@
 # The next sync that reaches the brake settles it. If everything matches, the
 # run records an attempt and lets its leavings through, and the confirmation is
 # applied only once the run's last pass succeeds; a run that fails partway
-# leaves it pending, with the attempt on the row. Anything else voids it. Rows
-# are kept: they answer who let leavings through, and which run wrote them.
+# leaves it pending, with the attempt on the row. Anything else settles it:
+# voided when no run set out to apply it, attempted when one did and didn't
+# finish, so some or all of its leavings may have been written. Rows are kept:
+# they answer who let leavings through, and which run wrote them.
 # Forgetting a person erases nothing here: confirmed_by_user_id stays, and a
 # reader names a confirmer with no membership left "a former member".
 #
@@ -18,7 +20,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
 
   belongs_to :tenant
 
-  OUTCOMES = %w[pending applied voided].freeze
+  OUTCOMES = %w[pending applied attempted voided].freeze
 
   # Raised when a row is settled under another tenant than its own.
   class WrongTenant < StandardError; end
@@ -44,7 +46,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
   end
 
   # The pending confirmation, if it answers exactly the hold a run reads.
-  # Any other pending one is voided, keeping what the run read.
+  # Any other pending one is settled by {.void_pending!}, keeping what the run read.
   #
   # @param hold_id [String] the leavings_held row the run sees
   # @param provider [String]
@@ -68,15 +70,17 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @return [Hash{String => Integer}]
   def self.held_counts(counts) = counts.to_h.stringify_keys.slice(*HrisSyncIssue::HELD_COUNTS)
 
-  # Voids the pending confirmation, if any.
+  # Settles the pending confirmation, if any, that no run will apply: attempted
+  # when a run set out to apply it, voided when none did.
   #
-  # @param counts [Hash, nil] what the run that voided it read
+  # @param counts [Hash, nil] what the run that settled it read
   # @return [void]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.void_pending!(counts: nil)
     tenant = Tenant.current!
     now = Time.current
-    pending.where(tenant:).update_all(outcome: "voided", settled_at: now, settled_counts: counts, updated_at: now)
+    outcome = Arel.sql("CASE WHEN jsonb_array_length(attempts) > 0 THEN 'attempted' ELSE 'voided' END")
+    pending.where(tenant:).update_all(outcome:, settled_at: now, settled_counts: counts, updated_at: now)
   end
 
   # Records, before any leaving is written, the run that sets out to apply it.
@@ -93,7 +97,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
   end
 
   # Marks it applied once its run has written every leaving, and clears the
-  # hold. A confirmation voided meanwhile stays voided.
+  # hold. A confirmation settled meanwhile stays as it was settled.
   #
   # @param correlation_id [String] the run's
   # @param counts [Hash{String => Integer}] what the run let through

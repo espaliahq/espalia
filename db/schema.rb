@@ -706,7 +706,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_220506) do
     t.index ["tenant_id"], name: "index_hris_leavings_confirmations_one_pending_per_tenant", unique: true, where: "((outcome)::text = 'pending'::text)"
     t.check_constraint "(outcome::text = 'pending'::text) = (settled_at IS NULL)", name: "hris_leavings_confirmations_settled_unless_pending"
     t.check_constraint "outcome::text <> 'applied'::text OR settled_correlation_id IS NOT NULL AND settled_counts IS NOT NULL", name: "hris_leavings_confirmations_applied_names_its_run"
-    t.check_constraint "outcome::text = ANY (ARRAY['pending'::character varying, 'applied'::character varying, 'voided'::character varying]::text[])", name: "hris_leavings_confirmations_outcome"
+    t.check_constraint "outcome::text = ANY (ARRAY['pending'::character varying, 'applied'::character varying, 'attempted'::character varying, 'voided'::character varying]::text[])", name: "hris_leavings_confirmations_outcome"
   end
 
   create_table "hris_sync_issues", id: :uuid, default: nil, force: :cascade do |t|

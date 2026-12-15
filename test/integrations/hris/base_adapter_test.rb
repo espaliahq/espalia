@@ -331,14 +331,24 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       assert_equal [ "applied", 2 ], [ @confirmation.outcome, @confirmation.attempts.size ]
     end
 
-    should "void it on the next sync after an unsettled attempt when the people differ" do
+    should "settle it attempted on the next sync after an unsettled attempt when the people differ" do
       absent(%w[syn-0 syn-1 syn-2 syn-3])
       next_sync
 
       assert_empty absent(%w[syn-0 syn-1 syn-2 syn-4])
 
       @confirmation.reload
-      assert_equal [ "voided", 1 ], [ @confirmation.outcome, @confirmation.attempts.size ]
+      assert_equal [ "attempted", 1 ], [ @confirmation.outcome, @confirmation.attempts.size ]
+    end
+
+    should "settle it attempted when the hold clears after an unsettled attempt" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      next_sync
+
+      assert_empty absent([ "syn-0" ])
+
+      @confirmation.reload
+      assert_equal [ "attempted", 1 ], [ @confirmation.outcome, @confirmation.attempts.size ]
     end
 
     should "never let a later, different hold through" do
