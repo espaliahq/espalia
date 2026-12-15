@@ -77,6 +77,18 @@ class NotificationsSystemTest < ApplicationSystemTestCase
       assert_current_path notifications_path
       assert_no_selector "turbo-frame#notification-bell span", text: /\d/
     end
+
+    should "mark it read from the bell and stay on the page" do
+      visit root_path
+      open_dropdown(scope: "turbo-frame#notification-bell")
+      click_selector_with_js_fallback(
+        "turbo-frame#notification-bell form button",
+        expect_selector: "turbo-frame#notification-bell [data-action='dropdown#toggle'][aria-expanded='false']"
+      )
+
+      assert_current_path root_path
+      assert_no_selector "turbo-frame#notification-bell span", text: /\d/
+    end
   end
 
   should "mark all notifications read from the inbox" do

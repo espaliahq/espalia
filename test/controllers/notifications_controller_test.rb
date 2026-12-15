@@ -137,12 +137,20 @@ class NotificationsControllerTest < ActionDispatch::IntegrationTest
       assert_match "You're the only admin of Elsewhere", row.text
       assert_equal "Mark as read", row.css(".sr-only").text
       assert_not_includes row["class"], "hover:bg-hover"
+      assert_not_includes row["class"], "cursor-pointer"
     end
 
     should "mark read and stay in the inbox" do
       patch notification_path(@notification)
 
       assert_redirected_to notifications_path
+      assert @notification.reload.read?
+    end
+
+    should "mark read from the bell and stay on the page it was opened from" do
+      patch notification_path(@notification), headers: { "HTTP_REFERER" => root_url }
+
+      assert_redirected_to root_url
       assert @notification.reload.read?
     end
   end
@@ -158,6 +166,7 @@ class NotificationsControllerTest < ActionDispatch::IntegrationTest
       row = css_select("form[action='#{notification_path(notification)}'] button").first
       assert_empty row.css(".sr-only")
       assert_includes row["class"], "hover:bg-hover"
+      assert_includes row["class"], "cursor-pointer"
     end
   end
 

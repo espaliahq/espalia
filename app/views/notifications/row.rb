@@ -8,7 +8,8 @@
 # (e.g. /evidence#evidence-request-<id>). Turbo follows redirects via fetch,
 # whose response URL strips the fragment — a native submit lets the browser
 # follow the 302 with the anchor intact and scroll to it. A notification with
-# no target still marks read on click, but is styled as text and stays in the inbox.
+# no target still marks read on click, but is styled as text and stays on the
+# page it was clicked from.
 class Views::Notifications::Row < Views::Base
   # @param notification [Noticed::Notification]
   def initialize(notification:)
@@ -19,7 +20,7 @@ class Views::Notifications::Row < Views::Base
     form(action: notification_path(@notification), method: "post", data: { turbo: "false" }, class: "block") do
       input(type: "hidden", name: "_method", value: "patch")
       input(type: "hidden", name: "authenticity_token", value: view_context.form_authenticity_token)
-      button(type: "submit", class: "#{row_classes} w-full text-left cursor-pointer") do
+      button(type: "submit", class: "#{row_classes} w-full text-left") do
         content
         span(class: "sr-only") { "Mark as read" } unless target?
       end
@@ -52,7 +53,7 @@ class Views::Notifications::Row < Views::Base
   def row_classes
     base = "flex items-start gap-3 px-4 py-3 min-h-11 transition-colors " \
            "focus:outline-hidden focus:ring-2 focus:ring-inset focus:ring-focus"
-    base += " hover:bg-hover" if target?
+    base += " cursor-pointer hover:bg-hover" if target?
     base += " bg-info-subtle" if @notification.unread?
     base
   end
