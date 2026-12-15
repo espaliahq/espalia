@@ -48,7 +48,7 @@ class Tenant::PayBandsSystemTest < ApplicationSystemTestCase
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
     context "at #{viewport}" do
       setup do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(@admin_user)
       end
 
@@ -133,7 +133,7 @@ class Tenant::PayBandsSystemTest < ApplicationSystemTestCase
   end
 
   should "drag a band into a new place on a desktop" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@admin_user)
     first = store_band("Alpha")
     store_band("Beta")
@@ -150,7 +150,7 @@ class Tenant::PayBandsSystemTest < ApplicationSystemTestCase
   end
 
   should "put the rows back and save nothing when a drag is cancelled" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@admin_user)
     first = store_band("Alpha")
     store_band("Beta")
@@ -166,7 +166,7 @@ class Tenant::PayBandsSystemTest < ApplicationSystemTestCase
   end
 
   should "leave a row in place when the drag starts on one of its buttons" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@admin_user)
     first = store_band("Alpha")
     store_band("Beta")
@@ -182,7 +182,7 @@ class Tenant::PayBandsSystemTest < ApplicationSystemTestCase
   end
 
   should "keep the screen and its menu link from members" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@member_user)
 
     visit tenant_pay_bands_path

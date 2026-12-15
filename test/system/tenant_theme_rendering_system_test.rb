@@ -65,7 +65,7 @@ class TenantThemeRenderingSystemTest < ApplicationSystemTestCase
       sign_in_as(user)
 
       { "desktop" => DESKTOP_SIZE, "phone" => MOBILE_SIZE }.each do |width, size|
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         visit root_path
         assert_selector "body > .bg-page"
 

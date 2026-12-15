@@ -13,7 +13,7 @@ class FeedbackExchangeImportSystemTest < ApplicationSystemTestCase
   MOBILE_SIZE = [ 375, 812 ].freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     @tenant = create(:tenant)
     connect_feedback_exchange(@tenant)
     @manager_user = create(:user, password: "password123")
@@ -50,7 +50,7 @@ class FeedbackExchangeImportSystemTest < ApplicationSystemTestCase
   end
 
   should "show imported feedback to place, via Chip, on mobile" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     sign_in_as(@manager_user)
     assert_imported_card
     assert_no_sideways_overflow("the hub scrolls sideways on a phone")

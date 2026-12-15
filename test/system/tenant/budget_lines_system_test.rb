@@ -20,7 +20,7 @@ class Tenant::BudgetLinesSystemTest < ApplicationSystemTestCase
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
     context "at #{viewport}" do
       setup do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(@admin_user)
       end
 
@@ -86,7 +86,7 @@ class Tenant::BudgetLinesSystemTest < ApplicationSystemTestCase
   end
 
   should "keep the screen from a planner who isn't an admin" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@planner_user)
 
     visit tenant_budget_lines_path

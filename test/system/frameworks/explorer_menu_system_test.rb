@@ -52,7 +52,7 @@ class Frameworks::ExplorerMenuSystemTest < ApplicationSystemTestCase
 
   context "the delegated kebab menu" do
     setup do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
@@ -162,7 +162,7 @@ class Frameworks::ExplorerMenuSystemTest < ApplicationSystemTestCase
 
   context "the hover cluster" do
     setup do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
@@ -278,7 +278,7 @@ class Frameworks::ExplorerMenuSystemTest < ApplicationSystemTestCase
   # it adds will land (§11a).
   context "the add affordances" do
     setup do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
@@ -308,7 +308,7 @@ class Frameworks::ExplorerMenuSystemTest < ApplicationSystemTestCase
 
   context "at a touch viewport" do
     should "leave the kebab as the cluster's only control" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"

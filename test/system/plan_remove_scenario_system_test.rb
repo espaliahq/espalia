@@ -31,7 +31,7 @@ class PlanRemoveScenarioSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     context "on a #{label}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "remove a scenario from its row, counting the pay it can't show, and land on the removal" do
         sign_in_as(@editor.user)
