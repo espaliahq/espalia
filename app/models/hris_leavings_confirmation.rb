@@ -170,7 +170,8 @@ class HrisLeavingsConfirmation < ApplicationRecord
   end
 
   # Marks it attempted when its run wrote fewer leavings than it let through,
-  # with the counts it wrote. The hold stays for the next sync to weigh again.
+  # with the counts it wrote. The hold stays for the next sync to weigh again,
+  # and can't be confirmed until then ({HrisSyncIssue#shortfall_of}).
   #
   # @param correlation_id [String] the run's
   # @param counts [Hash{String => Integer}] what the run wrote
@@ -179,10 +180,12 @@ class HrisLeavingsConfirmation < ApplicationRecord
   def fall_short!(correlation_id:, counts:)
     ensure_current_tenant!
     transaction do
+      hold = HrisSyncIssue.where(tenant_id:, kind: "leavings_held", id: hold_id).lock.first
       lock!
       next false unless pending?
 
       update!(outcome: "attempted", settled_at: Time.current, settled_counts: counts, settled_correlation_id: correlation_id)
+      hold&.stand_shortfall!(id)
       true
     end
   end

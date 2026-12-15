@@ -212,12 +212,27 @@ class HrisSyncIssue < ApplicationRecord
   # @return [Boolean] whether a leavings_held issue came from a response that held nobody
   def returned_nobody? = counts["returned_nobody"] == true
 
+  # The confirmation a sync let through on a leavings_held issue and couldn't
+  # write in full. Its counts still count the people it wrote, so it stands
+  # until the next sync records the issue again.
+  #
+  # @return [String, nil] the confirmation's id
+  def shortfall_of = counts["shortfall_of"]
+
+  # Marks a leavings_held issue as the one a confirmation fell short on.
+  # Recording the issue again replaces its counts, which clears the mark.
+  #
+  # @param confirmation_id [String]
+  # @return [void]
+  def stand_shortfall!(confirmation_id) = update!(counts: counts.merge("shortfall_of" => confirmation_id))
+
   # Whether an admin could let a leavings_held issue through. A response
-  # that held nobody can't be, and nor can a hold recorded with no people
-  # digest, as no confirmation could be checked against the people it held.
+  # that held nobody can't be, nor a hold recorded with no people digest,
+  # as no confirmation could be checked against the people it held, nor
+  # one whose shortfall stands.
   #
   # @return [Boolean]
-  def confirmable? = !returned_nobody? && held_people_digest.present?
+  def confirmable? = !returned_nobody? && held_people_digest.present? && shortfall_of.nil?
 
   # What a leavings_held issue tells an admin: what the brake held, who keeps
   # access while it holds, and what to do.
@@ -347,6 +362,9 @@ class HrisSyncIssue < ApplicationRecord
   def leavings_held_remedy
     if returned_nobody?
       "Check the HRIS connection; leavings from an empty response can't be let through."
+    elsif shortfall_of
+      "A sync let these leavings through and couldn't write all of them. The next sync weighs the rest again, " \
+        "and they can be confirmed then."
     elsif confirmable? && sync_refused?
       "The HRIS sync is off, so nobody can let these leavings through yet. The HRIS page says why, and how to turn " \
         "it back on; then an admin can let them through once from there."

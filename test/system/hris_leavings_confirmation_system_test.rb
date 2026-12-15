@@ -49,7 +49,7 @@ class HrisLeavingsConfirmationSystemTest < ApplicationSystemTestCase
         assert_no_sideways_overflow
       end
 
-      should "say a confirmed sync marked only some of the people as left, and offer the rest again" do
+      should "say a confirmed sync marked only some of the people as left, and offer no confirmation until the next sync" do
         ActsAsTenant.with_tenant(@tenant) do
           hold = HrisSyncIssue.leavings_held
           confirmation, = HrisLeavingsConfirmation.confirm!(hold, user_id: @admin_user.id)
@@ -64,7 +64,8 @@ class HrisLeavingsConfirmationSystemTest < ApplicationSystemTestCase
         within("#leavings-held") do
           assert_text "A sync on 3 Dec 2026 marked 5 of the 7 confirmed people as left and couldn't write the rest. " \
                       "The next sync weighs them again."
-          assert_button "Let these leavings through"
+          assert_text "The next sync weighs the rest again, and they can be confirmed then."
+          assert_no_button "Let these leavings through"
         end
         assert_no_sideways_overflow
       end

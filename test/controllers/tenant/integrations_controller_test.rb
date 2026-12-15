@@ -235,6 +235,23 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         get tenant_integration_path("hris")
 
         assert_select "#leavings-held", text: /A sync on 3 Dec 2026 marked 5 of the 7 confirmed people as left and couldn't write the rest\. The next sync weighs them again\./
+        assert_select "#confirm-leavings", count: 0
+      end
+
+      should "offer the confirmation again, without the shortfall, once the next sync records the hold again" do
+        ActsAsTenant.with_tenant(@tenant) do
+          ada = create(:tenant_user, tenant: @tenant, role: :admin)
+          confirmation, = HrisLeavingsConfirmation.confirm!(@hold, user_id: ada.user_id)
+          confirmation.record_attempt!(correlation_id: "run-1")
+          confirmation.fall_short!(correlation_id: "run-1", counts: @hold.counts.merge("would_leave" => 5, "missing" => 2))
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 2, inactive: 4, employed: 40,
+                                             people_digest: "digest-b", today: Date.new(2026, 12, 4))
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held", text: /couldn't write the rest/, count: 0
+        assert_select "#confirm-leavings button[type=submit]", text: "Mark 6 people as left"
       end
 
       should "not say an earlier hold's sync fell short under a new hold" do

@@ -172,6 +172,19 @@ class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCas
                  Operations::Integrations::ConfirmHrisLeavings::RECORDED_BEFORE
   end
 
+  should "refuse while a sync's shortfall on this hold stands, until the next sync weighs it again" do
+    ActsAsTenant.with_tenant(@tenant) do
+      confirmation, = HrisLeavingsConfirmation.confirm!(@hold, user_id: @admin.user_id)
+      confirmation.record_attempt!(correlation_id: "run-1")
+      confirmation.fall_short!(correlation_id: "run-1", counts: @hold.counts.merge("would_leave" => 5, "missing" => 2))
+    end
+
+    error = assert_raises(Operations::Base::ParameterError) { call }
+    assert_equal Operations::Integrations::ConfirmHrisLeavings::FELL_SHORT, error.message
+    assert_equal 1, confirmations.size
+    assert_no_enqueued_jobs only: HrisSyncJob
+  end
+
   should "refuse while the HRIS sync is not configured" do
     @tenant.hris_config.sync_enabled = false
     @tenant.save!

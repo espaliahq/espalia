@@ -54,15 +54,14 @@ module HrisPage
   end
 
   # The confirmation of this hold a sync let through but couldn't write in
-  # full, while it is the latest settled and no other waits.
+  # full, until the next sync records the hold again.
   #
   # @param held [HrisSyncIssue]
   # @return [HrisLeavingsConfirmation, nil]
   def leavings_shortfall(held)
-    return if HrisLeavingsConfirmation.pending_one
+    return unless held.shortfall_of
 
-    settled = HrisLeavingsConfirmation.last_settled
-    settled if settled&.fell_short? && settled.hold_id == held.id
+    HrisLeavingsConfirmation.find_by(id: held.shortfall_of, hold_id: held.id)
   end
 
   # The Operation also needs an admitted membership, which the policy passes a

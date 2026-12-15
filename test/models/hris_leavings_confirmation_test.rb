@@ -164,6 +164,19 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       assert HrisSyncIssue.leavings_held
     end
 
+    should "leave the hold unconfirmable until the next sync records it again" do
+      @hold.update!(counts: @hold.counts.merge("people_digest" => "d" * 64))
+      assert @hold.confirmable?
+
+      @confirmation.fall_short!(correlation_id: "run-1", counts: @written)
+
+      assert_not HrisSyncIssue.leavings_held.confirmable?
+      assert_match "The next sync weighs the rest again, and they can be confirmed then.", HrisSyncIssue.leavings_held.leavings_held_message
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 2, missing: 2, inactive: 0, employed: 12,
+                                         people_digest: "d" * 64)
+      assert HrisSyncIssue.leavings_held.confirmable?
+    end
+
     should "change nothing once it is no longer pending" do
       HrisLeavingsConfirmation.void_pending!
 

@@ -16,13 +16,15 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
   RETURNED_NOBODY = "The HRIS returned nobody, so no leaving can be let through: check the HRIS connection"
   NOT_CONFIGURED = "The HRIS sync is not configured"
   RECORDED_BEFORE = "This hold was recorded before it could be confirmed; the next sync will record it again."
+  FELL_SHORT = "A sync let this hold's leavings through and couldn't write all of them; the next sync weighs the rest again, and you can confirm then."
   ALREADY_CONFIRMED = "This hold was already confirmed, so no new sync was queued"
 
   description "Let the leavings one held HRIS sync would write through the absence brake, once. Read " \
               "integrations_hris_sync_issues first. Pass its leavings_held hold_id, would_leave, employed, " \
               "missing, inactive and first_seen_on. A hold whose counts or first day have changed since " \
-              "is refused, as is one the HRIS returned nobody for or one recorded before it could be " \
-              "confirmed. The next sync marks those people as left if the HRIS still shows the same people: " \
+              "is refused, as is one the HRIS returned nobody for, one recorded before it could be " \
+              "confirmed, or one whose confirmed sync couldn't write all its leavings, until the next sync " \
+              "records it again. The next sync marks those people as left if the HRIS still shows the same people: " \
               "they lose sign-in and MCP access, are withdrawn from cycles and unassigned from frameworks, " \
               "and their team memberships end. If the HRIS later shows them employed, they come back without " \
               "their teams. They rejoin an open cycle only in the framework their job title maps to. " \
@@ -68,6 +70,7 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
         raise ParameterError, NOTHING_HELD
       raise ParameterError, CHANGED unless matches?(hold)
       raise ParameterError, RETURNED_NOBODY if hold.returned_nobody?
+      raise ParameterError, FELL_SHORT if hold.shortfall_of
       raise ParameterError, RECORDED_BEFORE unless hold.confirmable?
 
       HrisLeavingsConfirmation.confirm!(hold, user_id: context.user.id)
