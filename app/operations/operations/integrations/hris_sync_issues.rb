@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
 # What the last HRIS sync read and would not write, the HRIS page's Sync
-# issues card ([#494](https://github.com/espaliahq/espalia/issues/494)), and
-# the people whose sign-in waits to be settled, its Sign-ins to settle card.
-# Whether the sync is off is the page's notice above both; here it also names
+# issues card ([#494](https://github.com/espaliahq/espalia/issues/494)), the
+# stored fields it leaves out of what it asks for, its Fields the sync leaves
+# out card, and the people whose sign-in waits to be settled, its Sign-ins to
+# settle card. Whether the sync is off is the page's notice above them all; here it also names
 # the runbooks that turn it back on, for whoever operates the installation.
 # People by id and name only, never an address.
 class Operations::Integrations::HrisSyncIssues < Operations::Base
@@ -15,15 +16,18 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "reads it. Also lists, under sign_ins, each person whose address changed, by a sync or by " \
               "hand, when their login couldn't change with it, by id and name, with the days it was " \
               "first and last seen. That login can't sign in by its address until an operator settles " \
-              "it. leavings_held is null unless the HRIS sync is configured. When it is, leavings_held " \
-              "holds something while a hold is outstanding: a sync held back every leaving, because the " \
-              "absence brake held or the HRIS returned nobody, and no sync has cleared it since. A sync " \
-              "clears it when it has no leavings to hold back. One that runs during an Org Graph rebuild " \
-              "can leave it in place. It holds the counts alone (would_leave, missing, inactive, " \
-              "employed), with no one's name. It also holds first_seen_on, the day a sync first held, " \
-              "last_seen_on, the last day a sync held, and a message for the admin. sync_refused is separate. It is null unless the sync is " \
-              "refused for this organisation. Then it holds why, and the runbooks that turn it back on, " \
-              "in order. Admins only."
+              "it. Under refused_fields, each level, fact or structure level whose chosen HRIS field " \
+              "isn't a work field of a list or text type, or isn't listed any more, so the sync leaves it " \
+              "out of what it asks the HRIS for: the setting's name, the field's id and label (null once unlisted), never a " \
+              "value, with the days a sync first and last found it. leavings_held is null unless the HRIS " \
+              "sync is configured. When it is, leavings_held holds something while a hold is outstanding: " \
+              "a sync held back every leaving, because the absence brake held or the HRIS returned nobody, " \
+              "and no sync has cleared it since. A sync clears it when it has no leavings to hold back. One " \
+              "that runs during an Org Graph rebuild can leave it in place. It holds the counts alone " \
+              "(would_leave, missing, inactive, employed), with no one's name. It also holds first_seen_on, " \
+              "the day a sync first held, last_seen_on, the last day a sync held, and a message for the " \
+              "admin. sync_refused is null unless the sync is off for this organisation; then it holds why, " \
+              "and the runbooks that turn it back on, in order. Admins only."
   category :read
   approval :none
 
@@ -36,6 +40,7 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
     {
       issues: HrisSyncIssue.rows.map { |row| issue_payload(row) },
       sign_ins: HrisSyncIssue.login_rows.map { |row| sign_in_payload(row) },
+      refused_fields: HrisSyncIssue.refused_rows.map { |row| refused_field_payload(row) },
       leavings_held:,
       sync_refused:
     }
@@ -70,6 +75,17 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
       person_name: row.person.name,
       first_seen_on: row.issue.first_seen_on.iso8601,
       last_seen_on: row.issue.last_seen_on.iso8601
+    }
+  end
+
+  def refused_field_payload(row)
+    issue = row.issue
+    {
+      setting: row.setting_name,
+      field_id: issue.field_id,
+      field_label: issue.field_label,
+      first_seen_on: issue.first_seen_on.iso8601,
+      last_seen_on: issue.last_seen_on.iso8601
     }
   end
 

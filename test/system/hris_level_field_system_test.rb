@@ -8,9 +8,9 @@ class HrisLevelFieldSystemTest < ApplicationSystemTestCase
   PICKER = "#hris_connection_level_field_id"
 
   FIELDS = [
-    Hris::Field.new(id: "work.customColumns.column_test_id", name: "Level", kind: :text),
-    Hris::Field.new(id: "work.customColumns.column_grade", name: "Grade", kind: :list),
-    Hris::Field.new(id: "work.department", name: "Department", kind: :list)
+    Hris::Field.new(id: "work.customColumns.column_test_id", name: "Level", kind: :text, category: "work", field_type: "text"),
+    Hris::Field.new(id: "work.customColumns.column_grade", name: "Grade", kind: :list, category: "work", field_type: "list"),
+    Hris::Field.new(id: "work.department", name: "Department", kind: :list, category: "work", field_type: "list")
   ].freeze
 
   setup do
@@ -21,9 +21,9 @@ class HrisLevelFieldSystemTest < ApplicationSystemTestCase
     end
   end
 
-  # Answers the frame's catalogue read, on the server thread too.
+  # Answers the frame's catalogue read and the save's field check, on the server thread too.
   def with_catalogue(fields = FIELDS, error: nil, &)
-    adapter = Object.new
+    adapter = Object.new.extend(Hris::SelectableField)
     adapter.define_singleton_method(:field_catalogue) { error ? raise(error) : fields }
     adapter.define_singleton_method(:catalogue_id) { |field_id| field_id }
     Hris::BaseAdapter.stub(:for, adapter, &)
@@ -69,6 +69,19 @@ class HrisLevelFieldSystemTest < ApplicationSystemTestCase
         assert_equal "work.customColumns.column_grade", @tenant.reload.hris_config.level_field_id
         assert_text "work.customColumns.column_grade" # the configuration summary
         screenshot("level_field_saved_#{viewport}")
+      end
+
+      should "keep a stored field the sync leaves out, selected and marked so" do
+        salary = Hris::Field.new(id: "work.customColumns.column_test_id", name: "Salary", kind: :text, category: "payroll", field_type: "text")
+        with_catalogue([ salary, *FIELDS.drop(1) ]) do
+          open_connection_settings
+          picker = find(PICKER)
+          assert_equal "work.customColumns.column_test_id", picker.value
+          assert_equal [ "None", "Salary (left out by the sync)", "Department · list", "Grade · list" ],
+                       picker.all("option").map(&:text)
+          assert_no_sideways_overflow
+          screenshot("level_field_left_out_#{viewport}")
+        end
       end
     end
   end
