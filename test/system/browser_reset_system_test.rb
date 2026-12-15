@@ -36,14 +36,25 @@ class BrowserResetSystemTest < ApplicationSystemTestCase
     visit new_user_session_path
     page.execute_script("document.cookie = 'reset_probe=1; path=/'; localStorage.setItem('reset_probe', '1')")
     page.driver.browser.execute_cdp("Network.setCookie", name: "elsewhere_probe", value: "1", domain: "elsewhere.test", path: "/")
+    assert_equal %w[elsewhere_probe reset_probe], probe_cookies
     visit "about:blank"
 
     refusing_wildcard_origin { Capybara.reset_sessions! }
 
     visit new_user_session_path
-    refute_includes page.evaluate_script("document.cookie"), "reset_probe"
+    assert_empty probe_cookies
     assert_nil page.evaluate_script("localStorage.getItem('reset_probe')")
-    assert_empty page.driver.browser.execute_cdp("Storage.getCookies")["cookies"].pluck("name") & %w[reset_probe elsewhere_probe]
+  end
+
+  should "clear the local storage of the page a test ends on when Chrome refuses the \"*\" origin (#852)" do
+    other_origin = Capybara.current_session.server.base_url.sub("127.0.0.1", "localhost")
+    visit "#{other_origin}#{new_user_session_path}"
+    page.execute_script("localStorage.setItem('reset_probe', '1')")
+
+    refusing_wildcard_origin { Capybara.reset_sessions! }
+
+    visit "#{other_origin}#{new_user_session_path}"
+    assert_nil page.evaluate_script("localStorage.getItem('reset_probe')")
   end
 
   should "not let a response that lands after the reset hand the next test this session (#212)" do
@@ -71,8 +82,9 @@ class BrowserResetSystemTest < ApplicationSystemTestCase
 
   private
 
-  # Answers Capybara's Storage.clearDataForOrigin(origin: "*") the way Chrome 158
-  # does, so test/support/system/chrome_reset_origin.rb runs whatever the Chrome.
+  # Answers Capybara's Storage.clearDataForOrigin(origin: "*") with the refusal
+  # Chrome 158 sends, word for word, so the fallback in
+  # test/support/system/chrome_reset_origin.rb runs on any Chrome.
   def refusing_wildcard_origin(&)
     browser = page.driver.browser
     cdp = browser.method(:execute_cdp)
@@ -87,6 +99,10 @@ class BrowserResetSystemTest < ApplicationSystemTestCase
 
     browser.stub(:execute_cdp, refuse, &)
 
-    assert_equal 1, refusals, "Capybara no longer sends origin \"*\": remove chrome_reset_origin.rb and this test"
+    assert_operator refusals, :>=, 1, "Capybara no longer sends origin \"*\": remove chrome_reset_origin.rb and these tests"
+  end
+
+  def probe_cookies
+    page.driver.browser.execute_cdp("Storage.getCookies")["cookies"].pluck("name").grep(/_probe\z/).sort
   end
 end
