@@ -211,10 +211,12 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert ActsAsTenant.with_tenant(other) { HrisSyncIssue.leavings_held }
     end
 
-    should "refuse to record or clear outside a tenant" do
+    should "refuse to record, read or clear outside a tenant" do
+      record_held
       ActsAsTenant.current_tenant = nil
 
       assert_raises(ActsAsTenant::Errors::NoTenantSet) { record_held }
+      assert_raises(ActsAsTenant::Errors::NoTenantSet) { HrisSyncIssue.leavings_held }
       assert_raises(ActsAsTenant::Errors::NoTenantSet) { HrisSyncIssue.clear_leavings_held }
     end
 

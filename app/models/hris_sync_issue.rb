@@ -143,7 +143,8 @@ class HrisSyncIssue < ApplicationRecord
   end
 
   # @return [HrisSyncIssue, nil] the current tenant's leavings_held issue
-  def self.leavings_held = find_by(kind: "leavings_held")
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.leavings_held = find_by(tenant: Tenant.current!, kind: "leavings_held")
 
   # Records, or sees again, a sync the absence brake held, by counts alone.
   #
