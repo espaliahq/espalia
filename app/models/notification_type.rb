@@ -118,6 +118,12 @@ class NotificationType
       label: "An exploration of another role closed",
       description: "An exploration you share with your manager or report is stopped, with what came of it.",
       defaults: { in_app: true, slack: false, email: false }
+    ),
+    sole_admin: Definition.new(
+      key: :sole_admin,
+      label: "You're the only admin",
+      description: "You become the only admin of an organisation that has other members.",
+      defaults: { in_app: true, slack: true, email: false }
     )
   }.freeze
 

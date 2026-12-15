@@ -134,7 +134,7 @@ module TwoConnectionRace
   end
 
   # Deletes what the test committed: every row the tenant owns, its streams'
-  # events, and the users its accounts made. Foreign keys are ignored while
+  # events, the users its accounts made and their notifications. Foreign keys are ignored while
   # it runs, as the rows go in no particular order.
   def purge(tenant)
     connection = ActiveRecord::Base.connection
@@ -149,6 +149,8 @@ module TwoConnectionRace
       events = ActiveRecord::Base.sanitize_sql_array([ "SELECT event_id FROM event_store_events_in_streams WHERE stream LIKE ?", "tenant-#{tenant.id}/%" ])
       connection.execute("DELETE FROM event_store_events WHERE event_id IN (#{events})")
       connection.execute("DELETE FROM event_store_events_in_streams WHERE event_id NOT IN (SELECT event_id FROM event_store_events)")
+      Noticed::Notification.where(recipient_type: "User", recipient_id: user_ids).delete_all
+      Noticed::Event.where("params->>'tenant_id' = ?", tenant.id).delete_all
       User.where(id: user_ids).delete_all
       Tenant.where(id: tenant.id).delete_all
     end
