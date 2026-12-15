@@ -39,7 +39,7 @@ module HrisPage
       login_issues: HrisSyncIssue.login_rows,
       leavings_held: held,
       leavings_confirmation: (HrisLeavingsConfirmation.pending_one if held),
-      leavings_shortfall: (leavings_shortfall if held),
+      leavings_shortfall: (leavings_shortfall(held) if held),
       can_confirm_leavings: can_confirm_leavings?,
       refused_fields: HrisSyncIssue.refused_rows,
       mapping_options: mapping_options(resolution, titles, saved),
@@ -53,15 +53,16 @@ module HrisPage
     ), status: status
   end
 
-  # The confirmation a sync let through but couldn't write in full, while it
-  # is the latest settled and no other waits.
+  # The confirmation of this hold a sync let through but couldn't write in
+  # full, while it is the latest settled and no other waits.
   #
+  # @param held [HrisSyncIssue]
   # @return [HrisLeavingsConfirmation, nil]
-  def leavings_shortfall
+  def leavings_shortfall(held)
     return if HrisLeavingsConfirmation.pending_one
 
     settled = HrisLeavingsConfirmation.last_settled
-    settled if settled&.fell_short?
+    settled if settled&.fell_short? && settled.hold_id == held.id
   end
 
   # The Operation also needs an admitted membership, which the policy passes a

@@ -237,6 +237,22 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         assert_select "#leavings-held", text: /A sync on 3 Dec 2026 marked 5 of the 7 confirmed people as left and couldn't write the rest\. The next sync weighs them again\./
       end
 
+      should "not say an earlier hold's sync fell short under a new hold" do
+        ActsAsTenant.with_tenant(@tenant) do
+          ada = create(:tenant_user, tenant: @tenant, role: :admin)
+          confirmation, = HrisLeavingsConfirmation.confirm!(@hold, user_id: ada.user_id)
+          confirmation.record_attempt!(correlation_id: "run-1")
+          confirmation.fall_short!(correlation_id: "run-1", counts: @hold.counts.merge("would_leave" => 5, "missing" => 2))
+          HrisSyncIssue.clear_leavings_held
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 9, missing: 9, inactive: 0, employed: 40,
+                                             people_digest: "digest-b")
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held", text: /couldn't write the rest/, count: 0
+      end
+
       should "offer no confirmation for a hold recorded before it could be confirmed" do
         ActsAsTenant.with_tenant(@tenant) do
           HrisSyncIssue.clear_leavings_held
