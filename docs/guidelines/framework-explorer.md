@@ -513,12 +513,13 @@ controller is no worse than before. Two rules for anything added here:
 <a id="short-page-sticky"></a>
 **On a short page the header and band scroll away ([#849](https://github.com/espaliahq/espalia/issues/849)).** Below
 `(max-height: 40rem) and (max-width: 48rem)` (an upright phone once the browser
-takes its share) or `(max-height: 30rem)` (a phone on its side), `.mx-head` and
-`.mx-cat-row` take `top: auto` and the row's `scroll-margin-top` drops to 8 px.
-There the stack would have left the grid under 200 px. The capability column
-keeps `left-0`, and a short laptop window keeps the whole stack.
-`#stickyStackBottom` needs no branch: an unstuck header reads a bottom above the
-scrollport, so the guard leaves the row where it landed.
+takes its share) or `(max-height: 30rem)` at any width (a phone on its side, or
+any window that short), `.mx-head` and `.mx-cat-row` take `top: auto` and the
+row's `scroll-margin-top` drops to 8 px. There the stack would have left the
+grid under 200 px. The capability column keeps `left-0`, and a laptop window
+taller than 30rem keeps the whole stack. `#stickyStackBottom` needs no branch:
+the unstuck header and band sit above the row in normal flow, so the nudge the
+guard computes is zero or less and it leaves the row where it landed.
 
 **Single scroll container.** The only scroll container is `main_pane` in `show_view.rb` (`flex-1 overflow-auto`, tagged `data-matrix-target="scrollContainer"`). The `<table>` must be rendered as a direct child of the turbo-frame inside it — do NOT wrap it in `overflow-x-auto` (or any `overflow-*`) divs. CSS `position: sticky` anchors to the nearest scrolling ancestor, so a nested overflow wrapper silently captures the anchor and breaks vertical stickiness (see Hard-Won Lesson 11).
 
