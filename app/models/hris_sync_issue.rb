@@ -154,9 +154,27 @@ class HrisSyncIssue < ApplicationRecord
     issue = create_or_find_by!(kind: "leavings_held") do
       it.assign_attributes(provider:, counts:, first_seen_on: today, last_seen_on: today)
     end
-    issue.update!(provider:, counts:, last_seen_on: today) unless issue.previously_new_record?
+    if issue.previously_new_record?
+      notify_leavings_held(issue)
+    else
+      issue.update!(provider:, counts:, last_seen_on: today)
+    end
     issue
   end
+
+  # Tells the admins once the sync has committed. A failed delivery is
+  # reported and never fails the sync that recorded the hold.
+  #
+  # @param issue [HrisSyncIssue]
+  # @return [void]
+  def self.notify_leavings_held(issue)
+    ActiveRecord.after_all_transactions_commit do
+      HrisLeavingsHeldNotifier.notify(issue)
+    rescue => e
+      Rails.error.report(e, handled: true, context: { tenant_id: issue.tenant_id })
+    end
+  end
+  private_class_method :notify_leavings_held
 
   # Clears the current tenant's leavings_held issue, once nothing is held: a
   # sync that writes its leavings, or the HRIS disconnected. A confirmation
@@ -249,8 +267,9 @@ class HrisSyncIssue < ApplicationRecord
     end
   end
 
-  private
-
+  # The counts a leavings_held issue held, as a sentence.
+  #
+  # @return [String]
   def held_counts_sentence
     would_leave, missing, inactive, employed = counts.values_at(*HELD_COUNTS)
     provider_label = HrisConfig.provider_label(provider)
