@@ -180,20 +180,27 @@ Two of them close review threads, and they are not the same thing.
   reviewing, so each condition below must hold at the exact head to be
   merged. Post it as a top-level comment with nothing else in it.
 
+  A clean merge of main, one that needed no hand resolution and touched no
+  file the PR changes, carries forward the CodeRabbit review, the
+  `/code-review` pass and the precommit; anything else needs them again at
+  the new head.
+
   *Case 1: finished work while CodeRabbit is rate limited.* All seven hold:
   1. CodeRabbit has posted at least one review of the PR, not a skip or
      rate-limit notice.
-  2. Every CodeRabbit thread is answered and resolved.
-  3. The `/code-review` bar holds at the head, and its findings are dealt
-     with and reported on the PR.
+  2. Every CodeRabbit comment, including any in a review body, is
+     answered, and every thread is resolved.
+  3. The `/code-review` bar holds at the head, or carries forward to it
+     through a clean merge of main, and its findings are dealt with and
+     reported on the PR.
   4. CI is green at the head, and the head contains current main. A full
-     precommit exited 0 at that head, or at one whose only difference is a
-     clean merge of main. Rerun it if that merge needed a hand resolution
-     or touched a file the PR changes. From a second worktree, the
-     step-by-step run that ground rule 9 allows counts, recorded on the PR.
-  5. CodeRabbit's rate limit is on record in the PR for that head: its
-     "Review limit reached" notice, or a rate-limit reply to that push's one
-     review request.
+     precommit exited 0 at that head, or carries forward to it through a
+     clean merge of main. From a second worktree, the step-by-step run
+     that ground rule 9 allows counts, recorded on the PR.
+  5. CodeRabbit's rate limit is on record in the PR: its "Review limit
+     reached" notice, or a rate-limit reply to a review request. A notice
+     on an earlier head of the PR counts while the limit still stands, so
+     post no extra review request to get one.
   6. For permission, pay, privacy or migration code, the maintainer who
      will merge, or the reviewer they name for that area, cleared the final
      version.
@@ -201,9 +208,10 @@ Two of them close review threads, and they are not the same thing.
      is answered on the PR.
 
   *Case 2: a clean review that leaves a stale verdict.* All six hold:
-  1. CodeRabbit reviewed that head, or one whose only difference is a
-     clean merge of main, and raised nothing.
-  2. Every thread is answered and resolved.
+  1. CodeRabbit reviewed that head, or its review carries forward to it
+     through a clean merge of main, and raised nothing.
+  2. Every CodeRabbit comment, including any in a review body, is
+     answered, and every thread is resolved.
   3. Case 1's condition 3.
   4. Case 1's condition 4.
   5. Case 1's condition 6.
