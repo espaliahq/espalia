@@ -7,9 +7,8 @@
 # again is a new row, with a new id and first day.
 #
 # Approval is :in_app: the leavings end sign-in and memberships, so an agent
-# cannot let them through on a hold nobody read. Only an admin of this
-# organisation may give it: the predicate that guards the HRIS connection
-# passes a global admin with no membership, so an admitted one is required too.
+# cannot let them through on a hold nobody read. An admin of this
+# organisation, or a platform admin, may give it.
 class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
   CHANGED = "The hold has changed since you read it: read it again"
   NOTHING_HELD = "No HRIS sync is held, so there is nothing to let through"
@@ -18,6 +17,7 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
   RECORDED_BEFORE = "This hold was recorded before it could be confirmed; the next sync will record it again."
   FELL_SHORT = "A sync let this hold's leavings through and couldn't write all of them; the next sync weighs the rest again, and you can confirm then."
   ALREADY_CONFIRMED = "This hold was already confirmed, so no new sync was queued"
+  NOT_AN_ADMIN = "Only an admin of this organisation, or a platform admin, may confirm"
 
   description "Let the leavings one held HRIS sync would write through the absence brake, once. Read " \
               "integrations_hris_sync_issues first. Pass its leavings_held hold_id, would_leave, employed, " \
@@ -29,7 +29,7 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
               "and their team memberships end. If the HRIS later shows them employed, they come back without " \
               "their teams. They rejoin an open cycle only in the framework their job title maps to. " \
               "Asking again for the same hold returns the confirmation already given and queues no new sync. " \
-              "Admins only."
+              "An admin of this organisation, or a platform admin, may give it."
   category :destructive
   approval :in_app
 
@@ -42,7 +42,7 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
 
   def policy_check
     authorize :integrations, :confirm_hris_leavings?
-    raise Pundit::NotAuthorizedError, "an admitted membership is required" unless context.reread.tenant_user
+    raise Pundit::NotAuthorizedError, NOT_AN_ADMIN unless IntegrationsPolicy.hris_leavings_confirmer(context)
   end
 
   # @return [Hash] the confirmation, and whether this call queued a sync
@@ -73,7 +73,8 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
       raise ParameterError, FELL_SHORT if hold.shortfall_of
       raise ParameterError, RECORDED_BEFORE unless hold.confirmable?
 
-      HrisLeavingsConfirmation.confirm!(hold, user_id: context.user.id)
+      confirmer = IntegrationsPolicy.hris_leavings_confirmer(context) or raise Pundit::NotAuthorizedError, NOT_AN_ADMIN
+      HrisLeavingsConfirmation.confirm!(hold, user_id: context.user.id, as_platform_admin: confirmer.tenant_user.nil?)
     end
   end
 

@@ -280,6 +280,17 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       end
     end
 
+    should "name a platform admin who confirmed with no membership only as a platform admin, whatever they become" do
+      user = create(:user, global_admin: true)
+      @confirmation.update_columns(confirmed_by_user_id: user.id, confirmed_as_platform_admin: true)
+
+      assert_equal({ id: user.id, name: HrisLeavingsConfirmation::PLATFORM_ADMIN }, @confirmation.confirmed_by)
+
+      user.update_columns(global_admin: false)
+      create(:tenant_user, tenant: @tenant, user:, person: create(:person, tenant: @tenant, name: "Pat Joined"))
+      assert_equal({ id: user.id, name: HrisLeavingsConfirmation::PLATFORM_ADMIN }, @confirmation.confirmed_by)
+    end
+
     should "refuse to record an attempt on, or apply, another tenant's row" do
       assert_raises(HrisLeavingsConfirmation::WrongTenant) { @other.record_attempt!(correlation_id: "run-1") }
       assert_raises(HrisLeavingsConfirmation::WrongTenant) { @other.apply!(correlation_id: "run-1", counts: COUNTS) }

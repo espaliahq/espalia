@@ -106,8 +106,49 @@ class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCas
     assert_equal user.id, confirmations.sole.confirmed_by_user_id
   end
 
-  should "refuse a global admin with no membership in the organisation" do
-    assert_raises(Pundit::NotAuthorizedError) { call(tenant_user: nil, user: create(:user, global_admin: true)) }
+  should "let a platform admin with no membership confirm, keeping their id and naming them only as a platform admin" do
+    user = create(:user, global_admin: true, email: "pat.platform@example.com")
+
+    result = call(tenant_user: nil, user:)
+
+    confirmation = confirmations.sole
+    assert_equal [ user.id, true ], [ confirmation.confirmed_by_user_id, confirmation.confirmed_as_platform_admin ]
+    assert_equal({ id: user.id, name: "A platform admin" }, result[:confirmation][:confirmed_by])
+    assert_not_includes result.to_json, user.email
+  end
+
+  should "refuse a platform admin who has lost the platform role since the session began" do
+    user = create(:user, global_admin: true)
+    User.where(id: user.id).update_all(global_admin: false)
+
+    assert_raises(Pundit::NotAuthorizedError) { call(tenant_user: nil, user:) }
+    assert_empty confirmations
+  end
+
+  should "refuse a platform admin whose account has been removed since the session began" do
+    user = create(:user, global_admin: true)
+    User.find(user.id).destroy!
+
+    assert_raises(Pundit::NotAuthorizedError) { call(tenant_user: nil, user:) }
+    assert_empty confirmations
+  end
+
+  should "check the confirmer again under the hold's lock, refusing one who lost the right while it waited" do
+    real = IntegrationsPolicy.method(:hris_leavings_confirmer)
+    log = []
+    lose_it_under_the_lock = lambda do |context|
+      log << :check
+      real.call(context) unless log.count(:check) > 1
+    end
+    hold_locks = ->(*, payload) { log << :hold_locked if payload[:sql].match?(/FROM "hris_sync_issues".*FOR UPDATE/m) }
+    user = create(:user, global_admin: true)
+
+    ActiveSupport::Notifications.subscribed(hold_locks, "sql.active_record") do
+      IntegrationsPolicy.stub(:hris_leavings_confirmer, lose_it_under_the_lock) do
+        assert_raises(Pundit::NotAuthorizedError) { call(tenant_user: nil, user:) }
+      end
+    end
+    assert_equal %i[check hold_locked check], log
     assert_empty confirmations
   end
 

@@ -64,13 +64,8 @@ module HrisPage
     HrisLeavingsConfirmation.find_by(id: held.shortfall_of, hold_id: held.id)
   end
 
-  # The Operation also needs an admitted membership, which the policy passes a
-  # global admin without, so the page offers the dialog on the same terms.
-  #
   # @return [Boolean]
-  def can_confirm_leavings?
-    policy(:integrations).confirm_hris_leavings? && pundit_user.reread.tenant_user.present?
-  end
+  def can_confirm_leavings? = IntegrationsPolicy.hris_leavings_confirmer(pundit_user).present?
 
   # Each role mapping resolves once for the table on the HRIS show page —
   # the badge needs to know whether the framework actually contains the

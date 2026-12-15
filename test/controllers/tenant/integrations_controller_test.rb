@@ -222,6 +222,20 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         assert_select "#confirm-leavings", count: 0
       end
 
+      should "name a platform admin with no membership who confirmed the hold only as a platform admin" do
+        platform_admin = create(:user, global_admin: true, email: "pat.platform@example.com")
+        ActsAsTenant.with_tenant(@tenant) do
+          travel_to(Time.zone.parse("2026-12-02 10:00")) do
+            HrisLeavingsConfirmation.confirm!(@hold, user_id: platform_admin.id, as_platform_admin: true)
+          end
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held", text: /A platform admin confirmed these leavings on 2 Dec 2026\./
+        assert_not_includes response.body, platform_admin.email
+      end
+
       should "say a confirmed sync marked only some of the people as left" do
         ActsAsTenant.with_tenant(@tenant) do
           ada = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant, name: "Ada Admin"))

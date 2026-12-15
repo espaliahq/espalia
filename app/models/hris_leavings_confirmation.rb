@@ -14,6 +14,8 @@
 # they answer who let leavings through, and which run wrote them.
 # Forgetting a person erases nothing here: confirmed_by_user_id stays, and a
 # reader names a confirmer with no membership left {Person::FORMER_MEMBER}.
+# A platform admin with no membership here keeps their id too, and reads as
+# {PLATFORM_ADMIN}, so the tenant never sees a name or address it doesn't hold.
 #
 class HrisLeavingsConfirmation < ApplicationRecord
   acts_as_tenant :tenant
@@ -21,6 +23,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
   belongs_to :tenant
 
   OUTCOMES = %w[pending applied attempted voided].freeze
+  PLATFORM_ADMIN = "A platform admin"
 
   # Raised when a row is settled under another tenant than its own.
   class WrongTenant < StandardError; end
@@ -76,9 +79,10 @@ class HrisLeavingsConfirmation < ApplicationRecord
   #
   # @param hold [HrisSyncIssue] the leavings_held row the admin read
   # @param user_id [String] the confirmer's
+  # @param as_platform_admin [Boolean] whether they confirm with no membership here
   # @return [Array(HrisLeavingsConfirmation, Boolean)] the confirmation, and whether it is new
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
-  def self.confirm!(hold, user_id:)
+  def self.confirm!(hold, user_id:, as_platform_admin: false)
     counts = held_counts(hold.counts)
     pending = self.pending.where(tenant: Tenant.current!).lock.first
     return [ pending, false ] if pending && pending.hold_id == hold.id && pending.provider == hold.provider &&
@@ -86,7 +90,8 @@ class HrisLeavingsConfirmation < ApplicationRecord
 
     void_pending! if pending
     [ create!(hold_id: hold.id, provider: hold.provider, counts:, people_digest: hold.held_people_digest,
-              hold_first_seen_on: hold.first_seen_on, confirmed_by_user_id: user_id, confirmed_at: Time.current), true ]
+              hold_first_seen_on: hold.first_seen_on, confirmed_by_user_id: user_id,
+              confirmed_as_platform_admin: as_platform_admin, confirmed_at: Time.current), true ]
   end
 
   # The four {HrisSyncIssue::HELD_COUNTS}, string-keyed: all a confirmation
@@ -123,13 +128,16 @@ class HrisLeavingsConfirmation < ApplicationRecord
     where(tenant: Tenant.current!).where.not(outcome: "pending").order(settled_at: :desc, id: :desc).first
   end
 
-  # Who gave it, as a reader names them. A confirmer with no membership left
-  # here, or one forgotten, is {Person::FORMER_MEMBER}, and keeps their id.
+  # Who gave it, as a reader names them. A platform admin with no membership
+  # is {PLATFORM_ADMIN}; a confirmer with no membership left here, or one
+  # forgotten, is {Person::FORMER_MEMBER}. Both keep their id.
   #
   # @return [Hash{Symbol => String}] id and name
   # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
   def confirmed_by
     ensure_current_tenant!
+    return { id: confirmed_by_user_id, name: PLATFORM_ADMIN } if confirmed_as_platform_admin
+
     membership = TenantUser.find_by(tenant_id:, user_id: confirmed_by_user_id)
     person = membership.person if membership && membership.forgotten_at.nil?
     { id: confirmed_by_user_id, name: person && !person.forgotten? ? person.name : Person::FORMER_MEMBER }
