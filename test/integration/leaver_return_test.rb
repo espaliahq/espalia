@@ -135,7 +135,7 @@ class LeaverReturnTest < ActionDispatch::IntegrationTest
     adapter = Hris::Hibob::Adapter.new(@tenant)
     client = Minitest::Mock.new
     client.expect(:search_people, employees, show_inactive: true)
-    adapter.instance_variable_set(:@client, client)
+    hand_in(adapter, client)
     ActsAsTenant.with_tenant(@tenant) { adapter.sync_people }
   end
 

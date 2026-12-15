@@ -15,6 +15,7 @@
 #
 class Hris::BaseAdapter
   include Hris::FieldRows
+  include Hris::SelectableField
 
   FIELD_CATALOGUE_TTL = 1.hour
 

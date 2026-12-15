@@ -5,12 +5,14 @@ require "test_helper"
 class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
 
-  TEAM = Hris::Field.new(id: "work.customColumns.column_team", name: "Team", kind: :list)
+  TEAM = Hris::Field.new(id: "work.customColumns.column_team", name: "Team", kind: :list, category: "work", field_type: "list")
 
   FakeAdapter = Struct.new(:values) do
     include Hris::FieldRows
 
     def provider_name = "hibob"
+    include Hris::SelectableField
+
     def catalogue_id(field_id) = field_id
     def field_catalogue = [ TEAM ]
     def read_field(_field_id, kind:, alongside: nil) = values
@@ -36,11 +38,17 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
 
   def level(id) = ActsAsTenant.with_tenant(@tenant) { OrgTaxonomyLevel.find(id) }
 
+  def hand_tribe_to_hibob
+    Hris::BaseAdapter.stub(:for, @adapter) do
+      patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
+    end
+  end
+
   context "as a tenant admin" do
     setup { sign_in @admin_user }
 
     should "read an empty level from an HRIS field, and hold it in Espalia again" do
-      patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
+      hand_tribe_to_hibob
 
       assert_redirected_to tenant_org_graph_settings_path
       assert_equal "Tribe is now read from the HiBob field you chose.", flash[:notice]
@@ -51,7 +59,7 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
     end
 
     should "not tell an admin that an admin chooses a type's source" do
-      patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
+      hand_tribe_to_hibob
 
       Hris::BaseAdapter.stub(:for, @adapter) { get tenant_org_graph_settings_path }
 
@@ -60,7 +68,7 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
     end
 
     should "offer to hold a fact or an empty level in Espalia again once the HRIS is disconnected" do
-      patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
+      hand_tribe_to_hibob
       patch tenant_org_graph_settings_fact_provider_path("cost_centre"), params: { provider: "hibob" }
       @tenant.reload.disconnect_hris!
 
@@ -74,7 +82,9 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
     end
 
     should "say why a level that holds units can't change hands here" do
-      patch tenant_org_graph_settings_level_provider_path(@squad_id), params: { provider: "hibob", field: TEAM.id }
+      Hris::BaseAdapter.stub(:for, @adapter) do
+        patch tenant_org_graph_settings_level_provider_path(@squad_id), params: { provider: "hibob", field: TEAM.id }
+      end
 
       assert_match(/\ASquad did not change: .*hand it over instead/, flash[:alert])
       assert_equal "espalia", level(@squad_id).provider
@@ -122,7 +132,7 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
     end
 
     should "not change a level's source" do
-      patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
+      hand_tribe_to_hibob
 
       assert_redirected_to root_path
       assert_equal "espalia", level(@tribe_id).provider
@@ -168,7 +178,7 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
     setup { sign_in @member_user }
 
     should "not change a level's source" do
-      patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
+      hand_tribe_to_hibob
 
       assert_redirected_to root_path
       assert_equal "espalia", level(@tribe_id).provider
