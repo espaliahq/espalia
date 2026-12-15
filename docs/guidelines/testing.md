@@ -220,6 +220,8 @@ so a 375 × 812 window lays the page out at 375 × 612 and a 1400 × 1400 one at
 1400 × 1200. `resize_page_to` sets the page's size through
 `Emulation.setDeviceMetricsOverride`, so a test gets exactly the page it names
 on any Chrome ([#850](https://github.com/espaliahq/espalia/issues/850)).
+The size holds for the tab that set it, so a test that opens another tab or
+window calls `resize_page_to` again after switching to it.
 
 **Key principles:**
 - Reset viewport in `setup` (browser window persists across tests)

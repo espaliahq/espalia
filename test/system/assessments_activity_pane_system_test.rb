@@ -164,8 +164,10 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
   # late test starts at the cap. A capped tab dropped the entries under a
   # restored overlay, and closing it went Back past the assessment.
   def in_a_fresh_tab
+    size = page.evaluate_script("[window.innerWidth, window.innerHeight]")
     tab = open_new_window(:tab)
     within_window(tab) do
+      resize_page_to(*size)
       keep_page_focused
       yield
     end
@@ -670,6 +672,7 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
       in_a_fresh_tab do
         visit assessments_path
         assert_text "My Assessments"
+        assert_equal MOBILE_SIZE.first, page.evaluate_script("window.innerWidth")
         visit assessment_path(@assignment, activity: "open")
         wait_for_stimulus "activity-pane"
         assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
