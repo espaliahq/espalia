@@ -4,7 +4,8 @@ module RuboCop
   module Cop
     module Espalia
       # Flags a log line that writes what a value says rather than what it is.
-      # An exception's message, a backtrace or `inspect` output can carry a
+      # An exception's message (also written by `"#{e}"`, `e.to_s` or a bare
+      # `e`), a backtrace or `inspect` output can carry a
       # name, an email, pay or a peer's raw data. Log the class and ids; when
       # the message is the only diagnostic, report the error through
       # `Rails.error.report`, which ErrorReportLog writes as class, location
@@ -23,6 +24,8 @@ module RuboCop
 
         LEVELS = %i[debug info warn error fatal unknown add].freeze
         REVEALING = %i[message full_message detailed_message backtrace inspect].freeze
+        # An exception written whole goes through to_s, which returns its message.
+        EXCEPTION_NAMES = %i[e ex err error exception].freeze
 
         def on_send(node)
           return unless log_call?(node)
@@ -47,8 +50,21 @@ module RuboCop
         def revealing?(node)
           return false unless node.is_a?(RuboCop::AST::Node)
           return true if node.send_type? && REVEALING.include?(node.method_name)
+          return true if exception?(node)
 
-          node.each_descendant(:send).any? { REVEALING.include?(it.method_name) }
+          node.each_descendant(:send).any? { REVEALING.include?(it.method_name) } ||
+            node.each_descendant(:lvar).any? { exception?(it) && written_through_to_s?(it) }
+        end
+
+        def exception?(node)
+          node.lvar_type? && EXCEPTION_NAMES.include?(node.children.first)
+        end
+
+        def written_through_to_s?(lvar)
+          parent = lvar.parent
+          return parent.parent&.dstr_type? if parent&.begin_type?
+
+          parent&.send_type? && parent.method?(:to_s) && parent.receiver.equal?(lvar)
         end
       end
     end

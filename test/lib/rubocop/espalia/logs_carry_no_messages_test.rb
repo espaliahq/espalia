@@ -45,11 +45,40 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
     should "flag a logger reached through another object" do
       assert_equal 1, offenses_for(%(job.logger.warn("x \#{e.message}")\n)).size
     end
+
+    should "flag an exception passed bare" do
+      %w[e ex err error exception].each do |name|
+        assert_equal 1, offenses_for(%(#{name} = nil\nRails.logger.warn(#{name})\n)).size, name
+      end
+    end
+
+    should "flag an exception interpolated whole" do
+      %w[e ex err error exception].each do |name|
+        assert_equal 1, offenses_for(%(#{name} = nil\nRails.logger.warn("x \#{#{name}}")\n)).size, name
+      end
+    end
+
+    should "flag to_s on an exception" do
+      assert_equal 1, offenses_for(%(e = nil\nRails.logger.warn("x " + e.to_s)\n)).size
+    end
+
+    should "flag an exception interpolated in the block form" do
+      assert_equal 1, offenses_for(%(e = nil\nRails.logger.info { "x \#{e}" }\n)).size
+    end
   end
 
   context "log lines that write classes, ids and counts" do
     should "accept the error class and ids" do
       assert_empty offenses_for(%(Rails.logger.warn("[slack] failed tenant=\#{tenant.id}: \#{e.class.name}")\n))
+    end
+
+    should "accept an exception's class and log label" do
+      source = %(e = nil\nRails.logger.warn("x \#{e.class} \#{e.class.name} \#{e.log_label}")\n)
+      assert_empty offenses_for(source)
+    end
+
+    should "accept a variable with another name" do
+      assert_empty offenses_for(%(count = 1\nRails.logger.warn("x \#{count}")\n))
     end
 
     should "accept a count" do
