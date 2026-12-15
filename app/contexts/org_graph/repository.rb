@@ -42,8 +42,8 @@ class OrgGraph::Repository
 
   # Each employment status a person's stream records, oldest first, with its
   # event's date: the first day employed for a joining or return, the last for
-  # a leaving. The status a person was first recorded with carries a leaving
-  # date, or for someone employed their start, else the event's own date, and nil for any other.
+  # a leaving. A first record carries its leaving date, or for someone employed
+  # their start, falling back to the event's date. Any other status carries nil.
   # A leaving recorded without one holds the day before the event's own
   # date, as the history counts it left from that date. A start date correction reads as "started", with its new date.
   #
