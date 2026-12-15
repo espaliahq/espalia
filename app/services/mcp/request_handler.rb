@@ -89,7 +89,7 @@ class Mcp::RequestHandler
   rescue Mcp::RequestCredentials::Replaced
     raise
   rescue StandardError => e
-    Rails.logger.error("[mcp] internal error: #{e.class}: #{e.message}\n#{e.backtrace.first(10).join("\n")}")
+    Rails.error.report(e, handled: true, severity: :error, context: { tenant_id: ActsAsTenant.current_tenant&.id })
     error(id, code: -32603, message: "internal error")
   end
 
@@ -250,8 +250,7 @@ class Mcp::RequestHandler
   # One-line log entry for client-attributable failures. WARN level so it
   # doesn't trip error alarms but stays searchable by `[mcp]` and by code.
   def log_client_error(label, exception, code:)
-    summary = exception.message.to_s.gsub(/\s+/, " ").strip
-    Rails.logger.warn("[mcp] #{label} (code=#{code}): #{exception.class}: #{summary[0, 300]}")
+    Rails.logger.warn("[mcp] #{label} (code=#{code}): #{exception.class.name}")
   end
 
   # ActiveRecord::RecordNotFound messages look like

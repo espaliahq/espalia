@@ -840,7 +840,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
         tu.link_to!(person, match: :hris_email)
       rescue AccountGrants::Aggregate::LinkRefused => e
-        Rails.logger.warn("[hris] account #{tu.id} left unlinked: #{e.message}")
+        Rails.logger.warn("[hris] account #{tu.id} left unlinked: #{e.class.name}")
       end
     end
   end
