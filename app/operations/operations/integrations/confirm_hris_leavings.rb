@@ -8,7 +8,8 @@
 #
 # Approval is :in_app: the leavings end sign-in and memberships, so an agent
 # cannot let them through on a hold nobody read. An admin of this
-# organisation, or a platform admin, may give it.
+# organisation may give it, from the HRIS page or through MCP. A platform
+# admin may give it from the HRIS page, which they reach without a membership.
 class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
   CHANGED = "The hold has changed since you read it: read it again"
   NOTHING_HELD = "No HRIS sync is held, so there is nothing to let through"
@@ -29,7 +30,7 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
               "and their team memberships end. If the HRIS later shows them employed, they come back without " \
               "their teams. They rejoin an open cycle only in the framework their job title maps to. " \
               "Asking again for the same hold returns the confirmation already given and queues no new sync. " \
-              "An admin of this organisation, or a platform admin, may give it."
+              "An admin of this organisation may give it."
   category :destructive
   approval :in_app
 
