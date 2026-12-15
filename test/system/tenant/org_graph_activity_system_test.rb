@@ -50,7 +50,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
   end
 
   context "at desktop width" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "show the opened unit's activity beside it, open a group's parts and change one back" do
       sign_in_as(@admin_user)
@@ -162,7 +162,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
   end
 
   context "at phone width" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "show a reporting-line change in the panel with no sideways scroll" do
       change_brooks_line
@@ -295,7 +295,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       wait_for_stimulus "activity-pane"
       assert_no_selector SIDEBAR, visible: true
 
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
       assert_selector "#{TOGGLE}[aria-expanded='true']"
     end

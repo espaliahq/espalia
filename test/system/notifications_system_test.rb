@@ -11,7 +11,7 @@ class NotificationsSystemTest < ApplicationSystemTestCase
     @tenant = create(:tenant)
     @user = create(:user, password: "password123")
     ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: @user, role: :member) }
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@user)
   end
 
@@ -108,14 +108,14 @@ class NotificationsSystemTest < ApplicationSystemTestCase
   end
 
   should "show the bell on a mobile viewport" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     notify!(title: "Mobile")
     visit root_path
     assert_selector "turbo-frame#notification-bell span", text: "1"
   end
 
   should "link notification preferences from the mobile bell panel" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     notify!(title: "Mobile preferences")
     visit root_path
 
@@ -129,7 +129,7 @@ class NotificationsSystemTest < ApplicationSystemTestCase
   end
 
   should "keep the dropdown panel fully on-screen on a mobile viewport" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     notify!(title: "Mobile panel")
     visit root_path
 

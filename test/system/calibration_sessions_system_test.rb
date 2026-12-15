@@ -291,7 +291,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     # in a SHORT viewport so the fixture page actually scrolls: the frame
     # swap must leave the room's scroll position alone — the entire reason
     # the tabs live in a pane frame.
-    page.driver.browser.manage.window.resize_to(1400, 500)
+    resize_page_to(1400, 500)
     page.execute_script("window.scrollTo(0, 300)")
     assert_operator page.evaluate_script("window.scrollY"), :>=, 300,
                     "the instrument needs a page that scrolls"
@@ -305,7 +305,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
            "tab clicks must swap the pane frame, never reload the page"
     assert_operator page.evaluate_script("window.scrollY"), :>=, 200,
                     "the swap must not scroll the room back to the top"
-    page.driver.browser.manage.window.resize_to(1400, 1400)
+    resize_page_to(1400, 1400)
     assert_equal "cohort", URI.parse(current_url).then { |u| Rack::Utils.parse_query(u.query)["view"] },
                  "the tab is shareable — pushState carries ?view="
     assert_text "100% — meets expectations"
@@ -353,7 +353,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     assert_selector "[data-drawer-card='#{nia_id}']"
 
     # ── The cohort axis on a phone: scrolls inside its own container ──
-    page.driver.browser.manage.window.resize_to(375, 812)
+    resize_page_to(375, 812)
     visit calibration_session_path(@live_session_id, view: "cohort")
     assert_text "SCORE BY LEVEL"
     overflowing = page.evaluate_script(<<~JS)
@@ -373,7 +373,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
       [...wrap.querySelectorAll("a[aria-label*='% of expected']")].at(-1).click();
     JS
     assert_text "rated by"
-    page.driver.browser.manage.window.resize_to(1400, 1400)
+    resize_page_to(1400, 1400)
 
     # Back to the session page for the rest of the flow — a deep link to
     # the cohort tab renders it directly (the ?view= param is shareable),
@@ -449,7 +449,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     # assertion could never fail.
     # The drill-in is a single-scroll-pane layout — the PANE is the
     # scroller the swap must not move (the window never scrolls here).
-    page.driver.browser.manage.window.resize_to(1000, 600)
+    resize_page_to(1000, 600)
     page.execute_script("document.getElementById('drill-in-scroll').scrollTop = 300")
     scrolled = page.evaluate_script("document.getElementById('drill-in-scroll').scrollTop")
     assert_operator scrolled, :>, 100, "precondition: the pane must be scrollable to test this"
@@ -467,7 +467,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
                  "switching panes must not move the pane"
     # …and the URL still carries the pane, so the view stays shareable.
     assert_includes page.current_url, "view=wall"
-    page.driver.browser.manage.window.resize_to(1400, 1400)
+    resize_page_to(1400, 1400)
     # Every item names its person and shows what was written — the room
     # compares near-identical evidence under divergent ratings.
     assert_text "Ran the pricing spike end to end."
@@ -566,7 +566,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     seed_live_session(with_unrated: true)
     sign_in_as(@facilitator_user)
 
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id)
     assert_text "AT-LEVEL RATINGS BY LEVEL"
     assert_drill_in_axis
@@ -585,7 +585,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     JS
     assert_in_delta header, axis, 30, "desktop: the expectation sits beside its dots"
 
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id)
     assert_text "AT-LEVEL RATINGS BY LEVEL"
     assert_drill_in_axis
@@ -602,7 +602,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     assert_selector "a[data-person-id='#{@report_1.id}'][data-dimmed='true']"
     assert_no_selector "a[data-person-id='#{@report_2.id}'][data-dimmed='true']"
   ensure
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
   end
 
   test "the drill-in legend filters to one rater and keeps it across pane swaps" do
@@ -697,7 +697,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
 
   test "readiness and Refresh fit a phone" do
     live_session_with_ladder
-    page.driver.browser.manage.window.resize_to(375, 812)
+    resize_page_to(375, 812)
     sign_in_as(@facilitator_user)
     visit calibration_session_path(@live_session_id)
 
@@ -709,7 +709,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     assert page.evaluate_script("document.documentElement.scrollWidth <= window.innerWidth + 1"),
            "the rater table scrolls inside its card, never the page"
   ensure
-    page.driver.browser.manage.window.resize_to(1400, 1400)
+    resize_page_to(1400, 1400)
   end
 
   test "facilitator flags an unclear expectation from the drill-in" do
@@ -836,10 +836,10 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     assert_text "Ivy IC"
 
     # ── Mobile: the drawer scrolls its cards internally, never the page ──
-    page.driver.browser.manage.window.resize_to(375, 812)
+    resize_page_to(375, 812)
     assert page.evaluate_script("document.documentElement.scrollWidth <= window.innerWidth + 1"),
            "the drawer must not widen the page on mobile"
-    page.driver.browser.manage.window.resize_to(1400, 1400)
+    resize_page_to(1400, 1400)
 
     # ── The read-only ladder: the E4 chip swaps the panel to the
     # above-level cell in place (pane frame, no scroll jump) ──
@@ -1034,7 +1034,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
       session_id = result[:session_id]
     end
 
-    page.driver.browser.manage.window.resize_to(2400, 1100)
+    resize_page_to(2400, 1100)
     sign_in_as(@facilitator_user)
 
     visit calibration_sessions_path

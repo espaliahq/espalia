@@ -791,7 +791,7 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
     # viewports — reachable once toggled open (mirrors the role-family dialog's
     # narrow-viewport test; the modal itself is viewport-independent).
     should "reach the add-level modal on a narrow viewport via the role pane overlay" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       toggle_role_pane
@@ -1204,7 +1204,7 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
   # The admin is a tenant admin, which clears the suggest bar.
   context "starting a discussion" do
     should "ask about an expectation from the cell and land on its card" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
@@ -1229,7 +1229,7 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
     end
 
     should "ask about a capability from the row kebab, choosing the level" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
@@ -1254,7 +1254,7 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
     end
 
     should "ask about one example from the illustration kebab" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
@@ -1284,7 +1284,7 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
     # menu item isn't an "outside" click — so without an explicit close the
     # menu renders over the dialog it just launched.
     should "close the kebab menu when it opens the modal" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
@@ -1297,7 +1297,7 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
     end
 
     should "reach the modal on a narrow viewport" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
@@ -1308,7 +1308,7 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
     end
 
     should "offer no Discuss affordance in view mode" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit framework_path(@framework_id)
       assert_text "Strategic Thinking"
@@ -1349,7 +1349,7 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
     end
 
     should "surface the glyph and reach the resolve modal on a narrow viewport" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
@@ -1366,7 +1366,7 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
     end
 
     should "open the discussion card by clicking the cell glyph" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
@@ -1390,7 +1390,7 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
         )
       end
 
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
@@ -1424,7 +1424,7 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
         )
       end
 
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
@@ -1441,7 +1441,7 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
     # buttons sit at the bottom of its scroll box: an unchecked hit area takes
     # the link's taps in one and gives the other a scrollbar.
     should "keep Resolve… and the modal's buttons to their own space" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Asked for clarification"
@@ -1459,7 +1459,7 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
     end
 
     should "resolve a clarification from the feed via the modal" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Asked for clarification"
