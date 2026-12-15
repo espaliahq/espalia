@@ -46,6 +46,39 @@ class NotificationsSystemTest < ApplicationSystemTestCase
     assert_no_selector "turbo-frame#notification-bell span", text: /\d/
   end
 
+  context "a notification with no target" do
+    setup do
+      other = create(:tenant, name: "Elsewhere")
+      ActsAsTenant.with_tenant(other) { create(:tenant_user, tenant: other, user: @user, role: :admin) }
+      SoleAdminNotifier.with(tenant_id: other.id, tenant_name: other.name).deliver(@user)
+    end
+
+    should "mark it read and stay in the inbox at desktop width" do
+      visit notifications_path
+      screenshot("no_target_desktop")
+      click_button_with_js_fallback(
+        "You're the only admin of Elsewhere",
+        expect_selector: "main form button:not(.bg-info-subtle)"
+      )
+
+      assert_current_path notifications_path
+      assert_no_selector "turbo-frame#notification-bell span", text: /\d/
+    end
+
+    should "mark it read and stay in the inbox at mobile width" do
+      resize_page_to(*MOBILE_SIZE)
+      visit notifications_path
+      screenshot("no_target_mobile")
+      click_button_with_js_fallback(
+        "You're the only admin of Elsewhere",
+        expect_selector: "main form button:not(.bg-info-subtle)"
+      )
+
+      assert_current_path notifications_path
+      assert_no_selector "turbo-frame#notification-bell span", text: /\d/
+    end
+  end
+
   should "mark all notifications read from the inbox" do
     notify!(title: "One")
     notify!(title: "Two")
