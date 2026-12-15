@@ -15,28 +15,28 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     activity ai_model aligned_from aligned_to allocation applies_from approved_on archive archived as_level as_role
     assessment_cycle back base_on base_url basis before behavioural_expectation binding budget_lines by
     calibration_session calls calls_field capability capability_category card category cells challenge changes choice
-    clarification clear cohort_person collaborator color_scheme colour_scheme compare compare_level comparisons confirm
-    confirm_count confirm_memberships_ended confirm_units_retired conversion copied_from cost_centre count currency
+    clarification clear cohort_person collaborator color_scheme colour_scheme compare compare_level comparisons
+    confirm confirm_count confirm_memberships_ended confirm_units_retired copied_from cost_centre count currency
     current custom_domain custom_theme cycle_type dark date deficit_threshold delegation direction due_at effective_on
     effort enabled ends_on enrollment entity_type entry error evidence evidence_request evidence_type exchange_rates
     expires_at export_kinds external_reference facet fact feedback_exchange field fields fingerprint focus font_family
-    frame framework framework_role_code frequency fresh from from_currency from_level_ordinal funding group
-    hris_connection hris_title_mapping illustration import_kinds include_withdrawn inline inputs intent is_entry items
-    key kind known_on layout leaves_on level level_ordinal levels light limit link_valences loaded mapping_type
+    frame framework framework_role_code frequency fresh from_currency from_level_ordinal funding group hris_connection
+    hris_title_mapping illustration import_kinds include_withdrawn inline inputs intent is_entry items key kind
+    known_on layout leaves_on level level_ordinal levels light limit link_valences loaded mapping_type
     mastery_threshold meeting_expectation_threshold migration_mappings min_group_size mode model month move
     new_ordering no_end notification_preferences ordinal org_unit original outcome overperformance_cap page parts
-    pay_bands person person_action person_level perspective pins pivot place placement placements plan planned_end_at
+    pay_bands person person_action person_level perspective pins pivot place placement plan planned_end_at
     planning_rules plans position primary_cell provider rater rating reach redirect_uris reference_currency relation
     reorder retention return_to role_family roles rule scenario scenarios scheme scope scope_type settings settlement
     share since snapshot_every_months stage staleness_days start starts_on state status suggestion suggestions
     suggestions_enabled system tab target target_entity_type target_start team_compare team_level team_people
-    team_ratings team_role tenant tenant_slug tenant_user theme time_zone to to_currency top track type
+    team_ratings team_role tenant tenant_slug tenant_user theme time_zone to_currency top track type
     underperforming_threshold until valence version view wall_level wall_rater wall_valence was_top weight zoom
   ].to_set.freeze
 
-  # Reads params[:key], params.expect(...), .permit(...), .require, .fetch, .dig and .key? on anything named params.
+  # Reads the keys named in params[:key], .expect, .permit, .require, .fetch, .dig, .slice and the like on anything named params.
   class ParamKeys < Prism::Visitor
-    READERS = %i[expect permit require fetch [] dig key?].freeze
+    READERS = %i[expect permit require fetch [] dig key? slice values_at extract_value except].freeze
 
     attr_reader :keys
 
@@ -57,7 +57,10 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
       when Prism::SymbolNode, Prism::StringNode then @keys << node.unescaped
       when Prism::ArrayNode then node.elements.each { collect(it) }
       when Prism::HashNode, Prism::KeywordHashNode
-        node.elements.grep(Prism::AssocNode).each { collect(it.key) || collect(it.value) }
+        node.elements.grep(Prism::AssocNode).each do |pair|
+          collect(pair.key)
+          collect(pair.value)
+        end
       end
     end
   end
@@ -78,7 +81,8 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     (properties || {}).each do |key, schema|
       types = Array(schema["type"])
       items = schema["items"] || {}
-      if types.include?("object") then free_strings(schema["properties"], found)
+      if types.include?("object") && schema["properties"].blank? then found << key
+      elsif types.include?("object") then free_strings(schema["properties"], found)
       elsif types.include?("array") && items["type"] == "object" then free_strings(items["properties"], found)
       elsif (types.include?("string") || items["type"] == "string") && !schema["enum"] && !items["enum"] && schema["format"] != "uuid"
         found << key
@@ -103,9 +107,11 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
                  "Filter these in config/initializers/filter_parameter_logging.rb, or add them to NOT_FREE_TEXT if they hold no name or text"
   end
 
-  should "find the keys it guards" do
+  should "find the keys it guards, inside wrappers and free-form objects too" do
     assert_includes controller_keys, "comment"
+    assert_includes controller_keys, "names"
     assert_includes tool_keys, "body"
+    assert_includes tool_keys, "metadata"
     assert_operator controller_keys.size, :>, 200
   end
 end

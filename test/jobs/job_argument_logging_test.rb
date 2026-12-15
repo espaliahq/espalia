@@ -28,8 +28,9 @@ class JobArgumentLoggingTest < ActiveSupport::TestCase
   end
 
   should "leave no job class logging its arguments, ours or a gem's" do
-    Rails.application.eager_load!
+    jobs = [ ActiveJob::Base, ActionMailer::MailDeliveryJob, Turbo::Streams::BroadcastJob, SolidQueue::RecurringJob,
+             Noticed::EventJob, *ActiveJob::Base.descendants ]
 
-    assert_empty ActiveJob::Base.descendants.select(&:log_arguments?).map(&:name)
+    assert_empty jobs.select(&:log_arguments?).map(&:name)
   end
 end

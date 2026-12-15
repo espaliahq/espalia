@@ -11,7 +11,10 @@ Rails.application.config.filter_parameters += [
   # containing it, which would hide pay_band_id
   /\A(?:pay|pay_band|minimum|midpoint|maximum|exchange_rate|rate|budget_line|amount|head_count|file|csv|rows)\z/,
   # Free text and names, alone or as a suffix (confirm_name, custom_type_label), never as a prefix: role_id and
-  # name_order stay readable. test/integration/parameter_filter_coverage_test.rb fails on a new key that is neither.
+  # name_order stay readable. Rails also hides these attributes in a record's #inspect.
+  # test/integration/parameter_filter_coverage_test.rb fails on a new key that is neither filtered nor reviewed.
   /(?:\A|_)(?:name|names|label|title|description|body|text|content|comment|note|notes|message|reason|rationale|about|query|value|payload|signature)\z/,
-  /\A(?:q|role|department|location|country|facts|url|additional_links|desired_links|proposed_attributes)\z/
+  /\A(?:q|role|department|location|country|facts|url|additional_links|desired_links|proposed_attributes|metadata)\z/,
+  # Department, unit and level-type names that arrive under these keys
+  /\A(?:from|to|placements|conversion|matches|resolutions)\z/
 ]
