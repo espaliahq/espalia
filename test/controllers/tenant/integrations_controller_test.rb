@@ -251,7 +251,7 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         assert_select "#leavings-held p.font-semibold", text: "Some leavings are still held"
         assert_select "#leavings-held", text: /Since \d+ \w+ \d{4}, HRIS syncs have held back leavings:/
         assert_select "#leavings-held", text: /The sync on 3 Dec 2026 marked 5 of the 7 confirmed people as left\./
-        assert_select "#leavings-held", text: /marked nobody as left/, count: 0
+        assert_select "#leavings-held", text: /Anyone who has really left keeps their access/, count: 0
         assert_equal 1, response.body.scan("weighs the rest again").size
         assert_select "#confirm-leavings", count: 0
       end
@@ -269,7 +269,7 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         get tenant_integration_path("hris")
 
         assert_select "#leavings-held p.font-semibold", text: "Leavings are being held back"
-        assert_select "#leavings-held", text: /couldn't write the rest/, count: 0
+        assert_select "#leavings-held", text: /couldn't write all of them|confirmed people as left/, count: 0
         assert_select "#confirm-leavings button[type=submit]", text: "Mark 6 people as left"
       end
 
@@ -286,7 +286,7 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
 
         get tenant_integration_path("hris")
 
-        assert_select "#leavings-held", text: /couldn't write the rest/, count: 0
+        assert_select "#leavings-held", text: /couldn't write all of them|confirmed people as left/, count: 0
       end
 
       should "offer no confirmation for a hold recorded before it could be confirmed" do
