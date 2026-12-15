@@ -245,6 +245,23 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
                    HrisSyncIssue.leavings_held.leavings_held_message)
     end
 
+    should "say the sync must be turned back on first while it is refused, as nobody can let the leavings through until then" do
+      @tenant.update!(hris_config: build(:tenant, :with_hibob_config).hris_config,
+                      hris_credentials: { "service_user_id" => "u", "api_token" => "t" },
+                      org_graph_people_projected_at: Time.current)
+      @tenant.hris_config.last_synced_at = 1.week.ago
+      @tenant.save!
+      record_held(today: Date.new(2026, 12, 1), missing: 4, inactive: 3, people_digest: "e" * 64)
+
+      assert_match(/Last held on 1 Dec 2026\. The HRIS sync is off, so nobody can let these leavings through yet\. The HRIS page says why, and how to turn it back on; then an admin can let them through once from there\.\z/,
+                   HrisSyncIssue.leavings_held.leavings_held_message)
+
+      @tenant.update!(person_development_fed_at: Time.current)
+
+      assert_match(/If this is a real change, an admin can let these leavings through once from the HRIS page\.\z/,
+                   HrisSyncIssue.leavings_held.reload.leavings_held_message)
+    end
+
     should "say the provider returned nobody when a response held nobody" do
       record_held(today: Date.new(2026, 12, 1), missing: 3, employed: 3, returned_nobody: true)
 

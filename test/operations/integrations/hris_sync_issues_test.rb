@@ -76,6 +76,19 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
       assert_equal [ "in_structure" ], call[:issues].map { it[:kind] }
     end
 
+    should "say a hold can't be let through until the refused sync is back on, beside why it is off" do
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                           people_digest: "f" * 64, today: Date.new(2026, 12, 1))
+      end
+
+      result = call
+
+      assert result[:sync_refused]
+      assert_match(/The HRIS sync is off, so nobody can let these leavings through yet\./, result[:leavings_held][:message])
+      assert_no_match(/an admin can let these leavings through once from the HRIS page/, result[:leavings_held][:message])
+    end
+
     should "hold no leavings_held while the brake holds nothing" do
       assert_nil call[:leavings_held]
     end

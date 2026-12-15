@@ -254,7 +254,8 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         get tenant_integration_path("hris")
 
         assert_select "[data-sync-refused]"
-        assert_select "#leavings-held"
+        assert_select "#leavings-held", text: /The HRIS sync is off, so nobody can let these leavings through yet\./
+        assert_select "#leavings-held", text: /an admin can let these leavings through once from the HRIS page/, count: 0
         assert_select "#confirm-leavings", count: 0
       end
     end

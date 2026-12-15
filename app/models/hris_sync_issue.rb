@@ -346,10 +346,20 @@ class HrisSyncIssue < ApplicationRecord
   def leavings_held_remedy
     if returned_nobody?
       "Check the HRIS connection; leavings from an empty response can't be let through."
+    elsif confirmable? && sync_refused?
+      "The HRIS sync is off, so nobody can let these leavings through yet. The HRIS page says why, and how to turn " \
+        "it back on; then an admin can let them through once from there."
     elsif confirmable?
       "If this is a real change, an admin can let these leavings through once from the HRIS page."
     else
       "This hold was recorded before it could be confirmed. The next sync records it again, and it can be confirmed then."
     end
+  end
+
+  # Confirming starts a sync, which a refused sync would turn away.
+  #
+  # @return [Boolean]
+  def sync_refused?
+    tenant.hris_config.configured?(tenant) && Hris::SyncRefused.for(tenant).present?
   end
 end
