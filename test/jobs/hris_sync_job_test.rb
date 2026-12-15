@@ -44,7 +44,7 @@ class HrisSyncJobTest < ActiveSupport::TestCase
       assert mock_adapter.verify
     end
 
-    should "log the titles and levels the sync could not assign, naming no one" do
+    should "log how many titles and levels the sync could not assign, naming none of them" do
       tenant = create(:tenant, :with_hibob_config)
       tenant.claim_hris_facts!
       ActsAsTenant.with_tenant(tenant) do
@@ -62,8 +62,8 @@ class HrisSyncJobTest < ActiveSupport::TestCase
         with_logger(Logger.new(log)) { HrisSyncJob.new.perform(tenant) }
       end
 
-      assert_match(/Titles that cannot be assigned for tenant #{tenant.id}: unmapped_titles=\["Analytics Lead"\] missing_levels=\[\{code: "EM", ordinal: 9\}\]$/, log.string)
-      assert_no_match(/Grace|Alan|@example\.com/, log.string)
+      assert_match(/Titles that cannot be assigned for tenant #{tenant.id}, counted: unmapped_titles=1 missing_levels=1$/, log.string)
+      assert_no_match(/Analytics Lead|"EM"|Grace|Alan|@example\.com/, log.string)
     end
 
     should "sweep Person Development after the sync only once the tenant is fed" do
@@ -136,7 +136,8 @@ class HrisSyncJobTest < ActiveSupport::TestCase
         with_logger(Logger.new(log)) { assert_nothing_raised { HrisSyncJob.perform_now(tenant) } }
       end
 
-      assert_match(/Sync refused for tenant #{tenant.id}: The first HRIS sync wrote nothing.*manager_id for 1 person.*#{Regexp.escape(Hris::SyncRefused::FIRST_SYNC_RUNBOOK)}/, log.string)
+      assert_match(/Sync refused for tenant #{tenant.id}: follow #{Regexp.escape(Hris::SyncRefused::FIRST_SYNC_RUNBOOK)}$/, log.string)
+      assert_no_match(/manager_id/, log.string)
       assert_equal "refused", tenant.reload.hris_first_sync_stopped
     end
 
