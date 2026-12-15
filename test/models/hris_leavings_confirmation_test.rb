@@ -280,6 +280,18 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       end
     end
 
+    should "name a current member with no linked person as an admin, never a former member" do
+      user = create(:user)
+      membership = create(:tenant_user, tenant: @tenant, user:, role: :admin, person: nil)
+      @confirmation.update_columns(confirmed_by_user_id: user.id)
+
+      assert_equal({ id: user.id, name: HrisLeavingsConfirmation::AN_ADMIN }, @confirmation.confirmed_by)
+      assert_equal "An admin", HrisLeavingsConfirmation::AN_ADMIN
+
+      membership.update_columns(forgotten_at: Time.current)
+      assert_equal({ id: user.id, name: Person::FORMER_MEMBER }, @confirmation.confirmed_by)
+    end
+
     should "name a platform admin who confirmed with no membership only as a platform admin, whatever they become" do
       user = create(:user, global_admin: true)
       @confirmation.update_columns(confirmed_by_user_id: user.id, confirmed_as_platform_admin: true)

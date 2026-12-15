@@ -13,7 +13,8 @@
 # finish, so some or all of its leavings may have been written. Rows are kept:
 # they answer who let leavings through, and which run wrote them.
 # Forgetting a person erases nothing here: confirmed_by_user_id stays, and a
-# reader names a confirmer with no membership left {Person::FORMER_MEMBER}.
+# reader names a confirmer with no membership left {Person::FORMER_MEMBER},
+# and a member with no person {AN_ADMIN}.
 # A platform admin with no membership here keeps their id too, and reads as
 # {PLATFORM_ADMIN}, so the tenant never sees a name or address it doesn't hold.
 #
@@ -24,6 +25,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
 
   OUTCOMES = %w[pending applied attempted voided].freeze
   PLATFORM_ADMIN = "A platform admin"
+  AN_ADMIN = "An admin"
 
   # Raised when a row is settled under another tenant than its own.
   class WrongTenant < StandardError; end
@@ -129,8 +131,9 @@ class HrisLeavingsConfirmation < ApplicationRecord
   end
 
   # Who gave it, as a reader names them. A platform admin with no membership
-  # is {PLATFORM_ADMIN}; a confirmer with no membership left here, or one
-  # forgotten, is {Person::FORMER_MEMBER}. Both keep their id.
+  # is {PLATFORM_ADMIN}; a current member with no person is {AN_ADMIN}; a
+  # confirmer with no membership left here, or one forgotten, is
+  # {Person::FORMER_MEMBER}. All keep their id.
   #
   # @return [Hash{Symbol => String}] id and name
   # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
@@ -138,9 +141,8 @@ class HrisLeavingsConfirmation < ApplicationRecord
     ensure_current_tenant!
     return { id: confirmed_by_user_id, name: PLATFORM_ADMIN } if confirmed_as_platform_admin
 
-    membership = TenantUser.find_by(tenant_id:, user_id: confirmed_by_user_id)
-    person = membership.person if membership && membership.forgotten_at.nil?
-    { id: confirmed_by_user_id, name: person && !person.forgotten? ? person.name : Person::FORMER_MEMBER }
+    membership = TenantUser.find_by(tenant_id:, user_id: confirmed_by_user_id, forgotten_at: nil)
+    { id: confirmed_by_user_id, name: confirmer_name(membership) }
   end
 
   # Records, before any leaving is written, the run that sets out to apply it.
@@ -200,6 +202,15 @@ class HrisLeavingsConfirmation < ApplicationRecord
   end
 
   private
+
+  def confirmer_name(membership)
+    return Person::FORMER_MEMBER unless membership
+
+    person = membership.person
+    return AN_ADMIN unless person
+
+    person.forgotten? ? Person::FORMER_MEMBER : person.name
+  end
 
   # The hold first, then this row: the order a confirming admin takes them in,
   # so a confirmation and the sync settling one never wait on each other.
