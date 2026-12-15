@@ -32,6 +32,20 @@ class BrowserResetSystemTest < ApplicationSystemTestCase
     assert_nil page.evaluate_script("localStorage.getItem('reset_probe')")
   end
 
+  should "clear cookies and the app's local storage when Chrome refuses the \"*\" origin, on any Chrome (#852)" do
+    visit new_user_session_path
+    page.execute_script("document.cookie = 'reset_probe=1; path=/'; localStorage.setItem('reset_probe', '1')")
+    page.driver.browser.execute_cdp("Network.setCookie", name: "elsewhere_probe", value: "1", domain: "elsewhere.test", path: "/")
+    visit "about:blank"
+
+    refusing_wildcard_origin { Capybara.reset_sessions! }
+
+    visit new_user_session_path
+    refute_includes page.evaluate_script("document.cookie"), "reset_probe"
+    assert_nil page.evaluate_script("localStorage.getItem('reset_probe')")
+    assert_empty page.driver.browser.execute_cdp("Storage.getCookies")["cookies"].pluck("name") & %w[reset_probe elsewhere_probe]
+  end
+
   should "not let a response that lands after the reset hand the next test this session (#212)" do
     sign_in_as(@user)
     held = Queue.new
@@ -53,5 +67,26 @@ class BrowserResetSystemTest < ApplicationSystemTestCase
   ensure
     release&.push(:go)
     ActiveSupport::Notifications.unsubscribe(hold) if hold
+  end
+
+  private
+
+  # Answers Capybara's Storage.clearDataForOrigin(origin: "*") the way Chrome 158
+  # does, so test/support/system/chrome_reset_origin.rb runs whatever the Chrome.
+  def refusing_wildcard_origin(&)
+    browser = page.driver.browser
+    cdp = browser.method(:execute_cdp)
+    refusals = 0
+    refuse = lambda do |cmd, **params|
+      if cmd == "Storage.clearDataForOrigin" && params[:origin] == "*"
+        refusals += 1
+        raise Selenium::WebDriver::Error::InvalidArgumentError, "invalid argument: * is not a valid URL"
+      end
+      cdp.call(cmd, **params)
+    end
+
+    browser.stub(:execute_cdp, refuse, &)
+
+    assert_equal 1, refusals, "Capybara no longer sends origin \"*\": remove chrome_reset_origin.rb and this test"
   end
 end
