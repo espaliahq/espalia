@@ -242,20 +242,19 @@ class HrisSyncIssue < ApplicationRecord
   def confirmable? = !returned_nobody? && held_people_digest.present? && shortfall_of.nil?
 
   # What a leavings_held issue tells an admin: what the brake held, who keeps
-  # access while it holds, and what to do. Once a confirmed sync fell short it
-  # marked some people as left, so it no longer says nobody was.
+  # access while it holds, and what to do. A confirmed sync between its first
+  # and last day may have marked people as left, so it never says none were.
   #
   # @return [String]
   def leavings_held_message
-    since = first_seen_on.strftime("%-d %b %Y")
-    held = if shortfall_of
-      "Since #{since}, HRIS syncs held back these leavings: #{held_counts_sentence} A sync let them through and " \
-        "couldn't write all of them. Anyone it didn't mark as left keeps their access until a sync lets the rest through."
+    access = if shortfall_of
+      "A sync let them through and couldn't write all of them. Anyone it didn't mark as left keeps their access " \
+        "until a sync lets the rest through."
     else
-      "Since #{since}, each HRIS sync has marked nobody as left: #{held_counts_sentence} " \
-        "Anyone who has really left keeps their access until a sync lets the leavings through."
+      "Anyone who has really left keeps their access until a sync lets the leavings through."
     end
-    [ held, "Last held on #{last_seen_on.strftime('%-d %b %Y')}.", leavings_held_remedy ].compact.join(" ")
+    [ "Since #{first_seen_on.strftime('%-d %b %Y')}, HRIS syncs have held back leavings: #{held_counts_sentence}", access,
+      "Last held on #{last_seen_on.strftime('%-d %b %Y')}.", leavings_held_remedy ].compact.join(" ")
   end
 
   # Records, or sees again, a person the Org Graph never recorded.

@@ -233,7 +233,7 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       record_held(today: Date.new(2026, 12, 1), missing: 4, inactive: 3, people_digest: "e" * 64)
       record_held(today: Date.new(2026, 12, 3), missing: 4, inactive: 3, people_digest: "e" * 64)
 
-      assert_equal "Since 1 Dec 2026, each HRIS sync has marked nobody as left: 7 of 40 employed people would have left " \
+      assert_equal "Since 1 Dec 2026, HRIS syncs have held back leavings: 7 of 40 employed people would have left " \
                    "at once (4 missing from HiBob, 3 marked inactive), more than the sync lets go in one run. Anyone who " \
                    "has really left keeps their access until a sync lets the leavings through. Last held on 3 Dec 2026. " \
                    "If this is a real change, an admin can let these leavings through once from the HRIS page.",
@@ -244,12 +244,27 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       record_held(today: Date.new(2026, 12, 1), missing: 4, inactive: 3, people_digest: "e" * 64)
       HrisSyncIssue.leavings_held.stand_shortfall!("confirmation-1")
 
-      assert_equal "Since 1 Dec 2026, HRIS syncs held back these leavings: 7 of 40 employed people would have left at once " \
+      assert_equal "Since 1 Dec 2026, HRIS syncs have held back leavings: 7 of 40 employed people would have left at once " \
                    "(4 missing from HiBob, 3 marked inactive), more than the sync lets go in one run. A sync let them " \
                    "through and couldn't write all of them. Anyone it didn't mark as left keeps their access until a sync " \
                    "lets the rest through. Last held on 1 Dec 2026. The next sync weighs the rest again, and they can be " \
                    "confirmed then.",
                    HrisSyncIssue.leavings_held.leavings_held_message
+    end
+
+    should "not say nobody was marked as left once a sync after a shortfall holds the rest again" do
+      record_held(today: Date.new(2026, 12, 1), missing: 4, inactive: 3, people_digest: "e" * 64)
+      HrisSyncIssue.leavings_held.stand_shortfall!("confirmation-1")
+      record_held(today: Date.new(2026, 12, 4), missing: 2, inactive: 0, people_digest: "f" * 64)
+
+      issue = HrisSyncIssue.leavings_held
+      assert_nil issue.shortfall_of
+      assert_equal Date.new(2026, 12, 1), issue.first_seen_on
+      assert_equal "Since 1 Dec 2026, HRIS syncs have held back leavings: 2 of 40 employed people would have left at once " \
+                   "(2 missing from HiBob, 0 marked inactive), more than the sync lets go in one run. Anyone who has " \
+                   "really left keeps their access until a sync lets the leavings through. Last held on 4 Dec 2026. " \
+                   "If this is a real change, an admin can let these leavings through once from the HRIS page.",
+                   issue.leavings_held_message
     end
 
     should "not ask an admin to let through leavings an admin has already confirmed" do
@@ -295,7 +310,7 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
     should "say the provider returned nobody when a response held nobody" do
       record_held(today: Date.new(2026, 12, 1), missing: 3, employed: 3, returned_nobody: true)
 
-      assert_equal "Since 1 Dec 2026, each HRIS sync has marked nobody as left: HiBob returned none of the 3 employed " \
+      assert_equal "Since 1 Dec 2026, HRIS syncs have held back leavings: HiBob returned none of the 3 employed " \
                    "people. Anyone who has really left keeps their access until a sync lets the leavings through. Last " \
                    "held on 1 Dec 2026. Check the HRIS connection; leavings from an empty response can't be let through.",
                    HrisSyncIssue.leavings_held.leavings_held_message
