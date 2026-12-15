@@ -12,6 +12,14 @@ class HrisStoredFieldsTaskTest < ActiveSupport::TestCase
     end
   end
 
+  class NumberFieldAdapter < Hris::BaseAdapter
+    def provider_name = "hibob"
+
+    def fetch_field_catalogue
+      [ Hris::Field.new(id: "work.customColumns.column_test_id", name: "Level", kind: :text, category: "work", field_type: "number") ]
+    end
+  end
+
   class FailingAdapter < Hris::BaseAdapter
     def provider_name = "hibob"
     def fetch_field_catalogue = raise(Hris::Hibob::Errors::ApiError.new(status: 503, body: "response body with someone's name"))
@@ -40,6 +48,17 @@ class HrisStoredFieldsTaskTest < ActiveSupport::TestCase
     assert_match "[#{connected.id}] catalogue category=work type=list fields=1", out
     assert_no_match unconnected.id, out
     assert_match "0 stored field(s) would be refused", out
+  end
+
+  should "read and count a connected tenant whose sync is paused" do
+    paused = create(:tenant, :with_hibob_config)
+    paused.hris_config.sync_enabled = false
+    paused.save!
+
+    out = run_task(NumberFieldAdapter)
+
+    assert_match "[#{paused.id}] stored integrations level_field work.customColumns.column_test_id category=work type=number selectable=no", out
+    assert_match "1 stored field(s) would be refused", out
   end
 
   should "name only the error's class when the catalogue can't be read" do
