@@ -18,6 +18,26 @@ class Hris::StoredFieldReport
     def selectable? = field&.selectable? || false
   end
 
+  # The fields a tenant has stored for a provider, as [source, field id] pairs.
+  # It needs no adapter, so it can count a disconnected tenant's fields.
+  #
+  # @param tenant [Tenant]
+  # @param provider [String, nil]
+  # @return [Array<Array(String, String)>]
+  def self.stored(tenant, provider)
+    return [] if provider.blank?
+
+    ActsAsTenant.with_tenant(tenant) do
+      level_field = [ [ "integrations level_field", tenant.hris_config.level_field_id ] ]
+      facts = OrgFactProvider.where(provider:).order(:fact).flat_map do |row|
+        row.fields.sort.map { |part, path| [ "fact #{row.fact}.#{part}", path ] }
+      end
+      levels = OrgTaxonomyLevel.where(provider:).where.not(provider_field: nil).order(:id)
+        .map { [ "level #{it.id}", it.provider_field ] }
+      (level_field + facts + levels).select { |_, field_id| field_id.present? }
+    end
+  end
+
   # @param tenant [Tenant]
   # @param adapter [Hris::BaseAdapter]
   def initialize(tenant, adapter: Hris::BaseAdapter.for(tenant))
@@ -50,18 +70,7 @@ class Hris::StoredFieldReport
     @catalogue ||= adapter.fetch_field_catalogue
   end
 
-  def stored
-    provider = adapter.provider_name
-    ActsAsTenant.with_tenant(tenant) do
-      level_field = [ [ "integrations level_field", tenant.hris_config.level_field_id ] ]
-      facts = OrgFactProvider.where(provider:).order(:fact).flat_map do |row|
-        row.fields.sort.map { |part, path| [ "fact #{row.fact}.#{part}", path ] }
-      end
-      levels = OrgTaxonomyLevel.where(provider:).where.not(provider_field: nil).order(:id)
-        .map { [ "level #{it.id}", it.provider_field ] }
-      (level_field + facts + levels).select { |_, field_id| field_id.present? }
-    end
-  end
+  def stored = self.class.stored(tenant, adapter.provider_name)
 
   def describe(row)
     return "category=- type=- selectable=no (not in the catalogue)" unless row.field

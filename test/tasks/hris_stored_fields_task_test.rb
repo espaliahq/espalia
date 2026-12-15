@@ -70,4 +70,32 @@ class HrisStoredFieldsTaskTest < ActiveSupport::TestCase
     assert_no_match "someone's name", out
     assert_match "0 stored field(s) would be refused among the tenants read; 1 tenant(s) could not be read", out
   end
+
+  should "name a disconnected tenant's unchecked stored fields, and say the total leaves it out (#841)" do
+    connected = create(:tenant, :with_hibob_config)
+    disconnected = create(:tenant, :with_hibob_config)
+    ActsAsTenant.with_tenant(disconnected) do
+      OrgFactProvider.create!(fact: "department", provider: "hibob", effective_on: Date.current, fields: { "department" => "work.department" })
+    end
+    disconnected.disconnect_hris!
+
+    out = run_task(FixtureAdapter)
+
+    assert_match "[#{connected.id}] stored integrations level_field", out
+    assert_match "[#{disconnected.id}] not connected: 2 stored field(s) not checked", out
+    assert_no_match "[#{disconnected.id}] stored", out
+    assert_match "0 stored field(s) would be refused among the tenants read; 1 tenant(s) not connected, so not checked", out
+  end
+
+  should "say nothing of a disconnected tenant with no stored fields (#841)" do
+    tenant = create(:tenant, :with_hibob_config)
+    tenant.hris_config.level_field_id = nil
+    tenant.save!
+    tenant.disconnect_hris!
+
+    out = run_task(FixtureAdapter)
+
+    assert_no_match tenant.id, out
+    assert_equal "0 stored field(s) would be refused\n", out
+  end
 end

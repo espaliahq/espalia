@@ -5,8 +5,16 @@ namespace :hris do
   task stored_fields: :environment do
     refused = 0
     unread = 0
+    unchecked = 0
     Tenant.find_each do |tenant|
-      next unless tenant.hris_config.connected?(tenant)
+      unless tenant.hris_config.connected?(tenant)
+        count = Hris::StoredFieldReport.stored(tenant, tenant.hris_config.provider).size
+        if count.positive?
+          puts "[#{tenant.id}] not connected: #{count} stored field(s) not checked"
+          unchecked += 1
+        end
+        next
+      end
 
       report = Hris::StoredFieldReport.new(tenant)
       report.lines.each { puts "[#{tenant.id}] #{it}" }
@@ -16,10 +24,10 @@ namespace :hris do
       puts "[#{tenant.id}] failed: #{e.class}"
       unread += 1
     end
-    if unread.zero?
-      puts "#{refused} stored field(s) would be refused"
-    else
-      puts "#{refused} stored field(s) would be refused among the tenants read; #{unread} tenant(s) could not be read"
-    end
+    summary = "#{refused} stored field(s) would be refused"
+    summary += " among the tenants read" if unread.positive? || unchecked.positive?
+    summary += "; #{unread} tenant(s) could not be read" if unread.positive?
+    summary += "; #{unchecked} tenant(s) not connected, so not checked" if unchecked.positive?
+    puts summary
   end
 end
