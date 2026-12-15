@@ -3,7 +3,8 @@
 # Two writes on two connections, each paused inside its transaction while the
 # other starts. The test must commit what they read, so it runs without
 # transactional tests and leaves the tenant to {#purge}: set @tenant, and
-# skip the purge while @writers_unconfirmed is set.
+# skip the purge while @writers_unconfirmed is set. Any non-transactional
+# teardown must delete Noticed rows as {#purge} does: they carry no tenant_id.
 module TwoConnectionRace
   private
 
