@@ -36,37 +36,36 @@ class Hris::Hibob::ClientTest < ActiveSupport::TestCase
       @stubs.verify_stubbed_calls
     end
 
-    should "handle cursor-based pagination across multiple pages" do
-      page1 = {
-        "employees" => [ { "id" => "bob-001", "email" => "a@b.com" } ],
-        "cursor" => "next-page-token"
-      }
-      page2 = {
-        "employees" => [ { "id" => "bob-002", "email" => "c@d.com" } ]
-      }
+    should "take one response as the whole list, with no cursor" do
+      @stubs.post("/v1/people/search") { [ 200, { "Content-Type" => "application/json" }, { "employees" => [ { "id" => "bob-001" } ] } ] }
 
-      call_count = 0
-      @stubs.post("/v1/people/search") do
-        call_count += 1
-        if call_count == 1
-          [ 200, { "Content-Type" => "application/json" }, page1 ]
-        else
-          [ 200, { "Content-Type" => "application/json" }, page2 ]
-        end
-      end
-
-      employees = @client.search_people
-      assert_equal 2, employees.size
-      assert_equal "bob-001", employees[0]["id"]
-      assert_equal "bob-002", employees[1]["id"]
+      assert_equal [ "bob-001" ], @client.search_people.pluck("id")
+      @stubs.verify_stubbed_calls
     end
 
-    should "raise rather than stop early when a later page has no employee list" do
-      pages = [
-        { "employees" => [ { "id" => "bob-001", "email" => "a@b.com" } ], "cursor" => "next-page-token" },
-        { "cursor" => "another-token" }
-      ]
-      @stubs.post("/v1/people/search") { [ 200, { "Content-Type" => "application/json" }, pages.shift ] }
+    [ nil, "" ].each do |cursor|
+      should "take one response as the whole list when its cursor is #{cursor.inspect}" do
+        calls = 0
+        @stubs.post("/v1/people/search") do
+          calls += 1
+          [ 200, { "Content-Type" => "application/json" }, { "employees" => [ { "id" => "bob-001" } ], "cursor" => cursor } ]
+        end
+
+        assert_equal [ "bob-001" ], @client.search_people.pluck("id")
+        assert_equal 1, calls
+      end
+    end
+
+    should "raise when a response carries a cursor, since HiBob never pages this list" do
+      @stubs.post("/v1/people/search") do
+        [ 200, { "Content-Type" => "application/json" }, { "employees" => [ { "id" => "bob-001" } ], "cursor" => "next-page-token" } ]
+      end
+
+      assert_raises(Hris::Hibob::Errors::UnexpectedResponseError) { @client.search_people }
+    end
+
+    should "raise when the response has no employee list" do
+      @stubs.post("/v1/people/search") { [ 200, { "Content-Type" => "application/json" }, {} ] }
 
       assert_raises(Hris::Hibob::Errors::UnexpectedResponseError) { @client.search_people }
     end
