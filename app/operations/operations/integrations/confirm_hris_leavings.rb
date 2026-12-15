@@ -80,6 +80,6 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
   end
 
   def confirmation_payload(confirmation)
-    { id: confirmation.id, confirmed_at: confirmation.confirmed_at.iso8601, confirmed_by: confirmation.confirmed_by }
+    { id: confirmation.id, confirmed_at: confirmation.confirmed_at.utc.iso8601, confirmed_by: confirmation.confirmed_by }
   end
 end

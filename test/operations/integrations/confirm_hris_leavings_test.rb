@@ -39,6 +39,15 @@ class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCas
     assert_no_enqueued_jobs only: HrisSyncJob
   end
 
+  should "give the confirmation time in UTC whatever the zone the request runs in" do
+    freeze_time do
+      result = Time.use_zone("Australia/Sydney") { call }
+
+      assert_equal Time.current.utc.iso8601, result[:confirmation][:confirmed_at]
+      assert result[:confirmation][:confirmed_at].end_with?("Z")
+    end
+  end
+
   should "be a destructive change an admin approves in the app" do
     assert_equal :destructive, Operations::Integrations::ConfirmHrisLeavings.category
     assert_equal :in_app, Operations::Integrations::ConfirmHrisLeavings.approval
@@ -54,7 +63,7 @@ class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCas
                    [ confirmation.outcome, confirmation.hold_id, confirmation.provider, confirmation.people_digest,
                      confirmation.hold_first_seen_on, confirmation.confirmed_by_user_id ]
       assert_equal({ "would_leave" => 7, "missing" => 4, "inactive" => 3, "employed" => 40 }, confirmation.counts)
-      assert_equal({ confirmation: { id: confirmation.id, confirmed_at: Time.current.iso8601,
+      assert_equal({ confirmation: { id: confirmation.id, confirmed_at: Time.current.utc.iso8601,
                                      confirmed_by: { id: @admin.user_id, name: "Ada Admin" } },
                      sync: "queued" }, result)
       assert_not_includes result.to_json, DIGEST
