@@ -376,13 +376,18 @@ class HrisSyncIssue < ApplicationRecord
       "The next sync weighs the rest again, and they can be confirmed then."
     elsif confirmable? && sync_refused?
       "The HRIS sync is off, so nobody can let these leavings through yet. The HRIS page says why, and how to turn " \
-        "it back on; then an admin can let them through once from there."
+        "it back on#{'; then an admin can let them through once from there' unless confirmation_pending?}."
     elsif confirmable?
       "If this is a real change, an admin can let these leavings through once from the HRIS page."
     else
       "This hold was recorded before it could be confirmed. The next sync records it again, and it can be confirmed then."
     end
   end
+
+  # Whether an admin has confirmed this hold and no sync has settled it yet.
+  #
+  # @return [Boolean]
+  def confirmation_pending? = HrisLeavingsConfirmation.pending.exists?(tenant_id:, hold_id: id)
 
   # Confirming starts a sync, which a refused sync would turn away.
   #

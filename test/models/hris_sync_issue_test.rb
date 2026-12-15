@@ -270,6 +270,13 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_match(/Last held on 1 Dec 2026\. The HRIS sync is off, so nobody can let these leavings through yet\. The HRIS page says why, and how to turn it back on; then an admin can let them through once from there\.\z/,
                    HrisSyncIssue.leavings_held.leavings_held_message)
 
+      HrisLeavingsConfirmation.confirm!(HrisSyncIssue.leavings_held, user_id: create(:user).id)
+
+      assert_match(/Last held on 1 Dec 2026\. The HRIS sync is off, so nobody can let these leavings through yet\. The HRIS page says why, and how to turn it back on\.\z/,
+                   HrisSyncIssue.leavings_held.reload.leavings_held_message,
+                   "an admin has already confirmed, so the remedy doesn't ask one to")
+
+      HrisLeavingsConfirmation.void_pending!
       @tenant.update!(person_development_fed_at: Time.current)
 
       assert_match(/If this is a real change, an admin can let these leavings through once from the HRIS page\.\z/,
