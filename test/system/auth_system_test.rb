@@ -64,7 +64,7 @@ class AuthSystemTest < ApplicationSystemTestCase
     end
 
     should "fit the mobile viewport with 44px controls" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit new_user_session_path
       screenshot("sign_in_page_mobile")
 
@@ -214,7 +214,7 @@ class AuthSystemTest < ApplicationSystemTestCase
     end
 
     should "render the branded page on mobile" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit "/t/nullisland/sign-in"
       screenshot("tenant_sign_in_mobile")
 

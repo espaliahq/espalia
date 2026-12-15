@@ -11,7 +11,7 @@ require "application_system_test_case"
 # checked at both viewports (it is a plain full-width page).
 class Frameworks::SuggestionThreadSystemTest < ApplicationSystemTestCase
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
 
     @tenant = FactoryBot.create(:tenant)
     @user = FactoryBot.create(:user, password: "password123")
@@ -224,7 +224,7 @@ class Frameworks::SuggestionThreadSystemTest < ApplicationSystemTestCase
   end
 
   should "render the detail page discussion on mobile" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     ActsAsTenant.with_tenant(@tenant) do
       Frameworks::CommandHandler.new.comment_on_suggestion(
         @framework_id, @suggestion_id, SecureRandom.uuid_v7,

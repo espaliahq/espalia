@@ -153,6 +153,36 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
       assert_select "#sync-issues", count: 0
     end
 
+    should "say what the absence brake held, beside the day the sync last ran" do
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40, today: Date.new(2026, 12, 1))
+      end
+
+      get tenant_integration_path("hris")
+
+      assert_select "#leavings-held", text: /7 of 40 employed people would have left at once/
+      assert_select "#leavings-held", text: /keeps their access/
+      assert_select "dt", text: "Last synced"
+    end
+
+    should "show no held leavings while the brake holds nothing" do
+      get tenant_integration_path("hris")
+
+      assert_select "#leavings-held", count: 0
+    end
+
+    should "show no held leavings once the HRIS sync is off, as no sync will let them through" do
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40, today: Date.new(2026, 12, 1))
+      end
+      @tenant.hris_config.sync_enabled = false
+      @tenant.save!
+
+      get tenant_integration_path("hris")
+
+      assert_select "#leavings-held", count: 0
+    end
+
     context "GET /integrations/unknown" do
       should "redirect to index with alert" do
         get tenant_integration_path("unknown")

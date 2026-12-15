@@ -10,7 +10,7 @@ require "application_system_test_case"
 # path — mirrors manager_assessments_system_test.rb.
 class AlignmentAssessmentsSystemTest < ApplicationSystemTestCase
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
 
     @tenant = FactoryBot.create(:tenant)
     @manager_user = FactoryBot.create(:user, password: "password123")
@@ -364,7 +364,7 @@ class AlignmentAssessmentsSystemTest < ApplicationSystemTestCase
     end
 
     should "hide the completion control on mobile" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessment_path(@report_assignment)
       assert_text "Aligning"
       assert_no_button "Mark alignment complete", disabled: :all
@@ -372,7 +372,7 @@ class AlignmentAssessmentsSystemTest < ApplicationSystemTestCase
     end
 
     should "count the agreement instead of scoring it on mobile" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessment_path(@report_assignment)
       assert_text "Aligning"
 
@@ -517,7 +517,7 @@ class AlignmentAssessmentsSystemTest < ApplicationSystemTestCase
     # case above asserts it is shown; this asserts it is hidden on mobile, where
     # re-open (like "Mark alignment complete") is intentionally unavailable.
     should "hide the Re-open alignment button on mobile" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessment_path(@report_assignment)
       assert_text "Aligned"
       assert_no_button "Re-open alignment"

@@ -40,7 +40,7 @@ class Tenant::OrgPersonLeavingSystemTest < ApplicationSystemTestCase
   end
 
   context "at desktop width" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "mark someone as left on a chosen date, then as returned" do
       open_brook
@@ -126,7 +126,7 @@ class Tenant::OrgPersonLeavingSystemTest < ApplicationSystemTestCase
   end
 
   context "at phone width" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "mark someone as left and back from the drawer" do
       open_brook

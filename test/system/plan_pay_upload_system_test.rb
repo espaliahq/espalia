@@ -30,7 +30,7 @@ class PlanPayUploadSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     context "on a #{label}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "let a holder check a file of pay, fix it, and hold it" do
         sign_in_as(@planner.user)
