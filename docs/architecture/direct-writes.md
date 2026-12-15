@@ -162,7 +162,7 @@ Each section names the writers the run saw and recommends one of two things: **k
 
 | Table | Writers |
 |---|---|
-| `hris_sync_issues` | `HrisSyncIssue.replace_in_structure`; `Hris::LevelHandover#hand_back!` |
+| `hris_sync_issues` | `HrisSyncIssue.replace_in_structure`; `HrisSyncIssue.replace_refused_fields`; `Hris::LevelHandover#hand_back!` |
 | `hris_unit_parent_proposals` | `Hris::LevelMirror#reparent`, `#forget_unread_parents`, `#forget_parent_readings`, `#forget_every_parent_reading`; one `destroy!` with no recorded write (*unreached*, line 327) |
 
 **Keep.** Each sync rebuilds them from what the HRIS reports; they are a to-do list, not a record. What an admin does about an issue already goes through Org Graph commands.

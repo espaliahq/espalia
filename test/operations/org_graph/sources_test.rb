@@ -3,7 +3,23 @@
 require "test_helper"
 
 class Operations::OrgGraph::SourcesTest < ActiveSupport::TestCase
+  COUNTRY = "work.customColumns.column_country"
+  CATALOGUE = [ [ "work.region", "work", "list" ], [ "work.team", "work", "list" ], [ COUNTRY, "work", "text" ],
+                [ "home.city", "home", "text" ], [ "payroll.salary", "payroll", "currency" ] ].map do |id, category, field_type|
+    Hris::Field.new(id:, name: id, kind: :text, category:, field_type:)
+  end
+
+  # Answers the catalogue as an adapter would; reading anyone's value fails the test.
+  FakeAdapter = Struct.new(:error) do
+    include Hris::SelectableField
+
+    def catalogue_id(field_id) = Hris::Hibob::Client.field_path(field_id)
+    def field_catalogue = error ? raise(error) : CATALOGUE
+    def read_field(*, **) = raise("read a value")
+  end
+
   setup do
+    @adapter = FakeAdapter.new
     @tenant = create(:tenant, :with_hibob_config)
     ActsAsTenant.with_tenant(@tenant) do
       @admin = create(:tenant_user, tenant: @tenant, role: :admin)
@@ -22,7 +38,9 @@ class Operations::OrgGraph::SourcesTest < ActiveSupport::TestCase
 
   def call(operation = Operations::OrgGraph::Sources, tenant_user: @admin, **params)
     ActsAsTenant.with_tenant(@tenant) do
-      operation.call(context: AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: nil), params:)
+      Hris::BaseAdapter.stub(:for, @adapter) do
+        operation.call(context: AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: nil), params:)
+      end
     end
   end
 
@@ -108,8 +126,8 @@ class Operations::OrgGraph::SourcesTest < ActiveSupport::TestCase
 
   context "SetFactProvider" do
     should "hand a fact to the connected HRIS with its fields, then back to Espalia, clearing them" do
-      result = call(Operations::OrgGraph::SetFactProvider, fact: "site", provider: "hibob", fields: { "country" => "address.country" })
-      assert_equal({ fact: "site", provider: "hibob", fields: { "country" => "address.country" } }, result)
+      result = call(Operations::OrgGraph::SetFactProvider, fact: "site", provider: "hibob", fields: { "country" => COUNTRY })
+      assert_equal({ fact: "site", provider: "hibob", fields: { "country" => COUNTRY } }, result)
 
       assert_equal({ fact: "site", provider: "espalia", fields: {} },
                    call(Operations::OrgGraph::SetFactProvider, fact: "site", provider: "espalia"))
@@ -120,6 +138,52 @@ class Operations::OrgGraph::SourcesTest < ActiveSupport::TestCase
 
       assert_equal({ "cost_centre" => "work.customColumns.column_1" },
                    ActsAsTenant.with_tenant(@tenant) { OrgFactProvider.find_by(fact: "cost_centre").fields })
+    end
+
+    should "refuse a field a fact may not read, or one the HRIS lacks, writing nothing" do
+      %w[payroll.salary home.city work.nothing].each do |field|
+        error = assert_raises(Operations::Base::ParameterError) do
+          call(Operations::OrgGraph::SetFactProvider, fact: "site", provider: "hibob", fields: { "country" => field })
+        end
+
+        assert_match(/\Afields: /, error.message)
+      end
+      assert_nil ActsAsTenant.with_tenant(@tenant) { OrgFactProvider.find_by(fact: "site") }
+    end
+
+    should "refuse a field that isn't a string as a parameter, writing nothing" do
+      error = assert_raises(Operations::Base::ParameterError) do
+        call(Operations::OrgGraph::SetFactProvider, fact: "site", provider: "hibob", fields: { "country" => 123 })
+      end
+
+      assert_match(/\Afields: /, error.message)
+      assert_nil ActsAsTenant.with_tenant(@tenant) { OrgFactProvider.find_by(fact: "site") }
+    end
+
+    should "accept a padded path, checking and storing it without the padding" do
+      result = call(Operations::OrgGraph::SetFactProvider, fact: "site", provider: "hibob", fields: { "country" => " #{COUNTRY} " })
+
+      assert_equal({ "country" => COUNTRY }, result[:fields])
+      assert_equal({ "country" => COUNTRY }, ActsAsTenant.with_tenant(@tenant) { OrgFactProvider.find_by(fact: "site").fields })
+    end
+
+    should "refuse when the HRIS can't list its fields, naming no response" do
+      @adapter = FakeAdapter.new(Hris::Hibob::Errors::ApiError.new(status: 503, body: "a body"))
+
+      error = assert_raises(Operations::Base::ParameterError) do
+        call(Operations::OrgGraph::SetFactProvider, fact: "site", provider: "hibob", fields: { "country" => COUNTRY })
+      end
+
+      assert_no_match(/body/, error.message)
+    end
+
+    should "ask the HRIS for nothing when no field is named, or the fact goes to Espalia" do
+      @adapter = FakeAdapter.new(RuntimeError.new("asked the HRIS"))
+
+      assert_nothing_raised do
+        call(Operations::OrgGraph::SetFactProvider, fact: "cost_centre", provider: "hibob")
+        call(Operations::OrgGraph::SetFactProvider, fact: "cost_centre", provider: "espalia")
+      end
     end
 
     should "let a bug inside the aggregate surface as itself, not as a parameter error" do
@@ -162,6 +226,21 @@ class Operations::OrgGraph::SourcesTest < ActiveSupport::TestCase
       end
 
       assert_match(/hand it over/, error.message)
+    end
+
+    should "refuse a field a level may not read, before anything is written" do
+      error = assert_raises(Operations::Base::ParameterError) do
+        call(Operations::OrgGraph::SetLevelProvider, level_id: @empty, provider: "hibob", field: "payroll.salary")
+      end
+
+      assert_match(/\Afield: .*can't be used/, error.message)
+      assert_equal "espalia", ActsAsTenant.with_tenant(@tenant) { OrgTaxonomyLevel.find(@empty).provider }
+    end
+
+    should "accept a padded field, checking and storing it without the padding" do
+      result = call(Operations::OrgGraph::SetLevelProvider, level_id: @empty, provider: "hibob", field: " work.region ")
+
+      assert_equal "work.region", result[:field]
     end
 
     should "refuse an HRIS level with no field to read its units from" do

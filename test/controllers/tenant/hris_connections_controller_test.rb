@@ -15,25 +15,98 @@ class Tenant::HrisConnectionsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  CATALOGUE = [ [ "work.customColumns.column_9", "work", "list" ], [ "payroll.salary", "payroll", "currency" ] ]
+              .map { |id, category, field_type| Hris::Field.new(id:, name: id, kind: :text, category:, field_type:) }
+
+  # Answers the catalogue as an adapter would; reading anyone's value fails the test.
+  FakeAdapter = Struct.new(:error) do
+    include Hris::SelectableField
+
+    def catalogue_id(field_id) = field_id
+    def field_catalogue = error ? raise(error) : CATALOGUE
+    def read_field(*, **) = raise("read a value")
+  end
+
+  # Asking the HRIS anything fails the test.
+  class UnaskedAdapter
+    def selectable_field!(*) = raise("asked the HRIS")
+  end
+
+  def connect!
+    @tenant.update_hris!(settings: { provider: "hibob" }, service_user_id: "svc-1", api_token: "tok-old")
+  end
+
   def connection(overrides = {})
     { hris_connection: { provider: "hibob", service_user_id: "svc-1", api_token: "tok-secret",
-                         webhook_secret: "", level_field_id: "column_9", sync_enabled: "1" }.merge(overrides) }
+                         webhook_secret: "", sync_enabled: "1" }.merge(overrides) }
   end
 
   context "as a tenant admin" do
     setup { sign_in @admin_user }
 
     should "save settings and credentials in one write" do
-      patch tenant_hris_connection_path, params: connection
+      connect!
+
+      Hris::BaseAdapter.stub(:for, FakeAdapter.new) do
+        patch tenant_hris_connection_path, params: connection(level_field_id: "work.customColumns.column_9")
+      end
 
       assert_redirected_to tenant_integration_path("hris")
       @tenant.reload
       assert_equal "hibob", @tenant.hris_config.provider
-      assert_equal "column_9", @tenant.hris_config.level_field_id
+      assert_equal "work.customColumns.column_9", @tenant.hris_config.level_field_id
       assert @tenant.hris_config.sync_enabled?
       assert_equal "svc-1", @tenant.hris_secrets.service_user_id
       assert_equal "tok-secret", @tenant.hris_secrets.api_token
       assert_nil @tenant.hris_secrets.webhook_secret
+    end
+
+    should "save nothing when the level field is one a level may not read" do
+      connect!
+
+      Hris::BaseAdapter.stub(:for, FakeAdapter.new) do
+        patch tenant_hris_connection_path, params: connection(level_field_id: "payroll.salary")
+      end
+
+      assert_response :unprocessable_content
+      assert_includes response.body, "Choose a work field of a list or text type."
+      @tenant.reload
+      assert_nil @tenant.hris_config.level_field_id
+      assert_equal "tok-old", @tenant.hris_secrets.api_token
+      assert_not @tenant.hris_config.sync_enabled?
+    end
+
+    should "save nothing when the HRIS's field list can't be read" do
+      connect!
+
+      Hris::BaseAdapter.stub(:for, FakeAdapter.new(Hris::Hibob::Errors::ApiError.new(status: 503, body: "a body"))) do
+        patch tenant_hris_connection_path, params: connection(level_field_id: "work.customColumns.column_9")
+      end
+
+      assert_response :unprocessable_content
+      assert_includes response.body, "the level field can&#39;t be checked"
+      assert_not_includes response.body, "a body"
+      assert_nil @tenant.reload.hris_config.level_field_id
+    end
+
+    should "refuse a level field before the HRIS is connected" do
+      patch tenant_hris_connection_path, params: connection(level_field_id: "work.customColumns.column_9")
+
+      assert_response :unprocessable_content
+      assert_includes response.body, "Save the connection first, then choose its level field."
+      assert_nil @tenant.reload.hris_secrets.api_token
+    end
+
+    should "save credentials without asking the HRIS when the level field is unchanged" do
+      connect!
+      @tenant.update_hris!(settings: { level_field_id: "payroll.salary" })
+
+      Hris::BaseAdapter.stub(:for, UnaskedAdapter.new) do
+        patch tenant_hris_connection_path, params: connection(level_field_id: "payroll.salary")
+      end
+
+      assert_redirected_to tenant_integration_path("hris")
+      assert_equal "tok-secret", @tenant.reload.hris_secrets.api_token
     end
 
     should "keep the stored level field when the form posts none, as when its picker failed to render" do
@@ -47,7 +120,9 @@ class Tenant::HrisConnectionsControllerTest < ActionDispatch::IntegrationTest
     should "clear the level field when the form posts None" do
       @tenant.update_hris!(settings: { level_field_id: "work.customColumns.column_9" })
 
-      patch tenant_hris_connection_path, params: connection(level_field_id: "")
+      Hris::BaseAdapter.stub(:for, UnaskedAdapter.new) do
+        patch tenant_hris_connection_path, params: connection(level_field_id: "")
+      end
 
       assert_nil @tenant.reload.hris_config.level_field_id
     end

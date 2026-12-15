@@ -47,6 +47,7 @@ class Views::Integrations::HrisView < Views::Base
   # @param leavings_held [HrisSyncIssue, nil] the absence brake's hold, while it stands
   # @param leavings_confirmation [HrisLeavingsConfirmation, nil] the pending confirmation of that hold
   # @param can_confirm_leavings [Boolean] whether the viewer may confirm it
+  # @param refused_fields [Array<HrisSyncIssue::RefusedRow>]
   # @param can_edit_mappings [Boolean]
   # @param hris_connected [Boolean] whether the level field picker can read the HRIS
   # @param user [User, nil]
@@ -56,7 +57,7 @@ class Views::Integrations::HrisView < Views::Base
                  form_config: nil, can_edit_connection: false, errors: [],
                  unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, login_issues: [], leavings_held: nil,
                  leavings_confirmation: nil, can_confirm_leavings: false, mapping_options: {}, can_edit_mappings: false,
-                 hris_connected: false, people_rebuilding: false, user: nil, current_tenant: nil, tenants: [])
+                 refused_fields: [], hris_connected: false, people_rebuilding: false, user: nil, current_tenant: nil, tenants: [])
     @hris_config = hris_config
     @hris_secrets_stored = hris_secrets_stored
     @form_config = form_config || hris_config
@@ -72,6 +73,7 @@ class Views::Integrations::HrisView < Views::Base
     @leavings_held = leavings_held
     @leavings_confirmation = leavings_confirmation
     @can_confirm_leavings = can_confirm_leavings
+    @refused_fields = refused_fields
     @mapping_options = mapping_options
     @can_edit_mappings = can_edit_mappings
     @hris_connected = hris_connected
@@ -94,6 +96,7 @@ class Views::Integrations::HrisView < Views::Base
         configuration_section
         connection_settings_section if @can_edit_connection
         sync_issues_section
+        refused_fields_section
         login_issues_section
         unmapped_titles_section
         role_mappings_section
@@ -404,6 +407,52 @@ class Views::Integrations::HrisView < Views::Base
   end
 
   def unit_name(unit) = unit ? unit.name : "A unit no longer held"
+
+  def refused_fields_section
+    return if @refused_fields.empty?
+
+    div(id: "refused-fields") do
+      render Components::Kit::SectionHeading.new(
+        "Fields the sync leaves out",
+        subtitle: "Fields chosen for a level or a fact that aren't a work field of a list or text type, or that the HRIS " \
+                  "no longer lists. The sync doesn't ask the HRIS for them, so each level or fact stays as it " \
+                  "was until the HRIS lists its field as a work field of a list or text type, or someone chooses one that is."
+      )
+
+      render Components::Kit::Card.new(variant: :flush) do |card|
+        card.body do
+          div(class: "overflow-x-auto") do
+            table(class: "min-w-full text-sm") do
+              thead(class: "bg-subtle") do
+                tr do
+                  th_cell("Setting")
+                  th_cell("HRIS field")
+                  th_cell("First seen", hide_below_sm: true)
+                  th_cell("Last seen")
+                end
+              end
+              tbody(class: "divide-y divide-default") do
+                @refused_fields.each { |row| refused_field_row(row) }
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  def refused_field_row(row)
+    issue = row.issue
+    tr(data: { refused_field: issue.setting }) do
+      td_cell { span(class: "font-medium") { row.setting_name } }
+      td_cell do
+        plain(issue.field_label || "No longer listed")
+        span(class: "block font-mono text-xs text-muted break-all") { issue.field_id }
+      end
+      td_cell(hide_below_sm: true) { issue.first_seen_on.strftime("%-d %b %Y") }
+      td_cell { issue.last_seen_on.strftime("%-d %b %Y") }
+    end
+  end
 
   def login_issues_section
     return if @login_issues.empty?

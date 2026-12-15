@@ -40,6 +40,7 @@ module HrisPage
       leavings_held: held,
       leavings_confirmation: (HrisLeavingsConfirmation.pending_one if held),
       can_confirm_leavings: can_confirm_leavings?,
+      refused_fields: HrisSyncIssue.refused_rows,
       mapping_options: mapping_options(resolution, titles, saved),
       can_edit_mappings: policy(:integrations).update_role_mappings?,
       can_edit_connection: policy(:integrations).update_hris_connection?,

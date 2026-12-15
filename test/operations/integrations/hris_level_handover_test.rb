@@ -5,6 +5,8 @@ require "test_helper"
 class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
   FakeAdapter = Struct.new(:values, :fields) do
     def provider_name = "hibob"
+    include Hris::SelectableField
+
     def catalogue_id(field_id) = field_id
     def field_catalogue = fields
     def read_field(_field_id, kind:, alongside: nil) = values
@@ -19,7 +21,7 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
   HANDOVER_REFUSED = { true => "The HRIS has no field work.team", false => "The level has changed since that comparison: compare again" }.freeze
   BUGS = [ -> { Class.new(ArgumentError).new("an id: hb-1") }, -> { FrozenError.new("can't modify frozen Hash: {secret: 1}") } ].freeze
 
-  TEAM = Hris::Field.new(id: "work.team", name: "Team", kind: :list,
+  TEAM = Hris::Field.new(id: "work.team", name: "Team", kind: :list, category: "work", field_type: "list",
                          values: [ Hris::Field::Value.new(id: "7", name: "Payments"), Hris::Field::Value.new(id: "8", name: "Search") ])
 
   setup do
