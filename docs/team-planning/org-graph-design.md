@@ -423,7 +423,7 @@ wherever the change itself would be. It is refused, too:
 
 - for a change another provider supplied, which belongs in that provider;
 - for a change already changed back;
-- for a change to a unit retired since, or a move back beneath a parent retired since, which asks for that retirement to be changed back first, naming the unit;
+- for a change to a unit retired since, or a move back beneath a parent retired since, which asks for that retirement to be changed back first, naming the unit, or says so where a succession or an HRIS retired it;
 - for one a later change to the same fact has overtaken, in any unit it touched, so a
   correction never silently undoes someone else's;
 - for creating or succeeding a unit, which reshape the structure rather than
@@ -465,12 +465,16 @@ It is refused:
   back since, or whose type was removed on any day since, or whose parent's structure no longer
   holds its type;
 - for a parent that gave up its structure with a unit retired beneath it in the same change;
-- while the parent is still retired;
+- while the parent is still retired. The refusal says how it went: through a succession,
+  which can't come back; by an HRIS, where it must come back first; or directly;
 - while a unit the request moved would go back beneath a parent retired apart from it since, named;
 - while a unit the request moved has a type that may no longer sit beneath its old parent;
 - while the history holds anyone whose membership the request ended as not employed on any
-  day after it ended, even after a return, as bringing them back would cover those days. That
-  includes someone yet to start, and someone who started later than the day after it ended;
+  day after it ended, even after a return, as bringing them back would cover those days. The
+  refusal says what the history holds on the first such day: left, not yet started, or no
+  status. That includes someone yet to start, and someone who started later than the day
+  after it ended. So a unit retired before the first day of someone placed in it ahead of
+  their start can't have its retirement changed back;
 - while the history or the structure is rebuilt, as a withdrawal's change back is.
 
 No part of the retirement can be changed back alone. Nor can any other change the same
@@ -485,8 +489,9 @@ withdrew another structure, or moved a unit between structures, is refused whole
 changed back alone is passed over, unless that change back was itself changed back since. One
 that can't be changed back refuses the whole change, named.
 
-The change back runs through `org_graph_change_back_group` with the retirement's cause. No
-web screen reaches a retired unit's activity yet.
+The change back runs through `org_graph_change_back_group` with the retirement's cause. On
+the web, the whole-change button on another unit's activity brings it back when the same
+request changed that unit too. No web screen reaches a retired unit's own activity yet.
 
 Every write to a stream holds a lock on it until its transaction ends: the person's stream
 for a membership, the tenant's structure stream for the rest. A change-back takes those
