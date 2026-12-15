@@ -46,13 +46,18 @@ class Views::Integrations::HrisLevelFieldFrame < Views::Base
     select_field(:level_field_id, LABEL, hint: HINT) do
       option(value: "", selected: @current.nil?) { "None" }
       option(value: @current, selected: true) { "#{@current} (no longer in the HRIS)" } if missing?
-      @fields.sort_by { it.name.downcase }.each do |field|
+      option(value: @current, selected: true) { "#{current_field.name} (left out by the sync)" } if left_out?
+      @fields.select(&:selectable?).sort_by { it.name.downcase }.each do |field|
         option(value: field.id, selected: field.id == @current) { "#{field.name} · #{field.list? ? 'list' : 'text'}" }
       end
     end
   end
 
-  def missing? = @current && @fields.none? { it.id == @current }
+  def current_field = @current && @fields.find { it.id == @current }
+
+  def missing? = @current && current_field.nil?
+
+  def left_out? = current_field&.selectable? == false
 
   def kept_value(message, busy:)
     div(aria: { busy: busy.to_s }) do
