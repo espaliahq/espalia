@@ -137,8 +137,9 @@ Two of them close review threads, and they are not the same thing.
   (`resolveReviewThread` over GraphQL, or the button). CodeRabbit resolves the
   ones it sees fixed on its own. Doing it by hand clears the thread, but not a
   stale "changes requested" verdict.
-- **`@coderabbitai resolve` closes every thread at once, checking nothing
-  first.** Use it only when both of these hold:
+- **`@coderabbitai resolve` closes every open thread at once. It may also
+  approve the PR when CodeRabbit has reviewed it; when it does not, a
+  "changes requested" verdict stays.** Use it only when both of these hold:
   1. Every CodeRabbit comment has been answered in full, with a fix or a
      stated reason, including any in a review body.
   2. The code written to answer them has met the `/code-review` bar below on
@@ -172,7 +173,7 @@ Two of them close review threads, and they are not the same thing.
   goes through the `approve` rule below.
 - **`@coderabbitai approve` is for two cases only, posted once, and only
   when the maintainer who will merge says to.** Resolving threads, by hand
-  or with `@coderabbitai resolve`, closes them but has left a "changes
+  or with `@coderabbitai resolve`, closes them but can leave a "changes
   requested" verdict standing; `approve` lifts the verdict and nothing else,
   so use it only once every thread is already resolved. It approves without
   reviewing, so each condition below must hold at the exact head to be
