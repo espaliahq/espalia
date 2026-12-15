@@ -349,6 +349,20 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
       assert_redirected_to root_path
     end
 
+    should "offer no confirmation of held leavings, as the HRIS page is refused" do
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                           people_digest: "f" * 64, today: Date.new(2026, 12, 1))
+      end
+
+      get tenant_integration_path("hris")
+      assert_redirected_to root_path
+      follow_redirect!
+
+      assert_select "#leavings-held", count: 0
+      assert_select "#confirm-leavings", count: 0
+    end
+
     should "deny POST /integrations/hris/sync and not enqueue the job" do
       assert_no_enqueued_jobs only: HrisSyncJob do
         post sync_tenant_integration_path("hris")

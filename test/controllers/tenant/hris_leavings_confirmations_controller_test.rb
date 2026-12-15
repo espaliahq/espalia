@@ -92,6 +92,17 @@ class Tenant::HrisLeavingsConfirmationsControllerTest < ActionDispatch::Integrat
     assert_empty confirmations
   end
 
+  should "refuse a member" do
+    member = create(:user, password: "password123")
+    ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: member, role: :member) }
+    sign_in member
+
+    assert_no_enqueued_jobs(only: HrisSyncJob) { confirm }
+
+    assert_equal "You are not authorized to perform this action.", flash[:alert]
+    assert_empty confirmations
+  end
+
   should "refuse an admin whose membership is no longer admitted, as their person has left" do
     ActsAsTenant.with_tenant(@tenant) { @admin.person.update!(status: "inactive") }
     sign_in @admin_user
