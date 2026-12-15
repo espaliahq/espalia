@@ -1,0 +1,152 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCase
+  include ActiveJob::TestHelper
+
+  DIGEST = "e" * 64
+
+  setup do
+    @tenant = create(:tenant, :with_hibob_config, hris_credentials: { "service_user_id" => "u", "api_token" => "t" },
+                              org_graph_people_projected_at: Time.current, person_development_fed_at: Time.current)
+    @tenant.hris_config.last_synced_at = 1.week.ago
+    @tenant.save!
+    ActsAsTenant.with_tenant(@tenant) do
+      @admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant, name: "Ada Admin"))
+      @member = create(:tenant_user, tenant: @tenant, role: :member)
+      @hold = HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                                 people_digest: DIGEST, today: Date.new(2026, 12, 1))
+    end
+  end
+
+  def call(tenant_user: @admin, user: tenant_user&.user, **params)
+    ActsAsTenant.with_tenant(@tenant) do
+      Operations::Integrations::ConfirmHrisLeavings.call(
+        context: AuthorizationContext.new(user:, tenant_user:, person: tenant_user&.person),
+        params: { hold_id: @hold.id, confirm_would_leave: 7, confirm_employed: 40 }.merge(params)
+      )
+    end
+  end
+
+  def confirmations = ActsAsTenant.with_tenant(@tenant) { HrisLeavingsConfirmation.order(:created_at).to_a }
+
+  def assert_refused(message, &)
+    error = assert_raises(Operations::Base::ParameterError, &)
+    assert_equal message, error.message
+    assert_empty confirmations
+    assert_no_enqueued_jobs only: HrisSyncJob
+  end
+
+  should "be a write an admin approves in the app" do
+    assert_equal :write, Operations::Integrations::ConfirmHrisLeavings.category
+    assert_equal :in_app, Operations::Integrations::ConfirmHrisLeavings.approval
+  end
+
+  should "record the admin's word on exactly the hold they read, and queue a sync" do
+    freeze_time do
+      result = nil
+      assert_enqueued_with(job: HrisSyncJob, args: [ @tenant ]) { result = call }
+
+      confirmation = confirmations.sole
+      assert_equal [ "pending", @hold.id, "hibob", DIGEST, Date.new(2026, 12, 1), @admin.user_id ],
+                   [ confirmation.outcome, confirmation.hold_id, confirmation.provider, confirmation.people_digest,
+                     confirmation.hold_first_seen_on, confirmation.confirmed_by_user_id ]
+      assert_equal({ "would_leave" => 7, "missing" => 4, "inactive" => 3, "employed" => 40 }, confirmation.counts)
+      assert_equal({ confirmation: { id: confirmation.id, confirmed_at: Time.current.iso8601,
+                                     confirmed_by: { id: @admin.user_id, name: "Ada Admin" } },
+                     sync: "queued" }, result)
+      assert_not_includes result.to_json, DIGEST
+    end
+  end
+
+  should "answer a repeat on the same hold with the confirmation it already holds, writing nothing twice" do
+    first = call
+    clear_enqueued_jobs
+
+    assert_equal first, call
+    assert_equal 1, confirmations.size
+    assert_no_enqueued_jobs only: HrisSyncJob
+  end
+
+  should "refuse a member" do
+    assert_raises(Pundit::NotAuthorizedError) { call(tenant_user: @member) }
+    assert_empty confirmations
+  end
+
+  should "refuse an Org Graph editor who isn't an admin" do
+    editor = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, role: :member, org_graph_editor: true) }
+
+    assert_raises(Pundit::NotAuthorizedError) { call(tenant_user: editor) }
+    assert_empty confirmations
+  end
+
+  should "let a global admin who holds a member's membership here confirm, naming them as the confirmer" do
+    user = create(:user, global_admin: true)
+    membership = ActsAsTenant.with_tenant(@tenant) do
+      create(:tenant_user, tenant: @tenant, user:, role: :member, person: create(:person, tenant: @tenant, name: "Pat Platform"))
+    end
+
+    result = call(tenant_user: membership)
+
+    assert_equal({ id: user.id, name: "Pat Platform" }, result[:confirmation][:confirmed_by])
+    assert_equal user.id, confirmations.sole.confirmed_by_user_id
+  end
+
+  should "refuse a global admin with no membership in the organisation" do
+    assert_raises(Pundit::NotAuthorizedError) { call(tenant_user: nil, user: create(:user, global_admin: true)) }
+    assert_empty confirmations
+  end
+
+  should "refuse an admin whose person has left, as their membership is no longer admitted" do
+    ActsAsTenant.with_tenant(@tenant) { @admin.person.update!(status: "inactive") }
+
+    assert_raises(Pundit::NotAuthorizedError) { call }
+    assert_empty confirmations
+  end
+
+  should "refuse counts that are not the hold's" do
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(confirm_would_leave: 8) }
+  end
+
+  should "refuse a hold id that is not the hold's" do
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(hold_id: SecureRandom.uuid_v7) }
+  end
+
+  should "refuse when nothing is held" do
+    ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.clear_leavings_held }
+
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::NOTHING_HELD) { call }
+  end
+
+  should "refuse a hold from a response that held nobody, which only the connection can settle" do
+    ActsAsTenant.with_tenant(@tenant) do
+      @hold = HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 7, inactive: 0, employed: 7,
+                                                 returned_nobody: true)
+    end
+
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::RETURNED_NOBODY) { call(confirm_employed: 7) }
+  end
+
+  should "refuse while the HRIS sync is not configured" do
+    @tenant.hris_config.sync_enabled = false
+    @tenant.save!
+
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::NOT_CONFIGURED) { call }
+  end
+
+  should "refuse while the sync is refused for the organisation" do
+    @tenant.update!(person_development_fed_at: nil)
+
+    assert_refused(Hris::SyncRefused.for(@tenant).message) { call }
+  end
+
+  should "void a pending confirmation of an earlier hold and record this one" do
+    ActsAsTenant.with_tenant(@tenant) { create(:hris_leavings_confirmation, hold_id: SecureRandom.uuid_v7) }
+
+    call
+
+    assert_equal %w[voided pending], confirmations.map(&:outcome)
+    assert_equal @hold.id, confirmations.last.hold_id
+  end
+end

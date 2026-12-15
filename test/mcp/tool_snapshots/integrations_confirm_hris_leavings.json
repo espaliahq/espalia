@@ -1,0 +1,32 @@
+{
+  "name": "integrations_confirm_hris_leavings",
+  "description": "Let the leavings one held HRIS sync would write through the absence brake, once. Read integrations_hris_sync_issues first. Pass its leavings_held hold_id, would_leave and employed. A hold that has changed since is refused, as is one the HRIS returned nobody for. The next sync marks those people as left: they lose sign-in and MCP access, are withdrawn from cycles and unassigned from frameworks, and their team memberships end. Asking again for the same hold returns the confirmation already given. Admins only.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "hold_id": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "confirm_would_leave": {
+        "type": "integer"
+      },
+      "confirm_employed": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "hold_id",
+      "confirm_would_leave",
+      "confirm_employed"
+    ],
+    "additionalProperties": false
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false
+  },
+  "approval": "in_app"
+}

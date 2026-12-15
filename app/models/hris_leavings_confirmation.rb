@@ -13,7 +13,7 @@
 # finish, so some or all of its leavings may have been written. Rows are kept:
 # they answer who let leavings through, and which run wrote them.
 # Forgetting a person erases nothing here: confirmed_by_user_id stays, and a
-# reader names a confirmer with no membership left "a former member".
+# reader names a confirmer with no membership left {Person::FORMER_MEMBER}.
 #
 class HrisLeavingsConfirmation < ApplicationRecord
   acts_as_tenant :tenant
@@ -63,6 +63,25 @@ class HrisLeavingsConfirmation < ApplicationRecord
     nil
   end
 
+  # Records a confirmation of the hold, or returns the pending one that already
+  # answers it. Any other pending one is settled by {.void_pending!}. Call it
+  # inside the transaction that locked the hold.
+  #
+  # @param hold [HrisSyncIssue] the leavings_held row the admin read
+  # @param user_id [String] the confirmer's
+  # @return [Array(HrisLeavingsConfirmation, Boolean)] the confirmation, and whether it is new
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.confirm!(hold, user_id:)
+    counts = held_counts(hold.counts)
+    pending = self.pending.where(tenant: Tenant.current!).lock.first
+    return [ pending, false ] if pending && pending.hold_id == hold.id && pending.provider == hold.provider &&
+                                 held_counts(pending.counts) == counts && pending.people_digest == hold.held_people_digest
+
+    void_pending! if pending
+    [ create!(hold_id: hold.id, provider: hold.provider, counts:, people_digest: hold.held_people_digest,
+              hold_first_seen_on: hold.first_seen_on, confirmed_by_user_id: user_id, confirmed_at: Time.current), true ]
+  end
+
   # The four {HrisSyncIssue::HELD_COUNTS}, string-keyed: all a confirmation
   # compares, so a key either side carries besides them never voids one.
   #
@@ -81,6 +100,21 @@ class HrisLeavingsConfirmation < ApplicationRecord
     now = Time.current
     outcome = Arel.sql("CASE WHEN jsonb_array_length(attempts) > 0 THEN 'attempted' ELSE 'voided' END")
     pending.where(tenant:).update_all(outcome:, settled_at: now, settled_counts: counts, updated_at: now)
+  end
+
+  # The latest confirmation that is no longer pending.
+  #
+  # @return [HrisLeavingsConfirmation, nil]
+  def self.last_settled = where.not(outcome: "pending").order(settled_at: :desc, id: :desc).first
+
+  # Who gave it, as a reader names them. A confirmer with no membership left
+  # here, or one forgotten, is {Person::FORMER_MEMBER}, and keeps their id.
+  #
+  # @return [Hash{Symbol => String}] id and name
+  def confirmed_by
+    membership = TenantUser.find_by(user_id: confirmed_by_user_id)
+    person = membership.person if membership && membership.forgotten_at.nil?
+    { id: confirmed_by_user_id, name: person && !person.forgotten? ? person.name : Person::FORMER_MEMBER }
   end
 
   # Records, before any leaving is written, the run that sets out to apply it.

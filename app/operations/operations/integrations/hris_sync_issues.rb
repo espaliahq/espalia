@@ -19,11 +19,21 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "holds something only if the last sync held back every leaving, because the absence brake " \
               "held or the HRIS returned nobody. Then it holds the counts alone (would_leave, missing, " \
               "inactive, employed), with no one's name. It also holds the days it first and last held, " \
-              "and a message for the admin. sync_refused is separate. It is null unless the sync is " \
-              "refused for this organisation. Then it holds why, and the runbooks that turn it back on, " \
-              "in order. Admins only."
+              "and a message for the admin. hold_id names the hold, for integrations_confirm_hris_leavings. " \
+              "confirmable is false when the HRIS returned nobody: no admin can let that hold through. " \
+              "confirmation is null until an admin lets the hold through. Then it holds when, and who, " \
+              "by id and name, until a sync settles it. last_leavings_confirmation is the latest one a " \
+              "sync settled, with its outcome. applied gives the run and the counts it let through. " \
+              "attempted gives the runs that began, and says some or all of the leavings may have been " \
+              "written. voided says nothing was let through. sync_refused is separate. It is null unless " \
+              "the sync is refused for this organisation. Then it holds why, and the runbooks that turn " \
+              "it back on, in order. Admins only."
   category :read
   approval :none
+
+  ATTEMPTED = "A sync began letting these leavings through and did not finish, " \
+              "so some or all of them may have been written."
+  VOIDED = "The hold changed or cleared before a sync used this confirmation, so nothing was let through."
 
   def policy_check
     authorize :integrations, :show?
@@ -35,6 +45,7 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
       issues: HrisSyncIssue.rows.map { |row| issue_payload(row) },
       sign_ins: HrisSyncIssue.login_rows.map { |row| sign_in_payload(row) },
       leavings_held:,
+      last_leavings_confirmation:,
       sync_refused:
     }
   end
@@ -54,12 +65,39 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
 
     issue = HrisSyncIssue.leavings_held or return
 
-    issue.counts.symbolize_keys.slice(*HrisSyncIssue::HELD_COUNTS.map(&:to_sym)).merge(
+    { hold_id: issue.id }.merge(
+      issue.counts.symbolize_keys.slice(*HrisSyncIssue::HELD_COUNTS.map(&:to_sym)),
       provider: issue.provider,
       first_seen_on: issue.first_seen_on.iso8601,
       last_seen_on: issue.last_seen_on.iso8601,
-      message: issue.leavings_held_message
+      message: issue.leavings_held_message,
+      confirmable: !issue.returned_nobody?,
+      confirmation: HrisLeavingsConfirmation.pending.first&.then { confirmation_payload(it) }
     )
+  end
+
+  def last_leavings_confirmation
+    confirmation = HrisLeavingsConfirmation.last_settled or return
+
+    confirmation_payload(confirmation).merge(outcome: confirmation.outcome,
+                                             settled_at: confirmation.settled_at.utc.iso8601,
+                                             **outcome_payload(confirmation))
+  end
+
+  def confirmation_payload(confirmation)
+    { confirmed_at: confirmation.confirmed_at.utc.iso8601, confirmed_by: confirmation.confirmed_by }
+  end
+
+  def outcome_payload(confirmation)
+    case confirmation.outcome
+    when "applied"
+      { run: confirmation.settled_correlation_id, counts: confirmation.settled_counts.symbolize_keys }
+    when "attempted"
+      { runs: confirmation.attempts.map { { run: it["correlation_id"], began_at: Time.zone.parse(it["at"]).utc.iso8601 } },
+        message: ATTEMPTED }
+    else
+      { message: VOIDED }
+    end
   end
 
   def sign_in_payload(row)

@@ -27,6 +27,11 @@ class IntegrationsPolicy < ApplicationPolicy
   # @return [Boolean]
   def update_hris_connection? = tenant_admin?
 
+  # Let one held HRIS sync's leavings through the absence brake. The same
+  # predicate as changing the connection, as condition 2 of the plan asks.
+  # @return [Boolean]
+  def confirm_hris_leavings? = update_hris_connection?
+
   # Sever the HRIS connection (credentials gone, sync off).
   # @return [Boolean]
   def disconnect_hris? = tenant_admin?
