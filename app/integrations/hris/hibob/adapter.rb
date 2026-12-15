@@ -211,7 +211,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
         current_ids = employees.filter_map { it["id"] }
         turning = org_graph_facts.keys.select { turning_inactive?(it, org_graph_facts[it]) }
-        hold = hold_leavings?(current_ids, turning.size, result)
+        hold = hold_leavings?(current_ids, turning, result)
 
         # Pass 2b: Record new people in the Org Graph, then write each fact that differs.
         # A fed tenant's Person Development follows from these writes.
@@ -233,6 +233,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         auto_link_tenant_users
 
         stamp_last_synced
+        apply_confirmed_leavings
       end
     end
   end

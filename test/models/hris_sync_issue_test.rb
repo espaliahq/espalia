@@ -193,12 +193,42 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
                    "If this is a real change, contact support.", HrisSyncIssue.leavings_held.leavings_held_message
     end
 
-    should "say every employed person was missing when the provider returned none of them" do
-      record_held(today: Date.new(2026, 12, 1), missing: 3, employed: 3)
+    should "say the provider returned nobody when a response held nobody" do
+      record_held(today: Date.new(2026, 12, 1), missing: 3, employed: 3, returned_nobody: true)
 
       assert_equal "Since 1 Dec 2026, each HRIS sync has marked nobody as left: HiBob returned none of the 3 employed " \
                    "people. Anyone who has really left keeps their access until a sync lets the leavings through. Last " \
                    "held on 1 Dec 2026. If this is a real change, contact support.", HrisSyncIssue.leavings_held.leavings_held_message
+    end
+
+    should "give the counts when a response holds others but none of the employed people" do
+      record_held(today: Date.new(2026, 12, 1), missing: 3, employed: 3)
+
+      assert_match "3 of 3 employed people would have left at once (3 missing from HiBob, 0 marked inactive)",
+                   HrisSyncIssue.leavings_held.leavings_held_message
+      assert_not HrisSyncIssue.leavings_held.returned_nobody?
+    end
+
+    should "keep the people digest beside the counts, read only through held_people_digest" do
+      record_held(people_digest: "a" * 64)
+
+      issue = HrisSyncIssue.leavings_held
+      assert_equal "a" * 64, issue.held_people_digest
+      assert_equal({ "would_leave" => 7, "missing" => 7, "inactive" => 0, "employed" => 40 },
+                   issue.counts.slice(*HrisSyncIssue::HELD_COUNTS))
+      assert_not_includes issue.leavings_held_message, "a" * 64
+    end
+
+    should "void the tenant's pending confirmation as it clears, and leave another tenant's" do
+      other = create(:tenant)
+      theirs = ActsAsTenant.with_tenant(other) { create(:hris_leavings_confirmation) }
+      ours = create(:hris_leavings_confirmation)
+      record_held
+
+      HrisSyncIssue.clear_leavings_held
+
+      assert_equal "voided", ours.reload.outcome
+      assert_equal "pending", ActsAsTenant.with_tenant(other) { theirs.reload.outcome }
     end
   end
 
@@ -209,8 +239,8 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
 
   private
 
-  def record_held(today: Date.current, would_leave: nil, missing: 7, inactive: 0, employed: 40)
+  def record_held(today: Date.current, would_leave: nil, missing: 7, inactive: 0, employed: 40, **marks)
     HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: would_leave || missing + inactive, missing:, inactive:,
-                                       employed:, today:)
+                                       employed:, today:, **marks)
   end
 end

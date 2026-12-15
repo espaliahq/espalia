@@ -32,7 +32,8 @@ class HrisSyncIssue < ApplicationRecord
 
   KINDS = %w[in_structure leavings_held login_address no_admin unrecorded_person].freeze
 
-  # What a leavings_held issue counts, and all it holds of the people held.
+  # What a leavings_held issue counts. Of the people held, it keeps only these
+  # and a digest no reader returns ({#held_people_digest}).
   HELD_COUNTS = %w[would_leave missing inactive employed].freeze
 
   # An issue with the units it names, loaded for display.
@@ -139,13 +140,17 @@ class HrisSyncIssue < ApplicationRecord
   # @param missing [Integer] of those, the ones the response no longer held
   # @param inactive [Integer] of those, the ones it marked inactive
   # @param employed [Integer] the employed people the brake weighed them against
+  # @param people_digest [String, nil] {HrisLeavingsConfirmation.people_digest} of the people counted; nil for an empty response
+  # @param returned_nobody [Boolean] whether the response held nobody, which no confirmation lets through
   # @param today [Date, nil] the tenant's today when nil
   # @return [HrisSyncIssue]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
-  def self.record_leavings_held(provider:, would_leave:, missing:, inactive:, employed:, today: nil)
+  def self.record_leavings_held(provider:, would_leave:, missing:, inactive:, employed:, people_digest: nil, returned_nobody: false,
+                                today: nil)
     tenant = Tenant.current!
     today ||= tenant.today
-    counts = { "would_leave" => would_leave, "missing" => missing, "inactive" => inactive, "employed" => employed }
+    counts = { "would_leave" => would_leave, "missing" => missing, "inactive" => inactive, "employed" => employed,
+               "people_digest" => people_digest, "returned_nobody" => (true if returned_nobody) }.compact
     issue = create_or_find_by!(kind: "leavings_held") do
       it.assign_attributes(provider:, counts:, first_seen_on: today, last_seen_on: today)
     end
@@ -154,13 +159,27 @@ class HrisSyncIssue < ApplicationRecord
   end
 
   # Clears the current tenant's leavings_held issue, once nothing is held: a
-  # sync that writes its leavings, or the HRIS disconnected.
+  # sync that writes its leavings, or the HRIS disconnected. A confirmation
+  # still pending answered a hold that is gone, so it is voided with it.
   #
   # @return [void]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.clear_leavings_held
-    where(tenant: Tenant.current!, kind: "leavings_held").delete_all
+    tenant = Tenant.current!
+    transaction do
+      HrisLeavingsConfirmation.void_pending!
+      where(tenant:, kind: "leavings_held").delete_all
+    end
   end
+
+  # The digest of the people a leavings_held issue counted. Read it only
+  # here: it never leaves the server, so no reader of the counts returns it.
+  #
+  # @return [String, nil]
+  def held_people_digest = counts["people_digest"]
+
+  # @return [Boolean] whether a leavings_held issue came from a response that held nobody
+  def returned_nobody? = counts["returned_nobody"] == true
 
   # What a leavings_held issue tells an admin: what the brake held, who keeps
   # access while it holds, and what to do.
@@ -228,7 +247,7 @@ class HrisSyncIssue < ApplicationRecord
   def held_counts_sentence
     would_leave, missing, inactive, employed = counts.values_at(*HELD_COUNTS)
     provider_label = HrisConfig.provider_label(provider)
-    return "#{provider_label} returned none of the #{employed} employed people." if missing == employed
+    return "#{provider_label} returned none of the #{employed} employed people." if returned_nobody?
 
     "#{would_leave} of #{employed} employed people would have left at once (#{missing} missing from #{provider_label}, " \
       "#{inactive} marked inactive), more than the sync lets go in one run."

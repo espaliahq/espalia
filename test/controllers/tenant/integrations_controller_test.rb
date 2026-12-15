@@ -153,9 +153,10 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
       assert_select "#sync-issues", count: 0
     end
 
-    should "say what the absence brake held, beside the day the sync last ran" do
+    should "say what the absence brake held, beside the day the sync last ran, and never the people digest" do
       ActsAsTenant.with_tenant(@tenant) do
-        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40, today: Date.new(2026, 12, 1))
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                           people_digest: "f" * 64, today: Date.new(2026, 12, 1))
       end
 
       get tenant_integration_path("hris")
@@ -163,6 +164,7 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
       assert_select "#leavings-held", text: /7 of 40 employed people would have left at once/
       assert_select "#leavings-held", text: /keeps their access/
       assert_select "dt", text: "Last synced"
+      assert_not_includes response.body, "f" * 64
     end
 
     should "show no held leavings while the brake holds nothing" do

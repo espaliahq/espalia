@@ -141,7 +141,7 @@ class Hris::BaseAdapter
   # result decides the run, so {#absent_people} keeps a provider's verdict.
   #
   # @param current_external_ids [Array<String>] the ids the response holds
-  # @param turning_inactive [Integer] how many employed people it marks inactive
+  # @param turning_inactive [Array<Person>] the employed people it marks inactive
   # @param result [Hash] running tally of sync results
   # @return [Boolean] true when nobody should be marked as left this run
   def hold_leavings?(current_external_ids, turning_inactive, result)
@@ -158,9 +158,9 @@ class Hris::BaseAdapter
   #
   # @param current_external_ids [Array<String>] the ids the response holds
   # @param result [Hash] running tally of sync results
-  # @param turning_inactive [Integer] how many employed people it marks inactive
+  # @param turning_inactive [Array<Person>] the employed people it marks inactive
   # @return [ActiveRecord::Relation<Person>]
-  def absent_people(current_external_ids, result, turning_inactive: 0)
+  def absent_people(current_external_ids, result, turning_inactive: [])
     if current_external_ids.empty?
       record_empty_response
       result[:errors] << { error: "#{provider_label} returned nobody, so no one was marked as left" }
@@ -171,32 +171,72 @@ class Hris::BaseAdapter
     Person.where(hris_source: provider_name).where.not(external_id: nil).where.not(external_id: current_external_ids)
   end
 
+  # An empty response never applies a confirmation, so it voids any pending one.
   def record_empty_response
     employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil).count
     return HrisSyncIssue.clear_leavings_held if employed.zero? || !writes_leavings?
 
-    HrisSyncIssue.record_leavings_held(provider: provider_name, would_leave: employed, missing: employed, inactive: 0, employed:)
+    HrisLeavingsConfirmation.void_pending!
+    HrisSyncIssue.record_leavings_held(provider: provider_name, would_leave: employed, missing: employed, inactive: 0, employed:,
+                                       returned_nobody: true)
   end
 
   def brake_trips?(current_external_ids, turning_inactive, result)
+    @confirmed_leavings = nil
     return false if current_external_ids.empty?
 
     employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil)
-    vanished = employed.where.not(external_id: current_external_ids).count
+    vanished_ids = employed.where.not(external_id: current_external_ids).pluck(:id)
+    vanished = vanished_ids.size
+    inactive = turning_inactive.size
     of = employed.count
-    unless writes_leavings? && self.class.over_brake?(vanished + turning_inactive, of)
+    unless writes_leavings? && self.class.over_brake?(vanished + inactive, of)
       HrisSyncIssue.clear_leavings_held if org_graph_writable?
       return false
     end
 
-    HrisSyncIssue.record_leavings_held(provider: provider_name, would_leave: vanished + turning_inactive, missing: vanished,
-                                       inactive: turning_inactive, employed: of)
-    message = "#{vanished + turning_inactive} of #{of} employed people would leave at once (#{vanished} missing from " \
-      "#{provider_label}, #{turning_inactive} marked inactive), more than #{(ABSENCE_BRAKE[:share] * 100).round}% and " \
+    counts = { would_leave: vanished + inactive, missing: vanished, inactive:, employed: of }
+    people_digest = HrisLeavingsConfirmation.people_digest(tenant, provider_name, vanished_ids + turning_inactive.map(&:id))
+    return false if let_confirmed_leavings_through?(counts, people_digest)
+
+    HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, people_digest:)
+    message = "#{vanished + inactive} of #{of} employed people would leave at once (#{vanished} missing from " \
+      "#{provider_label}, #{inactive} marked inactive), more than #{(ABSENCE_BRAKE[:share] * 100).round}% and " \
       "#{ABSENCE_BRAKE[:people]} people, so no one was marked as left. If this is a real change, contact support."
     Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: #{message}")
     result[:errors] << { error: message }
     true
+  end
+
+  # Whether an admin confirmed exactly this hold: the same people, counts and
+  # provider. The attempt is committed before any leaving is written, and the
+  # confirmation stays pending until {#apply_confirmed_leavings} settles it,
+  # so a run that fails partway can let through fewer leavings, never more.
+  # A sync that can't write the Org Graph leaves it for one that can.
+  def let_confirmed_leavings_through?(counts, people_digest)
+    return false unless org_graph_writable?
+
+    confirmation = HrisLeavingsConfirmation.take_for(hold_id: HrisSyncIssue.leavings_held&.id, provider: provider_name, counts:,
+                                                     people_digest:)
+    return false unless confirmation
+
+    confirmation.record_attempt!(correlation_id: sync_correlation_id)
+    Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: confirmation #{confirmation.id} lets #{counts[:would_leave]} leavings through")
+    @confirmed_leavings = [ confirmation, counts.stringify_keys ]
+    true
+  end
+
+  # Settles the confirmation this run let through, once its last pass has
+  # written: applied with the run's correlation id and counts, and the hold cleared.
+  #
+  # @return [void]
+  def apply_confirmed_leavings
+    confirmation, counts = @confirmed_leavings
+    confirmation&.apply!(correlation_id: sync_correlation_id, counts:)
+  end
+
+  def sync_correlation_id
+    @sync_correlation_id ||= correlation_id.presence || SecureRandom.uuid_v7
   end
 
   def provider_label = HrisConfig.provider_label(provider_name)

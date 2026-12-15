@@ -51,14 +51,16 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
       @tenant.save!
     end
 
-    should "say what the absence brake held, by counts alone, with what to do" do
+    should "say what the absence brake held, by counts alone, with what to do, and never the people digest" do
       issue = ActsAsTenant.with_tenant(@tenant) do
-        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40, today: Date.new(2026, 12, 1))
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                           people_digest: "f" * 64, today: Date.new(2026, 12, 1))
       end
 
       assert_equal({ would_leave: 7, missing: 4, inactive: 3, employed: 40, provider: "hibob",
                      first_seen_on: "2026-12-01", last_seen_on: "2026-12-01", message: issue.leavings_held_message },
                    call[:leavings_held])
+      assert_not_includes call.to_json, "f" * 64
       assert_equal [ "in_structure" ], call[:issues].map { it[:kind] }
     end
 
