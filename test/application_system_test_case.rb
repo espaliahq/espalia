@@ -58,7 +58,6 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
 
   DESKTOP_SIZE = [ 1400, 1400 ].freeze
   MOBILE_SIZE  = [ 375, 812 ].freeze
-  CHROME_MIN_WINDOW_WIDTH = 500
 
   # The Selenium container can be slow to respond on cold starts or under
   # load. Bump the HTTP client read/open timeouts so session creation
@@ -158,21 +157,15 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     assert_after_recovery(misses) { assert_no_current_path new_user_session_path }
   end
 
-  # Sets the size the page lays out at. Chrome pads a window to a 500 px
-  # minimum width, so below that a window can't give the page a phone's
-  # size; the page gets it from device metrics instead.
+  # Sets the size the page lays out at, through device metrics rather than
+  # the window: Chrome pads a window to a 500 px minimum width, and headless
+  # Chrome 158 keeps 200 px of a window's height for itself.
   #
   # @param width [Integer] page width in CSS pixels
-  # @param height [Integer] page height below 500 px wide; window height at or above it
+  # @param height [Integer] page height in CSS pixels
   def resize_page_to(width, height)
-    browser = page.driver.browser
-    if width < CHROME_MIN_WINDOW_WIDTH
-      browser.execute_cdp("Emulation.setDeviceMetricsOverride",
-                          width: width, height: height, deviceScaleFactor: 0, mobile: false)
-    else
-      browser.execute_cdp("Emulation.clearDeviceMetricsOverride")
-      browser.manage.window.resize_to(width, height)
-    end
+    page.driver.browser.execute_cdp("Emulation.setDeviceMetricsOverride",
+                                    width: width, height: height, deviceScaleFactor: 0, mobile: false)
   end
 
   # Suppress Rails' automatic failure screenshot when the browser session
