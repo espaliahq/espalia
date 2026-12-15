@@ -51,7 +51,7 @@ class HrisSyncIssuesSystemTest < ApplicationSystemTestCase
         within("#leavings-held") do
           assert_text "7 of 40 employed people would have left at once"
           assert_text "Anyone who has really left keeps their access"
-          assert_text "contact support"
+          assert_text "This hold was recorded before it could be confirmed."
         end
         assert_text(/last synced/i)
         assert_no_sideways_overflow

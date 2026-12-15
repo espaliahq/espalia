@@ -1398,7 +1398,8 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_equal 0, result[:deactivated]
       assert_empty new_events
       assert_equal [ "6 of 10 employed people would leave at once (6 missing from HiBob, 0 marked inactive), " \
-                     "more than 10% and 5 people, so no one was marked as left. If this is a real change, contact support." ],
+                     "more than 10% and 5 people, so no one was marked as left. " \
+                     "If this is a real change, an admin can let these leavings through once from the HRIS page." ],
         result[:errors].map { it[:error] }
       ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
     end
@@ -1408,7 +1409,8 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
       assert_empty new_events
       assert_equal [ "6 of 10 employed people would leave at once (0 missing from HiBob, 6 marked inactive), " \
-                     "more than 10% and 5 people, so no one was marked as left. If this is a real change, contact support." ],
+                     "more than 10% and 5 people, so no one was marked as left. " \
+                     "If this is a real change, an admin can let these leavings through once from the HRIS page." ],
         result[:errors].map { it[:error] }
       ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
     end

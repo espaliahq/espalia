@@ -202,7 +202,8 @@ class Hris::BaseAdapter
     HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, people_digest:)
     message = "#{vanished + inactive} of #{of} employed people would leave at once (#{vanished} missing from " \
       "#{provider_label}, #{inactive} marked inactive), more than #{(ABSENCE_BRAKE[:share] * 100).round}% and " \
-      "#{ABSENCE_BRAKE[:people]} people, so no one was marked as left. If this is a real change, contact support."
+      "#{ABSENCE_BRAKE[:people]} people, so no one was marked as left. " \
+      "If this is a real change, an admin can let these leavings through once from the HRIS page."
     Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: #{message}")
     result[:errors] << { error: message }
     true

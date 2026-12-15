@@ -178,7 +178,10 @@ class Views::Integrations::HrisView < Views::Base
             plain "#{people_count(held_would_leave)} will be marked as left. They lose sign-in and MCP access, are " \
                   "withdrawn from cycles and unassigned from frameworks, and their team memberships end."
           end
-          p { "If the HRIS later shows them employed, they come back without their teams." }
+          p do
+            plain "If the HRIS later shows them employed, they come back without their teams. They rejoin an " \
+                  "open cycle only in the framework their job title maps to."
+          end
           p(class: "text-muted") { "A sync starts as soon as you confirm." }
           confirm_leavings_buttons
         end

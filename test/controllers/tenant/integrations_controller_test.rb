@@ -200,7 +200,7 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         assert_select "#confirm-leavings" do
           assert_select "*", text: /7 people will be marked as left\./
           assert_select "*", text: /They lose sign-in and MCP access, are withdrawn from cycles and unassigned from frameworks, and their team memberships end\./
-          assert_select "*", text: /If the HRIS later shows them employed, they come back without their teams\./
+          assert_select "*", text: /If the HRIS later shows them employed, they come back without their teams\. They rejoin an open cycle only in the framework their job title maps to\./
           assert_select "form[action='#{tenant_hris_leavings_confirmation_path}'][method=post]"
           { hold_id: @hold.id, would_leave: 7, employed: 40, missing: 4, inactive: 3, first_seen_on: "2026-12-01" }.each do |key, value|
             assert_select "input[type=hidden][name='hris_leavings_confirmation[#{key}]'][value='#{value}']"
@@ -230,7 +230,20 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
 
         get tenant_integration_path("hris")
 
-        assert_select "#leavings-held"
+        assert_select "#leavings-held", text: /This hold was recorded before it could be confirmed\. The next sync records it again, and it can be confirmed then\./
+        assert_select "#confirm-leavings", count: 0
+      end
+
+      should "offer no confirmation when the HRIS returned nobody, and say to check the connection" do
+        ActsAsTenant.with_tenant(@tenant) do
+          HrisSyncIssue.clear_leavings_held
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 40, missing: 40, inactive: 0, employed: 40,
+                                             returned_nobody: true, today: Date.new(2026, 12, 1))
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held", text: /Check the HRIS connection; leavings from an empty response can't be let through\./
         assert_select "#confirm-leavings", count: 0
       end
     end

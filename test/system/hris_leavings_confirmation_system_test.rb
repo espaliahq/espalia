@@ -35,7 +35,8 @@ class HrisLeavingsConfirmationSystemTest < ApplicationSystemTestCase
           assert_text "7 people will be marked as left."
           assert_text "They lose sign-in and MCP access, are withdrawn from cycles and unassigned from frameworks, " \
                       "and their team memberships end."
-          assert_text "If the HRIS later shows them employed, they come back without their teams."
+          assert_text "If the HRIS later shows them employed, they come back without their teams. " \
+                      "They rejoin an open cycle only in the framework their job title maps to."
           assert_no_sideways_overflow
           click_button "Mark 7 people as left"
         end

@@ -184,13 +184,21 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
     end
 
     should "say what was held, that leavers keep their access, and what to do" do
-      record_held(today: Date.new(2026, 12, 1), missing: 4, inactive: 3)
-      record_held(today: Date.new(2026, 12, 3), missing: 4, inactive: 3)
+      record_held(today: Date.new(2026, 12, 1), missing: 4, inactive: 3, people_digest: "e" * 64)
+      record_held(today: Date.new(2026, 12, 3), missing: 4, inactive: 3, people_digest: "e" * 64)
 
       assert_equal "Since 1 Dec 2026, each HRIS sync has marked nobody as left: 7 of 40 employed people would have left " \
                    "at once (4 missing from HiBob, 3 marked inactive), more than the sync lets go in one run. Anyone who " \
                    "has really left keeps their access until a sync lets the leavings through. Last held on 3 Dec 2026. " \
-                   "If this is a real change, contact support.", HrisSyncIssue.leavings_held.leavings_held_message
+                   "If this is a real change, an admin can let these leavings through once from the HRIS page.",
+                   HrisSyncIssue.leavings_held.leavings_held_message
+    end
+
+    should "say a hold recorded before it could be confirmed can be confirmed once the next sync records it" do
+      record_held(today: Date.new(2026, 12, 1), missing: 4, inactive: 3)
+
+      assert_match(/Last held on 1 Dec 2026\. This hold was recorded before it could be confirmed\. The next sync records it again, and it can be confirmed then\.\z/,
+                   HrisSyncIssue.leavings_held.leavings_held_message)
     end
 
     should "say the provider returned nobody when a response held nobody" do
@@ -198,7 +206,8 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
 
       assert_equal "Since 1 Dec 2026, each HRIS sync has marked nobody as left: HiBob returned none of the 3 employed " \
                    "people. Anyone who has really left keeps their access until a sync lets the leavings through. Last " \
-                   "held on 1 Dec 2026. If this is a real change, contact support.", HrisSyncIssue.leavings_held.leavings_held_message
+                   "held on 1 Dec 2026. Check the HRIS connection; leavings from an empty response can't be let through.",
+                   HrisSyncIssue.leavings_held.leavings_held_message
     end
 
     should "give the counts when a response holds others but none of the employed people" do
