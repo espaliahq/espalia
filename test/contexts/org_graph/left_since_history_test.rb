@@ -11,7 +11,7 @@ class OrgGraph::LeftSinceHistoryTest < ActiveSupport::TestCase
   SEQUENCES = 300
   PUBLIC_SEQUENCES = 50
   ENDS = (-3..13)
-  AWAY = /wasn't employed on every day since/
+  AWAY = /isn't known to have been employed on every day since/
 
   setup do
     @tenant = create(:tenant)

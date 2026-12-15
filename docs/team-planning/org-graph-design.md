@@ -471,7 +471,7 @@ It is refused:
 - while a unit the request moved has a type that may no longer sit beneath its old parent;
 - while the history holds anyone whose membership the request ended as not employed on any
   day after it ended, even after a return, as bringing them back would cover those days. The
-  refusal says they weren't employed on every day since. That includes someone yet to start,
+  refusal says they aren't known to have been employed on every day since. That includes someone yet to start,
   and someone who started later than the day after it ended. So a unit retired before the first day of someone placed in it ahead of
   their start can't have its retirement changed back;
 - while the history or the structure is rebuilt, as a withdrawal's change back is.

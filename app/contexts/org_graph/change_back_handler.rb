@@ -388,7 +388,7 @@ class OrgGraph::ChangeBackHandler
   def absence_refusal(entry, retirements)
     unit = unit_name(unit_for(entry.unit_id))
     taken = retirements.any? { retired_with?(entry, it) } ? "#{unit} lost in its retirement" : "this change took out of #{unit}"
-    "Someone #{taken} wasn't employed on every day since, so the retirement can't be changed back"
+    "Someone #{taken} isn't known to have been employed on every day since, so the retirement can't be changed back"
   end
 
   def retired_with?(entry, retirement)
