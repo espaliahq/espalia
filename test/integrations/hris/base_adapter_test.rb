@@ -341,7 +341,7 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       assert_equal [ "attempted", 1 ], [ @confirmation.outcome, @confirmation.attempts.size ]
     end
 
-    should "settle it attempted when the hold clears after an unsettled attempt" do
+    should "settle it attempted when a different hold replaces it after an unsettled attempt" do
       absent(%w[syn-0 syn-1 syn-2 syn-3])
       next_sync
 
@@ -349,6 +349,18 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
 
       @confirmation.reload
       assert_equal [ "attempted", 1 ], [ @confirmation.outcome, @confirmation.attempts.size ]
+      assert_equal 9, held_counts["would_leave"]
+    end
+
+    should "settle it attempted when the hold clears after an unsettled attempt" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      next_sync
+
+      assert_empty absent(Array.new(10) { "syn-#{it}" })
+
+      @confirmation.reload
+      assert_equal [ "attempted", 1 ], [ @confirmation.outcome, @confirmation.attempts.size ]
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
     end
 
     should "never let a later, different hold through" do
