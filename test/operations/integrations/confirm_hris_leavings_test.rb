@@ -126,7 +126,7 @@ class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCas
     assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(confirm_missing: 3, confirm_inactive: 4) }
   end
 
-  should "refuse a first day that is not the hold's, which tells a new hold from an old one in the same row" do
+  should "refuse a first day that is not the hold's" do
     assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(confirm_first_seen_on: "2026-11-30") }
   end
 

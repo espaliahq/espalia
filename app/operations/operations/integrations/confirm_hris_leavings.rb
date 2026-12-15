@@ -2,9 +2,9 @@
 
 # An admin's word that the HRIS sync the absence brake held may mark its
 # people as left, once ({HrisLeavingsConfirmation}). It binds to the hold the
-# admin read, by its four counts and the day it was first held, so a hold
-# whose counts or first day have changed since is refused. The row's id never
-# changes, so the first day is what tells a new hold from an old one.
+# admin read, by its id, its four counts and the day it was first held, so a
+# hold whose counts have changed since is refused. A hold cleared and held
+# again is a new row, with a new id and first day.
 #
 # Approval is :in_app: the leavings end sign-in and memberships, so an agent
 # cannot let them through on a hold nobody read. Only an admin of this
