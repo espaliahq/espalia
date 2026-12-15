@@ -145,7 +145,8 @@ Two of them close review threads, and they are not the same thing.
      stated reason, including any in a review body.
   2. The code written to answer them has met the `/code-review` bar below on
      the branch at its latest commit, and no finding from it is left open. A
-     commit after that pass needs it again.
+     commit after that pass needs it again. A clean merge of main carries
+     the pass forward (see the `approve` rule below).
 
   CI must also be green, and CodeRabbit's check must not still be pending on
   the head: a review still running can post new threads after the resolve.
@@ -162,7 +163,8 @@ Two of them close review threads, and they are not the same thing.
   it opens. If CodeRabbit has reviewed the latest commit and left nothing
   open, that pass is enough. To merge on a commit CodeRabbit has not
   reviewed, run one pass at `high` effort on the latest commit, on an Opus 5.5
-  agent (since 11 Dec 2026).
+  agent (since 11 Dec 2026). A clean merge of main carries the pass forward
+  (see the `approve` rule below).
   A finding rejected with its reason stated on the PR counts as not left open.
 - **A PR is ready to merge when** it contains main, CI is green, no thread is
   unresolved, no "changes requested" stands, and it meets the `/code-review`
@@ -177,13 +179,13 @@ Two of them close review threads, and they are not the same thing.
   or with `@coderabbitai resolve`, closes them but can leave a "changes
   requested" verdict standing. `approve` lifts the verdict and nothing else,
   so use it only once every thread is already resolved. It approves without
-  reviewing, so each condition below must hold at the exact head to be
-  merged. Post it as a top-level comment with nothing else in it.
+  reviewing, so each condition below must hold at the head to be merged,
+  directly or through the carry-forward below. Post it as a top-level comment with nothing else in it.
 
   A clean merge of main, one that needed no hand resolution and touched no
   file the PR changes, carries forward the CodeRabbit review, the
   `/code-review` pass and the precommit; anything else needs them again at
-  the new head.
+  the new head, where a condition asks for them there.
 
   *Case 1: finished work while CodeRabbit is rate limited.* All seven hold:
   1. CodeRabbit has posted at least one review of the PR, not a skip or
