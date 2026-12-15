@@ -40,6 +40,36 @@ class HrisLeavingsHeldNotifierTest < ActiveSupport::TestCase
     assert_no_match(/Ada|Bo Admin|#{"e" * 64}/, notice.event.params.to_json)
   end
 
+  context "with an admin of another tenant" do
+    setup do
+      @outsider = create(:user)
+      @other = create(:tenant)
+      ActsAsTenant.with_tenant(@other) { create(:tenant_user, tenant: @other, user: @outsider, role: :admin) }
+      @issue = record_held
+      [ @admin, @second_admin, @outsider ].each { it.notifications.delete_all }
+    end
+
+    should "never tell them when the hold is recorded" do
+      ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.clear_leavings_held }
+      record_held
+
+      assert_empty notices_for(@outsider)
+    end
+
+    should "reach only the issue's tenant's admins with no current tenant" do
+      ActsAsTenant.without_tenant { HrisLeavingsHeldNotifier.notify(@issue) }
+
+      assert_equal [ 1, 1, 0 ], [ @admin, @second_admin, @outsider ].map { notices_for(it).size }
+    end
+
+    should "reach only the issue's tenant's admins with another tenant current" do
+      ActsAsTenant.with_tenant(@other) { HrisLeavingsHeldNotifier.notify(@issue) }
+
+      assert_equal [ 1, 1, 0 ], [ @admin, @second_admin, @outsider ].map { notices_for(it).size }
+      assert_equal @tenant.id, notices_for(@admin).first.event.params[:tenant_id]
+    end
+  end
+
   should "tell no one again while the same hold stands" do
     record_held
     record_held(today: Date.new(2026, 12, 2))

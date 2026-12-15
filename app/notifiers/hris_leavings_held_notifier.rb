@@ -12,8 +12,16 @@ class HrisLeavingsHeldNotifier < ApplicationNotifier
     with(tenant_id: issue.tenant_id, provider: issue.provider, hold_id: issue.id,
          counts: issue.counts.slice(*HrisSyncIssue::HELD_COUNTS, "returned_nobody"),
          first_seen_on: issue.first_seen_on.iso8601, confirmable: issue.confirmable?)
-      .deliver(User.where(id: TenantUser.admitted_admins.select(:user_id)))
+      .deliver(admins_of(issue.tenant_id))
   end
+
+  # Named by the issue's tenant: delivery runs after commit, when any tenant or none may be current.
+  def self.admins_of(tenant_id)
+    ActsAsTenant.without_tenant do
+      User.where(id: TenantUser.admitted_admins.where(tenant_id:).select(:user_id)).to_a
+    end
+  end
+  private_class_method :admins_of
 
   notification_methods do
     def inbox_title = "The HRIS sync held back leavers"
