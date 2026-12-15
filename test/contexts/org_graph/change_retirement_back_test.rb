@@ -958,6 +958,44 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
     end
 
+    should "refuse a retirement whose member was placed before starting and joined two days after it" do
+      hire = as_tenant { create(:person, tenant: @tenant) }
+      as_tenant do
+        @people.record_person(hire.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "pending")
+        @people.set_membership(hire.id, @checkout, provider: "espalia", effective_on: @start.iso8601, allocation: 0.5)
+      end
+      cause_id = retirement_cause(@checkout)
+      as_tenant { @people.join(hire.id, provider: "espalia", effective_on: @retired_on + 2) }
+
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
+    should "bring back a member who was placed before starting and joined the day after the retirement" do
+      hire = as_tenant { create(:person, tenant: @tenant) }
+      as_tenant do
+        @people.record_person(hire.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "pending")
+        @people.set_membership(hire.id, @checkout, provider: "espalia", effective_on: @start.iso8601, allocation: 0.5)
+      end
+      cause_id = retirement_cause(@checkout)
+      as_tenant { @people.join(hire.id, provider: "espalia", effective_on: @retired_on + 1) }
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+
+      assert_equal [ @ada.id, @grace.id, hire.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+    end
+
+    should "refuse a retirement whose member was first recorded as employed with a start two days after it" do
+      hire = as_tenant { create(:person, tenant: @tenant) }
+      as_tenant do
+        @people.record_person(hire.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "employed",
+                                       started_on: (@retired_on + 2).iso8601)
+        @people.set_membership(hire.id, @checkout, provider: "espalia", effective_on: @start.iso8601, allocation: 0.5)
+      end
+
+      assert_change_back_refused(retirement_cause(@checkout),
+                                 "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
     should "name the change, not the retirement, for someone it took out of a unit that stayed live and who has since left" do
       platform = create_unit("Platform", @tribe)
       lin = as_tenant { create(:person, tenant: @tenant) }

@@ -155,7 +155,10 @@ class OrgGraph::Repository
   def recorded_status_date(data)
     return data[:left_on].to_date if data[:left_on]
 
-    data[:effective_on]&.to_date&.-(1) if data[:employment_status] == "left"
+    case data[:employment_status]
+    when "left" then data[:effective_on]&.to_date&.-(1)
+    when "employed" then (data[:started_on] || data[:effective_on])&.to_date
+    end
   end
 
   attr_reader :structure_cache

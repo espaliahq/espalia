@@ -93,6 +93,20 @@ class OrgGraph::RepositoryTest < ActiveSupport::TestCase
         assert_equal [ [ "left", nil ] ], OrgGraph::Repository.new.employment_statuses(person_id)
       end
     end
+
+    should "date an employed record from its start, or else from when it was observed" do
+      tenant = create(:tenant)
+      ActsAsTenant.with_tenant(tenant) do
+        started, observed = Array.new(2) { SecureRandom.uuid_v7 }
+        record = ->(id, data) { OrgGraph::Events::PersonRecorded.new(data: { employment_status: "employed", effective_on: "2026-03-01" }.merge(data), metadata: { tenant_id: tenant.id }) }
+        Rails.configuration.event_store.append(record.(started, started_on: "2026-03-04"), stream_name: EventStreamNaming.person_stream(started))
+        Rails.configuration.event_store.append(record.(observed, started_on: nil), stream_name: EventStreamNaming.person_stream(observed))
+
+        repository = OrgGraph::Repository.new
+        assert_equal [ [ "employed", Date.new(2026, 3, 4) ] ], repository.employment_statuses(started)
+        assert_equal [ [ "employed", Date.new(2026, 3, 1) ] ], repository.employment_statuses(observed)
+      end
+    end
   end
 
   def advisory_lock_modes
