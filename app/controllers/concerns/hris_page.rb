@@ -23,6 +23,7 @@ module HrisPage
     saved = errors.empty? ? tenant : Tenant.find(tenant.id)
     resolution = Integrations::HrisTitleResolution.new(saved)
     person_rows, titles, rebuilding = people_and_titles(resolution)
+    held = HrisSyncIssue.leavings_held if saved.hris_config.configured?(saved)
 
     render Views::Integrations::HrisView.new(
       hris_config: saved.hris_config,
@@ -36,7 +37,9 @@ module HrisPage
       sync_issues: HrisSyncIssue.rows,
       first_sync_stopped: saved.hris_first_sync_stopped,
       login_issues: HrisSyncIssue.login_rows,
-      leavings_held: (HrisSyncIssue.leavings_held if saved.hris_config.configured?(saved)),
+      leavings_held: held,
+      leavings_confirmation: (HrisLeavingsConfirmation.pending_one if held),
+      can_confirm_leavings: can_confirm_leavings?,
       mapping_options: mapping_options(resolution, titles, saved),
       can_edit_mappings: policy(:integrations).update_role_mappings?,
       can_edit_connection: policy(:integrations).update_hris_connection?,
@@ -46,6 +49,14 @@ module HrisPage
       current_tenant: saved,
       tenants: tenants_for_user
     ), status: status
+  end
+
+  # The Operation also needs an admitted membership, which the policy passes a
+  # global admin without, so the page offers the dialog on the same terms.
+  #
+  # @return [Boolean]
+  def can_confirm_leavings?
+    policy(:integrations).confirm_hris_leavings? && pundit_user.reread.tenant_user.present?
   end
 
   # Each role mapping resolves once for the table on the HRIS show page —

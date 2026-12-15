@@ -45,6 +45,8 @@ class Views::Integrations::HrisView < Views::Base
   # @param first_sync_stopped [String, nil] {Tenant#hris_first_sync_stopped}
   # @param login_issues [Array<HrisSyncIssue::LoginRow>]
   # @param leavings_held [HrisSyncIssue, nil] the absence brake's hold, while it stands
+  # @param leavings_confirmation [HrisLeavingsConfirmation, nil] the pending confirmation of that hold
+  # @param can_confirm_leavings [Boolean] whether the viewer may confirm it
   # @param can_edit_mappings [Boolean]
   # @param hris_connected [Boolean] whether the level field picker can read the HRIS
   # @param user [User, nil]
@@ -53,7 +55,7 @@ class Views::Integrations::HrisView < Views::Base
   def initialize(hris_config:, hris_secrets_stored:, person_rows:, person_units:, role_mapping_rows:,
                  form_config: nil, can_edit_connection: false, errors: [],
                  unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, login_issues: [], leavings_held: nil,
-                 mapping_options: {}, can_edit_mappings: false,
+                 leavings_confirmation: nil, can_confirm_leavings: false, mapping_options: {}, can_edit_mappings: false,
                  hris_connected: false, people_rebuilding: false, user: nil, current_tenant: nil, tenants: [])
     @hris_config = hris_config
     @hris_secrets_stored = hris_secrets_stored
@@ -68,6 +70,8 @@ class Views::Integrations::HrisView < Views::Base
     @first_sync_stopped = first_sync_stopped
     @login_issues = login_issues
     @leavings_held = leavings_held
+    @leavings_confirmation = leavings_confirmation
+    @can_confirm_leavings = can_confirm_leavings
     @mapping_options = mapping_options
     @can_edit_mappings = can_edit_mappings
     @hris_connected = hris_connected
@@ -143,9 +147,63 @@ class Views::Integrations::HrisView < Views::Base
   def leavings_held_alert
     return unless @leavings_held
 
-    render(Components::Kit::Alert.new(tone: :warning, id: "leavings-held", title: "Nobody is being marked as left")) do
+    render(Components::Kit::Alert.new(tone: :warning, id: "leavings-held", title: "Nobody is being marked as left")) do |alert|
       plain @leavings_held.leavings_held_message
+      if @leavings_confirmation
+        p(class: "mt-2") { leavings_confirmed_text }
+      elsif @can_confirm_leavings && @leavings_held.confirmable?
+        alert.action { confirm_leavings_dialog }
+      end
     end
+  end
+
+  def held_would_leave = @leavings_held.counts["would_leave"]
+
+  def people_count(count) = "#{count} #{count == 1 ? 'person' : 'people'}"
+
+  def leavings_confirmed_text
+    on = @current_tenant.today(at: @leavings_confirmation.confirmed_at).strftime("%-d %b %Y")
+    "#{@leavings_confirmation.confirmed_by[:name]} confirmed these leavings on #{on}. " \
+      "The next sync marks the #{people_count(held_would_leave)} as left."
+  end
+
+  def confirm_leavings_dialog
+    render Components::Kit::Modal.new(id: "confirm-leavings", title: "Let these leavings through?") do |modal|
+      render Components::Kit::Button.new(variant: :outline, tone: :danger, size: :sm, touch: true,
+                                         data: { action: "modal#open" }) { "Let these leavings through" }
+      modal.body do
+        div(class: "space-y-4 text-sm text-default") do
+          p do
+            plain "#{people_count(held_would_leave)} will be marked as left. They lose sign-in and MCP access, are " \
+                  "withdrawn from cycles and unassigned from frameworks, and their team memberships end."
+          end
+          p { "If the HRIS later shows them employed, they come back without their teams." }
+          p(class: "text-muted") { "A sync starts as soon as you confirm." }
+          confirm_leavings_buttons
+        end
+      end
+    end
+  end
+
+  def confirm_leavings_buttons
+    div(class: "flex flex-wrap justify-end gap-3") do
+      render Components::Kit::Button.new(variant: :outline, data: { action: "modal#close" }) { "Cancel" }
+      form(action: tenant_hris_leavings_confirmation_path, method: "post", class: "contents") do
+        input(type: "hidden", name: "authenticity_token", value: form_authenticity_token)
+        confirm_leavings_values.each do |key, value|
+          input(type: "hidden", name: "hris_leavings_confirmation[#{key}]", value:)
+        end
+        render Components::Kit::Button.new(variant: :solid, tone: :danger, type: :submit) do
+          "Mark #{people_count(held_would_leave)} as left"
+        end
+      end
+    end
+  end
+
+  # What binds the confirmation to the hold the admin read.
+  def confirm_leavings_values
+    { hold_id: @leavings_held.id, first_seen_on: @leavings_held.first_seen_on.iso8601,
+      **@leavings_held.counts.slice(*HrisSyncIssue::HELD_COUNTS) }
   end
 
   def first_sync_refused_text

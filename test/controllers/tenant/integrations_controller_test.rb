@@ -185,6 +185,56 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
       assert_select "#leavings-held", count: 0
     end
 
+    context "GET /integrations/hris while leavings are held" do
+      setup do
+        @hold = ActsAsTenant.with_tenant(@tenant) do
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                             people_digest: "f" * 64, today: Date.new(2026, 12, 1))
+        end
+      end
+
+      should "offer a confirmation that spells out what marking them as left takes away, bound to the hold" do
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held button", text: "Let these leavings through"
+        assert_select "#confirm-leavings" do
+          assert_select "*", text: /7 people will be marked as left\./
+          assert_select "*", text: /They lose sign-in and MCP access, are withdrawn from cycles and unassigned from frameworks, and their team memberships end\./
+          assert_select "*", text: /If the HRIS later shows them employed, they come back without their teams\./
+          assert_select "form[action='#{tenant_hris_leavings_confirmation_path}'][method=post]"
+          { hold_id: @hold.id, would_leave: 7, employed: 40, missing: 4, inactive: 3, first_seen_on: "2026-12-01" }.each do |key, value|
+            assert_select "input[type=hidden][name='hris_leavings_confirmation[#{key}]'][value='#{value}']"
+          end
+          assert_select "button[type=submit]", text: "Mark 7 people as left"
+        end
+      end
+
+      should "show who confirmed the hold and when, in place of the confirmation" do
+        ActsAsTenant.with_tenant(@tenant) do
+          ada = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant, name: "Ada Admin"))
+          travel_to(Time.zone.parse("2026-12-02 10:00")) { HrisLeavingsConfirmation.confirm!(@hold, user_id: ada.user_id) }
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held", text: /Ada Admin confirmed these leavings on 2 Dec 2026\. The next sync marks the 7 people as left\./
+        assert_select "#confirm-leavings", count: 0
+      end
+
+      should "offer no confirmation for a hold recorded before it could be confirmed" do
+        ActsAsTenant.with_tenant(@tenant) do
+          HrisSyncIssue.clear_leavings_held
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                             today: Date.new(2026, 12, 1))
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held"
+        assert_select "#confirm-leavings", count: 0
+      end
+    end
+
     context "GET /integrations/unknown" do
       should "redirect to index with alert" do
         get tenant_integration_path("unknown")

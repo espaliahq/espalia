@@ -1,0 +1,52 @@
+# frozen_string_literal: true
+
+require "application_system_test_case"
+
+# An admin reads what the absence brake held, sees what marking those people
+# as left takes away, and lets the leavings through once.
+class HrisLeavingsConfirmationSystemTest < ApplicationSystemTestCase
+  setup do
+    @tenant = FactoryBot.create(:tenant, :with_hibob_config,
+                                hris_credentials: { "service_user_id" => "u", "api_token" => "t" },
+                                org_graph_people_projected_at: Time.current, person_development_fed_at: Time.current)
+    @tenant.hris_config.last_synced_at = 1.week.ago
+    @tenant.save!
+    @admin_user = FactoryBot.create(:user)
+    ActsAsTenant.with_tenant(@tenant) do
+      FactoryBot.create(:tenant_user, tenant: @tenant, user: @admin_user, role: :admin,
+                                      person: FactoryBot.create(:person, tenant: @tenant, name: "Ada Admin"))
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                         people_digest: "e" * 64, today: Date.new(2026, 12, 1))
+    end
+  end
+
+  { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
+    context "at #{viewport}" do
+      setup do
+        page.driver.browser.manage.window.resize_to(*size)
+        sign_in_as(@admin_user)
+      end
+
+      should "spell out what letting the leavings through takes away, then show who confirmed it" do
+        visit tenant_integration_path("hris")
+        within("#leavings-held") { click_button "Let these leavings through" }
+
+        within("#confirm-leavings") do
+          assert_text "7 people will be marked as left."
+          assert_text "They lose sign-in and MCP access, are withdrawn from cycles and unassigned from frameworks, " \
+                      "and their team memberships end."
+          assert_text "If the HRIS later shows them employed, they come back without their teams."
+          assert_no_sideways_overflow
+          click_button "Mark 7 people as left"
+        end
+
+        assert_text "Confirmed. A sync is queued and will mark 7 people as left."
+        within("#leavings-held") do
+          assert_text(/Ada Admin confirmed these leavings on \d+ \w+ \d{4}\. The next sync marks the 7 people as left\./)
+          assert_no_button "Let these leavings through"
+        end
+        assert_no_sideways_overflow
+      end
+    end
+  end
+end

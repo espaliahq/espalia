@@ -216,6 +216,10 @@ Rails.application.routes.draw do
     resource :hris_title_mapping, only: [ :create, :destroy ],
       path: "integrations/hris/title_mapping", controller: "hris_title_mappings"
 
+    # Let one held HRIS sync's leavings through the absence brake.
+    resource :hris_leavings_confirmation, only: :create,
+      path: "integrations/hris/leavings_confirmation", controller: "hris_leavings_confirmations"
+
     # Per-tenant Slack install (OAuth v2). install → Slack consent → callback.
     get    "slack/install",  to: "slack_connections#install",  as: :slack_install
     get    "slack/callback", to: "slack_connections#callback", as: :slack_callback
