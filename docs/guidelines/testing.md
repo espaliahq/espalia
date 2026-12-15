@@ -193,26 +193,33 @@ SCREENSHOTS=1 bin/rails test test/system/foo.rb
 
 **Every responsive behaviour must have a corresponding system test at both desktop and mobile viewports.** If a feature behaves differently at different breakpoints (hidden/shown, sidebar vs. overlay, collapsed vs. expanded), test both states.
 
-Use viewport constants and `resize_to` before visiting pages:
+Use the viewport constants and `resize_page_to` before visiting pages:
 
 ```ruby
 DESKTOP_SIZE = [1400, 1400].freeze
 MOBILE_SIZE  = [375, 812].freeze
 
 should "show role tree inline on desktop" do
-  page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+  resize_page_to(*DESKTOP_SIZE)
   visit framework_path(@framework_id)
   assert_selector "[data-framework-explorer-target='rolePane']", visible: true
 end
 
 should "show role tree as overlay on mobile after toggle" do
-  page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+  resize_page_to(*MOBILE_SIZE)
   visit framework_path(@framework_id)
   assert_no_selector "[data-framework-explorer-target='rolePane']", visible: true
   click_button "Roles"
   assert_selector "[data-framework-explorer-target='rolePane']", visible: true
 end
 ```
+
+**Size the page, not the window.** Chrome pads a window to a 500 px minimum
+width, and headless Chrome 158 keeps 200 px of a window's height for itself,
+so a 375 × 812 window lays the page out at 375 × 612 and a 1400 × 1400 one at
+1400 × 1200. `resize_page_to` sets the page's size through
+`Emulation.setDeviceMetricsOverride`, so a test gets exactly the page it names
+on any Chrome ([#850](https://github.com/espaliahq/espalia/issues/850)).
 
 **Key principles:**
 - Reset viewport in `setup` (browser window persists across tests)
@@ -579,8 +586,8 @@ call `keep_page_focused` after switching to it.
 (`Browser.getWindowForTarget`, then `Browser.setWindowBounds` with
 `windowState: "minimized"`): `document.hasFocus()` turns false and every
 symptom above follows. A second tab or window does not reproduce it, since
-headless Chrome keeps each one focused. A `resize_to` restores a minimized
-window, so minimize after any resize. On CI, each worker prints its Chrome and
+headless Chrome keeps each one focused. The setup's window resize restores a
+window an earlier test left minimized. On CI, each worker prints its Chrome and
 ChromeDriver versions once (`[system test] Chrome …`), so a new failure family
 can be matched to a browser update.
 

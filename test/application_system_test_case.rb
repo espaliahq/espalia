@@ -116,6 +116,8 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   setup do
     with_browser_retries do
       clear_emulation
+      # Restores a window an earlier test left minimized.
+      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
       resize_page_to(*DESKTOP_SIZE)
       keep_page_focused
     end
