@@ -353,6 +353,7 @@ class OrgGraph::Projections::History
                  .exists?
   end
 
+  # Reads the app's event store, even for {.employment_status} folding events read from another.
   def withdraws_original?
     return false if @data[:changed_back_id].blank?
 
