@@ -946,7 +946,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       end
 
       assert_equal [ @retired_on + 2 ], start_corrections(@ada)
-      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement hadn't started on a day since, " \
+                                           "so the retirement can't be changed back")
     end
 
     should "refuse a retirement whose member's start was corrected past the day after it, with no leaving" do
@@ -957,7 +958,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       end
 
       assert_equal [ @retired_on + 5 ], start_corrections(@ada)
-      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement hadn't started on a day since, " \
+                                           "so the retirement can't be changed back")
     end
 
     should "refuse a retirement whose member was placed before starting and joined two days after it" do
@@ -969,7 +971,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       cause_id = retirement_cause(@checkout)
       as_tenant { @people.join(hire.id, provider: "espalia", effective_on: @retired_on + 2) }
 
-      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement hadn't started on a day since, " \
+                                           "so the retirement can't be changed back")
     end
 
     should "bring back a member who was placed before starting and joined the day after the retirement" do
@@ -1012,7 +1015,22 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       end
 
       assert_change_back_refused(retirement_cause(@checkout),
-                                 "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+                                 "Someone Checkout lost in its retirement hadn't started on a day since, " \
+                                 "so the retirement can't be changed back")
+    end
+
+    should "refuse a retirement whose member's record gives no date for their employment, saying so" do
+      lin = as_tenant { create(:person, tenant: @tenant) }
+      as_tenant do
+        event = OrgGraph::Events::PersonRecorded.new(data: { person_id: lin.id, employment_status: "employed" },
+                                                     metadata: { tenant_id: @tenant.id })
+        Rails.configuration.event_store.append(event, stream_name: EventStreamNaming.person_stream(lin.id))
+        @people.set_membership(lin.id, @checkout, provider: "espalia", effective_on: @start.iso8601, allocation: 0.5)
+      end
+
+      assert_change_back_refused(retirement_cause(@checkout),
+                                 "Someone Checkout lost in its retirement has a day since with no employment status, " \
+                                 "so the retirement can't be changed back")
     end
 
     should "refuse a retirement whose member is still away on a day a corrected return left behind a later leaving" do
@@ -1040,7 +1058,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         @people.return_to_work(hire.id, provider: "espalia", effective_on: (@retired_on + 2).iso8601)
       end
 
-      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement hadn't started on a day since, " \
+                                           "so the retirement can't be changed back")
     end
 
     should "refuse a retirement whose member was waiting to start, left, and came back on dates either side of their record" do
@@ -1056,7 +1075,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         @people.return_to_work(hire.id, provider: "espalia", effective_on: (@retired_on + 6).iso8601)
       end
 
-      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement hadn't started on a day since, " \
+                                           "so the retirement can't be changed back")
     end
 
     should "name the change, not the retirement, for someone it took out of a unit that stayed live and who has since left" do
@@ -1227,6 +1247,32 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       as_tenant { @system.retire_unit(@payments, effective_on: @retired_on) }
 
       assert_change_back_refused(child_cause, "Payments is retired too, so change its retirement back first")
+    end
+
+    should "refuse while the parent is retired through a succession, saying it can't come back" do
+      child_cause = retirement_cause(@checkout)
+      treasury = create_unit("Treasury", @tribe)
+      as_tenant do
+        @system.record_succession(SecureRandom.uuid_v7, predecessor_ids: [ @payments ], successor_ids: [ treasury ],
+                                                        effective_on: @retired_on, retire_predecessors: true)
+      end
+
+      assert_change_back_refused(child_cause, "Payments was retired through a succession, so it can't come back")
+    end
+
+    should "refuse while the parent is retired by an HRIS, sending the change there" do
+      as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @start, field: "department") }
+      engineering, team = Array.new(2) { SecureRandom.uuid_v7 }
+      as_tenant do
+        @system.add_level(team, "Team", parent_ids: [ @department ], top: false, effective_on: @start)
+        @system.create_unit(engineering, "Engineering", level_id: @department, effective_on: @start, provider: "hibob",
+                                                         external_ref: "department/dept-7")
+      end
+      platform = create_unit("Platform", team, parent_id: engineering)
+      child_cause = retirement_cause(platform)
+      as_tenant { @system.retire_unit(engineering, effective_on: @retired_on, provider: "hibob") }
+
+      assert_change_back_refused(child_cause, "#{HrisConfig.provider_label('hibob')} retired Engineering, so bring it back there first")
     end
 
     should "refuse a member an HRIS supplies, naming them" do

@@ -11,7 +11,7 @@ class OrgGraph::LeftSinceHistoryTest < ActiveSupport::TestCase
   SEQUENCES = 300
   PUBLIC_SEQUENCES = 50
   ENDS = (-3..13)
-  LEFT_SINCE = /has left since/
+  AWAY = Regexp.union(OrgGraph::ChangeBackHandler::ABSENCES.values)
 
   setup do
     @tenant = create(:tenant)
@@ -31,7 +31,7 @@ class OrgGraph::LeftSinceHistoryTest < ActiveSupport::TestCase
       away = away_days(person)
       ENDS.each do |offset|
         ended_on = @base + offset
-        refused = as_tenant { @handler.send(:left_since?, Ending.new(ended_on, person.id)) }
+        refused = as_tenant { @handler.send(:absence_since, Ending.new(ended_on, person.id)) }
         history = away.call(ended_on + 1)
         unsafe << report(steps, ended_on) if history && !refused
         inexact << report(steps, ended_on) if refused && !history
@@ -91,12 +91,12 @@ class OrgGraph::LeftSinceHistoryTest < ActiveSupport::TestCase
       history = away_days(person).call(retired_on + 1)
       outcomes << history
       unsafe << report(steps, retired_on) if history && refusal.nil?
-      inexact << "#{report(steps, retired_on)}: #{refusal}" if !history && refusal&.match?(LEFT_SINCE)
+      inexact << "#{report(steps, retired_on)}: #{refusal}" if !history && refusal&.match?(AWAY)
     end
 
     assert_equal [ PUBLIC_SEQUENCES, Set[true, false] ], [ judged, outcomes ]
     assert_empty unsafe, "Offered a change back across a day the history holds as away:\n#{unsafe.first(5).join("\n")}"
-    assert_empty inexact, "Refused as left with no day away in the history:\n#{inexact.first(5).join("\n")}"
+    assert_empty inexact, "Refused as away with no day away in the history:\n#{inexact.first(5).join("\n")}"
   end
 
   private

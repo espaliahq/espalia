@@ -22,6 +22,11 @@ class OrgGraph::ChangeBackHandler
   GRANT = "Who may edit the Org Graph changes in its settings, not here"
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
+  ABSENCES = {
+    left: "has left since",
+    not_started: "hadn't started on a day since",
+    no_status: "has a day since with no employment status"
+  }.freeze
   RESHAPES = %w[UnitMoved UnitKindChanged].freeze
   # Matched by exact class, so a bug that subclasses one still raises.
   UNREADABLE = [ RubyEventStore::EventNotFound, KeyError ].freeze
@@ -268,7 +273,7 @@ class OrgGraph::ChangeBackHandler
       parent = unit_for(retirement.unit_id)&.parent
       next unless parent&.retired? && retirements.none? { it.unit_id == parent.id }
 
-      raise "#{parent.name} is retired too, so change its retirement back first"
+      raise retired_refusal(parent, too: true)
     end
     retirements.each do |retirement|
       next unless unit_for(retirement.unit_id)&.held_by_espalia?
@@ -277,8 +282,12 @@ class OrgGraph::ChangeBackHandler
       raise refusal if refusal
     end
     ensure_no_child_beneath_withdrawal!(retirements)
-    gone = entries.find { it.event_type == "MembershipEnded" && left_since?(it) }
-    raise left_since_refusal(gone, retirements) if gone
+    entries.each do |entry|
+      next unless entry.event_type == "MembershipEnded"
+
+      absence = absence_since(entry)
+      raise absence_refusal(entry, retirements, absence) if absence
+    end
     alongside(entries, retirements).each do |entry|
       next if entry.reversible? && entry.subject != "structure" && !across?(entry)
 
@@ -323,7 +332,19 @@ class OrgGraph::ChangeBackHandler
                                                        .find { |unit| unit.retired? && retirements.none? { it.unit_id == unit.id } }
   end
 
-  def retired_since_refusal(unit) = "#{unit_name(unit)} is retired, so change its retirement back first"
+  def retired_since_refusal(unit) = retired_refusal(unit)
+
+  # A retired unit comes back only the way it went.
+  def retired_refusal(unit, too: false)
+    retirement = OrgUnitActivity.where(unit_id: unit.id, event_type: "UnitRetired").order(:position).last
+    if retirement&.after.to_h["succession_id"]
+      "#{unit_name(unit)} was retired through a succession, so it can't come back"
+    elsif retirement && (retirement.provider || ESPALIA) != ESPALIA
+      "#{HrisConfig.provider_label(retirement.provider)} retired #{unit_name(unit)}, so bring it back there first"
+    else
+      "#{unit_name(unit)} is retired#{' too' if too}, so change its retirement back first"
+    end
+  end
 
   # A change that can't come back while the unit stays retired.
   def touches?(entry, unit_id) = entry.unit_id == unit_id || entry.before&.dig("parent_id") == unit_id
@@ -356,20 +377,35 @@ class OrgGraph::ChangeBackHandler
   # Bringing a membership back covers every day after its end, so it refuses unless the history holds the
   # person employed on each of them. It folds their events as the history does, so it reads the same days.
   # Someone the Org Graph holds no status for refuses nothing.
-  def left_since?(entry)
+  #
+  # @return [Symbol, nil] why the first day it can't cover is refused: :left, :not_started or :no_status
+  def absence_since(entry)
     from = entry.effective_on.to_date + 1
     timeline = @repository.employment_timeline(entry.person_id)
-    return false if timeline.empty?
-    return true if timeline.any? { |on, _| on.nil? }
+    return if timeline.empty?
+
+    undated = timeline.find { |on, _| on.nil? }
+    return absence(undated.last) || :no_status if undated
 
     held = timeline.select { |on, _| on <= from }.max_by(&:first)
-    [ held, *timeline.select { |on, _| on > from } ].any? { |point| point&.last != "employed" }
+    return :not_started unless held
+
+    [ held, *timeline.select { |on, _| on > from } ].lazy.filter_map { |_, status| absence(status) }.first
   end
 
-  def left_since_refusal(entry, retirements)
+  def absence(status)
+    case status
+    when "employed" then nil
+    when "left" then :left
+    when "pending" then :not_started
+    else :no_status
+    end
+  end
+
+  def absence_refusal(entry, retirements, absence)
     unit = unit_name(unit_for(entry.unit_id))
     taken = retirements.any? { retired_with?(entry, it) } ? "#{unit} lost in its retirement" : "this change took out of #{unit}"
-    "Someone #{taken} has left since, so the retirement can't be changed back"
+    "Someone #{taken} #{ABSENCES.fetch(absence)}, so the retirement can't be changed back"
   end
 
   def retired_with?(entry, retirement)
