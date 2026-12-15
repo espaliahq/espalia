@@ -255,7 +255,7 @@ class HrisSyncIssue < ApplicationRecord
       "Since #{since}, each HRIS sync has marked nobody as left: #{held_counts_sentence} " \
         "Anyone who has really left keeps their access until a sync lets the leavings through."
     end
-    "#{held} Last held on #{last_seen_on.strftime('%-d %b %Y')}. #{leavings_held_remedy}"
+    [ held, "Last held on #{last_seen_on.strftime('%-d %b %Y')}.", leavings_held_remedy ].compact.join(" ")
   end
 
   # Records, or sees again, a person the Org Graph never recorded.
@@ -370,9 +370,10 @@ class HrisSyncIssue < ApplicationRecord
       "#{inactive} marked inactive), more than the sync lets go in one run."
   end
 
-  # What an admin can do about a leavings_held issue, or why they can't let it through.
+  # What an admin can do about a leavings_held issue, or why they can't let it
+  # through. Nothing once an admin has confirmed it and the sync is on.
   #
-  # @return [String]
+  # @return [String, nil]
   def leavings_held_remedy
     if returned_nobody?
       "Check the HRIS connection; leavings from an empty response can't be let through."
@@ -382,7 +383,7 @@ class HrisSyncIssue < ApplicationRecord
       "The HRIS sync is off, so nobody can let these leavings through yet. The HRIS page says why, and how to turn " \
         "it back on#{'; then an admin can let them through once from there' unless confirmation_pending?}."
     elsif confirmable?
-      "If this is a real change, an admin can let these leavings through once from the HRIS page."
+      "If this is a real change, an admin can let these leavings through once from the HRIS page." unless confirmation_pending?
     else
       "This hold was recorded before it could be confirmed. The next sync records it again, and it can be confirmed then."
     end

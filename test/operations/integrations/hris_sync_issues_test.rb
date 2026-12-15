@@ -126,6 +126,17 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
         assert_nil call[:last_leavings_confirmation]
       end
 
+      should "not ask for a confirmation in the message while one waits for a sync" do
+        @tenant.update!(person_development_fed_at: Time.current)
+
+        result = call
+
+        assert_nil result[:sync_refused]
+        assert result[:leavings_held][:confirmation]
+        assert_match(/Last held on \d+ \w+ \d{4}\.\z/, result[:leavings_held][:message])
+        assert_no_match(/an admin can let/, result[:leavings_held][:message])
+      end
+
       should "name a confirmer who has since been forgotten as a former member, keeping their id" do
         ActsAsTenant.with_tenant(@tenant) { @admin.person.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil) }
 

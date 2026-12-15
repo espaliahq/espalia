@@ -252,6 +252,15 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
                    HrisSyncIssue.leavings_held.leavings_held_message
     end
 
+    should "not ask an admin to let through leavings an admin has already confirmed" do
+      record_held(today: Date.new(2026, 12, 1), missing: 4, inactive: 3, people_digest: "e" * 64)
+      HrisLeavingsConfirmation.confirm!(HrisSyncIssue.leavings_held, user_id: create(:user).id)
+
+      message = HrisSyncIssue.leavings_held.leavings_held_message
+      assert_match(/Last held on 1 Dec 2026\.\z/, message)
+      assert_no_match(/an admin can let/, message)
+    end
+
     should "say a hold recorded before it could be confirmed can be confirmed once the next sync records it" do
       record_held(today: Date.new(2026, 12, 1), missing: 4, inactive: 3)
 
