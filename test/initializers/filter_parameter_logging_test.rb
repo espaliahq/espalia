@@ -29,9 +29,9 @@ class FilterParameterLoggingTest < ActiveSupport::TestCase
   end
 
   should "keep names and free text out of the log, from a form and from a tool call" do
-    written = { "name" => "Ada Quill", "confirm_name" => "Ada Quill", "title" => "Staff Engineer", "role" => "Staff Engineer",
+    written = { "name" => "Ada Quill", "confirm_name" => "Ada Quill", "title" => "Staff Engineer", "role" => "Staff Engineer", "level" => "Staff Engineer",
                 "description" => "x", "body" => "x", "text" => "x", "content" => "x", "comment" => "x", "note" => "x",
-                "message" => "x", "reason" => "x", "rationale" => "x", "q" => "Ada", "query" => "Ada", "payload" => "{}" }
+                "message" => "x", "reason" => "x", "rationale" => "x", "q" => "Ada", "query" => "Ada", "payload" => "{}", "cost_centre" => "x" }
     assert_equal written.transform_values { "[FILTERED]" }, filtered(written)
     assert_equal({ "arguments" => { "body" => "[FILTERED]", "custom_type_label" => "[FILTERED]" } },
                  filtered("arguments" => { "body" => "x", "custom_type_label" => "x" }))

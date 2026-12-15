@@ -14,7 +14,7 @@ Rails.application.config.filter_parameters += [
   # name_order stay readable. Rails also hides these attributes in a record's #inspect.
   # test/integration/parameter_filter_coverage_test.rb fails on a new key that is neither filtered nor reviewed.
   /(?:\A|_)(?:name|names|label|title|description|body|text|content|comment|note|notes|message|reason|rationale|about|query|value|payload|signature)\z/,
-  /\A(?:q|role|department|location|country|facts|url|additional_links|desired_links|proposed_attributes|metadata)\z/,
+  /\A(?:q|role|level|cost_centre|department|location|country|facts|url|additional_links|desired_links|proposed_attributes|metadata)\z/,
   # Department, unit and level-type names that arrive under these keys
   /\A(?:from|to|placements|conversion|matches|resolutions)\z/
 ]
