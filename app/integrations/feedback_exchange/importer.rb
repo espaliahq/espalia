@@ -80,7 +80,7 @@ class FeedbackExchange::Importer
     ledger = FeedbackExchangeImport.find_or_initialize_by(origin: origin, external_id: external_id.to_s)
     item = EvidenceItem.find_by(id: self.class.evidence_id_for(@tenant.id, origin, external_id))
     if item && !item.withdrawn?
-      refused = refused(origin, external_id) do
+      refused = refused(external_id) do
         dispatch(origin, external_id, actor_id: nil) do
           @command_handler.withdraw_evidence(item.person_id, item.framework_id, item.id,
             withdrawn_by_id: nil, reason: "Deleted in #{peer_label(origin)}")
@@ -142,7 +142,7 @@ class FeedbackExchange::Importer
     content = content_for(record)
     return if content.strip.empty? || content == item.content
 
-    refusal = refused(record["origin"], record["id"]) do
+    refusal = refused(record["id"]) do
       dispatch(record["origin"], record["id"], actor_id: item.author_id) do
         @command_handler.update_evidence(item.person_id, item.framework_id, item.id,
           title: item.title, content: content, evidence_type: item.evidence_type,
@@ -154,7 +154,7 @@ class FeedbackExchange::Importer
   end
 
   def withdraw_by_author(ledger, item, record, reason)
-    refusal = refused(record["origin"], record["id"]) do
+    refusal = refused(record["id"]) do
       dispatch(record["origin"], record["id"], actor_id: item.author_id) do
         @command_handler.withdraw_evidence(item.person_id, item.framework_id, item.id,
           withdrawn_by_id: item.author_id, reason: reason)
@@ -171,7 +171,7 @@ class FeedbackExchange::Importer
   # stop the rest of the page, or the run would fail on it forever.
   #
   # @return [Result, nil] a skipped result when refused
-  def refused(origin, external_id)
+  def refused(external_id)
     yield
     nil
   rescue *REFUSALS => e
