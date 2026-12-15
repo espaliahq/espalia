@@ -107,7 +107,7 @@ class FeedbackExchange::Importer
     scope.find_each.map do |ledger|
       import(ledger.record)
     rescue StandardError => e
-      Rails.logger.error("[FeedbackExchange] Retry of #{ledger.origin}:#{ledger.external_id} failed: #{e.class}: #{e.message}")
+      Rails.error.report(e, handled: true, severity: :error, context: { tenant_id: @tenant.id, feedback_exchange_import_id: ledger.id })
       result(:skipped, skip_reason: "invalid_record")
     end
   end
@@ -175,7 +175,7 @@ class FeedbackExchange::Importer
     yield
     nil
   rescue *REFUSALS => e
-    Rails.logger.warn("[FeedbackExchange] #{origin}:#{external_id} refused: #{e.message}")
+    Rails.logger.warn("[FeedbackExchange] #{peer_record(external_id)} refused: #{e.class.name}")
     result(:skipped, skip_reason: "invalid_record")
   end
 
@@ -204,7 +204,7 @@ class FeedbackExchange::Importer
     raced = EvidenceItem.find_by(id: self.class.evidence_id_for(@tenant.id, record["origin"], record["id"]))
     return result(:unchanged, evidence_id: raced.id, assignment_id: assignment_id_for(raced)) if raced
 
-    Rails.logger.warn("[FeedbackExchange] #{record['origin']}:#{record['id']} refused: #{e.message}")
+    Rails.logger.warn("[FeedbackExchange] #{peer_record(record['id'])} refused: #{e.class.name}")
     skip(ledger, record, "invalid_record")
   end
 
@@ -349,10 +349,15 @@ class FeedbackExchange::Importer
     result(:skipped, skip_reason: reason)
   end
 
+  # Names a peer's record by its id only when the id is a UUID, so nothing else the peer sent reaches the log.
+  def peer_record(external_id)
+    external_id.to_s.match?(ErrorReportLog::ID_VALUE) ? "record #{external_id}" : "a record"
+  end
+
   def invalid(record)
     origin = record["origin"].to_s.presence
     external_id = record["id"].to_s.presence
-    Rails.logger.warn("[FeedbackExchange] Skipped a record not keyed by the peer: #{origin.inspect} #{external_id.inspect}")
+    Rails.logger.warn("[FeedbackExchange] Skipped #{peer_record(external_id)}, not keyed by the peer")
     return result(:skipped, skip_reason: "invalid_record") unless origin && external_id
 
     skip(FeedbackExchangeImport.find_or_initialize_by(origin: origin, external_id: external_id), record, "invalid_record")
