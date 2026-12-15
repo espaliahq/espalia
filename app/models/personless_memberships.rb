@@ -30,8 +30,9 @@ class PersonlessMemberships
   # can land on one meanwhile. The caller must already hold their logins'
   # {User::CREDENTIALS_LOCK}, as logins are locked before the grants. An
   # admin among them may leave the tenant none, which the no_admin issue
-  # reports; it never holds the caller off. Ending a non-admin's needs no
-  # check, as a member with no person counts toward neither admin check.
+  # reports; it never holds the caller off. Only an admin's ending runs the
+  # admin checks: ending a non-admin's leaves the admitted admins, and the
+  # members with a person, as they were.
   #
   # @param address [String, nil]
   # @param locked [Array<User>] the logins the caller locked
