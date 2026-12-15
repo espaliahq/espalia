@@ -42,7 +42,14 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     end
   end
 
-  def settle = ActsAsTenant.with_tenant(@tenant) { @adapter.send(:apply_confirmed_leavings) }
+  # Ends the run as a sync does: Pass 3 writes the leavings it let through, then the confirmation settles.
+  def settle
+    ActsAsTenant.with_tenant(@tenant) do
+      _, _, let_through = @adapter.instance_variable_get(:@confirmed_leavings)
+      Person.where(id: let_through.values.flatten).update_all(status: "inactive") if let_through
+      @adapter.send(:apply_confirmed_leavings)
+    end
+  end
 
   def next_sync
     @adapter = AbsenceOnlyAdapter.new(@tenant)
