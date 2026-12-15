@@ -359,7 +359,8 @@ class OrgGraph::ChangeBackHandler
   # A leaving or return after its own kind corrects its date, as in the aggregate, and a later leaving replaces
   # a leaving its return came on or before, as in the history.
   # A start date corrected, while employed, to later than the day after the end refuses: the history starts that spell on the corrected date.
-  # So does a first start later than the day after the end, for someone placed before they started, unless corrected to the day after the end or earlier.
+  # So does a first start later than the day after the end, for someone placed before they started.
+  # Correcting that start to the day after the end or earlier lets it through, unless any correction went later.
   def left_since?(entry)
     ended_on = entry.effective_on.to_date
     absences = []
