@@ -21,7 +21,7 @@ class HrisSyncIssuesSystemTest < ApplicationSystemTestCase
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
     context "at #{viewport}" do
       setup do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(@admin_user)
       end
 
@@ -43,7 +43,7 @@ class HrisSyncIssuesSystemTest < ApplicationSystemTestCase
   end
 
   should "keep the first seen day off a phone's table" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     sign_in_as(@admin_user)
     visit tenant_integration_path("hris")
 

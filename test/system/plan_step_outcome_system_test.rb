@@ -42,7 +42,7 @@ class PlanStepOutcomeSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE, "tr" ], [ "phone", MOBILE_SIZE, "li" ] ].each do |label, size, shape|
     context "on a #{label}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "show a viewer what the step planned beside what happened, by unit" do
         sign_in_as(@viewer.user)

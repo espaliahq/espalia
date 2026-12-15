@@ -111,7 +111,7 @@ class Frameworks::MatrixStickyOffsetsSystemTest < ApplicationSystemTestCase
     [ 1, 3, ROLE_COUNT ].each do |role_count|
       context "with #{role_count} role(s) selected in edit mode on #{viewport[:name]}" do
         setup do
-          page.driver.browser.manage.window.resize_to(*viewport[:size])
+          resize_page_to(*viewport[:size])
           visit edit_framework_path(@framework_id, roles: @role_ids.first(role_count))
           assert_text "Edit mode"
           assert_context_pane_collapsed if viewport[:name] == "mobile"
@@ -146,7 +146,7 @@ class Frameworks::MatrixStickyOffsetsSystemTest < ApplicationSystemTestCase
   # Header height varies with the role selection, not the viewport, so this
   # sweeps the shapes at one size.
   context "the category band, at every header height" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     [ 1, 3, ROLE_COUNT ].each do |role_count|
       should "stick immediately below the matrix header with #{role_count} role(s)" do
@@ -178,7 +178,7 @@ class Frameworks::MatrixStickyOffsetsSystemTest < ApplicationSystemTestCase
   # numbers makes them mean "the most recent non-empty render" instead.
   context "when a search leaves no grid to measure" do
     setup do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit edit_framework_path(@framework_id, roles: @role_ids.first(1))
       assert_text "Edit mode"
     end
