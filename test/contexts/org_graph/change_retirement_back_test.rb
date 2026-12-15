@@ -1366,6 +1366,31 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal hub, as_tenant { OrgUnit.find(@checkout).parent_id }
     end
 
+    should "bring back a request that moved a unit and then retyped it, taking the type back before the move" do
+      hub_level, hub_squad = Array.new(2) { SecureRandom.uuid_v7 }
+      as_tenant do
+        @system.add_level(hub_level, "Hub", effective_on: @start)
+        @system.add_level(hub_squad, "Hub squad", parent_ids: [ hub_level ], top: false, effective_on: @start)
+        @system.set_kind_parents(@squad, parent_ids: [ @tribe, hub_level ], top: false, effective_on: @start)
+      end
+      hub = create_unit("Hub", hub_level)
+      platform = create_unit("Platform", @tribe)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.move_unit(@checkout, hub, effective_on: @retired_on)
+        planned.change_unit_kind(@checkout, hub_squad, effective_on: @retired_on)
+        planned.retire_unit(platform, effective_on: @retired_on)
+      end
+
+      as_tenant do
+        assert_nil OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply")
+        OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply")
+      end
+
+      assert_equal [ @payments, @squad ], as_tenant { OrgUnit.find(@checkout).then { [ it.parent_id, it.level_id ] } }
+      assert_nil as_tenant { OrgUnit.find(platform).retired_on }
+    end
+
     should "refuse the whole request, naming the parent, when a unit it moved would go back beneath a parent retired apart since" do
       core = create_unit("Core", @tribe)
       platform = create_unit("Platform", @tribe)

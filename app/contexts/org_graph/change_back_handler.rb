@@ -22,6 +22,7 @@ class OrgGraph::ChangeBackHandler
   GRANT = "Who may edit the Org Graph changes in its settings, not here"
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
+  RESHAPES = %w[UnitMoved UnitKindChanged].freeze
   # Matched by exact class, so a bug that subclasses one still raises.
   UNREADABLE = [ RubyEventStore::EventNotFound, KeyError ].freeze
 
@@ -284,12 +285,14 @@ class OrgGraph::ChangeBackHandler
       raise "#{entry.event_type.titleize} for #{unit_name(unit_for(entry.unit_id))} came in the same change " \
             "and can't be changed back, so neither can the retirement"
     end
-    moves = alongside(entries, retirements).select { it.event_type == "UnitMoved" && !retired_since(it, retirements) }
-    ensure_retirements_return!(retirements, moves)
+    reshaped = alongside(entries, retirements).select do |entry|
+      RESHAPES.include?(entry.event_type) && !retired_since(entry, retirements) && entry.latest?(apart_from:)
+    end
+    ensure_retirements_return!(retirements, reshaped)
   end
 
   # Tries the write's own checks on a structure loaded for this alone; the trial is never stored.
-  def ensure_retirements_return!(retirements, moves)
+  def ensure_retirements_return!(retirements, reshaped)
     trial = @repository.load_structure
     retirements.sort_by { depth(unit_for(it.unit_id)) }.each do |retirement|
       next unless unit_for(retirement.unit_id)&.held_by_espalia?
@@ -299,8 +302,11 @@ class OrgGraph::ChangeBackHandler
       trial.change_retirement_back(retirement.unit_id, effective_on: retirement.effective_on.to_s,
                                                        changed_back_id: retirement.event_id, **structure)
     end
-    moves.each do |move|
-      trial.move_unit(move.unit_id, move.before["parent_id"], effective_on: move.effective_on.to_s, changed_back_id: move.event_id)
+    reshaped.uniq(&:event_id).each do |entry|
+      options = { effective_on: entry.effective_on.to_s, changed_back_id: entry.event_id }
+      next trial.move_unit(entry.unit_id, entry.before["parent_id"], **options) if entry.event_type == "UnitMoved"
+
+      trial.change_unit_kind(entry.unit_id, entry.before["level_id"], **options)
     end
   rescue StandardError => e
     raise e.message if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
