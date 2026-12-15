@@ -1,0 +1,147 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
+  COUNTS = { "would_leave" => 7, "missing" => 7, "inactive" => 0, "employed" => 12 }.freeze
+
+  setup do
+    @tenant = create(:tenant)
+    ActsAsTenant.current_tenant = @tenant
+    @confirmation = create(:hris_leavings_confirmation, counts: COUNTS)
+  end
+
+  teardown { ActsAsTenant.current_tenant = nil }
+
+  def take(**changes)
+    HrisLeavingsConfirmation.take_for(hold_id: @confirmation.hold_id, provider: "hibob", counts: COUNTS,
+                                      people_digest: @confirmation.people_digest, **changes)
+  end
+
+  context "validations" do
+    subject { @confirmation }
+
+    should validate_inclusion_of(:outcome).in_array(HrisLeavingsConfirmation::OUTCOMES)
+    should validate_presence_of(:hold_id)
+    should validate_presence_of(:people_digest)
+    should validate_presence_of(:confirmed_by_user_id)
+  end
+
+  should "allow one pending confirmation per tenant" do
+    assert_raises(ActiveRecord::RecordNotUnique) { create(:hris_leavings_confirmation) }
+
+    ActsAsTenant.with_tenant(create(:tenant)) { assert create(:hris_leavings_confirmation).persisted? }
+  end
+
+  context ".people_digest" do
+    should "name the same people the same way in any order, and differ when one is swapped" do
+      a, b, c = Array.new(3) { SecureRandom.uuid_v7 }
+
+      assert_equal HrisLeavingsConfirmation.people_digest(@tenant, "hibob", [ a, b ]),
+                   HrisLeavingsConfirmation.people_digest(@tenant, "hibob", [ b, a ])
+      assert_not_equal HrisLeavingsConfirmation.people_digest(@tenant, "hibob", [ a, b ]),
+                       HrisLeavingsConfirmation.people_digest(@tenant, "hibob", [ a, c ])
+      assert_not_equal HrisLeavingsConfirmation.people_digest(@tenant, "hibob", [ a, b ]),
+                       HrisLeavingsConfirmation.people_digest(create(:tenant), "hibob", [ a, b ])
+      assert_no_match(/#{a}/, HrisLeavingsConfirmation.people_digest(@tenant, "hibob", [ a ]))
+    end
+  end
+
+  context ".take_for" do
+    should "give the pending confirmation when hold, provider, counts and people all match, and write nothing" do
+      assert_equal @confirmation, take
+      assert @confirmation.reload.pending?
+    end
+
+    should "void it, keeping what the run read, when anything differs" do
+      {
+        hold_id: SecureRandom.uuid_v7,
+        provider: "bamboohr",
+        counts: COUNTS.merge("missing" => 6, "inactive" => 1),
+        people_digest: "e" * 64
+      }.each do |key, value|
+        @confirmation.update_columns(outcome: "pending", settled_at: nil, settled_counts: nil)
+
+        assert_nil take(key => value), key
+        @confirmation.reload
+        assert @confirmation.voided?, key
+        assert @confirmation.settled_at, key
+        assert_equal(key == :counts ? value : COUNTS, @confirmation.settled_counts, key)
+      end
+    end
+
+    should "give nothing when nothing is pending" do
+      @confirmation.update_columns(outcome: "voided", settled_at: Time.current)
+
+      assert_nil take
+    end
+
+    should "leave another tenant's confirmation alone" do
+      other = ActsAsTenant.with_tenant(create(:tenant)) { create(:hris_leavings_confirmation) }
+
+      take(people_digest: "e" * 64)
+
+      assert ActsAsTenant.without_tenant { other.reload.pending? }
+    end
+  end
+
+  context "#apply!" do
+    setup do
+      @hold = HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 7, inactive: 0, employed: 12)
+      @confirmation.update_columns(hold_id: @hold.id)
+    end
+
+    should "mark it applied with the run's correlation id and counts, and clear the hold" do
+      assert @confirmation.apply!(correlation_id: "run-1", counts: COUNTS)
+
+      @confirmation.reload
+      assert @confirmation.applied?
+      assert_equal [ "run-1", COUNTS ], [ @confirmation.settled_correlation_id, @confirmation.settled_counts ]
+      assert @confirmation.settled_at
+      assert_nil HrisSyncIssue.leavings_held
+    end
+
+    should "change nothing once it is no longer pending" do
+      HrisLeavingsConfirmation.void_pending!
+
+      assert_not @confirmation.apply!(correlation_id: "run-1", counts: COUNTS)
+      assert @confirmation.reload.voided?
+      assert_nil @confirmation.settled_correlation_id
+      assert HrisSyncIssue.leavings_held
+    end
+  end
+
+  context "#record_attempt!" do
+    should "keep every attempt in order, and leave it pending" do
+      @confirmation.record_attempt!(correlation_id: "run-1")
+      @confirmation.record_attempt!(correlation_id: "run-2")
+
+      assert @confirmation.reload.pending?
+      assert_equal %w[run-1 run-2], @confirmation.attempts.pluck("correlation_id")
+      assert @confirmation.attempts.all? { it["at"].present? }
+    end
+
+    should "record nothing on a settled confirmation" do
+      HrisLeavingsConfirmation.void_pending!
+
+      @confirmation.record_attempt!(correlation_id: "run-1")
+
+      assert_empty @confirmation.reload.attempts
+    end
+  end
+
+  context ".void_pending!" do
+    should "void only the pending confirmation, recording what voided it" do
+      HrisLeavingsConfirmation.void_pending!(counts: COUNTS)
+
+      assert @confirmation.reload.voided?
+      assert_equal COUNTS, @confirmation.settled_counts
+    end
+  end
+
+  should "refuse an applied row that names no run" do
+    assert_raises(ActiveRecord::StatementInvalid) do
+      @confirmation.update_columns(outcome: "applied", settled_at: Time.current)
+    end
+  end
+end

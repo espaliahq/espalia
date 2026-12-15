@@ -320,6 +320,14 @@ planning_rule_defaults:
 
 # Working data
 
+hris_leavings_confirmations:
+  owner: plain
+  reason: >-
+    A record, not a to-do list: an admin's confirmation that one held HRIS sync may mark its people as
+    left, kept after it settles. The confirmation Operation writes it through the model; the sync records
+    each attempt, then applies or voids it.
+  writers:
+    - app/models/hris_leavings_confirmation.rb
 hris_sync_issues:
   owner: plain
   reason: >-
