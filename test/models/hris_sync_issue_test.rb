@@ -240,6 +240,18 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
                    HrisSyncIssue.leavings_held.leavings_held_message
     end
 
+    should "not say nobody was marked as left once a confirmed sync fell short, and say once what happens next" do
+      record_held(today: Date.new(2026, 12, 1), missing: 4, inactive: 3, people_digest: "e" * 64)
+      HrisSyncIssue.leavings_held.stand_shortfall!("confirmation-1")
+
+      assert_equal "Since 1 Dec 2026, HRIS syncs held back these leavings: 7 of 40 employed people would have left at once " \
+                   "(4 missing from HiBob, 3 marked inactive), more than the sync lets go in one run. A sync let them " \
+                   "through and couldn't write all of them. Anyone it didn't mark as left keeps their access until a sync " \
+                   "lets the rest through. Last held on 1 Dec 2026. The next sync weighs the rest again, and they can be " \
+                   "confirmed then.",
+                   HrisSyncIssue.leavings_held.leavings_held_message
+    end
+
     should "say a hold recorded before it could be confirmed can be confirmed once the next sync records it" do
       record_held(today: Date.new(2026, 12, 1), missing: 4, inactive: 3)
 

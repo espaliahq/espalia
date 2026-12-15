@@ -152,7 +152,8 @@ class Views::Integrations::HrisView < Views::Base
   def leavings_held_alert
     return unless @leavings_held
 
-    render(Components::Kit::Alert.new(tone: :warning, id: "leavings-held", title: "Nobody is being marked as left")) do |alert|
+    title = @leavings_held.shortfall_of ? "Some leavings are still held" : "Nobody is being marked as left"
+    render(Components::Kit::Alert.new(tone: :warning, id: "leavings-held", title:)) do |alert|
       plain @leavings_held.leavings_held_message
       p(class: "mt-2") { leavings_shortfall_text } if @leavings_shortfall
       if @leavings_confirmation
@@ -177,8 +178,8 @@ class Views::Integrations::HrisView < Views::Base
   def leavings_shortfall_text
     on = @current_tenant.today(at: @leavings_shortfall.settled_at).strftime("%-d %b %Y")
     confirmed = @leavings_shortfall.counts["would_leave"]
-    "A sync on #{on} marked #{@leavings_shortfall.settled_counts['would_leave']} of the #{confirmed} confirmed " \
-      "#{confirmed == 1 ? 'person' : 'people'} as left and couldn't write the rest. The next sync weighs them again."
+    "The sync on #{on} marked #{@leavings_shortfall.settled_counts['would_leave']} of the #{confirmed} confirmed " \
+      "#{confirmed == 1 ? 'person' : 'people'} as left."
   end
 
   def confirm_leavings_dialog

@@ -248,7 +248,11 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
 
         get tenant_integration_path("hris")
 
-        assert_select "#leavings-held", text: /A sync on 3 Dec 2026 marked 5 of the 7 confirmed people as left and couldn't write the rest\. The next sync weighs them again\./
+        assert_select "#leavings-held p.font-semibold", text: "Some leavings are still held"
+        assert_select "#leavings-held", text: /Since \d+ \w+ \d{4}, HRIS syncs held back these leavings:/
+        assert_select "#leavings-held", text: /The sync on 3 Dec 2026 marked 5 of the 7 confirmed people as left\./
+        assert_select "#leavings-held", text: /marked nobody as left/, count: 0
+        assert_equal 1, response.body.scan("weighs the rest again").size
         assert_select "#confirm-leavings", count: 0
       end
 

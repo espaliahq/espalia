@@ -62,9 +62,11 @@ class HrisLeavingsConfirmationSystemTest < ApplicationSystemTestCase
         visit tenant_integration_path("hris")
 
         within("#leavings-held") do
-          assert_text "A sync on 3 Dec 2026 marked 5 of the 7 confirmed people as left and couldn't write the rest. " \
-                      "The next sync weighs them again."
+          assert_text "Some leavings are still held"
+          assert_text "A sync let them through and couldn't write all of them."
+          assert_text "The sync on 3 Dec 2026 marked 5 of the 7 confirmed people as left."
           assert_text "The next sync weighs the rest again, and they can be confirmed then."
+          assert_no_text "marked nobody as left"
           assert_no_button "Let these leavings through"
         end
         assert_no_sideways_overflow

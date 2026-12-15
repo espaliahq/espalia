@@ -238,13 +238,20 @@ class HrisSyncIssue < ApplicationRecord
   def confirmable? = !returned_nobody? && held_people_digest.present? && shortfall_of.nil?
 
   # What a leavings_held issue tells an admin: what the brake held, who keeps
-  # access while it holds, and what to do.
+  # access while it holds, and what to do. Once a confirmed sync fell short it
+  # marked some people as left, so it no longer says nobody was.
   #
   # @return [String]
   def leavings_held_message
-    "Since #{first_seen_on.strftime('%-d %b %Y')}, each HRIS sync has marked nobody as left: #{held_counts_sentence} " \
-      "Anyone who has really left keeps their access until a sync lets the leavings through. Last held on " \
-      "#{last_seen_on.strftime('%-d %b %Y')}. #{leavings_held_remedy}"
+    since = first_seen_on.strftime("%-d %b %Y")
+    held = if shortfall_of
+      "Since #{since}, HRIS syncs held back these leavings: #{held_counts_sentence} A sync let them through and " \
+        "couldn't write all of them. Anyone it didn't mark as left keeps their access until a sync lets the rest through."
+    else
+      "Since #{since}, each HRIS sync has marked nobody as left: #{held_counts_sentence} " \
+        "Anyone who has really left keeps their access until a sync lets the leavings through."
+    end
+    "#{held} Last held on #{last_seen_on.strftime('%-d %b %Y')}. #{leavings_held_remedy}"
   end
 
   # Records, or sees again, a person the Org Graph never recorded.
@@ -366,8 +373,7 @@ class HrisSyncIssue < ApplicationRecord
     if returned_nobody?
       "Check the HRIS connection; leavings from an empty response can't be let through."
     elsif shortfall_of
-      "A sync let these leavings through and couldn't write all of them. The next sync weighs the rest again, " \
-        "and they can be confirmed then."
+      "The next sync weighs the rest again, and they can be confirmed then."
     elsif confirmable? && sync_refused?
       "The HRIS sync is off, so nobody can let these leavings through yet. The HRIS page says why, and how to turn " \
         "it back on; then an admin can let them through once from there."
