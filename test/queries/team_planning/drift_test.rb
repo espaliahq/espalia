@@ -69,10 +69,14 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
 
   def event_store = Rails.configuration.event_store
 
+  def add_hub
+    as_tenant { @admin.create_unit(SecureRandom.uuid_v7, "Hub", level_id: @pod, parent_id: @platform, effective_on: "2026-02-01") }
+  end
+
   # No command writes a move held across a withdrawal yet, so its write goes
   # straight into the stream: the move, each unit's type change on its own
-  # day, and each one's type change back on the day the structure stood withdrawn.
-  def publish_move_held_across(unit_id, into:, on:, boundary_on:)
+  # day, and each one's type change again on each boundary day it held across.
+  def publish_move_held_across(unit_id, into:, on:, boundaries:)
     moved_by_id = @planner.person.id
     retype = lambda do |id, from, to, day|
       OrgGraph::Events::UnitKindChanged.new(data: { unit_id: id, level_id: to, previous_level_id: from, provider: "espalia",
@@ -82,7 +86,7 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
       OrgGraph::Events::UnitMoved.new(data: { unit_id:, parent_id: into, previous_parent_id: nil, provider: "espalia", effective_on: on,
                                               moved_by_id:, conversion: { @squads => @pod }, structure_left_id: nil, structure_joined_id: into }),
       *[ unit_id, @cards ].map { retype.(it, @squads, @pod, on) },
-      *[ unit_id, @cards ].map { retype.(it, @pod, @squads, boundary_on) }
+      *boundaries.flat_map { |day, (from, to)| [ unit_id, @cards ].map { retype.(it, from, to, day) } }
     ]
     event_store.with_metadata(tenant_id: @tenant.id, correlation_id: SecureRandom.uuid_v7, timestamp: Time.now.utc) do
       event_store.publish(events, stream_name: EventStreamNaming.org_structure_stream)
@@ -328,13 +332,54 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
     end
 
     should "fold a type change a move holds across a withdrawal into the move, naming each unit once (#745)" do
+      add_hub
       on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => @squads }, effective_on: "2026-03-09") }
-      on(Time.utc(2026, 3, 10, 9)) { publish_move_held_across(@payments, into: @platform, on: "2026-03-05", boundary_on: "2026-03-09") }
+      on(Time.utc(2026, 3, 10, 9)) { publish_move_held_across(@payments, into: @platform, on: "2026-03-05", boundaries: { "2026-03-09" => [ @pod, @squads ] }) }
 
-      report = drift
+      moved = drift.changes.select { it.change.kind != :structure_withdrawn }
       assert_equal [ [ :moved_between_structures, @payments, [ @cards, @payments ].sort ] ],
-                   report.changes.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids&.sort ] }
-      assert_equal Date.new(2026, 3, 5), report.changes.first.change.effective_on
+                   moved.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids ] }
+      assert_equal Date.new(2026, 3, 5), moved.first.change.effective_on
+    end
+
+    should "fold the type changes a move holds across a withdrawal and a re-declaration into the move (#745)" do
+      add_hub
+      on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => @squads }, effective_on: "2026-03-09") }
+      on(Time.utc(2026, 3, 20, 9)) do
+        @admin.declare_structure(@platform, levels: [ { level_id: @pod, name: "Pod", parent_level_ids: [ @pod ], top: true } ],
+                                            conversion: { @squads => @pod }, effective_on: "2026-03-20")
+      end
+      on(Time.utc(2026, 3, 21, 9)) do
+        publish_move_held_across(@payments, into: @platform, on: "2026-03-05",
+                                            boundaries: { "2026-03-09" => [ @pod, @squads ], "2026-03-20" => [ @squads, @pod ] })
+      end
+
+      moved = drift.changes.reject { %i[structure_withdrawn structure_declared].include?(it.change.kind) }
+      assert_equal [ [ :moved_between_structures, @payments, [ @cards, @payments ].sort ] ],
+                   moved.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids&.sort ] }
+    end
+
+    should "leave a later type change in a move's write as its own when no boundary that day explains it (#745)" do
+      on(Time.utc(2026, 3, 10, 9)) { publish_move_held_across(@payments, into: @platform, on: "2026-03-05", boundaries: { "2026-03-09" => [ @pod, @squads ] }) }
+
+      assert_equal [ [ :moved_between_structures, @payments ], [ :unit_kind_changed, @payments ], [ :unit_kind_changed, @cards ] ],
+                   drift.changes.map { [ it.change.kind, it.change.unit_id ] }
+    end
+
+    # Level ids are unique across structures, so no command can record this
+    # conversion for another structure; the withdrawal is written directly.
+    should "not let another structure's withdrawal that day explain a type change in a move's write (#745)" do
+      on(Time.utc(2026, 3, 9, 9)) do
+        withdrawal = OrgGraph::Events::TaxonomyDefined.new(data: { levels: [], previous_levels: [], structure_unit_id: @ledger,
+                                                                   conversion: { @pod => @squads }, effective_on: "2026-03-09" })
+        event_store.with_metadata(tenant_id: @tenant.id, correlation_id: SecureRandom.uuid_v7, timestamp: Time.now.utc) do
+          event_store.publish(withdrawal, stream_name: EventStreamNaming.org_structure_stream)
+        end
+      end
+      on(Time.utc(2026, 3, 10, 9)) { publish_move_held_across(@payments, into: @platform, on: "2026-03-05", boundaries: { "2026-03-09" => [ @pod, @squads ] }) }
+
+      kinds = drift.changes.select { [ @payments, @cards ].include?(it.change.unit_id) }.map { [ it.change.kind, it.change.unit_id ] }
+      assert_equal [ [ :moved_between_structures, @payments ], [ :unit_kind_changed, @payments ], [ :unit_kind_changed, @cards ] ], kinds
     end
 
     should "say only that it crossed when the move was written before it named the structures" do

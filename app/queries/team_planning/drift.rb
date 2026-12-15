@@ -199,7 +199,31 @@ class TeamPlanning::Drift
   def carries?(head, retyped)
     return true if head.data[:changed_back_id] && retyped.data[:changed_back_id]
 
-    head.data[:conversion].to_h.transform_keys(&:to_s)[retyped.data[:previous_level_id].to_s] == retyped.data[:level_id]
+    converts?(head, retyped) || held_across?(head, retyped)
+  end
+
+  def converts?(write, retyped)
+    write.data[:conversion].to_h.transform_keys(&:to_s)[retyped.data[:previous_level_id].to_s] == retyped.data[:level_id]
+  end
+
+  # A move that holds across a later withdrawal or re-declaration of the
+  # structure it joined or left changes each unit's type again on that day,
+  # as that boundary's conversion says.
+  def held_across?(move, retyped)
+    return false unless move.is_a?(OrgGraph::Events::UnitMoved)
+
+    day = retyped.data[:effective_on].to_s
+    return false unless day > move.data[:effective_on].to_s
+
+    sides = move.data.values_at(:structure_joined_id, :structure_left_id).compact
+    boundaries.any? do |boundary|
+      sides.include?(boundary.data[:structure_unit_id]) && boundary.data[:effective_on].to_s == day && converts?(boundary, retyped)
+    end
+  end
+
+  def boundaries
+    @boundaries ||= store.read.stream(EventStreamNaming.org_structure_stream).of_type([ OrgGraph::Events::TaxonomyDefined ]).to_a
+                         .select { it.data[:structure_unit_id].present? && it.data.key?(:conversion) }
   end
 
   def cause(event) = event.metadata[:correlation_id]
@@ -245,7 +269,7 @@ class TeamPlanning::Drift
     )
     Drifted.new(change:, from_plan: members.all?(&:from_plan), meets: members.flat_map(&:meets).uniq,
                 sources: members.flat_map(&:sources).uniq, outside:,
-                group: Group.new(cause_id: cause(head), unit_ids: retyped.map { it.change.unit_id }))
+                group: Group.new(cause_id: cause(head), unit_ids: retyped.map { it.change.unit_id }.uniq))
   end
 
   def names_for(changes, sources)
