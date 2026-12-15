@@ -10,6 +10,8 @@
 # applied only once the run's last pass succeeds; a run that fails partway
 # leaves it pending, with the attempt on the row. Anything else voids it. Rows
 # are kept: they answer who let leavings through, and which run wrote them.
+# Forgetting a person erases nothing here: confirmed_by_user_id stays, and a
+# reader names a confirmer with no membership left "a former member".
 #
 class HrisLeavingsConfirmation < ApplicationRecord
   acts_as_tenant :tenant
@@ -17,6 +19,9 @@ class HrisLeavingsConfirmation < ApplicationRecord
   belongs_to :tenant
 
   OUTCOMES = %w[pending applied voided].freeze
+
+  # Raised when a row is settled under another tenant than its own.
+  class WrongTenant < StandardError; end
 
   validates :hold_id, :provider, :counts, :people_digest, :hold_first_seen_on,
             :confirmed_by_user_id, :confirmed_at, presence: true
@@ -46,22 +51,32 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @param counts [Hash{String => Integer}] the run's {HrisSyncIssue::HELD_COUNTS}
   # @param people_digest [String]
   # @return [HrisLeavingsConfirmation, nil]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.take_for(hold_id:, provider:, counts:, people_digest:)
-    pending = self.pending.first or return
+    pending = self.pending.find_by(tenant: Tenant.current!) or return
     return pending if pending.hold_id == hold_id && pending.provider == provider &&
-                      pending.counts == counts && pending.people_digest == people_digest
+                      held_counts(pending.counts) == held_counts(counts) && pending.people_digest == people_digest
 
-    void_pending!(counts:)
+    void_pending!(counts: held_counts(counts))
     nil
   end
+
+  # The four {HrisSyncIssue::HELD_COUNTS}, string-keyed: all a confirmation
+  # compares, so a key either side carries besides them never voids one.
+  #
+  # @param counts [Hash]
+  # @return [Hash{String => Integer}]
+  def self.held_counts(counts) = counts.to_h.stringify_keys.slice(*HrisSyncIssue::HELD_COUNTS)
 
   # Voids the pending confirmation, if any.
   #
   # @param counts [Hash, nil] what the run that voided it read
   # @return [void]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.void_pending!(counts: nil)
+    tenant = Tenant.current!
     now = Time.current
-    pending.update_all(outcome: "voided", settled_at: now, settled_counts: counts, updated_at: now)
+    pending.where(tenant:).update_all(outcome: "voided", settled_at: now, settled_counts: counts, updated_at: now)
   end
 
   # Records, before any leaving is written, the run that sets out to apply it.
@@ -69,7 +84,9 @@ class HrisLeavingsConfirmation < ApplicationRecord
   #
   # @param correlation_id [String]
   # @return [void]
+  # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
   def record_attempt!(correlation_id:)
+    ensure_current_tenant!
     attempt = { "correlation_id" => correlation_id, "at" => Time.current.iso8601(6) }
     self.class.pending.where(id:).update_all([ "attempts = attempts || ?::jsonb, updated_at = ?", [ attempt ].to_json, Time.current ])
     reload
@@ -81,7 +98,9 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @param correlation_id [String] the run's
   # @param counts [Hash{String => Integer}] what the run let through
   # @return [Boolean] whether it was applied
+  # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
   def apply!(correlation_id:, counts:)
+    ensure_current_tenant!
     transaction do
       lock!
       next false unless pending?
@@ -90,5 +109,11 @@ class HrisLeavingsConfirmation < ApplicationRecord
       HrisSyncIssue.clear_leavings_held
       true
     end
+  end
+
+  private
+
+  def ensure_current_tenant!
+    raise WrongTenant, "confirmation #{id} belongs to another tenant" unless tenant_id == Tenant.current!.id
   end
 end

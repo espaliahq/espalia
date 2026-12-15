@@ -139,6 +139,51 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
     end
   end
 
+  context "tenant scope" do
+    setup do
+      @other = ActsAsTenant.with_tenant(create(:tenant)) { create(:hris_leavings_confirmation) }
+    end
+
+    should "refuse every method with no current tenant, and change no row" do
+      ActsAsTenant.current_tenant = nil
+      rows = -> { HrisLeavingsConfirmation.unscoped.order(:id).pluck(:id, :outcome, :attempts) }
+      before = rows.call
+
+      assert_raises(ActsAsTenant::Errors::NoTenantSet) { take }
+      assert_raises(ActsAsTenant::Errors::NoTenantSet) { HrisLeavingsConfirmation.void_pending! }
+      assert_raises(ActsAsTenant::Errors::NoTenantSet) { @confirmation.record_attempt!(correlation_id: "run-1") }
+      assert_raises(ActsAsTenant::Errors::NoTenantSet) { @confirmation.apply!(correlation_id: "run-1", counts: COUNTS) }
+      assert_equal before, rows.call
+    end
+
+    should "neither take nor void another tenant's confirmation when this tenant has none" do
+      @confirmation.update_columns(outcome: "voided", settled_at: Time.current)
+
+      assert_nil take(hold_id: @other.hold_id, people_digest: @other.people_digest)
+      HrisLeavingsConfirmation.void_pending!
+
+      assert ActsAsTenant.without_tenant { @other.reload.pending? }
+    end
+
+    should "refuse to record an attempt on, or apply, another tenant's row" do
+      assert_raises(HrisLeavingsConfirmation::WrongTenant) { @other.record_attempt!(correlation_id: "run-1") }
+      assert_raises(HrisLeavingsConfirmation::WrongTenant) { @other.apply!(correlation_id: "run-1", counts: COUNTS) }
+
+      ActsAsTenant.without_tenant do
+        assert @other.reload.pending?
+        assert_empty @other.attempts
+      end
+    end
+  end
+
+  should "match on the four held counts alone, whatever else either side carries" do
+    @confirmation.update_columns(counts: COUNTS.merge("people_digest" => "x" * 64, "returned_nobody" => false))
+
+    assert_equal @confirmation, take(counts: COUNTS.merge("people_digest" => "y" * 64))
+    assert_equal @confirmation, take(counts: COUNTS.transform_keys(&:to_sym))
+    assert @confirmation.reload.pending?
+  end
+
   should "refuse an applied row that names no run" do
     assert_raises(ActiveRecord::StatementInvalid) do
       @confirmation.update_columns(outcome: "applied", settled_at: Time.current)
