@@ -169,8 +169,43 @@ Two of them close review threads, and they are not the same thing.
   [.github/AGENTS.md](../../.github/AGENTS.md)). An approval is welcome and is not a
   condition. A stale "changes requested" that a fresh review will not clear
   goes through the resolve rule above.
-- **Nobody posts `@coderabbitai approve`.** An approval should follow a review,
-  and this command skips the review.
+- **`@coderabbitai approve` is for two cases only, once, on the go of the
+  maintainer who will merge.** It exists because resolving threads by hand
+  doesn't lift a stale "changes requested" verdict, and this command does.
+  It approves without reviewing, so each condition below must hold at the
+  exact head to be merged. Post it as a top-level comment with nothing else
+  in it.
+
+  *Case 1: finished work while CodeRabbit is rate limited.* All six hold:
+  1. CodeRabbit has really reviewed the PR once.
+  2. Every thread from that review is answered and resolved.
+  3. The `/code-review` bar ran on the fixes, and its findings were dealt
+     with and reported on the PR.
+  4. CI is green at the head, and the head contains current main. A full
+     precommit exited 0 at that head, or at one whose only difference is a
+     clean merge of main. Rerun it if that merge needed a hand resolution
+     or touched a file the PR changes.
+  5. A plain `@coderabbitai review` on that head drew a rate-limit reply,
+     on record in the PR.
+  6. For permission, pay, privacy or migration code, the reviewer
+     responsible for that area cleared the final version.
+
+  *Case 2: a clean review that leaves a stale verdict.* All five hold:
+  1. CodeRabbit reviewed that head, or one whose only difference is a
+     clean merge of main, and raised nothing.
+  2. Every thread is answered and resolved.
+  3. Case 1's condition 3.
+  4. Case 1's condition 4.
+  5. Case 1's condition 6.
+
+  In case 2, wait a few minutes first: an approval held back after a clean
+  review often arrives by itself.
+
+  In both cases, post once and never retry. If no approval arrives within a
+  few minutes, stop and ask the maintainer. The merge still goes through
+  the gate above. Never merge as an admin, dismiss a review or change
+  branch protection to get past it. Record each use on the PR, naming the
+  case and the conditions it meets.
 
 ## Screenshots in the PR body
 
