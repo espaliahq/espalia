@@ -69,6 +69,26 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
 
   def event_store = Rails.configuration.event_store
 
+  # No command writes a move held across a withdrawal yet, so its write goes
+  # straight into the stream: the move, each unit's type change on its own
+  # day, and each one's type change back on the day the structure stood withdrawn.
+  def publish_move_held_across(unit_id, into:, on:, boundary_on:)
+    moved_by_id = @planner.person.id
+    retype = lambda do |id, from, to, day|
+      OrgGraph::Events::UnitKindChanged.new(data: { unit_id: id, level_id: to, previous_level_id: from, provider: "espalia",
+                                                    effective_on: day, kind_changed_by_id: moved_by_id })
+    end
+    events = [
+      OrgGraph::Events::UnitMoved.new(data: { unit_id:, parent_id: into, previous_parent_id: nil, provider: "espalia", effective_on: on,
+                                              moved_by_id:, conversion: { @squads => @pod }, structure_left_id: nil, structure_joined_id: into }),
+      *[ unit_id, @cards ].map { retype.(it, @squads, @pod, on) },
+      *[ unit_id, @cards ].map { retype.(it, @pod, @squads, boundary_on) }
+    ]
+    event_store.with_metadata(tenant_id: @tenant.id, correlation_id: SecureRandom.uuid_v7, timestamp: Time.now.utc) do
+      event_store.publish(events, stream_name: EventStreamNaming.org_structure_stream)
+    end
+  end
+
   should "read what the Org Graph learned from the base date on, and leave out what the baseline already held" do
     on(Time.utc(2026, 3, 1, 12)) { @org.change_title(@ada.id, "Senior Engineer", **ESPALIA, effective_on: "2026-03-01") }
     on(Time.utc(2026, 3, 2, 8)) { @org.change_title(@brook.id, "Senior Engineer", **ESPALIA, effective_on: "2026-03-02") }
@@ -305,6 +325,16 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
       assert_equal [ :moved_between_structures, @payments, nil, { "structure_unit_id" => @platform } ],
                    [ moved.change.kind, moved.change.unit_id, moved.change.before, moved.change.after ]
       assert_includes moved.outside, "before"
+    end
+
+    should "fold a type change a move holds across a withdrawal into the move, naming each unit once (#745)" do
+      on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => @squads }, effective_on: "2026-03-09") }
+      on(Time.utc(2026, 3, 10, 9)) { publish_move_held_across(@payments, into: @platform, on: "2026-03-05", boundary_on: "2026-03-09") }
+
+      report = drift
+      assert_equal [ [ :moved_between_structures, @payments, [ @cards, @payments ].sort ] ],
+                   report.changes.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids&.sort ] }
+      assert_equal Date.new(2026, 3, 5), report.changes.first.change.effective_on
     end
 
     should "say only that it crossed when the move was written before it named the structures" do
