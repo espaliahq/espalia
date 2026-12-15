@@ -77,6 +77,14 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
       assert_equal false, call[:leavings_held][:confirmable]
     end
 
+    should "mark a hold recorded with no people digest as one no admin can confirm" do
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40)
+      end
+
+      assert_equal false, call[:leavings_held][:confirmable]
+    end
+
     context "with a confirmation" do
       setup do
         ActsAsTenant.with_tenant(@tenant) do
@@ -123,6 +131,18 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
                        runs: [ { run: "run-1", began_at: "2026-12-03T02:00:00Z" } ],
                        message: Operations::Integrations::HrisSyncIssues::ATTEMPTED },
                      call[:last_leavings_confirmation])
+      end
+
+      should "show no other tenant's confirmation, pending or settled" do
+        other = create(:tenant)
+        ActsAsTenant.with_tenant(other) do
+          create(:hris_leavings_confirmation)
+          create(:hris_leavings_confirmation, outcome: "voided", settled_at: 1.minute.from_now)
+        end
+        ActsAsTenant.with_tenant(@tenant) { @confirmation.destroy! }
+
+        assert_nil call[:leavings_held][:confirmation]
+        assert_nil call[:last_leavings_confirmation]
       end
 
       should "say nothing was let through once one was voided" do

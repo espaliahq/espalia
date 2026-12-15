@@ -171,6 +171,9 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       assert_raises(ActsAsTenant::Errors::NoTenantSet) { HrisLeavingsConfirmation.void_pending! }
       assert_raises(ActsAsTenant::Errors::NoTenantSet) { @confirmation.record_attempt!(correlation_id: "run-1") }
       assert_raises(ActsAsTenant::Errors::NoTenantSet) { @confirmation.apply!(correlation_id: "run-1", counts: COUNTS) }
+      assert_raises(ActsAsTenant::Errors::NoTenantSet) { HrisLeavingsConfirmation.pending_one }
+      assert_raises(ActsAsTenant::Errors::NoTenantSet) { HrisLeavingsConfirmation.last_settled }
+      assert_raises(ActsAsTenant::Errors::NoTenantSet) { @confirmation.confirmed_by }
       assert_equal before, rows.call
     end
 
@@ -181,6 +184,34 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       HrisLeavingsConfirmation.void_pending!
 
       assert ActsAsTenant.without_tenant { @other.reload.pending? }
+    end
+
+    should "give neither the pending nor the settled confirmation of another tenant" do
+      assert_equal @confirmation, HrisLeavingsConfirmation.pending_one
+      assert_nil HrisLeavingsConfirmation.last_settled
+
+      ActsAsTenant.without_tenant { @other.update_columns(outcome: "voided", settled_at: 1.minute.from_now) }
+      @confirmation.update_columns(outcome: "voided", settled_at: Time.current)
+
+      assert_nil HrisLeavingsConfirmation.pending_one
+      assert_equal @confirmation, HrisLeavingsConfirmation.last_settled
+    end
+
+    should "name a confirmer who belongs to both tenants by this tenant's membership alone" do
+      user = create(:user)
+      here = create(:tenant_user, tenant: @tenant, user:, person: create(:person, tenant: @tenant, name: "Ada Here"))
+      ActsAsTenant.with_tenant(@other.tenant) do
+        create(:tenant_user, tenant: @other.tenant, user:, person: create(:person, tenant: @other.tenant, name: "Bea There"))
+      end
+      @confirmation.update_columns(confirmed_by_user_id: user.id)
+
+      assert_equal({ id: user.id, name: "Ada Here" }, @confirmation.confirmed_by)
+
+      here.destroy!
+      assert_equal({ id: user.id, name: Person::FORMER_MEMBER }, @confirmation.confirmed_by)
+      ActsAsTenant.with_tenant(@other.tenant) do
+        assert_raises(HrisLeavingsConfirmation::WrongTenant) { @confirmation.confirmed_by }
+      end
     end
 
     should "refuse to record an attempt on, or apply, another tenant's row" do

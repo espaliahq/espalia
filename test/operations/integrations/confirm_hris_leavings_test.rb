@@ -24,7 +24,8 @@ class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCas
     ActsAsTenant.with_tenant(@tenant) do
       Operations::Integrations::ConfirmHrisLeavings.call(
         context: AuthorizationContext.new(user:, tenant_user:, person: tenant_user&.person),
-        params: { hold_id: @hold.id, confirm_would_leave: 7, confirm_employed: 40 }.merge(params)
+        params: { hold_id: @hold.id, confirm_would_leave: 7, confirm_employed: 40, confirm_missing: 4, confirm_inactive: 3,
+                  confirm_first_seen_on: "2026-12-01" }.merge(params)
       )
     end
   end
@@ -38,8 +39,8 @@ class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCas
     assert_no_enqueued_jobs only: HrisSyncJob
   end
 
-  should "be a write an admin approves in the app" do
-    assert_equal :write, Operations::Integrations::ConfirmHrisLeavings.category
+  should "be a destructive change an admin approves in the app" do
+    assert_equal :destructive, Operations::Integrations::ConfirmHrisLeavings.category
     assert_equal :in_app, Operations::Integrations::ConfirmHrisLeavings.approval
   end
 
@@ -64,7 +65,10 @@ class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCas
     first = call
     clear_enqueued_jobs
 
-    assert_equal first, call
+    repeat = call
+    assert_equal first[:confirmation], repeat[:confirmation]
+    assert_equal "already_confirmed", repeat[:sync]
+    assert_equal Operations::Integrations::ConfirmHrisLeavings::ALREADY_CONFIRMED, repeat[:message]
     assert_equal 1, confirmations.size
     assert_no_enqueued_jobs only: HrisSyncJob
   end
@@ -109,8 +113,28 @@ class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCas
     assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(confirm_would_leave: 8) }
   end
 
+  should "refuse a split of missing and inactive that is not the hold's, even with the same totals" do
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(confirm_missing: 3, confirm_inactive: 4) }
+  end
+
+  should "refuse a first day that is not the hold's, which tells a new hold from an old one in the same row" do
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(confirm_first_seen_on: "2026-11-30") }
+  end
+
   should "refuse a hold id that is not the hold's" do
     assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(hold_id: SecureRandom.uuid_v7) }
+  end
+
+  should "never lock or confirm another tenant's hold" do
+    other = create(:tenant)
+    elsewhere = ActsAsTenant.with_tenant(other) do
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                         people_digest: DIGEST, today: Date.new(2026, 12, 1))
+    end
+    ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.clear_leavings_held }
+
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::NOTHING_HELD) { call(hold_id: elsewhere.id) }
+    assert ActsAsTenant.without_tenant { HrisLeavingsConfirmation.none? }
   end
 
   should "refuse when nothing is held" do
@@ -125,7 +149,18 @@ class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCas
                                                  returned_nobody: true)
     end
 
-    assert_refused(Operations::Integrations::ConfirmHrisLeavings::RETURNED_NOBODY) { call(confirm_employed: 7) }
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::RETURNED_NOBODY) { call(confirm_employed: 7, confirm_missing: 7, confirm_inactive: 0) }
+  end
+
+  should "refuse a hold recorded with no people digest, which no confirmation could be checked against" do
+    ActsAsTenant.with_tenant(@tenant) do
+      @hold = HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                                 today: Date.new(2026, 12, 1))
+    end
+
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::RECORDED_BEFORE) { call }
+    assert_equal "This hold was recorded before it could be confirmed; the next sync will record it again.",
+                 Operations::Integrations::ConfirmHrisLeavings::RECORDED_BEFORE
   end
 
   should "refuse while the HRIS sync is not configured" do

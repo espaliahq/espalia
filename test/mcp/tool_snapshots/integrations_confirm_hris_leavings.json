@@ -1,6 +1,6 @@
 {
   "name": "integrations_confirm_hris_leavings",
-  "description": "Let the leavings one held HRIS sync would write through the absence brake, once. Read integrations_hris_sync_issues first. Pass its leavings_held hold_id, would_leave and employed. A hold that has changed since is refused, as is one the HRIS returned nobody for. The next sync marks those people as left: they lose sign-in and MCP access, are withdrawn from cycles and unassigned from frameworks, and their team memberships end. Asking again for the same hold returns the confirmation already given. Admins only.",
+  "description": "Let the leavings one held HRIS sync would write through the absence brake, once. Read integrations_hris_sync_issues first. Pass its leavings_held hold_id, would_leave, employed, missing, inactive and first_seen_on. A hold whose counts or first day have changed since is refused, as is one the HRIS returned nobody for or one recorded before it could be confirmed. The next sync marks those people as left: they lose sign-in and MCP access, are withdrawn from cycles and unassigned from frameworks, and their team memberships end. Asking again for the same hold returns the confirmation already given and queues no new sync. Admins only.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -14,18 +14,31 @@
       },
       "confirm_employed": {
         "type": "integer"
+      },
+      "confirm_missing": {
+        "type": "integer"
+      },
+      "confirm_inactive": {
+        "type": "integer"
+      },
+      "confirm_first_seen_on": {
+        "type": "string",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
       }
     },
     "required": [
       "hold_id",
       "confirm_would_leave",
-      "confirm_employed"
+      "confirm_employed",
+      "confirm_missing",
+      "confirm_inactive",
+      "confirm_first_seen_on"
     ],
     "additionalProperties": false
   },
   "annotations": {
     "readOnlyHint": false,
-    "destructiveHint": false,
+    "destructiveHint": true,
     "idempotentHint": false
   },
   "approval": "in_app"

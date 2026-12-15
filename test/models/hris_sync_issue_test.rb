@@ -209,6 +209,12 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_not HrisSyncIssue.leavings_held.returned_nobody?
     end
 
+    should "let only a hold with a people digest, from a response that held someone, be confirmed" do
+      assert record_held(people_digest: "a" * 64).confirmable?
+      assert_not record_held.confirmable?
+      assert_not record_held(people_digest: "a" * 64, returned_nobody: true).confirmable?
+    end
+
     should "keep the people digest beside the counts, read only through held_people_digest" do
       record_held(people_digest: "a" * 64)
 

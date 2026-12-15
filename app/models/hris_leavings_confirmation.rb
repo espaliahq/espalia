@@ -102,17 +102,28 @@ class HrisLeavingsConfirmation < ApplicationRecord
     pending.where(tenant:).update_all(outcome:, settled_at: now, settled_counts: counts, updated_at: now)
   end
 
-  # The latest confirmation that is no longer pending.
+  # The current tenant's pending confirmation.
   #
   # @return [HrisLeavingsConfirmation, nil]
-  def self.last_settled = where.not(outcome: "pending").order(settled_at: :desc, id: :desc).first
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.pending_one = pending.find_by(tenant: Tenant.current!)
+
+  # The current tenant's latest confirmation that is no longer pending.
+  #
+  # @return [HrisLeavingsConfirmation, nil]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.last_settled
+    where(tenant: Tenant.current!).where.not(outcome: "pending").order(settled_at: :desc, id: :desc).first
+  end
 
   # Who gave it, as a reader names them. A confirmer with no membership left
   # here, or one forgotten, is {Person::FORMER_MEMBER}, and keeps their id.
   #
   # @return [Hash{Symbol => String}] id and name
+  # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
   def confirmed_by
-    membership = TenantUser.find_by(user_id: confirmed_by_user_id)
+    ensure_current_tenant!
+    membership = TenantUser.find_by(tenant_id:, user_id: confirmed_by_user_id)
     person = membership.person if membership && membership.forgotten_at.nil?
     { id: confirmed_by_user_id, name: person && !person.forgotten? ? person.name : Person::FORMER_MEMBER }
   end

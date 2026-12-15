@@ -32,7 +32,8 @@ class HrisLeavingsConfirmationApprovalTest < ActionDispatch::IntegrationTest
     post mcp_server_path,
          params: { jsonrpc: "2.0", id: 1, method: "tools/call",
                    params: { name: "integrations_confirm_hris_leavings",
-                             arguments: { hold_id: @hold.id, confirm_would_leave: 7, confirm_employed: 40 } } }.to_json,
+                             arguments: { hold_id: @hold.id, confirm_would_leave: 7, confirm_employed: 40, confirm_missing: 4,
+                                          confirm_inactive: 3, confirm_first_seen_on: @hold.first_seen_on.iso8601 } } }.to_json,
          headers: { "Content-Type" => "application/json", "Authorization" => "Bearer #{token.token}" }
     Mcp::PendingApproval.find(JSON.parse(response.body).dig("result", "meta", "approvalId"))
   end

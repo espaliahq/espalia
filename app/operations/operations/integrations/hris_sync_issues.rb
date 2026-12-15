@@ -20,7 +20,8 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "held or the HRIS returned nobody. Then it holds the counts alone (would_leave, missing, " \
               "inactive, employed), with no one's name. It also holds the days it first and last held, " \
               "and a message for the admin. hold_id names the hold, for integrations_confirm_hris_leavings. " \
-              "confirmable is false when the HRIS returned nobody: no admin can let that hold through. " \
+              "confirmable is false when the HRIS returned nobody, or the hold was recorded before it " \
+              "could be confirmed: no admin can let that hold through. " \
               "confirmation is null until an admin lets the hold through. Then it holds when, and who, " \
               "by id and name, until a sync settles it. last_leavings_confirmation is the latest one a " \
               "sync settled, with its outcome. applied gives the run and the counts it let through. " \
@@ -71,8 +72,8 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
       first_seen_on: issue.first_seen_on.iso8601,
       last_seen_on: issue.last_seen_on.iso8601,
       message: issue.leavings_held_message,
-      confirmable: !issue.returned_nobody?,
-      confirmation: HrisLeavingsConfirmation.pending.first&.then { confirmation_payload(it) }
+      confirmable: issue.confirmable?,
+      confirmation: HrisLeavingsConfirmation.pending_one&.then { confirmation_payload(it) }
     )
   end
 

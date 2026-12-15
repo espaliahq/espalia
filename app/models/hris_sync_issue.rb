@@ -181,6 +181,13 @@ class HrisSyncIssue < ApplicationRecord
   # @return [Boolean] whether a leavings_held issue came from a response that held nobody
   def returned_nobody? = counts["returned_nobody"] == true
 
+  # Whether an admin could let a leavings_held issue through. A response
+  # that held nobody can't be, and nor can a hold recorded with no people
+  # digest, as no confirmation could be checked against the people it held.
+  #
+  # @return [Boolean]
+  def confirmable? = !returned_nobody? && held_people_digest.present?
+
   # What a leavings_held issue tells an admin: what the brake held, who keeps
   # access while it holds, and what to do.
   #
