@@ -269,7 +269,7 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         get tenant_integration_path("hris")
 
         assert_select "#leavings-held p.font-semibold", text: "Leavings are being held back"
-        assert_select "#leavings-held", text: /couldn't write all of them|confirmed people as left/, count: 0
+        assert_select "#leavings-held", text: /couldn't write all of them|confirmed (?:person|people) as left/, count: 0
         assert_select "#confirm-leavings button[type=submit]", text: "Mark 6 people as left"
       end
 
@@ -286,7 +286,7 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
 
         get tenant_integration_path("hris")
 
-        assert_select "#leavings-held", text: /couldn't write all of them|confirmed people as left/, count: 0
+        assert_select "#leavings-held", text: /couldn't write all of them|confirmed (?:person|people) as left/, count: 0
       end
 
       should "offer no confirmation for a hold recorded before it could be confirmed" do

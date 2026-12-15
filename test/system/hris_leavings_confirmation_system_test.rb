@@ -29,7 +29,10 @@ class HrisLeavingsConfirmationSystemTest < ApplicationSystemTestCase
 
       should "spell out what letting the leavings through takes away, then show who confirmed it" do
         visit tenant_integration_path("hris")
-        within("#leavings-held") { click_button "Let these leavings through" }
+        within("#leavings-held") do
+          assert_text "Leavings are being held back"
+          click_button "Let these leavings through"
+        end
 
         within("#confirm-leavings") do
           assert_text "7 people will be marked as left."
@@ -63,6 +66,7 @@ class HrisLeavingsConfirmationSystemTest < ApplicationSystemTestCase
 
         within("#leavings-held") do
           assert_text "Some leavings are still held"
+          assert_text(/Since \d+ \w+ \d{4}, HRIS syncs have held back leavings:/)
           assert_text "A sync let them through and couldn't write all of them."
           assert_text "The sync on 3 Dec 2026 marked 5 of the 7 confirmed people as left."
           assert_text "The next sync weighs the rest again, and they can be confirmed then."
