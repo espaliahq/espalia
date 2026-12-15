@@ -16,10 +16,12 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "hand, when their login couldn't change with it, by id and name, with the days it was " \
               "first and last seen. That login can't sign in by its address until an operator settles " \
               "it. leavings_held is null unless the HRIS sync is configured. When it is, leavings_held " \
-              "holds something only if the last sync held back every leaving, because the absence brake " \
-              "held or the HRIS returned nobody. Then it holds the counts alone (would_leave, missing, " \
-              "inactive, employed), with no one's name. It also holds the days it first and last held, " \
-              "and a message for the admin. sync_refused is separate. It is null unless the sync is " \
+              "holds something while a hold is outstanding: a sync held back every leaving, because the " \
+              "absence brake held or the HRIS returned nobody, and no sync has cleared it since. A sync " \
+              "clears it when it has no leavings to hold back. One that runs during an Org Graph rebuild " \
+              "can leave it in place. It holds the counts alone (would_leave, missing, inactive, " \
+              "employed), with no one's name. It also holds first_seen_on, the day a sync first held, " \
+              "last_seen_on, the last day a sync held, and a message for the admin. sync_refused is separate. It is null unless the sync is " \
               "refused for this organisation. Then it holds why, and the runbooks that turn it back on, " \
               "in order. Admins only."
   category :read
