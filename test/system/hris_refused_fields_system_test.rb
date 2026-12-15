@@ -20,7 +20,7 @@ class HrisRefusedFieldsSystemTest < ApplicationSystemTestCase
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
     context "at #{viewport}" do
       setup do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(@admin_user)
         visit tenant_integration_path("hris")
       end
@@ -47,7 +47,7 @@ class HrisRefusedFieldsSystemTest < ApplicationSystemTestCase
   end
 
   should "show the first seen day on a desktop's table" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@admin_user)
     visit tenant_integration_path("hris")
 
@@ -58,7 +58,7 @@ class HrisRefusedFieldsSystemTest < ApplicationSystemTestCase
   end
 
   should "keep the first seen day off a phone's table" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     sign_in_as(@admin_user)
     visit tenant_integration_path("hris")
 

@@ -227,7 +227,7 @@ class FrameworkExplorerSystemTest < ApplicationSystemTestCase
       # Short viewport forces the matrix to overflow vertically even with one
       # capability row — expanding it adds illustration rows so there is
       # definitely something to scroll past.
-      page.driver.browser.manage.window.resize_to(1400, 500)
+      resize_page_to(1400, 500)
       visit framework_path(@framework_id, roles: [ @pd_role_id ])
 
       expand_matrix_row("tr[data-matrix-target='row']")
@@ -261,7 +261,7 @@ class FrameworkExplorerSystemTest < ApplicationSystemTestCase
 
   context "responsive behaviour" do
     should "show role tree inline on desktop and toggle it" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit framework_path(@framework_id)
 
       assert_selector "[data-framework-explorer-target='rolePane']", visible: true
@@ -291,7 +291,7 @@ class FrameworkExplorerSystemTest < ApplicationSystemTestCase
     end
 
     should "hide role tree on mobile and show it via toggle button" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit framework_path(@framework_id)
 
       # Wait for Stimulus to connect before interacting
@@ -310,7 +310,7 @@ class FrameworkExplorerSystemTest < ApplicationSystemTestCase
     end
 
     should "close mobile role tree overlay when clicking outside" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit framework_path(@framework_id)
 
       # Wait for Stimulus to connect before interacting
@@ -336,7 +336,7 @@ class FrameworkExplorerSystemTest < ApplicationSystemTestCase
 
   context "text filter" do
     should "narrow the matrix to matching capabilities on desktop" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit framework_path(@framework_id)
       assert_text "Strategic Thinking"
       assert_text "Stakeholder Management"
@@ -353,7 +353,7 @@ class FrameworkExplorerSystemTest < ApplicationSystemTestCase
     end
 
     should "show a no-matches state with escape links when nothing matches" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit framework_path(@framework_id)
       assert_text "Strategic Thinking"
       wait_for_stimulus "framework-search"
@@ -367,7 +367,7 @@ class FrameworkExplorerSystemTest < ApplicationSystemTestCase
     end
 
     should "restore the full matrix when the filter is cleared" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit framework_path(@framework_id)
       wait_for_stimulus "framework-search"
 
@@ -384,7 +384,7 @@ class FrameworkExplorerSystemTest < ApplicationSystemTestCase
     end
 
     should "compose with the role filter, preserving role scope" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit framework_path(@framework_id, roles: [ @pd_role_id ])
       assert_selector "th", text: "Associate Product Designer"
       wait_for_stimulus "framework-search"
@@ -400,7 +400,7 @@ class FrameworkExplorerSystemTest < ApplicationSystemTestCase
     end
 
     should "narrow the matrix on mobile" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit framework_path(@framework_id)
       assert_text "Strategic Thinking"
       wait_for_stimulus "framework-search"

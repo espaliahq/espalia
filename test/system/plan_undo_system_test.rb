@@ -47,7 +47,7 @@ class PlanUndoSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     context "on a #{label}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "undo the latest change, after which the cost strip, the map and the Changes tab agree, then redo it" do
         sign_in_as(@planner.user)
@@ -149,7 +149,7 @@ class PlanUndoSystemTest < ApplicationSystemTestCase
       [ map_plan_path(@plan_id, scenario: @year, panel:), changes_plan_path(@plan_id, scenario: @year, panel:) ]
     end
     [ MOBILE_SIZE, [ 1024, 900 ], [ 1280, 900 ] ].product(paths).each do |(width, height), path|
-      page.driver.browser.manage.window.resize_to(width, height)
+      resize_page_to(width, height)
       visit path
       assert_selector "#{REDO}[aria-label='Redo: Bo Quill · Level']"
       assert_selector "#{UNDO}[aria-label='Undo: Position']"

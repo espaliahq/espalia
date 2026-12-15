@@ -14,7 +14,7 @@ class TenantAdminShellSystemTest < ApplicationSystemTestCase
       FactoryBot.create(:tenant_user, tenant: @tenant, user: @admin_user, role: :admin)
     end
 
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
   end
 
   should "render the dashboard with a tile per section for admins" do

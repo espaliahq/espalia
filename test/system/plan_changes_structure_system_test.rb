@@ -40,7 +40,7 @@ class PlanChangesStructureSystemTest < ApplicationSystemTestCase
   end
 
   context "on a desktop" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "read a declaration as one row, naming the unit to a plan that covers it" do
       sign_in_as(@admin.user)
@@ -65,7 +65,7 @@ class PlanChangesStructureSystemTest < ApplicationSystemTestCase
   end
 
   context "on a phone" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "read a declaration as one row that fits" do
       sign_in_as(@admin.user)
