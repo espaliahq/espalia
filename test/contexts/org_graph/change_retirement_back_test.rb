@@ -1013,6 +1013,34 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
                                  "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
     end
 
+    should "refuse a retirement whose member is still away on a day a corrected return left behind a later leaving" do
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        @people.leave(@ada.id, provider: "espalia", effective_on: (@retired_on + 5).iso8601)
+        @people.return_to_work(@ada.id, provider: "espalia", effective_on: (@retired_on + 7).iso8601)
+        @people.return_to_work(@ada.id, provider: "espalia", effective_on: (@retired_on + 1).iso8601)
+        @people.leave(@ada.id, provider: "espalia", effective_on: (@retired_on + 9).iso8601)
+        @people.return_to_work(@ada.id, provider: "espalia", effective_on: (@retired_on + 10).iso8601)
+      end
+
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
+    should "refuse a retirement whose member was placed before starting, then left and came back later than the day after it" do
+      hire = as_tenant { create(:person, tenant: @tenant) }
+      as_tenant do
+        @people.record_person(hire.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "pending")
+        @people.set_membership(hire.id, @checkout, provider: "espalia", effective_on: @start.iso8601, allocation: 0.5)
+      end
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        @people.leave(hire.id, provider: "espalia", effective_on: (@retired_on + 1).iso8601)
+        @people.return_to_work(hire.id, provider: "espalia", effective_on: (@retired_on + 2).iso8601)
+      end
+
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
     should "name the change, not the retirement, for someone it took out of a unit that stayed live and who has since left" do
       platform = create_unit("Platform", @tribe)
       lin = as_tenant { create(:person, tenant: @tenant) }
