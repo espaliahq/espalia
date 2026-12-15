@@ -48,6 +48,26 @@ class HrisLeavingsConfirmationSystemTest < ApplicationSystemTestCase
         end
         assert_no_sideways_overflow
       end
+
+      should "say a confirmed sync marked only some of the people as left, and offer the rest again" do
+        ActsAsTenant.with_tenant(@tenant) do
+          hold = HrisSyncIssue.leavings_held
+          confirmation, = HrisLeavingsConfirmation.confirm!(hold, user_id: @admin_user.id)
+          confirmation.record_attempt!(correlation_id: "run-1")
+          travel_to(Time.zone.parse("2026-12-03 10:00")) do
+            confirmation.fall_short!(correlation_id: "run-1", counts: hold.counts.merge("would_leave" => 5, "missing" => 2))
+          end
+        end
+
+        visit tenant_integration_path("hris")
+
+        within("#leavings-held") do
+          assert_text "A sync on 3 Dec 2026 marked 5 of the 7 confirmed people as left and couldn't write the rest. " \
+                      "The next sync weighs them again."
+          assert_button "Let these leavings through"
+        end
+        assert_no_sideways_overflow
+      end
     end
   end
 end
