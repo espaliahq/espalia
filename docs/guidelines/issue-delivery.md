@@ -180,7 +180,8 @@ Two of them close review threads, and they are not the same thing.
   requested" verdict standing. `approve` lifts the verdict and nothing else,
   so use it only once every thread is already resolved. It approves without
   reviewing, so each condition below must hold at the head to be merged,
-  directly or through the carry-forward below. Post it as a top-level comment with nothing else in it.
+  directly or through the carry-forward below. Post it as a top-level
+  comment with nothing else in it.
 
   A clean merge of main, one that needed no hand resolution and touched no
   file the PR changes, carries forward the CodeRabbit review, the
