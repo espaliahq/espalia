@@ -984,6 +984,23 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal [ @ada.id, @grace.id, hire.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
     end
 
+    should "bring back a member who was placed before starting, joined after the retirement and had their start corrected to before it" do
+      hire = as_tenant { create(:person, tenant: @tenant) }
+      as_tenant do
+        @people.record_person(hire.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "pending")
+        @people.set_membership(hire.id, @checkout, provider: "espalia", effective_on: @start.iso8601, allocation: 0.5)
+      end
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        @people.join(hire.id, provider: "espalia", effective_on: @retired_on + 5)
+        OrgGraph::Repository.new.with_person(hire.id) { it.change_start_date(@start, provider: "espalia") }
+      end
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+
+      assert_equal [ @ada.id, @grace.id, hire.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+    end
+
     should "refuse a retirement whose member was first recorded as employed with a start two days after it" do
       hire = as_tenant { create(:person, tenant: @tenant) }
       as_tenant do
