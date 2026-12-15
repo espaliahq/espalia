@@ -157,6 +157,21 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
                      call[:last_leavings_confirmation])
       end
 
+      should "give the run and the counts it wrote, and say it could not write the rest, once it fell short" do
+        ActsAsTenant.with_tenant(@tenant) do
+          travel_to(Time.zone.parse("2026-12-03 02:00")) do
+            @confirmation.record_attempt!(correlation_id: "run-1")
+            @confirmation.fall_short!(correlation_id: "run-1", counts: { "would_leave" => 5, "missing" => 5, "inactive" => 0, "employed" => 12 })
+          end
+        end
+
+        assert_equal({ outcome: "attempted", confirmed_at: "2026-12-02T09:00:00Z",
+                       confirmed_by: { id: @admin.user_id, name: "Ada Admin" }, settled_at: "2026-12-03T02:00:00Z",
+                       run: "run-1", counts: { would_leave: 5, missing: 5, inactive: 0, employed: 12 },
+                       message: Operations::Integrations::HrisSyncIssues::FELL_SHORT },
+                     call[:last_leavings_confirmation])
+      end
+
       should "show no other tenant's confirmation, pending or settled" do
         other = create(:tenant)
         ActsAsTenant.with_tenant(other) do

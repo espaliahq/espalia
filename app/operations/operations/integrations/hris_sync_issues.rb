@@ -33,7 +33,8 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "by id and name, until a sync settles it. last_leavings_confirmation is the latest one a " \
               "sync settled, with its outcome. applied gives the run and the counts it let through. " \
               "attempted gives the runs that began, and says some or all of the leavings may have been " \
-              "written. voided says nothing was let through. sync_refused is null unless the sync is off " \
+              "written; when a run finished but could not write every leaving, it gives that run and the " \
+              "counts it wrote instead. voided says nothing was let through. sync_refused is null unless the sync is off " \
               "for this organisation; then it holds why, and the runbooks that turn it back on, in order. " \
               "Admins only."
   category :read
@@ -41,6 +42,8 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
 
   ATTEMPTED = "A sync began letting these leavings through and did not finish, " \
               "so some or all of them may have been written."
+  FELL_SHORT = "A sync let these leavings through and could not write all of them. counts gives the ones it wrote; " \
+               "the next sync weighs the rest again."
   VOIDED = "The hold changed or cleared before a sync used this confirmation, so nothing was let through."
 
   def policy_check
@@ -100,13 +103,19 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
   def outcome_payload(confirmation)
     case confirmation.outcome
     when "applied"
-      { run: confirmation.settled_correlation_id, counts: confirmation.settled_counts.symbolize_keys }
+      settled_run(confirmation)
     when "attempted"
+      return settled_run(confirmation).merge(message: FELL_SHORT) if confirmation.fell_short?
+
       { runs: confirmation.attempts.map { { run: it["correlation_id"], began_at: Time.zone.parse(it["at"]).utc.iso8601 } },
         message: ATTEMPTED }
     else
       { message: VOIDED }
     end
+  end
+
+  def settled_run(confirmation)
+    { run: confirmation.settled_correlation_id, counts: confirmation.settled_counts.symbolize_keys }
   end
 
   def sign_in_payload(row)

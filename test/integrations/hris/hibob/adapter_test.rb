@@ -1762,6 +1762,25 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       end
     end
 
+    should "settle a confirmation attempted with what it wrote, never applied, when one of its leavings is refused" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      refused = ActsAsTenant.with_tenant(@tenant) { Person.find_by(external_id: "syn-9").id }
+      adapter = build_adapter(@staff.first(4))
+
+      result = refusing_absence_of(refused) { adapter.sync_people }
+
+      assert_equal [ refused ], result[:errors].pluck(:person_id)
+      confirmation.reload
+      assert_equal "attempted", confirmation.outcome
+      assert_equal({ "would_leave" => 5, "missing" => 5, "inactive" => 0, "employed" => 10 }, confirmation.settled_counts)
+      assert_equal adapter.instance_variable_get(:@sync_correlation_id), confirmation.settled_correlation_id
+      ActsAsTenant.with_tenant(@tenant) do
+        assert HrisSyncIssue.leavings_held, "the leaving it couldn't write stays held"
+        assert_equal 5, Person.where(status: "active").count
+      end
+    end
+
     should "hold, and write no leaving, when the confirmation is voided before the run records its attempt" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings
@@ -2287,6 +2306,20 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
   end
 
   # Runs the block with the Org Graph refusing one person's absence.
+  def refusing_absence_of(person_id, &)
+    real_new = OrgGraph::CommandHandler.method(:new)
+    refusing = lambda do |**args|
+      real_new.call(**args).tap do |handler|
+        handler.define_singleton_method(:record_absence) do |id, **options|
+          raise "refused" if id == person_id
+
+          super(id, **options)
+        end
+      end
+    end
+    OrgGraph::CommandHandler.stub(:new, refusing, &)
+  end
+
   # An admin's confirmation of the tenant's held leavings, as the hold reads.
   def confirm_held_leavings
     ActsAsTenant.with_tenant(@tenant) do

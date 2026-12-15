@@ -222,6 +222,21 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         assert_select "#confirm-leavings", count: 0
       end
 
+      should "say a confirmed sync marked only some of the people as left" do
+        ActsAsTenant.with_tenant(@tenant) do
+          ada = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant, name: "Ada Admin"))
+          confirmation, = HrisLeavingsConfirmation.confirm!(@hold, user_id: ada.user_id)
+          confirmation.record_attempt!(correlation_id: "run-1")
+          travel_to(Time.zone.parse("2026-12-03 10:00")) do
+            confirmation.fall_short!(correlation_id: "run-1", counts: @hold.counts.merge("would_leave" => 5, "missing" => 2))
+          end
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held", text: /A sync on 3 Dec 2026 marked 5 of the 7 confirmed people as left and couldn't write the rest\. The next sync weighs them again\./
+      end
+
       should "offer no confirmation for a hold recorded before it could be confirmed" do
         ActsAsTenant.with_tenant(@tenant) do
           HrisSyncIssue.clear_leavings_held

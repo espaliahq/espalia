@@ -33,6 +33,11 @@ class HrisLeavingsConfirmation < ApplicationRecord
 
   OUTCOMES.each { |name| define_method(:"#{name}?") { outcome == name } }
 
+  # Whether a run finished letting it through but couldn't write every leaving.
+  #
+  # @return [Boolean]
+  def fell_short? = attempted? && settled_correlation_id.present?
+
   # A keyed digest of the people a hold counts. It names no one, and needs no
   # credential beyond the app's own key, so the brake never waits on one.
   #
@@ -160,6 +165,24 @@ class HrisLeavingsConfirmation < ApplicationRecord
 
       update!(outcome: "applied", settled_at: Time.current, settled_counts: counts, settled_correlation_id: correlation_id)
       HrisSyncIssue.clear_leavings_held
+      true
+    end
+  end
+
+  # Marks it attempted when its run wrote fewer leavings than it let through,
+  # with the counts it wrote. The hold stays for the next sync to weigh again.
+  #
+  # @param correlation_id [String] the run's
+  # @param counts [Hash{String => Integer}] what the run wrote
+  # @return [Boolean] whether it was settled
+  # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
+  def fall_short!(correlation_id:, counts:)
+    ensure_current_tenant!
+    transaction do
+      lock!
+      next false unless pending?
+
+      update!(outcome: "attempted", settled_at: Time.current, settled_counts: counts, settled_correlation_id: correlation_id)
       true
     end
   end

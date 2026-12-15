@@ -198,7 +198,7 @@ class Hris::BaseAdapter
 
     counts = { would_leave: vanished + inactive, missing: vanished, inactive:, employed: of }
     people_digest = HrisLeavingsConfirmation.people_digest(tenant, provider_name, vanished_ids + turning_inactive.map(&:id))
-    return false if let_confirmed_leavings_through?(counts, people_digest)
+    return false if let_confirmed_leavings_through?(counts, people_digest, missing: vanished_ids, inactive: turning_inactive.map(&:id))
 
     HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, people_digest:)
     message = "#{vanished + inactive} of #{of} employed people would leave at once (#{vanished} missing from " \
@@ -216,7 +216,7 @@ class Hris::BaseAdapter
   # so a run that fails partway can let through fewer leavings, never more.
   # A sync that can't write the Org Graph leaves a matching confirmation for
   # one that can, but still voids one this hold no longer matches.
-  def let_confirmed_leavings_through?(counts, people_digest)
+  def let_confirmed_leavings_through?(counts, people_digest, missing:, inactive:)
     confirmation = HrisLeavingsConfirmation.transaction do
       taken = HrisLeavingsConfirmation.take_for(hold_id: HrisSyncIssue.leavings_held&.id, provider: provider_name, counts:,
                                                 people_digest:)
@@ -227,17 +227,31 @@ class Hris::BaseAdapter
     return false unless confirmation
 
     Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: confirmation #{confirmation.id} lets #{counts[:would_leave]} leavings through")
-    @confirmed_leavings = [ confirmation, counts.stringify_keys ]
+    @confirmed_leavings = [ confirmation, counts.stringify_keys, { missing:, inactive: } ]
     true
   end
 
   # Settles the confirmation this run let through, once its last pass has
-  # written: applied with the run's correlation id and counts, and the hold cleared.
+  # written: applied, and the hold cleared, when every leaving it let through
+  # was written; attempted with the counts it wrote when any was refused.
   #
   # @return [void]
   def apply_confirmed_leavings
-    confirmation, counts = @confirmed_leavings
-    confirmation&.apply!(correlation_id: sync_correlation_id, counts:)
+    confirmation, counts, people = @confirmed_leavings
+    return unless confirmation
+
+    written = written_leavings(counts, people)
+    if written == counts
+      confirmation.apply!(correlation_id: sync_correlation_id, counts:)
+    else
+      confirmation.fall_short!(correlation_id: sync_correlation_id, counts: written)
+    end
+  end
+
+  def written_leavings(counts, people)
+    still_employed = Person.where(id: people.values.flatten, status: "active").pluck(:id).to_set
+    missing, inactive = people.values_at(:missing, :inactive).map { |ids| ids.count { |id| !still_employed.include?(id) } }
+    counts.merge("would_leave" => missing + inactive, "missing" => missing, "inactive" => inactive)
   end
 
   def sync_correlation_id

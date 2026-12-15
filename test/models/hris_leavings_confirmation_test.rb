@@ -146,6 +146,32 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
     end
   end
 
+  context "#fall_short!" do
+    setup do
+      @written = COUNTS.merge("would_leave" => 5, "missing" => 5)
+      @hold = HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 7, inactive: 0, employed: 12)
+      @confirmation.update_columns(hold_id: @hold.id)
+      @confirmation.record_attempt!(correlation_id: "run-1")
+    end
+
+    should "settle it attempted with the run and the counts it wrote, never applied, and keep the hold" do
+      assert @confirmation.fall_short!(correlation_id: "run-1", counts: @written)
+
+      @confirmation.reload
+      assert @confirmation.attempted?
+      assert_equal [ "run-1", @written ], [ @confirmation.settled_correlation_id, @confirmation.settled_counts ]
+      assert @confirmation.settled_at
+      assert HrisSyncIssue.leavings_held
+    end
+
+    should "change nothing once it is no longer pending" do
+      HrisLeavingsConfirmation.void_pending!
+
+      assert_not @confirmation.fall_short!(correlation_id: "run-1", counts: @written)
+      assert_nil @confirmation.reload.settled_correlation_id
+    end
+  end
+
   context ".void_pending!" do
     should "void only the pending confirmation, recording what voided it" do
       HrisLeavingsConfirmation.void_pending!(counts: COUNTS)
