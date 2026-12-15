@@ -152,7 +152,7 @@ class Views::Integrations::HrisView < Views::Base
   def leavings_held_alert
     return unless @leavings_held
 
-    title = @leavings_held.shortfall_of ? "Some leavings are still held" : "Nobody is being marked as left"
+    title = @leavings_held.shortfall_of ? "Some leavings are still held" : "Leavings are being held back"
     render(Components::Kit::Alert.new(tone: :warning, id: "leavings-held", title:)) do |alert|
       plain @leavings_held.leavings_held_message
       p(class: "mt-2") { leavings_shortfall_text } if @leavings_shortfall

@@ -268,6 +268,7 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
 
         get tenant_integration_path("hris")
 
+        assert_select "#leavings-held p.font-semibold", text: "Leavings are being held back"
         assert_select "#leavings-held", text: /couldn't write the rest/, count: 0
         assert_select "#confirm-leavings button[type=submit]", text: "Mark 6 people as left"
       end
