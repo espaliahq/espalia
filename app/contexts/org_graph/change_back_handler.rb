@@ -284,11 +284,12 @@ class OrgGraph::ChangeBackHandler
       raise "#{entry.event_type.titleize} for #{unit_name(unit_for(entry.unit_id))} came in the same change " \
             "and can't be changed back, so neither can the retirement"
     end
-    ensure_retirements_return!(retirements)
+    moves = alongside(entries, retirements).select { it.event_type == "UnitMoved" && !retired_since(it, retirements) }
+    ensure_retirements_return!(retirements, moves)
   end
 
   # Tries the write's own checks on a structure loaded for this alone; the trial is never stored.
-  def ensure_retirements_return!(retirements)
+  def ensure_retirements_return!(retirements, moves)
     trial = @repository.load_structure
     retirements.sort_by { depth(unit_for(it.unit_id)) }.each do |retirement|
       next unless unit_for(retirement.unit_id)&.held_by_espalia?
@@ -297,6 +298,9 @@ class OrgGraph::ChangeBackHandler
       structure = withdrawal ? { levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id } : {}
       trial.change_retirement_back(retirement.unit_id, effective_on: retirement.effective_on.to_s,
                                                        changed_back_id: retirement.event_id, **structure)
+    end
+    moves.each do |move|
+      trial.move_unit(move.unit_id, move.before["parent_id"], effective_on: move.effective_on.to_s, changed_back_id: move.event_id)
     end
   rescue StandardError => e
     raise e.message if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)

@@ -1346,6 +1346,26 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal @payments, as_tenant { OrgUnit.find(@checkout).parent_id }
     end
 
+    should "refuse on the page, as the write does, a request whose unit it moved may no longer sit beneath its old parent" do
+      hub_level = SecureRandom.uuid_v7
+      as_tenant do
+        @system.add_level(hub_level, "Hub", effective_on: @start)
+        @system.set_kind_parents(@squad, parent_ids: [ @tribe, hub_level ], top: false, effective_on: @start)
+      end
+      hub = create_unit("Hub", hub_level)
+      platform = create_unit("Platform", @tribe)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.move_unit(@checkout, hub, effective_on: @retired_on)
+        planned.retire_unit(platform, effective_on: @retired_on)
+        @system.set_kind_parents(@squad, parent_ids: [ hub_level ], top: false, effective_on: @today)
+      end
+
+      assert_change_back_refused("plan-apply", "Squad can't sit under Tribe")
+      assert_equal @retired_on, as_tenant { OrgUnit.find(platform).retired_on }
+      assert_equal hub, as_tenant { OrgUnit.find(@checkout).parent_id }
+    end
+
     should "refuse the whole request, naming the parent, when a unit it moved would go back beneath a parent retired apart since" do
       core = create_unit("Core", @tribe)
       platform = create_unit("Platform", @tribe)
