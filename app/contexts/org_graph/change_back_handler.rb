@@ -22,11 +22,6 @@ class OrgGraph::ChangeBackHandler
   GRANT = "Who may edit the Org Graph changes in its settings, not here"
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
-  ABSENCES = {
-    left: "has left since",
-    not_started: "hadn't started on a day since",
-    no_status: "has a day since with no employment status"
-  }.freeze
   RESHAPES = %w[UnitMoved UnitKindChanged].freeze
   # Matched by exact class, so a bug that subclasses one still raises.
   UNREADABLE = [ RubyEventStore::EventNotFound, KeyError ].freeze
@@ -285,8 +280,7 @@ class OrgGraph::ChangeBackHandler
     entries.each do |entry|
       next unless entry.event_type == "MembershipEnded"
 
-      absence = absence_since(entry)
-      raise absence_refusal(entry, retirements, absence) if absence
+      raise absence_refusal(entry, retirements) if absence_since?(entry)
     end
     alongside(entries, retirements).each do |entry|
       next if entry.reversible? && entry.subject != "structure" && !across?(entry)
@@ -378,34 +372,23 @@ class OrgGraph::ChangeBackHandler
   # person employed on each of them. It folds their events as the history does, so it reads the same days.
   # Someone the Org Graph holds no status for refuses nothing.
   #
-  # @return [Symbol, nil] why the first day it can't cover is refused: :left, :not_started or :no_status
-  def absence_since(entry)
+  # @return [Boolean]
+  def absence_since?(entry)
     from = entry.effective_on.to_date + 1
     timeline = @repository.employment_timeline(entry.person_id)
-    return if timeline.empty?
-
-    undated = timeline.find { |on, _| on.nil? }
-    return absence(undated.last) || :no_status if undated
+    return false if timeline.empty?
+    return true if timeline.any? { |on, _| on.nil? }
 
     held = timeline.select { |on, _| on <= from }.max_by(&:first)
-    return :not_started unless held
+    return true unless held
 
-    [ held, *timeline.select { |on, _| on > from } ].lazy.filter_map { |_, status| absence(status) }.first
+    [ held, *timeline.select { |on, _| on > from } ].any? { |_, status| status != "employed" }
   end
 
-  def absence(status)
-    case status
-    when "employed" then nil
-    when "left" then :left
-    when "pending" then :not_started
-    else :no_status
-    end
-  end
-
-  def absence_refusal(entry, retirements, absence)
+  def absence_refusal(entry, retirements)
     unit = unit_name(unit_for(entry.unit_id))
     taken = retirements.any? { retired_with?(entry, it) } ? "#{unit} lost in its retirement" : "this change took out of #{unit}"
-    "Someone #{taken} #{ABSENCES.fetch(absence)}, so the retirement can't be changed back"
+    "Someone #{taken} wasn't employed on every day since, so the retirement can't be changed back"
   end
 
   def retired_with?(entry, retirement)

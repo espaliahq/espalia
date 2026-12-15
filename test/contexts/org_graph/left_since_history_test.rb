@@ -11,7 +11,7 @@ class OrgGraph::LeftSinceHistoryTest < ActiveSupport::TestCase
   SEQUENCES = 300
   PUBLIC_SEQUENCES = 50
   ENDS = (-3..13)
-  AWAY = Regexp.union(OrgGraph::ChangeBackHandler::ABSENCES.values)
+  AWAY = /wasn't employed on every day since/
 
   setup do
     @tenant = create(:tenant)
@@ -31,7 +31,7 @@ class OrgGraph::LeftSinceHistoryTest < ActiveSupport::TestCase
       away = away_days(person)
       ENDS.each do |offset|
         ended_on = @base + offset
-        refused = as_tenant { @handler.send(:absence_since, Ending.new(ended_on, person.id)) }
+        refused = as_tenant { @handler.send(:absence_since?, Ending.new(ended_on, person.id)) }
         history = away.call(ended_on + 1)
         unsafe << report(steps, ended_on) if history && !refused
         inexact << report(steps, ended_on) if refused && !history
