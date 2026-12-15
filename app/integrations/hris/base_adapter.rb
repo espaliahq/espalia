@@ -214,15 +214,18 @@ class Hris::BaseAdapter
   # provider. The attempt is committed before any leaving is written, and the
   # confirmation stays pending until {#apply_confirmed_leavings} settles it,
   # so a run that fails partway can let through fewer leavings, never more.
-  # A sync that can't write the Org Graph leaves it for one that can.
+  # A sync that can't write the Org Graph leaves a matching confirmation for
+  # one that can, but still voids one this hold no longer matches.
   def let_confirmed_leavings_through?(counts, people_digest)
-    return false unless org_graph_writable?
+    confirmation = HrisLeavingsConfirmation.transaction do
+      taken = HrisLeavingsConfirmation.take_for(hold_id: HrisSyncIssue.leavings_held&.id, provider: provider_name, counts:,
+                                                people_digest:)
+      next unless taken && org_graph_writable?
 
-    confirmation = HrisLeavingsConfirmation.take_for(hold_id: HrisSyncIssue.leavings_held&.id, provider: provider_name, counts:,
-                                                     people_digest:)
+      taken if taken.record_attempt!(correlation_id: sync_correlation_id)
+    end
     return false unless confirmation
 
-    confirmation.record_attempt!(correlation_id: sync_correlation_id)
     Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: confirmation #{confirmation.id} lets #{counts[:would_leave]} leavings through")
     @confirmed_leavings = [ confirmation, counts.stringify_keys ]
     true

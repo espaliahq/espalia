@@ -47,6 +47,8 @@ class HrisLeavingsConfirmation < ApplicationRecord
 
   # The pending confirmation, if it answers exactly the hold a run reads.
   # Any other pending one is settled by {.void_pending!}, keeping what the run read.
+  # It locks the row it reads, so call it inside the transaction that records
+  # the run's attempt: a confirmation can't be voided between the two.
   #
   # @param hold_id [String] the leavings_held row the run sees
   # @param provider [String]
@@ -55,7 +57,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @return [HrisLeavingsConfirmation, nil]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.take_for(hold_id:, provider:, counts:, people_digest:)
-    pending = self.pending.find_by(tenant: Tenant.current!) or return
+    pending = self.pending.where(tenant: Tenant.current!).lock.first or return
     return pending if pending.hold_id == hold_id && pending.provider == provider &&
                       held_counts(pending.counts) == held_counts(counts) && pending.people_digest == people_digest
 
@@ -132,13 +134,15 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # It commits on its own, so leavings a failing run wrote stay attributable.
   #
   # @param correlation_id [String]
-  # @return [void]
+  # @return [Boolean] whether it recorded the attempt; false once the confirmation is settled
   # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
   def record_attempt!(correlation_id:)
     ensure_current_tenant!
     attempt = { "correlation_id" => correlation_id, "at" => Time.current.iso8601(6) }
-    self.class.pending.where(id:).update_all([ "attempts = attempts || ?::jsonb, updated_at = ?", [ attempt ].to_json, Time.current ])
+    recorded = self.class.pending.where(id:)
+                   .update_all([ "attempts = attempts || ?::jsonb, updated_at = ?", [ attempt ].to_json, Time.current ]) == 1
     reload
+    recorded
   end
 
   # Marks it applied once its run has written every leaving, and clears the

@@ -1762,6 +1762,46 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       end
     end
 
+    should "hold, and write no leaving, when the confirmation is voided before the run records its attempt" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      take_for = HrisLeavingsConfirmation.method(:take_for)
+      voiding = lambda do |**args|
+        take_for.call(**args).tap { HrisLeavingsConfirmation.where(id: confirmation.id).update_all(outcome: "voided", settled_at: Time.current) }
+      end
+
+      result = HrisLeavingsConfirmation.stub(:take_for, voiding) { build_adapter(@staff.first(4)).sync_people }
+
+      assert_match(/would leave at once/, result[:errors].sole[:error])
+      assert_equal [ "voided", [] ], [ confirmation.reload.outcome, confirmation.attempts ]
+      assert_empty new_events.grep(OrgGraph::Events::PersonLeft)
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
+    end
+
+    should "void a pending confirmation when a sync during a rebuild holds different people" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+
+      while_rebuilding(@tenant, OrgGraph::Projections::Structure) { build_adapter(@staff.first(3)).sync_people }
+
+      confirmation.reload
+      assert_equal "voided", confirmation.outcome
+      assert_equal 7, confirmation.settled_counts["would_leave"]
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal 7, HrisSyncIssue.leavings_held.counts["would_leave"]
+        assert_nil HrisLeavingsConfirmation.pending_one
+      end
+    end
+
+    should "keep a pending confirmation through a sync during a rebuild that holds the same people" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+
+      while_rebuilding(@tenant, OrgGraph::Projections::Structure) { build_adapter(@staff.first(4)).sync_people }
+
+      assert_equal [ "pending", [] ], [ confirmation.reload.outcome, confirmation.attempts ]
+    end
+
     should "mark nobody as left from a single short response" do
       short = @staff.first(4)
       client = Hris::Hibob::Client.new(service_user_id: "svc", api_token: "token")
@@ -2246,6 +2286,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     def sync_people = Hris::SyncRefused.stub(:check!, nil) { super }
   end
 
+  # Runs the block with the Org Graph refusing one person's absence.
   # An admin's confirmation of the tenant's held leavings, as the hold reads.
   def confirm_held_leavings
     ActsAsTenant.with_tenant(@tenant) do

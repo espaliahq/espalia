@@ -83,6 +83,16 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       assert_nil take
     end
 
+    should "lock the pending row it reads, so a void waits for the run that takes it" do
+      sql = []
+      callback = ->(*, payload) { sql << payload[:sql] }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        HrisLeavingsConfirmation.transaction { take }
+      end
+
+      assert sql.any? { it.include?("hris_leavings_confirmations") && it.include?("FOR UPDATE") }, sql.join("\n")
+    end
+
     should "leave another tenant's confirmation alone" do
       other = ActsAsTenant.with_tenant(create(:tenant)) { create(:hris_leavings_confirmation) }
 
@@ -120,8 +130,8 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
 
   context "#record_attempt!" do
     should "keep every attempt in order, and leave it pending" do
-      @confirmation.record_attempt!(correlation_id: "run-1")
-      @confirmation.record_attempt!(correlation_id: "run-2")
+      assert @confirmation.record_attempt!(correlation_id: "run-1")
+      assert @confirmation.record_attempt!(correlation_id: "run-2")
 
       assert @confirmation.reload.pending?
       assert_equal %w[run-1 run-2], @confirmation.attempts.pluck("correlation_id")
@@ -131,8 +141,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
     should "record nothing on a settled confirmation" do
       HrisLeavingsConfirmation.void_pending!
 
-      @confirmation.record_attempt!(correlation_id: "run-1")
-
+      assert_not @confirmation.record_attempt!(correlation_id: "run-1")
       assert_empty @confirmation.reload.attempts
     end
   end
