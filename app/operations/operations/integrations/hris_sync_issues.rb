@@ -27,8 +27,10 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "(would_leave, missing, inactive, employed), with no one's name. It also holds first_seen_on, " \
               "the day a sync first held, last_seen_on, the last day a sync held, and a message for the " \
               "admin. hold_id names the hold, for integrations_confirm_hris_leavings. " \
-              "confirmable is false when the HRIS returned nobody, or the hold was recorded before it " \
-              "could be confirmed: no admin can let that hold through. " \
+              "confirmable is false when the HRIS returned nobody, when the hold was recorded before it " \
+              "could be confirmed, or when a confirmed sync let it through and couldn't write all its " \
+              "leavings. No admin can let such a hold through; in the last two cases the next sync " \
+              "records it again, and it can be confirmed then. " \
               "confirmation is null until an admin lets the hold through. Then it holds when, and who, " \
               "by id and name, until a sync settles it. last_leavings_confirmation is the latest one a " \
               "sync settled, with its outcome. applied gives the run and the counts it let through. " \
