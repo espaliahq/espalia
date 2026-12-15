@@ -102,6 +102,14 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
     end
   end
 
+  # The tables a block locks FOR UPDATE, in the order it locks them.
+  def locked_tables(&)
+    locks = []
+    callback = ->(*, payload) { locks << payload[:sql] if payload[:sql].include?("FOR UPDATE") }
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record", &)
+    locks.map { it[/FROM "(\w+)"/, 1] }.uniq
+  end
+
   context "#apply!" do
     setup do
       @hold = HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 7, inactive: 0, employed: 12)
@@ -116,6 +124,11 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       assert_equal [ "run-1", COUNTS ], [ @confirmation.settled_correlation_id, @confirmation.settled_counts ]
       assert @confirmation.settled_at
       assert_nil HrisSyncIssue.leavings_held
+    end
+
+    should "lock the hold before the confirmation, in the order a confirming admin takes them" do
+      assert_equal %w[hris_sync_issues hris_leavings_confirmations],
+                   locked_tables { @confirmation.apply!(correlation_id: "run-1", counts: COUNTS) }
     end
 
     should "change nothing once it is no longer pending" do
@@ -162,6 +175,11 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       assert_equal [ "run-1", @written ], [ @confirmation.settled_correlation_id, @confirmation.settled_counts ]
       assert @confirmation.settled_at
       assert HrisSyncIssue.leavings_held
+    end
+
+    should "lock the hold before the confirmation, in the order a confirming admin takes them" do
+      assert_equal %w[hris_sync_issues hris_leavings_confirmations],
+                   locked_tables { @confirmation.fall_short!(correlation_id: "run-1", counts: @written) }
     end
 
     should "leave the hold unconfirmable until the next sync records it again" do

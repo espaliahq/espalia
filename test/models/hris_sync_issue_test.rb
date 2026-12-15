@@ -318,6 +318,19 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
 
       assert_equal "attempted", ours.reload.outcome
     end
+
+    should "lock the hold before it settles the confirmation, in the order a confirming admin takes them" do
+      create(:hris_leavings_confirmation)
+      record_held
+      sql = []
+      callback = ->(*, payload) { sql << payload[:sql] }
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { HrisSyncIssue.clear_leavings_held }
+
+      hold_lock = sql.index { it.include?('FROM "hris_sync_issues"') && it.include?("FOR UPDATE") }
+      settle = sql.index { it.start_with?('UPDATE "hris_leavings_confirmations"') }
+      assert hold_lock && settle && hold_lock < settle, sql.join("\n")
+    end
   end
 
   should "refuse to remove login_address issues unless named by exactly one of a person or a login" do

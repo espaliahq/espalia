@@ -160,6 +160,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
   def apply!(correlation_id:, counts:)
     ensure_current_tenant!
     transaction do
+      lock_hold
       lock!
       next false unless pending?
 
@@ -180,7 +181,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
   def fall_short!(correlation_id:, counts:)
     ensure_current_tenant!
     transaction do
-      hold = HrisSyncIssue.where(tenant_id:, kind: "leavings_held", id: hold_id).lock.first
+      hold = lock_hold
       lock!
       next false unless pending?
 
@@ -191,6 +192,10 @@ class HrisLeavingsConfirmation < ApplicationRecord
   end
 
   private
+
+  # The hold first, then this row: the order a confirming admin takes them in,
+  # so a confirmation and the sync settling one never wait on each other.
+  def lock_hold = HrisSyncIssue.where(tenant_id:, kind: "leavings_held", id: hold_id).lock.first
 
   def ensure_current_tenant!
     raise WrongTenant, "confirmation #{id} belongs to another tenant" unless tenant_id == Tenant.current!.id

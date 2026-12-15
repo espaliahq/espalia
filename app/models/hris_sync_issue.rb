@@ -198,8 +198,11 @@ class HrisSyncIssue < ApplicationRecord
   def self.clear_leavings_held
     tenant = Tenant.current!
     transaction do
+      # The hold before the confirmation, as a confirming admin takes them.
+      held = where(tenant:, kind: "leavings_held").lock
+      held.load
       HrisLeavingsConfirmation.void_pending!
-      where(tenant:, kind: "leavings_held").delete_all
+      held.delete_all
     end
   end
 
