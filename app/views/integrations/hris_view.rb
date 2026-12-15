@@ -154,7 +154,7 @@ class Views::Integrations::HrisView < Views::Base
       plain @leavings_held.leavings_held_message
       if @leavings_confirmation
         p(class: "mt-2") { leavings_confirmed_text }
-      elsif @can_confirm_leavings && @leavings_held.confirmable?
+      elsif @can_confirm_leavings && @leavings_held.confirmable? && !sync_refusal
         alert.action { confirm_leavings_dialog }
       end
     end

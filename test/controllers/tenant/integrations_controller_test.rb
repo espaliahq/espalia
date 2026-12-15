@@ -187,6 +187,7 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
 
     context "GET /integrations/hris while leavings are held" do
       setup do
+        @tenant.update!(org_graph_people_projected_at: Time.current, person_development_fed_at: Time.current)
         @hold = ActsAsTenant.with_tenant(@tenant) do
           HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
                                              people_digest: "f" * 64, today: Date.new(2026, 12, 1))
@@ -244,6 +245,16 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         get tenant_integration_path("hris")
 
         assert_select "#leavings-held", text: /Check the HRIS connection; leavings from an empty response can't be let through\./
+        assert_select "#confirm-leavings", count: 0
+      end
+
+      should "offer no confirmation while the sync is refused, as confirming starts a sync" do
+        @tenant.update!(person_development_fed_at: nil)
+
+        get tenant_integration_path("hris")
+
+        assert_select "[data-sync-refused]"
+        assert_select "#leavings-held"
         assert_select "#confirm-leavings", count: 0
       end
     end
