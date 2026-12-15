@@ -26,6 +26,9 @@ class AccountGrants::RoleLockingTest < ActiveSupport::TestCase
     SQL
     users = [ @ada, @bo, @cy ].compact.map(&:user_id)
     TenantUser.unscoped.where(tenant_id: @tenant.id).delete_all
+    HrisSyncIssue.unscoped.where(tenant_id: @tenant.id).delete_all
+    Noticed::Notification.where(recipient_type: "User", recipient_id: users).delete_all
+    Noticed::Event.where("params->>'tenant_id' = ?", @tenant.id).delete_all
     User.where(id: users).delete_all
     Person.unscoped.where(tenant_id: @tenant.id).delete_all
     TenantSettingChange.unscoped.where(tenant_id: @tenant.id).delete_all
