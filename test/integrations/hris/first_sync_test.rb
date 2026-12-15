@@ -165,8 +165,7 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
   end
 
   should "sync as any cut-over tenant once cut over while HiBob answered, though another job holds off cut-overs" do
-    adapter = Hris::Hibob::Adapter.new(@tenant)
-    adapter.instance_variable_set(:@client, Struct.new(:test, :employees) do
+    adapter = hand_in(Hris::Hibob::Adapter.new(@tenant), Struct.new(:test, :employees) do
       def search_people(**) = employees.deep_dup.tap { test.send(:cut_over_by_hand, test.instance_variable_get(:@tenant)) }
     end.new(self, @employees))
     adapter.define_singleton_method(:cut_over_lock) { false }
@@ -179,7 +178,7 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
 
   should "write nothing and call HiBob for nothing while the Org Graph structure rebuilds, and cut over once it ends" do
     before = Rails.configuration.event_store.read.backward.limit(1).first.event_id
-    adapter = Hris::Hibob::Adapter.new(@tenant).tap { it.instance_variable_set(:@client, Minitest::Mock.new) }
+    adapter = hand_in(Hris::Hibob::Adapter.new(@tenant), Minitest::Mock.new)
 
     while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
       assert_raises(Hris::SyncDeferred) { ActsAsTenant.with_tenant(@tenant) { adapter.sync_people } }
@@ -208,7 +207,7 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     as_tenant { adapter.sync_people }
 
     assert @tenant.reload.person_development_fed?
-    assert_equal %i[search_people get_fields], client.calls.map(&:first)
+    assert_equal %i[get_fields search_people], client.calls.map(&:first)
     assert_equal [ outside ], client.calls.map(&:last).uniq
     as_tenant { assert OrgUnit.live.exists?(level_id: team, external_ref: "work.department/Engineering") }
   end
@@ -255,8 +254,7 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     adapter = Hris::Hibob::Adapter.new(tenant, correlation_id:)
     client = Minitest::Mock.new
     client.expect(:search_people, employees.deep_dup, show_inactive: true)
-    adapter.instance_variable_set(:@client, client)
-    adapter
+    hand_in(adapter, client)
   end
 
   def sync(employees = @employees, tenant: @tenant, correlation_id: nil)
@@ -343,7 +341,7 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
 
     def get_fields
       watch(:get_fields)
-      [ { "id" => "work.department", "jsonPath" => "work.department", "name" => "Department", "type" => "text" } ]
+      [ { "id" => "work.department", "jsonPath" => "work.department", "name" => "Department", "type" => "text", "categoryId" => "work" } ]
     end
 
     def get_named_lists
