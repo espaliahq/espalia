@@ -9,5 +9,9 @@ Rails.application.config.filter_parameters += [
   :passw, :email, :secret, :token, :_key, :crypt, :salt, :certificate, :otp, :ssn, :cvv, :cvc,
   # Pay band figures, actual pay, exchange rates and budget lines, by exact key: a symbol matches any key
   # containing it, which would hide pay_band_id
-  /\A(?:pay|pay_band|minimum|midpoint|maximum|exchange_rate|rate|budget_line|amount|head_count|file|csv|rows)\z/
+  /\A(?:pay|pay_band|minimum|midpoint|maximum|exchange_rate|rate|budget_line|amount|head_count|file|csv|rows)\z/,
+  # Free text and names, alone or as a suffix (confirm_name, custom_type_label), never as a prefix: role_id and
+  # name_order stay readable. test/integration/parameter_filter_coverage_test.rb fails on a new key that is neither.
+  /(?:\A|_)(?:name|names|label|title|description|body|text|content|comment|note|notes|message|reason|rationale|about|query|value|payload|signature)\z/,
+  /\A(?:q|role|department|location|country|facts|url|additional_links|desired_links|proposed_attributes)\z/
 ]
