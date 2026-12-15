@@ -46,7 +46,8 @@ class OrgGraphClaimHrisFactsTaskTest < ActiveSupport::TestCase
 
     out = run_task
 
-    assert_match "[#{@connected.id}] failed: RuntimeError: stream unavailable", out
+    assert_match "[#{@connected.id}] failed: RuntimeError", out
+    assert_no_match "stream unavailable", out
     assert_equal "hibob", provider_for(other, "manager")
   ensure
     Tenant.define_method(:claim_hris_facts!, real)
