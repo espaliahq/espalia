@@ -60,7 +60,7 @@ class OrgGraph::SyncHandlers::PersonDevelopmentFeed
   rescue ProjectionVersion::Rebuilding
     retry_later(tenant, person_id, event.metadata[:correlation_id])
   rescue => e
-    Rails.error.report(e, handled: true, severity: :warning, context: { tenant_id: tenant.id, person_id: })
+    Rails.error.report(e, handled: true, severity: :warning, context: { tenant_id: event.metadata[:tenant_id], person_id: })
     self.class.count([ :errors ])
   end
 
