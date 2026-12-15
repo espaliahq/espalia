@@ -353,41 +353,17 @@ class OrgGraph::ChangeBackHandler
     end
   end
 
-  # Bringing a membership back covers every day after its end, so it refuses while the person is still away, or
-  # was away on any of those days: back later than the day after both the end and their last day employed.
-  # A return dated on or before the leaving it follows leaves that leaving ahead, so it refuses too.
-  # A leaving after a leaving corrects its date, and a later leaving replaces a leaving its return came on or
-  # before, as in the history. A return after a return can only lengthen the absence: the aggregate moves the
-  # return, while the history keeps both.
-  # A start date corrected, while employed, to later than the day after the end refuses: the history starts that spell on the corrected date.
-  # So does a first start later than the day after the end, for someone placed before they started, even when
-  # they left before starting and came back.
-  # Correcting that start to the day after the end or earlier lets it through, unless any correction went later.
-  # Someone still waiting to start holds no day after the end as employed, so that refuses too.
+  # Bringing a membership back covers every day after its end, so it refuses unless the history holds the
+  # person employed on each of them. It folds their events as the history does, so it reads the same days.
+  # Someone the Org Graph holds no status for refuses nothing.
   def left_since?(entry)
-    ended_on = entry.effective_on.to_date
-    absences = []
-    status = corrected = began = unstarted = nil
-    @repository.employment_statuses(entry.person_id).each do |to, on|
-      if to == "started"
-        corrected ||= status == "employed" && on && on > ended_on + 1
-        began = on if began && on && status == "employed" && absences.empty?
-        next
-      end
+    from = entry.effective_on.to_date + 1
+    timeline = @repository.employment_timeline(entry.person_id)
+    return false if timeline.empty?
+    return true if timeline.any? { |on, _| on.nil? }
 
-      began ||= on if to == "employed" && ([ nil, "pending" ].include?(status) || (status == "left" && unstarted))
-      if to == "left"
-        unstarted = status == "pending" unless status == "left"
-        absences.pop if status == "employed" && absences.last&.all? && absences.last[1] <= absences.last[0]
-        status == "left" ? absences.last[0] = on : absences << [ on, nil ]
-      elsif status == "left"
-        absences.last[1] = on
-      elsif status == "employed" && absences.last&.last
-        absences.last[1] = [ absences.last[1], on ].max
-      end
-      status = to
-    end
-    status == "pending" || corrected || (began && began > ended_on + 1) || absences.any? { |from, to| to.nil? || (from && to <= from) || (to > ended_on + 1 && (from.nil? || to > from + 1)) }
+    held = timeline.select { |on, _| on <= from }.max_by(&:first)
+    [ held, *timeline.select { |on, _| on > from } ].any? { |point| point&.last != "employed" }
   end
 
   def left_since_refusal(entry, retirements)

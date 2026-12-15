@@ -468,10 +468,9 @@ It is refused:
 - while the parent is still retired;
 - while a unit the request moved would go back beneath a parent retired apart from it since, named;
 - while a unit the request moved has a type that may no longer sit beneath its old parent;
-- while anyone whose membership the request ended was away on any day after it ended, even
-  after a return, as bringing them back would cover those days;
-- while anyone whose membership the request ended started later than the day after it ended,
-  as they held no membership to bring back on that day;
+- while the history holds anyone whose membership the request ended as not employed on any
+  day after it ended, even after a return, as bringing them back would cover those days. That
+  includes someone yet to start, and someone who started later than the day after it ended;
 - while the history or the structure is rebuilt, as a withdrawal's change back is.
 
 No part of the retirement can be changed back alone. Nor can any other change the same

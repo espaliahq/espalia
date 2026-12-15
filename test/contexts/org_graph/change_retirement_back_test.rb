@@ -686,7 +686,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
     end
 
-    should "refuse a retirement whose member was first recorded as left with no date and whose return moved past it" do
+    should "bring back a member first recorded as left with no date, whose return was recorded again after the retirement" do
       lin = as_tenant { create(:person, tenant: @tenant) }
       as_tenant do
         @people.record_person(lin.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "left")
@@ -695,9 +695,11 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       end
       cause_id = retirement_cause(@checkout)
       as_tenant { @people.return_to_work(lin.id, provider: "espalia", effective_on: @today.iso8601) }
-      assert_equal @today, as_tenant { OrgGraph::Repository.new.load_person(lin.id) }.returned_on
 
-      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+      assert_equal [ [ @start, "left" ], [ @start + 1, "employed" ], [ @today, "employed" ] ],
+                   as_tenant { OrgGraph::Repository.new.employment_timeline(lin.id) }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+      assert_equal [ @ada.id, @grace.id, lin.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
     end
 
     should "bring back a member who was away only within their membership, returning the day after the retirement" do
@@ -739,8 +741,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         @people.sync_person(@ada.id, provider: "hibob", effective_on: @today, employment_status: "employed")
       end
 
-      assert_equal [ [ "left", @today + 5 ], [ "employed", @today ] ],
-                   as_tenant { OrgGraph::Repository.new.employment_statuses(@ada.id).last(2) }
+      assert_equal [ [ @today, "employed" ], [ @today + 6, "left" ] ],
+                   as_tenant { OrgGraph::Repository.new.employment_timeline(@ada.id).last(2) }
       assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
     end
 
@@ -753,8 +755,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         @people.sync_person(@ada.id, provider: "hibob", effective_on: @today, employment_status: "employed")
       end
 
-      assert_equal [ [ "left", @today ], [ "employed", @today ] ],
-                   as_tenant { OrgGraph::Repository.new.employment_statuses(@ada.id).last(2) }
+      assert_equal [ [ @today, "employed" ], [ @today + 1, "left" ] ],
+                   as_tenant { OrgGraph::Repository.new.employment_timeline(@ada.id).last(2) }
       assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
     end
 
@@ -770,8 +772,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       end
       cause_id = retirement_cause(@checkout)
 
-      assert_equal [ [ "left", @start + 5 ], [ "employed", @start + 3 ], [ "left", @start + 6 ], [ "employed", @start + 7 ] ],
-                   as_tenant { OrgGraph::Repository.new.employment_statuses(@ada.id).last(4) }
+      assert_equal [ [ @start, "employed" ], [ @start + 3, "employed" ], [ @start + 7, "employed" ] ],
+                   as_tenant { OrgGraph::Repository.new.employment_timeline(@ada.id) }
       as_tenant do
         change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
         assert_nil change_back.group_refusal(cause_id)
@@ -790,8 +792,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       end
       cause_id = retirement_cause(@checkout)
 
-      assert_equal [ [ "left", @today - 1 ], [ "employed", @retired_on - 1 ] ],
-                   as_tenant { OrgGraph::Repository.new.employment_statuses(lin.id) }
+      assert_equal [ [ @retired_on - 1, "employed" ], [ @today, "left" ] ],
+                   as_tenant { OrgGraph::Repository.new.employment_timeline(lin.id) }
       assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
     end
 
@@ -805,7 +807,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       cause_id = reversed_pair_then_leaving
       as_tenant { @people.sync_person(@ada.id, provider: "hibob", effective_on: @today, employment_status: "employed") }
 
-      assert_equal [ "employed", @today ], as_tenant { OrgGraph::Repository.new.employment_statuses(@ada.id).last }
+      assert_equal [ @today, "employed" ], as_tenant { OrgGraph::Repository.new.employment_timeline(@ada.id).last }
       assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
     end
 
@@ -1036,6 +1038,22 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       as_tenant do
         @people.leave(hire.id, provider: "espalia", effective_on: (@retired_on + 1).iso8601)
         @people.return_to_work(hire.id, provider: "espalia", effective_on: (@retired_on + 2).iso8601)
+      end
+
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
+    end
+
+    should "refuse a retirement whose member was waiting to start, left, and came back on dates either side of their record" do
+      hire = as_tenant { create(:person, tenant: @tenant) }
+      as_tenant do
+        @people.record_person(hire.id, provider: "espalia", effective_on: (@retired_on - 1).iso8601, employment_status: "pending")
+        @people.set_membership(hire.id, @checkout, provider: "espalia", effective_on: (@retired_on - 1).iso8601, allocation: 0.5)
+      end
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        @people.leave(hire.id, provider: "espalia", effective_on: (@retired_on + 5).iso8601)
+        @people.return_to_work(hire.id, provider: "espalia", effective_on: (@retired_on - 5).iso8601)
+        @people.return_to_work(hire.id, provider: "espalia", effective_on: (@retired_on + 6).iso8601)
       end
 
       assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement has left since, so the retirement can't be changed back")
@@ -1591,8 +1609,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     end
     retirement_cause(@checkout).tap do
       as_tenant { @people.sync_person(@ada.id, provider: "hibob", effective_on: @today - 1, employment_status: "left", left_on: @retired_on) }
-      assert_equal [ [ "left", @start + 5 ], [ "employed", @start + 3 ], [ "left", @retired_on ] ],
-                   as_tenant { OrgGraph::Repository.new.employment_statuses(@ada.id).last(3) }
+      assert_equal [ [ @start, "employed" ], [ @start + 3, "employed" ], [ @retired_on + 1, "left" ] ],
+                   as_tenant { OrgGraph::Repository.new.employment_timeline(@ada.id) }
     end
   end
 
@@ -1629,8 +1647,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
 
   def counting_statuses(&counted)
     as_tenant { OrgGraph::Repository.new }.tap do |repository|
-      read = repository.method(:employment_statuses)
-      repository.define_singleton_method(:employment_statuses) do |person_id|
+      read = repository.method(:employment_timeline)
+      repository.define_singleton_method(:employment_timeline) do |person_id|
         counted.call(person_id)
         read.call(person_id)
       end

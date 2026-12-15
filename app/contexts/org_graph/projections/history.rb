@@ -70,6 +70,13 @@ class OrgGraph::Projections::History
     ActsAsTenant.with_tenant(tenant) { OrgFactPeriod.where(tenant_id: tenant.id).delete_all }
   end
 
+  # A person's employment status as this projection would fold their events,
+  # held in memory: nothing is read from or written to `org_fact_periods`.
+  #
+  # @param events [Array<RubyEventStore::Event>] the person's status events, oldest first
+  # @return [Array<Array((Date, nil), (String, nil))>] [first day, employment_status] pairs in date order
+  def self.employment_status(events) = new.employment_status(events)
+
   # @param event [RubyEventStore::Event]
   def call(event)
     ActsAsTenant.with_tenant(Tenant.find(event.metadata[:tenant_id])) do
@@ -77,7 +84,19 @@ class OrgGraph::Projections::History
     end
   end
 
+  # @see .employment_status
+  def employment_status(events)
+    timeline = []
+    events.each { |event| dup.fold_status(event, timeline) }
+    timeline.map { |point| [ point.from, point.value&.fetch("employment_status", nil) ] }
+  end
+
   protected
+
+  def fold_status(event, timeline)
+    @timeline = timeline
+    learn_from(event)
+  end
 
   # One subscriber instance serves every publishing thread, so each event is
   # learned on a copy that holds its state.
@@ -263,15 +282,28 @@ class OrgGraph::Projections::History
   # Yields the timeline the Org Graph now believes for one fact, as points in
   # date order, then writes the periods that changed.
   def revise(subject_type, subject_id, fact, key: "")
+    return fold(fact) { yield it } if @timeline
+
     rows = OrgFactPeriod.current.where(subject_type:, subject_id:, fact:, key:).order(:effective_from).to_a
     points = rows.map { |row| Point.new(row.effective_from, row.value, row.provider, row.event_id) }
-    points.reject! { |point| point.event_id == @data[:changed_back_id] } if @withdrawing
+    withdraw(points)
     yield points
 
     periods = periods(points)
     stale = rows.reject { |row| periods.delete(signature(row)) }
     supersede(stale)
     insert(periods, subject_type:, subject_id:, fact:, key:)
+  end
+
+  def fold(fact)
+    return unless fact == "employment_status"
+
+    withdraw(@timeline)
+    yield @timeline
+  end
+
+  def withdraw(points)
+    points.reject! { |point| point.event_id == @data[:changed_back_id] } if @withdrawing
   end
 
   # A point on a date replaces any other there, as the later knowledge. A

@@ -82,7 +82,7 @@ class OrgGraph::RepositoryTest < ActiveSupport::TestCase
     end
   end
 
-  context "#employment_statuses" do
+  context "#employment_timeline" do
     should "give no date for a leaving recorded with neither a leaving date nor an effective date" do
       tenant = create(:tenant)
       ActsAsTenant.with_tenant(tenant) do
@@ -90,7 +90,7 @@ class OrgGraph::RepositoryTest < ActiveSupport::TestCase
         event = OrgGraph::Events::PersonRecorded.new(data: { employment_status: "left", left_on: nil }, metadata: { tenant_id: tenant.id })
         Rails.configuration.event_store.append(event, stream_name: EventStreamNaming.person_stream(person_id))
 
-        assert_equal [ [ "left", nil ] ], OrgGraph::Repository.new.employment_statuses(person_id)
+        assert_equal [ [ nil, "left" ] ], OrgGraph::Repository.new.employment_timeline(person_id)
       end
     end
 
@@ -103,8 +103,8 @@ class OrgGraph::RepositoryTest < ActiveSupport::TestCase
         Rails.configuration.event_store.append(record.(observed, started_on: nil), stream_name: EventStreamNaming.person_stream(observed))
 
         repository = OrgGraph::Repository.new
-        assert_equal [ [ "employed", Date.new(2026, 3, 4) ] ], repository.employment_statuses(started)
-        assert_equal [ [ "employed", Date.new(2026, 3, 1) ] ], repository.employment_statuses(observed)
+        assert_equal [ [ Date.new(2026, 3, 4), "employed" ] ], repository.employment_timeline(started)
+        assert_equal [ [ Date.new(2026, 3, 1), "employed" ] ], repository.employment_timeline(observed)
       end
     end
   end

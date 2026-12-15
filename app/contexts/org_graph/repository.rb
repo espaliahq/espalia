@@ -40,25 +40,15 @@ class OrgGraph::Repository
     end
   end
 
-  # Each employment status a person's stream records, oldest first, with its
-  # event's date: the first day employed for a joining or return, the last for
-  # a leaving. A first record carries its leaving date, or for someone employed,
-  # their start or else the event's date. Any other status carries nil.
-  # A leaving recorded without one holds the day before the event's own
-  # date, as the history counts it left from that date. A start date correction reads as "started", with its new date.
+  # A person's employment status from day to day, as the history folds their
+  # stream, without waiting on the projection.
   #
   # @param person_id [String] UUID of the person
-  # @return [Array<Array(String, (Date, nil))>] [employment_status or "started", date or nil] pairs
-  def employment_statuses(person_id)
-    @event_store.read.stream(EventStreamNaming.person_stream(person_id)).of_type(STATUS_EVENTS).map do |event|
-      data = event.data
-      case event
-      when OrgGraph::Events::PersonRecorded then [ data[:employment_status], recorded_status_date(data) ]
-      when OrgGraph::Events::PersonLeft then [ "left", data[:effective_on].to_date ]
-      when OrgGraph::Events::StartDateChanged then [ "started", data[:started_on]&.to_date ]
-      else [ "employed", data[:effective_on].to_date ]
-      end
-    end
+  # @return [Array<Array((Date, nil), (String, nil))>] [first day, employment_status] pairs in date order
+  def employment_timeline(person_id)
+    OrgGraph::Projections::History.employment_status(
+      @event_store.read.stream(EventStreamNaming.person_stream(person_id)).of_type(STATUS_EVENTS).to_a
+    )
   end
 
   # Loads a person's aggregate without storing anything.
@@ -152,15 +142,6 @@ class OrgGraph::Repository
   end
 
   private
-
-  def recorded_status_date(data)
-    return data[:left_on].to_date if data[:left_on]
-
-    case data[:employment_status]
-    when "left" then data[:effective_on]&.to_date&.-(1)
-    when "employed" then (data[:started_on] || data[:effective_on])&.to_date
-    end
-  end
 
   attr_reader :structure_cache
 
