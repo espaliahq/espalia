@@ -6,7 +6,7 @@ namespace :hris do
     refused = 0
     unread = 0
     Tenant.find_each do |tenant|
-      next unless tenant.hris_config.configured?(tenant)
+      next unless tenant.hris_config.connected?(tenant)
 
       report = Hris::StoredFieldReport.new(tenant)
       report.lines.each { puts "[#{tenant.id}] #{it}" }
