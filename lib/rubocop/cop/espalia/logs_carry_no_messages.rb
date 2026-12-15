@@ -1,0 +1,56 @@
+# frozen_string_literal: true
+
+module RuboCop
+  module Cop
+    module Espalia
+      # Flags a log line that writes what a value says rather than what it is.
+      # An exception's message, a backtrace or `inspect` output can carry a
+      # name, an email, pay or a peer's raw data. Log the class and ids; when
+      # the message is the only diagnostic, report the error through
+      # `Rails.error.report`, which ErrorReportLog writes as class, location
+      # and ids.
+      #
+      # @example bad
+      #   Rails.logger.warn("[slack] failed: #{e.class}: #{e.message}")
+      #
+      # @example good
+      #   Rails.logger.warn("[slack] failed tenant=#{tenant.id}: #{e.class.name}")
+      #   Rails.error.report(e, handled: true, context: { tenant_id: tenant.id })
+      class LogsCarryNoMessages < RuboCop::Cop::Base
+        MSG =
+          "Log the error class and ids, never a message, backtrace or `inspect` output. " \
+          "When the message is the only diagnostic, use `Rails.error.report(e, handled: true, context: { ... })`."
+
+        LEVELS = %i[debug info warn error fatal unknown add].freeze
+        REVEALING = %i[message full_message detailed_message backtrace inspect].freeze
+
+        def on_send(node)
+          return unless log_call?(node)
+
+          parts = node.arguments
+          parts += [ node.block_node.body ] if node.block_node&.body
+          add_offense(node) if parts.any? { revealing?(it) }
+        end
+
+        private
+
+        def log_call?(node)
+          return false unless LEVELS.include?(node.method_name)
+
+          receiver = node.receiver
+          return false unless receiver
+
+          name = receiver.send_type? ? receiver.method_name : (receiver.children.first if receiver.variable?)
+          name.to_s.delete_prefix("@").end_with?("logger")
+        end
+
+        def revealing?(node)
+          return false unless node.is_a?(RuboCop::AST::Node)
+          return true if node.send_type? && REVEALING.include?(node.method_name)
+
+          node.each_descendant(:send).any? { REVEALING.include?(it.method_name) }
+        end
+      end
+    end
+  end
+end
