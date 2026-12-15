@@ -1260,7 +1260,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(child_cause, "Payments was retired through a succession, so it can't come back")
     end
 
-    should "refuse while the parent is retired by an HRIS, sending the change there" do
+    should "refuse while the parent is retired by an HRIS, saying it can't come back" do
       as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @start, field: "department") }
       engineering, team = Array.new(2) { SecureRandom.uuid_v7 }
       as_tenant do
@@ -1272,7 +1272,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       child_cause = retirement_cause(platform)
       as_tenant { @system.retire_unit(engineering, effective_on: @retired_on, provider: "hibob") }
 
-      assert_change_back_refused(child_cause, "#{HrisConfig.provider_label('hibob')} retired Engineering, so bring it back there first")
+      assert_change_back_refused(child_cause, "#{HrisConfig.provider_label('hibob')} retired Engineering, so it can't come back")
     end
 
     should "refuse a member an HRIS supplies, naming them" do

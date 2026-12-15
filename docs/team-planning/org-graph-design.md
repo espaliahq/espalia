@@ -466,7 +466,7 @@ It is refused:
   holds its type;
 - for a parent that gave up its structure with a unit retired beneath it in the same change;
 - while the parent is still retired. The refusal says how it went: through a succession,
-  which can't come back; by an HRIS, where it must come back first; or directly;
+  or by an HRIS, either of which means it can't come back; or directly;
 - while a unit the request moved would go back beneath a parent retired apart from it since, named;
 - while a unit the request moved has a type that may no longer sit beneath its old parent;
 - while the history holds anyone whose membership the request ended as not employed on any

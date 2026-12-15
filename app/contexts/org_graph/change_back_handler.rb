@@ -340,7 +340,7 @@ class OrgGraph::ChangeBackHandler
     if retirement&.after.to_h["succession_id"]
       "#{unit_name(unit)} was retired through a succession, so it can't come back"
     elsif retirement && (retirement.provider || ESPALIA) != ESPALIA
-      "#{HrisConfig.provider_label(retirement.provider)} retired #{unit_name(unit)}, so bring it back there first"
+      "#{HrisConfig.provider_label(retirement.provider)} retired #{unit_name(unit)}, so it can't come back"
     else
       "#{unit_name(unit)} is retired#{' too' if too}, so change its retirement back first"
     end
