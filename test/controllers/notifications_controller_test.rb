@@ -138,6 +138,7 @@ class NotificationsControllerTest < ActionDispatch::IntegrationTest
       assert_equal "Mark as read", row.css(".sr-only").text
       assert_not_includes row["class"], "hover:bg-hover"
       assert_not_includes row["class"], "cursor-pointer"
+      assert_includes row["class"], "cursor-default"
     end
 
     should "mark read and stay in the inbox" do

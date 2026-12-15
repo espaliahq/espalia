@@ -53,7 +53,7 @@ class Views::Notifications::Row < Views::Base
   def row_classes
     base = "flex items-start gap-3 px-4 py-3 min-h-11 transition-colors " \
            "focus:outline-hidden focus:ring-2 focus:ring-inset focus:ring-focus"
-    base += " cursor-pointer hover:bg-hover" if target?
+    base += target? ? " cursor-pointer hover:bg-hover" : " cursor-default"
     base += " bg-info-subtle" if @notification.unread?
     base
   end
