@@ -673,8 +673,8 @@ input[type="week"] {
   top: 0;
 }
 
-/* On a short page the header and band would take most of the grid (#849),
- * so they scroll away with it: an upright phone with the browser's chrome
+/* On a short page the header and band would take most of the grid
+ * (https://github.com/espaliahq/espalia/issues/849), so they scroll away with it: an upright phone with the browser's chrome
  * taking its share, and any phone on its side. A short laptop window keeps
  * them. The capability column keeps sticking to the left edge. */
 @media (max-height: 40rem) and (max-width: 48rem), (max-height: 30rem) {

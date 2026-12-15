@@ -21,7 +21,7 @@ class Frameworks::MatrixStickyOffsetsSystemTest < ApplicationSystemTestCase
   DESKTOP_SIZE = [ 1400, 1400 ].freeze
   MOBILE_SIZE = [ 375, 812 ].freeze
   # Pages short enough that a sticky header and band would fill most of the
-  # grid (#849), so they scroll away with the content: a phone held upright
+  # grid (https://github.com/espaliahq/espalia/issues/849), so they scroll away with the content: a phone held upright
   # with the browser's chrome taking its share, and a phone on its side.
   SHORT_PHONE_SIZE = [ 375, 612 ].freeze
   LANDSCAPE_PHONE_SIZE = [ 812, 375 ].freeze
@@ -187,9 +187,15 @@ class Frameworks::MatrixStickyOffsetsSystemTest < ApplicationSystemTestCase
         geometry = settled_geometry
 
         assert_operator geometry["scrolled"], :>, 0, "the expand did not scroll"
-        assert_operator geometry["nameTop"], :>=, geometry["containerTop"],
-                        "the capability name sits #{geometry['containerTop'] - geometry['nameTop']}px " \
-                        "above the top of the grid"
+        assert_equal false, geometry["maxedOut"],
+                     "the grid ran out of scroll, so the row could not be aligned to the top"
+        # With nothing stuck above it the row keeps only an 8px margin, so its
+        # name lands just under the top of the grid, not a header's height down.
+        name_offset = geometry["nameTop"] - geometry["containerTop"]
+        assert_operator name_offset, :>=, 0,
+                        "the capability name sits #{-name_offset}px above the top of the grid"
+        assert_operator name_offset, :<=, 40,
+                        "the capability name sits #{name_offset}px down the grid, as if under a sticky stack"
         assert_equal "row", geometry["onTopOfName"],
                      "a click at the capability name would land on <#{geometry['onTopOfName']}>"
         assert_equal "row", geometry["onTopOfKebab"],
@@ -294,13 +300,19 @@ class Frameworks::MatrixStickyOffsetsSystemTest < ApplicationSystemTestCase
         container.scrollTop = 400;
         const top = container.getBoundingClientRect().top;
         const headerCell = document.querySelector("thead th");
+        // The fixture has one category, so its band is the one in view.
         const band = document.querySelector("tr[data-matrix-target='categoryHeader']");
         return {
+          scrolled: Math.round(container.scrollTop),
           header: Math.round(headerCell.getBoundingClientRect().bottom - top),
           band: Math.round(band.getBoundingClientRect().bottom - top)
         };
       })()
     JS
+    .tap do |overlap|
+      assert_equal 400, overlap["scrolled"],
+                   "the grid scrolled #{overlap['scrolled']}px, so the stack was never put to the test"
+    end
   end
 
   def assert_sticky_stack_scrolls_away
