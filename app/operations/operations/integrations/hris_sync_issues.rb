@@ -19,7 +19,14 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "it. Under refused_fields, each level, fact or structure level whose chosen HRIS field " \
               "isn't a work field of a list or text type, or isn't listed any more, so the sync leaves it " \
               "out of what it asks the HRIS for: the setting's name, the field's id and label (null once unlisted), never a " \
-              "value, with the days a sync first and last found it. sync_refused is null unless the sync is off for this organisation; then it holds why, " \
+              "value, with the days a sync first and last found it. leavings_held is null unless the HRIS " \
+              "sync is configured. When it is, leavings_held holds something while a hold is outstanding: " \
+              "a sync held back every leaving, because the absence brake held or the HRIS returned nobody, " \
+              "and no sync has cleared it since. A sync clears it when it has no leavings to hold back. One " \
+              "that runs during an Org Graph rebuild can leave it in place. It holds the counts alone " \
+              "(would_leave, missing, inactive, employed), with no one's name. It also holds first_seen_on, " \
+              "the day a sync first held, last_seen_on, the last day a sync held, and a message for the " \
+              "admin. sync_refused is null unless the sync is off for this organisation; then it holds why, " \
               "and the runbooks that turn it back on, in order. Admins only."
   category :read
   approval :none
@@ -34,6 +41,7 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
       issues: HrisSyncIssue.rows.map { |row| issue_payload(row) },
       sign_ins: HrisSyncIssue.login_rows.map { |row| sign_in_payload(row) },
       refused_fields: HrisSyncIssue.refused_rows.map { |row| refused_field_payload(row) },
+      leavings_held:,
       sync_refused:
     }
   end
@@ -44,6 +52,21 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
     tenant = ActsAsTenant.current_tenant
     refusal = Hris::SyncRefused.for(tenant) if tenant.hris_config.configured?(tenant)
     { message: refusal.message, runbooks: refusal.runbooks } if refusal
+  end
+
+  # Nothing once the sync is off: no sync will let the leavings through, as the message says.
+  def leavings_held
+    tenant = ActsAsTenant.current_tenant
+    return unless tenant.hris_config.configured?(tenant)
+
+    issue = HrisSyncIssue.leavings_held or return
+
+    issue.counts.symbolize_keys.slice(*HrisSyncIssue::HELD_COUNTS.map(&:to_sym)).merge(
+      provider: issue.provider,
+      first_seen_on: issue.first_seen_on.iso8601,
+      last_seen_on: issue.last_seen_on.iso8601,
+      message: issue.leavings_held_message
+    )
   end
 
   def sign_in_payload(row)

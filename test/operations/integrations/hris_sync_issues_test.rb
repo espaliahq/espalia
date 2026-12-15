@@ -31,6 +31,14 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
                      first_seen_on: "2026-11-02", last_seen_on: "2026-11-09" } ], call[:issues]
   end
 
+  should "hold no leavings_held while the HRIS sync is not configured, as no sync will let them through" do
+    ActsAsTenant.with_tenant(@tenant) do
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40, today: Date.new(2026, 12, 1))
+    end
+
+    assert_nil call[:leavings_held]
+  end
+
   should "name each refused field by its setting, id and label, never a value" do
     ActsAsTenant.with_tenant(@tenant) do
       HrisSyncIssue.create!(provider: "hibob", kind: "refused_field", setting: "fact:country", field_id: "payroll.salary.base",
@@ -52,6 +60,21 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
                       org_graph_people_projected_at: Time.current)
       @tenant.hris_config.last_synced_at = 1.week.ago
       @tenant.save!
+    end
+
+    should "say what the absence brake held, by counts alone, with what to do" do
+      issue = ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40, today: Date.new(2026, 12, 1))
+      end
+
+      assert_equal({ would_leave: 7, missing: 4, inactive: 3, employed: 40, provider: "hibob",
+                     first_seen_on: "2026-12-01", last_seen_on: "2026-12-01", message: issue.leavings_held_message },
+                   call[:leavings_held])
+      assert_equal [ "in_structure" ], call[:issues].map { it[:kind] }
+    end
+
+    should "hold no leavings_held while the brake holds nothing" do
+      assert_nil call[:leavings_held]
     end
 
     should "carry the HRIS page's notice and its runbooks while the Org Graph does not feed Person Development" do
