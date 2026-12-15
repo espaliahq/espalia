@@ -224,7 +224,7 @@ The size holds for the tab that set it, so a test that opens another tab or
 window calls `resize_page_to` again after switching to it.
 
 **Key principles:**
-- Reset viewport in `setup` (browser window persists across tests)
+- The base setup restores the desktop page size before each test, so resize only for another size
 - Test both the hidden-by-default state AND the toggle interaction
 - Use `visible: true` / `visible: :all` appropriately — `visible: true` checks CSS visibility, `:all` finds hidden DOM elements
 - Use `SCREENSHOTS=1` to visually verify responsive layouts at both sizes
@@ -708,15 +708,15 @@ outlives the test, and a later check of the timeout fails. Read it with
 ## Clear Any CDP Emulation You Set
 
 **A CDP emulation outlives the test that set it.** Capybara reuses one browser
-tab across tests, and `Emulation.setDeviceMetricsOverride` beats the
-`resize_to` every later test relies on. The marketing-flows test once set a
-1440×900 override and left it. Every phone-size test that ran after it laid out
-at 1440 wide, and ten failed in ways that pointed at their own layouts. Only
-the run order linked them. `ApplicationSystemTestCase`'s setup now calls
-`clear_emulation`, which clears the device metrics and emulated media before
-every test. Add any other CDP emulation you set there too. To confirm a leak,
-run the suspect file with a victim under several `--seed` values and compare
-the orders that fail.
+tab across tests, and a leaked `Emulation.setDeviceMetricsOverride` replaces
+the size `resize_page_to` sets for every later test. The marketing-flows test
+once set a 1440×900 override and left it. Every phone-size test that ran after
+it laid out at 1440 wide, and ten failed in ways that pointed at their own
+layouts. Only the run order linked them. Before every test,
+`ApplicationSystemTestCase`'s setup now clears the device metrics and emulated
+media (`clear_emulation`), then sets the desktop size. Add any other CDP
+emulation you set to `clear_emulation` too. To confirm a leak, run the suspect file with a victim under
+several `--seed` values and compare the orders that fail.
 
 ## Waiting for Lazy-Loaded Turbo Frames (NON-NEGOTIABLE)
 

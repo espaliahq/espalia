@@ -210,7 +210,7 @@ class Frameworks::ExplorerMenuSystemTest < ApplicationSystemTestCase
 
     # The coarse-pointer rule hides `inline` controls; a cluster with no kebab
     # would simply lose them. Every cluster is checked, not a sampled one —
-    # this is the guard for the whole vocabulary, and `resize_to` can't flip
+    # this is the guard for the whole vocabulary, and `resize_page_to` can't flip
     # `pointer: coarse` so no viewport test would catch a violation.
     should "give every collapsing control a kebab to collapse into" do
       orphans = page.evaluate_script(<<~JS)
