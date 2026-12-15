@@ -52,7 +52,7 @@ class PlanCapacitySystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     context "on a #{label}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "show a scenario's capacity against Today, and open a place's working" do
         sign_in_as(@planner.user)

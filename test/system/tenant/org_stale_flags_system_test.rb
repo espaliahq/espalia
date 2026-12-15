@@ -21,7 +21,7 @@ class Tenant::OrgStaleFlagsSystemTest < ApplicationSystemTestCase
   end
 
   context "at desktop width" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "flag a stale member in the Units view and clear it with Still true" do
       sign_in_as(@admin_user)
@@ -52,7 +52,7 @@ class Tenant::OrgStaleFlagsSystemTest < ApplicationSystemTestCase
   end
 
   context "at phone width" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "flag a stale team in the person drawer and clear it with Still true" do
       sign_in_as(@admin_user)

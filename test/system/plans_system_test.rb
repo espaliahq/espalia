@@ -31,7 +31,7 @@ class PlansSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP ], [ "phone", PHONE ] ].each do |label, size|
     context "on a #{label}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "let a viewer open their plan and read its scenarios, rules and members" do
         sign_in_as(@viewer.user)

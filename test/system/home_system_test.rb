@@ -66,7 +66,7 @@ class HomeSystemTest < ApplicationSystemTestCase
 
   context "page layout shell on /frameworks" do
     should "hide sidebar drawer by default on mobile and toggle it with hamburger" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit frameworks_path
 
       assert_selector "[data-sidebar-target='drawer']", visible: :all
@@ -83,7 +83,7 @@ class HomeSystemTest < ApplicationSystemTestCase
     end
 
     should "close mobile menu when clicking outside" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit frameworks_path
 
       toggle_sidebar
@@ -115,7 +115,7 @@ class HomeSystemTest < ApplicationSystemTestCase
     end
 
     should "move focus into the mobile drawer, close it on Escape and hand focus back to the toggle" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit frameworks_path
       wait_for_stimulus "sidebar"
       assert_selector "[data-sidebar-target='toggle'][aria-expanded='false'][aria-controls='mobile-navigation']"
@@ -137,7 +137,7 @@ class HomeSystemTest < ApplicationSystemTestCase
     end
 
     should "close the mobile drawer from its close button and hand focus back to the toggle" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit frameworks_path
 
       toggle_sidebar
@@ -152,7 +152,7 @@ class HomeSystemTest < ApplicationSystemTestCase
     end
 
     should "close the mobile drawer when focus moves out of it" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit frameworks_path
 
       toggle_sidebar

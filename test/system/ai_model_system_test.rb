@@ -18,7 +18,7 @@ class AiModelSystemTest < ApplicationSystemTestCase
 
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |name, size|
     context "on #{name}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "set up Jev on the Vercel AI Gateway from the Integrations card and test the connection" do
         sign_in_as(@admin_user)
@@ -134,7 +134,7 @@ class AiModelSystemTest < ApplicationSystemTestCase
            "the page scrolls sideways; wider than the viewport: #{overflowing.inspect}"
   end
   context "removing the key" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "remove the key through the danger dialog and switch suggestions off" do
       @tenant.update_ai_model!(
