@@ -10,6 +10,8 @@ class ErrorReportLogTest < ActiveSupport::TestCase
     def perform(_email) = nil
   end
 
+  class ReportingController < ActionController::Base; end
+
   def logged
     log = StringIO.new
     original = Rails.logger
@@ -89,5 +91,18 @@ class ErrorReportLogTest < ActiveSupport::TestCase
     assert_not_includes log, "ada.quill@example.com"
     assert_not_includes log, "params"
     assert_not_includes log, "attributes"
+  end
+
+  should "write the controller as its class name only, never the instance, its action or its params" do
+    controller = ReportingController.new
+    controller.params = { "email" => "ada.quill@example.com", "name" => "Ada Quill" }
+    controller.action_name = "update"
+    log = logged { report(controller:, tenant_id: TENANT_ID) }
+
+    assert_includes log, "controller=ErrorReportLogTest::ReportingController"
+    assert_not_includes log, "#<"
+    assert_not_includes log, "update"
+    assert_not_includes log, "Ada Quill"
+    assert_not_includes log, "ada.quill@example.com"
   end
 end
