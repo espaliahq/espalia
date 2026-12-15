@@ -33,13 +33,15 @@ class FilterParameterLoggingTest < ActiveSupport::TestCase
                 "description" => "x", "body" => "x", "text" => "x", "content" => "x", "comment" => "x", "note" => "x",
                 "message" => "x", "reason" => "x", "rationale" => "x", "q" => "Ada", "query" => "Ada", "payload" => "{}", "cost_centre" => "x" }
     assert_equal written.transform_values { "[FILTERED]" }, filtered(written)
+    camel = { "displayName" => "Ada Quill", "fullName" => "Ada Quill", "Name" => "Ada Quill", "surname" => "Quill" }
+    assert_equal camel.transform_values { "[FILTERED]" }, filtered(camel)
     assert_equal({ "arguments" => { "body" => "[FILTERED]", "custom_type_label" => "[FILTERED]" } },
                  filtered("arguments" => { "body" => "x", "custom_type_label" => "x" }))
   end
 
   should "leave ids and keys that only start with a filtered word readable" do
-    assert_equal({ "role_id" => "id", "name_order" => "last_first", "titles_count" => 2, "body_id" => "id" },
-                 filtered("role_id" => "id", "name_order" => "last_first", "titles_count" => 2, "body_id" => "id"))
+    assert_equal({ "role_id" => "id", "name_order" => "last_first", "titles_count" => 2, "body_id" => "id", "nameOrder" => "x" },
+                 filtered("role_id" => "id", "name_order" => "last_first", "titles_count" => 2, "body_id" => "id", "nameOrder" => "x"))
   end
 
   should "leave a band's id and other limits readable" do
