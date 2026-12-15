@@ -67,7 +67,7 @@ class BrandConfettiSystemTest < ApplicationSystemTestCase
 
   context "at mobile width" do
     setup do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit root_path
       wait_for_stimulus "brand-confetti"
     end

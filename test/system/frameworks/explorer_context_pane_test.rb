@@ -86,7 +86,7 @@ class Frameworks::ExplorerContextPaneTest < ApplicationSystemTestCase
         "SUGG_EXP_A_L2", @author_person.id.to_s, mode: :suggesting)
     end
 
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@user)
   end
 
@@ -337,7 +337,7 @@ class Frameworks::ExplorerContextPaneTest < ApplicationSystemTestCase
   # overlays the matrix there, so the squiggle path also proves a collapsed
   # pane reveals itself (framework-explorer #openContextPane).
   context "mobile viewport" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "open the suggestion card from a squiggle, revealing the collapsed pane" do
       visit edit_framework_path(@framework_id)

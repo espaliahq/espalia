@@ -64,7 +64,7 @@ class AssessmentCardBladesSystemTest < ApplicationSystemTestCase
   end
 
   should "name what the blades show beside them on a wide card" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@user)
     visit assessments_path
 
@@ -73,7 +73,7 @@ class AssessmentCardBladesSystemTest < ApplicationSystemTestCase
   end
 
   should "keep only the shape on a phone, with the card's button on one line" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     sign_in_as(@user)
     visit assessments_path
     assert_equal MOBILE_SIZE.first, evaluate_script("window.innerWidth"), "expected the page laid out at phone width"
@@ -89,13 +89,13 @@ class AssessmentCardBladesSystemTest < ApplicationSystemTestCase
   end
 
   should "show the caption only where it fits beside the button, at any card width" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@user)
     visit assessments_path
     assert_selector AVATAR
 
     (760..1400).step(40).each do |width|
-      page.driver.browser.manage.window.resize_to(width, 900)
+      resize_page_to(width, 900)
       assert_equal 0, footer_spill, "expected the card's footer to fit at a #{width}px window"
     end
   end

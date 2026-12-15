@@ -33,7 +33,7 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
     context "at #{viewport}" do
       setup do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(@admin_user)
       end
 
@@ -346,7 +346,7 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
                                                    person: FactoryBot.create(:person, tenant: @tenant, name: "Eve Editor"))
           AccountGrants::CommandHandler.new.add(:org_graph_editor, editor)
         end
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(editor_user)
       end
 
@@ -386,7 +386,7 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
 
   context "a level's menu at mobile" do
     setup do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@admin_user)
       @guild_id = SecureRandom.uuid_v7
       ActsAsTenant.with_tenant(@tenant) do

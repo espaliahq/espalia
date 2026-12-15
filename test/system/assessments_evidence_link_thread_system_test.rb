@@ -11,7 +11,7 @@ class AssessmentsEvidenceLinkThreadSystemTest < ApplicationSystemTestCase
   MOBILE_SIZE  = [ 375, 812 ].freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
 
     @tenant = FactoryBot.create(:tenant)
     @user = FactoryBot.create(:user, password: "password123")
@@ -185,7 +185,7 @@ class AssessmentsEvidenceLinkThreadSystemTest < ApplicationSystemTestCase
 
   context "mobile" do
     should "open the disclosure and read the thread" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       open_disclosure
 
       within thread_frame_selector do

@@ -10,7 +10,7 @@ class FeedbackToPlaceScopeSystemTest < ApplicationSystemTestCase
   MOBILE_SIZE = [ 375, 812 ].freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     @tenant = create(:tenant)
     @manager_user = create(:user, password: "password123")
 
@@ -98,7 +98,7 @@ class FeedbackToPlaceScopeSystemTest < ApplicationSystemTestCase
   end
 
   should "switch to my own feedback and About me on a phone" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     sign_in_as(@manager_user)
     switch_to_my_feedback(labels: LABELS[:phone])
     assert_no_sideways_overflow("the three-way switch scrolls sideways on a phone")
@@ -110,7 +110,7 @@ class FeedbackToPlaceScopeSystemTest < ApplicationSystemTestCase
   end
 
   should "switch between my team and my whole org on a phone" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     sign_in_as(@manager_user)
     switch_between_team_and_org(labels: LABELS[:phone])
     assert_no_sideways_overflow("the hub scrolls sideways on a phone")
