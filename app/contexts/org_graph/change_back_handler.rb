@@ -363,6 +363,7 @@ class OrgGraph::ChangeBackHandler
   # So does a first start later than the day after the end, for someone placed before they started, even when
   # they left before starting and came back.
   # Correcting that start to the day after the end or earlier lets it through, unless any correction went later.
+  # Someone still waiting to start holds no day after the end as employed, so that refuses too.
   def left_since?(entry)
     ended_on = entry.effective_on.to_date
     absences = []
@@ -386,7 +387,7 @@ class OrgGraph::ChangeBackHandler
       end
       status = to
     end
-    corrected || (began && began > ended_on + 1) || absences.any? { |from, to| to.nil? || (from && to <= from) || (to > ended_on + 1 && (from.nil? || to > from + 1)) }
+    status == "pending" || corrected || (began && began > ended_on + 1) || absences.any? { |from, to| to.nil? || (from && to <= from) || (to > ended_on + 1 && (from.nil? || to > from + 1)) }
   end
 
   def left_since_refusal(entry, retirements)
