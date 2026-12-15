@@ -62,6 +62,18 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(%(e = nil\nRails.logger.warn("x " + e.to_s)\n)).size
     end
 
+    should "flag safe navigation" do
+      [ %(Rails.logger.warn("x \#{e&.message}")\n),
+        %(Rails.logger&.warn("x \#{e.message}")\n),
+        %(e = nil\nRails.logger.warn("x " + e&.to_s)\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag Logger#log" do
+      assert_equal 1, offenses_for(%(Rails.logger.log(Logger::WARN, "x \#{e.message}")\n)).size
+    end
+
     should "flag an exception interpolated in the block form" do
       assert_equal 1, offenses_for(%(e = nil\nRails.logger.info { "x \#{e}" }\n)).size
     end

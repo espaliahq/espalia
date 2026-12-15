@@ -22,11 +22,13 @@ module RuboCop
           "Log the error class and ids, never a message, backtrace or `inspect` output. " \
           "When the message is the only diagnostic, use `Rails.error.report(e, handled: true, context: { ... })`."
 
-        LEVELS = %i[debug info warn error fatal unknown add].freeze
+        LEVELS = %i[debug info warn error fatal unknown add log].freeze
         REVEALING = %i[message full_message detailed_message backtrace inspect].freeze
         # An exception written whole goes through to_s, which returns its message.
         EXCEPTION_NAMES = %i[e ex err error exception].freeze
 
+        # @param node [RuboCop::AST::SendNode]
+        # @return [void]
         def on_send(node)
           return unless log_call?(node)
 
@@ -34,6 +36,7 @@ module RuboCop
           parts += [ node.block_node.body ] if node.block_node&.body
           add_offense(node) if parts.any? { revealing?(it) }
         end
+        alias on_csend on_send
 
         private
 
@@ -43,16 +46,16 @@ module RuboCop
           receiver = node.receiver
           return false unless receiver
 
-          name = receiver.send_type? ? receiver.method_name : (receiver.children.first if receiver.variable?)
+          name = receiver.call_type? ? receiver.method_name : (receiver.children.first if receiver.variable?)
           name.to_s.delete_prefix("@").end_with?("logger")
         end
 
         def revealing?(node)
           return false unless node.is_a?(RuboCop::AST::Node)
-          return true if node.send_type? && REVEALING.include?(node.method_name)
+          return true if node.call_type? && REVEALING.include?(node.method_name)
           return true if exception?(node)
 
-          node.each_descendant(:send).any? { REVEALING.include?(it.method_name) } ||
+          node.each_descendant(:send, :csend).any? { REVEALING.include?(it.method_name) } ||
             node.each_descendant(:lvar).any? { exception?(it) && written_through_to_s?(it) }
         end
 
@@ -64,7 +67,7 @@ module RuboCop
           parent = lvar.parent
           return parent.parent&.dstr_type? if parent&.begin_type?
 
-          parent&.send_type? && parent.method?(:to_s) && parent.receiver.equal?(lvar)
+          parent&.call_type? && parent.method?(:to_s) && parent.receiver.equal?(lvar)
         end
       end
     end
