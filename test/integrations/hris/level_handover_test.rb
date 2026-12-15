@@ -8,13 +8,15 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
 
   FakeAdapter = Struct.new(:values, :fields) do
     def provider_name = "hibob"
+    include Hris::SelectableField
+
     def catalogue_id(field_id) = field_id
     def field_catalogue = fields
     def read_field(_field_id, kind:, alongside: nil) = values
   end
 
   TODAY = Date.new(2026, 11, 13)
-  TEAM = Hris::Field.new(id: "work.team", name: "Team", kind: :list,
+  TEAM = Hris::Field.new(id: "work.team", name: "Team", kind: :list, category: "work", field_type: "list",
                          values: [ %w[7 Payments], %w[8 Search], %w[9 Growth] ].map { |id, name| Hris::Field::Value.new(id:, name:) })
 
   setup do
@@ -131,6 +133,16 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
     should "refuse a level the HRIS already supplies" do
       hand_over!
       assert_raises(Hris::LevelHandover::Refused) { compare }
+    end
+
+    should "refuse a field a level may not read, before reading anyone's value" do
+      salary = Hris::Field.new(id: "payroll.salary", name: "Salary", kind: :text, category: "payroll", field_type: "currency")
+      adapter = FakeAdapter.new({}, [ TEAM, salary ])
+      adapter.define_singleton_method(:read_field) { |*, **| raise "read a refused field" }
+      handover = Hris::LevelHandover.new(@tenant, OrgTaxonomyLevel.find(@level_id), adapter:, today: TODAY)
+
+      error = assert_raises(Hris::LevelHandover::Refused) { handover.compare(field_id: salary.id, matches: {}, resolutions: {}) }
+      assert_match(/can't be used/, error.message)
     end
   end
 

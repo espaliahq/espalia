@@ -31,7 +31,7 @@ module Hris::Hibob::Errors
     # @return [Integer, nil] HTTP status code
     attr_reader :status
 
-    # @return [String, nil] response body
+    # @return [String, nil] response body, kept out of the message, which reaches logs and job errors
     attr_reader :body
 
     # @param status [Integer, nil] HTTP status code
@@ -39,7 +39,7 @@ module Hris::Hibob::Errors
     def initialize(status:, body:)
       @status = status
       @body = body
-      super("HiBob API error #{status}: #{body}")
+      super("HiBob API error #{status}")
     end
   end
 end
