@@ -1,0 +1,63 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "rubocop"
+require Rails.root.join("lib/rubocop/cop/espalia/logs_carry_no_messages")
+
+class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
+  # @param source [String] Ruby source to inspect
+  # @return [Array<String>] offense messages, in source order
+  def offenses_for(source)
+    cop = RuboCop::Cop::Espalia::LogsCarryNoMessages.new
+    processed = RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f)
+    commissioner = RuboCop::Cop::Commissioner.new([ cop ])
+    report = commissioner.investigate(processed)
+    report.offenses.reject(&:disabled?).sort_by(&:line).map(&:message)
+  end
+
+  context "log lines that write what a value says" do
+    should "flag an exception message in Rails.logger" do
+      messages = offenses_for(%(Rails.logger.warn("[slack] failed: \#{e.class}: \#{e.message}")\n))
+      assert_equal 1, messages.size
+      assert_match(/Rails\.error\.report/, messages.first)
+    end
+
+    should "flag every level and a bare logger" do
+      %w[debug info warn error fatal unknown].each do |level|
+        assert_equal 1, offenses_for(%(logger.#{level}("x \#{error.message}")\n)).size, level
+      end
+    end
+
+    should "flag full_message, detailed_message, backtrace and inspect" do
+      %w[full_message detailed_message backtrace inspect].each do |method|
+        assert_equal 1, offenses_for(%(Rails.logger.error("x \#{value.#{method}}")\n)).size, method
+      end
+    end
+
+    should "flag a message built outside the interpolation" do
+      assert_equal 1, offenses_for(%(Rails.logger.warn("x " + e.message.to_s[0, 300])\n)).size
+    end
+
+    should "flag the block form" do
+      assert_equal 1, offenses_for(%(Rails.logger.info { "x \#{e.message}" }\n)).size
+    end
+
+    should "flag a logger reached through another object" do
+      assert_equal 1, offenses_for(%(job.logger.warn("x \#{e.message}")\n)).size
+    end
+  end
+
+  context "log lines that write classes, ids and counts" do
+    should "accept the error class and ids" do
+      assert_empty offenses_for(%(Rails.logger.warn("[slack] failed tenant=\#{tenant.id}: \#{e.class.name}")\n))
+    end
+
+    should "accept a count" do
+      assert_empty offenses_for(%(Rails.logger.warn("[hris] \#{titles.size} titles skipped")\n))
+    end
+
+    should "leave calls that are not log lines alone" do
+      assert_empty offenses_for(%(flash[:alert] = e.message\nresult.warn(e.message)\n))
+    end
+  end
+end
