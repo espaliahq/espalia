@@ -31,6 +31,8 @@ class Tenant::HrisLeavingsConfirmationsController < ApplicationController
   def confirmed_notice(result, would_leave)
     return "#{result[:message]}." if result[:sync] == "already_confirmed"
 
-    "Confirmed. A sync is queued and will mark #{would_leave} #{would_leave == 1 ? 'person' : 'people'} as left."
+    provider = HrisConfig.provider_label(HrisLeavingsConfirmation.find(result.dig(:confirmation, :id)).provider)
+    "Confirmed. A sync is queued. It marks #{would_leave == 1 ? 'this person' : "these #{would_leave} people"} " \
+      "as left if #{provider} still shows the same people."
   end
 end

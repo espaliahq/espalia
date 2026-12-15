@@ -164,7 +164,8 @@ class Views::Integrations::HrisView < Views::Base
   def leavings_confirmed_text
     on = @current_tenant.today(at: @leavings_confirmation.confirmed_at).strftime("%-d %b %Y")
     "#{@leavings_confirmation.confirmed_by[:name]} confirmed these leavings on #{on}. " \
-      "The next sync marks the #{people_count(held_would_leave)} as left."
+      "The next sync marks the #{people_count(held_would_leave)} as left " \
+      "if #{HrisConfig.provider_label(@leavings_confirmation.provider)} still shows the same people."
   end
 
   def confirm_leavings_dialog

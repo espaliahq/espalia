@@ -36,7 +36,8 @@ class Tenant::HrisLeavingsConfirmationsControllerTest < ActionDispatch::Integrat
 
     assert_redirected_to tenant_integration_path("hris")
     assert_response :see_other
-    assert_equal "Confirmed. A sync is queued and will mark 7 people as left.", flash[:notice]
+    assert_equal "Confirmed. A sync is queued. It marks these 7 people as left if HiBob still shows the same people.",
+                 flash[:notice]
     assert_equal [ @admin_user.id ], confirmations.map(&:confirmed_by_user_id)
   end
 
@@ -65,6 +66,17 @@ class Tenant::HrisLeavingsConfirmationsControllerTest < ActionDispatch::Integrat
     ActsAsTenant.with_tenant(@tenant) do
       assert_equal({ id: user.id, name: "Pat Platform" }, HrisLeavingsConfirmation.pending_one.confirmed_by)
     end
+  end
+
+  should "refuse the confirmation while an admin views as a member, as every write is then refused" do
+    member = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, role: :member) }
+    sign_in @admin_user
+    post impersonation_path, params: { tenant_user_id: member.id }
+
+    assert_no_enqueued_jobs(only: HrisSyncJob) { confirm }
+
+    assert_match(/that action is read-only/, flash[:alert])
+    assert_empty confirmations
   end
 
   should "refuse an Org Graph editor who isn't an admin" do

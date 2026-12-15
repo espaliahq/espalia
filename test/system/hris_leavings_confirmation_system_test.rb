@@ -40,9 +40,9 @@ class HrisLeavingsConfirmationSystemTest < ApplicationSystemTestCase
           click_button "Mark 7 people as left"
         end
 
-        assert_text "Confirmed. A sync is queued and will mark 7 people as left."
+        assert_text "Confirmed. A sync is queued. It marks these 7 people as left if HiBob still shows the same people."
         within("#leavings-held") do
-          assert_text(/Ada Admin confirmed these leavings on \d+ \w+ \d{4}\. The next sync marks the 7 people as left\./)
+          assert_text(/Ada Admin confirmed these leavings on \d+ \w+ \d{4}\. The next sync marks the 7 people as left if HiBob still shows the same people\./)
           assert_no_button "Let these leavings through"
         end
         assert_no_sideways_overflow

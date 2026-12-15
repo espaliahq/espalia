@@ -217,7 +217,7 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
 
         get tenant_integration_path("hris")
 
-        assert_select "#leavings-held", text: /Ada Admin confirmed these leavings on 2 Dec 2026\. The next sync marks the 7 people as left\./
+        assert_select "#leavings-held", text: /Ada Admin confirmed these leavings on 2 Dec 2026\. The next sync marks the 7 people as left if HiBob still shows the same people\./
         assert_select "#confirm-leavings", count: 0
       end
 
