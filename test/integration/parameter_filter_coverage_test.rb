@@ -5,7 +5,7 @@ require "prism"
 
 # Every key a controller reads from params, and every free-string argument of an MCP tool, is either filtered from
 # the request log or listed here as reviewed. A new key must take one side, so a name or free text can't reach the
-# log by being new. Keys built at run time (a permit(*CONSTANT)) aren't seen; their constants hold ids and fields.
+# log by being new. A key no controller names, such as a posted field it ignores, isn't seen.
 class ParameterFilterCoverageTest < ActiveSupport::TestCase
   ID_KEY = /(?:\A|_)ids?\z/
 
@@ -20,7 +20,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     current custom_domain custom_theme cycle_type dark date deficit_threshold delegation direction due_at effective_on
     effort enabled ends_on enrollment entity_type entry error evidence evidence_request evidence_type exchange_rates
     expires_at export_kinds external_reference facet fact feedback_exchange field fields fingerprint focus font_family
-    frame framework framework_role_code frequency fresh from_currency from_level_ordinal funding group hris_connection
+    frame framework framework_role_code frequency fresh from_currency from_level_ordinal fte funding group hris_connection
     hris_title_mapping illustration import_kinds include_withdrawn inline inputs intent is_entry items key kind
     known_on layout leaves_on level_ordinal levels light limit link_valences loaded mapping_type
     mastery_threshold meeting_expectation_threshold migration_mappings min_group_size mode model month move
@@ -34,13 +34,21 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     underperforming_threshold until valence version view wall_level wall_rater wall_valence was_top weight zoom
   ].to_set.freeze
 
-  # Reads the keys named in params[:key], .expect, .permit, .require, .fetch, .dig, .slice and the like on anything named params.
+  # Reads the keys named in params[:key], .expect, .permit, .require, .fetch, .dig, .slice and the like on anything named params,
+  # and the keys in a constant they splat.
   class ParamKeys < Prism::Visitor
     READERS = %i[expect permit require fetch [] dig key? slice values_at extract_value except].freeze
 
     attr_reader :keys
 
-    def initialize = @keys = Set.new
+    def initialize
+      @keys = Set.new
+      @nesting = []
+    end
+
+    def visit_class_node(node) = nested(node) { super }
+
+    def visit_module_node(node) = nested(node) { super }
 
     def visit_call_node(node)
       if READERS.include?(node.name) && node.receiver&.slice&.match?(/\bparams\b/)
@@ -52,9 +60,17 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
 
     private
 
+    def nested(node)
+      @nesting.push(node.constant_path.slice)
+      yield
+    ensure
+      @nesting.pop
+    end
+
     def collect(node)
       case node
       when Prism::SymbolNode, Prism::StringNode then @keys << node.unescaped
+      when Prism::SplatNode then @keys.merge(splatted(node.expression))
       when Prism::ArrayNode then node.elements.each { collect(it) }
       when Prism::HashNode, Prism::KeywordHashNode
         node.elements.grep(Prism::AssocNode).each do |pair|
@@ -62,6 +78,14 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
           collect(pair.value)
         end
       end
+    end
+
+    # The keys in permit(*FIELDS). One that won't resolve is kept by name, so the guard fails on it.
+    def splatted(node)
+      return [] unless node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+
+      found = @nesting.size.downto(0).lazy.filter_map { [ *@nesting.first(it), node.slice ].join("::").safe_constantize }.first
+      found ? Array(found).flatten.map(&:to_s) : [ "*#{node.slice}" ]
     end
   end
 
@@ -110,6 +134,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
   should "find the keys it guards, inside wrappers and free-form objects too" do
     assert_includes controller_keys, "comment"
     assert_includes controller_keys, "names"
+    assert_includes controller_keys, "fte"
     assert_includes tool_keys, "body"
     assert_includes tool_keys, "metadata"
     assert_operator controller_keys.size, :>, 200
