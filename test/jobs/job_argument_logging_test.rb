@@ -28,6 +28,7 @@ class JobArgumentLoggingTest < ActiveSupport::TestCase
   end
 
   should "leave no job class logging its arguments, ours or a gem's" do
+    Rails.autoloaders.main.eager_load_dir(Rails.root.join("app/jobs"))
     jobs = [ ActiveJob::Base, ActionMailer::MailDeliveryJob, Turbo::Streams::BroadcastJob, SolidQueue::RecurringJob,
              Noticed::EventJob, *ActiveJob::Base.descendants ]
 
