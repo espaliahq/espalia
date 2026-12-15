@@ -153,6 +153,13 @@ class NotificationsControllerTest < ActionDispatch::IntegrationTest
       assert_redirected_to root_url
       assert @notification.reload.read?
     end
+
+    should "fall back to the inbox when the referrer is another site" do
+      patch notification_path(@notification), headers: { "HTTP_REFERER" => "https://elsewhere.example/phish" }
+
+      assert_redirected_to notifications_path
+      assert @notification.reload.read?
+    end
   end
 
   context "a notification with a target" do
