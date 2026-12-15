@@ -21,6 +21,17 @@ class BrowserResetSystemTest < ApplicationSystemTestCase
     assert_nil page.evaluate_script("localStorage.getItem('reset_probe')")
   end
 
+  should "clear the app's local storage when the test ends away from the app (#844)" do
+    visit new_user_session_path
+    page.execute_script("localStorage.setItem('reset_probe', '1')")
+    visit "about:blank"
+
+    Capybara.reset_sessions!
+
+    visit new_user_session_path
+    assert_nil page.evaluate_script("localStorage.getItem('reset_probe')")
+  end
+
   should "not let a response that lands after the reset hand the next test this session (#212)" do
     sign_in_as(@user)
     held = Queue.new
