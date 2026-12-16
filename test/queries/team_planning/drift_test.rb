@@ -401,16 +401,13 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
       assert_equal [ [ :unit_kind_changed, @payments, "2026-03-04" ], [ :unit_kind_changed, @cards, "2026-03-04" ] ].sort_by(&:inspect), kinds.sort_by(&:inspect)
     end
 
-    # Level ids are unique across structures, so no command can record this
-    # conversion for another structure; the withdrawal is written directly.
     should "not let another structure's withdrawal that day explain a type change in a move's write (#745)" do
-      on(Time.utc(2026, 3, 9, 9)) do
-        withdrawal = OrgGraph::Events::TaxonomyDefined.new(data: { levels: [], previous_levels: [], structure_unit_id: @ledger,
-                                                                   conversion: { @pod => @squads }, effective_on: "2026-03-09" })
-        event_store.with_metadata(tenant_id: @tenant.id, correlation_id: SecureRandom.uuid_v7, timestamp: Time.now.utc) do
-          event_store.publish(withdrawal, stream_name: EventStreamNaming.org_structure_stream)
-        end
+      lane = SecureRandom.uuid_v7
+      as_tenant do
+        @admin.declare_structure(@ledger, levels: [ { level_id: lane, name: "Lane", parent_level_ids: [ lane ], top: true } ],
+                                          conversion: { @squads => lane }, effective_on: "2026-02-01")
       end
+      on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@ledger, conversion: { lane => @squads }, effective_on: "2026-03-09") }
       on(Time.utc(2026, 3, 10, 9)) { publish_move_held_across(@payments, into: @platform, on: "2026-03-05", boundaries: { "2026-03-09" => [ @pod, @squads ] }) }
 
       kinds = drift.changes.select { [ @payments, @cards ].include?(it.change.unit_id) }.map { [ it.change.kind, it.change.unit_id ] }

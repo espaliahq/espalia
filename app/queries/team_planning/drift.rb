@@ -206,19 +206,17 @@ class TeamPlanning::Drift
     write.data[:conversion].to_h.transform_keys(&:to_s)[retyped.data[:previous_level_id].to_s] == retyped.data[:level_id]
   end
 
-  # A move that holds across a later withdrawal or re-declaration of the
-  # structure it joined or left changes each unit's type again on that day,
-  # as that boundary's conversion says.
+  # A move that holds across a later withdrawal or re-declaration changes each
+  # unit's type again on that day, as that boundary's conversion says. The
+  # boundary may be of a structure above the one the move joined. A unit type
+  # belongs to one structure, so a conversion that matches names its own.
   def held_across?(move, retyped)
     return false unless move.is_a?(OrgGraph::Events::UnitMoved)
 
     day = retyped.data[:effective_on].to_s
     return false unless day > move.data[:effective_on].to_s
 
-    sides = move.data.values_at(:structure_joined_id, :structure_left_id).compact
-    boundaries.any? do |boundary|
-      sides.include?(boundary.data[:structure_unit_id]) && boundary.data[:effective_on].to_s == day && converts?(boundary, retyped)
-    end
+    boundaries.any? { it.data[:effective_on].to_s == day && converts?(it, retyped) }
   end
 
   def boundaries
