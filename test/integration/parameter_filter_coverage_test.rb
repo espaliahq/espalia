@@ -39,19 +39,27 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
 
   # Reads the keys named in params[:key], .expect, .permit, .require, .fetch, .dig, .slice and the like on params, the
   # keys in a constant or local they name, and the keys passed to a helper that reads params[key] for its caller.
-  # The helpers can sit in another file, or reach params through another helper, so controller_keys finds them first.
+  # The helpers can sit in another file, or reach params through another helper, so keys_from finds them first.
   class ParamKeys < Prism::Visitor
     READERS = %i[expect permit require fetch [] dig key? slice values_at extract_value except].freeze
+    SENDERS = %i[send public_send __send__].freeze
+    MUTATORS = %i[<< push append concat unshift prepend insert].freeze
+    # A local given another value after its first, which the guard can't follow.
+    CHANGED = Object.new.freeze
 
     attr_reader :keys
 
     # @param helpers [Hash{Symbol => Integer}] each helper's name and the position of the key it reads
-    def initialize(helpers = {})
+    # @param calls [Set<Symbol>] the helpers some caller passes a key to
+    def initialize(helpers = {}, calls = Set.new)
       @keys = Set.new
       @helpers = helpers
+      @calls = calls
       @nesting = []
       @locals = {}
+      @resolving = Set.new
       @def = nil
+      @blocks = 0
     end
 
     def visit_class_node(node) = nested(node) { super }
@@ -59,25 +67,41 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     def visit_module_node(node) = nested(node) { super }
 
     def visit_def_node(node)
-      outer = [ @def, @locals ]
-      @def, @locals = node, {}
+      outer = [ @def, @locals, @blocks ]
+      @def, @locals, @blocks = node, {}, 0
       super
     ensure
-      @def, @locals = outer
+      @def, @locals, @blocks = outer
     end
 
+    def visit_block_node(node) = scoped { super }
+
+    def visit_lambda_node(node) = scoped { super }
+
     def visit_local_variable_write_node(node)
-      @locals[node.name] = node.value
+      slot = slot(node)
+      @locals[slot] = @locals.key?(slot) ? CHANGED : node.value
       super
     end
+
+    def visit_local_variable_operator_write_node(node) = changed(node) { super }
+
+    def visit_local_variable_or_write_node(node) = changed(node) { super }
+
+    def visit_local_variable_and_write_node(node) = changed(node) { super }
+
+    def visit_local_variable_target_node(node) = changed(node) { super }
 
     def visit_call_node(node)
       arguments = node.arguments&.arguments || []
       if READERS.include?(node.name) && reads_params?(node.receiver)
         (node.name == :fetch ? arguments.first(1) : arguments).each { collect(it) }
-      elsif node.receiver.nil? && @helpers.key?(node.name)
-        arguments[@helpers[node.name]]&.then { collect(it) }
+      elsif (helper = helper_call(node, arguments))
+        @calls << helper
+        arguments = arguments.drop(1) if SENDERS.include?(node.name)
+        collect(arguments[@helpers[helper]])
       end
+      @locals[slot(node.receiver)] = CHANGED if node.receiver.is_a?(Prism::LocalVariableReadNode) && mutates?(node.name)
       super
     end
 
@@ -88,6 +112,31 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
       yield
     ensure
       @nesting.pop
+    end
+
+    def scoped
+      @blocks += 1
+      yield
+    ensure
+      @locals.delete_if { |(_, level), _| level == @blocks }
+      @blocks -= 1
+    end
+
+    def changed(node)
+      @locals[slot(node)] = CHANGED
+      yield
+    end
+
+    # The scope a local lives in, counted in blocks from its method, so a block parameter never reads as the method's.
+    def slot(node) = [ node.name, @blocks - node.depth ]
+
+    def mutates?(name) = MUTATORS.include?(name) || name.end_with?("!")
+
+    def helper_call(node, arguments)
+      return unless node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+
+      name = SENDERS.include?(node.name) && arguments.first.is_a?(Prism::SymbolNode) ? arguments.first.unescaped.to_sym : node.name
+      name if @helpers.key?(name)
     end
 
     def reads_params?(receiver)
@@ -109,19 +158,35 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
         end
       when Prism::LocalVariableReadNode then local(node)
       else
-        # ROLES.index_with { SCHEMES } names a wrapper per role; the keys read are the ones each wrapper holds.
         if node.is_a?(Prism::CallNode) && node.name == :index_with && node.block.is_a?(Prism::BlockNode)
-          collect(node.block.body&.body&.last)
+          indexed(node)
         else
           unread(node)
         end
       end
     end
 
+    # ROLES.index_with { SCHEMES } makes each role a wrapper of the keys the block names. With none, the roles hold the values.
+    def indexed(node)
+      outer, @keys = @keys, Set.new
+      collect(node.block.body&.body&.last)
+      collect(node.receiver) if @keys.empty?
+    ensure
+      @keys = outer.merge(@keys)
+    end
+
     def local(node)
-      if @locals.key?(node.name) then collect(@locals[node.name])
-      elsif (position = parameter_position(node.name)) then @helpers[@def.name] = position
-      else unread(node)
+      slot = slot(node)
+      if @locals.key?(slot) && @locals[slot] != CHANGED && @resolving.add?(slot)
+        begin
+          collect(@locals[slot])
+        ensure
+          @resolving.delete(slot)
+        end
+      elsif !@locals.key?(slot) && slot.last.zero? && (position = parameter_position(node.name))
+        @helpers[@def.name] = position
+      else
+        unread(node)
       end
     end
 
@@ -133,7 +198,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     def constant_keys(node)
       name = node.slice
       if node.is_a?(Prism::ConstantPathNode) && node.parent.is_a?(Prism::LocalVariableReadNode)
-        target = @locals[node.parent.name]
+        target = @locals[slot(node.parent)]
         return [ "#{UNREAD}#{name}" ] unless target.is_a?(Prism::ConstantReadNode) || target.is_a?(Prism::ConstantPathNode)
 
         name = "#{target.slice}::#{node.name}"
@@ -149,16 +214,20 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
 
   def uncovered(keys) = keys.reject { !it.start_with?(UNREAD) && (it.match?(ID_KEY) || NOT_FREE_TEXT.include?(it) || filtered?(it)) }.sort
 
-  def controller_keys
-    trees = Dir[Rails.root.join("app/controllers/**/*.rb")].map { Prism.parse_file(it).value }
+  # A helper no caller passes a key to fails the guard, as its keys can't be read.
+  def keys_from(trees)
     helpers = {}
     loop do
       found = helpers.dup
       trees.each { it.accept(ParamKeys.new(helpers)) }
       break if helpers == found
     end
-    trees.each_with_object(Set.new) { |tree, keys| keys.merge(ParamKeys.new(helpers).tap { tree.accept(it) }.keys) }
+    calls = Set.new
+    keys = trees.each_with_object(Set.new) { |tree, all| all.merge(ParamKeys.new(helpers, calls).tap { tree.accept(it) }.keys) }
+    keys.merge((helpers.keys - calls.to_a).map { "#{UNREAD}#{it}" })
   end
+
+  def controller_keys = keys_from(Dir[Rails.root.join("app/controllers/**/*.rb")].map { Prism.parse_file(it).value })
 
   def free_strings(properties, found = Set.new)
     (properties || {}).each do |key, schema|
@@ -192,12 +261,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
 
   SAMPLE_FIELDS = %i[reach display_name].freeze
 
-  def keys_in(source)
-    tree = Prism.parse(source).value
-    helpers = {}
-    2.times { tree.accept(ParamKeys.new(helpers)) }
-    ParamKeys.new(helpers).tap { tree.accept(it) }.keys
-  end
+  def keys_in(source) = keys_from([ Prism.parse(source).value ])
 
   should "read a constant passed as a key's value, and fail on a value it can't read" do
     keys = keys_in(<<~RUBY)
@@ -238,6 +302,44 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     assert_includes keys, "summary"
     assert_not_includes keys, "not_a_param"
     assert_empty keys.select { it.start_with?(UNREAD) && it != UNREAD }
+  end
+
+  should "fail on keys it can't follow: a local that changes, a block parameter, a helper nobody calls" do
+    keys = keys_in(<<~RUBY)
+      class ParameterFilterCoverageTest
+        def grown
+          grown = %i[x]
+          grown += %i[added]
+          params.expect(e: grown)
+        end
+
+        def pushed
+          pushed = %i[x]
+          pushed << :added
+          params.expect(e: pushed)
+        end
+
+        def itself
+          itself = %i[x]
+          itself = [ *itself, :y ]
+          params.expect(e: itself)
+        end
+
+        def shadowed(key) = %i[inner].each { |key| params[key] }
+        def caller = shadowed(:outer)
+        def empty = params.expect(t: SAMPLE_FIELDS.index_with { [] })
+        def sent = send(:plain, :through_send)
+        def selfed = self.plain(:through_self)
+        def plain(key) = params[key]
+        def unused(key) = params[key]
+      end
+    RUBY
+
+    assert_equal [ "unread grown", "unread itself", "unread key", "unread pushed", "unread unused" ], uncovered(keys).grep(/\A#{UNREAD}/o)
+    assert_includes keys, "display_name"
+    assert_includes keys, "through_send"
+    assert_includes keys, "through_self"
+    assert_not_includes keys, "outer"
   end
 
   should "find the keys it guards, inside wrappers and free-form objects too" do
