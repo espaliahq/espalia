@@ -71,7 +71,7 @@ HrisRoleMapping.new(
 )
 ```
 
-Mode 2 requires `HrisConfig.level_field_id` to name the HRIS field holding the level, as its catalogue id (e.g. `"work.customColumns.column_0000000000000"`). An admin chooses it by name on the connection form. The `Client` adds it to the requested fields; the `ResponseMapper` reads the human-readable value, and the sync records it as the person's Org Graph level fact. `Person` ignores the old `hris_level_ordinal` column, and nothing reads or writes it.
+Mode 2 requires `HrisConfig.level_field_id` to name the HRIS field holding the level, as its catalogue id (e.g. `"work.customColumns.column_0000000000000"`). An admin chooses it by name on the connection form. The `Client` adds it to the requested fields; the `ResponseMapper` reads the human-readable value, and the sync records it as the person's Org Graph level fact. The old `people.hris_level_ordinal` column is dropped.
 
 Both modes can be mixed within one tenant's config.
 
