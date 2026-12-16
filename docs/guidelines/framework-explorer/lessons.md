@@ -53,7 +53,7 @@ Without a semicolon after the first line, JavaScript parses `new URL(...)["focus
 
 ### 11. Nested `overflow-*` wrappers break sticky headers
 
-CSS `position: sticky` anchors to the nearest scrolling ancestor. If the matrix `<table>` is wrapped in an inner `overflow-x-auto` (or any `overflow-*`) div, that wrapper captures the sticky anchor — even when the outer pane is the real scroll container. Headers then ride the tbody instead of pinning to the top of the pane, despite having `sticky top-0` declared. The table must be a direct child of the pane that scrolls it; the pane's own `overflow-auto` handles both axes.
+CSS `position: sticky` anchors to the nearest scrolling ancestor. If the matrix `<table>` is wrapped in an inner `overflow-x-auto` (or any `overflow-*`) div, that wrapper captures the sticky anchor — even when the outer pane is the real scroll container. Headers then ride the tbody instead of pinning to the top of the pane, despite being declared sticky (`.mx-head`, `top: 0`). The table must be a direct child of the pane that scrolls it; the pane's own `overflow-auto` handles both axes.
 
 ### 12. Tailwind JIT can't see interpolated class names
 
