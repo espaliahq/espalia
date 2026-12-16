@@ -49,24 +49,6 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
     end
   end
 
-  def retire_payments
-    ActsAsTenant.with_tenant(@tenant) do
-      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-                              .set_membership(@org[:ada].id, @org[:payments], provider: "espalia", effective_on: "2026-02-01", allocation: 0.5)
-      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: "retire-payments")
-                                       .retire_unit(@org[:payments], effective_on: "2026-03-01")
-    end
-  end
-
-  # A retired unit can't be opened here, so it comes back as it would over MCP.
-  def change_payments_back
-    ActsAsTenant.with_tenant(@tenant) do
-      admin = TenantUser.find_by!(user: @admin_user)
-      OrgGraph::ChangeBackHandler.new(actor: AuthorizationContext.new(user: @admin_user, tenant_user: admin, person: nil))
-                                 .change_back_group("retire-payments")
-    end
-  end
-
   context "at desktop width" do
     setup { resize_page_to(*DESKTOP_SIZE) }
 
@@ -345,6 +327,24 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
   end
 
   private
+
+  def retire_payments
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .set_membership(@org[:ada].id, @org[:payments], provider: "espalia", effective_on: "2026-02-01", allocation: 0.5)
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: "retire-payments")
+                                       .retire_unit(@org[:payments], effective_on: "2026-03-01")
+    end
+  end
+
+  # A retired unit can't be opened here, so it comes back as it would over MCP.
+  def change_payments_back
+    ActsAsTenant.with_tenant(@tenant) do
+      admin = TenantUser.find_by!(user: @admin_user)
+      OrgGraph::ChangeBackHandler.new(actor: AuthorizationContext.new(user: @admin_user, tenant_user: admin, person: nil))
+                                 .change_back_group("retire-payments")
+    end
+  end
 
   def toggle_activity_panel
     wait_for_stimulus "activity-pane"
