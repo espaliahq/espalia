@@ -320,6 +320,34 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_not change_back(@checkout, retirement_id).unit(@checkout).retired
   end
 
+  should "refuse while its parent is retired through a succession, saying the parent can't come back" do
+    retirement_id = retire(@checkout)
+    treasury = create_unit("Treasury", @tribe)
+    as_tenant do
+      @system.record_succession(SecureRandom.uuid_v7, predecessor_ids: [ @payments ], successor_ids: [ treasury ],
+                                                      effective_on: @today, retire_predecessors: true)
+    end
+
+    assert_refused("Payments was retired through a succession, so it can't come back") { change_back(@checkout, retirement_id) }
+  end
+
+  should "refuse while an HRIS retired its parent, saying the parent can't come back" do
+    as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @start, field: "department") }
+    engineering, team = Array.new(2) { SecureRandom.uuid_v7 }
+    as_tenant do
+      @system.add_level(team, "Team", parent_ids: [ @department ], top: false, effective_on: @start)
+      @system.create_unit(engineering, "Engineering", level_id: @department, effective_on: @start, provider: "hibob",
+                                                       external_ref: "department/dept-7")
+    end
+    platform = create_unit("Platform", team, parent_id: engineering)
+    retirement_id = retire(platform)
+    as_tenant { @system.retire_unit(engineering, effective_on: @today, provider: "hibob") }
+
+    assert_refused("#{HrisConfig.provider_label('hibob')} retired Engineering, so it can't come back") do
+      change_back(platform, retirement_id)
+    end
+  end
+
   should "refuse a type that may no longer sit beneath its parent" do
     retirement_id = retire(@checkout)
     as_tenant { @system.set_kind_parents(@squad, parent_ids: [], top: true, effective_on: @today) }
