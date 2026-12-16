@@ -104,18 +104,24 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     end
   end
 
-  def syntax_error_lines(as_cause: false)
+  def syntax_error_lines(as_cause: false, in_template: false)
     error = begin
       begin
         raise SyntaxError, FILE_LINE_SECRET
       rescue SyntaxError
+        raise ActionView::Template::Error, fixture_template if in_template
         as_cause ? raise(ArgumentError, "fixture") : raise
       end
-    rescue SyntaxError, ArgumentError => e
+    rescue SyntaxError, ArgumentError, ActionView::Template::Error => e
       e
     end
     wrapper = ActionDispatch::ExceptionWrapper.new(Rails.backtrace_cleaner, error)
     ActionDispatch::DebugExceptions.new(->(_env) { }).send(:compose_exception_message, wrapper).join("\n")
+  end
+
+  # Named after the file in FILE_LINE_SECRET, so the source excerpt is cut at the line the message names.
+  def fixture_template
+    ActionView::Template.new("<p>fixture</p>", "app/example.rb", ActionView::Template::Handlers::ERB, locals: [])
   end
 
   def request_lines
@@ -232,6 +238,16 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
       assert_not_includes log, SECRET
       assert_includes with_log_error_messages(true) { syntax_error_lines(as_cause:) }, "\n#{FILE_LINE_SECRET}"
     end
+  end
+
+  should "keep a SyntaxError's message out of a template error's log while the switch is off" do
+    log = with_log_error_messages(false) { syntax_error_lines(in_template: true) }
+
+    assert_includes log, "ActionView::Template::Error\nCaused by: "
+    assert_includes log, "1: <p>fixture</p>"
+    assert_match %r{^test/initializers/error_log_lines_test\.rb:\d+:in }, log
+    assert_not_includes log, SECRET
+    assert_includes with_log_error_messages(true) { syntax_error_lines(in_template: true) }, "\n#{FILE_LINE_SECRET}"
   end
 
   should "keep a SyntaxError's message out of a failed job's trace while the switch is off" do
