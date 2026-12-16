@@ -54,8 +54,16 @@ class OrgGraph::ActivityFeed
     # @return [Boolean]
     def changeable? = refusal.nil?
 
-    # A unit's own structure changes back whole, even when it retyped no unit.
-    def self.whole_cause?(parts, unit_count) = parts.many? || unit_count > 1 || parts.first.entry.subject == "structure"
+    # A unit's own structure changes back whole, even when it retyped no unit,
+    # and so does a retirement, with the structure it withdrew and the
+    # memberships it ended.
+    #
+    # @param parts [Array<Part>] the group's parts on this unit's page
+    # @param unit_count [Integer] the units its cause touched
+    # @return [Boolean]
+    def self.whole_cause?(parts, unit_count)
+      parts.many? || unit_count > 1 || parts.first.entry.subject == "structure" || parts.first.entry.event_type == "UnitRetired"
+    end
 
     # @return [Boolean] whether changing it back goes through its whole cause
     def whole_cause? = self.class.whole_cause?(parts, unit_count)
@@ -121,6 +129,7 @@ class OrgGraph::ActivityFeed
   def initialize(unit:, actor:, page: 1)
     @unit = unit
     @page = page.to_i.clamp(1..)
+    @actor = actor
     @change_back = OrgGraph::ChangeBackHandler.new(actor:)
     @change_back_allowed = OrgGraphPolicy.new(actor, :org_graph).edit_structure?
   end
@@ -179,8 +188,8 @@ class OrgGraph::ActivityFeed
 
   # The page's keys and the groups they name come from one snapshot, so a
   # rebuild committing between the reads can't change what the page shows.
-  # Nothing from a snapshot that failed, even at commit, is kept, so a retry
-  # reads the whole page again.
+  # Nothing from a snapshot that failed, even at commit, is kept, the change
+  # back's own reads included, so a retry reads the whole page again.
   def read_page
     return if defined?(@items)
 
@@ -190,6 +199,7 @@ class OrgGraph::ActivityFeed
     end
   rescue StandardError
     @merged = @organisation_keys = @lines_unavailable = @kind_names = nil
+    @change_back = OrgGraph::ChangeBackHandler.new(actor: @actor)
     raise
   end
 
