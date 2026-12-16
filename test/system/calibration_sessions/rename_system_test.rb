@@ -48,7 +48,7 @@ class CalibrationSessions::RenameSystemTest < ApplicationSystemTestCase
   end
 
   should "rename from the pencil on mobile" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     sign_in_as(@facilitator_user)
     visit calibration_session_path(@session_id)
     assert_selector "h1", text: "Engineering · H1"

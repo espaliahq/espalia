@@ -1,0 +1,76 @@
+# frozen_string_literal: true
+
+# Writes each error reported to Rails.error as one log line: its class, where it came from, the record ids
+# it was reported with and, when config.x.log_error_messages is on, its message. Never params or a record.
+class ErrorReportLog
+  ID_KEY = /_ids?\z/
+  OUTSIDE_ID_KEY = /external|hris/
+  ID_VALUE = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
+  NAMED_BY_CLASS = %w[job controller].freeze
+  LEVELS = { error: :error, warning: :warn, info: :info }.freeze
+  # A line break or other control character in a message would end the log line or forge the next one.
+  LINE_BREAKING = /[[:cntrl:]\u2028\u2029]+/
+
+  # The one way an error's message reaches a log line.
+  #
+  # @param error [Exception]
+  # @return [String] the error's class, followed by its message when config.x.log_error_messages is on
+  def self.describe(error)
+    message = message_of(error)
+    message ? "#{error.class.name}: #{message}" : error.class.name
+  end
+
+  # @param error [Exception]
+  # @return [String, nil] the message on one line, or nil when config.x.log_error_messages is off or it is blank
+  def self.message_of(error)
+    return unless Rails.configuration.x.log_error_messages
+
+    error.message.to_s.gsub(LINE_BREAKING, " ").strip.presence
+  rescue StandardError
+    nil
+  end
+
+  # @param error [Exception]
+  # @param handled [Boolean]
+  # @param severity [Symbol]
+  # @param context [Hash]
+  # @param source [String, nil]
+  # @return [void]
+  def report(error, handled:, severity:, context:, source: nil)
+    fields = [ "class=#{error.class.name}", "location=#{location(error)}", "severity=#{severity}", "handled=#{handled}" ]
+    fields += ids(context)
+    message = self.class.message_of(error)
+    fields << "message=#{JSON.generate(message)}" if message
+    Rails.logger.public_send(LEVELS.fetch(severity, :error), "[error_report] #{fields.join(' ')}")
+  rescue StandardError => e
+    Rails.logger.error("[error_report] could not log a #{error.class.name}: #{e.class.name}")
+  end
+
+  private
+
+  def location(error)
+    frame = Rails.backtrace_cleaner.clean(error.backtrace || []).first || error.backtrace&.first
+    frame.to_s[/\A[^:]+:\d+/] || "unknown"
+  end
+
+  def ids(context)
+    context.filter_map do |key, value|
+      if record_id_key?(key)
+        values = value.is_a?(Array) ? value : [ value ]
+        "#{key}=#{values.join(',')}" if values.any? && values.all? { it.is_a?(String) && it.match?(ID_VALUE) }
+      elsif NAMED_BY_CLASS.include?(key.to_s)
+        "#{key}=#{class_name(value)}" if class_name(value)
+      end
+    end
+  end
+
+  def record_id_key?(key)
+    key.to_s.match?(ID_KEY) && !key.to_s.match?(OUTSIDE_ID_KEY)
+  end
+
+  def class_name(value)
+    return value.class.name unless value.is_a?(String)
+
+    value if value.safe_constantize.is_a?(Class)
+  end
+end

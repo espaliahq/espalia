@@ -9,7 +9,7 @@ class ForgottenPersonSystemTest < ApplicationSystemTestCase
   MOBILE_SIZE = [ 375, 812 ].freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     @tenant = create(:tenant)
     @user = create(:user, password: "password123")
 
@@ -52,7 +52,7 @@ class ForgottenPersonSystemTest < ApplicationSystemTestCase
   end
 
   should "credit a forgotten colleague's feedback to a former member on mobile" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     open_activity
     assert_credited_to_former_member
   end

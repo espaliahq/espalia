@@ -417,6 +417,7 @@ class Tenant < ApplicationRecord
         hris_credentials: nil,
         updated_at: Time.current
       )
+      ActsAsTenant.with_tenant(self) { HrisSyncIssue.clear_leavings_held }
     end
     true
   end

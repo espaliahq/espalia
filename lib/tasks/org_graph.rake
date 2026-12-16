@@ -14,7 +14,7 @@ namespace :org_graph do
           # One tenant's stream must not block a deploy for every tenant. Its
           # sync reports each refused person until a later run or save claims.
           Rails.error.report(e, handled: true, context: { tenant_id: tenant.id })
-          puts "[#{tenant.id}] failed: #{e.class}: #{e.message}"
+          puts "[#{tenant.id}] failed: #{ErrorReportLog.describe(e)}"
         end
       end
     end

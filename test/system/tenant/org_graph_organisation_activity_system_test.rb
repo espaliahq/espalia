@@ -30,7 +30,7 @@ class Tenant::OrgGraphOrganisationActivitySystemTest < ApplicationSystemTestCase
   end
 
   context "at desktop width" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "show the organisation's activity when no unit is open" do
       sign_in_as(@admin_user)
@@ -57,7 +57,7 @@ class Tenant::OrgGraphOrganisationActivitySystemTest < ApplicationSystemTestCase
   end
 
   context "at phone width" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "show the organisation's activity when no unit is open, with no sideways scroll" do
       sign_in_as(@admin_user)

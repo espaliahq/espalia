@@ -423,9 +423,10 @@ wherever the change itself would be. It is refused, too:
 
 - for a change another provider supplied, which belongs in that provider;
 - for a change already changed back;
+- for a change to a unit retired since, or a move back beneath a parent retired since, which asks for that retirement to be changed back first, naming the unit, or says so where a succession or an HRIS retired it;
 - for one a later change to the same fact has overtaken, in any unit it touched, so a
   correction never silently undoes someone else's;
-- for creating, retiring or succeeding a unit, which reshape the structure rather than
+- for creating or succeeding a unit, which reshape the structure rather than
   change one fact.
 - when the aggregate would write something else, such as ending a moved membership
   because the person has since left.
@@ -438,6 +439,63 @@ and writes nothing. Once one part has been changed back alone, the rest go back 
 at a time. A unit's feed shows only that unit's parts of a cause, but changing the group
 back reverses the cause in every unit it touched, so the sidebar (5.4) must say so. An approved succession is always refused, since it retires a unit. The
 inverses share one new cause, so the change-back reads as one entry too.
+
+**A retirement changes back whole** ([#496](https://github.com/espaliahq/espalia/issues/496)).
+A unit can't retire while it has live sub-units. Its group holds the unit, the withdrawal of
+any structure of its own, and the memberships the retirement ended.
+
+Changing the group back writes `UnitReinstated` for each unit, parents first. Each comes back
+beneath the same parent, with the same type and owners, from the retirement's date, so it
+reads as never retired. The withdrawn structure is declared again with the same type ids.
+Then the members come back on their earlier terms.
+
+`UnitRetired` names the withdrawal it made (`withdrawal_id`), and only that structure comes
+back. A structure withdrawn by a change of its own stays withdrawn. A retirement written
+before retirements named their withdrawal can't tell its own from one made apart from it, so
+it is refused when its unit's structure was withdrawn just before it.
+
+The change back needs the right to place a unit beneath the parent. It also needs the right
+to the structure when one comes back. Both are read again under the lock.
+
+It is refused:
+
+- for a retirement through a succession, whose successors carry on;
+- for one an HRIS supplied, or a member an HRIS supplies, named;
+- for a unit whose type an HRIS has supplied on any day since its retirement, even one handed
+  back since, or whose type was removed on any day since, or whose parent's structure no longer
+  holds its type;
+- for a parent that gave up its structure with a unit retired beneath it in the same change;
+- while the parent is still retired. The refusal says how it went: through a succession,
+  or by an HRIS, either of which means it can't come back; or directly;
+- while a unit the request moved would go back beneath a parent retired apart from it since, named;
+- while a unit the request moved has a type that may no longer sit beneath its old parent;
+- while the history holds anyone whose membership the request ended as not employed on any
+  day after it ended, even after a return, or whose record gives no date for their employment,
+  as bringing them back would cover those days. The
+  refusal says they aren't known to have been employed on every day since. That includes someone yet to start,
+  and someone who started later than the day after it ended. So if someone was placed in a unit ahead of their start, and it
+  was retired more than a day before their first day, the retirement can't be changed back;
+- while anyone is still a member of the retired unit, as a retirement that left a membership open would bring it back
+  unchecked. Closing that membership, as the [stranded memberships task](../runbooks/org-graph-stranded-memberships.md)
+  does, lifts the refusal. That task leaves open the membership of someone since forgotten, so a unit that held one
+  can't have its retirement changed back;
+- while the history or the structure is rebuilt, as a withdrawal's change back is.
+
+No part of the retirement can be changed back alone. Nor can any other change the same
+request made to the retired unit, such as renaming it before it retired. Those come back only
+with the whole change, as does a unit moved out from under it.
+
+A change the request made to another unit, such as a rename in the same plan, can be changed
+back alone, unless the request also declared or withdrew another unit's structure, or moved a
+unit between structures. With the whole change, each of those goes back as it would alone,
+newest first after the retirement, and needs the same rights. A request that also declared or
+withdrew another structure, or moved a unit between structures, is refused whole. One already
+changed back alone is passed over, unless that change back was itself changed back since. One
+that can't be changed back refuses the whole change, named.
+
+The change back runs through `org_graph_change_back_group` with the retirement's cause. On
+the web, the whole-change button on another unit's activity brings it back when the same
+request changed that unit too. No web screen reaches a retired unit's own activity yet.
 
 Every write to a stream holds a lock on it until its transaction ends: the person's stream
 for a membership, the tenant's structure stream for the rest. A change-back takes those
@@ -588,16 +646,16 @@ gets `PersonReturned`; the earlier `PersonLeft` stays in history as what we beli
 
 A failed or partial sync marks no missing person as left, in the Org Graph or in
 `Person.status`, so both read the same set of absent people. Someone HiBob still returns
-as inactive is Pass 2b's, and leaves whatever the brake decides. A sync is failed or partial when any of these holds
+as inactive is Pass 2b's, and leaves unless the brake holds. A sync is failed or partial when any of these holds
 ([#51](https://github.com/espaliahq/espalia/issues/51#issuecomment-6856499516)):
 
-- a page request fails;
+- the request fails;
 - the response is empty;
-- a page has no employee list;
-- the employed people missing from the response are more than 10% of the tenant's
-  employed HRIS-held people **and** more than 5 people (the brake). People already
-  inactive in `Person.status` do not count towards it. The sync result reports the
-  count and the thresholds.
+- the response has no employee list, or carries a cursor (HiBob never pages it);
+- the employed people missing from the response, together with the employed people it
+  marks inactive, are more than 10% of the tenant's employed HRIS-held people **and**
+  more than 5 people (the brake). People already inactive in `Person.status` do not
+  count towards it. The sync result reports the counts and the thresholds.
 
 A response that passes those tests and omits a few people, at or below the brake, is not
 partial: those people have left. The brake is deliberate: a partial response looks
