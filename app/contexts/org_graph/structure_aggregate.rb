@@ -1230,6 +1230,7 @@ class OrgGraph::StructureAggregate
     changes.select { |changed_on, _| changed_on > on }.max_by { |changed_on, child| [ changed_on, child.name ] }
   end
 
+  # retirable_unit! keeps a parent's retirement on or after every change beneath it, so the date can't differ today; it guards a loosening.
   def resumes?(placement, returning)
     unit = placement.unit
     returning.include?(unit.unit_id) && unit.retired_on && placement.until_on == (Date.iso8601(unit.retired_on) + 1).iso8601

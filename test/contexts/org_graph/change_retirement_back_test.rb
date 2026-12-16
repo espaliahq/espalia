@@ -1337,6 +1337,60 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal [ @payments, @group ], [ structure.unit(@checkout).parent_id, structure.unit(@checkout).level_id ]
     end
 
+    should "refuse a parent whose structure it withdrew over a unit another request retired the same day" do
+      as_tenant do
+        @admin.declare_structure(@payments, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => @group }, effective_on: @start)
+      end
+      cause_id = SecureRandom.uuid_v7
+      as_tenant do
+        OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: SecureRandom.uuid_v7)
+                                         .retire_unit(@checkout, effective_on: @retired_on)
+        OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id:).retire_unit(@payments, effective_on: @retired_on)
+      end
+
+      assert_refused_whole cause_id, "Checkout changed on #{@retired_on + 1}, so date this then or later"
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert [ @payments, @checkout ].all? { structure.unit(it).retired }
+    end
+
+    should "refuse a parent whose structure it withdrew over a unit retired with it that has changed since" do
+      as_tenant do
+        @admin.declare_structure(@payments, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => @group }, effective_on: @start)
+      end
+      cause_id = SecureRandom.uuid_v7
+      as_tenant do
+        retiring = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id:)
+        retiring.retire_unit(@checkout, effective_on: @retired_on)
+        retiring.retire_unit(@payments, effective_on: @retired_on)
+      end
+      mark_left(@ada, on: @retired_on + 1)
+
+      assert_refused_whole cause_id, "Someone Checkout lost in its retirement isn't known to have been employed on every day " \
+                                     "since, so the retirement can't be changed back"
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert [ @payments, @checkout ].all? { structure.unit(it).retired }
+      assert_empty as_tenant { OrgMembership.where(person_id: @ada.id) }
+    end
+
+    # The change back passes over a returning unit's placement only when it ended with that unit's retirement; this rule keeps that sound.
+    should "refuse in one request a parent's retirement dated before a sub-unit's later move out or retirement" do
+      platform = create_unit("Platform", @tribe)
+      basket = create_unit("Basket", @squad, parent_id: @payments)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: SecureRandom.uuid_v7)
+        planned.move_unit(@checkout, platform, effective_on: @retired_on + 1)
+        planned.retire_unit(basket, effective_on: @retired_on + 2)
+
+        error = assert_raises(RuntimeError) { planned.retire_unit(@payments, effective_on: @retired_on) }
+        assert_equal "A unit can't retire before its last change on #{@retired_on + 2}", error.message
+        error = assert_raises(RuntimeError) { planned.retire_unit(@payments, effective_on: @retired_on + 1) }
+        assert_equal "A unit can't retire before its last change on #{@retired_on + 2}", error.message
+      end
+      assert_not as_tenant { OrgGraph::Repository.new.load_structure }.unit(@payments).retired
+    end
+
     should "bring back the structure of each unit retired in one change" do
       basket = create_unit("Basket", @squad, parent_id: @payments)
       basket_group = SecureRandom.uuid_v7
