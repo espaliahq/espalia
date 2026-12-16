@@ -303,7 +303,7 @@ class OrgGraph::ChangeBackHandler
       next if entry.reversible? && entry.subject != "structure" && !across?(entry)
       next if entry.subject == "structure" && !(entry.before && entry.after)
 
-      raise "#{part_name(entry)} came in the same change and can't be changed back, so neither can the retirement"
+      raise same_change_refusal(entry)
     end
     structures = alongside_structures(entries, retirements)
     retyped = structures.flat_map { structure_kinds(it, entries) }
@@ -321,16 +321,20 @@ class OrgGraph::ChangeBackHandler
 
   # Tries the write's own checks on a structure loaded for this alone; the trial is never stored.
   def ensure_retirements_return!(retirements, reshaped, entries)
+    failing = nil
     trial = @repository.load_structure
     retirements.sort_by { depth(unit_for(it.unit_id)) }.each do |retirement|
       next unless unit_for(retirement.unit_id)&.held_by_espalia?
 
+      failing = reshaped.find { it.subject == "structure" && beneath?(unit_for(retirement.unit_id), it.unit_id) }
       withdrawal = withdrawal_of(retirement)
       structure = withdrawal ? { levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id } : {}
       trial.change_retirement_back(retirement.unit_id, effective_on: retirement.effective_on.to_s,
                                                        changed_back_id: retirement.event_id, **structure)
     end
+    structures = reshaped.select { it.subject == "structure" }
     reshaped.uniq(&:event_id).each do |entry|
+      failing = structures.find { reshaped_by?(entry, it, trial, entries) }
       options = { effective_on: entry.effective_on.to_s, changed_back_id: entry.event_id }
       next trial_structure_back(trial, entry, options, structure_kinds(entry, entries)) if entry.subject == "structure"
       next trial.move_unit(entry.unit_id, entry.before["parent_id"], **options) if entry.event_type == "UnitMoved"
@@ -338,13 +342,27 @@ class OrgGraph::ChangeBackHandler
       trial.change_unit_kind(entry.unit_id, entry.before["level_id"], **options)
     end
   rescue StandardError => e
-    raise e.message if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
+    if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
+      raise failing ? same_change_refusal(failing) : e.message
+    end
     # A failed statement has ended the page's snapshot; the feed retries it.
     raise if !@previewing || e.is_a?(ActiveRecord::ActiveRecordError) || e.is_a?(ProjectionVersion::Rebuilding)
 
     Rails.error.report(e, handled: true)
     raise NOT_NOW
   end
+
+  # Whether the structure's change is what the entry's own change back rests on: the structure itself,
+  # a type change it made, or a unit the trial has beneath its unit.
+  def reshaped_by?(entry, structure, trial, entries)
+    return true if entry == structure || structure_kinds(structure, entries).include?(entry)
+
+    unit = trial.unit(entry.unit_id)
+    unit = trial.unit(unit.parent_id) while unit&.parent_id && unit.parent_id != structure.unit_id
+    unit&.parent_id == structure.unit_id
+  end
+
+  def same_change_refusal(entry) = "#{part_name(entry)} came in the same change and can't be changed back, so neither can the retirement"
 
   # People stay unnamed, as the refusal reaches anyone who sees the unit's activity.
   def part_name(entry)
