@@ -47,6 +47,7 @@ class FilterParameterLoggingTest < ActiveSupport::TestCase
   should "keep a feedback draft's token out of the log, in the params and in the request line's address" do
     assert_equal({ "draft" => "[FILTERED]", "form" => { "draft" => "[FILTERED]" }, "draft_status" => "open" },
                  filtered("draft" => "tok", "form" => { "draft" => "tok" }, "draft_status" => "open"))
+    # The address is covered for a top-level draft only: ?form[draft]= reaches the query string as "form[draft]".
     request = ActionDispatch::Request.new(Rack::MockRequest.env_for("/evidence?draft=tok&give=1").merge(Rails.application.env_config))
     assert_equal "/evidence?draft=[FILTERED]&give=1", request.filtered_path
   end
