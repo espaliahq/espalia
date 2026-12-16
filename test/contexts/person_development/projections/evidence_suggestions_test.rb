@@ -236,6 +236,24 @@ class PersonDevelopment::Projections::EvidenceSuggestionsTest < ActiveSupport::T
     end
   end
 
+  should "keep the rows of someone forgotten before the catch-up recorded the table on the stream through a rebuild" do
+    held = ActsAsTenant.with_tenant(@tenant) do
+      [ create(:evidence_placement_suggestion, tenant: @tenant, item: @item, level_ordinal: 3),
+        create(:evidence_placement_suggestion, tenant: @tenant, item: @item, level_ordinal: 4, status: "dismissed",
+               decided_by_id: @morgan.id, decided_at: Time.current, dismiss_reason: "Not this") ]
+    end
+    forget_before_this_projection_handled_it(@alex)
+    reconcile
+    before = snapshot
+    assert_equal held.map(&:id).sort, before.map { it["id"] }
+
+    projection = PersonDevelopment::Projections::EvidenceSuggestions
+    projection.reset!(tenant: @tenant)
+    Projections::Replayer.replay(projection_class: projection, tenant: @tenant)
+
+    assert_equal before, snapshot
+  end
+
   should "keep a closed row closed when the same cell is suggested again" do
     suggest(proposal(@ownership, 3))
     forget(@alex)
