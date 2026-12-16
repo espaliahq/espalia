@@ -800,7 +800,8 @@ The dates follow the events:
 - A leaving ends whatever came after it: a later status, or a return dated after it.
 - A return dated before a leaving takes effect cancels the leaving, as the person holds
   them employed from then on. A read as known before the return still shows the leaving.
-  A leaving recorded with no date is cancelled the same way.
+  A leaving recorded with no date is cancelled the same way. The memberships the leaving
+  ended stay ended, as on any return.
 - A move ends one membership and starts the other on the same date.
 - Employment starts on the held start date when there is one. A start date before the
   latest leaving belongs to an earlier spell and changes nothing.
