@@ -165,8 +165,9 @@ tenant through the UI once signed in.
 
 The lines Espalia logs about an error name its class and the ids of the
 records involved, followed by the error's message. So do the lines Rails and
-Solid Queue write for an unhandled request error, a failed, retried or
-discarded job, and a queue error. A failed job keeps its cleaned backtrace,
+Solid Queue write for an unhandled request error, an error a controller
+rescues, a failed mail delivery, a failed, retried or discarded job, and a
+queue error. A failed job keeps its cleaned backtrace,
 which holds file paths and line numbers only. A message can include values from the record
 that failed, such as an email address in a database uniqueness error. Set
 `LOG_ERROR_MESSAGES` to any value other than `true` to leave the message out

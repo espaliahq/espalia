@@ -7,10 +7,14 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
 
   SECRET = "fixture-person@example.test"
   WRITES_AN_ERROR = /\.message\b|enqueue_error/
+  WATCHED_GEMS = (Gem.loaded_specs.fetch("rails").dependencies.map(&:name) - [ "bundler" ] + [ "solid_queue" ]).freeze
   HOOKS = {
-    "actionpack" => [ "action_dispatch/middleware/debug_exceptions.rb", ErrorReportLog::RequestLines ],
-    "activejob" => [ "active_job/log_subscriber.rb", ErrorReportLog::JobLines ],
-    "solid_queue" => [ "solid_queue/log_subscriber.rb", ErrorReportLog::QueueLines ]
+    "action_dispatch/middleware/debug_exceptions.rb" => ErrorReportLog::RequestLines,
+    "action_controller/log_subscriber.rb" => ErrorReportLog::ControllerLines,
+    "action_mailer/log_subscriber.rb" => ErrorReportLog::MailLines,
+    "active_support/log_subscriber.rb" => ErrorReportLog::SubscriberLines,
+    "active_job/log_subscriber.rb" => ErrorReportLog::JobLines,
+    "solid_queue/log_subscriber.rb" => ErrorReportLog::QueueLines
   }.freeze
 
   class FailingJob < ApplicationJob
@@ -42,24 +46,48 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     def enqueue_at(_job, _at) = raise(ActiveJob::EnqueueError, SECRET)
   end
 
-  def job_log
+  def logged(owner)
     log = StringIO.new
-    original = ActiveJob::Base.logger
-    ActiveJob::Base.logger = ActiveSupport::Logger.new(log)
+    original = owner.logger
+    owner.logger = ActiveSupport::Logger.new(log)
     yield
     log.string
   ensure
-    ActiveJob::Base.logger = original
+    owner.logger = original
   end
 
-  def queue_log(&)
-    log = StringIO.new
-    original = SolidQueue.logger
-    SolidQueue.logger = ActiveSupport::Logger.new(log)
-    yield
-    log.string
-  ensure
-    SolidQueue.logger = original
+  def job_log(&) = logged(ActiveJob::Base, &)
+  def queue_log(&) = logged(SolidQueue, &)
+
+  def event(name, payload)
+    now = Time.current
+    ActiveSupport::Notifications::Event.new(name, now, now, "t", payload)
+  end
+
+  def raised(error)
+    raise error
+  rescue error.class => e
+    e
+  end
+
+  def controller_line
+    logged(ActionController::Base) do
+      ActionController::LogSubscriber.new.rescue_from_callback(event("rescue_from_callback.action_controller", exception: raised(KeyError.new(SECRET))))
+    end
+  end
+
+  def mail_line
+    logged(ActionMailer::Base) do
+      payload = { message_id: "fixture-id@example.test", exception_object: raised(RuntimeError.new("550 <#{SECRET}>: Recipient address rejected")) }
+      ActionMailer::Base.logger.level = :info
+      ActionMailer::LogSubscriber.new.deliver(event("deliver.action_mailer", payload))
+    end
+  end
+
+  def subscriber_line
+    logged(ActiveSupport::LogSubscriber) do
+      ActiveSupport.error_reporter.stub(:report, nil) { ActiveSupport::LogSubscriber.new.log_exception("fixture.event", raised(KeyError.new(SECRET))) }
+    end
   end
 
   def every_job_line
@@ -96,24 +124,34 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     end
   end
 
-  should "override every Rails and Solid Queue method that writes an error to the log" do
-    HOOKS.each do |gem, (path, hook)|
-      file = File.join(Gem.loaded_specs.fetch(gem).full_gem_path, "lib", path)
+  should "override every method of a Rails or Solid Queue log subscriber that writes an error to the log" do
+    files = WATCHED_GEMS.flat_map do |gem|
+      lib = File.join(Gem.loaded_specs.fetch(gem).full_gem_path, "lib")
+      Dir[File.join(lib, "**", "*log_subscriber*.rb")].map { [ gem, lib, it.delete_prefix("#{lib}/") ] }
+    end
+    files << [ "actionpack", File.join(Gem.loaded_specs.fetch("actionpack").full_gem_path, "lib"), "action_dispatch/middleware/debug_exceptions.rb" ]
+    assert_includes files.map(&:last), "solid_queue/log_subscriber.rb"
+
+    files.each do |gem, lib, path|
       writers = []
       walk = ->(node) { (writers << node.name if node.is_a?(Prism::DefNode) && node.slice.match?(WRITES_AN_ERROR)) || node.compact_child_nodes.each(&walk) }
-      walk.(Prism.parse_file(file).value)
-      overridden = hook.instance_methods(false) + hook.private_instance_methods(false)
+      walk.(Prism.parse_file(File.join(lib, path)).value)
+      hook = HOOKS[path]
+      overridden = hook ? hook.instance_methods(false) + hook.private_instance_methods(false) : []
       unhooked = writers - overridden
 
       assert_empty unhooked,
                    "#{gem} #{Gem.loaded_specs.fetch(gem).version} writes an error message in #{unhooked.join(', ')} (#{path}). " \
-                   "After a Rails or Solid Queue upgrade, re-read that file and override each such method in #{hook} " \
-                   "so it names the error through ErrorReportLog.describe"
+                   "After a Rails or Solid Queue upgrade, re-read that file and override each such method in " \
+                   "#{hook || 'a hook listed in HOOKS'} so it names the error through ErrorReportLog.describe"
     end
   end
 
   should "hook the overrides into the running app, with JobLines the only Active Job log subscriber" do
     assert_equal ErrorReportLog::RequestLines, ActionDispatch::DebugExceptions.ancestors.first
+    assert_equal ErrorReportLog::ControllerLines, ActionController::LogSubscriber.ancestors.first
+    assert_equal ErrorReportLog::MailLines, ActionMailer::LogSubscriber.ancestors.first
+    assert_equal ErrorReportLog::SubscriberLines, ActiveSupport::LogSubscriber.ancestors.first
     assert_equal ErrorReportLog::QueueLines, SolidQueue::LogSubscriber.ancestors.first
     assert_equal [ ErrorReportLog::JobLines ], ActiveSupport::Subscriber.subscribers.map(&:class).select { it <= ActiveJob::LogSubscriber }
     assert ActiveSupport::Subscriber.subscribers.find { it.is_a?(ErrorReportLog::JobLines) }.patterns.key?("perform_start.active_job")
@@ -166,5 +204,29 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     assert_no_match(/enqueue_error/, log)
     assert_not_includes log, SECRET
     assert_includes with_log_error_messages(true) { queue_lines }, SECRET
+  end
+
+  should "name an error a controller rescues by class and frame only while the switch is off" do
+    log = with_log_error_messages(false) { controller_line }
+
+    assert_match %r{\Arescue_from handled KeyError - test/initializers/error_log_lines_test\.rb:\d+:in }, log
+    assert_not_includes log, SECRET
+    assert_includes with_log_error_messages(true) { controller_line }, "rescue_from handled KeyError: #{SECRET} - "
+  end
+
+  should "keep a failed delivery's message id and error class, and no recipient address, while the switch is off" do
+    log = with_log_error_messages(false) { mail_line }
+
+    assert_equal "Failed delivery of mail fixture-id@example.test error_class=RuntimeError\n", log
+    assert_not_includes log, SECRET
+    assert_includes with_log_error_messages(true) { mail_line }, "error_class=RuntimeError error_message=\"550 <#{SECRET}>"
+  end
+
+  should "name an error a log subscriber raises by class only while the switch is off" do
+    log = with_log_error_messages(false) { subscriber_line }
+
+    assert_equal "Could not log \"fixture.event\" event. KeyError\n", log
+    assert_not_includes log, SECRET
+    assert_includes with_log_error_messages(true) { subscriber_line }, "KeyError: #{SECRET}"
   end
 end
