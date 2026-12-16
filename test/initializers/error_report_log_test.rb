@@ -102,6 +102,14 @@ class ErrorReportLogTest < ActiveSupport::TestCase
     assert_match(/ tenant_id=#{TENANT_ID} message="rated \\"high\\" tenant_id=forged"\n\z/, log)
   end
 
+  should "still write the line, without a message, for a message that is not valid UTF-8" do
+    error = RuntimeError.new((+"bad \xFF bytes").force_encoding(Encoding::UTF_8))
+    log = with_log_error_messages(true) { logged { report(error, tenant_id: TENANT_ID) } }
+
+    assert_match(/\A\[error_report\] class=RuntimeError .* tenant_id=#{TENANT_ID}\n\z/, log)
+    assert_not_includes log, "message="
+  end
+
   should "write no message field for a blank message" do
     log = with_log_error_messages(true) { logged { report(RuntimeError.new(" \n "), tenant_id: TENANT_ID) } }
 
