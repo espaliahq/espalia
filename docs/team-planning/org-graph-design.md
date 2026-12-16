@@ -479,7 +479,7 @@ It is refused:
   unchecked. Closing that membership, as the [stranded memberships task](../runbooks/org-graph-stranded-memberships.md)
   does, lifts the refusal. That task leaves open the membership of someone since forgotten, so a unit that held one
   can't have its retirement changed back;
-- while the history or the structure is rebuilt, as a withdrawal's change back is.
+- while the history, the structure or the unit activity is rebuilt. The activity is what the change back reads to choose what to bring back, and mid-rebuild it holds only the rows replayed so far.
 
 No part of the retirement can be changed back alone. Nor can any other change the same
 request made to the retired unit, such as renaming it before it retired. Those come back only
@@ -798,6 +798,10 @@ The dates follow the events:
 - A membership's end, a unit's retirement, an owner's removal and a leaving date are each
   the last day, so the next period starts the day after.
 - A leaving ends whatever came after it: a later status, or a return dated after it.
+- A return dated before a leaving takes effect cancels the leaving, as the person holds
+  them employed from then on. A read as known before the return still shows the leaving.
+  A leaving recorded with no date is cancelled the same way. The memberships the leaving
+  ended stay ended, as on any return.
 - A move ends one membership and starts the other on the same date.
 - Employment starts on the held start date when there is one. A start date before the
   latest leaving belongs to an earlier spell and changes nothing.

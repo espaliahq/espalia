@@ -60,8 +60,8 @@ class Mcp::ApprovalsController < ApplicationController
   rescue StandardError => e
     # Surface a generic alert — exception messages can leak internal
     # state (record IDs, SQL fragments, etc) and the user has no way to
-    # act on them. Full detail goes to the logs for ops triage.
-    Rails.logger.error("[mcp_approval] #{e.class}: #{e.message}\n#{e.backtrace&.first(10)&.join("\n")}")
+    # act on them.
+    Rails.error.report(e, handled: true, severity: :error, context: { approval_id: @approval&.id, controller: self })
     redirect_to mcp_approval_path(@approval), alert: "Could not execute operation. The error has been logged."
   end
 
