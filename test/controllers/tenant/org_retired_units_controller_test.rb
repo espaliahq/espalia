@@ -71,6 +71,16 @@ class Tenant::OrgRetiredUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_select "#org-graph-unit", text: /Platform/
     end
 
+    should "keep the retired unit's activity open when the window changes or clears" do
+      get tenant_org_retired_unit_path(@org[:payments], from: "2026-01-15")
+
+      path = tenant_org_retired_unit_path(@org[:payments])
+      assert_select "#org-graph-comparison form[action='#{path}']" do
+        assert_select "input[name='unit']", count: 0
+      end
+      assert_select "#org-graph-comparison a[href='#{path}']", text: "Clear"
+    end
+
     should "change the retirement back, returning the unit to the tree and opening it there" do
       post change_back_tenant_org_graph_path, params: { cause_id: retirement_cause, unit: @org[:payments] }
 

@@ -24,7 +24,7 @@ class Tenant::OrgRetiredUnitsController < ApplicationController
                                                             retired_units: retired.beneath(unit)),
       sidebar_open: true,
       confirmations: OrgGraphPolicy::Confirmations.for_cards(policy(:org_graph), overview),
-      **comparison_slots(unit_id: overview.selected&.id)
+      **comparison_slots(unit_id: overview.selected&.id, path: tenant_org_retired_unit_path(unit))
     )
   end
 
