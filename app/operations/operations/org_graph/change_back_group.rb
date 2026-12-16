@@ -9,7 +9,9 @@ class Operations::OrgGraph::ChangeBackGroup < Operations::Base
   description "Change back every change made under one cause, by the cause_id of a group from " \
               "org_graph_activity. Reverses it in every unit it touched, not just the one read, as new " \
               "changes; history keeps both. Refused as a whole, with the reason, unless every part can " \
-              "be changed back. Admins and Org Graph editors only."
+              "be changed back. A unit's retirement changes back only this way, with the structure it gave " \
+              "up and the members it ended; one made through a succession can't. Admins and Org Graph " \
+              "editors only."
   category :write
   approval :mcp_client
 

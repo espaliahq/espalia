@@ -9,6 +9,9 @@
 class OrgGraph::Repository
   STREAM_LOCK_KEY = "hashtextextended(?, 0)"
   private_constant :STREAM_LOCK_KEY
+  STATUS_EVENTS = [ OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonJoined,
+                    OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned, OrgGraph::Events::StartDateChanged ].freeze
+  private_constant :STATUS_EVENTS
 
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
   # @param structure_cache [OrgGraph::StructureCache] defaults to the process's cache
@@ -35,6 +38,17 @@ class OrgGraph::Repository
         person.within_plan(plan, &block)
       end
     end
+  end
+
+  # A person's employment status from day to day, as the history folds their
+  # stream, without waiting on the projection.
+  #
+  # @param person_id [String] UUID of the person
+  # @return [Array<Array((Date, nil), (String, nil))>] [first day, employment_status] pairs in date order
+  def employment_timeline(person_id)
+    OrgGraph::Projections::History.employment_status(
+      @event_store.read.stream(EventStreamNaming.person_stream(person_id)).of_type(STATUS_EVENTS).to_a
+    )
   end
 
   # Loads a person's aggregate without storing anything.
