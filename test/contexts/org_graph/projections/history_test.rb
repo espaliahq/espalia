@@ -220,6 +220,46 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
 
       assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", nil, "left" ] ], statuses(@ada)
     end
+
+    should "cancel a leaving a sync dated ahead when the person returns before it takes effect, keeping what was known before" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-02-01", employment_status: "left", left_on: "2026-02-20")
+      end
+      later
+      before_return = Time.current
+      later
+      as_tenant { @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-02-03", employment_status: "employed") }
+
+      assert_not as_tenant { OrgGraph::Repository.new.load_person(@ada.id).left? }
+      assert_equal [ [ "2025-06-01", "2026-02-03", "employed" ], [ "2026-02-03", nil, "employed" ] ], statuses(@ada)
+      assert_equal [ [ "2025-06-01", "2026-02-21", "employed" ], [ "2026-02-21", nil, "left" ] ],
+        statuses(@ada, known_at: before_return)
+      events = as_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id)).to_a }
+      assert_equal [ [ Date.new(2025, 6, 1), "employed" ], [ Date.new(2026, 2, 3), "employed" ] ],
+        OrgGraph::Projections::History.employment_status(events)
+    end
+
+    should "cancel a leaving recorded with no date when the person returns before the record" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-02-10", employment_status: "left")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-05")
+      end
+
+      assert_equal [ [ "2026-02-05", nil, "employed" ] ], statuses(@ada)
+    end
+
+    should "add a second return in a row after the first, cancelling no leaving" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-09-01")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+      end
+
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-06-01", "left" ],
+                     [ "2026-06-01", "2026-09-01", "employed" ], [ "2026-09-01", nil, "employed" ] ], statuses(@ada)
+    end
   end
 
   context "memberships" do
