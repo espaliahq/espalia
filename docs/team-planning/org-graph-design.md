@@ -479,7 +479,7 @@ It is refused:
   unchecked. Closing that membership, as the [stranded memberships task](../runbooks/org-graph-stranded-memberships.md)
   does, lifts the refusal. That task leaves open the membership of someone since forgotten, so a unit that held one
   can't have its retirement changed back;
-- while the history or the structure is rebuilt, as a withdrawal's change back is.
+- while the history, the structure or the unit activity is rebuilt. The activity is what the change back reads to choose what to bring back, and mid-rebuild it holds only the rows replayed so far.
 
 No part of the retirement can be changed back alone. Nor can any other change the same
 request made to the retired unit, such as renaming it before it retired. Those come back only

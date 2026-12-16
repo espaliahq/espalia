@@ -127,7 +127,52 @@ class Mcp::PruneStaleClientsJobTest < ActiveSupport::TestCase
     should "return {deleted: 0} when nothing is stale" do
       dcr_app(name: "fresh", registered_at: 1.day.ago)
       result = Mcp::PruneStaleClientsJob.new.perform
-      assert_equal({ deleted: 0 }, result)
+      assert_equal({ deleted: 0, failed: 0 }, result)
+    end
+
+    should "prune the other batches, then fail the run, when one batch fails" do
+      first, failing, last = %w[first failing last].map { dcr_app(name: it, registered_at: 60.days.ago) }
+      job = Mcp::PruneStaleClientsJob.new
+      prune = job.method(:prune_batch)
+
+      job.stub(:prune_batch, ->(ids, threshold) {
+        raise ActiveRecord::StatementInvalid, "batch failed" if ids == [ failing.id ]
+        prune.call(ids, threshold)
+      }) do
+        assert_error_reported(ActiveRecord::StatementInvalid) do
+          error = assert_raises(Mcp::PruneStaleClientsJob::BatchesFailed) { job.perform(batch_size: 1) }
+          assert_equal "1 prune batch(es) failed", error.message
+        end
+      end
+
+      refute Mcp::Application.exists?(first.id)
+      assert Mcp::Application.exists?(failing.id)
+      refute Mcp::Application.exists?(last.id)
+    end
+
+    should "keep a client that becomes active after the run selects it" do
+      stale = dcr_app(name: "stale", registered_at: 60.days.ago)
+      woken = dcr_app(name: "woken", registered_at: 60.days.ago)
+      job = Mcp::PruneStaleClientsJob.new
+      select = job.method(:candidate_ids)
+      token = nil
+      result = nil
+
+      job.stub(:candidate_ids, ->(threshold) {
+        select.call(threshold).tap {
+          token = Mcp::AccessToken.create!(
+            application: woken, resource_owner_id: @user.id, tenant_id: @tenant.id,
+            scopes: "read", expires_in: 3600
+          )
+        }
+      }) do
+        result = job.perform
+      end
+
+      assert_equal({ deleted: 1, failed: 0 }, result)
+      refute Mcp::Application.exists?(stale.id)
+      assert Mcp::Application.exists?(woken.id)
+      assert Mcp::AccessToken.exists?(token.id)
     end
 
     should "accept a Duration override for the cutoff (ops/testing)" do

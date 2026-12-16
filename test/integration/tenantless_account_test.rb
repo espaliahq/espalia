@@ -100,7 +100,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
     "planning/assignments/:id" => :placed_person, "planning/fundings/:id" => :position,
     "planning/notes/:id" => %w[team_planning_history_entries id], "planning/positions/:id" => :position,
     "planning/scenarios/:id" => %w[team_planning_scenarios id], "planning/see_pay/:id" => %w[team_planning_plan_members person_id],
-    "requests/:id" => %w[evidence_requests id], "units/:id" => %w[org_units id],
+    "requests/:id" => %w[evidence_requests id], "retired_units/:id" => :buoy, "units/:id" => [ "org_units", "id", "retired_on IS NULL" ],
     "units/members/:id" => %w[org_memberships person_id], "units/owners/:id" => %w[org_unit_owners person_id],
     "users/:id" => [ "tenant_users", "id", "person_id IS NOT NULL" ],
     "users/collaborators/:id" => [ "framework_collaborators", format(COLLABORATOR, "framework_id") ]
@@ -410,13 +410,15 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
   def seed_org_graph(tenant)
     on = Date.current - 30
     ids = seeded(tenant).merge!(division: SecureRandom.uuid_v7, crew: SecureRandom.uuid_v7, watch: SecureRandom.uuid_v7,
-                                harbour: SecureRandom.uuid_v7, lighthouse: SecureRandom.uuid_v7)
+                                harbour: SecureRandom.uuid_v7, lighthouse: SecureRandom.uuid_v7, buoy: SecureRandom.uuid_v7)
     structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
     graph = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
     structure.define_taxonomy([ { level_id: ids[:division], name: "#{label(tenant)} Division" },
                                 { level_id: ids[:crew], name: "#{label(tenant)} Crew" } ], effective_on: on)
     structure.create_unit(ids[:harbour], "#{label(tenant)} Harbour", level_id: ids[:division], effective_on: on)
     structure.create_unit(ids[:lighthouse], "#{label(tenant)} Lighthouse", level_id: ids[:crew], parent_id: ids[:harbour], effective_on: on)
+    structure.create_unit(ids[:buoy], "#{label(tenant)} Buoy", level_id: ids[:crew], parent_id: ids[:harbour], effective_on: on)
+    structure.retire_unit(ids[:buoy], effective_on: on + 1)
     planner = planner_account(tenant)
     watch = { level_id: ids[:watch], name: "#{label(tenant)} Watch", parent_level_ids: [ ids[:watch] ], top: true }
     OrgGraph::StructureCommandHandler.new(actor: context_of(planner)).declare_structure(ids[:lighthouse], levels: [ watch ], conversion: {}, effective_on: on)
