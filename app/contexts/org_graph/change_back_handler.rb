@@ -23,6 +23,8 @@ class OrgGraph::ChangeBackHandler
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
   RESHAPES = %w[UnitMoved UnitKindChanged].freeze
+  # The rows a change back reads to choose what to invert.
+  ACTIVITY = OrgGraph::Projections::UnitActivity::PROJECTION_NAME
   # Matched by exact class, so a bug that subclasses one still raises.
   UNREADABLE = [ RubyEventStore::EventNotFound, KeyError ].freeze
 
@@ -104,11 +106,13 @@ class OrgGraph::ChangeBackHandler
   end
 
   def refusal_for(entries, apart_from: nil)
-    entries = still_due(entries, apart_from:)
-    ensure_reversible!(entries, apart_from:)
-    reading { inverted(entries).each { authorize_inverse!(it) } }
+    ProjectionVersion.unless_rebuilding(ACTIVITY) do
+      entries = still_due(entries, apart_from:)
+      ensure_reversible!(entries, apart_from:)
+      reading { inverted(entries).each { authorize_inverse!(it) } }
+    end
     nil
-  rescue Refused, RuntimeError => e
+  rescue Refused, RuntimeError, ProjectionVersion::Rebuilding => e
     e.message
   rescue *UNREADABLE => e
     raise unless @previewing && UNREADABLE.include?(e.class)
@@ -136,23 +140,27 @@ class OrgGraph::ChangeBackHandler
     end
   end
 
+  # Mid-rebuild the activity rows are only those replayed so far, so the read
+  # and the inverses it chooses hold the rebuild off until they commit.
   def reverse(effective_on:, apart_from: nil, inverse_cause: nil, &rows)
     @cause_refusals = nil
     ActiveRecord::Base.transaction do
-      held = lock(rows.call)
-      entries = still_due(rows.call.to_a, apart_from:)
-      raise "This change is still being written; try again in a moment" unless streams(entries) <= held
-      ensure_reversible!(entries, apart_from:)
-      build_handlers(cause_id: inverse_cause)
-      inverted(entries).each do |entry|
-        options = { effective_on: (effective_on || entry.effective_on).to_s, changed_back_id: entry.event_id }
-        next undo_retirement(entry, options) if entry.event_type == "UnitRetired"
-        next undo_structure(entry, options, entries) if entry.subject == "structure"
-        next undo_move_across(entry, options, entries) if across?(entry)
+      ProjectionVersion.unless_rebuilding(ACTIVITY) do
+        held = lock(rows.call)
+        entries = still_due(rows.call.to_a, apart_from:)
+        raise "This change is still being written; try again in a moment" unless streams(entries) <= held
+        ensure_reversible!(entries, apart_from:)
+        build_handlers(cause_id: inverse_cause)
+        inverted(entries).each do |entry|
+          options = { effective_on: (effective_on || entry.effective_on).to_s, changed_back_id: entry.event_id }
+          next undo_retirement(entry, options) if entry.event_type == "UnitRetired"
+          next undo_structure(entry, options, entries) if entry.subject == "structure"
+          next undo_move_across(entry, options, entries) if across?(entry)
 
-        send(:"undo_#{entry.event_type.underscore}", entry, options)
+          send(:"undo_#{entry.event_type.underscore}", entry, options)
+        end
+        entries.uniq(&:event_id).each { ensure_inverted!(it) }
       end
-      entries.uniq(&:event_id).each { ensure_inverted!(it) }
     end
   end
 
