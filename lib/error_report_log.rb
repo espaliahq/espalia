@@ -14,10 +14,11 @@ class ErrorReportLog
   # The one way an error's message reaches a log line.
   #
   # @param error [Exception]
+  # @param name [String] the class to name, when a wrapper stands in for the error
   # @return [String] the error's class, followed by its message when config.x.log_error_messages is on
-  def self.describe(error)
+  def self.describe(error, name: error.class.name)
     message = message_of(error)
-    message ? "#{error.class.name}: #{message}" : error.class.name
+    message ? "#{name}: #{message}" : name
   end
 
   # @param error [Exception]
