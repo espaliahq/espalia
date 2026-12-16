@@ -360,6 +360,27 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
                    moved.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids&.sort ] }
     end
 
+    should "fold the type changes a move holds across the withdrawal of the structure above the one it joined (#745)" do
+      division, area = Array.new(2) { SecureRandom.uuid_v7 }
+      on(Time.utc(2026, 2, 3, 9)) do
+        @admin.create_unit(division, "Division", level_id: @squads, effective_on: "2026-01-01")
+        @admin.move_unit(@platform, division, effective_on: "2026-02-02")
+        @admin.declare_structure(division, levels: [ { level_id: area, name: "Area", parent_level_ids: [ area ], top: true } ],
+                                           conversion: { @squads => area }, effective_on: "2026-02-03")
+      end
+      add_hub
+      on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => area }, effective_on: "2026-03-09") }
+      on(Time.utc(2026, 3, 20, 9)) { @admin.withdraw_structure(division, conversion: { area => @squads }, effective_on: "2026-03-20") }
+      on(Time.utc(2026, 3, 21, 9)) do
+        publish_move_held_across(@payments, into: @platform, on: "2026-03-05",
+                                            boundaries: { "2026-03-09" => [ @pod, area ], "2026-03-20" => [ area, @squads ] })
+      end
+
+      moved = drift.changes.select { [ @payments, @cards ].include?(it.change.unit_id) }
+      assert_equal [ [ :moved_between_structures, @payments, [ @cards, @payments ].sort ] ],
+                   moved.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids&.sort ] }
+    end
+
     should "leave a later type change in a move's write as its own when no boundary that day explains it (#745)" do
       on(Time.utc(2026, 3, 10, 9)) { publish_move_held_across(@payments, into: @platform, on: "2026-03-05", boundaries: { "2026-03-09" => [ @pod, @squads ] }) }
 
