@@ -99,6 +99,16 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     end
   end
 
+  def syntax_error_lines
+    error = begin
+      raise SyntaxError, SECRET
+    rescue SyntaxError => e
+      e
+    end
+    wrapper = ActionDispatch::ExceptionWrapper.new(Rails.backtrace_cleaner, error)
+    ActionDispatch::DebugExceptions.new(->(_env) { }).send(:compose_exception_message, wrapper).join("\n")
+  end
+
   def request_lines
     error = begin
       begin
@@ -194,6 +204,15 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     assert_includes log, "test/initializers/error_log_lines_test.rb"
     assert_not_includes log, SECRET
     assert_includes with_log_error_messages(true) { request_lines }, "ArgumentError: #{SECRET}"
+  end
+
+  should "name an unhandled SyntaxError as itself, not the proxy Rails wraps it in, with the switch off and on" do
+    log = with_log_error_messages(false) { syntax_error_lines }
+
+    assert_includes log, "SyntaxError:"
+    assert_not_includes log, "Proxy"
+    assert_not_includes log, SECRET
+    assert_includes with_log_error_messages(true) { syntax_error_lines }, "SyntaxError: #{SECRET}"
   end
 
   should "name Solid Queue's errors by class only, and leave out a recurring task's enqueue error, while the switch is off" do
