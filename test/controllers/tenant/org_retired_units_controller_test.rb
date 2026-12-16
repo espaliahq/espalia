@@ -71,6 +71,21 @@ class Tenant::OrgRetiredUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_select "#org-graph-unit", text: /Platform/
     end
 
+    should "open no unit beside one with nothing above it still in the tree" do
+      legacy = SecureRandom.uuid_v7
+      ActsAsTenant.with_tenant(@tenant) do
+        structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        structure.create_unit(legacy, "Legacy Ops", level_id: @org[:department], provider: "hibob", external_ref: "dept-900", effective_on: "2026-01-01")
+        structure.retire_unit(legacy, provider: "hibob", effective_on: "2026-02-01")
+      end
+
+      get tenant_org_retired_unit_path(legacy)
+
+      assert_select "#org-graph-unit", count: 0
+      assert_select "p", text: "No unit is open, as nothing above this retired unit is still in the tree."
+      assert_select "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}", text: /Legacy Ops/
+    end
+
     should "keep the retired unit's activity open when the window changes or clears" do
       get tenant_org_retired_unit_path(@org[:payments], from: "2026-01-15")
 

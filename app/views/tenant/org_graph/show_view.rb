@@ -112,8 +112,12 @@ class Views::Tenant::OrgGraph::ShowView < Views::Base
         render Views::Tenant::OrgGraph::UnitTree.new(overview: @overview, tray_id: Views::Tenant::OrgGraph::Tray::ID,
                                                          comparison: @comparison)
         div(class: "flex-1 min-w-0 space-y-6") do
-          render Views::Tenant::OrgGraph::UnitPanel.new(overview: @overview, comparison: @comparison,
-                                                        confirmations: @confirmations, viewer: @viewer)
+          if @overview.selected
+            render Views::Tenant::OrgGraph::UnitPanel.new(overview: @overview, comparison: @comparison,
+                                                          confirmations: @confirmations, viewer: @viewer)
+          else
+            p(class: "text-sm text-muted") { "No unit is open, as nothing above this retired unit is still in the tree." }
+          end
           tray
         end
       else

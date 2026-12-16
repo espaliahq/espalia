@@ -13,7 +13,7 @@ class Tenant::OrgRetiredUnitsController < ApplicationController
     authorize :org_graph, :show_units?
     retired = OrgGraph::RetiredUnits.new(policy(:org_graph))
     unit = retired.find(params.expect(:id))
-    overview = OrgGraph::UnitsOverview.new(selected_unit_id: live_parent(unit)&.id)
+    overview = OrgGraph::UnitsOverview.new(selected_unit_id: live_parent(unit)&.id, fallback: false)
     render Views::Tenant::OrgGraph::ShowView.new(
       overview:,
       user: current_user,
