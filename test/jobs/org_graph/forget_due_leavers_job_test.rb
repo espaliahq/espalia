@@ -89,6 +89,22 @@ class OrgGraph::ForgetDueLeaversJobTest < ActiveJob::TestCase
     assert_equal [ "unreachable" ], reported
   end
 
+  should "tell every organisation's only admin once on the first run, and nobody on the next" do
+    admins = create_list(:tenant, 2).map do |tenant|
+      ActsAsTenant.with_tenant(tenant) do
+        create(:tenant_user, tenant:, role: :member, person: create(:person, tenant:))
+        create(:tenant_user, tenant:, role: :admin, person: create(:person, tenant:)).user
+      end
+    end
+    told = -> { admins.map { it.notifications.joins(:event).where(noticed_events: { type: "SoleAdminNotifier" }).count } }
+
+    OrgGraph::ForgetDueLeaversJob.perform_now
+    assert_equal [ 1, 1 ], told.call
+
+    OrgGraph::ForgetDueLeaversJob.perform_now
+    assert_equal [ 1, 1 ], told.call
+  end
+
   should "fail loudly, forgetting nobody, without the key" do
     _, leaver = tenant_with_leaver(scheduled: true)
 
