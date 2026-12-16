@@ -46,7 +46,10 @@ class OrgGraph::Projections::History
     OrgGraph::Events::EmploymentChanged => [ "employment", %i[fte employment_type] ]
   }.freeze
 
-  Point = Struct.new(:from, :value, :provider, :event_id)
+  # A point with no date holds from before every dated one.
+  Point = Struct.new(:from, :value, :provider, :event_id) do
+    def on = from || Date.jd(0)
+  end
   private_constant :Point
 
   # @return [Array<Class>]
@@ -70,6 +73,13 @@ class OrgGraph::Projections::History
     ActsAsTenant.with_tenant(tenant) { OrgFactPeriod.where(tenant_id: tenant.id).delete_all }
   end
 
+  # A person's employment status as this projection would fold their events,
+  # held in memory: nothing is read from or written to `org_fact_periods`.
+  #
+  # @param events [Array<RubyEventStore::Event>] the person's status events, oldest first
+  # @return [Array<Array((Date, nil), (String, nil))>] [first day, employment_status] pairs in date order
+  def self.employment_status(events) = new.employment_status(events)
+
   # @param event [RubyEventStore::Event]
   def call(event)
     ActsAsTenant.with_tenant(Tenant.find(event.metadata[:tenant_id])) do
@@ -77,7 +87,19 @@ class OrgGraph::Projections::History
     end
   end
 
+  # @see .employment_status
+  def employment_status(events)
+    timeline = []
+    events.each { |event| dup.fold_status(event, timeline) }
+    timeline.map { |point| [ point.from, point.value&.fetch("employment_status", nil) ] }
+  end
+
   protected
+
+  def fold_status(event, timeline)
+    @timeline = timeline
+    learn_from(event)
+  end
 
   # One subscriber instance serves every publishing thread, so each event is
   # learned on a copy that holds its state.
@@ -141,7 +163,7 @@ class OrgGraph::Projections::History
 
   def person_joined
     status do |points|
-      points.reject! { |point| status_of(point) == "pending" && point.from >= effective_on }
+      points.reject! { |point| status_of(point) == "pending" && point.on >= effective_on }
       put_status(points, effective_on, "employed")
     end
   end
@@ -152,7 +174,7 @@ class OrgGraph::Projections::History
     left_from = effective_on + 1
     status do |points|
       points.pop while points.last && status_of(points.last) == "left"
-      points.reject! { |point| point.from > left_from }
+      points.reject! { |point| point.on > left_from }
       put_status(points, left_from, "left") unless status_of(value_point(points, left_from)) == "left"
     end
   end
@@ -163,13 +185,13 @@ class OrgGraph::Projections::History
     started_on = date(@data[:started_on])
     status do |points|
       next unless points.last && status_of(points.last) == "employed"
-      next if points.any? { |point| status_of(point) == "left" && point.from > started_on }
+      next if points.any? { |point| status_of(point) == "left" && point.on > started_on }
 
       spell = points.rindex { |point| status_of(point) != "employed" }&.+(1) || 0
-      later = points[(spell + 1)..].select { |point| point.from > started_on }
+      later = points[(spell + 1)..].select { |point| point.on > started_on }
       points.slice!(spell..)
       points.concat(later)
-      points.reject! { |point| status_of(point) == "pending" && point.from >= started_on }
+      points.reject! { |point| status_of(point) == "pending" && point.on >= started_on }
       put_status(points, started_on, "employed")
     end
   end
@@ -263,15 +285,28 @@ class OrgGraph::Projections::History
   # Yields the timeline the Org Graph now believes for one fact, as points in
   # date order, then writes the periods that changed.
   def revise(subject_type, subject_id, fact, key: "")
+    return fold(fact) { yield it } if @timeline
+
     rows = OrgFactPeriod.current.where(subject_type:, subject_id:, fact:, key:).order(:effective_from).to_a
     points = rows.map { |row| Point.new(row.effective_from, row.value, row.provider, row.event_id) }
-    points.reject! { |point| point.event_id == @data[:changed_back_id] } if @withdrawing
+    withdraw(points)
     yield points
 
     periods = periods(points)
     stale = rows.reject { |row| periods.delete(signature(row)) }
     supersede(stale)
     insert(periods, subject_type:, subject_id:, fact:, key:)
+  end
+
+  def fold(fact)
+    return unless fact == "employment_status"
+
+    withdraw(@timeline)
+    yield @timeline
+  end
+
+  def withdraw(points)
+    points.reject! { |point| point.event_id == @data[:changed_back_id] } if @withdrawing
   end
 
   # A point on a date replaces any other there, as the later knowledge. A
@@ -283,13 +318,13 @@ class OrgGraph::Projections::History
 
     points.reject! { |point| point.from == from }
     points << Point.new(from, value, @data[:provider], @event.event_id)
-    points.sort_by!(&:from)
+    points.sort_by!(&:on)
   end
 
-  def value_point(points, day) = points.select { |point| point.from <= day }.max_by(&:from)
+  def value_point(points, day) = points.select { |point| point.on <= day }.max_by(&:on)
 
   def periods(points)
-    points = points.sort_by(&:from)
+    points = points.sort_by(&:on)
     points.each_with_index.map do |point, index|
       [ point.from, points[index + 1]&.from, point.value, point.provider, point.event_id ]
     end
@@ -321,6 +356,7 @@ class OrgGraph::Projections::History
                  .exists?
   end
 
+  # Reads the app's event store, even for {.employment_status} folding events read from another.
   def withdraws_original?
     return false if @data[:changed_back_id].blank?
 
