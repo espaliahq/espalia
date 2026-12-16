@@ -16,12 +16,12 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     assessment_cycle back base_on base_url basis before behavioural_expectation binding budget_lines by
     calibration_session calls calls_field capability capability_category card category cells challenge changes choice
     clarification clear cohort_person collaborator color_scheme colour_scheme compare compare_level comparisons
-    confirm confirm_count confirm_memberships_ended confirm_units_retired copied_from count currency
+    confirm confirm_count confirm_first_seen_on confirm_memberships_ended confirm_units_retired copied_from count currency
     current custom_domain custom_theme cycle_type dark date deficit_threshold delegation direction due_at effective_on
     effort enabled ends_on enrollment entity_type entry error evidence evidence_request evidence_type exchange_rates
     expires_at export_kinds external_reference facet fact feedback_exchange field fields fingerprint focus font_family
     frame framework framework_role_code frequency fresh from_currency from_level_ordinal fte funding group hris_connection
-    hris_title_mapping illustration import_kinds include_withdrawn inline inputs intent is_entry items key kind
+    hris_leavings_confirmation hris_title_mapping illustration import_kinds include_withdrawn inline inputs intent is_entry items key kind
     known_on layout leaves_on level_ordinal levels light limit link_valences loaded mapping_type
     mastery_threshold meeting_expectation_threshold migration_mappings min_group_size mode model month move
     new_ordering no_end notification_preferences ordinal org_unit original outcome overperformance_cap page parts
