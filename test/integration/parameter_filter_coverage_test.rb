@@ -143,7 +143,8 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
       case receiver
       when Prism::CallNode then receiver.name == :params || reads_params?(receiver.receiver)
       when Prism::ParenthesesNode then receiver.body.is_a?(Prism::StatementsNode) && reads_params?(receiver.body.body.last)
-      when Prism::OrNode, Prism::AndNode then reads_params?(receiver.left)
+      when Prism::OrNode, Prism::AndNode then reads_params?(receiver.left) || reads_params?(receiver.right)
+      when Prism::IfNode then reads_params?(receiver.statements&.body&.last) || reads_params?(receiver.subsequent&.statements&.body&.last)
       when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode then %i[params @params].include?(receiver.name)
       else false
       end
@@ -152,6 +153,8 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     def collect(node)
       case node
       when Prism::SymbolNode, Prism::StringNode then @keys << node.unescaped
+      # An index into a value, as in params[:q].to_s[0, 100], names no key.
+      when Prism::IntegerNode, Prism::RangeNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode then nil
       when Prism::SplatNode then collect(node.expression)
       when Prism::ConstantReadNode, Prism::ConstantPathNode then @keys.merge(constant_keys(node))
       when Prism::ArrayNode then node.elements.each { collect(it) }
@@ -367,6 +370,19 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     RUBY
 
     assert_empty %w[scope_key inner_key wrapped_key held_key rescued_key] - keys.to_a
+  end
+
+  should "read params on either side of a choice, and pass an index into a value" do
+    keys = keys_in(<<~RUBY)
+      class ParameterFilterCoverageTest
+        def either = (@filters || params).fetch(:right_key)
+        def chosen = (ready? ? params : {}).fetch(:then_key)
+        def cut = params[:q].to_s[0, 100]
+      end
+    RUBY
+
+    assert_empty %w[right_key then_key q] - keys.to_a
+    assert_empty keys.select { it.start_with?(UNREAD) }
   end
 
   should "find the keys it guards, inside wrappers and free-form objects too" do
