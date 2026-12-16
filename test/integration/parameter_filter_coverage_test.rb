@@ -103,7 +103,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
         arguments = arguments.drop(1) if SENDERS.include?(node.name)
         @helpers[helper].to_a.each { collect(arguments[it]) }
       end
-      @locals[slot(node.receiver)] = CHANGED if node.receiver.is_a?(Prism::LocalVariableReadNode) && mutates?(node.name)
+      changed_with_aliases(slot(node.receiver)) if node.receiver.is_a?(Prism::LocalVariableReadNode) && mutates?(node.name)
       super
     end
 
@@ -127,6 +127,23 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     def changed(node)
       @locals[slot(node)] = CHANGED
       yield
+    end
+
+    # A change through one name changes the array every local naming it holds, so each such local stops resolving.
+    def changed_with_aliases(slot)
+      pending = [ slot ]
+      while (current = pending.pop)
+        stored = @locals[current]
+        @locals[current] = CHANGED
+        pending << aliased(stored) if aliased(stored)
+        @locals.each { |other, value| pending << other if aliased(value) == current }
+      end
+    end
+
+    def aliased(stored)
+      return unless stored.is_a?(Stored) && stored.value.is_a?(Prism::LocalVariableReadNode)
+
+      [ stored.value.name, stored.blocks - stored.value.depth ]
     end
 
     # The scope a local lives in, counted in blocks from its method, so a block parameter never reads as the method's.
@@ -371,6 +388,20 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
           params.expect(e: stored)
         end
 
+        def through_copy
+          through_copy = %i[x]
+          copy = through_copy
+          copy << :added
+          params.expect(e: through_copy)
+        end
+
+        def through_original
+          original = %i[x]
+          through_original = original
+          original << :added
+          params.expect(e: through_original)
+        end
+
         def itself
           itself = %i[x]
           itself = [ *itself, :y ]
@@ -387,7 +418,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
       end
     RUBY
 
-    assert_equal [ "unread filled", "unread grown", "unread itself", "unread key", "unread pushed", "unread replaced", "unread stored", "unread unused" ], uncovered(keys).grep(/\A#{UNREAD}/o)
+    assert_equal [ "unread filled", "unread grown", "unread itself", "unread key", "unread pushed", "unread replaced", "unread stored", "unread through_copy", "unread through_original", "unread unused" ], uncovered(keys).grep(/\A#{UNREAD}/o)
     assert_includes keys, "display_name"
     assert_includes keys, "through_send"
     assert_includes keys, "through_self"
