@@ -283,8 +283,47 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
     end
   end
 
+  should "dump an aggregate built through every kind of event, with every part of its state filled" do
+    crew, lane, stage, spare, succession = Array.new(5) { SecureRandom.uuid_v7 }
+    as_tenant do
+      structure.set_fact_provider("cost_centre", "hibob", fields: { "cost_centre" => "work.costCentre" }, effective_on: "2026-02-01")
+      structure.add_level(crew, "Crew", parent_ids: [ @org[:team] ], effective_on: "2026-02-02")
+      structure.set_kind_parents(@org[:squad], parent_ids: [ @org[:team], crew ], top: false, effective_on: "2026-02-03")
+      structure.rename_unit(@org[:payments], "Payments Core", effective_on: "2026-02-04")
+      structure.move_unit(@org[:payments], @org[:platform], effective_on: "2026-02-05")
+      structure.add_unit_owner(@org[:platform], @org[:ada].id, effective_on: "2026-02-06")
+      structure.remove_unit_owner(@org[:platform], @org[:ada].id, effective_on: "2026-02-07")
+      structure.change_unit_kind(@org[:payments], crew, effective_on: "2026-02-08")
+      lanes = [ { level_id: lane, name: "Lane", parent_level_ids: [], top: true } ]
+      directly { it.declare_structure(@org[:checkout], levels: lanes, conversion: {}, effective_on: "2026-02-09") }
+      directly { it.withdraw_structure(@org[:checkout], conversion: {}, effective_on: "2026-02-10") }
+      stages = [ { level_id: stage, name: "Stage", parent_level_ids: [], top: true } ]
+      directly { it.declare_structure(@org[:checkout], levels: stages, conversion: {}, effective_on: "2026-02-10") }
+      structure.create_unit(spare, "Spare", level_id: @org[:squad], parent_id: @org[:platform], effective_on: "2026-02-11")
+      structure.retire_unit(spare, effective_on: "2026-02-12")
+      retirement = @event_store.read.stream(stream).of_type(OrgGraph::Events::UnitRetired).last
+      directly { it.change_retirement_back(spare, changed_back_id: retirement.event_id, effective_on: "2026-02-12") }
+      structure.record_succession(succession, predecessor_ids: [ spare ], successor_ids: [ @org[:payments] ],
+                                              effective_on: "2026-02-13", retire_predecessors: true)
+      matches = { @org[:platform] => "team-1", @org[:checkout] => "team-2" }
+      structure.hand_over_level(@org[:team], "hibob", field: "work.team", matches:, effective_on: "2026-03-01")
+    end
+
+    written = as_tenant { @event_store.read.stream(stream).map(&:class).uniq }
+    assert_empty applied_events - written, "every kind of event the aggregate applies is written"
+
+    built = as_tenant { full_replay }
+    built.taxonomy # memoized on first read, as a caller of a load would
+    empty = (built.instance_variables - [ :@unpublished_events ]).select { built.instance_variable_get(it).blank? }
+    assert_empty empty, "every part of the aggregate's state is filled, so the dump covers it"
+
+    loaded = Marshal.load(Marshal.dump(built)) # rubocop:disable Security/MarshalLoad -- bytes this test dumped
+    loaded.version = built.version
+    assert_equal state(built), state(loaded)
+  end
+
   should "keep only structure events that carry nothing a person can ask to forget" do
-    STRUCTURE_EVENTS.each do |event_class|
+    applied_events.each do |event_class|
       fields = event_class.respond_to?(:shreddable_fields) ? event_class.shreddable_fields : {}
       assert_empty fields, "#{event_class} declares shreddable fields, which a kept entry would outlive"
     end
@@ -301,7 +340,12 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
 
   def structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
 
+  # For the changes only a person may make, which the system actor is refused.
+  def directly(&) = OrgGraph::Repository.new.with_structure(&)
+
   def stream = EventStreamNaming.org_structure_stream
+
+  def applied_events = OrgGraph::StructureAggregate.on_methods.keys.map(&:constantize)
 
   def stream_version = @event_store.read.stream(stream).count - 1
 
