@@ -220,6 +220,21 @@ class McpServerTest < ActionDispatch::IntegrationTest
       assert_match(/unknown tool/, err["message"])
     end
 
+    should "cap the log line for a tool name the client made long" do
+      log = StringIO.new
+      original = Rails.logger
+      Rails.logger = Logger.new(log)
+      with_log_error_messages(true) do
+        post_mcp({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "x" * 10_000, arguments: {} } })
+      end
+
+      line = log.string.lines.grep(/\[mcp\] method not found/).sole
+      assert_match(/Mcp::RequestHandler::MethodNotFound: unknown tool: x+\.\.\.$/, line)
+      assert_operator line.length, :<, 400
+    ensure
+      Rails.logger = original
+    end
+
     should "name the replacement when a client calls a tool removed last release" do
       post_mcp({
         jsonrpc: "2.0", id: 4, method: "tools/call",
