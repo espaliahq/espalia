@@ -174,6 +174,23 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
       end
     end
 
+    should "report the entry's fault even when the replay that follows fails the same way" do
+      as_tenant do
+        @cache.load(@event_store, stream)
+        # A caller may turn the replay's RuntimeError into a refusal and report nothing.
+        broken = ->(*) { raise "Unit not found" }
+
+        reported = []
+        Rails.error.stub(:report, ->(error, **) { reported << error }) do
+          Marshal.stub(:load, broken) do
+            @cache.stub(:replay, broken) { assert_raises(RuntimeError) { @cache.load(@event_store, stream) } }
+          end
+        end
+
+        assert_equal [ RuntimeError ], reported.map(&:class)
+      end
+    end
+
     should "not follow a database error, which reaches the caller" do
       as_tenant do
         @cache.load(@event_store, stream)
