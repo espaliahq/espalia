@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_11_183714) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_15_085716) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1055,7 +1055,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_183714) do
     t.string "department"
     t.string "email"
     t.string "external_id"
-    t.integer "hris_level_ordinal"
     t.jsonb "hris_raw_data"
     t.string "hris_source"
     t.string "job_title"
