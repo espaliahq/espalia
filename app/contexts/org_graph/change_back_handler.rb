@@ -147,7 +147,7 @@ class OrgGraph::ChangeBackHandler
       inverted(entries).each do |entry|
         options = { effective_on: (effective_on || entry.effective_on).to_s, changed_back_id: entry.event_id }
         next undo_retirement(entry, options) if entry.event_type == "UnitRetired"
-        next undo_structure(entry, options, entries) if entry.subject == "structure"
+        next undo_structure(entry, options, structure_kinds(entry, entries)) if entry.subject == "structure"
         next undo_move_across(entry, options, entries) if across?(entry)
 
         send(:"undo_#{entry.event_type.underscore}", entry, options)
@@ -161,9 +161,10 @@ class OrgGraph::ChangeBackHandler
   def inverted(entries)
     retirements = entries.select { it.event_type == "UnitRetired" }
     if retirements.any?
+      retyped = alongside_structures(entries, retirements).flat_map { structure_kinds(it, entries) }
       return retirements.sort_by { depth(unit_for(it.unit_id)) } +
              entries.reject { |entry| entry.event_type != "MembershipEnded" && retirements.any? { retired_with?(entry, it) } }
-                    .uniq(&:event_id)
+                    .reject { |entry| retyped.include?(entry) }.uniq(&:event_id)
     end
 
     structure = entries.select { it.subject == "structure" }
@@ -291,18 +292,26 @@ class OrgGraph::ChangeBackHandler
     end
     alongside(entries, retirements).each do |entry|
       next if entry.reversible? && entry.subject != "structure" && !across?(entry)
+      next if entry.subject == "structure" && !(entry.before && entry.after)
 
       raise "#{part_name(entry)} came in the same change and can't be changed back, so neither can the retirement"
     end
+    structures = alongside_structures(entries, retirements)
+    retyped = structures.flat_map { structure_kinds(it, entries) }
     reshaped = alongside(entries, retirements).select do |entry|
-      RESHAPES.include?(entry.event_type) && !retired_since(entry, retirements) &&
-        entry.latest?(apart_from:, passing_over: passed_over(entries, apart_from:))
+      (structures.include?(entry) || (RESHAPES.include?(entry.event_type) && retyped.exclude?(entry))) &&
+        !retired_since(entry, retirements) && entry_latest?(entry, entries, apart_from:)
     end
-    ensure_retirements_return!(retirements, reshaped)
+    ensure_retirements_return!(retirements, reshaped.sort_by(&:position).reverse, entries)
   end
 
+  def entry_latest?(entry, entries, apart_from:) = entry.latest?(apart_from:, passing_over: passed_over(entries, apart_from:))
+
+  # A structure declared or withdrawn on a unit the request didn't retire.
+  def alongside_structures(entries, retirements) = alongside(entries, retirements).select { it.subject == "structure" }
+
   # Tries the write's own checks on a structure loaded for this alone; the trial is never stored.
-  def ensure_retirements_return!(retirements, reshaped)
+  def ensure_retirements_return!(retirements, reshaped, entries)
     trial = @repository.load_structure
     retirements.sort_by { depth(unit_for(it.unit_id)) }.each do |retirement|
       next unless unit_for(retirement.unit_id)&.held_by_espalia?
@@ -314,6 +323,7 @@ class OrgGraph::ChangeBackHandler
     end
     reshaped.uniq(&:event_id).each do |entry|
       options = { effective_on: entry.effective_on.to_s, changed_back_id: entry.event_id }
+      next trial_structure_back(trial, entry, options, structure_kinds(entry, entries)) if entry.subject == "structure"
       next trial.move_unit(entry.unit_id, entry.before["parent_id"], **options) if entry.event_type == "UnitMoved"
 
       trial.change_unit_kind(entry.unit_id, entry.before["level_id"], **options)
@@ -389,6 +399,26 @@ class OrgGraph::ChangeBackHandler
   def changed_back_still?(entry)
     entry.changed_back? && OrgUnitActivity.where(event_id: entry.changed_back_by_id).none?(&:changed_back?)
   end
+
+  def trial_structure_back(trial, entry, options, kinds)
+    kinds = kind_restores(kinds)
+    return trial.change_declaration_back(entry.unit_id, kinds:, **options) if entry.after
+
+    levels = Rails.configuration.event_store.read.event(entry.event_id).data[:previous_levels]
+    trial.change_withdrawal_back(entry.unit_id, levels:, kinds:, **options)
+  end
+
+  # The type changes a structure's own change made to the units beneath it, as {#ensure_move_reversible!} reads a move's.
+  def structure_kinds(structure, entries)
+    conversion = Rails.configuration.event_store.read.event(structure.event_id).data[:conversion].to_h.transform_keys(&:to_s)
+    restored = restored_kind_ids(structure)
+    entries.select do |kind|
+      kind.event_type == "UnitKindChanged" && beneath?(unit_for(kind.unit_id), structure.unit_id) &&
+        (conversion[kind.before&.dig("level_id").to_s] == kind.after&.dig("level_id") || restored.include?(kind.changes_back_id))
+    end.uniq(&:event_id)
+  end
+
+  def beneath?(unit, ancestor_id) = unit&.parent_id.present? && (unit.parent_id == ancestor_id || beneath?(unit.parent, ancestor_id))
 
   # A structure has to come back before the units retired beneath it can.
   def ensure_no_child_beneath_withdrawal!(retirements)
@@ -515,9 +545,7 @@ class OrgGraph::ChangeBackHandler
   # type ids; either way each unit goes back to the type its own entry says it
   # held, which inverting the conversion can't tell once two types became one.
   def undo_structure(entry, options, entries)
-    kinds = entries.select { it.event_type == "UnitKindChanged" }.to_h do |kind|
-      [ kind.unit_id, { level_id: kind.before["level_id"], changed_back_id: kind.event_id } ]
-    end
+    kinds = kind_restores(entries)
     return @structure.change_declaration_back(entry.unit_id, kinds:, **options) if entry.after
 
     levels = Rails.configuration.event_store.read.event(entry.event_id).data[:previous_levels]
@@ -529,6 +557,12 @@ class OrgGraph::ChangeBackHandler
     withdrawal = withdrawal_of(entry)
     structure = withdrawal ? { levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id } : {}
     @structure.change_retirement_back(entry.unit_id, **structure, **options)
+  end
+
+  def kind_restores(entries)
+    entries.select { it.event_type == "UnitKindChanged" }.to_h do |kind|
+      [ kind.unit_id, { level_id: kind.before["level_id"], changed_back_id: kind.event_id } ]
+    end
   end
 
   # Each unit that moved goes back to the type its own entry says it held.
