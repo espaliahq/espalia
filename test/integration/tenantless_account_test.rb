@@ -100,7 +100,7 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
     "planning/assignments/:id" => :placed_person, "planning/fundings/:id" => :position,
     "planning/notes/:id" => %w[team_planning_history_entries id], "planning/positions/:id" => :position,
     "planning/scenarios/:id" => %w[team_planning_scenarios id], "planning/see_pay/:id" => %w[team_planning_plan_members person_id],
-    "requests/:id" => %w[evidence_requests id], "retired_units/:id" => :buoy, "units/:id" => %w[org_units id],
+    "requests/:id" => %w[evidence_requests id], "retired_units/:id" => :buoy, "units/:id" => [ "org_units", "id", "retired_on IS NULL" ],
     "units/members/:id" => %w[org_memberships person_id], "units/owners/:id" => %w[org_unit_owners person_id],
     "users/:id" => [ "tenant_users", "id", "person_id IS NOT NULL" ],
     "users/collaborators/:id" => [ "framework_collaborators", format(COLLABORATOR, "framework_id") ]
