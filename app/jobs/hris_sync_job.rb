@@ -22,17 +22,17 @@ class HrisSyncJob < ApplicationJob
   retry_on Hris::SyncDeferred, wait: 10.minutes, attempts: 6 do |job, error|
     tenant = job.arguments.first.reload
     tenant.note_hris_first_sync_stopped!("waited") if tenant.hris_first_sync?
-    Rails.logger.error("[HrisSyncJob] Sync stopped waiting for tenant #{tenant.id}: #{error.class.name}")
+    Rails.logger.error("[HrisSyncJob] Sync stopped waiting for tenant #{tenant.id}: #{ErrorReportLog.describe(error)}")
   end
 
   discard_on Hris::Hibob::Errors::AuthenticationError do |job, error|
-    Rails.logger.error("[HrisSyncJob] Auth failed for tenant #{job.arguments.first.id}: #{error.class.name}")
+    Rails.logger.error("[HrisSyncJob] Auth failed for tenant #{job.arguments.first.id}: #{ErrorReportLog.describe(error)}")
   end
 
   discard_on Hris::SyncRefused do |job, error|
     tenant = job.arguments.first.reload
     tenant.note_hris_first_sync_stopped!("refused") if tenant.hris_first_sync?
-    Rails.logger.error("[HrisSyncJob] Sync refused for tenant #{tenant.id}: follow #{error.runbooks.join(', then ')}")
+    Rails.logger.error("[HrisSyncJob] Sync refused for tenant #{tenant.id}: follow #{error.runbooks.join(', then ')}; #{ErrorReportLog.describe(error)}")
   end
 
   # @param tenant [Tenant] the tenant to sync

@@ -23,14 +23,6 @@ class ErrorReportLogTest < ActiveSupport::TestCase
     Rails.logger = original
   end
 
-  def with_messages(on)
-    original = Rails.configuration.x.log_error_messages
-    Rails.configuration.x.log_error_messages = on
-    yield
-  ensure
-    Rails.configuration.x.log_error_messages = original
-  end
-
   def report(error = RuntimeError.new("boom"), **context)
     raise error
   rescue error.class => raised
@@ -62,7 +54,7 @@ class ErrorReportLogTest < ActiveSupport::TestCase
   end
 
   should "never write the message, nor its cause's, while config.x.log_error_messages is off" do
-    with_messages(false) { assert_no_message_written }
+    with_log_error_messages(false) { assert_no_message_written }
   end
 
   def assert_no_message_written
@@ -90,21 +82,21 @@ class ErrorReportLogTest < ActiveSupport::TestCase
   end
 
   should "write the message as the last field while config.x.log_error_messages is on" do
-    log = with_messages(true) { logged { report(RuntimeError.new("could not rate"), tenant_id: TENANT_ID) } }
+    log = with_log_error_messages(true) { logged { report(RuntimeError.new("could not rate"), tenant_id: TENANT_ID) } }
 
     assert_match(/ tenant_id=#{TENANT_ID} message=could not rate\n\z/, log)
   end
 
   should "write a message that spans lines, or holds other control characters, on one line" do
     error = RuntimeError.new("first\r\n[error_report] class=Forged\nthird\e[31m\u2028fourth\tfifth")
-    log = with_messages(true) { logged { report(error, tenant_id: TENANT_ID) } }
+    log = with_log_error_messages(true) { logged { report(error, tenant_id: TENANT_ID) } }
 
     assert_equal 1, log.lines.size
     assert_match(/ message=first \[error_report\] class=Forged third \[31m fourth fifth\n\z/, log)
   end
 
   should "write no message field for a blank message" do
-    log = with_messages(true) { logged { report(RuntimeError.new(" \n "), tenant_id: TENANT_ID) } }
+    log = with_log_error_messages(true) { logged { report(RuntimeError.new(" \n "), tenant_id: TENANT_ID) } }
 
     assert_not_includes log, "message="
   end
@@ -178,11 +170,11 @@ class ErrorReportLogTest < ActiveSupport::TestCase
 
   context "describe" do
     should "give the class alone while config.x.log_error_messages is off" do
-      with_messages(false) { assert_equal "KeyError", ErrorReportLog.describe(KeyError.new("Ada Quill")) }
+      with_log_error_messages(false) { assert_equal "KeyError", ErrorReportLog.describe(KeyError.new("Ada Quill")) }
     end
 
     should "give the class and the message on one line while it is on" do
-      with_messages(true) do
+      with_log_error_messages(true) do
         assert_equal "KeyError: key not found: :name", ErrorReportLog.describe(KeyError.new("key not found: :name"))
         assert_equal "RuntimeError: one two three", ErrorReportLog.describe(RuntimeError.new("one\ntwo\r\n\u2029three"))
       end
@@ -190,7 +182,7 @@ class ErrorReportLogTest < ActiveSupport::TestCase
 
     should "give the class alone for a blank message, or one that cannot be read" do
       unreadable = Class.new(StandardError) { def message = raise(NoMethodError) }.new
-      with_messages(true) do
+      with_log_error_messages(true) do
         assert_equal "RuntimeError", ErrorReportLog.describe(RuntimeError.new(""))
         assert_nil ErrorReportLog.message_of(unreadable)
       end
@@ -198,7 +190,7 @@ class ErrorReportLogTest < ActiveSupport::TestCase
 
     should "keep the whole message, however long" do
       long = "x" * 10_000
-      with_messages(true) { assert_equal "RuntimeError: #{long}", ErrorReportLog.describe(RuntimeError.new(long)) }
+      with_log_error_messages(true) { assert_equal "RuntimeError: #{long}", ErrorReportLog.describe(RuntimeError.new(long)) }
     end
   end
 

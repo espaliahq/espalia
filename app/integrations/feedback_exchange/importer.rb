@@ -175,7 +175,7 @@ class FeedbackExchange::Importer
     yield
     nil
   rescue *REFUSALS => e
-    Rails.logger.warn("[FeedbackExchange] #{peer_record(external_id)} refused: #{e.class.name}")
+    Rails.logger.warn("[FeedbackExchange] #{peer_record(external_id)} refused: #{ErrorReportLog.describe(e)}")
     result(:skipped, skip_reason: "invalid_record")
   end
 
@@ -204,7 +204,7 @@ class FeedbackExchange::Importer
     raced = EvidenceItem.find_by(id: self.class.evidence_id_for(@tenant.id, record["origin"], record["id"]))
     return result(:unchanged, evidence_id: raced.id, assignment_id: assignment_id_for(raced)) if raced
 
-    Rails.logger.warn("[FeedbackExchange] #{peer_record(record['id'])} refused: #{e.class.name}")
+    Rails.logger.warn("[FeedbackExchange] #{peer_record(record['id'])} refused: #{ErrorReportLog.describe(e)}")
     skip(ledger, record, "invalid_record")
   end
 

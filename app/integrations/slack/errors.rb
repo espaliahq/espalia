@@ -6,8 +6,8 @@
 # method (delivery is best-effort — failures are logged, not retried forever).
 module Slack::Errors
   class Error < StandardError
-    # @return [String] what a log line may say about this error: its class, never its message
-    def log_label = self.class.name
+    # @return [String] what a log line says about this error (ErrorReportLog.describe)
+    def log_label = ErrorReportLog.describe(self)
   end
 
   # Raised when the workspace token is missing/invalid/revoked

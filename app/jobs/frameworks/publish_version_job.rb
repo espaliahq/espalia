@@ -55,7 +55,7 @@ class Frameworks::PublishVersionJob < ApplicationJob
         publication.update!(status: :failed, error_message: e.message)
       rescue StandardError => e
         unexpected = e
-        Rails.logger.error("[PublishVersionJob] #{publication.id} #{e.class.name}")
+        Rails.logger.error("[PublishVersionJob] #{publication.id} #{ErrorReportLog.describe(e)}")
         publication.update!(status: :failed, error_message: "Something went wrong while publishing; the error has been logged.")
       ensure
         publication.update_columns(finished_at: Time.current, updated_at: Time.current) unless retrying

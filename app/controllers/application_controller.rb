@@ -224,7 +224,7 @@ class ApplicationController < ActionController::Base
     tenant_user&.ensure_person!
   rescue ActiveRecord::RecordInvalid, AccountGrants::Aggregate::LinkRefused => e
     Rails.logger.warn(
-      "ensure_person! failed for TenantUser #{tenant_user&.id}: #{e.class.name}"
+      "ensure_person! failed for TenantUser #{tenant_user&.id}: #{ErrorReportLog.describe(e)}"
     )
   end
 

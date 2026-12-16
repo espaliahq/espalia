@@ -22,10 +22,10 @@ class HrisSyncJobTest < ActiveSupport::TestCase
       adapter.define_singleton_method(:sync_people) { raise Hris::SyncRefused.for(tenant) }
 
       Hris::Hibob::Adapter.stub(:new, adapter) do
-        with_logger(Logger.new(log)) { HrisSyncJob.perform_now(tenant) }
+        with_log_error_messages(false) { with_logger(Logger.new(log)) { HrisSyncJob.perform_now(tenant) } }
       end
 
-      assert_match(/ERROR -- : \[HrisSyncJob\] Sync refused for tenant #{tenant.id}: follow #{Regexp.escape(Hris::SyncRefused::PERSON_DEVELOPMENT_RUNBOOK)}$/,
+      assert_match(/ERROR -- : \[HrisSyncJob\] Sync refused for tenant #{tenant.id}: follow #{Regexp.escape(Hris::SyncRefused::PERSON_DEVELOPMENT_RUNBOOK)}; Hris::SyncRefused$/,
                    log.string)
       assert_nil tenant.reload.hris_first_sync_stopped
       assert_no_enqueued_jobs only: OrgGraph::PersonDevelopmentSweepJob
@@ -133,12 +133,24 @@ class HrisSyncJobTest < ActiveSupport::TestCase
       log = StringIO.new
 
       Hris::Hibob::Adapter.stub(:new, refusing) do
-        with_logger(Logger.new(log)) { assert_nothing_raised { HrisSyncJob.perform_now(tenant) } }
+        with_log_error_messages(false) { with_logger(Logger.new(log)) { assert_nothing_raised { HrisSyncJob.perform_now(tenant) } } }
       end
 
-      assert_match(/Sync refused for tenant #{tenant.id}: follow #{Regexp.escape(Hris::SyncRefused::FIRST_SYNC_RUNBOOK)}$/, log.string)
+      assert_match(/Sync refused for tenant #{tenant.id}: follow #{Regexp.escape(Hris::SyncRefused::FIRST_SYNC_RUNBOOK)}; Hris::SyncRefused$/, log.string)
       assert_no_match(/manager_id/, log.string)
       assert_equal "refused", tenant.reload.hris_first_sync_stopped
+    end
+
+    should "add the refusal's reason to the line while config.x.log_error_messages is on" do
+      tenant = create(:tenant, :with_hibob_config)
+      refusing = Object.new.tap { it.define_singleton_method(:sync_people) { raise Hris::SyncRefused.first_sync("the Org Graph would change manager_id for 1 person") } }
+      log = StringIO.new
+
+      Hris::Hibob::Adapter.stub(:new, refusing) do
+        with_log_error_messages(true) { with_logger(Logger.new(log)) { HrisSyncJob.perform_now(tenant) } }
+      end
+
+      assert_match(/Sync refused for tenant #{tenant.id}: follow #{Regexp.escape(Hris::SyncRefused::FIRST_SYNC_RUNBOOK)}; Hris::SyncRefused: .*manager_id for 1 person/, log.string)
     end
 
     should "try a first sync that must wait again later" do
