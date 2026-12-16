@@ -49,7 +49,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
 
     attr_reader :keys
 
-    # @param helpers [Hash{Symbol => Integer}] each helper's name and the position of the key it reads
+    # @param helpers [Hash{Symbol => Set<Integer>}] each helper's name and the positions of the keys it reads
     # @param calls [Set<Symbol>] the helpers some caller passes a key to
     def initialize(helpers = {}, calls = Set.new)
       @keys = Set.new
@@ -99,7 +99,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
       elsif (helper = helper_call(node, arguments))
         @calls << helper
         arguments = arguments.drop(1) if SENDERS.include?(node.name)
-        collect(arguments[@helpers[helper]])
+        @helpers[helper].each { collect(arguments[it]) }
       end
       @locals[slot(node.receiver)] = CHANGED if node.receiver.is_a?(Prism::LocalVariableReadNode) && mutates?(node.name)
       super
@@ -140,9 +140,13 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     end
 
     def reads_params?(receiver)
-      receiver = receiver.receiver while receiver.is_a?(Prism::CallNode) && receiver.name != :params
-      (receiver.is_a?(Prism::CallNode) && receiver.name == :params) ||
-        (receiver.is_a?(Prism::LocalVariableReadNode) && receiver.name == :params)
+      case receiver
+      when Prism::CallNode then receiver.name == :params || reads_params?(receiver.receiver)
+      when Prism::ParenthesesNode then receiver.body.is_a?(Prism::StatementsNode) && reads_params?(receiver.body.body.last)
+      when Prism::OrNode, Prism::AndNode then reads_params?(receiver.left)
+      when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode then %i[params @params].include?(receiver.name)
+      else false
+      end
     end
 
     def collect(node)
@@ -169,7 +173,9 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     # ROLES.index_with { SCHEMES } makes each role a wrapper of the keys the block names. With none, the roles hold the values.
     def indexed(node)
       outer, @keys = @keys, Set.new
-      collect(node.block.body&.body&.last)
+      body = node.block.body
+      body = body.statements if body.is_a?(Prism::BeginNode)
+      body.is_a?(Prism::StatementsNode) ? collect(body.body.last) : unread(node)
       collect(node.receiver) if @keys.empty?
     ensure
       @keys = outer.merge(@keys)
@@ -184,7 +190,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
           @resolving.delete(slot)
         end
       elsif !@locals.key?(slot) && slot.last.zero? && (position = parameter_position(node.name))
-        @helpers[@def.name] = position
+        (@helpers[@def.name] ||= Set.new) << position
       else
         unread(node)
       end
@@ -218,7 +224,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
   def keys_from(trees)
     helpers = {}
     loop do
-      found = helpers.dup
+      found = helpers.transform_values(&:dup)
       trees.each { it.accept(ParamKeys.new(helpers)) }
       break if helpers == found
     end
@@ -340,6 +346,27 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     assert_includes keys, "through_send"
     assert_includes keys, "through_self"
     assert_not_includes keys, "outer"
+  end
+
+  should "read every key a helper takes, behind a wrapped params, and in a block that rescues" do
+    keys = keys_in(<<~RUBY)
+      class ParameterFilterCoverageTest
+        def nested(scope, key) = params.dig(scope, key)
+        def profile = nested(:scope_key, :inner_key)
+        def wrapped = (params[:filters] || {}).fetch(:wrapped_key)
+        def held = @params.fetch(:held_key)
+        def rescued
+          fields = SAMPLE_FIELDS.index_with do
+            %i[rescued_key]
+          rescue KeyError
+            []
+          end
+          params.expect(t: fields)
+        end
+      end
+    RUBY
+
+    assert_empty %w[scope_key inner_key wrapped_key held_key rescued_key] - keys.to_a
   end
 
   should "find the keys it guards, inside wrappers and free-form objects too" do
