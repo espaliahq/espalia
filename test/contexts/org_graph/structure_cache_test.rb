@@ -261,6 +261,24 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
       end
     end
 
+    should "dump again at a version it couldn't keep once a rolled-back write is replaced" do
+      cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 8, max_entry_bytes: 16.megabytes)
+      as_tenant do
+        ActiveRecord::Base.transaction do
+          structure.rename_unit(@org[:platform], "Platform Core", effective_on: "2026-02-01")
+          Marshal.stub(:dump, ->(*) { raise TypeError, "no _dump_data is defined for class Proc" }) do
+            Rails.error.stub(:report, ->(*, **) { }) { cache.load(@event_store, stream) }
+          end
+          raise ActiveRecord::Rollback
+        end
+
+        structure.rename_unit(@org[:checkout], "Checkout Core", effective_on: "2026-02-01")
+        cache.load(@event_store, stream)
+
+        assert_equal stream_version, cache.version_for(stream)
+      end
+    end
+
     should "remember no more streams it couldn't keep than it keeps entries" do
       cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 1, max_entry_bytes: 1.kilobyte)
       other = create(:tenant)

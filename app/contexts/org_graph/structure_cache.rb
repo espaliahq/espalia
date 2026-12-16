@@ -18,8 +18,8 @@
 # Each caller gets its own aggregate, loaded from the bytes, so a caller that
 # changes its copy never changes the entry.
 #
-# An aggregate it can't keep, too big or not dumpable, is remembered at its
-# version, so loads skip the dump, and report a failed one once, until the
+# An aggregate it can't keep, too big or not dumpable, is remembered by its
+# last event, so loads skip the dump, and report a failed one once, until the
 # stream moves on.
 class OrgGraph::StructureCache
   Entry = Data.define(:bytes, :version, :event_id)
@@ -134,11 +134,10 @@ class OrgGraph::StructureCache
 
   # Dumped before the caller sees the aggregate, so nothing it does reaches the entry.
   def keep(stream, aggregate, last_id)
-    unkept_at = @mutex.synchronize { @unkept[stream] }
-    return if unkept_at && unkept_at >= aggregate.version
+    return if @mutex.synchronize { @unkept[stream] } == last_id
 
     bytes = dump(aggregate)
-    return unkept(stream, aggregate.version) if bytes.nil? || bytes.bytesize > @max_entry_bytes
+    return unkept(stream, last_id) if bytes.nil? || bytes.bytesize > @max_entry_bytes
 
     entry = Entry.new(bytes:, version: aggregate.version, event_id: last_id)
     @mutex.synchronize do
@@ -152,9 +151,12 @@ class OrgGraph::StructureCache
     end
   end
 
-  def unkept(stream, version)
+  # By the last event's id, not the version: a write rolled back leaves a
+  # version that committed events reach again.
+  def unkept(stream, last_id)
     @mutex.synchronize do
-      @unkept[stream] = [ @unkept.delete(stream), version ].compact.max
+      @unkept.delete(stream)
+      @unkept[stream] = last_id
       @unkept.shift while @unkept.size > @max_tenants
     end
   end
