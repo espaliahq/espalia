@@ -12,6 +12,7 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
     processed = RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f)
     commissioner = RuboCop::Cop::Commissioner.new([ cop ])
     report = commissioner.investigate(processed)
+    assert_empty report.errors
     report.offenses.reject(&:disabled?).sort_by(&:line).map(&:message)
   end
 
