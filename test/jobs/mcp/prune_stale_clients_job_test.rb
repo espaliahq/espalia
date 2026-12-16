@@ -130,20 +130,21 @@ class Mcp::PruneStaleClientsJobTest < ActiveSupport::TestCase
       assert_equal({ deleted: 0, failed: 0 }, result)
     end
 
-    should "prune the other batches when one batch fails" do
+    should "prune the other batches, then fail the run, when one batch fails" do
       first, failing, last = %w[first failing last].map { dcr_app(name: it, registered_at: 60.days.ago) }
       job = Mcp::PruneStaleClientsJob.new
       prune = job.method(:prune_batch)
-      result = nil
 
       job.stub(:prune_batch, ->(ids, threshold) {
         raise ActiveRecord::StatementInvalid, "batch failed" if ids == [ failing.id ]
         prune.call(ids, threshold)
       }) do
-        assert_error_reported(ActiveRecord::StatementInvalid) { result = job.perform(batch_size: 1) }
+        assert_error_reported(ActiveRecord::StatementInvalid) do
+          error = assert_raises(Mcp::PruneStaleClientsJob::BatchesFailed) { job.perform(batch_size: 1) }
+          assert_equal "1 prune batch(es) failed", error.message
+        end
       end
 
-      assert_equal({ deleted: 2, failed: 1 }, result)
       refute Mcp::Application.exists?(first.id)
       assert Mcp::Application.exists?(failing.id)
       refute Mcp::Application.exists?(last.id)

@@ -602,7 +602,7 @@ never auto-deleted. It deletes the rows that reference each stale app
 before the app itself; a table that adds a foreign key to
 `oauth_applications` goes in its `DEPENDENTS`, or its test fails. It
 deletes a batch of clients per transaction, so a failed batch rolls back
-alone. Inside each batch it locks the clients and selects them again, and
+alone; the other batches still run, then the job fails. Inside each batch it locks the clients and selects them again, and
 deletes only those still stale. When adding fields or behaviours to
 `oauth_applications`, think about whether they should also affect the
 stale-DCR query.

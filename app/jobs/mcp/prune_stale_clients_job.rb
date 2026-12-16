@@ -14,7 +14,16 @@
 #
 # Clients are deleted a batch at a time, each batch in its own transaction,
 # so a batch that fails rolls back alone and the rest of the run goes on.
+# A run with a failed batch then fails the job; the next night's run retries.
 class Mcp::PruneStaleClientsJob < ApplicationJob
+  # Raised after a run in which any batch failed. Names only the count.
+  class BatchesFailed < StandardError
+    # @param count [Integer] batches that failed
+    def initialize(count)
+      super("#{count} prune batch(es) failed")
+    end
+  end
+
   queue_as :default
 
   BATCH_SIZE = 500
@@ -32,6 +41,7 @@ class Mcp::PruneStaleClientsJob < ApplicationJob
   #   can pass an absolute Time via a one-off enqueue.
   # @param batch_size [Integer] clients deleted per transaction
   # @return [Hash{Symbol => Integer}] clients deleted, and batches that failed
+  # @raise [BatchesFailed] after the run, when any batch failed
   def perform(cutoff: nil, batch_size: BATCH_SIZE)
     threshold = resolve_threshold(cutoff)
     deleted = failed = 0
@@ -44,6 +54,8 @@ class Mcp::PruneStaleClientsJob < ApplicationJob
     end
 
     Rails.logger.info("[mcp_prune] deleted #{deleted} DCR clients older than #{threshold.iso8601}, failed_batches=#{failed}")
+    raise BatchesFailed, failed if failed.positive?
+
     { deleted:, failed: }
   end
 
