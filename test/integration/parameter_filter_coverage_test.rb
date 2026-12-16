@@ -99,7 +99,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
       elsif (helper = helper_call(node, arguments))
         @calls << helper
         arguments = arguments.drop(1) if SENDERS.include?(node.name)
-        @helpers[helper].each { collect(arguments[it]) }
+        @helpers[helper].to_a.each { collect(arguments[it]) }
       end
       @locals[slot(node.receiver)] = CHANGED if node.receiver.is_a?(Prism::LocalVariableReadNode) && mutates?(node.name)
       super
@@ -369,11 +369,13 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     assert_not_includes keys, "outer"
   end
 
-  should "read every key a helper takes, behind a wrapped params, and in a block that rescues" do
+  should "read every key a helper takes, one that calls itself too, behind a wrapped params, and in a block that rescues" do
     keys = keys_in(<<~RUBY)
       class ParameterFilterCoverageTest
         def nested(scope, key) = params.dig(scope, key)
         def profile = nested(:scope_key, :inner_key)
+        def swapped(key, other) = params[key] || swapped(other, key)
+        def recursed = swapped(:first_key, :second_key)
         def wrapped = (params[:filters] || {}).fetch(:wrapped_key)
         def held = @params.fetch(:held_key)
         def rescued
@@ -387,7 +389,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
       end
     RUBY
 
-    assert_empty %w[scope_key inner_key wrapped_key held_key rescued_key] - keys.to_a
+    assert_empty %w[scope_key inner_key first_key second_key wrapped_key held_key rescued_key] - keys.to_a
   end
 
   should "read params on either side of a choice, and pass an index into a value" do
