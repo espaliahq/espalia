@@ -13,7 +13,7 @@ class Tenant::OrgRetiredUnitsController < ApplicationController
     authorize :org_graph, :show_units?
     retired = OrgGraph::RetiredUnits.new(policy(:org_graph))
     unit = retired.find(params.expect(:id))
-    overview = OrgGraph::UnitsOverview.new(selected_unit_id: unit.parent_id)
+    overview = OrgGraph::UnitsOverview.new(selected_unit_id: live_parent(unit)&.id)
     render Views::Tenant::OrgGraph::ShowView.new(
       overview:,
       user: current_user,
@@ -29,6 +29,13 @@ class Tenant::OrgRetiredUnitsController < ApplicationController
   end
 
   private
+
+  # Its parent may have retired after it, so the nearest unit above it still in the tree.
+  def live_parent(unit)
+    parent = unit.parent
+    parent = parent.parent while parent&.retired?
+    parent
+  end
 
   def activity(unit)
     page = plain_param(:activity_page).to_i.clamp(1..)

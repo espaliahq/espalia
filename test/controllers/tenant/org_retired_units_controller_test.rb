@@ -55,6 +55,22 @@ class Tenant::OrgRetiredUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_select "##{Views::Tenant::OrgGraph::ActivitySidebar::ID} li", text: /Payments · retired 1 Feb/
     end
 
+    should "open beside the nearest unit above it still in the tree, when its parent retired too" do
+      ledger, cards = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+      ActsAsTenant.with_tenant(@tenant) do
+        structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        structure.set_kind_parents(@org[:squad], parent_ids: [ @org[:team], @org[:squad] ], top: false, effective_on: "2026-01-01")
+        structure.create_unit(ledger, "Ledger", level_id: @org[:squad], parent_id: @org[:platform], effective_on: "2026-01-01")
+        structure.create_unit(cards, "Cards", level_id: @org[:squad], parent_id: ledger, effective_on: "2026-01-01")
+        structure.retire_unit(cards, effective_on: "2026-02-01")
+        structure.retire_unit(ledger, effective_on: "2026-03-01")
+      end
+
+      get tenant_org_retired_unit_path(cards)
+
+      assert_select "#org-graph-unit", text: /Platform/
+    end
+
     should "change the retirement back, returning the unit to the tree and opening it there" do
       post change_back_tenant_org_graph_path, params: { cause_id: retirement_cause, unit: @org[:payments] }
 
