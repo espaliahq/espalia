@@ -90,7 +90,7 @@ class OrgGraph::LeftSinceHistoryTest < ActiveSupport::TestCase
       refusal = as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin).group_refusal(cause_id) }
       history = away_days(person).call(retired_on + 1)
       outcomes << history
-      unsafe << report(steps, retired_on) if history && refusal.nil?
+      unsafe << report(steps, retired_on) if history && !refusal&.match?(AWAY)
       inexact << "#{report(steps, retired_on)}: #{refusal}" if !history && refusal&.match?(AWAY)
     end
 
