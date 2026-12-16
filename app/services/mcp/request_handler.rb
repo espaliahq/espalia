@@ -250,7 +250,7 @@ class Mcp::RequestHandler
   # doesn't trip error alarms but stays searchable by `[mcp]` and by code.
   # The client writes these messages, so the line is capped.
   def log_client_error(label, exception, code:)
-    Rails.logger.warn("[mcp] #{label} (code=#{code}): #{ErrorReportLog.describe(exception).truncate(300)}")
+    Rails.logger.warn("[mcp] #{label} (code=#{code}): #{ErrorReportLog.capped(ErrorReportLog.describe(exception))}")
   end
 
   # ActiveRecord::RecordNotFound messages look like

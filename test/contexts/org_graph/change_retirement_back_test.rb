@@ -320,6 +320,34 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_not change_back(@checkout, retirement_id).unit(@checkout).retired
   end
 
+  should "refuse while its parent is retired through a succession, saying the parent can't come back" do
+    retirement_id = retire(@checkout)
+    treasury = create_unit("Treasury", @tribe)
+    as_tenant do
+      @system.record_succession(SecureRandom.uuid_v7, predecessor_ids: [ @payments ], successor_ids: [ treasury ],
+                                                      effective_on: @today, retire_predecessors: true)
+    end
+
+    assert_refused("Payments was retired through a succession, so it can't come back") { change_back(@checkout, retirement_id) }
+  end
+
+  should "refuse while an HRIS retired its parent, saying the parent can't come back" do
+    as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @start, field: "department") }
+    engineering, team = Array.new(2) { SecureRandom.uuid_v7 }
+    as_tenant do
+      @system.add_level(team, "Team", parent_ids: [ @department ], top: false, effective_on: @start)
+      @system.create_unit(engineering, "Engineering", level_id: @department, effective_on: @start, provider: "hibob",
+                                                       external_ref: "department/dept-7")
+    end
+    platform = create_unit("Platform", team, parent_id: engineering)
+    retirement_id = retire(platform)
+    as_tenant { @system.retire_unit(engineering, effective_on: @today, provider: "hibob") }
+
+    assert_refused("#{HrisConfig.provider_label('hibob')} retired Engineering, so it can't come back") do
+      change_back(platform, retirement_id)
+    end
+  end
+
   should "refuse a type that may no longer sit beneath its parent" do
     retirement_id = retire(@checkout)
     as_tenant { @system.set_kind_parents(@squad, parent_ids: [], top: true, effective_on: @today) }
@@ -867,6 +895,36 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
 
       assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+    end
+
+    should "bring back a member whose leaving, recorded later with an earlier date, replaced an absence after the retirement" do
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        @people.leave(@ada.id, provider: "espalia", effective_on: @retired_on)
+        @people.return_to_work(@ada.id, provider: "espalia", effective_on: @retired_on + 2)
+        @people.leave(@ada.id, provider: "espalia", effective_on: @retired_on - 2)
+        @people.return_to_work(@ada.id, provider: "espalia", effective_on: @retired_on + 1)
+      end
+
+      assert_equal [ [ @start, "employed" ], [ @retired_on - 1, "left" ], [ @retired_on + 1, "employed" ] ],
+                   as_tenant { OrgGraph::Repository.new.employment_timeline(@ada.id) }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+
+      assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+    end
+
+    should "refuse a retirement whose member's absence after it came after an earlier leaving and return" do
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        @people.leave(@ada.id, provider: "espalia", effective_on: @retired_on - 3)
+        @people.return_to_work(@ada.id, provider: "espalia", effective_on: @retired_on - 1)
+        @people.leave(@ada.id, provider: "espalia", effective_on: @retired_on)
+        @people.return_to_work(@ada.id, provider: "espalia", effective_on: @retired_on + 2)
+      end
+
+      assert_equal [ [ @retired_on + 1, "left" ], [ @retired_on + 2, "employed" ] ],
+                   as_tenant { OrgGraph::Repository.new.employment_timeline(@ada.id).last(2) }
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement isn't known to have been employed on every day since, so the retirement can't be changed back")
     end
 
     should "refuse a retirement whose member's start was corrected to after their return, as they were away the day after" do
