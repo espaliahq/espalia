@@ -1396,6 +1396,21 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert as_tenant { OrgUnit.find(@checkout).retired_on }
     end
 
+    should "not pass over the later rename of a chain made with a retirement once its change back was changed back" do
+      platform = rename_chain_with_retirement
+      as_tenant do
+        rename = later_rename
+        OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(rename)
+        OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(OrgUnitActivity.find_by!(changes_back_id: rename.event_id))
+      end
+      assert_equal "Base", as_tenant { OrgUnit.find(platform).name }
+
+      assert_change_back_refused("plan-apply", "Part of this change has already been changed back; " \
+                                               "change the rest back one entry at a time")
+      assert_equal "Base", as_tenant { OrgUnit.find(platform).name }
+      assert as_tenant { OrgUnit.find(@checkout).retired_on }
+    end
+
     should "not pass over a rename made with a retirement whose own change back was changed back since" do
       platform = rename_with_retirement
       rename = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitRenamed") }
