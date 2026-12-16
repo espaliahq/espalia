@@ -133,7 +133,7 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
 
     assert_equal "Created the unit", created[:parts].first[:description]
     assert_not created[:can_change_back]
-    assert_equal "Unit Created can't be changed back", created[:cannot_change_back_because]
+    assert_equal "Creating Platform can't be changed back", created[:cannot_change_back_because]
   end
 
   should "page the feed and say when another page follows" do

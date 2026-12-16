@@ -247,7 +247,7 @@ class OrgGraph::ChangeBackHandler
       raise whole_refusal(entry.cause_id, WHOLE_MOVE) if !move && move_causes.include?(entry.cause_id)
       raise GRANT if entry.grant?
       raise STATUS if entry.status? || status_causes.include?(entry.cause_id)
-      raise "#{entry.event_type.titleize} can't be changed back" unless withdrawn.include?(entry) || entry.reversible?
+      raise "#{part_name(entry)} can't be changed back" unless withdrawn.include?(entry) || entry.reversible?
       raise "This change has already been changed back" if entry.changed_back?
       raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
     end
