@@ -13,10 +13,11 @@
 # Dates follow the events. A membership's or a unit's end date is its last
 # day, and so is a leaving date and an owner's removal, so the period after
 # it begins the next day. A move leaves one unit and joins the other on the
-# same date. Employment begins on the start date when one is held. A
-# change-back dated on the day of the change it reverses withdraws that
-# change, as though it never took effect. `PersonForgotten` needs nothing here: the rows hold ids, and the
-# history stays.
+# same date. Employment begins on the start date when one is held, unless a
+# corrected return dates it. A change-back dated on the day of the change it
+# reverses withdraws that change, as though it never took effect.
+# `PersonForgotten` needs nothing here: the rows hold ids, and the history
+# stays.
 #
 # Each kind of unit (a taxonomy level) has one timeline: its name, place in
 # the list, provider and, once stated, its rules, which {OrgGraph::Taxonomy}
