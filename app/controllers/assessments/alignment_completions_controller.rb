@@ -28,7 +28,7 @@ class Assessments::AlignmentCompletionsController < ApplicationController
   rescue Operations::Base::ParameterError => e
     redirect_to lens_assessment_path, alert: e.message
   rescue RuntimeError => e
-    Rails.logger.error("[AlignmentCompletions] #{e.class}: #{e.message}")
+    Rails.error.report(e, handled: true, severity: :error, context: { assignment_id: @assignment&.id, controller: self })
     redirect_to lens_assessment_path, alert: "Could not mark alignment complete."
   end
 end

@@ -30,7 +30,7 @@ class FeedbackExchange::SyncJob < ApplicationJob
   retry_on ProjectionVersion::Rebuilding, wait: 1.minute, attempts: 15
 
   discard_on FeedbackExchange::Errors::AuthenticationError do |job, error|
-    Rails.logger.error("[FeedbackExchange::SyncJob] The peer rejected our signature for tenant #{job.arguments.first.id}: #{error.message}")
+    Rails.logger.error("[FeedbackExchange::SyncJob] The peer rejected our signature for tenant #{job.arguments.first.id}: #{error.class.name} status=401")
   end
 
   # Declared after the ApiError retry so it wins for this subclass.
@@ -101,7 +101,7 @@ class FeedbackExchange::SyncJob < ApplicationJob
     end
     @client.ack(acks) if acks.any?
   rescue FeedbackExchange::Errors::Conflict => e
-    Rails.logger.error("[FeedbackExchange::SyncJob] The peer refused our ack for tenant #{@tenant.id}: #{e.message}")
+    Rails.logger.error("[FeedbackExchange::SyncJob] The peer refused our ack for tenant #{@tenant.id}: #{e.class.name} status=#{e.status}")
   end
 
   def external_ids_for(results)

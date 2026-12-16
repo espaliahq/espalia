@@ -163,6 +163,12 @@ database run `bin/rails db:seed` with those set. Or create one directly with
 rather than typing it into the command line. Configure integrations per
 tenant through the UI once signed in.
 
+The lines Espalia itself logs about an error name its class and the ids of
+the records involved, followed by the error's message. A message can include
+values from the record that failed, such as an email address in a database
+uniqueness error. Set `LOG_ERROR_MESSAGES` to any value other than `true` to
+leave the message out of those lines; it is read at boot.
+
 ## Theming
 
 An organisation's admin picks a theme under **Tenant admin → Theme**:
