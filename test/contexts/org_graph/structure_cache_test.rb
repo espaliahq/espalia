@@ -331,7 +331,7 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
   # Every instance variable, all the way down, without object ids.
   def state(value)
     case value
-    when Hash then value.to_h { [ state(it[0]), state(it[1]) ] }
+    when Hash then value.to_h { |key, item| [ state(key), state(item) ] }
     when Array then value.map { state(it) }
     when Struct, Data then [ value.class.name, state(value.to_h) ]
     when String, Symbol, Numeric, Date, Time, true, false, nil then value
