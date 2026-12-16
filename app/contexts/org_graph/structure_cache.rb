@@ -63,8 +63,7 @@ class OrgGraph::StructureCache
     return replay(event_store, stream).first unless @enabled
 
     entry = @mutex.synchronize { touch(stream) }
-    aggregate, fault = entry && from_entry(event_store, stream, entry)
-    aggregate || replay_after(fault, event_store, stream)
+    (entry && from_entry(event_store, stream, entry)) || replay_and_keep(event_store, stream)
   end
 
   # Drops every entry, and forgets every aggregate it couldn't keep.
@@ -91,25 +90,14 @@ class OrgGraph::StructureCache
     tail = aggregate.unpublished_events.count
     aggregate.version = entry.version + tail
     keep(stream, aggregate, last_id) if tail.positive?
-    [ aggregate, nil ]
+    aggregate
   rescue ActiveRecord::ActiveRecordError
     raise # A replay in a transaction the database has failed would hide it behind InFailedSqlTransaction.
   rescue StandardError => e
     return unseen(stream, entry) if GONE.any? { e.is_a?(it) }
 
+    Rails.error.report(e, handled: true)
     drop(stream, entry)
-    [ nil, e ]
-  end
-
-  # Reports the entry's fault, unless the replay fails the same way: the
-  # caller then reports that one, and a second report would be the same fault.
-  def replay_after(fault, event_store, stream)
-    aggregate = replay_and_keep(event_store, stream)
-    Rails.error.report(fault, handled: true) if fault
-    aggregate
-  rescue StandardError => e
-    Rails.error.report(fault, handled: true) if fault && !(e.class == fault.class && e.message == fault.message)
-    raise
   end
 
   # An entry this load can't see is dropped, unless the load reads an older

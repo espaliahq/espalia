@@ -174,39 +174,6 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
       end
     end
 
-    should "report a fault once when the replay that follows fails the same way" do
-      as_tenant do
-        @cache.load(@event_store, stream)
-        broken = ->(*) { raise NoMethodError, "undefined method 'fetch' for nil" }
-
-        reported = []
-        Rails.error.stub(:report, ->(error, **) { reported << error }) do
-          Marshal.stub(:load, broken) do
-            @cache.stub(:replay, broken) { assert_raises(NoMethodError) { @cache.load(@event_store, stream) } }
-          end
-        end
-
-        assert_empty reported, "the caller reports the replay's fault, the same one"
-      end
-    end
-
-    should "report the entry's fault when the replay that follows fails another way" do
-      as_tenant do
-        @cache.load(@event_store, stream)
-
-        reported = []
-        Rails.error.stub(:report, ->(error, **) { reported << error }) do
-          Marshal.stub(:load, ->(*) { raise TypeError, "unreadable" }) do
-            @cache.stub(:replay, ->(*) { raise NoMethodError, "a fault" }) do
-              assert_raises(NoMethodError) { @cache.load(@event_store, stream) }
-            end
-          end
-        end
-
-        assert_equal [ TypeError ], reported.map(&:class)
-      end
-    end
-
     should "not follow a database error, which reaches the caller" do
       as_tenant do
         @cache.load(@event_store, stream)
