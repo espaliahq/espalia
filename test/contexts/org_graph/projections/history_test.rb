@@ -265,6 +265,18 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
         OrgGraph::Projections::History.employment_status(events)
     end
 
+    should "keep the earlier return when a second return is dated before the leaving ends" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-09-01")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+      end
+
+      assert_not as_tenant { OrgGraph::Repository.new.load_person(@ada.id).left? }
+      assert_equal [ "2026-09-01", nil, "employed" ], statuses(@ada).last
+    end
+
     should "fold a corrected return in memory as it projects one" do
       record(@ada, started_on: "2025-06-01")
       as_tenant do

@@ -181,10 +181,12 @@ class OrgGraph::Projections::History
   end
 
   # A second return corrects the first, as the person aggregate takes it, so
-  # it replaces the return it follows.
+  # it replaces the return it follows. A correction dated before the leaving
+  # takes effect keeps the earlier return, so the person isn't left for good.
   def person_returned
     status do |points|
-      points.pop if status_of(points.last) == "employed" && status_of(points[-2]) == "left"
+      leaving = points[-2] if status_of(points.last) == "employed" && status_of(points[-2]) == "left"
+      points.pop if leaving && effective_on >= leaving.on
       put_status(points, effective_on, "employed")
     end
   end
