@@ -517,6 +517,28 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       end
     end
 
+    should "refuse while the unit activity is rebuilt, writing nothing" do
+      cause_id = retirement_cause(@checkout)
+      retirement = as_tenant { OrgUnitActivity.caused_by(cause_id).find_by!(event_type: "UnitRetired") }
+      handler = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+      rebuilding = ProjectionVersion::Rebuilding.new.message
+      events = -> { Rails.configuration.event_store.read.count }
+      written = events.call
+
+      while_rebuilding(@tenant, OrgGraph::Projections::UnitActivity) do
+        as_tenant { OrgUnitActivity.create!(retirement.attributes.except("id")) }
+
+        assert_equal rebuilding, as_tenant { handler.refusal(retirement) }
+        assert_equal rebuilding, as_tenant { handler.group_refusal(cause_id) }
+        assert_raises(ProjectionVersion::Rebuilding, match: rebuilding) { as_tenant { handler.change_back(retirement) } }
+        assert_raises(ProjectionVersion::Rebuilding, match: rebuilding) { as_tenant { handler.change_back_group(cause_id) } }
+      end
+
+      assert_equal written, events.call
+      assert as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
+      assert_empty as_tenant { OrgMembership.where(unit_id: @checkout) }
+    end
+
     should "bring back the unit, the structure it withdrew and every member, as one change" do
       as_tenant do
         @admin.declare_structure(@checkout, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
