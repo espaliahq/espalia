@@ -329,6 +329,24 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
     end
   end
 
+  should "be one cache for the process, however many threads ask for it first" do
+    held = OrgGraph::StructureCache.instance_variable_get(:@instance)
+    OrgGraph::StructureCache.instance_variable_set(:@instance, nil)
+    built = OrgGraph::StructureCache.method(:new)
+    slow = lambda do |**options|
+      sleep 0.05
+      built.call(**options)
+    end
+
+    caches = OrgGraph::StructureCache.stub(:new, slow) do
+      Array.new(4) { Thread.new { OrgGraph::StructureCache.instance } }.map(&:value)
+    end
+
+    assert_equal 1, caches.uniq(&:object_id).size
+  ensure
+    OrgGraph::StructureCache.instance_variable_set(:@instance, held)
+  end
+
   should "be on by default and off when the environment says so at boot" do
     assert_equal "true", booted_with(nil)
     assert_equal "false", booted_with("off")

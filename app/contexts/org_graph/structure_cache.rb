@@ -29,10 +29,13 @@ class OrgGraph::StructureCache
   GONE = [ RubyEventStore::EventNotFound, RubyEventStore::EventNotFoundInStream ].freeze
   private_constant :GONE
 
+  INSTANCE_LOCK = Mutex.new
+  private_constant :INSTANCE_LOCK
+
   # @return [OrgGraph::StructureCache] the process's cache, configured from
   #   `config.x.org_graph_structure_cache`
   def self.instance
-    @instance ||= new(**Rails.configuration.x.org_graph_structure_cache)
+    @instance || INSTANCE_LOCK.synchronize { @instance ||= new(**Rails.configuration.x.org_graph_structure_cache) }
   end
 
   # Empties the process's cache, as every test does before it runs.
