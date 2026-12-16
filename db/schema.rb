@@ -1079,7 +1079,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_15_105123) do
     t.string "department"
     t.string "email"
     t.string "external_id"
-    t.integer "hris_level_ordinal"
     t.jsonb "hris_raw_data"
     t.string "hris_source"
     t.string "job_title"
