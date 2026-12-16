@@ -57,6 +57,9 @@ module Espalia
     # them in production raises NameError and crashes boot, so exclude them.
     config.autoload_lib(ignore: %w[assets tasks rubocop])
 
+    # A job's arguments can carry what a person wrote. Set on ActiveJob::Base, so gem jobs inherit it too.
+    config.active_job.log_arguments = false
+
     # Stable OAuth issuer for the MCP server's discovery doc (RFC 8414
     # requires exact-match validation by clients). Behind a proxy or LB
     # the `request.base_url` Rails sees varies with X-Forwarded-* headers,

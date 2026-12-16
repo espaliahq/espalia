@@ -28,6 +28,22 @@ class FilterParameterLoggingTest < ActiveSupport::TestCase
     assert_equal({ "arguments" => { "amount" => "[FILTERED]", "currency" => "AUD" } }, filtered("arguments" => { "amount" => "92000", "currency" => "AUD" }))
   end
 
+  should "keep names and free text out of the log, from a form and from a tool call" do
+    written = { "name" => "Ada Quill", "confirm_name" => "Ada Quill", "title" => "Staff Engineer", "role" => "Staff Engineer", "level" => "Staff Engineer",
+                "description" => "x", "body" => "x", "text" => "x", "content" => "x", "comment" => "x", "note" => "x",
+                "message" => "x", "reason" => "x", "rationale" => "x", "q" => "Ada", "query" => "Ada", "payload" => "{}", "cost_centre" => "x" }
+    assert_equal written.transform_values { "[FILTERED]" }, filtered(written)
+    camel = { "displayName" => "Ada Quill", "fullName" => "Ada Quill", "Name" => "Ada Quill", "surname" => "Quill" }
+    assert_equal camel.transform_values { "[FILTERED]" }, filtered(camel)
+    assert_equal({ "arguments" => { "body" => "[FILTERED]", "custom_type_label" => "[FILTERED]" } },
+                 filtered("arguments" => { "body" => "x", "custom_type_label" => "x" }))
+  end
+
+  should "leave ids and keys that only start with a filtered word readable" do
+    assert_equal({ "role_id" => "id", "name_order" => "last_first", "titles_count" => 2, "body_id" => "id", "nameOrder" => "x" },
+                 filtered("role_id" => "id", "name_order" => "last_first", "titles_count" => 2, "body_id" => "id", "nameOrder" => "x"))
+  end
+
   should "leave a band's id and other limits readable" do
     assert_equal({ "pay_band_id" => "id", "maximum_rows" => 3 }, filtered("pay_band_id" => "id", "maximum_rows" => 3))
   end
