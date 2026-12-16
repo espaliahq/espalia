@@ -154,6 +154,9 @@ Rails.application.routes.draw do
       resource :structure_move, only: [ :new, :create ], controller: "org_unit_structure_moves"
     end
 
+    # A retired unit's activity beside its parent in the tree (#790).
+    resources :org_retired_units, only: :show, path: "org_graph/retired_units"
+
     # A unit's own structure on a page of its own, for anyone who may change it (#537).
     resources :org_structures, only: :edit, path: "org_graph/structures", param: :unit_id
 

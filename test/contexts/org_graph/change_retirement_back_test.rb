@@ -517,6 +517,28 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       end
     end
 
+    should "refuse while the unit activity is rebuilt, writing nothing" do
+      cause_id = retirement_cause(@checkout)
+      retirement = as_tenant { OrgUnitActivity.caused_by(cause_id).find_by!(event_type: "UnitRetired") }
+      handler = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+      rebuilding = ProjectionVersion::Rebuilding.new.message
+      events = -> { Rails.configuration.event_store.read.count }
+      written = events.call
+
+      while_rebuilding(@tenant, OrgGraph::Projections::UnitActivity) do
+        as_tenant { OrgUnitActivity.create!(retirement.attributes.except("id")) }
+
+        assert_equal rebuilding, as_tenant { handler.refusal(retirement) }
+        assert_equal rebuilding, as_tenant { handler.group_refusal(cause_id) }
+        assert_raises(ProjectionVersion::Rebuilding, match: rebuilding) { as_tenant { handler.change_back(retirement) } }
+        assert_raises(ProjectionVersion::Rebuilding, match: rebuilding) { as_tenant { handler.change_back_group(cause_id) } }
+      end
+
+      assert_equal written, events.call
+      assert as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
+      assert_empty as_tenant { OrgMembership.where(unit_id: @checkout) }
+    end
+
     should "bring back the unit, the structure it withdrew and every member, as one change" do
       as_tenant do
         @admin.declare_structure(@checkout, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
@@ -845,6 +867,36 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
 
       assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+    end
+
+    should "bring back a member whose leaving, recorded later with an earlier date, replaced an absence after the retirement" do
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        @people.leave(@ada.id, provider: "espalia", effective_on: @retired_on)
+        @people.return_to_work(@ada.id, provider: "espalia", effective_on: @retired_on + 2)
+        @people.leave(@ada.id, provider: "espalia", effective_on: @retired_on - 2)
+        @people.return_to_work(@ada.id, provider: "espalia", effective_on: @retired_on + 1)
+      end
+
+      assert_equal [ [ @start, "employed" ], [ @retired_on - 1, "left" ], [ @retired_on + 1, "employed" ] ],
+                   as_tenant { OrgGraph::Repository.new.employment_timeline(@ada.id) }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+
+      assert_equal [ @ada.id, @grace.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+    end
+
+    should "refuse a retirement whose member's absence after it came after an earlier leaving and return" do
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        @people.leave(@ada.id, provider: "espalia", effective_on: @retired_on - 3)
+        @people.return_to_work(@ada.id, provider: "espalia", effective_on: @retired_on - 1)
+        @people.leave(@ada.id, provider: "espalia", effective_on: @retired_on)
+        @people.return_to_work(@ada.id, provider: "espalia", effective_on: @retired_on + 2)
+      end
+
+      assert_equal [ [ @retired_on + 1, "left" ], [ @retired_on + 2, "employed" ] ],
+                   as_tenant { OrgGraph::Repository.new.employment_timeline(@ada.id).last(2) }
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement isn't known to have been employed on every day since, so the retirement can't be changed back")
     end
 
     should "refuse a retirement whose member's start was corrected to after their return, as they were away the day after" do
