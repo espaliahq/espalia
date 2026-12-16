@@ -28,8 +28,9 @@ class OrgGraph::Projections::History
   PROJECTION_NAME = "org_graph/history"
 
   # Bump when `reset!` or any handler would write different state from the
-  # same event payload than before.
-  CODE_VERSION = 2
+  # same event payload than before. Version 3 takes a second return as a
+  # correction of the first.
+  CODE_VERSION = 3
 
   PERSON = "person"
   UNIT = "unit"
@@ -118,7 +119,7 @@ class OrgGraph::Projections::History
     when OrgGraph::Events::PersonRecorded then person_recorded
     when OrgGraph::Events::PersonJoined then person_joined
     when OrgGraph::Events::PersonLeft then person_left
-    when OrgGraph::Events::PersonReturned then status { |points| put_status(points, effective_on, "employed") }
+    when OrgGraph::Events::PersonReturned then person_returned
     when OrgGraph::Events::StartDateChanged then start_date_changed
     when OrgGraph::Events::MembershipSet then membership(@data[:unit_id], effective_on, terms)
     when OrgGraph::Events::MembershipEnded then membership(@data[:unit_id], effective_on + 1, nil)
@@ -176,6 +177,15 @@ class OrgGraph::Projections::History
       points.pop while points.last && status_of(points.last) == "left"
       points.reject! { |point| point.on > left_from }
       put_status(points, left_from, "left") unless status_of(value_point(points, left_from)) == "left"
+    end
+  end
+
+  # A second return corrects the first, as the person aggregate takes it, so
+  # it replaces the return it follows.
+  def person_returned
+    status do |points|
+      points.pop if status_of(points.last) == "employed" && status_of(points[-2]) == "left"
+      put_status(points, effective_on, "employed")
     end
   end
 
