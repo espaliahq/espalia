@@ -17,15 +17,26 @@ module ErrorReportLog::RequestLines
       lines << "#{name}:"
     end
     lines.concat(wrapper.annotated_source_code) << "  "
-    lines.concat(wrapper.exception_trace)
+    lines.concat(trace(wrapper))
     wrapper.wrapped_causes.each do |cause|
       lines << "\nInformation for cause: #{label(cause)}:"
       lines.concat(cause.annotated_source_code) << "  "
-      lines.concat(cause.exception_trace)
+      lines.concat(trace(cause))
     end
     lines
   end
 
   # Rails swaps a SyntaxError for a proxy, and records the class it replaced.
   def label(wrapper) = ErrorReportLog.describe(wrapper.exception, name: wrapper.exception_class_name)
+
+  # The proxy also reads each line of the message that names a file into the trace. The error's own
+  # backtrace holds none of the message, so it stands in while the message is left out.
+  def trace(wrapper)
+    error = wrapper.exception
+    return wrapper.exception_trace unless ActiveSupport::SyntaxErrorProxy === error && !ErrorReportLog.message_of(error)
+
+    backtrace = error.__getobj__.backtrace || []
+    cleaner = wrapper.backtrace_cleaner
+    cleaner ? cleaner.clean(backtrace, :silent).presence || cleaner.clean(backtrace, :noise) : backtrace
+  end
 end

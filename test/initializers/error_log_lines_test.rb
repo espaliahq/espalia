@@ -6,6 +6,7 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
 
   SECRET = "fixture-person@example.test"
+  FILE_LINE_SECRET = "app/example.rb:1: #{SECRET}"
   WRITES_AN_ERROR = /\.message\b|enqueue_error/
   WATCHED_GEMS = (Gem.loaded_specs.fetch("rails").dependencies.map(&:name) - [ "bundler" ] + [ "solid_queue" ]).freeze
   HOOKS = {
@@ -39,6 +40,10 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
   class SteppingJob < ApplicationJob
     include ActiveJob::Continuable
     def perform = step(:first) { raise KeyError, SECRET }
+  end
+
+  class SyntaxErrorJob < ApplicationJob
+    def perform = raise(SyntaxError, FILE_LINE_SECRET)
   end
 
   class RefusingAdapter
@@ -99,10 +104,14 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     end
   end
 
-  def syntax_error_lines
+  def syntax_error_lines(as_cause: false)
     error = begin
-      raise SyntaxError, SECRET
-    rescue SyntaxError => e
+      begin
+        raise SyntaxError, FILE_LINE_SECRET
+      rescue SyntaxError
+        as_cause ? raise(ArgumentError, "fixture") : raise
+      end
+    rescue SyntaxError, ArgumentError => e
       e
     end
     wrapper = ActionDispatch::ExceptionWrapper.new(Rails.backtrace_cleaner, error)
@@ -212,7 +221,27 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     assert_includes log, "SyntaxError:"
     assert_not_includes log, "Proxy"
     assert_not_includes log, SECRET
-    assert_includes with_log_error_messages(true) { syntax_error_lines }, "SyntaxError: #{SECRET}"
+    assert_includes with_log_error_messages(true) { syntax_error_lines }, "SyntaxError: #{FILE_LINE_SECRET}"
+  end
+
+  should "keep a SyntaxError's message out of the trace and source excerpt, as the error or a cause, while the switch is off" do
+    [ false, true ].each do |as_cause|
+      log = with_log_error_messages(false) { syntax_error_lines(as_cause:) }
+
+      assert_match %r{^test/initializers/error_log_lines_test\.rb:\d+:in }, log
+      assert_not_includes log, SECRET
+      assert_includes with_log_error_messages(true) { syntax_error_lines(as_cause:) }, "\n#{FILE_LINE_SECRET}"
+    end
+  end
+
+  should "keep a SyntaxError's message out of a failed job's trace while the switch is off" do
+    failing = -> { job_log { assert_raises(SyntaxError) { SyntaxErrorJob.perform_now } } }
+    log = with_log_error_messages(false, &failing)
+
+    assert_match(/Error performing .*SyntaxErrorJob .*: SyntaxError:\n/, log)
+    assert_match %r{^test/initializers/error_log_lines_test\.rb:\d+:in }, log
+    assert_not_includes log, SECRET
+    assert_includes with_log_error_messages(true, &failing), "SyntaxError: #{FILE_LINE_SECRET}"
   end
 
   should "name Solid Queue's errors by class only, and leave out a recurring task's enqueue error, while the switch is off" do
