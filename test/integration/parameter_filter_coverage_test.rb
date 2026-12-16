@@ -43,7 +43,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
   class ParamKeys < Prism::Visitor
     READERS = %i[expect permit require fetch [] dig key? slice values_at extract_value except].freeze
     SENDERS = %i[send public_send __send__].freeze
-    MUTATORS = %i[<< push append concat unshift prepend insert].freeze
+    MUTATORS = %i[<< push append concat unshift prepend insert replace fill []=].freeze
     # A local given another value after its first, which the guard can't follow.
     CHANGED = Object.new.freeze
 
@@ -328,6 +328,24 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
           params.expect(e: pushed)
         end
 
+        def replaced
+          replaced = %i[x]
+          replaced.replace(%i[added])
+          params.expect(e: replaced)
+        end
+
+        def filled
+          filled = %i[x]
+          filled.fill(:added)
+          params.expect(e: filled)
+        end
+
+        def stored
+          stored = %i[x]
+          stored[0] = :added
+          params.expect(e: stored)
+        end
+
         def itself
           itself = %i[x]
           itself = [ *itself, :y ]
@@ -344,7 +362,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
       end
     RUBY
 
-    assert_equal [ "unread grown", "unread itself", "unread key", "unread pushed", "unread unused" ], uncovered(keys).grep(/\A#{UNREAD}/o)
+    assert_equal [ "unread filled", "unread grown", "unread itself", "unread key", "unread pushed", "unread replaced", "unread stored", "unread unused" ], uncovered(keys).grep(/\A#{UNREAD}/o)
     assert_includes keys, "display_name"
     assert_includes keys, "through_send"
     assert_includes keys, "through_self"
