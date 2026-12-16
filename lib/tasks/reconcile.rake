@@ -13,7 +13,7 @@ namespace :events do
           puts "#{name} [#{tenant.id}] #{report.recorded.zero? ? "nothing to record" : summary}"
         rescue => e
           Rails.error.report(e, handled: true, context: { tenant_id: tenant.id, reconciler: name })
-          puts "#{name} [#{tenant.id}] failed: #{e.class}: #{e.message}"
+          puts "#{name} [#{tenant.id}] failed: #{ErrorReportLog.describe(e)}"
           failed << "#{name} [#{tenant.id}]"
         end
       end

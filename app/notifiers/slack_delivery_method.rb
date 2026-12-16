@@ -27,7 +27,7 @@ class SlackDeliveryMethod < Noticed::DeliveryMethod
                blocks: message_blocks(disclose_preferences: disclose))
     mark_preferences_disclosed if disclose
   rescue Slack::Errors::Error => e
-    Rails.logger.warn("[slack] delivery skipped (tenant=#{tenant&.id}): #{e.class}: #{e.message}")
+    Rails.logger.warn("[slack] delivery skipped (tenant=#{tenant&.id}): #{e.log_label}")
   end
 
   private

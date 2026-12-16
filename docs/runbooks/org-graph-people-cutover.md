@@ -44,7 +44,7 @@ The deploy that ships this projection needs `REBUILD_ON_DEPLOY=org_graph/people_
 
 ## When the first HRIS sync refuses
 
-A tenant's first sync runs both cut-overs, in one short transaction, before it writes anyone. Everyone added by hand or on first sign-in is recorded as Espalia's, and the sync then adopts those HiBob holds by email. When either cut-over refuses, both roll back, the sync writes nothing, and the job logs `[HrisSyncJob] Sync refused for tenant <id>`, with the reason in counts and column names. The HRIS page tells the tenant's admins the first sync wrote nothing and links here. The tenant is still never synced, so each scheduled sync refuses the same way until you act.
+A tenant's first sync runs both cut-overs, in one short transaction, before it writes anyone. Everyone added by hand or on first sign-in is recorded as Espalia's, and the sync then adopts those HiBob holds by email. When either cut-over refuses, both roll back, the sync writes nothing, and the job logs `[HrisSyncJob] Sync refused for tenant <id>` with this runbook to follow and, while error messages are logged, the reason in counts, column names, kinds of change and, when the changes are not the ones confirmed, a 12-character digest of them. It never names a person or gives their email or id. The dry-run in step 1 lists the ids behind it. The HRIS page tells the tenant's admins the first sync wrote nothing and links here. The tenant is still never synced, so each scheduled sync refuses the same way until you act.
 
 1. Dry-run the people cut-over, as in step 1 above, and read the ids it lists.
 
