@@ -11,7 +11,7 @@ class AssessmentRoleAlignmentSystemTest < ApplicationSystemTestCase
   MOBILE_SIZE  = [ 375, 812 ].freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     @tenant = FactoryBot.create(:tenant)
     @fx = build_role_lens_framework(tenant: @tenant)
     @user = FactoryBot.create(:user, password: "password123")
@@ -36,7 +36,7 @@ class AssessmentRoleAlignmentSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "mobile", MOBILE_SIZE ] ].each do |label, size|
     context "at #{label} size" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "keep the manager's PM2 rating private until alignment against PM2 starts" do
         sign_in_as(@manager_user)

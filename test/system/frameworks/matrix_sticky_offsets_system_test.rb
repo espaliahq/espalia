@@ -20,6 +20,14 @@ require "application_system_test_case"
 class Frameworks::MatrixStickyOffsetsSystemTest < ApplicationSystemTestCase
   DESKTOP_SIZE = [ 1400, 1400 ].freeze
   MOBILE_SIZE = [ 375, 812 ].freeze
+  # Pages short enough that a sticky header and band would fill most of the
+  # grid (https://github.com/espaliahq/espalia/issues/849), so they scroll away with the content: a phone held upright
+  # with the browser's chrome taking its share, and a phone on its side.
+  SHORT_PHONE_SIZE = [ 375, 612 ].freeze
+  LANDSCAPE_PHONE_SIZE = [ 812, 375 ].freeze
+  # A short laptop window: as short as the upright phone, but wide, so the
+  # stack keeps sticking.
+  SHORT_LAPTOP_SIZE = [ 1366, 640 ].freeze
 
   ROLE_COUNT = 11
   LEVEL_COUNT = 3
@@ -72,6 +80,7 @@ class Frameworks::MatrixStickyOffsetsSystemTest < ApplicationSystemTestCase
       const container = document.querySelector("[data-matrix-target='scrollContainer']");
       const maxScroll = container ? container.scrollHeight - container.clientHeight : 0;
       return {
+        containerTop: container ? Math.round(container.getBoundingClientRect().top) : 0,
         headerHeight: Math.round(headerCell.getBoundingClientRect().height),
         maxedOut: container ? Math.abs(container.scrollTop - maxScroll) < 2 : true,
         nameTop: Math.round(line.getBoundingClientRect().top),
@@ -111,7 +120,7 @@ class Frameworks::MatrixStickyOffsetsSystemTest < ApplicationSystemTestCase
     [ 1, 3, ROLE_COUNT ].each do |role_count|
       context "with #{role_count} role(s) selected in edit mode on #{viewport[:name]}" do
         setup do
-          page.driver.browser.manage.window.resize_to(*viewport[:size])
+          resize_page_to(*viewport[:size])
           visit edit_framework_path(@framework_id, roles: @role_ids.first(role_count))
           assert_text "Edit mode"
           assert_context_pane_collapsed if viewport[:name] == "mobile"
@@ -143,10 +152,93 @@ class Frameworks::MatrixStickyOffsetsSystemTest < ApplicationSystemTestCase
     end
   end
 
+  # On a short phone page the sticky stack would leave the grid a sliver, so
+  # the header and band scroll away with the content. The capability column
+  # still sticks to the left edge, and an expanded row still lands in view.
+  [ 3, ROLE_COUNT ].each do |role_count|
+    context "with #{role_count} roles selected in edit mode on a short phone page" do
+      setup do
+        resize_page_to(*SHORT_PHONE_SIZE)
+        visit edit_framework_path(@framework_id, roles: @role_ids.first(role_count))
+        assert_text "Edit mode"
+        assert_context_pane_collapsed
+      end
+
+      should "scroll the level header and category band away with the grid" do
+        assert_sticky_stack_scrolls_away
+      end
+
+      should "keep the capability column stuck to the left edge" do
+        offset = page.evaluate_script(<<~JS, target_row_selector)
+          (() => {
+            const container = document.querySelector("[data-matrix-target='scrollContainer']");
+            container.scrollLeft = 200;
+            const cell = document.querySelector(arguments[0]).querySelector("td");
+            return Math.round(cell.getBoundingClientRect().left - container.getBoundingClientRect().left);
+          })()
+        JS
+
+        assert_equal 0, offset, "the capability column moved #{offset}px off the left edge"
+      end
+
+      should "land the expanded row's name and kebab in view, clickable" do
+        expand_matrix_row(target_row_selector)
+
+        geometry = settled_geometry
+
+        assert_operator geometry["scrolled"], :>, 0, "the expand did not scroll"
+        assert_equal false, geometry["maxedOut"],
+                     "the grid ran out of scroll, so the row could not be aligned to the top"
+        # With nothing stuck above it the row keeps only an 8px margin, so its
+        # name lands just under the top of the grid, not a header's height down.
+        name_offset = geometry["nameTop"] - geometry["containerTop"]
+        assert_operator name_offset, :>=, 0,
+                        "the capability name sits #{-name_offset}px above the top of the grid"
+        assert_operator name_offset, :<=, 40,
+                        "the capability name sits #{name_offset}px down the grid, as if under a sticky stack"
+        assert_equal "row", geometry["onTopOfName"],
+                     "a click at the capability name would land on <#{geometry['onTopOfName']}>"
+        assert_equal "row", geometry["onTopOfKebab"],
+                     "a click at the row kebab would land on <#{geometry['onTopOfKebab']}>"
+
+        click_row_kebab_for_real
+
+        assert_selector "[data-explorer-menu][role='menu']"
+      end
+    end
+  end
+
+  context "on a phone held sideways" do
+    setup do
+      resize_page_to(*LANDSCAPE_PHONE_SIZE)
+      visit edit_framework_path(@framework_id, roles: @role_ids.first(3))
+      assert_text "Edit mode"
+    end
+
+    should "scroll the level header and category band away with the grid" do
+      assert_sticky_stack_scrolls_away
+    end
+  end
+
+  context "in a short laptop window" do
+    setup do
+      resize_page_to(*SHORT_LAPTOP_SIZE)
+      visit edit_framework_path(@framework_id, roles: @role_ids.first(3))
+      assert_text "Edit mode"
+    end
+
+    should "keep the level header and category band stuck to the top of the grid" do
+      overlap = sticky_stack_overlap_after_scroll
+
+      assert_operator overlap["header"], :>, 0, "the level header scrolled away"
+      assert_operator overlap["band"], :>, overlap["header"], "the category band scrolled away"
+    end
+  end
+
   # Header height varies with the role selection, not the viewport, so this
   # sweeps the shapes at one size.
   context "the category band, at every header height" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     [ 1, 3, ROLE_COUNT ].each do |role_count|
       should "stick immediately below the matrix header with #{role_count} role(s)" do
@@ -178,7 +270,7 @@ class Frameworks::MatrixStickyOffsetsSystemTest < ApplicationSystemTestCase
   # numbers makes them mean "the most recent non-empty render" instead.
   context "when a search leaves no grid to measure" do
     setup do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit edit_framework_path(@framework_id, roles: @role_ids.first(1))
       assert_text "Edit mode"
     end
@@ -198,6 +290,39 @@ class Frameworks::MatrixStickyOffsetsSystemTest < ApplicationSystemTestCase
   end
 
   private
+
+  # How far the header cell and the category band reach down into the grid
+  # once it has scrolled past both: zero or less means they scrolled away.
+  def sticky_stack_overlap_after_scroll
+    page.evaluate_script(<<~JS)
+      (() => {
+        const container = document.querySelector("[data-matrix-target='scrollContainer']");
+        container.scrollTop = 400;
+        const top = container.getBoundingClientRect().top;
+        const headerCell = document.querySelector("thead th");
+        // The fixture has one category, so its band is the one in view.
+        const band = document.querySelector("tr[data-matrix-target='categoryHeader']");
+        return {
+          scrolled: Math.round(container.scrollTop),
+          header: Math.round(headerCell.getBoundingClientRect().bottom - top),
+          band: Math.round(band.getBoundingClientRect().bottom - top)
+        };
+      })()
+    JS
+    .tap do |overlap|
+      assert_equal 400, overlap["scrolled"],
+                   "the grid scrolled #{overlap['scrolled']}px, so the stack was never put to the test"
+    end
+  end
+
+  def assert_sticky_stack_scrolls_away
+    overlap = sticky_stack_overlap_after_scroll
+
+    assert_operator overlap["header"], :<=, 0,
+                    "the level header still covers #{overlap['header']}px of the grid"
+    assert_operator overlap["band"], :<=, 0,
+                    "the category band still covers #{overlap['band']}px of the grid"
+  end
 
   def measured_sticky_variables
     page.evaluate_script(<<~JS)

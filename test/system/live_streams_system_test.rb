@@ -6,7 +6,7 @@ require "application_system_test_case"
 # channel checks the viewer's rights, and a broadcast reaches the page.
 class LiveStreamsSystemTest < ApplicationSystemTestCase
   setup do
-    page.driver.browser.manage.window.resize_to(1400, 1000)
+    resize_page_to(1400, 1000)
     @tenant = FactoryBot.create(:tenant)
     @user = FactoryBot.create(:user, password: "password123")
     ActsAsTenant.with_tenant(@tenant) do

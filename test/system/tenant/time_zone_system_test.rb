@@ -13,7 +13,7 @@ class Tenant::TimeZoneSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", ApplicationSystemTestCase::DESKTOP_SIZE ], [ "mobile", ApplicationSystemTestCase::MOBILE_SIZE ] ].each do |name, size|
     should "preview today in the zone picked, then save it (#{name})" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       sign_in_as(@admin_user)
       visit tenant_time_zone_path
       wait_for_stimulus "zone-today"

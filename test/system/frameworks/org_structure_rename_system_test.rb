@@ -8,7 +8,7 @@ require "application_system_test_case"
 # with no edit affordance.
 class Frameworks::OrgStructureRenameSystemTest < ApplicationSystemTestCase
   setup do
-    page.driver.browser.manage.window.resize_to(1400, 1400)
+    resize_page_to(1400, 1400)
     @tenant = FactoryBot.create(:tenant)
     @admin_user = FactoryBot.create(:user, password: "password123")
     @viewer_user = FactoryBot.create(:user, password: "password123")
@@ -119,7 +119,7 @@ class Frameworks::OrgStructureRenameSystemTest < ApplicationSystemTestCase
   context "edit mode as a suggest-only collaborator" do
     { desktop: [ 1400, 1400 ], mobile: [ 375, 812 ] }.each do |viewport, size|
       should "offer no rename pencils on the #{viewport} viewport" do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(@collaborator_user)
         visit edit_framework_path(@framework_id)
         wait_for_stimulus "matrix"

@@ -38,7 +38,7 @@ class CalibrationSessions::ArchiveSystemTest < ApplicationSystemTestCase
   [ [ "desktop", ApplicationSystemTestCase::DESKTOP_SIZE ],
     [ "mobile", ApplicationSystemTestCase::MOBILE_SIZE ] ].each do |label, size|
     should "archive a closed session from its kebab and restore it on #{label}" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       sign_in_as(@facilitator_user)
       visit calibration_sessions_path
       assert_selector "h2", text: "H1 2026 Review"
