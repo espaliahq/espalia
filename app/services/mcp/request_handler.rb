@@ -52,10 +52,9 @@ class Mcp::RequestHandler
   # - Client-side errors (bad method, bad params, denial, not-found-by-id)
   #   log at WARN with a one-line "[mcp] <label>" prefix. They map to the
   #   appropriate JSON-RPC code per the spec.
-  # - Server-side errors (anything else falling through) log at ERROR
-  #   with the exception class + first 10 backtrace frames so Datadog /
-  #   Render alarms scoped to `level:error AND [mcp]` only fire on real
-  #   bugs, not on misuse.
+  # - Server-side errors (anything else falling through) are reported
+  #   through Rails.error, which logs them at ERROR as one [error_report]
+  #   line carrying the error's class, its location and the tenant id.
   #
   # Every error response gets a log line — auth denials and parameter
   # validation failures previously emitted nothing, which made root-cause
