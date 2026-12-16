@@ -28,6 +28,15 @@ class Mcp::PruneStaleClientsJobTest < ActiveSupport::TestCase
     app
   end
 
+  def pending_approval_for(app, expires_at: Time.current + Mcp::PendingApproval::EXPIRY_WINDOW)
+    as_mcp_call_by(@user, app, tenant: @tenant) do
+      Mcp::PendingApproval.create!(
+        user: @user, tenant: @tenant, client_application: app,
+        operation_class: "Operations::System::Whoami", arguments: {}, expires_at:
+      )
+    end
+  end
+
   def manual_app(name:)
     Mcp::Application.create!(
       name: name, redirect_uri: "http://localhost:7777/cb",
@@ -74,6 +83,39 @@ class Mcp::PruneStaleClientsJobTest < ActiveSupport::TestCase
       end
       assert_equal 1, result[:deleted]
       refute Mcp::Application.exists?(stale.id)
+    end
+
+    should "delete a stale client with its tokens, grants and approvals" do
+      stale = dcr_app(name: "stale", registered_at: 60.days.ago)
+      travel_to(45.days.ago) { pending_approval_for(stale) }
+
+      Mcp::PruneStaleClientsJob.new.perform
+
+      refute Mcp::Application.exists?(stale.id)
+      refute Mcp::AccessToken.exists?(application_id: stale.id)
+      refute Mcp::AccessGrant.exists?(application_id: stale.id)
+      refute Mcp::PendingApproval.exists?(client_application_id: stale.id)
+    end
+
+    should "keep a client whose only recent activity is an approval still waiting" do
+      waiting = dcr_app(name: "waiting", registered_at: 60.days.ago)
+      approval = travel_to(2.hours.ago) { pending_approval_for(waiting, expires_at: 1.day.from_now) }
+
+      Mcp::PruneStaleClientsJob.new.perform(cutoff: 1.hour)
+
+      assert Mcp::Application.exists?(waiting.id)
+      assert Mcp::PendingApproval.exists?(approval.id)
+    end
+
+    should "clear every table that references oauth_applications" do
+      connection = ActiveRecord::Base.connection
+      referencing = connection.tables.flat_map { |table|
+        connection.foreign_keys(table).select { |fk| fk.to_table == "oauth_applications" }.map { |fk| [ table, fk.column ] }
+      }
+      cleared = Mcp::PruneStaleClientsJob::DEPENDENTS.map { |model, column| [ model.table_name, column.to_s ] }
+
+      assert_equal referencing.sort, cleared.sort,
+        "Mcp::PruneStaleClientsJob::DEPENDENTS must list every foreign key to oauth_applications, or the job can't delete a client"
     end
 
     should "leave manual apps untouched even if no tokens exist" do

@@ -19,11 +19,10 @@ class Mcp::Application < ApplicationRecord
 
   scope :dynamically_registered, -> { where.not(dynamically_registered_at: nil) }
 
-  # Apps registered via DCR whose most recent token issuance — or
-  # registration time if no token was ever issued — is older than
-  # `cutoff`. Joins out to oauth_access_tokens via a subselect so the
-  # query stays on one round trip; cutoff is parameterised so the job
-  # can override for ops/testing.
+  # Apps registered via DCR whose last activity is older than `cutoff`.
+  # Activity is the latest token issued, the latest approval asked for, or the
+  # registration if neither exists. An approval still waiting counts until it
+  # expires, so a client is never pruned while someone may yet approve its call.
   scope :dcr_stale, ->(cutoff: STALE_AFTER.ago) {
     dynamically_registered
       .joins(<<~SQL)
@@ -32,9 +31,15 @@ class Mcp::Application < ApplicationRecord
           FROM oauth_access_tokens
           GROUP BY application_id
         ) AS t ON t.application_id = oauth_applications.id
+        LEFT JOIN (
+          SELECT client_application_id,
+                 MAX(CASE WHEN status = #{Mcp::PendingApproval.statuses[:pending]} THEN expires_at ELSE created_at END) AS last_approval_at
+          FROM mcp_pending_approvals
+          GROUP BY client_application_id
+        ) AS a ON a.client_application_id = oauth_applications.id
       SQL
       .where(
-        "COALESCE(t.last_token_at, oauth_applications.dynamically_registered_at) <= ?",
+        "COALESCE(GREATEST(t.last_token_at, a.last_approval_at), oauth_applications.dynamically_registered_at) <= ?",
         cutoff
       )
   }
