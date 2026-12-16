@@ -13,10 +13,11 @@
 # Dates follow the events. A membership's or a unit's end date is its last
 # day, and so is a leaving date and an owner's removal, so the period after
 # it begins the next day. A move leaves one unit and joins the other on the
-# same date. Employment begins on the start date when one is held. A
-# change-back dated on the day of the change it reverses withdraws that
-# change, as though it never took effect. `PersonForgotten` needs nothing here: the rows hold ids, and the
-# history stays.
+# same date. Employment begins on the start date when one is held, unless a
+# corrected return dates it. A change-back dated on the day of the change it
+# reverses withdraws that change, as though it never took effect.
+# `PersonForgotten` needs nothing here: the rows hold ids, and the history
+# stays.
 #
 # Each kind of unit (a taxonomy level) has one timeline: its name, place in
 # the list, provider and, once stated, its rules, which {OrgGraph::Taxonomy}
@@ -28,8 +29,9 @@ class OrgGraph::Projections::History
   PROJECTION_NAME = "org_graph/history"
 
   # Bump when `reset!` or any handler would write different state from the
-  # same event payload than before.
-  CODE_VERSION = 2
+  # same event payload than before. Version 3 takes a second return as a
+  # correction of the first.
+  CODE_VERSION = 3
 
   PERSON = "person"
   UNIT = "unit"
@@ -118,7 +120,7 @@ class OrgGraph::Projections::History
     when OrgGraph::Events::PersonRecorded then person_recorded
     when OrgGraph::Events::PersonJoined then person_joined
     when OrgGraph::Events::PersonLeft then person_left
-    when OrgGraph::Events::PersonReturned then status { |points| put_status(points, effective_on, "employed") }
+    when OrgGraph::Events::PersonReturned then person_returned
     when OrgGraph::Events::StartDateChanged then start_date_changed
     when OrgGraph::Events::MembershipSet then membership(@data[:unit_id], effective_on, terms)
     when OrgGraph::Events::MembershipEnded then membership(@data[:unit_id], effective_on + 1, nil)
@@ -176,6 +178,17 @@ class OrgGraph::Projections::History
       points.pop while points.last && status_of(points.last) == "left"
       points.reject! { |point| point.on > left_from }
       put_status(points, left_from, "left") unless status_of(value_point(points, left_from)) == "left"
+    end
+  end
+
+  # A second return corrects the first, as the person aggregate takes it, so
+  # it replaces the return it follows. A correction dated before the leaving
+  # takes effect keeps the earlier return, so the person isn't left for good.
+  def person_returned
+    status do |points|
+      leaving = points[-2] if status_of(points.last) == "employed" && status_of(points[-2]) == "left"
+      points.pop if leaving && effective_on >= leaving.on
+      put_status(points, effective_on, "employed")
     end
   end
 
