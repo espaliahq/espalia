@@ -46,6 +46,8 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     MUTATORS = %i[<< push append concat unshift prepend insert replace fill []=].freeze
     # A local given another value after its first, which the guard can't follow.
     CHANGED = Object.new.freeze
+    # A local's first value, with the block depth it was given at, which its own local reads are counted from.
+    Stored = Data.define(:value, :blocks)
 
     attr_reader :keys
 
@@ -80,7 +82,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
 
     def visit_local_variable_write_node(node)
       slot = slot(node)
-      @locals[slot] = @locals.key?(slot) ? CHANGED : node.value
+      @locals[slot] = @locals.key?(slot) ? CHANGED : Stored.new(node.value, @blocks)
       super
     end
 
@@ -199,10 +201,13 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
 
     def local(node)
       slot = slot(node)
-      if @locals.key?(slot) && @locals[slot] != CHANGED && @resolving.add?(slot)
+      if @locals[slot].is_a?(Stored) && @resolving.add?(slot)
+        stored, blocks = @locals[slot], @blocks
         begin
-          collect(@locals[slot])
+          @blocks = stored.blocks
+          collect(stored.value)
         ensure
+          @blocks = blocks
           @resolving.delete(slot)
         end
       elsif !@locals.key?(slot) && slot.last.zero? && (position = parameter_position(node.name))
@@ -220,7 +225,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     def constant_keys(node)
       name = node.slice
       if node.is_a?(Prism::ConstantPathNode) && node.parent.is_a?(Prism::LocalVariableReadNode)
-        target = @locals[slot(node.parent)]
+        target = @locals[slot(node.parent)].then { it.is_a?(Stored) ? it.value : it }
         return [ "#{UNREAD}#{name}" ] unless target.is_a?(Prism::ConstantReadNode) || target.is_a?(Prism::ConstantPathNode)
 
         name = "#{target.slice}::#{node.name}"
@@ -312,6 +317,12 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
           params[owner::UNREAD]
         end
 
+        def blocked
+          fields = %i[block_key]
+          copied = fields
+          [ 1 ].each { params.permit(*copied) }
+        end
+
         def plain(key) = params[key]
         def dated(name) = plain(name)
         def remembered = dated(:summary)
@@ -322,6 +333,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     assert_includes keys, "headline"
     assert_includes keys, UNREAD
     assert_includes keys, "summary"
+    assert_includes keys, "block_key"
     assert_not_includes keys, "not_a_param"
     assert_empty keys.select { it.start_with?(UNREAD) && it != UNREAD }
   end
