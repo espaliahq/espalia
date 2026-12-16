@@ -144,7 +144,8 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
       when Prism::CallNode then receiver.name == :params || reads_params?(receiver.receiver)
       when Prism::ParenthesesNode then receiver.body.is_a?(Prism::StatementsNode) && reads_params?(receiver.body.body.last)
       when Prism::OrNode, Prism::AndNode then reads_params?(receiver.left) || reads_params?(receiver.right)
-      when Prism::IfNode then reads_params?(receiver.statements&.body&.last) || reads_params?(receiver.subsequent&.statements&.body&.last)
+      when Prism::IfNode then reads_params?(receiver.statements&.body&.last) || reads_params?(receiver.subsequent)
+      when Prism::ElseNode then reads_params?(receiver.statements&.body&.last)
       when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode then %i[params @params].include?(receiver.name)
       else false
       end
@@ -397,11 +398,13 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
       class ParameterFilterCoverageTest
         def either = (@filters || params).fetch(:right_key)
         def chosen = (ready? ? params : {}).fetch(:then_key)
+        def chained = (if a? then {} elsif b? then {} else params end).fetch(:else_key)
+        def middle = (if a? then {} elsif b? then params else {} end).fetch(:elsif_key)
         def cut = params[:q].to_s[0, 100]
       end
     RUBY
 
-    assert_empty %w[right_key then_key q] - keys.to_a
+    assert_empty %w[right_key then_key else_key elsif_key q] - keys.to_a
     assert_empty keys.select { it.start_with?(UNREAD) }
   end
 
