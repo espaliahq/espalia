@@ -177,12 +177,24 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     # ROLES.index_with { SCHEMES } makes each role a wrapper of the keys the block names. With none, the roles hold the values.
     def indexed(node)
       outer, @keys = @keys, Set.new
-      body = node.block.body
-      body = body.statements if body.is_a?(Prism::BeginNode)
-      body.is_a?(Prism::StatementsNode) ? collect(body.body.last) : unread(node)
+      results(node.block.body).each { it ? collect(it) : unread(node) }
       collect(node.receiver) if @keys.empty?
     ensure
       @keys = outer.merge(@keys)
+    end
+
+    # Every value a block body can end with: its statements, each rescue clause and its else clause.
+    def results(body)
+      return [ body.body.last ] if body.is_a?(Prism::StatementsNode)
+      return [ nil ] unless body.is_a?(Prism::BeginNode)
+
+      clauses = [ body.statements, body.else_clause&.statements ]
+      clause = body.rescue_clause
+      while clause
+        clauses << clause.statements
+        clause = clause.subsequent
+      end
+      clauses.compact.map { it.body.last }
     end
 
     def local(node)
@@ -387,10 +399,24 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
           end
           params.expect(t: fields)
         end
+
+        def recovered
+          fields = SAMPLE_FIELDS.index_with do
+            raise KeyError
+            %i[tried_key]
+          rescue ArgumentError
+            %i[first_rescue_key]
+          rescue KeyError
+            %i[second_rescue_key]
+          else
+            %i[else_value_key]
+          end
+          params.expect(t: fields)
+        end
       end
     RUBY
 
-    assert_empty %w[scope_key inner_key first_key second_key wrapped_key held_key rescued_key] - keys.to_a
+    assert_empty %w[scope_key inner_key first_key second_key wrapped_key held_key rescued_key first_rescue_key second_rescue_key else_value_key] - keys.to_a
   end
 
   should "read params on either side of a choice, and pass an index into a value" do
