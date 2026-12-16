@@ -497,9 +497,22 @@ class OrgGraph::ChangeBackHandler
     unless entries.all? { it == structure || it.event_type == "UnitKindChanged" }
       raise "This came with a change to a unit's own structure, which can't be changed back yet"
     end
+    carried = structure_kinds(structure, entries)
+    stray = entries.find { it != structure && carried.exclude?(it) }
+    ensure_kind_carried!(stray, structure) if stray
     return unless structure.before && structure.after
 
     raise "A change to a structure's unit types can't be changed back yet"
+  end
+
+  # A type change the structure's conversion made, on a unit that has since left it, has nowhere to go back to.
+  def ensure_kind_carried!(kind, structure)
+    conversion = Rails.configuration.event_store.read.event(structure.event_id).data[:conversion].to_h.transform_keys(&:to_s)
+    unless conversion[kind.before&.dig("level_id").to_s] == kind.after&.dig("level_id")
+      raise "This came with a type change the structure's own change didn't make, which can't be changed back yet"
+    end
+
+    raise "#{unit_name(unit_for(kind.unit_id))} no longer sits beneath #{unit_name(unit_for(structure.unit_id))}"
   end
 
   # A move between structures changes back whole: the move with every unit

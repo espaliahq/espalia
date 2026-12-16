@@ -1518,6 +1518,54 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
                    as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
     end
 
+    should "refuse a structure changed back alone once a unit it retyped has moved out from beneath it" do
+      lab = create_unit("Lab", @tribe)
+      bench = create_unit("Bench", @squad, parent_id: lab)
+      crew = SecureRandom.uuid_v7
+      as_tenant do
+        OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "declare")
+                                         .declare_structure(lab, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                                                 conversion: { @squad => crew }, effective_on: @retired_on)
+        @admin.move_unit(bench, @payments, effective_on: @retired_on + 1, conversion: { crew => @squad })
+      end
+      written = structure_events.to_a.size
+
+      refusal = as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("declare") }
+      assert_equal "Bench no longer sits beneath Lab", refusal
+      assert_raises(RuntimeError, match: refusal) do
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("declare") }
+      end
+
+      assert_equal written, structure_events.to_a.size
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert structure.declared_structures.key?(lab)
+      assert_equal [ @payments, @squad ], [ structure.unit(bench).parent_id, structure.unit(bench).level_id ]
+    end
+
+    should "refuse a structure changed back alone when its request also changed the type of a unit outside it" do
+      lab = create_unit("Lab", @tribe)
+      bench = create_unit("Bench", @squad, parent_id: lab)
+      crew, guild = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+      as_tenant do
+        @system.add_level(guild, "Guild", parent_ids: [ @tribe ], top: false, effective_on: @start)
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-declare")
+        planned.declare_structure(lab, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                       conversion: { @squad => crew }, effective_on: @retired_on)
+        planned.change_unit_kind(@checkout, guild, effective_on: @retired_on)
+      end
+      written = structure_events.to_a.size
+
+      refusal = as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-declare") }
+      assert_equal "This came with a type change the structure's own change didn't make, which can't be changed back yet", refusal
+      assert_raises(RuntimeError, match: refusal) do
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-declare") }
+      end
+
+      assert_equal written, structure_events.to_a.size
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert_equal [ crew, guild ], [ structure.unit(bench).level_id, structure.unit(@checkout).level_id ]
+    end
+
     should "change back a membership ended and set again in the same request, in the order it would alone" do
       platform = create_unit("Platform", @tribe)
       as_tenant do
