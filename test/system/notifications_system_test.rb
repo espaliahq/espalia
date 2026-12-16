@@ -56,7 +56,8 @@ class NotificationsSystemTest < ApplicationSystemTestCase
     should "mark it read and stay in the inbox at desktop width" do
       visit notifications_path
       screenshot("no_target_desktop")
-      assert_equal "default", evaluate_script("getComputedStyle(document.querySelector('main form button')).cursor")
+      row = "main form[action='#{notification_path(@user.notifications.joins(:event).where(noticed_events: { type: 'SoleAdminNotifier' }).sole)}'] button"
+      assert_equal "default", evaluate_script("getComputedStyle(document.querySelector(#{row.to_json})).cursor")
       click_button_with_js_fallback(
         "You're the only admin of Elsewhere",
         expect_selector: "main form button:not(.bg-info-subtle)"
