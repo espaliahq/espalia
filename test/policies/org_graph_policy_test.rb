@@ -162,6 +162,48 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
     end
   end
 
+  context "with a retired unit (#790)" do
+    setup do
+      as_tenant { @handler.retire_unit(@billing_id, effective_on: "2026-02-01") }
+    end
+
+    should "let an admin or an editor open it, and no live unit or missing one" do
+      [ context_for(@other, role: :admin), context_for(@other, org_graph_editor: true) ].each do |context|
+        policy = policy_for(context)
+
+        assert policy.show_retired_unit?(unit(@billing_id))
+        assert_not policy.show_retired_unit?(unit(@payments_id))
+        assert_not policy.show_retired_unit?(nil)
+      end
+    end
+
+    should "let anyone the Units view admits open it, as they read it there on its last day" do
+      as_tenant { @handler.add_unit_owner(@product_id, @report.id, effective_on: "2026-01-01") }
+
+      assert policy_for(context_for(@report)).show_retired_unit?(unit(@billing_id))
+    end
+
+    should "let a manager open what their report may: an owner's, an editor's or another manager's" do
+      as_tenant { @handler.add_unit_owner(@product_id, @report.id, effective_on: "2026-01-01") }
+      assert policy_for(context_for(@lead)).show_retired_unit?(unit(@billing_id))
+
+      editor_lead = as_tenant { create(:person, tenant: @tenant) }
+      editor = as_tenant { create(:person, tenant: @tenant, manager: editor_lead) }
+      assert policy_for(context_for(editor, org_graph_editor: true)).show_retired_unit?(unit(@billing_id))
+      assert policy_for(context_for(editor_lead)).show_retired_unit?(unit(@billing_id))
+
+      skip_lead = as_tenant { create(:person, tenant: @tenant).tap { @lead.update!(manager: it) } }
+      assert policy_for(context_for(skip_lead)).show_retired_unit?(unit(@billing_id))
+    end
+
+    should "refuse a member with no right, and one who has left" do
+      assert_not policy_for(context_for(@other)).show_retired_unit?(unit(@billing_id))
+
+      as_tenant { @report.update!(status: "inactive") }
+      assert_not policy_for(context_for(@lead)).show_retired_unit?(unit(@billing_id))
+    end
+  end
+
   context "with a unit or person the Org Graph doesn't hold" do
     should "leave it to an admin or an editor" do
       owner = policy_for(context_for(@other))
