@@ -163,6 +163,10 @@ database run `bin/rails db:seed` with those set. Or create one directly with
 rather than typing it into the command line. Configure integrations per
 tenant through the UI once signed in.
 
+An error's log line names its class and the ids of the records involved,
+followed by the error's message. Set `LOG_ERROR_MESSAGES` to any value other
+than `true` to leave the message out; it is read at boot.
+
 ## Theming
 
 An organisation's admin picks a theme under **Tenant admin → Theme**:

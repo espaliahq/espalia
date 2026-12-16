@@ -78,6 +78,15 @@ module Espalia
     # URLs behave exactly as without it.
     config.x.default_tenant_slug = ENV["DEFAULT_TENANT_SLUG"].presence
 
+    # Whether an error's log line carries its message after its class and ids
+    # (ErrorReportLog.describe). On unless LOG_ERROR_MESSAGES is set to
+    # anything but "true".
+    #
+    # @param env [#fetch] the process environment
+    # @return [Boolean]
+    def self.log_error_messages?(env) = env.fetch("LOG_ERROR_MESSAGES", "true") == "true"
+    config.x.log_error_messages = log_error_messages?(ENV)
+
     # Each process keeps the Org Graph structure aggregate it last loaded per
     # tenant, so a structure command replays only the events since
     # (OrgGraph::StructureCache). ORG_GRAPH_STRUCTURE_CACHE=off at boot turns
