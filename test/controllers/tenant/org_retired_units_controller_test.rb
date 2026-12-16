@@ -96,6 +96,22 @@ class Tenant::OrgRetiredUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_select "#org-graph-comparison a[href='#{path}']", text: "Clear"
     end
 
+    should "open the activity panel though the viewer closed it on the Units view" do
+      cookies[Views::Tenant::OrgGraph::ShowView.sidebar_cookie(@admin)] = "closed"
+
+      get tenant_org_retired_unit_path(@org[:payments])
+
+      assert_select "button[aria-controls='#{Views::Tenant::OrgGraph::ActivitySidebar::ID}'][aria-expanded='true']"
+    end
+
+    should "leave the panel closed once the viewer closes it on a retired unit's activity" do
+      cookies[Views::Tenant::OrgGraph::ShowView.retired_sidebar_cookie(@admin)] = "closed"
+
+      get tenant_org_retired_unit_path(@org[:payments])
+
+      assert_select "button[aria-controls='#{Views::Tenant::OrgGraph::ActivitySidebar::ID}'][aria-expanded='false']"
+    end
+
     should "change the retirement back, returning the unit to the tree and opening it there" do
       post change_back_tenant_org_graph_path, params: { cause_id: retirement_cause, unit: @org[:payments] }
 

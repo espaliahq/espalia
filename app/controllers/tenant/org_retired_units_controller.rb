@@ -8,6 +8,8 @@ class Tenant::OrgRetiredUnitsController < ApplicationController
   include OrgGraphComparison
   include PlainParam
 
+  SIDEBAR = Views::Tenant::OrgGraph::ShowView::SIDEBAR_URL_KEY
+
   # GET /tenant/org_graph/retired_units/:id
   def show
     authorize :org_graph, :show_units?
@@ -22,13 +24,16 @@ class Tenant::OrgRetiredUnitsController < ApplicationController
       tenants: ActsAsTenant.without_tenant { current_user.tenants.to_a },
       sidebar: Views::Tenant::OrgGraph::ActivitySidebar.new(feed: activity(unit), open_unit: unit, organisation: false,
                                                             retired_units: retired.beneath(unit)),
-      sidebar_open: true,
+      sidebar_open: Components::Kit::SidePanel.open?(url: params[SIDEBAR], cookie: cookies[sidebar_cookie], default: true),
+      sidebar_cookie:,
       confirmations: OrgGraphPolicy::Confirmations.for_cards(policy(:org_graph), overview),
       **comparison_slots(unit_id: overview.selected&.id, path: tenant_org_retired_unit_path(unit))
     )
   end
 
   private
+
+  def sidebar_cookie = Views::Tenant::OrgGraph::ShowView.retired_sidebar_cookie(current_user)
 
   # Its parent may have retired after it, so the nearest unit above it still in the tree.
   def live_parent(unit)

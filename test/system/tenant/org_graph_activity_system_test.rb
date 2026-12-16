@@ -122,6 +122,18 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       within("#unit-#{@org[:payments]}") { assert_text "Ada Quill" }
     end
 
+    should "open a retired unit's activity from a comparison, though the viewer had closed the panel" do
+      retire_payments
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:checkout], from: "2026-02-15", to: "2026-03-15")
+      toggle_activity_panel
+      assert_no_selector SIDEBAR, visible: true
+
+      within("#org-graph-comparison") { click_link "Payments" }
+
+      assert_selector SIDEBAR, visible: true, text: "Retired 1 Mar"
+    end
+
     should "show a reporting-line change in full to an admin, and only that it happened to the owner" do
       change_brooks_line
       sign_in_as(@admin_user)
@@ -271,7 +283,6 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       sign_in_as(@admin_user)
       visit tenant_org_retired_unit_path(@org[:payments])
       assert_selector "#org-graph-unit", text: "Checkout"
-      wait_for_stimulus "activity-pane"
       toggle_activity_panel
 
       assert_selector SIDEBAR, visible: true, text: "Retired 1 Mar"
