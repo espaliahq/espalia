@@ -4,7 +4,8 @@
 # other starts. The test must commit what they read, so it runs without
 # transactional tests and leaves the tenant to {#purge}: set @tenant, and
 # skip the purge while @writers_unconfirmed is set. Any non-transactional
-# teardown must delete Noticed rows as {#purge} does: they carry no tenant_id.
+# teardown must delete Noticed rows as {#purge} does, events by their
+# notifications' event_id and by tenant: they carry no tenant_id.
 module TwoConnectionRace
   private
 
@@ -150,8 +151,10 @@ module TwoConnectionRace
       events = ActiveRecord::Base.sanitize_sql_array([ "SELECT event_id FROM event_store_events_in_streams WHERE stream LIKE ?", "tenant-#{tenant.id}/%" ])
       connection.execute("DELETE FROM event_store_events WHERE event_id IN (#{events})")
       connection.execute("DELETE FROM event_store_events_in_streams WHERE event_id NOT IN (SELECT event_id FROM event_store_events)")
-      Noticed::Notification.where(recipient_type: "User", recipient_id: user_ids).delete_all
-      Noticed::Event.where("params->>'tenant_id' = ?", tenant.id).delete_all
+      notifications = Noticed::Notification.where(recipient_type: "User", recipient_id: user_ids)
+      event_ids = notifications.pluck(:event_id)
+      notifications.delete_all
+      Noticed::Event.where(id: event_ids).or(Noticed::Event.where("params->>'tenant_id' = ?", tenant.id)).delete_all
       User.where(id: user_ids).delete_all
       Tenant.where(id: tenant.id).delete_all
     end
