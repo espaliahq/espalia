@@ -209,6 +209,21 @@ class ErrorReportLogTest < ActiveSupport::TestCase
     end
   end
 
+  context "text_of" do
+    should "give a message without its error on one line while the switch is on, and nothing while it is off" do
+      with_log_error_messages(true) { assert_equal "one two", ErrorReportLog.text_of("one\r\ntwo ") }
+      with_log_error_messages(false) { assert_nil ErrorReportLog.text_of("one two") }
+    end
+  end
+
+  context "capped" do
+    should "cut a line that quotes client text at 300 characters" do
+      assert_equal 300, ErrorReportLog.capped("x" * 10_000).length
+      assert_equal "short", ErrorReportLog.capped("short")
+      assert_equal "", ErrorReportLog.capped(nil)
+    end
+  end
+
   context "LOG_ERROR_MESSAGES" do
     should "turn messages on when unset or exactly true" do
       assert Espalia::Application.log_error_messages?({})
