@@ -170,6 +170,8 @@ No rebuild and no `CODE_VERSION` bump. c5 removes the catch-up a suggestion comm
 
 **Never upgrade to c5 straight from a release before c3's writes ([#577](https://github.com/espaliahq/espalia/pull/577)).** Their reconciler was the only step that recorded the table's rows on the streams and adopted `person_development/evidence_suggestions` without a reset. Without it, a database with no suggestion events yet has the projection reset and stamped at step 4, which deletes every suggestion and dismissal reason. One that has some fails `verify` and keeps the previous release serving. Deploy c3's writes or c4 first, then c5.
 
+A rebuild of `person_development/evidence_suggestions` drops the rows that no event records, which only people forgotten before c3's catch-up have; no screen lists a forgotten person's rows, and no model call sees them ([#608](https://github.com/espaliahq/espalia/issues/608)).
+
 #### Recorded: no linking back to `AccountGrants` ([#539](https://github.com/espaliahq/espalia/issues/539) b3), with no bump
 
 No `CODE_VERSION` bump and no `REBUILD_ON_DEPLOY`. `AccountGrants::Repository` stops linking grants back into the old stream and reads `TenantAccountGrants` without the lock. Linking an account no longer records what the column says first.
