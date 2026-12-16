@@ -3,7 +3,7 @@
 # Action Cable's error lines, rewritten so none quotes what a client sent: a command, its identifier or
 # data, a channel name the server never resolved, an Origin header or a raw message. Each override
 # copies Rails' method and changes only the log text, since the logger call sits inside the method.
-# test/initializers/error_log_lines_test.rb fails when Rails changes one.
+# test/initializers/cable_log_lines_test.rb fails when Rails changes one.
 module ErrorReportLog::CableLines
   COMMANDS = %w[subscribe unsubscribe message].freeze
 
