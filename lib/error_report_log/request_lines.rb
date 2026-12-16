@@ -1,0 +1,48 @@
+# frozen_string_literal: true
+
+# Prepended on ActionDispatch::DebugExceptions so its entry for an unhandled request error names the
+# error and each cause through ErrorReportLog.describe. The source excerpt and the trace stay.
+# Overrides a private Rails method; test/initializers/error_log_lines_test.rb fails when Rails changes it.
+module ErrorReportLog::RequestLines
+  private
+
+  def compose_exception_message(wrapper)
+    name = label(wrapper)
+    lines = [ "  " ]
+    if wrapper.has_cause?
+      lines << name
+      wrapper.wrapped_causes.each { lines << "Caused by: #{label(it)}" }
+      lines << "\nInformation for: #{name}:"
+    else
+      lines << "#{name}:"
+    end
+    lines.concat(wrapper.annotated_source_code) << "  "
+    lines.concat(trace(wrapper))
+    wrapper.wrapped_causes.each do |cause|
+      lines << "\nInformation for cause: #{label(cause)}:"
+      lines.concat(cause.annotated_source_code) << "  "
+      lines.concat(trace(cause))
+    end
+    lines
+  end
+
+  # Rails swaps a SyntaxError for a proxy, and records the class it replaced.
+  def label(wrapper) = ErrorReportLog.describe(wrapper.exception, name: wrapper.exception_class_name)
+
+  # The proxy also reads each line of the message that names a file into the trace. The error's own
+  # backtrace holds none of the message, so it stands in while the message is left out.
+  def trace(wrapper)
+    proxy = syntax_error_proxy(wrapper.exception)
+    return wrapper.exception_trace unless proxy && !ErrorReportLog.message_of(proxy)
+
+    backtrace = proxy.__getobj__.backtrace || []
+    cleaner = wrapper.backtrace_cleaner
+    cleaner ? cleaner.clean(backtrace, :silent).presence || cleaner.clean(backtrace, :noise) : backtrace
+  end
+
+  # A template error takes its backtrace from its cause, so a SyntaxError behind one fills its trace too.
+  def syntax_error_proxy(error)
+    error = error.cause if ActionView::Template::Error === error
+    error if ActiveSupport::SyntaxErrorProxy === error
+  end
+end

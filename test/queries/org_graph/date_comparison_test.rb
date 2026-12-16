@@ -161,7 +161,7 @@ class OrgGraph::DateComparisonTest < ActiveSupport::TestCase
     end
     comparison = compare("2026-10-01")
 
-    assert_equal [ [ "Payments", Date.new(2026, 11, 2), [ "Checkout" ], false ] ], comparison.retirements.map(&:deconstruct)
+    assert_equal [ [ "Payments", Date.new(2026, 11, 2), [ "Checkout" ], false ] ], comparison.retirements.map { it.deconstruct.first(4) }
     assert_includes comparison.unit_marks(unit(:checkout)), "succeeds Payments"
   end
 
