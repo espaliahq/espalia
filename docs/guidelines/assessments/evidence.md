@@ -407,7 +407,7 @@ Rules, all deliberate:
   evidence:suggestions:backfill_self` (`Evidence::SelfFeedbackBackfill`)
   covers the rest when an admin chooses to: active, placed self feedback
   that no HRIS sync or system job wrote, with no pending or decided
-  suggestion, in workspaces with suggestions on
+  suggestion, from someone not forgotten, in workspaces with suggestions on
   and a model configured. Without `CONFIRM=1` it only prints the count per
   workspace. With it, it schedules one job per item, `PER_MINUTE` (default
   20) a minute, and each claims the item's run through
