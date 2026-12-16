@@ -154,7 +154,7 @@ class OrgGraph::ChangeBackHandler
         build_handlers(cause_id: inverse_cause)
         inverted(entries).each do |entry|
           options = { effective_on: (effective_on || entry.effective_on).to_s, changed_back_id: entry.event_id }
-          next undo_retirement(entry, options) if entry.event_type == "UnitRetired"
+          next undo_retirement(entry, options, entries) if entry.event_type == "UnitRetired"
           next undo_structure(entry, options, structure_kinds(entry, entries)) if entry.subject == "structure"
           next undo_move_across(entry, options, entries) if across?(entry)
 
@@ -287,7 +287,8 @@ class OrgGraph::ChangeBackHandler
       refusal = loaded_structure.supplied_since_retirement_refusal(retirement.unit_id)
       raise refusal if refusal
     end
-    ensure_no_child_beneath_withdrawal!(retirements)
+    # Read here, a withdrawal's own refusal or fault reaches the page as itself, not through the trial's.
+    retirements.each { withdrawal_of(it) }
     retirements.each do |retirement|
       next unless OrgMembership.exists?(unit_id: retirement.unit_id)
 
@@ -327,10 +328,8 @@ class OrgGraph::ChangeBackHandler
       next unless unit_for(retirement.unit_id)&.held_by_espalia?
 
       failing = reshaped.find { it.subject == "structure" && beneath?(unit_for(retirement.unit_id), it.unit_id) }
-      withdrawal = withdrawal_of(retirement)
-      structure = withdrawal ? { levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id } : {}
       trial.change_retirement_back(retirement.unit_id, effective_on: retirement.effective_on.to_s,
-                                                       changed_back_id: retirement.event_id, **structure)
+                                                       changed_back_id: retirement.event_id, **structure_back(retirement, entries))
     end
     structures = reshaped.select { it.subject == "structure" }
     reshaped.uniq(&:event_id).each do |entry|
@@ -446,17 +445,6 @@ class OrgGraph::ChangeBackHandler
   end
 
   def beneath?(unit, ancestor_id) = unit&.parent_id.present? && (unit.parent_id == ancestor_id || beneath?(unit.parent, ancestor_id))
-
-  # A structure has to come back before the units retired beneath it can.
-  def ensure_no_child_beneath_withdrawal!(retirements)
-    retirements.each do |retirement|
-      next unless withdrawal_of(retirement)
-
-      child = retirements.find { unit_for(it.unit_id)&.parent_id == retirement.unit_id } or next
-      raise "#{unit_name(unit_for(retirement.unit_id))} gave up its structure with #{unit_name(unit_for(child.unit_id))} " \
-            "beneath it, so the two retirements can't be changed back yet"
-    end
-  end
 
   # Bringing a membership back covers every day after its end, so it refuses unless the history holds the
   # person employed on each of them. It folds their events as the history does, so it reads the same days.
@@ -593,10 +581,15 @@ class OrgGraph::ChangeBackHandler
   end
 
   # The unit comes back, with any structure it withdrew, before its members do.
-  def undo_retirement(entry, options)
-    withdrawal = withdrawal_of(entry)
-    structure = withdrawal ? { levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id } : {}
-    @structure.change_retirement_back(entry.unit_id, **structure, **options)
+  def undo_retirement(entry, options, entries)
+    @structure.change_retirement_back(entry.unit_id, **structure_back(entry, entries), **options)
+  end
+
+  # A structure the retirement withdrew comes back over the units retired with it, as they come back too.
+  def structure_back(retirement, entries)
+    withdrawal = withdrawal_of(retirement) or return {}
+    returning = entries.select { it.event_type == "UnitRetired" && it != retirement }.map(&:unit_id)
+    { levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id, returning: }
   end
 
   def kind_restores(entries)
