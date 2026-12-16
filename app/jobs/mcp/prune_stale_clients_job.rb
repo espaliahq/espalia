@@ -7,12 +7,20 @@
 #
 # Scope: only applications created via DCR (dynamically_registered_at is
 # set). Manually-created admin apps are never touched. For each stale
-# app, dependent grants + tokens are deleted first so the
+# app, the rows that reference it are deleted first so the
 # oauth_applications FK doesn't block the parent delete; this is
 # explicit rather than ON DELETE CASCADE so the same FK keeps protecting
 # admin-created rows against accidental destruction.
 class Mcp::PruneStaleClientsJob < ApplicationJob
   queue_as :default
+
+  # Every foreign key to oauth_applications, by model and column. A test
+  # compares this with the schema, so a new reference can't block the job.
+  DEPENDENTS = {
+    Mcp::AccessToken => :application_id,
+    Mcp::AccessGrant => :application_id,
+    Mcp::PendingApproval => :client_application_id
+  }.freeze
 
   # @param cutoff [ActiveSupport::Duration, Time, nil] override window;
   #   nil uses Mcp::Application::STALE_AFTER. Tests pass a Duration; ops
@@ -25,8 +33,9 @@ class Mcp::PruneStaleClientsJob < ApplicationJob
     stale_ids = stale.map(&:id)
 
     Mcp::Application.transaction do
-      Mcp::AccessToken.where(application_id: stale_ids).delete_all
-      Mcp::AccessGrant.where(application_id: stale_ids).delete_all
+      ActsAsTenant.without_tenant do
+        DEPENDENTS.each { |model, column| model.where(column => stale_ids).delete_all }
+      end
       Mcp::Application.where(id: stale_ids).delete_all
     end
 
