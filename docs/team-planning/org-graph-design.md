@@ -473,8 +473,8 @@ It is refused:
   day after it ended, even after a return, or whose record gives no date for their employment,
   as bringing them back would cover those days. The
   refusal says they aren't known to have been employed on every day since. That includes someone yet to start,
-  and someone who started later than the day after it ended. So a unit retired before the first day of someone placed in it ahead of
-  their start can't have its retirement changed back;
+  and someone who started later than the day after it ended. So if someone was placed in a unit ahead of their start, and it
+  was retired more than a day before their first day, the retirement can't be changed back;
 - while the history or the structure is rebuilt, as a withdrawal's change back is.
 
 No part of the retirement can be changed back alone. Nor can any other change the same
