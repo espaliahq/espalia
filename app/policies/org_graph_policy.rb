@@ -48,8 +48,8 @@ class OrgGraphPolicy < ApplicationPolicy
                        (Person.active.remembered.exists?(manager_id: person.id) || report_ids.any?)
   end
 
-  # A retired unit's activity (#790), for whoever opens the Units view, where
-  # they read it the day before it retired. Changing it back stays
+  # A retired unit's activity (#790), for whoever opens the Units view, as
+  # they read it there on its last day. Changing it back stays
   # {#edit_structure?}'s.
   #
   # @param unit [OrgUnit, nil]

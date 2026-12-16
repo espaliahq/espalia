@@ -177,7 +177,7 @@ class OrgGraphPolicyTest < ActiveSupport::TestCase
       end
     end
 
-    should "let anyone the Units view admits open it, as they read it the day before it retired" do
+    should "let anyone the Units view admits open it, as they read it there on its last day" do
       as_tenant { @handler.add_unit_owner(@product_id, @report.id, effective_on: "2026-01-01") }
 
       assert policy_for(context_for(@report)).show_retired_unit?(unit(@billing_id))
