@@ -1370,6 +1370,32 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
     end
 
+    should "change back a chain of renames made with a retirement, the later one changed back alone first" do
+      platform = rename_chain_with_retirement
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(later_rename) }
+      assert_equal "Core", as_tenant { OrgUnit.find(platform).name }
+
+      as_tenant do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        assert_nil change_back.group_refusal("plan-apply")
+        change_back.change_back_group("plan-apply")
+      end
+      assert_equal "Platform", as_tenant { OrgUnit.find(platform).name }
+      assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
+    end
+
+    should "still refuse a chain of renames made with a retirement once another rename follows the one changed back alone" do
+      platform = rename_chain_with_retirement
+      as_tenant do
+        OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(later_rename)
+        @admin.rename_unit(platform, "Hub", effective_on: @retired_on + 1)
+      end
+
+      assert_change_back_refused("plan-apply", "A later change has replaced this one; change that back first")
+      assert_equal "Hub", as_tenant { OrgUnit.find(platform).name }
+      assert as_tenant { OrgUnit.find(@checkout).retired_on }
+    end
+
     should "not pass over a rename made with a retirement whose own change back was changed back since" do
       platform = rename_with_retirement
       rename = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitRenamed") }
@@ -1735,6 +1761,19 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     end
     platform
   end
+
+  def rename_chain_with_retirement
+    platform = create_unit("Platform", @tribe)
+    as_tenant do
+      planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+      planned.rename_unit(platform, "Core", effective_on: @retired_on)
+      planned.rename_unit(platform, "Base", effective_on: @retired_on)
+      planned.retire_unit(@checkout, effective_on: @retired_on)
+    end
+    platform
+  end
+
+  def later_rename = OrgUnitActivity.where(cause_id: "plan-apply", event_type: "UnitRenamed").order(:position).last
 
   def chapter_retired_across_a_gap
     chapter_kind = SecureRandom.uuid_v7

@@ -124,10 +124,12 @@ class OrgUnitActivity < ApplicationRecord
   def status? = STATUSES.include?(event_type)
 
   # @param apart_from [String, nil] a cause whose own later changes don't count
+  # @param passing_over [Array<String>] event ids whose change backs don't count either
   # @return [Boolean] true when nothing has changed the same fact since
-  def latest?(apart_from: nil)
+  def latest?(apart_from: nil, passing_over: [])
     later = self.class.where(unit_id:, subject:).where(position: (position + 1)..)
     later = later.where.not(cause_id: apart_from) if apart_from
+    later = later.where(changes_back_id: nil).or(later.where.not(changes_back_id: passing_over)) if passing_over.any?
     !later.exists?
   end
 

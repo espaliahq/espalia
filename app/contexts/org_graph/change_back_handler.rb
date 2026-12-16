@@ -251,7 +251,8 @@ class OrgGraph::ChangeBackHandler
       raise "This change has already been changed back" if entry.changed_back?
       raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
     end
-    unless entries.all? { |entry| entry.latest?(apart_from:) }
+    passing_over = passed_over(entries, apart_from:)
+    unless entries.all? { |entry| entry.latest?(apart_from:, passing_over:) }
       raise "A later change has replaced this one; change that back first"
     end
     return unless entries.any? { |entry| moved_start_earlier?(entry) }
@@ -294,7 +295,8 @@ class OrgGraph::ChangeBackHandler
       raise "#{part_name(entry)} came in the same change and can't be changed back, so neither can the retirement"
     end
     reshaped = alongside(entries, retirements).select do |entry|
-      RESHAPES.include?(entry.event_type) && !retired_since(entry, retirements) && entry.latest?(apart_from:)
+      RESHAPES.include?(entry.event_type) && !retired_since(entry, retirements) &&
+        entry.latest?(apart_from:, passing_over: passed_over(entries, apart_from:))
     end
     ensure_retirements_return!(retirements, reshaped)
   end
@@ -375,6 +377,13 @@ class OrgGraph::ChangeBackHandler
     return entries unless apart_from && retirements.any?
 
     entries - alongside(entries, retirements).select { changed_back_still?(it) }
+  end
+
+  # The parts {#still_due} left out, whose own change backs then don't count as later changes.
+  def passed_over(entries, apart_from:)
+    return [] unless apart_from
+
+    OrgUnitActivity.where(cause_id: apart_from).where.not(event_id: entries.map(&:event_id)).distinct.pluck(:event_id)
   end
 
   def changed_back_still?(entry)
