@@ -257,6 +257,17 @@ class OrgGraph::PersonDevelopmentFeedTest < ActiveSupport::TestCase
       as_tenant { assert_equal "6", OrgGraph::Repository.new.load_person(@ada.id).fact(:level) }
     end
 
+    should "count an event whose tenant cannot be found" do
+      event = OrgGraph::Events::LevelChanged.new(data: { person_id: SecureRandom.uuid },
+                                                 metadata: { tenant_id: SecureRandom.uuid })
+
+      counts = OrgGraph::SyncHandlers::PersonDevelopmentFeed.tally do
+        OrgGraph::SyncHandlers::PersonDevelopmentFeed.new.call(event)
+      end
+
+      assert_equal({ errors: 1 }, counts)
+    end
+
     should "bring a manager change made during a rebuild to the stream once the rebuild ends" do
       reconcile(@ada)
       bea = as_tenant { create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-bea") }
