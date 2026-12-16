@@ -199,6 +199,61 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
       end
     end
 
+    should "not dump again, nor report again, an aggregate it couldn't dump until its stream moves" do
+      as_tenant do
+        dumps = 0
+        reported = []
+        unkept = lambda do |*|
+          dumps += 1
+          raise TypeError, "no _dump_data is defined for class Proc"
+        end
+        unkept_loads = lambda do |count|
+          Rails.error.stub(:report, ->(error, **) { reported << error }) do
+            Marshal.stub(:dump, unkept) { count.times { load_and_compare } }
+          end
+        end
+
+        unkept_loads.call(3)
+        assert_equal [ 1, 1 ], [ dumps, reported.size ], "one dump and one report while the stream stays still"
+
+        structure.rename_unit(@org[:platform], "Platform Core", effective_on: "2026-02-01")
+        unkept_loads.call(2)
+
+        assert_equal [ 2, 2 ], [ dumps, reported.size ], "the stream moved, so the next load dumps again"
+        assert_nil @cache.version_for(stream)
+      end
+    end
+
+    should "not dump again an aggregate over the size limit until its stream moves" do
+      cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 8, max_entry_bytes: 1.kilobyte)
+      as_tenant do
+        dumps = 0
+        original = Marshal.method(:dump)
+        counted = lambda do |value|
+          dumps += 1
+          original.call(value)
+        end
+        Marshal.stub(:dump, counted) { 2.times { cache.load(@event_store, stream) } }
+        assert_equal 1, dumps
+
+        structure.rename_unit(@org[:platform], "Platform Core", effective_on: "2026-02-01")
+        Marshal.stub(:dump, counted) { assert_equal "Platform Core", cache.load(@event_store, stream).unit(@org[:platform]).name }
+
+        assert_equal 2, dumps
+        assert_nil cache.version_for(stream)
+      end
+    end
+
+    should "remember no more streams it couldn't keep than it keeps entries" do
+      cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 1, max_entry_bytes: 1.kilobyte)
+      other = create(:tenant)
+      build_org_graph(other)
+      as_tenant { cache.load(@event_store, stream) }
+      ActsAsTenant.with_tenant(other) { cache.load(@event_store, EventStreamNaming.org_structure_stream) }
+
+      assert_equal 1, cache.instance_variable_get(:@unkept).size, "remembers no more streams than it keeps entries"
+    end
+
     should "be every load when the aggregate is over the size limit" do
       cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 8, max_entry_bytes: 1.kilobyte)
       as_tenant do

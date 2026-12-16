@@ -17,6 +17,10 @@
 #
 # Each caller gets its own aggregate, loaded from the bytes, so a caller that
 # changes its copy never changes the entry.
+#
+# An aggregate it can't keep, too big or not dumpable, is remembered at its
+# version, so loads skip the dump, and report a failed one once, until the
+# stream moves on.
 class OrgGraph::StructureCache
   Entry = Data.define(:bytes, :version, :event_id)
 
@@ -42,6 +46,7 @@ class OrgGraph::StructureCache
     @max_tenants = max_tenants
     @max_entry_bytes = max_entry_bytes
     @entries = {}
+    @unkept = {}
     @mutex = Mutex.new
   end
 
@@ -58,8 +63,8 @@ class OrgGraph::StructureCache
     (entry && from_entry(event_store, stream, entry)) || replay_and_keep(event_store, stream)
   end
 
-  # Drops every entry.
-  def clear = @mutex.synchronize { @entries.clear }
+  # Drops every entry, and forgets every aggregate it couldn't keep.
+  def clear = @mutex.synchronize { [ @entries, @unkept ].each(&:clear) }
 
   # @param stream [String]
   # @return [Integer, nil] the version the entry for `stream` holds, if any
@@ -126,17 +131,28 @@ class OrgGraph::StructureCache
 
   # Dumped before the caller sees the aggregate, so nothing it does reaches the entry.
   def keep(stream, aggregate, last_id)
+    unkept_at = @mutex.synchronize { @unkept[stream] }
+    return if unkept_at && unkept_at >= aggregate.version
+
     bytes = dump(aggregate)
-    return if bytes.nil? || bytes.bytesize > @max_entry_bytes
+    return unkept(stream, aggregate.version) if bytes.nil? || bytes.bytesize > @max_entry_bytes
 
     entry = Entry.new(bytes:, version: aggregate.version, event_id: last_id)
     @mutex.synchronize do
       held = @entries[stream]
       next if held && held.version >= entry.version
 
+      @unkept.delete(stream)
       @entries.delete(stream)
       @entries[stream] = entry
       @entries.shift while @entries.size > @max_tenants
+    end
+  end
+
+  def unkept(stream, version)
+    @mutex.synchronize do
+      @unkept[stream] = [ @unkept.delete(stream), version ].compact.max
+      @unkept.shift while @unkept.size > @max_tenants
     end
   end
 
