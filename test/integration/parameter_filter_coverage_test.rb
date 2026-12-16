@@ -52,7 +52,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     attr_reader :keys
 
     # @param helpers [Hash{Symbol => Set<Integer>}] each helper's name and the positions of the keys it reads
-    # @param calls [Set<Symbol>] the helpers some caller passes a key to
+    # @param calls [Set<Array(Symbol, Symbol)>] each method that passes a helper a key, and that helper
     def initialize(helpers = {}, calls = Set.new)
       @keys = Set.new
       @helpers = helpers
@@ -99,7 +99,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
       if READERS.include?(node.name) && reads_params?(node.receiver)
         (node.name == :fetch ? arguments.first(1) : arguments).each { collect(it) }
       elsif (helper = helper_call(node, arguments))
-        @calls << helper
+        @calls << [ @def&.name, helper ]
         arguments = arguments.drop(1) if SENDERS.include?(node.name)
         @helpers[helper].to_a.each { collect(arguments[it]) }
       end
@@ -258,7 +258,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
 
   def uncovered(keys) = keys.reject { !it.start_with?(UNREAD) && (it.match?(ID_KEY) || NOT_FREE_TEXT.include?(it) || filtered?(it)) }.sort
 
-  # A helper no caller passes a key to fails the guard, as its keys can't be read.
+  # A helper no caller passes a key to fails the guard, as its keys can't be read. Helpers calling only each other don't count.
   def keys_from(trees)
     helpers = {}
     loop do
@@ -268,7 +268,16 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     end
     calls = Set.new
     keys = trees.each_with_object(Set.new) { |tree, all| all.merge(ParamKeys.new(helpers, calls).tap { tree.accept(it) }.keys) }
-    keys.merge((helpers.keys - calls.to_a).map { "#{UNREAD}#{it}" })
+    keys.merge((helpers.keys - reached(helpers.keys, calls).to_a).map { "#{UNREAD}#{it}" })
+  end
+
+  def reached(helpers, calls)
+    found = Set.new
+    pending = calls.reject { helpers.include?(it.first) }.map(&:last)
+    while (helper = pending.pop)
+      pending.concat(calls.select { it.first == helper }.map(&:last)) if found.add?(helper)
+    end
+    found
   end
 
   def controller_keys = keys_from(Dir[Rails.root.join("app/controllers/**/*.rb")].map { Prism.parse_file(it).value })
@@ -415,10 +424,13 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
         def selfed = self.plain(:through_self)
         def plain(key) = params[key]
         def unused(key) = params[key]
+        def lonely(key, other) = params[key] || lonely(other, key)
+        def ping(key) = params[key] || pong(key)
+        def pong(key) = ping(key)
       end
     RUBY
 
-    assert_equal [ "unread filled", "unread grown", "unread itself", "unread key", "unread pushed", "unread replaced", "unread stored", "unread through_copy", "unread through_original", "unread unused" ], uncovered(keys).grep(/\A#{UNREAD}/o)
+    assert_equal [ "unread filled", "unread grown", "unread itself", "unread key", "unread lonely", "unread ping", "unread pong", "unread pushed", "unread replaced", "unread stored", "unread through_copy", "unread through_original", "unread unused" ], uncovered(keys).grep(/\A#{UNREAD}/o)
     assert_includes keys, "display_name"
     assert_includes keys, "through_send"
     assert_includes keys, "through_self"
