@@ -297,6 +297,7 @@ mcp_pending_approvals:
   reason: An MCP call waiting for approval. The call it approves runs through an Operation, whose events carry it.
   writers:
     - app/controllers/mcp/approvals_controller.rb
+    - app/jobs/mcp/prune_stale_clients_job.rb
     - app/models/user.rb
     - app/services/mcp/request_handler.rb
 
