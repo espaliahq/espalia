@@ -220,6 +220,7 @@ class ErrorReportLogTest < ActiveSupport::TestCase
     should "cut a line that quotes client text at 300 characters" do
       assert_equal 300, ErrorReportLog.capped("x" * 10_000).length
       assert_equal "short", ErrorReportLog.capped("short")
+      assert_equal "", ErrorReportLog.capped(nil)
     end
   end
 

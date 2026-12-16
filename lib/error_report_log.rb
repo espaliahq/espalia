@@ -39,9 +39,9 @@ class ErrorReportLog
     text.to_s.gsub(LINE_BREAKING, " ").strip.presence
   end
 
-  # @param text [String] a line that quotes text a client sent
+  # @param text [String, nil] a line that quotes text a client sent; nil names an anonymous error class
   # @return [String] the text, cut at CLIENT_TEXT_LIMIT characters
-  def self.capped(text) = text.truncate(CLIENT_TEXT_LIMIT)
+  def self.capped(text) = text.to_s.truncate(CLIENT_TEXT_LIMIT)
 
   # @param error [Exception]
   # @param handled [Boolean]

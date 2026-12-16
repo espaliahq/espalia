@@ -216,6 +216,14 @@ class CableLogLinesTest < ActiveSupport::TestCase
     assert_not_includes @log.string, SECRET
   end
 
+  should "still hand an error of an anonymous class to the receiver" do
+    receiver = FixtureReceiver.new
+    receiver.define_singleton_method(:fail_now) { raise Class.new(StandardError) }
+    with_log_error_messages(false) { ActionCable.server.worker_pool.invoke(receiver, :fail_now, connection: connection) }
+
+    assert receiver.handled
+  end
+
   should "cap a failed command's error message while the switch is on" do
     with_log_error_messages(true) { connection.subscriptions.execute_command("command" => "message", "identifier" => SECRET * 100, "data" => "{}") }
     described = "RuntimeError: Unable to find subscription with identifier: #{SECRET * 100}".truncate(300)
