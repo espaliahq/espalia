@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# Prepended on ActionCable::Connection::Base, which includes InternalChannel. Two of these lines run
-# before sign-in: the Origin line keeps no value, and a socket error's message is capped.
+# Prepended on ActionCable::Connection::Base, which includes InternalChannel. Most of these lines run
+# before sign-in: the Origin and upgrade lines keep no header value, and a socket error's message is capped.
 module ErrorReportLog::CableLines::Connection
   # @param websocket_message [String]
   # @return [void]
@@ -35,6 +35,10 @@ module ErrorReportLog::CableLines::Connection
       false
     end
   end
+
+  def invalid_request_message = "Failed to upgrade to WebSocket"
+
+  def successful_request_message = "Successfully upgraded to WebSocket"
 
   def process_internal_message(message)
     case message["type"]

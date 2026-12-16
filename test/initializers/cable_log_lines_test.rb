@@ -20,6 +20,8 @@ class CableLogLinesTest < ActiveSupport::TestCase
     "action_cable/connection/base.rb#dispatch_websocket_message" => "a145f5296adb1833",
     "action_cable/connection/base.rb#on_error" => "faedc0b85d53af03",
     "action_cable/connection/base.rb#allow_request_origin?" => "39d4f9d303d34b76",
+    "action_cable/connection/base.rb#invalid_request_message" => "2160fc77377bdc94",
+    "action_cable/connection/base.rb#successful_request_message" => "e991377c7cf58580",
     "action_cable/connection/internal_channel.rb#process_internal_message" => "e1d891e2f9a19fe7",
     "action_cable/channel/base.rb#perform_action" => "48aa2ba1fce65782",
     "action_cable/server/worker.rb#invoke" => "76b0485e8a4ba557"
@@ -96,17 +98,29 @@ class CableLogLinesTest < ActiveSupport::TestCase
     end
   end
 
-  should "override every Action Cable method whose log line quotes a message, inspect output or a client value" do
+  should "override every Action Cable method that writes a message, inspect output or a client value to the log" do
     HOOKS.each do |path, hook|
+      tree = Prism.parse_file(File.join(CABLE_LIB, path)).value
+      defs = {}
+      collect = ->(node) { (defs[node.name] = node if node.is_a?(Prism::DefNode)) || node.compact_child_nodes.each(&collect) }
+      collect.(tree)
+      quoting = lambda do |node|
+        (node.is_a?(Prism::CallNode) && QUOTING.include?(node.name)) ||
+          (node.is_a?(Prism::LocalVariableReadNode) && node.name == :message) ||
+          node.compact_child_nodes.any?(&quoting)
+      end
       writers = []
-      quoting = ->(node) { (node.is_a?(Prism::CallNode) && QUOTING.include?(node.name)) || (node.is_a?(Prism::LocalVariableReadNode) && node.name == :message) || node.compact_child_nodes.any?(&quoting) }
-      logs = ->(node) { node.is_a?(Prism::CallNode) && node.receiver.is_a?(Prism::CallNode) && node.receiver.name == :logger && node.name != :debug && node.arguments&.arguments&.any?(&quoting) }
-      walk = ->(node, owner) do
+      walk = lambda do |node, owner|
         owner = node.name if node.is_a?(Prism::DefNode)
-        writers << owner if logs.(node)
+        if node.is_a?(Prism::CallNode) && node.receiver.is_a?(Prism::CallNode) && node.receiver.name == :logger && node.name != :debug
+          node.arguments&.arguments&.each do |argument|
+            helper = defs[argument.name] if argument.is_a?(Prism::CallNode) && argument.receiver.nil?
+            writers << (helper ? helper.name : owner) if quoting.(helper || argument)
+          end
+        end
         node.compact_child_nodes.each { walk.(it, owner) }
       end
-      walk.(Prism.parse_file(File.join(CABLE_LIB, path)).value, nil)
+      walk.(tree, nil)
       unhooked = writers.uniq - hook.instance_methods(false) - hook.private_instance_methods(false)
 
       assert_empty unhooked, "actioncable writes client text to the log in #{unhooked.join(', ')} (#{path}). Override it in #{hook}"
@@ -190,6 +204,23 @@ class CableLogLinesTest < ActiveSupport::TestCase
     line = @log.string.lines.last.chomp
 
     assert_equal "WebSocket error occurred: #{message.truncate(300)}", line
+  end
+
+  should "write a websocket upgrade, failed or made, without the client's headers" do
+    conn = connection
+    conn.env.merge!("HTTP_CONNECTION" => SECRET, "HTTP_UPGRADE" => SECRET)
+    conn.send(:respond_to_invalid_request)
+
+    assert_match(/\AFailed to upgrade to WebSocket\nFinished "\/cable"/, @log.string)
+    assert_equal "Successfully upgraded to WebSocket", conn.send(:successful_request_message)
+    assert_not_includes @log.string, SECRET
+  end
+
+  should "cap a failed command's error message while the switch is on" do
+    with_log_error_messages(true) { connection.subscriptions.execute_command("command" => "message", "identifier" => SECRET * 100, "data" => "{}") }
+    described = "RuntimeError: Unable to find subscription with identifier: #{SECRET * 100}".truncate(300)
+
+    assert_includes @log.string, "[#{described}]: "
   end
 
   should "ignore a message after the socket closes without quoting it" do

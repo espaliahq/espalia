@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 # Prepended on ActionCable::Connection::Subscriptions. A command's line names its kind and the channel
-# the server found for it, never the command's identifier or data.
+# the server found for it, never the command's identifier or data. The error's message can quote them,
+# so it is capped.
 module ErrorReportLog::CableLines::Subscriptions
   # @param data [Hash] the decoded command
   # @return [void]
@@ -16,7 +17,7 @@ module ErrorReportLog::CableLines::Subscriptions
   rescue Exception => e
     @connection.rescue_with_handler(e)
     logger.error "Could not execute #{command_kind(data)}#{channel_of(data)}#{ErrorReportLog::CableLines.from(connection)} " \
-                 "[#{ErrorReportLog.describe(e)}]: #{ErrorReportLog::CableLines.frames(e, count: 5, separator: " | ")}"
+                 "[#{ErrorReportLog.capped(ErrorReportLog.describe(e))}]: #{ErrorReportLog::CableLines.frames(e, count: 5, separator: " | ")}"
   end
 
   # @param data [Hash]
