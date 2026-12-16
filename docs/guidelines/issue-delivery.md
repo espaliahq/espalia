@@ -118,7 +118,7 @@ CodeRabbit can also post no review at all and still show a green row. Check for 
   rejected and why. The pass creates no GitHub review, and main requires
   none. If an
   earlier CodeRabbit review left open threads, close them with
-  `@coderabbitai resolve` when both conditions in
+  `@coderabbitai resolve` when the conditions in
   [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
   hold. A "changes requested" verdict that stays goes through the
   `@coderabbitai approve` rule there. Once the limit lifts, one plain
@@ -140,18 +140,20 @@ Two of them close review threads, and they are not the same thing.
 - **`@coderabbitai resolve` closes every open thread at once. It may also
   approve the PR when CodeRabbit has reviewed the latest commit and no
   pre-merge check is failing; when it does not, a "changes requested"
-  verdict stays.** Use it only when both of these hold:
+  verdict stays.** Use it whether CodeRabbit has reviewed the latest commit
+  or is rate limited, when all three of these hold:
   1. Every CodeRabbit comment has been answered in full, with a fix or a
      stated reason, including any in a review body.
-  2. The code written to answer them has met the `/code-review` bar below on
-     the branch at its latest commit, and no finding from it is left open. A
-     commit after that pass needs it again. A clean merge of main carries
-     the pass forward (see the `approve` rule below).
+  2. The fixes, and the reasons for leaving any finding for later, have met
+     the `/code-review` bar below on the branch at its latest commit, and no
+     finding from it is left open. A commit after that pass needs it again.
+     A clean merge of main carries the pass forward (see the `approve` rule
+     below).
+  3. Every finding left for later has an issue that tracks it.
 
   CI must also be green, and CodeRabbit's check must not still be pending on
   the head: a review still running can post new threads after the resolve.
-  Say on the PR that both conditions hold before you post it. Since 11 Dec
-  2026, resolve no longer waits for CodeRabbit to be rate limited.
+  Say on the PR that all three conditions hold before you post it.
 - **One review request per push, skipped while CodeRabbit is rate limited.**
   After each push, post one plain `@coderabbitai review` (`@coderabbitai full
   review` after a base retarget). While CodeRabbit is rate limited, post
