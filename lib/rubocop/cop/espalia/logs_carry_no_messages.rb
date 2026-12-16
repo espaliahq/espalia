@@ -6,21 +6,22 @@ module RuboCop
       # Flags a log line that writes what a value says rather than what it is.
       # An exception's message (also written by `"#{e}"`, `e.to_s` or a bare
       # `e`), a backtrace or `inspect` output can carry a
-      # name, an email, pay or a peer's raw data. Log the class and ids; when
-      # the message is the only diagnostic, report the error through
-      # `Rails.error.report`, which ErrorReportLog writes as class, location
-      # and ids.
+      # name, an email, pay or a peer's raw data. Log the class and ids, and
+      # name the error with `ErrorReportLog.describe(e)`: the one route by which
+      # a message reaches a log line, written on one line and only while
+      # config.x.log_error_messages is on.
       #
       # @example bad
       #   Rails.logger.warn("[slack] failed: #{e.class}: #{e.message}")
       #
       # @example good
-      #   Rails.logger.warn("[slack] failed tenant=#{tenant.id}: #{e.class.name}")
+      #   Rails.logger.warn("[slack] failed tenant=#{tenant.id}: #{ErrorReportLog.describe(e)}")
       #   Rails.error.report(e, handled: true, context: { tenant_id: tenant.id })
       class LogsCarryNoMessages < RuboCop::Cop::Base
         MSG =
           "Log the error class and ids, never a message, backtrace or `inspect` output. " \
-          "When the message is the only diagnostic, use `Rails.error.report(e, handled: true, context: { ... })`."
+          "Name an error with `ErrorReportLog.describe(e)`, or report it with " \
+          "`Rails.error.report(e, handled: true, context: { ... })`."
 
         LEVELS = %i[debug info warn error fatal unknown add log].freeze
         REVEALING = %i[message full_message detailed_message backtrace inspect].freeze

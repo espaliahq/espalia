@@ -19,6 +19,7 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
     should "flag an exception message in Rails.logger" do
       messages = offenses_for(%(Rails.logger.warn("[slack] failed: \#{e.class}: \#{e.message}")\n))
       assert_equal 1, messages.size
+      assert_match(/ErrorReportLog\.describe\(e\)/, messages.first)
       assert_match(/Rails\.error\.report/, messages.first)
     end
 
@@ -74,6 +75,15 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(%(Rails.logger.log(Logger::WARN, "x \#{e.message}")\n)).size
     end
 
+    should "flag a message written beside ErrorReportLog.describe" do
+      source = %(e = nil\nRails.logger.warn("x \#{ErrorReportLog.describe(e)} \#{e.message}")\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag a message handed to ErrorReportLog.describe" do
+      assert_equal 1, offenses_for(%(Rails.logger.warn("x \#{ErrorReportLog.describe(e.message)}")\n)).size
+    end
+
     should "flag an exception interpolated in the block form" do
       assert_equal 1, offenses_for(%(e = nil\nRails.logger.info { "x \#{e}" }\n)).size
     end
@@ -87,6 +97,17 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
     should "accept an exception's class and log label" do
       source = %(e = nil\nRails.logger.warn("x \#{e.class} \#{e.class.name} \#{e.log_label}")\n)
       assert_empty offenses_for(source)
+    end
+
+    should "accept an error named through ErrorReportLog.describe" do
+      %w[e ex err error exception].each do |name|
+        source = %(#{name} = nil\nRails.logger.warn("[slack] failed tenant=\#{tenant.id}: \#{ErrorReportLog.describe(#{name})}")\n)
+        assert_empty offenses_for(source), name
+      end
+    end
+
+    should "accept ErrorReportLog.describe in the block form" do
+      assert_empty offenses_for(%(e = nil\nRails.logger.info { "x \#{ErrorReportLog.describe(e)}" }\n))
     end
 
     should "accept a variable with another name" do

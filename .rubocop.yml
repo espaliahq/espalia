@@ -13,7 +13,8 @@ inherit_gem: { rubocop-rails-omakase: rubocop.yml }
 # Espalia/WritesMustBeDeclared — only a file config/write_ownership.yml names
 # may make a persistence call (docs/architecture/direct-writes.md).
 # Espalia/LogsCarryNoMessages — a log line writes classes and ids, never an
-# exception message, a backtrace or `inspect` output.
+# exception message, a backtrace or `inspect` output; ErrorReportLog.describe
+# is the one route for a message.
 require:
   - ./lib/rubocop/cop/system_tests/flake_prone_click.rb
   - ./lib/rubocop/cop/espalia/controllers_must_use_operations.rb
