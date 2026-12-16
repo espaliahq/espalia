@@ -24,10 +24,18 @@ module OrgGraphComparison
     comparison = comparison_window && OrgGraph::DateComparison.new(context: pundit_user, window: comparison_window)
     {
       comparison_bar: Views::Tenant::OrgGraph::ComparisonBar.new(
-        comparison:, error: @comparison_error, values: params.permit(:from, :to, :by).to_h, unit_id:
+        comparison:, error: @comparison_error, values: params.permit(:from, :to, :by).to_h, unit_id:,
+        openable: openable_retirements(comparison)
       ),
       comparison: comparison || OrgGraph::Comparison::NONE
     }
+  end
+
+  def openable_retirements(comparison)
+    return Set.new unless comparison
+
+    units = OrgUnit.where(id: comparison.retirements.map(&:unit_id))
+    OrgGraph::RetiredUnits.new(policy(:org_graph)).openable(units).to_set(&:id)
   end
 
   def comparison_window

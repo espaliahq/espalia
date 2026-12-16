@@ -99,6 +99,29 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       screenshot("unit_brought_back")
     end
 
+    should "open a retired sub-unit's activity beside its parent and change its retirement back (#790)" do
+      retire_payments
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:checkout])
+
+      within(SIDEBAR) { click_link "Payments" }
+
+      assert_selector "#org-graph-unit", text: "Checkout"
+      sidebar = find(SIDEBAR)
+      assert_operator find("#org-graph-unit").rect.x, :<, sidebar.rect.x, "the retired unit's activity sits beside its parent"
+      within(SIDEBAR) do
+        assert_text "Payments"
+        assert_text "Retired 28 Feb"
+        assert_text "retired the unit"
+      end
+      screenshot("retired_unit_activity")
+
+      click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"), expect_text: "Changed back.")
+
+      assert_selector "#org-graph-unit", text: "Payments"
+      within("#unit-#{@org[:payments]}") { assert_text "Ada Quill" }
+    end
+
     should "show a reporting-line change in full to an admin, and only that it happened to the owner" do
       change_brooks_line
       sign_in_as(@admin_user)
@@ -241,6 +264,22 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
       click_selector_with_js_fallback(change_back_button("entry_id", brook_added.id), expect_text: "Changed back.")
       within(SIDEBAR) { assert_text "Removed Brook Tamsin" }
+    end
+
+    should "open a retired sub-unit's activity in the panel and change its retirement back, with no sideways scroll" do
+      retire_payments
+      sign_in_as(@admin_user)
+      visit tenant_org_retired_unit_path(@org[:payments])
+      assert_selector "#org-graph-unit", text: "Checkout"
+      wait_for_stimulus "activity-pane"
+      toggle_activity_panel
+
+      assert_selector SIDEBAR, visible: true, text: "Retired 28 Feb"
+      screenshot("retired_unit_activity_phone")
+      assert_no_sideways_overflow
+
+      click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"), expect_text: "Changed back.")
+      assert_selector "#org-graph-unit", text: "Payments"
     end
 
     should "show a unit brought back, and say so in the panel, with no sideways scroll" do

@@ -28,6 +28,40 @@ class Tenant::OrgRetiredUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_select "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}", text: /Payments/
     end
 
+    should "head it with the day it retired, beside its parent open in the tree" do
+      get tenant_org_retired_unit_path(@org[:payments])
+
+      assert_select "##{Views::Tenant::OrgGraph::ActivitySidebar::ID} time[datetime='2026-01-31']", text: /31 Jan/
+      assert_equal "Checkout", Nokogiri::HTML5(response.body).at_css("#org-graph-unit").text
+    end
+
+    should "list a unit's retired sub-units, linking to each one's activity" do
+      get tenant_org_graph_path(unit: @org[:checkout])
+
+      assert_select "#retired-sub-units ~ ul a[href='#{tenant_org_retired_unit_path(@org[:payments])}']", text: "Payments"
+    end
+
+    should "link a unit retired in the window to its activity, keeping the window" do
+      get tenant_org_graph_path(from: "2026-01-15", to: "2026-02-15")
+
+      assert_select "#org-graph-comparison a[href='#{tenant_org_retired_unit_path(@org[:payments], from: '2026-01-15', to: '2026-02-15', by: 'effective')}']",
+                    text: "Payments"
+    end
+
+    should "change the retirement back, returning the unit to the tree and opening it there" do
+      post change_back_tenant_org_graph_path, params: { cause_id: retirement_cause, unit: @org[:payments] }
+
+      assert_redirected_to tenant_org_graph_path(unit: @org[:payments])
+      assert_not ActsAsTenant.with_tenant(@tenant) { OrgUnit.find(@org[:payments]).retired? }
+    end
+
+    should "come back to the retired unit's activity when a change back is refused" do
+      post change_back_tenant_org_graph_path, params: { cause_id: SecureRandom.uuid_v7, unit: @org[:payments] }
+
+      assert_redirected_to tenant_org_retired_unit_path(@org[:payments])
+      assert flash[:alert].present?
+    end
+
     should "answer a live unit, an unknown id and a malformed one as not found" do
       [ @org[:checkout], SecureRandom.uuid_v7, "not-a-unit" ].each do |id|
         sign_in @admin # a refused request saves no session
@@ -81,6 +115,10 @@ class Tenant::OrgRetiredUnitsControllerTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def retirement_cause
+    ActsAsTenant.with_tenant(@tenant) { OrgUnitActivity.find_by!(unit_id: @org[:payments], event_type: "UnitRetired").cause_id }
+  end
 
   def user_for(role: :member, person: nil, org_graph_editor: false)
     create(:user).tap do |user|

@@ -1,15 +1,18 @@
 # frozen_string_literal: true
 
-# A retired unit's activity (#790), beside its parent in the Units view.
-# Anyone the Units view admits may read it; a unit they can't open, a live
-# unit and an id that names none all answer as not found.
+# A retired unit's activity (#790), beside its parent in the Units view, where
+# its retirement can be changed back. Anyone the Units view admits may read
+# it; a unit they can't open, a live unit and an id that names none all
+# answer as not found.
 class Tenant::OrgRetiredUnitsController < ApplicationController
+  include OrgGraphComparison
   include PlainParam
 
   # GET /tenant/org_graph/retired_units/:id
   def show
     authorize :org_graph, :show_units?
-    unit = OrgGraph::RetiredUnits.new(policy(:org_graph)).find(params.expect(:id))
+    retired = OrgGraph::RetiredUnits.new(policy(:org_graph))
+    unit = retired.find(params.expect(:id))
     overview = OrgGraph::UnitsOverview.new(selected_unit_id: unit.parent_id)
     render Views::Tenant::OrgGraph::ShowView.new(
       overview:,
@@ -17,9 +20,11 @@ class Tenant::OrgRetiredUnitsController < ApplicationController
       current_tenant: ActsAsTenant.current_tenant,
       viewer: OrgGraphPolicy::Viewer.new(policy(:org_graph)),
       tenants: ActsAsTenant.without_tenant { current_user.tenants.to_a },
-      sidebar: Views::Tenant::OrgGraph::ActivitySidebar.new(feed: activity(unit), open_unit: unit, organisation: false),
+      sidebar: Views::Tenant::OrgGraph::ActivitySidebar.new(feed: activity(unit), open_unit: unit, organisation: false,
+                                                            retired_units: retired.beneath(unit)),
       sidebar_open: true,
-      confirmations: OrgGraphPolicy::Confirmations.for_cards(policy(:org_graph), overview)
+      confirmations: OrgGraphPolicy::Confirmations.for_cards(policy(:org_graph), overview),
+      **comparison_slots(unit_id: overview.selected&.id)
     )
   end
 

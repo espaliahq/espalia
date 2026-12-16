@@ -5,14 +5,17 @@
 # comparison can be shared.
 class Views::Tenant::OrgGraph::ComparisonBar < Views::Base
   include Phlex::Rails::Helpers::Routes
+  include Views::Tenant::OrgGraph::KeepsComparison
 
   # @param comparison [OrgGraph::DateComparison, nil] nil when no date is picked
   # @param error [String, nil] why the dates asked for made no window
   # @param values [Hash] the form's values as asked: "from", "to" and "by"
   # @param unit_id [String, nil] the unit open, kept when the window changes
   # @param today [Date]
-  def initialize(comparison:, error:, values:, unit_id:, today: Date.current)
+  # @param openable [Set<String>] ids of the retired units the viewer may open (#790)
+  def initialize(comparison:, error:, values:, unit_id:, today: Date.current, openable: Set.new)
     @comparison = comparison
+    @openable = openable
     @error = error
     @values = values
     @unit_id = unit_id
@@ -122,11 +125,20 @@ class Views::Tenant::OrgGraph::ComparisonBar < Views::Base
       ul(class: "mt-1 space-y-1 text-sm text-default") do
         list.each do |retirement|
           li do
-            span(class: "font-medium") { retirement.name }
+            retired_name(retirement)
             plain " #{retirement_text(retirement)}"
           end
         end
       end
+    end
+  end
+
+  def retired_name(retirement)
+    if @openable.include?(retirement.unit_id)
+      a(href: tenant_org_retired_unit_path(retirement.unit_id, **compared),
+        class: "font-medium text-link hover:text-link-hover underline") { retirement.name }
+    else
+      span(class: "font-medium") { retirement.name }
     end
   end
 
