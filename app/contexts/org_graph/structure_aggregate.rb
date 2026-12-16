@@ -914,7 +914,7 @@ class OrgGraph::StructureAggregate
     unit.retired = true
     unit.retired_on = event.data[:effective_on]
     @retirements[unit.unit_id] = {
-      event_id: event.event_id, succession_id: event.data[:succession_id],
+      event_id: event.event_id, succession_id: event.data[:succession_id], provider: event.data[:provider],
       withdrawal: event.data.key?(:withdrawal_id) ? event.data[:withdrawal_id] : UNLINKED
     }
     touch(unit.parent_id, event.data[:effective_on])
@@ -1670,10 +1670,23 @@ class OrgGraph::StructureAggregate
       raise "#{unit.name}'s unit type has been removed, so #{unit.name} can't come back"
     end
     if (parent = unit.parent_id && @units[unit.parent_id])&.retired
-      raise "#{parent.name} is retired too, so change its retirement back first"
+      raise retired_parent_refusal(parent)
     end
 
     unit
+  end
+
+  # A retired parent comes back only the way it went.
+  def retired_parent_refusal(parent)
+    retirement = @retirements.fetch(parent.unit_id, {})
+    provider = retirement[:provider] || ESPALIA
+    if retirement[:succession_id]
+      "#{parent.name} was retired through a succession, so it can't come back"
+    elsif provider != ESPALIA
+      "#{HrisConfig.provider_label(provider)} retired #{parent.name}, so it can't come back"
+    else
+      "#{parent.name} is retired too, so change its retirement back first"
+    end
   end
 
   # The type's dated values from the one in force on the retirement date on.
