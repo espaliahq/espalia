@@ -2,8 +2,8 @@
 
 # A retired unit's activity (#790), beside its parent in the Units view, where
 # its retirement can be changed back. Anyone the Units view admits may read
-# it, as they read it there on its last day; a unit they can't open, a live unit and an id that names none all
-# answer as not found.
+# it, as they read it there on its last day; a unit they can't open, a live
+# unit and an id that names none all answer as not found.
 class Tenant::OrgRetiredUnitsController < ApplicationController
   include OrgGraphComparison
   include PlainParam
