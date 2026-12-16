@@ -100,14 +100,14 @@ class OrgGraph::DateComparison < OrgGraph::Comparison
   def day(date) = I18n.l(date, format: date.year == @today.year ? "%-d %b" : "%-d %b %Y")
 
   # A unit retired in the window, which today's tree no longer shows.
-  Retirement = Data.define(:name, :last_day, :successors, :withdrawn)
+  Retirement = Data.define(:name, :last_day, :successors, :withdrawn, :unit_id)
 
   # @return [Array<Retirement>]
   def retirements
     @changes.select { it.kind == :unit_retired }.map do |change|
       Retirement.new(name: unit_name(change.unit_id), last_day: change.effective_on - 1,
                      successors: Array(change.after&.fetch("successor_ids", nil)).map { unit_name(it) },
-                     withdrawn: change.withdrawn)
+                     withdrawn: change.withdrawn, unit_id: change.unit_id)
     end
   end
 

@@ -215,6 +215,20 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     assert_raises(Operations::Base::ParameterError) { call({ unit_id: SecureRandom.uuid_v7 }) }
   end
 
+  should "read a retired unit's activity under the same right as a live one's (#790)" do
+    manager = ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                       .retire_unit(@org[:payments], effective_on: "2026-02-01")
+      @org[:dot].update!(manager: create(:person, tenant: @tenant))
+      create(:tenant_user, tenant: @tenant, role: :member, person: @org[:dot].manager)
+    end
+
+    groups = call({ unit_id: @org[:payments] }, tenant_user: manager)[:groups]
+
+    assert_equal "Removed 1 person and retired the unit", groups.first[:summary]
+    assert_raises(Pundit::NotAuthorizedError) { call({ unit_id: @org[:payments] }, tenant_user: @member) }
+  end
+
   should "refuse a member while the Org Graph is unfinished" do
     assert_raises(Pundit::NotAuthorizedError) { call({ unit_id: @org[:platform] }, tenant_user: @member) }
   end
