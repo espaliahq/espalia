@@ -277,6 +277,12 @@ class OrgGraph::ChangeBackHandler
       raise refusal if refusal
     end
     ensure_no_child_beneath_withdrawal!(retirements)
+    retirements.each do |retirement|
+      next unless OrgMembership.exists?(unit_id: retirement.unit_id)
+
+      raise "Someone is still a member of #{unit_name(unit_for(retirement.unit_id))} from before its retirement, " \
+            "so the retirement can't be changed back"
+    end
     entries.each do |entry|
       next unless entry.event_type == "MembershipEnded"
 

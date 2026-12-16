@@ -2,12 +2,14 @@
 
 require "test_helper"
 require_relative "../../support/rebuild_lock"
+require_relative "../../support/stranded_membership"
 
 # Changing back a unit's retirement, in the structure itself: the unit and any
 # structure it gave up come back from the retirement's date
 # ([#496](https://github.com/espaliahq/espalia/issues/496)).
 class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
   include RebuildLock
+  include StrandedMembership
 
   setup do
     @tenant = create(:tenant)
@@ -1064,6 +1066,19 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(retirement_cause(@checkout),
                                  "Someone Checkout lost in its retirement isn't known to have been employed on every day since, " \
                                  "so the retirement can't be changed back")
+    end
+
+    should "refuse a retirement whose member's membership the retirement left open" do
+      without_the_retire_handler { as_tenant { @admin.retire_unit(@checkout, effective_on: @retired_on) } }
+      cause_id = latest_cause(@checkout)
+      assert_equal 2, as_tenant { OrgMembership.where(unit_id: @checkout).count }
+
+      assert_change_back_refused(cause_id, "Someone is still a member of Checkout from before its retirement, " \
+                                           "so the retirement can't be changed back")
+      assert as_tenant { OrgUnit.find(@checkout).retired_on }
+
+      OrgGraph::StrandedMemberships.new(@tenant).close!
+      assert_nil as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal(cause_id) }
     end
 
     should "refuse a retirement whose member is still away on a day a corrected return left behind a later leaving" do

@@ -475,6 +475,10 @@ It is refused:
   refusal says they aren't known to have been employed on every day since. That includes someone yet to start,
   and someone who started later than the day after it ended. So if someone was placed in a unit ahead of their start, and it
   was retired more than a day before their first day, the retirement can't be changed back;
+- while anyone is still a member of the retired unit, as a retirement that left a membership open would bring it back
+  unchecked. Closing that membership, as the [stranded memberships task](../runbooks/org-graph-stranded-memberships.md)
+  does, lifts the refusal. That task leaves open the membership of someone since forgotten, so a unit that held one
+  can't have its retirement changed back;
 - while the history or the structure is rebuilt, as a withdrawal's change back is.
 
 No part of the retirement can be changed back alone. Nor can any other change the same
