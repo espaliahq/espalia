@@ -249,8 +249,9 @@ class Mcp::RequestHandler
 
   # One-line log entry for client-attributable failures. WARN level so it
   # doesn't trip error alarms but stays searchable by `[mcp]` and by code.
+  # The client writes these messages, so the line is capped.
   def log_client_error(label, exception, code:)
-    Rails.logger.warn("[mcp] #{label} (code=#{code}): #{ErrorReportLog.describe(exception)}")
+    Rails.logger.warn("[mcp] #{label} (code=#{code}): #{ErrorReportLog.describe(exception).truncate(300)}")
   end
 
   # ActiveRecord::RecordNotFound messages look like
