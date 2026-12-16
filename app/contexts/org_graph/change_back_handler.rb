@@ -69,7 +69,7 @@ class OrgGraph::ChangeBackHandler
   # @param entry [OrgUnitActivity]
   # @return [String, nil] the reason, or nil when it can be changed back
   def refusal(entry)
-    previewing { reading_causes { refusal_for(OrgUnitActivity.where(event_id: entry.event_id).to_a) } }
+    previewing { reading_causes { refusal_for(OrgUnitActivity.where(event_id: entry.event_id)) } }
   end
 
   # As {#refusal}, for {#change_back_group}.
@@ -77,7 +77,7 @@ class OrgGraph::ChangeBackHandler
   # @param cause_id [String]
   # @return [String, nil]
   def group_refusal(cause_id)
-    previewing { refusal_for(OrgUnitActivity.caused_by(cause_id).to_a, apart_from: cause_id) }
+    previewing { refusal_for(OrgUnitActivity.caused_by(cause_id), apart_from: cause_id) }
   end
 
   private
@@ -99,15 +99,16 @@ class OrgGraph::ChangeBackHandler
   end
 
   def cause_refusal(cause_id)
-    fresh = -> { refusal_for(OrgUnitActivity.caused_by(cause_id).to_a, apart_from: cause_id) }
+    fresh = -> { refusal_for(OrgUnitActivity.caused_by(cause_id), apart_from: cause_id) }
     return fresh.call unless @reading_causes
 
     (@cause_refusals ||= {}).fetch(cause_id) { @cause_refusals[cause_id] = fresh.call }
   end
 
-  def refusal_for(entries, apart_from: nil)
+  # Takes a relation and reads it under the guard, so no check judges rows read mid-rebuild.
+  def refusal_for(rows, apart_from: nil)
     ProjectionVersion.unless_rebuilding(ACTIVITY) do
-      entries = still_due(entries, apart_from:)
+      entries = still_due(rows.to_a, apart_from:)
       ensure_reversible!(entries, apart_from:)
       reading { inverted(entries).each { authorize_inverse!(it) } }
     end
