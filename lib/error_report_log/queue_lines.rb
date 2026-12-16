@@ -11,7 +11,7 @@ module ErrorReportLog::QueueLines
     return super unless text
 
     message = ErrorReportLog.message_of(SolidQueue::Job::EnqueueError.new(text))
-    payload = event.payload.merge(enqueue_error: message).compact
+    payload = message ? event.payload.merge(enqueue_error: message) : event.payload.except(:enqueue_error)
     super(ActiveSupport::Notifications::Event.new(event.name, event.time, event.end, event.transaction_id, payload))
   end
 

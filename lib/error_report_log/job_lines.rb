@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
 # Attached to :active_job in place of ActiveJob::LogSubscriber. Each line about a failed job keeps the
-# job's class, id, queue, timing and attempts, and names the error through ErrorReportLog.describe and
-# the first application frame, with no backtrace. Every other line is Rails' own.
+# job's class, id, queue, timing and attempts, and names the error through ErrorReportLog.describe. A failed
+# perform or step follows it with the cleaned backtrace; the other lines give only the first application frame.
+# Every other line is Rails' own.
 # test/initializers/error_log_lines_test.rb fails when Rails adds a line that writes an error.
 class ErrorReportLog::JobLines < ActiveJob::LogSubscriber
   # @param event [ActiveSupport::Notifications::Event]
@@ -23,7 +24,7 @@ class ErrorReportLog::JobLines < ActiveJob::LogSubscriber
     job, ex = event.payload.values_at(:job, :exception_object)
     return super unless ex
 
-    error { "Error performing #{job.class.name} (Job ID: #{job.job_id}) from #{queue_name(event)} in #{event.duration.round(2)}ms: #{name(ex)}" }
+    error { "Error performing #{job.class.name} (Job ID: #{job.job_id}) from #{queue_name(event)} in #{event.duration.round(2)}ms: #{traced(ex)}" }
   end
 
   # @param event [ActiveSupport::Notifications::Event]
@@ -55,7 +56,7 @@ class ErrorReportLog::JobLines < ActiveJob::LogSubscriber
     job, step, ex = event.payload.values_at(:job, :step, :exception_object)
     return super if event.payload[:interrupted] || !ex
 
-    error { "Error during step '#{step.name}' at cursor '#{step.cursor}' for #{job.class} (Job ID: #{job.job_id}) in #{event.duration.round(2)}ms: #{name(ex)}" }
+    error { "Error during step '#{step.name}' at cursor '#{step.cursor}' for #{job.class} (Job ID: #{job.job_id}) in #{event.duration.round(2)}ms: #{traced(ex)}" }
   end
 
   private
@@ -67,6 +68,10 @@ class ErrorReportLog::JobLines < ActiveJob::LogSubscriber
 
     error { "Failed enqueuing #{job.class.name} to #{queue_name(event)}: #{name(ex)}" }
     true
+  end
+
+  def traced(error)
+    [ "#{ErrorReportLog.describe(error)}:", *backtrace_cleaner.clean(error.backtrace || []) ].join("\n")
   end
 
   def name(error)

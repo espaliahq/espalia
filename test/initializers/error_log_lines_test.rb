@@ -91,7 +91,7 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     queue_log do
       subscriber = SolidQueue::LogSubscriber.new
       subscriber.thread_error(ActiveSupport::Notifications::Event.new("thread_error.solid_queue", now, now, "t", { error: }))
-      payload = { task: "nightly", at: now, enqueue_error: "KeyError: #{SECRET}" }
+      payload = { task: "nightly", at: now, active_job_id: nil, enqueue_error: "KeyError: #{SECRET}" }
       subscriber.enqueue_recurring_task(ActiveSupport::Notifications::Event.new("enqueue_recurring_task.solid_queue", now, now, "t", payload))
     end
   end
@@ -119,17 +119,27 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     assert ActiveSupport::Subscriber.subscribers.find { it.is_a?(ErrorReportLog::JobLines) }.patterns.key?("perform_start.active_job")
   end
 
-  should "name each failed job's error by class and frame, never its message or backtrace, while the switch is off" do
+  should "name each failed job's error by class, never its message, while the switch is off" do
     log = with_log_error_messages(false) { every_job_line }
 
-    [ /Error performing .*FailingJob .*: KeyError at test\/initializers\/error_log_lines_test\.rb:\d+$/,
+    [ /Error performing .*FailingJob .*: KeyError:$/,
       /Discarded .*DiscardingJob .* due to a KeyError at test\/initializers\/error_log_lines_test\.rb:\d+\.$/,
       /Retrying .*RetryingJob .* due to a KeyError at test\/initializers\/error_log_lines_test\.rb:\d+\.$/,
       /Stopped retrying .*StoppingJob .* due to a KeyError at \S+, which reoccurred on 1 attempts\.$/,
-      /Error during step 'first' .*SteppingJob .*: KeyError at \S+$/,
+      /Error during step 'first' .*SteppingJob .*: KeyError:$/,
       /Failed enqueuing .*FailingJob to \S+: ActiveJob::EnqueueError at \S+$/ ].each { assert_match it, log }
     assert_not_includes log, SECRET
-    assert_not_includes log, "block in"
+  end
+
+  should "follow a failed perform or step with its cleaned backtrace, no line of it holding the message, while the switch is off" do
+    log = with_log_error_messages(false) { every_job_line }
+
+    [ "Error performing", "Error during step" ].each do |head|
+      entry = log[/^#{head}[^\n]*\n(?:\S[^\n]*:\d+:in [^\n]*\n)+/]
+      assert entry, "#{head} has no backtrace"
+      assert_match %r{^test/initializers/error_log_lines_test\.rb:\d+:in }, entry
+      assert entry.lines.none? { it.include?(SECRET) }, entry
+    end
   end
 
   should "add the message after the class while the switch is on" do
@@ -153,6 +163,7 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
 
     assert_match(/Error in thread .*error: "KeyError"/, log)
     assert_match(/Error enqueuing recurring task .*task: "nightly"/, log)
+    assert_no_match(/enqueue_error/, log)
     assert_not_includes log, SECRET
     assert_includes with_log_error_messages(true) { queue_lines }, SECRET
   end
