@@ -1033,6 +1033,39 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
                                  "so the retirement can't be changed back")
     end
 
+    should "refuse a retirement whose member's record gives no date for a leaving they returned from" do
+      lin = as_tenant { create(:person, tenant: @tenant) }
+      as_tenant do
+        event = OrgGraph::Events::PersonRecorded.new(data: { person_id: lin.id, employment_status: "left" },
+                                                     metadata: { tenant_id: @tenant.id })
+        Rails.configuration.event_store.append(event, stream_name: EventStreamNaming.person_stream(lin.id))
+        @people.return_to_work(lin.id, provider: "espalia", effective_on: @start.iso8601)
+        @people.set_membership(lin.id, @checkout, provider: "espalia", effective_on: @start.iso8601, allocation: 0.5)
+      end
+
+      assert_change_back_refused(retirement_cause(@checkout),
+                                 "Someone Checkout lost in its retirement isn't known to have been employed on every day since, " \
+                                 "so the retirement can't be changed back")
+    end
+
+    should "refuse a retirement whose member's record gives no date for a leaving after a dated start" do
+      lin = as_tenant { create(:person, tenant: @tenant) }
+      as_tenant do
+        record = lambda do |data|
+          event = OrgGraph::Events::PersonRecorded.new(data: { person_id: lin.id, **data }, metadata: { tenant_id: @tenant.id })
+          Rails.configuration.event_store.append(event, stream_name: EventStreamNaming.person_stream(lin.id))
+        end
+        record.(employment_status: "employed", started_on: @start.iso8601, effective_on: @start.iso8601)
+        @people.set_membership(lin.id, @checkout, provider: "espalia", effective_on: @start.iso8601, allocation: 0.5)
+        record.(employment_status: "left")
+      end
+
+      assert_equal [ [ nil, "left" ], [ @start, "employed" ] ], as_tenant { OrgGraph::Repository.new.employment_timeline(lin.id) }
+      assert_change_back_refused(retirement_cause(@checkout),
+                                 "Someone Checkout lost in its retirement isn't known to have been employed on every day since, " \
+                                 "so the retirement can't be changed back")
+    end
+
     should "refuse a retirement whose member is still away on a day a corrected return left behind a later leaving" do
       cause_id = retirement_cause(@checkout)
       as_tenant do

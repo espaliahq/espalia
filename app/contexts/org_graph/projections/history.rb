@@ -46,7 +46,10 @@ class OrgGraph::Projections::History
     OrgGraph::Events::EmploymentChanged => [ "employment", %i[fte employment_type] ]
   }.freeze
 
-  Point = Struct.new(:from, :value, :provider, :event_id)
+  # A point with no date holds from before every dated one.
+  Point = Struct.new(:from, :value, :provider, :event_id) do
+    def on = from || Date.jd(0)
+  end
   private_constant :Point
 
   # @return [Array<Class>]
@@ -160,7 +163,7 @@ class OrgGraph::Projections::History
 
   def person_joined
     status do |points|
-      points.reject! { |point| status_of(point) == "pending" && point.from >= effective_on }
+      points.reject! { |point| status_of(point) == "pending" && point.on >= effective_on }
       put_status(points, effective_on, "employed")
     end
   end
@@ -171,7 +174,7 @@ class OrgGraph::Projections::History
     left_from = effective_on + 1
     status do |points|
       points.pop while points.last && status_of(points.last) == "left"
-      points.reject! { |point| point.from > left_from }
+      points.reject! { |point| point.on > left_from }
       put_status(points, left_from, "left") unless status_of(value_point(points, left_from)) == "left"
     end
   end
@@ -182,13 +185,13 @@ class OrgGraph::Projections::History
     started_on = date(@data[:started_on])
     status do |points|
       next unless points.last && status_of(points.last) == "employed"
-      next if points.any? { |point| status_of(point) == "left" && point.from > started_on }
+      next if points.any? { |point| status_of(point) == "left" && point.on > started_on }
 
       spell = points.rindex { |point| status_of(point) != "employed" }&.+(1) || 0
-      later = points[(spell + 1)..].select { |point| point.from > started_on }
+      later = points[(spell + 1)..].select { |point| point.on > started_on }
       points.slice!(spell..)
       points.concat(later)
-      points.reject! { |point| status_of(point) == "pending" && point.from >= started_on }
+      points.reject! { |point| status_of(point) == "pending" && point.on >= started_on }
       put_status(points, started_on, "employed")
     end
   end
@@ -315,13 +318,13 @@ class OrgGraph::Projections::History
 
     points.reject! { |point| point.from == from }
     points << Point.new(from, value, @data[:provider], @event.event_id)
-    points.sort_by!(&:from)
+    points.sort_by!(&:on)
   end
 
-  def value_point(points, day) = points.select { |point| point.from <= day }.max_by(&:from)
+  def value_point(points, day) = points.select { |point| point.on <= day }.max_by(&:on)
 
   def periods(points)
-    points = points.sort_by(&:from)
+    points = points.sort_by(&:on)
     points.each_with_index.map do |point, index|
       [ point.from, points[index + 1]&.from, point.value, point.provider, point.event_id ]
     end
