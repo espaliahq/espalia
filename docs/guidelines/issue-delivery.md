@@ -146,7 +146,8 @@ Two of them close review threads, and they are not the same thing.
      stated reason, including any in a review body.
   2. The fixes, and the reasons for leaving any finding for later, have met
      the `/code-review` bar below on the branch at its latest commit, and no
-     finding from it is left open. A commit after that pass needs it again.
+     finding from it is left open, except one an issue tracks under 3. A
+     commit after that pass needs it again.
      A clean merge of main carries the pass forward (see the `approve` rule
      below).
   3. Every finding left for later has an issue that tracks it.
