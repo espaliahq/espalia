@@ -12,7 +12,7 @@ class Mcp::Application < ApplicationRecord
   include ::Doorkeeper::Orm::ActiveRecord::Mixins::Application
 
   # Default inactivity window before a DCR-registered app is eligible
-  # for pruning. The 1-hour token expiry means a real user re-authorises
+  # for pruning. The 8-hour token expiry means a real user re-authorises
   # the moment they need to act again, so 30 days is comfortably past
   # any reasonable abandonment of a CLI install.
   STALE_AFTER = 30.days
