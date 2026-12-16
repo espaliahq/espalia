@@ -32,11 +32,14 @@ class ErrorReportLog
   end
 
   # @param text [#to_s] a message that reached the log without its error
-  # @return [String, nil] the text on one line, or nil when config.x.log_error_messages is off or it is blank
+  # @return [String, nil] the text on one line, or nil when config.x.log_error_messages is off, it is blank
+  #   or it cannot be read
   def self.text_of(text)
     return unless Rails.configuration.x.log_error_messages
 
     text.to_s.gsub(LINE_BREAKING, " ").strip.presence
+  rescue StandardError
+    nil
   end
 
   # @param text [String, nil] a line that quotes text a client sent; nil names an anonymous error class

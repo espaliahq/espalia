@@ -231,6 +231,12 @@ class CableLogLinesTest < ActiveSupport::TestCase
     assert_includes @log.string, "[#{described}]: "
   end
 
+  should "still write a socket error's line when its message is not valid UTF-8" do
+    with_log_error_messages(true) { connection.on_error("Invalid Sec-WebSocket-Extensions header: \xFF") }
+
+    assert_equal "WebSocket error occurred\n", @log.string
+  end
+
   should "ignore a message after the socket closes without quoting it" do
     connection.dispatch_websocket_message(SECRET)
 
