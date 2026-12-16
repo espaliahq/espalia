@@ -246,6 +246,25 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
                      [ "2026-09-01", nil, "employed" ] ], statuses(@ada)
     end
 
+    should "move a return the start date has since moved, when a second return corrects it" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-09-01")
+        @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-09-06", employment_status: "employed",
+                                                 started_on: "2026-09-05")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-09-12")
+      end
+      events = as_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id)).to_a }
+
+      assert_includes events.map(&:class), OrgGraph::Events::StartDateChanged
+      assert_equal Date.new(2026, 9, 12), as_tenant { OrgGraph::Repository.new.load_person(@ada.id).returned_on }
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-09-12", "left" ],
+                     [ "2026-09-12", nil, "employed" ] ], statuses(@ada)
+      assert_equal [ [ Date.new(2025, 6, 1), "employed" ], [ Date.new(2026, 5, 1), "left" ], [ Date.new(2026, 9, 12), "employed" ] ],
+        OrgGraph::Projections::History.employment_status(events)
+    end
+
     should "fold a corrected return in memory as it projects one" do
       record(@ada, started_on: "2025-06-01")
       as_tenant do
