@@ -111,7 +111,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_operator find("#org-graph-unit").rect.x, :<, sidebar.rect.x, "the retired unit's activity sits beside its parent"
       within(SIDEBAR) do
         assert_text "Payments"
-        assert_text "Retired 28 Feb"
+        assert_text "Retired 1 Mar"
         assert_text "retired the unit"
       end
       screenshot("retired_unit_activity")
@@ -274,7 +274,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       wait_for_stimulus "activity-pane"
       toggle_activity_panel
 
-      assert_selector SIDEBAR, visible: true, text: "Retired 28 Feb"
+      assert_selector SIDEBAR, visible: true, text: "Retired 1 Mar"
       screenshot("retired_unit_activity_phone")
       assert_no_sideways_overflow
 
@@ -376,7 +376,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
     end
   end
 
-  # A retired unit can't be opened here, so it comes back as it would over MCP.
+  # Brought back through the handler MCP uses, so a test can start with the unit already back.
   def change_payments_back
     ActsAsTenant.with_tenant(@tenant) do
       admin = TenantUser.find_by!(user: @admin_user)

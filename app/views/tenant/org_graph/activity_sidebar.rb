@@ -83,13 +83,10 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
       h3(class: "text-sm font-semibold text-default") { @feed.unit.name }
       p(class: "text-xs text-muted") do
         plain "Retired "
-        time(datetime: last_day(@feed.unit).iso8601) { day(last_day(@feed.unit)) }
+        time(datetime: @feed.unit.retired_on.iso8601) { day(@feed.unit.retired_on) }
       end
     end
   end
-
-  # Its last day, as the comparison bar says it: a retirement takes effect the day after.
-  def last_day(unit) = unit.retired_on - 1
 
   def retired_sub_units
     return if @retired_units.empty?
@@ -100,7 +97,7 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
         @retired_units.each do |unit|
           li do
             a(href: tenant_org_retired_unit_path(unit.id, **compared), class: "text-link hover:text-link-hover underline") { unit.name }
-            plain " · retired #{day(last_day(unit))}"
+            plain " · retired #{day(unit.retired_on)}"
           end
         end
       end
