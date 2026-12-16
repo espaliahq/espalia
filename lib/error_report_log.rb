@@ -40,7 +40,7 @@ class ErrorReportLog
     fields = [ "class=#{error.class.name}", "location=#{location(error)}", "severity=#{severity}", "handled=#{handled}" ]
     fields += ids(context)
     message = self.class.message_of(error)
-    fields << "message=#{message}" if message
+    fields << "message=#{JSON.generate(message)}" if message
     Rails.logger.public_send(LEVELS.fetch(severity, :error), "[error_report] #{fields.join(' ')}")
   rescue StandardError => e
     Rails.logger.error("[error_report] could not log a #{error.class.name}: #{e.class.name}")

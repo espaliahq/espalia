@@ -84,7 +84,7 @@ class ErrorReportLogTest < ActiveSupport::TestCase
   should "write the message as the last field while config.x.log_error_messages is on" do
     log = with_log_error_messages(true) { logged { report(RuntimeError.new("could not rate"), tenant_id: TENANT_ID) } }
 
-    assert_match(/ tenant_id=#{TENANT_ID} message=could not rate\n\z/, log)
+    assert_match(/ tenant_id=#{TENANT_ID} message="could not rate"\n\z/, log)
   end
 
   should "write a message that spans lines, or holds other control characters, on one line" do
@@ -92,7 +92,14 @@ class ErrorReportLogTest < ActiveSupport::TestCase
     log = with_log_error_messages(true) { logged { report(error, tenant_id: TENANT_ID) } }
 
     assert_equal 1, log.lines.size
-    assert_match(/ message=first \[error_report\] class=Forged third \[31m fourth fifth\n\z/, log)
+    assert_match(/ message="first \[error_report\] class=Forged third \[31m fourth fifth"\n\z/, log)
+  end
+
+  should "quote the message, so text in it cannot pass for a field" do
+    error = RuntimeError.new('rated "high" tenant_id=forged')
+    log = with_log_error_messages(true) { logged { report(error, tenant_id: TENANT_ID) } }
+
+    assert_match(/ tenant_id=#{TENANT_ID} message="rated \\"high\\" tenant_id=forged"\n\z/, log)
   end
 
   should "write no message field for a blank message" do
