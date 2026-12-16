@@ -81,6 +81,13 @@ class PumaLogLinesTest < ActiveSupport::TestCase
     end
   end
 
+  should "name an over-long request URI's fault" do
+    log = serve { |port| send_request(port, "GET /#{SECRET * 800} HTTP/1.1\r\nHost: example.test\r\n\r\n") }
+
+    assert_includes log, "Puma::HttpParserError: HTTP element is longer than the allowed length"
+    assert_not_includes log, SECRET
+  end
+
   should "leave the request out of an application error's line and cap its message" do
     app = ->(_env) { raise ArgumentError, "x" * 400 }
     request = "GET /#{SECRET}?#{SECRET} HTTP/1.1\r\nHost: example.test\r\nConnection: close\r\nX-Forwarded-For: #{SECRET}\r\n\r\n"

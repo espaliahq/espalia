@@ -21,7 +21,7 @@ module ErrorReportLog::PumaLines
     /\AMaximum chunk excess detected\z/ => "Maximum chunk excess detected",
     /\Amaximum size of chunk header exceeded\z/ => "maximum size of chunk header exceeded",
     /\Amaximum size of chunk trailer exceeded\z/ => "maximum size of chunk trailer exceeded",
-    /\AHTTP element [A-Z_]+ is longer than the \d+ allowed length/ => "HTTP element is longer than the allowed length",
+    /\AHTTP element [A-Z_]+ is longer than the / => "HTTP element is longer than the allowed length",
     /\ARequested start is after data buffer end\.\z/ => "Requested start is after data buffer end",
     /\APayload Too Large\z/ => "Payload Too Large",
     /\AMissing Host header\z/ => "Missing Host header",
