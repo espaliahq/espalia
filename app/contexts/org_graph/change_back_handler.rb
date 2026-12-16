@@ -291,8 +291,7 @@ class OrgGraph::ChangeBackHandler
     alongside(entries, retirements).each do |entry|
       next if entry.reversible? && entry.subject != "structure" && !across?(entry)
 
-      raise "#{entry.event_type.titleize} for #{unit_name(unit_for(entry.unit_id))} came in the same change " \
-            "and can't be changed back, so neither can the retirement"
+      raise "#{part_name(entry)} came in the same change and can't be changed back, so neither can the retirement"
     end
     reshaped = alongside(entries, retirements).select do |entry|
       RESHAPES.include?(entry.event_type) && !retired_since(entry, retirements) && entry.latest?(apart_from:)
@@ -324,6 +323,25 @@ class OrgGraph::ChangeBackHandler
 
     Rails.error.report(e, handled: true)
     raise NOT_NOW
+  end
+
+  # People stay unnamed, as the refusal reaches anyone who sees the unit's activity.
+  def part_name(entry)
+    unit = unit_name(unit_for(entry.unit_id))
+    case entry.event_type
+    when "OrgGraphEditorAdded" then "Adding an Org Graph editor"
+    when "OrgGraphEditorRemoved" then "Removing an Org Graph editor"
+    when "PersonLeft" then "Marking someone as left"
+    when "PersonReturned" then "Marking someone as returned"
+    when "UnitCreated" then "Creating #{unit}"
+    when "UnitReinstated" then "Bringing #{unit} back"
+    when "UnitSucceeded" then "A succession involving #{unit}"
+    when "UnitHandedOver" then "Handing #{unit} over to another source"
+    when "MembershipEndMoved" then "Moving someone's last day in #{unit}"
+    when "TaxonomyDefined" then "A change to #{unit}'s structure"
+    when "UnitMoved" then "Moving #{unit} into another structure"
+    else entry.unit_id ? "#{entry.event_type.titleize} for #{unit}" : entry.event_type.titleize
+    end
   end
 
   # The unit, or the parent a move would put it back beneath, retired since.

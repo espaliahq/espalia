@@ -1621,7 +1621,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         planned.retire_unit(@checkout, effective_on: @retired_on)
       end
 
-      assert_change_back_refused("plan-apply", "Unit Created for Basket came in the same change and can't be changed back, " \
+      assert_change_back_refused("plan-apply", "Creating Basket came in the same change and can't be changed back, " \
                                                "so neither can the retirement")
     end
 
@@ -1636,7 +1636,20 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       end
       assert as_tenant { OrgUnitActivity.caused_by("plan-apply").exists?(unit_id: nil) }
 
-      assert_change_back_refused("plan-apply", "Org Graph Editor Added for this unit came in the same change " \
+      assert_change_back_refused("plan-apply", "Adding an Org Graph editor came in the same change " \
+                                               "and can't be changed back, so neither can the retirement")
+    end
+
+    should "refuse the whole change, without naming them, when someone was marked as left in the same request" do
+      leaver = as_tenant { create(:person, tenant: @tenant) }
+      @tenant.update_columns(org_graph_people_projected_at: Time.current)
+      as_tenant do
+        OrgGraph::CommandHandler.new(actor: @admin_context, cause_id: "plan-apply").mark_left(leaver.id, effective_on: @retired_on)
+        OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+                                         .retire_unit(@checkout, effective_on: @retired_on)
+      end
+
+      assert_change_back_refused("plan-apply", "Marking someone as left came in the same change " \
                                                "and can't be changed back, so neither can the retirement")
     end
 
