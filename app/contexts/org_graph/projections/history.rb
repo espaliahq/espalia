@@ -28,8 +28,9 @@ class OrgGraph::Projections::History
   PROJECTION_NAME = "org_graph/history"
 
   # Bump when `reset!` or any handler would write different state from the
-  # same event payload than before.
-  CODE_VERSION = 2
+  # same event payload than before. Version 3 takes a return dated before a
+  # leaving takes effect as cancelling it.
+  CODE_VERSION = 3
 
   PERSON = "person"
   UNIT = "unit"
@@ -118,7 +119,7 @@ class OrgGraph::Projections::History
     when OrgGraph::Events::PersonRecorded then person_recorded
     when OrgGraph::Events::PersonJoined then person_joined
     when OrgGraph::Events::PersonLeft then person_left
-    when OrgGraph::Events::PersonReturned then status { |points| put_status(points, effective_on, "employed") }
+    when OrgGraph::Events::PersonReturned then person_returned
     when OrgGraph::Events::StartDateChanged then start_date_changed
     when OrgGraph::Events::MembershipSet then membership(@data[:unit_id], effective_on, terms)
     when OrgGraph::Events::MembershipEnded then membership(@data[:unit_id], effective_on + 1, nil)
@@ -193,6 +194,17 @@ class OrgGraph::Projections::History
       points.concat(later)
       points.reject! { |point| status_of(point) == "pending" && point.on >= started_on }
       put_status(points, started_on, "employed")
+    end
+  end
+
+  # A return dated before the leaving it follows takes effect cancels that
+  # leaving, as the person aggregate holds the person employed from then on.
+  # A leaving recorded with no date is cancelled the same way, so a return
+  # dated before that record leaves no absence in History.
+  def person_returned
+    status do |points|
+      points.pop if status_of(points.last) == "left" && points.last.on > effective_on
+      put_status(points, effective_on, "employed")
     end
   end
 
