@@ -1866,6 +1866,46 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
                            "A change to Lab's structure came in the same change and can't be changed back, so neither can the retirement"
     end
 
+    should "give a retired unit's own reason when a nearer structure changed later in another request" do
+      crew, other = Array.new(2) { SecureRandom.uuid_v7 }
+      as_tenant { @system.set_kind_parents(@tribe, parent_ids: [ @department ], top: true, effective_on: @start) }
+      hub = create_unit("Hub", @department)
+      lab = create_unit("Lab", @tribe, parent_id: hub)
+      declare_group(lab)
+      bench = create_unit("Bench", @group, parent_id: lab)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(bench, effective_on: @retired_on - 1)
+        planned.declare_structure(hub, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                       conversion: { @tribe => crew }, effective_on: @retired_on)
+        @admin.withdraw_structure(lab, conversion: {}, effective_on: @today)
+        @admin.declare_structure(lab, levels: [ { level_id: other, name: "Other", parent_level_ids: [], top: true } ],
+                                      conversion: {}, effective_on: @today)
+      end
+
+      assert_refused_whole "plan-apply", "Bench's unit type has been removed, so Bench can't come back"
+    end
+
+    should "give a retired unit's own reason when its type came from a structure withdrawn later in another request" do
+      teal = SecureRandom.uuid_v7
+      lab = create_unit("Lab", @tribe)
+      declare_group(lab)
+      sub = create_unit("Sub", @group, parent_id: lab)
+      as_tenant do
+        @admin.declare_structure(sub, levels: [ { level_id: teal, name: "Teal", parent_level_ids: [], top: true } ],
+                                      conversion: {}, effective_on: @start)
+      end
+      reef = create_unit("Reef", teal, parent_id: sub)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.withdraw_structure(lab, conversion: { @group => @squad }, effective_on: @retired_on)
+        planned.retire_unit(reef, effective_on: @retired_on)
+        @admin.withdraw_structure(sub, conversion: {}, effective_on: @today)
+      end
+
+      assert_refused_whole "plan-apply", "Reef's unit type has been removed, so Reef can't come back"
+    end
+
     should "refuse a retirement whose request then withdrew the structure above it, naming the withdrawal" do
       lab = create_unit("Lab", @tribe)
       declare_group(lab)

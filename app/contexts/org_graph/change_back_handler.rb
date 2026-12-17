@@ -327,10 +327,7 @@ class OrgGraph::ChangeBackHandler
     retirements.sort_by { depth(unit_for(it.unit_id)) }.each do |retirement|
       next unless unit_for(retirement.unit_id)&.held_by_espalia?
 
-      failing = reshaped.find do
-        it.subject == "structure" && beneath?(unit_for(retirement.unit_id), it.unit_id) &&
-          (it.effective_on > retirement.effective_on || outside?(trial, retirement.unit_id, it))
-      end
+      failing = reshaped.find { it.subject == "structure" && holds_back?(trial, retirement, it) }
       trial.change_retirement_back(retirement.unit_id, effective_on: retirement.effective_on.to_s,
                                                        changed_back_id: retirement.event_id, **structure_back(retirement, entries))
     end
@@ -354,15 +351,17 @@ class OrgGraph::ChangeBackHandler
     raise NOT_NOW
   end
 
-  # Whether the unit's type falls outside the structure the change left over it, so that change is what holds it back.
-  def outside?(trial, unit_id, structure)
-    governing = trial.structure_in_force(unit_id)
-    over = if trial.declared_structures.key?(structure.unit_id)
-      governing == structure.unit_id
-    else
-      governing.nil? || beneath?(unit_for(structure.unit_id), governing)
-    end
-    over && !(governing ? trial.declared_structures[governing] : trial.taxonomy).kind(trial.unit(unit_id).level_id)
+  # Whether the structure's change keeps the retired unit from coming back on its date: the nearest structure above it,
+  # changed later. One dated by then came before the retirement, which a change above can't follow on the same day.
+  def holds_back?(trial, retirement, structure)
+    structure.effective_on > retirement.effective_on && nearest_structure?(trial, retirement.unit_id, structure.unit_id)
+  end
+
+  def nearest_structure?(trial, unit_id, structure_unit_id)
+    declared = trial.declared_structures
+    above = trial.unit(unit_id)&.parent_id
+    above = trial.unit(above)&.parent_id until above.nil? || above == structure_unit_id || declared.key?(above)
+    above == structure_unit_id
   end
 
   # Whether the structure's change is what the entry's own change back rests on: the structure itself, or a
