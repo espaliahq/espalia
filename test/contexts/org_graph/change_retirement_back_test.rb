@@ -1908,6 +1908,36 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal @squad, structure.unit(bench).level_id
     end
 
+    should "leave a move's type changes to the move when it joins a structure declared earlier in the request" do
+      crew = SecureRandom.uuid_v7
+      lab = create_unit("Lab", @tribe)
+      bench = create_unit("Bench", @squad, parent_id: lab)
+      far = create_unit("Far", @tribe)
+      desk = create_unit("Desk", @squad, parent_id: far)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.declare_structure(lab, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                       conversion: { @squad => crew }, effective_on: @retired_on)
+        planned.move_unit(desk, lab, effective_on: @retired_on, conversion: { @squad => crew })
+        planned.retire_unit(@checkout, effective_on: @retired_on)
+      end
+      written = structure_events.to_a.size
+
+      credited = as_tenant do
+        entries = OrgUnitActivity.caused_by("plan-apply").to_a
+        declaration = entries.find { it.subject == "structure" }
+        OrgGraph::ChangeBackHandler.new(actor: @admin_context).send(:structure_kinds, declaration, entries).map(&:unit_id)
+      end
+      assert_equal [ bench ], credited
+
+      refusal = as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
+      assert_equal "Moving Desk into another structure came in the same change and can't be changed back, so neither can the retirement", refusal
+      assert_raises(RuntimeError, match: refusal) do
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply") }
+      end
+      assert_equal written, structure_events.to_a.size
+    end
+
     should "give a retired unit's own reason when a nearer structure changed later in another request" do
       crew, other = Array.new(2) { SecureRandom.uuid_v7 }
       as_tenant { @system.set_kind_parents(@tribe, parent_ids: [ @department ], top: true, effective_on: @start) }
