@@ -215,6 +215,110 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "a linked login moving off an address a leaver holds in another tenant" do
+    setup do
+      @tenant = create(:tenant)
+      @left = create(:tenant)
+      @person = in_tenant { create(:person, tenant: @tenant, email: OLD) }
+      @login = create(:user, email: OLD, password: PASSWORD)
+      member(@login, person: @person)
+      ActsAsTenant.with_tenant(@left) { create(:person, tenant: @left, email: OLD, status: "inactive") }
+      @refused = ActsAsTenant.with_tenant(@left) { create(:tenant_user, tenant: @left, user: @login, person: nil, role: "admin") }
+    end
+
+    should "end its membership with no person there, so the move doesn't admit it again" do
+      in_tenant { @person.update!(email: NEW) }
+
+      assert_equal NEW, @login.reload.email
+      assert_not_nil TenantUser.unscoped.find(@refused.id).forgotten_at
+      assert_not @login.admitted_to?(@left)
+      assert @login.admitted_to?(@tenant)
+    end
+
+    should "record that the tenant it left has no admin when it was the only one" do
+      ActsAsTenant.with_tenant(@left) { create(:tenant_user, tenant: @left, user: create(:user), person: create(:person, tenant: @left)) }
+
+      in_tenant { @person.update!(email: NEW) }
+
+      assert ActsAsTenant.with_tenant(@left) { HrisSyncIssue.exists?(kind: "no_admin") }
+    end
+
+    should "leave a membership with no person alone where no leaver holds the old address" do
+      invited = create(:tenant)
+      membership = ActsAsTenant.with_tenant(invited) { create(:tenant_user, tenant: invited, user: @login, person: nil) }
+
+      in_tenant { @person.update!(email: NEW) }
+
+      assert_nil TenantUser.unscoped.find(membership.id).forgotten_at
+      assert @login.reload.admitted_to?(invited)
+    end
+
+    should "end a member's membership there the same way" do
+      @refused.update_columns(role: "member")
+
+      in_tenant { @person.update!(email: NEW) }
+
+      assert_not_nil TenantUser.unscoped.find(@refused.id).forgotten_at
+      assert_not @login.reload.admitted_to?(@left)
+    end
+
+    should "give the login no way into the tenant it left, and no person there, once it signs in at the new address" do
+      in_tenant { @person.update!(email: NEW) }
+      @login.reload.update!(password: PASSWORD, password_confirmation: PASSWORD)
+
+      assert_no_difference -> { Person.unscoped.where(tenant: @left).count } do
+        post user_session_path, params: { user: { email: NEW, password: PASSWORD } }
+        post users_tenant_switch_path, params: { tenant_id: @left.id }
+        get root_path
+      end
+      assert_not @login.admitted_to?(@left)
+      assert_nil TenantUser.unscoped.find(@refused.id).user_id
+    end
+
+    should "end it when the address repair moves the login" do
+      in_tenant { @person.update_columns(email: NEW) }
+
+      assert_equal :followed, LoginAddressRepair.new(write: true).call([ @login.id ]).sole.outcome
+
+      assert_equal NEW, @login.reload.email
+      assert_not_nil TenantUser.unscoped.find(@refused.id).forgotten_at
+      assert_not @login.admitted_to?(@left)
+    end
+
+    should "end it when the address repair clears the login" do
+      @refused.update_columns(role: "member")
+      create(:user, email: NEW)
+      in_tenant { @person.update_columns(email: NEW) }
+
+      assert_equal :cleared, LoginAddressRepair.new(write: true).call([ @login.id ]).sole.outcome
+
+      assert_not_nil TenantUser.unscoped.find(@refused.id).forgotten_at
+      assert_not @login.reload.admitted_to?(@left)
+    end
+
+    should "end nothing there when the login can't move" do
+      create(:user, email: NEW)
+
+      in_tenant { @person.update!(email: NEW) }
+
+      assert_equal OLD, @login.reload.email
+      assert_nil TenantUser.unscoped.find(@refused.id).forgotten_at
+      assert_not @login.admitted_to?(@left)
+    end
+
+    should "leave a membership linked to the leaver alone, and the login where it is" do
+      leaver = ActsAsTenant.with_tenant(@left) { Person.find_by!(email: OLD) }
+      @refused.update_columns(person_id: leaver.id)
+
+      in_tenant { @person.update!(email: NEW) }
+
+      assert_equal OLD, @login.reload.email
+      assert_equal leaver.id, @refused.reload.person_id
+      assert_nil @refused.forgotten_at
+      assert_not @login.admitted_to?(@left)
+    end
+  end
+
   context "the HiBob sync in a tenant the Org Graph projects" do
     setup do
       @tenant = create(:tenant, :with_hibob_config)
