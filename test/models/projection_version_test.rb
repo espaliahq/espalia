@@ -627,6 +627,29 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       assert free?
     end
 
+    should "let go on the connection it started on when the thread's connection changes mid-hold" do
+      pool = ActiveRecord::Base.connection_pool
+      first = ActiveRecord::Base.connection
+      second = pool.checkout
+      locks = ->(adapter) { ProjectionVersion.send(:session_locks, adapter) }
+      locks.call(second).held = 1
+      switched = false
+
+      reports = capture_error_reports(ProjectionVersion::LockLost) do
+        ProjectionVersion.stub(:connection, -> { switched ? second : first }) do
+          ProjectionVersion.with_operation_lock("some/projection") { switched = true }
+        end
+      end
+
+      assert_empty reports, "the unlock ran on the thread's new connection"
+      assert free?
+      assert_equal [ 0, 0 ], [ locks.call(first).held, locks.call(first).running ]
+      assert_equal 1, locks.call(second).held, "the release counted on the thread's new connection"
+    ensure
+      locks&.call(second)&.held = 0
+      pool.checkin(second) if second
+    end
+
     should "count a hold as running until its block ends, raising or not, nested or not" do
       running = -> { ProjectionVersion.send(:session_locks).running }
 
@@ -691,8 +714,8 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
 
   private
 
-  # Loses the thread's connection inside the guard's block, so its ensure
-  # finds none to check out.
+  # Loses the guard's connection inside its block, so its unlock finds it
+  # gone and the thread has no other to check out.
   def assert_caller_failure_survives_lost_connection(keys, shared: true, &guard)
     gone = false
     checkout = lambda do
@@ -700,17 +723,25 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
 
       @connection
     end
+    original = @connection.method(:select_value)
+    query = lambda do |*args, **kwargs|
+      raise ActiveRecord::ConnectionNotEstablished, "the connection is gone" if gone
+
+      original.call(*args, **kwargs)
+    end
 
     begin
       reports = capture_error_reports(ActiveRecord::ConnectionNotEstablished) do
         ProjectionVersion.stub(:connection, checkout) do
-          error = assert_raises(RuntimeError) do
-            guard.call do
-              gone = true
-              raise "the caller's failure"
+          @connection.stub(:select_value, query) do
+            error = assert_raises(RuntimeError) do
+              guard.call do
+                gone = true
+                raise "the caller's failure"
+              end
             end
+            assert_equal "the caller's failure", error.message
           end
-          assert_equal "the caller's failure", error.message
         end
       end
     ensure
