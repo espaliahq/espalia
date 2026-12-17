@@ -4,6 +4,7 @@
 # config.x.log_error_messages is on, and the project's own frames (db/, bin/ and script/ as well as those Rails'
 # cleaner keeps), or the frame that raised it when there are none. Rake still exits non-zero.
 # Lives under lib/tasks, which Zeitwerk ignores, because the Rakefile loads it before Rails has initialised.
+# The Rakefile requires config/application first, which sets Rails.root, so project frames always have a root.
 module RakeErrorLines
   # @param ex [Exception]
   # @return [void]
