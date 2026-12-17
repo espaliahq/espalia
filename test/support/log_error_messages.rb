@@ -12,4 +12,16 @@ module LogErrorMessages
   ensure
     Rails.configuration.x.log_error_messages = original
   end
+
+  # @yield with the switch on and Rails.logger writing to a buffer
+  # @return [Array<String>] the [error_report] lines the block logged
+  def error_report_lines
+    original = Rails.logger
+    log = StringIO.new
+    Rails.logger = ActiveSupport::Logger.new(log)
+    with_log_error_messages(true) { yield }
+    log.string.lines.grep(/\[error_report\]/)
+  ensure
+    Rails.logger = original
+  end
 end

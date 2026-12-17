@@ -141,9 +141,8 @@ class OrgGraph::PersonAggregate
   def leave_when_absent(provider:, effective_on:)
     return unless recorded? && !left?
 
-    left_on = normalize_date(effective_on, :effective_on)
-    left_on = @started_on if @employment_status == "employed" && @started_on && left_on && left_on < @started_on
-    leave(provider:, effective_on: left_on)
+    effective_on = normalize_date(effective_on, :effective_on)
+    leave(provider:, effective_on: no_earlier_than_start(effective_on, effective_on))
   end
 
   # Records that a leaver's identifiers have been erased. After it, the
@@ -411,7 +410,11 @@ class OrgGraph::PersonAggregate
   # that gives the status without a status-change date. One that matches
   # writes nothing, so a repeat sync never moves the date of the last change.
   # A join is effective on the start date and a leaving on the termination
-  # date when the provider holds them, else on `effective_on`. A return is
+  # date when the provider holds them, else on `effective_on`. An employed
+  # person whose leaving falls before their start date leaves on the later of
+  # that start date and `effective_on`, as nobody leaves before they start
+  # and a start date already behind it never backdates a leaving; later syncs
+  # holding that date leave it be. A return is
   # effective on the start date only when it falls after the leaving, since
   # a returner's provider may still hold the first start. A leaver whose
   # termination date arrives or changes gets a PersonLeft on that date. A
@@ -428,13 +431,15 @@ class OrgGraph::PersonAggregate
     raise "This person has been forgotten" if forgotten?
 
     if employment_status == @employment_status
-      correct_leaving_date(left_on, provider) if left? && left_on.present?
+      correct_leaving_date(left_on, provider) if left? && left_on.present? && !before_start?(left_on)
       return
     end
 
     case employment_status
     when "pending" then nil
-    when "left" then leave(provider:, effective_on: left_on.presence || effective_on)
+    when "left"
+      effective_on = normalize_date(effective_on, :effective_on)
+      leave(provider:, effective_on: no_earlier_than_start(normalize_date(left_on, :left_on) || effective_on, effective_on))
     when "employed"
       if @employment_status == "pending"
         return if started_on.blank? && @started_on && @started_on > normalize_date(effective_on, :effective_on)
@@ -544,6 +549,16 @@ class OrgGraph::PersonAggregate
     started_on = normalize_date(started_on, :started_on)
     started_on if started_on && @left_on && started_on > @left_on
   end
+
+  # The leaving date for someone employed, moved up when their start has since
+  # moved past it: to the start, or to the sync's date once the start is behind it.
+  def no_earlier_than_start(left_on, effective_on)
+    return left_on unless @employment_status == "employed" && @started_on && left_on < @started_on
+
+    [ @started_on, effective_on ].max
+  end
+
+  def before_start?(left_on) = started? && @started_on && normalize_date(left_on, :left_on) < @started_on
 
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)
