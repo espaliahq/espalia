@@ -242,7 +242,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
 
       within("section[aria-labelledby='#{Views::Tenant::OrgGraph::RetiredRoots::ID}']") { click_link "Legacy Ops" }
 
-      assert_selector "a[aria-current='page']", text: "Legacy Ops"
+      assert_selector SIDEBAR, visible: true, text: "Retired 1 Feb"
       screenshot("retired_top_level_unit_phone")
       assert_no_sideways_overflow
     end

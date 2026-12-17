@@ -47,7 +47,7 @@ class Tenant::OrgRetiredUnitsControllerTest < ActionDispatch::IntegrationTest
       get tenant_org_graph_path(from: "2026-01-15")
 
       assert_select "section[aria-labelledby='#{Views::Tenant::OrgGraph::RetiredRoots::ID}']" do
-        assert_select "a[href='#{tenant_org_retired_unit_path(legacy, from: '2026-01-15', by: 'effective')}']", text: /Legacy Ops\s*Retired 1 Feb/
+        assert_select "a[href='#{tenant_org_retired_unit_path(legacy, sidebar: 'open', from: '2026-01-15', by: 'effective')}']", text: /Legacy Ops\s*Retired 1 Feb/
         assert_select "a", count: 1
       end
     end

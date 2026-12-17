@@ -30,7 +30,7 @@ class Views::Tenant::OrgGraph::RetiredRoots < Views::Base
     open = unit.id == @open_id
     li do
       a(
-        href: tenant_org_retired_unit_path(unit.id, **compared),
+        href: tenant_org_retired_unit_path(unit.id, Views::Tenant::OrgGraph::ShowView::SIDEBAR_URL_KEY => "open", **compared),
         class: [ "block rounded-md px-2 py-1.5 text-sm", open ? "bg-neutral-muted font-semibold text-default" : "text-default hover:bg-default-hover" ],
         aria: { current: open ? "page" : nil }
       ) do
