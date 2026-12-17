@@ -16,8 +16,9 @@ module RakeErrorLines
   def display_exception_backtrace(ex)
     return super if options.backtrace
 
-    frames = Rails.backtrace_cleaner.clean(ex.backtrace).presence || ex.backtrace.first(1)
-    trace frames.join("\n")
+    backtrace = Array(ex.backtrace)
+    frames = Rails.backtrace_cleaner.clean(backtrace).presence || backtrace.first(1)
+    trace frames.join("\n") if frames.any?
   end
 
   private
