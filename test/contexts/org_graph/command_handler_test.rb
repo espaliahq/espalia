@@ -181,6 +181,34 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_equal [ OrgGraph::Events::PersonLeft, "2026-11-01" ], [ leaving.class, leaving.data[:effective_on] ]
     end
 
+    should "leave someone employed on the start date the same sync moves past the leaving date" do
+      @handler.sync_person(@person_id, **PROVENANCE, employment_status: "employed", started_on: "2025-06-01")
+      @handler.sync_person(@person_id, **PROVENANCE, employment_status: "pending", started_on: "2026-12-01")
+
+      assert_equal 2, @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", started_on: "2026-12-10", left_on: "2026-11-15")
+      assert_equal [ [ OrgGraph::Events::StartDateChanged, "2026-12-10" ], [ OrgGraph::Events::PersonLeft, "2026-12-10" ] ],
+        stream_events.last(2).map { |e| [ e.class, e.data[:effective_on] ] }
+    end
+
+    should "leave someone employed on their held start date when the provider withholds it and dates the leaving before it" do
+      @handler.sync_person(@person_id, **PROVENANCE, employment_status: "employed", started_on: "2025-06-01")
+      @handler.sync_person(@person_id, **PROVENANCE, employment_status: "pending", started_on: "2026-12-01")
+
+      assert_equal 1, @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", left_on: "2026-11-15")
+      assert_equal [ OrgGraph::Events::PersonLeft, "2026-12-01" ], [ stream_events.last.class, stream_events.last.data[:effective_on] ]
+    end
+
+    should "leave someone employed on the sync's date when the provider dates the leaving before a start already behind it" do
+      other = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-2").id
+      [ @person_id, other ].each { @handler.sync_person(it, **PROVENANCE, employment_status: "employed", started_on: "2023-01-15") }
+
+      @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", left_on: "2022-12-31")
+      @handler.sync_person(other, **PROVENANCE, employment_status: "left", started_on: "2023-01-15", left_on: "2022-12-31")
+
+      leavings = [ @person_id, other ].map { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(it)).last }
+      assert_equal [ [ OrgGraph::Events::PersonLeft, "2026-11-01" ] ] * 2, leavings.map { [ it.class, it.data[:effective_on] ] }
+    end
+
     should "not compare a leaver's facts or start date while their rehire is pending" do
       @handler.sync_person(@person_id, **PROVENANCE, employment_status: "employed", title: "Engineer")
       @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left")
