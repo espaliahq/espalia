@@ -203,7 +203,8 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
           assert_select "*", text: /They lose sign-in and MCP access, are withdrawn from cycles and unassigned from frameworks, and their team memberships end\./
           assert_select "*", text: /If the HRIS later shows them employed, they come back without their teams\. They rejoin an open cycle only in the framework their job title maps to\./
           assert_select "form[action='#{tenant_hris_leavings_confirmation_path}'][method=post]"
-          { hold_id: @hold.id, would_leave: 7, employed: 40, missing: 4, inactive: 3, first_seen_on: "2026-12-01" }.each do |key, value|
+          { hold_id: @hold.id, would_leave: 7, employed: 40, missing: 4, inactive: 3, first_seen_on: "2026-12-01",
+            held_version: @hold.held_version }.each do |key, value|
             assert_select "input[type=hidden][name='hris_leavings_confirmation[#{key}]'][value='#{value}']"
           end
           assert_select "button[type=submit]", text: "Mark 7 people as left"

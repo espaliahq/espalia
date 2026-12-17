@@ -3,7 +3,7 @@
 # The HRIS page's confirmation that one held sync may mark its people as
 # left, through the same Operation as the MCP tool.
 class Tenant::HrisLeavingsConfirmationsController < ApplicationController
-  FIELDS = %i[hold_id would_leave employed missing inactive first_seen_on].freeze
+  FIELDS = %i[hold_id would_leave employed missing inactive first_seen_on held_version].freeze
 
   # POST /tenant/integrations/hris/leavings_confirmation
   def create
@@ -24,7 +24,8 @@ class Tenant::HrisLeavingsConfirmationsController < ApplicationController
   def confirm_params
     form = params.expect(hris_leavings_confirmation: FIELDS)
     counts = HrisSyncIssue::HELD_COUNTS.to_h { [ :"confirm_#{it}", Integer(form[it], 10, exception: false) ] }
-    { hold_id: form[:hold_id].to_s, confirm_first_seen_on: form[:first_seen_on].to_s, **counts }
+    { hold_id: form[:hold_id].to_s, confirm_first_seen_on: form[:first_seen_on].to_s,
+      confirm_held_version: form[:held_version].to_s, **counts }
   end
 
   # The Operation confirmed only a hold whose count matched, so the form's count is the hold's.

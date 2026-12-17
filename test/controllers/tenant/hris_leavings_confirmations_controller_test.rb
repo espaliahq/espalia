@@ -20,11 +20,26 @@ class Tenant::HrisLeavingsConfirmationsControllerTest < ActionDispatch::Integrat
     end
   end
 
-  def confirm(overrides = {})
+  def confirm(without: nil, **overrides)
     post tenant_hris_leavings_confirmation_path, params: {
       hris_leavings_confirmation: { hold_id: @hold.id, would_leave: "7", employed: "40", missing: "4", inactive: "3",
-                                    first_seen_on: "2026-12-01" }.merge(overrides)
+                                    first_seen_on: "2026-12-01", held_version: @hold.held_version }.merge(overrides).except(without)
     }
+  end
+
+  def assert_changed
+    assert_redirected_to tenant_integration_path("hris")
+    assert_equal "Nothing was confirmed: The hold has changed since you read it: read it again and confirm what it now shows.",
+                 flash[:alert]
+    assert_empty confirmations
+    assert_no_enqueued_jobs only: HrisSyncJob
+  end
+
+  def hold_again(people_digest:, on:, tenant: @tenant)
+    ActsAsTenant.with_tenant(tenant) do
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                         people_digest:, today: on)
+    end
   end
 
   def confirmations = ActsAsTenant.without_tenant { HrisLeavingsConfirmation.where(tenant: @tenant).to_a }
@@ -122,6 +137,45 @@ class Tenant::HrisLeavingsConfirmationsControllerTest < ActionDispatch::Integrat
     assert_response :see_other
     assert_equal "Nothing was confirmed: #{Operations::Integrations::ConfirmHrisLeavings::CHANGED}.", flash[:alert]
     assert_empty confirmations
+  end
+
+  should "refuse the same counts over another set of people, recorded since the page was read" do
+    sign_in @admin_user
+    read = @hold.held_version
+    hold_again(people_digest: "f" * 64, on: Date.new(2026, 12, 2))
+
+    confirm(held_version: read)
+
+    assert_changed
+  end
+
+  should "accept the page's version after a later sync records the same people again" do
+    sign_in @admin_user
+    read = @hold.held_version
+    hold_again(people_digest: "e" * 64, on: Date.new(2026, 12, 3))
+
+    assert_enqueued_with(job: HrisSyncJob) { confirm(held_version: read) }
+
+    assert_equal 1, confirmations.size
+  end
+
+  should "refuse the version of another tenant's hold over the same people and counts" do
+    sign_in @admin_user
+    elsewhere = hold_again(people_digest: "e" * 64, on: Date.new(2026, 12, 1), tenant: create(:tenant))
+
+    confirm(held_version: elsewhere.held_version)
+
+    assert_changed
+  end
+
+  should "refuse a form with no version, or a blank one" do
+    sign_in @admin_user
+
+    confirm(without: :held_version)
+    assert_changed
+
+    confirm(held_version: "")
+    assert_changed
   end
 
   should "refuse a form with a count missing, rather than read it as zero" do

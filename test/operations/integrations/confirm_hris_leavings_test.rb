@@ -20,12 +20,12 @@ class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCas
     end
   end
 
-  def call(tenant_user: @admin, user: tenant_user&.user, **params)
+  def call(tenant_user: @admin, user: tenant_user&.user, without: nil, **params)
     ActsAsTenant.with_tenant(@tenant) do
       Operations::Integrations::ConfirmHrisLeavings.call(
         context: AuthorizationContext.new(user:, tenant_user:, person: tenant_user&.person),
         params: { hold_id: @hold.id, confirm_would_leave: 7, confirm_employed: 40, confirm_missing: 4, confirm_inactive: 3,
-                  confirm_first_seen_on: "2026-12-01" }.merge(params)
+                  confirm_first_seen_on: "2026-12-01", confirm_held_version: @hold.held_version }.merge(params).except(without)
       )
     end
   end
@@ -173,6 +173,44 @@ class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCas
 
   should "refuse a hold id that is not the hold's" do
     assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(hold_id: SecureRandom.uuid_v7) }
+  end
+
+  should "refuse the same counts over another set of people, recorded since the admin read the hold" do
+    read = @hold.held_version
+    ActsAsTenant.with_tenant(@tenant) do
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                         people_digest: "f" * 64, today: Date.new(2026, 12, 2))
+    end
+
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(confirm_held_version: read) }
+  end
+
+  should "accept the version the admin read after a later sync records the same people again" do
+    read = @hold.held_version
+    again = ActsAsTenant.with_tenant(@tenant) do
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                         people_digest: DIGEST, today: Date.new(2026, 12, 3))
+    end
+
+    assert_equal [ @hold.id, Date.new(2026, 12, 3), read ], [ again.id, again.last_seen_on, again.held_version ]
+    assert_equal "queued", call(confirm_held_version: read)[:sync]
+  end
+
+  should "refuse the version of another tenant's hold over the same people and counts" do
+    other = create(:tenant)
+    elsewhere = ActsAsTenant.with_tenant(other) do
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                         people_digest: DIGEST, today: Date.new(2026, 12, 1))
+    end
+
+    assert_not_equal @hold.held_version, elsewhere.held_version
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(confirm_held_version: elsewhere.held_version) }
+  end
+
+  should "refuse a call with no version, or a blank one, in the words a wrong version gets" do
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(without: :confirm_held_version) }
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(confirm_held_version: "") }
+    assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(confirm_held_version: @hold.held_version.chop) }
   end
 
   should "never lock or confirm another tenant's hold" do

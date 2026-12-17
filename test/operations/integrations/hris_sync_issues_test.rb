@@ -70,7 +70,7 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
 
       assert_equal({ hold_id: issue.id, would_leave: 7, missing: 4, inactive: 3, employed: 40, provider: "hibob",
                      first_seen_on: "2026-12-01", last_seen_on: "2026-12-01", message: issue.leavings_held_message,
-                     confirmable: true, confirmation: nil },
+                     confirmable: true, held_version: issue.held_version, confirmation: nil },
                    call[:leavings_held])
       assert_not_includes call.to_json, "f" * 64
       assert_equal [ "in_structure" ], call[:issues].map { it[:kind] }
@@ -99,6 +99,7 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
       end
 
       assert_equal false, call[:leavings_held][:confirmable]
+      assert_nil call[:leavings_held][:held_version]
     end
 
     should "mark a hold recorded with no people digest as one no admin can confirm" do
@@ -107,6 +108,7 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
       end
 
       assert_equal false, call[:leavings_held][:confirmable]
+      assert_nil call[:leavings_held][:held_version]
     end
 
     context "with a confirmation" do

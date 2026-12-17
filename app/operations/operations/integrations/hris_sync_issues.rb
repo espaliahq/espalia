@@ -26,7 +26,9 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "that runs during an Org Graph rebuild can leave it in place. It holds the counts alone " \
               "(would_leave, missing, inactive, employed), with no one's name. It also holds first_seen_on, " \
               "the day a sync first held, last_seen_on, the last day a sync held, and a message for the " \
-              "admin. hold_id names the hold, for integrations_confirm_hris_leavings. " \
+              "admin. hold_id names the hold, and held_version is an opaque token for the people it counts, " \
+              "which names no one; integrations_confirm_hris_leavings takes both, and refuses a held_version " \
+              "that no longer matches the hold. held_version is null when confirmable is false. " \
               "confirmable is false when the HRIS returned nobody, when the hold was recorded before it " \
               "could be confirmed, or when a confirmed sync let it through and couldn't write all its " \
               "leavings. No admin can let such a hold through; in the last two cases the next sync " \
@@ -86,6 +88,7 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
       last_seen_on: issue.last_seen_on.iso8601,
       message: issue.leavings_held_message,
       confirmable: issue.confirmable?,
+      held_version: (issue.held_version if issue.confirmable?),
       confirmation: HrisLeavingsConfirmation.pending_for(issue)&.then { confirmation_payload(it) }
     )
   end

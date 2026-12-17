@@ -220,7 +220,7 @@ class Views::Integrations::HrisView < Views::Base
 
   # What binds the confirmation to the hold the admin read.
   def confirm_leavings_values
-    { hold_id: @leavings_held.id, first_seen_on: @leavings_held.first_seen_on.iso8601,
+    { hold_id: @leavings_held.id, first_seen_on: @leavings_held.first_seen_on.iso8601, held_version: @leavings_held.held_version,
       **@leavings_held.counts.slice(*HrisSyncIssue::HELD_COUNTS) }
   end
 

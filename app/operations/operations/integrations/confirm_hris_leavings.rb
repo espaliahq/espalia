@@ -2,16 +2,17 @@
 
 # An admin's word that the HRIS sync the absence brake held may mark its
 # people as left, once ({HrisLeavingsConfirmation}). It binds to the hold the
-# admin read, by its id, its four counts and the day it was first held, so a
-# hold whose counts have changed since is refused. A hold cleared and held
-# again is a new row, with a new id and first day.
+# admin read, by its id, its four counts, the day it was first held and the
+# version of the people it counts ({HrisSyncIssue#held_version}), so a hold
+# whose counts or people have changed since is refused. A hold cleared and
+# held again is a new row, with a new id and first day.
 #
 # Approval is :in_app: the leavings end sign-in and memberships, so an agent
 # cannot let them through on a hold nobody read. An admin of this
 # organisation may give it, from the HRIS page or through MCP. A platform
 # admin may give it from the HRIS page, which they reach without a membership.
 class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
-  CHANGED = "The hold has changed since you read it: read it again"
+  CHANGED = "The hold has changed since you read it: read it again and confirm what it now shows"
   NOTHING_HELD = "No HRIS sync is held, so there is nothing to let through"
   RETURNED_NOBODY = "The HRIS returned nobody, so no leaving can be let through: check the HRIS connection"
   NOT_CONFIGURED = "The HRIS sync is not configured"
@@ -22,9 +23,11 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
 
   description "Let the leavings one held HRIS sync would write through the absence brake, once. Read " \
               "integrations_hris_sync_issues first. Pass its leavings_held hold_id, would_leave, employed, " \
-              "missing, inactive and first_seen_on. A hold whose counts or first day have changed since " \
-              "is refused, as is one the HRIS returned nobody for, one recorded before it could be " \
-              "confirmed, or one whose confirmed sync couldn't write all its leavings, until the next sync " \
+              "missing, inactive and first_seen_on, and its held_version as confirm_held_version. The call " \
+              "must carry the held_version the read returned. A hold whose counts, first day or people have " \
+              "changed since, or a call with no held_version, is refused with \"#{CHANGED}\". So is one the " \
+              "HRIS returned nobody for, one recorded before it could be confirmed, or one whose confirmed " \
+              "sync couldn't write all its leavings, until the next sync " \
               "records it again. The next sync marks those people as left if the HRIS still shows the same people: " \
               "they lose sign-in and MCP access, are withdrawn from cycles and unassigned from frameworks, " \
               "and their team memberships end. If the HRIS later shows them employed, they come back without " \
@@ -40,6 +43,8 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
   parameter :confirm_missing, Integer, required: true
   parameter :confirm_inactive, Integer, required: true
   parameter :confirm_first_seen_on, String, required: true, schema: Operations::OrgGraph::DateParameter::DATE_SCHEMA
+  # Optional in the schema, so a call without it is refused in the same words as a wrong one.
+  parameter :confirm_held_version, String
 
   def policy_check
     authorize :integrations, :confirm_hris_leavings?
@@ -73,6 +78,7 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
       raise ParameterError, RETURNED_NOBODY if hold.returned_nobody?
       raise ParameterError, FELL_SHORT if hold.shortfall_of
       raise ParameterError, RECORDED_BEFORE unless hold.confirmable?
+      raise ParameterError, CHANGED unless shows_same_people?(hold)
 
       confirmer = IntegrationsPolicy.hris_leavings_confirmer(context) or raise Pundit::NotAuthorizedError, NOT_AN_ADMIN
       HrisLeavingsConfirmation.confirm!(hold, user_id: context.user.id, as_platform_admin: confirmer.tenant_user.nil?)
@@ -82,6 +88,11 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
   def matches?(hold)
     hold.id == params[:hold_id] && hold.first_seen_on.iso8601 == params[:confirm_first_seen_on] &&
       HrisSyncIssue::HELD_COUNTS.all? { hold.counts[it] == params[:"confirm_#{it}"] }
+  end
+
+  # The counts can match over another set of people, so only the version the read returned proves which set it was.
+  def shows_same_people?(hold)
+    ActiveSupport::SecurityUtils.secure_compare(hold.held_version.to_s, params[:confirm_held_version].to_s)
   end
 
   def confirmation_payload(confirmation)

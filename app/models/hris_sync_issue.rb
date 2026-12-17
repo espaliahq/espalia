@@ -229,6 +229,18 @@ class HrisSyncIssue < ApplicationRecord
   # @return [String, nil]
   def held_people_digest = counts["people_digest"]
 
+  # The token a confirmation must carry back: a keyed hash of this tenant,
+  # this hold and the people it counted. It names no one and can't be turned
+  # back into ids. A sync that records the same people keeps it; a changed set
+  # of people, another hold or another tenant gives another.
+  #
+  # @return [String, nil] nil for a hold recorded with no people digest
+  def held_version
+    digest = held_people_digest.presence or return
+    key = Rails.application.key_generator.generate_key("hris-leavings-held-version")
+    OpenSSL::HMAC.hexdigest("SHA256", key, [ tenant_id, id, digest ].join("\0"))
+  end
+
   # @return [Boolean] whether a leavings_held issue came from a response that held nobody
   def returned_nobody? = counts["returned_nobody"] == true
 
