@@ -91,6 +91,10 @@ class User < ApplicationRecord
   # password digest), an outstanding reset link, the linked Google identity,
   # MCP access tokens and grants, and MCP calls awaiting approval.
   #
+  # A new address ends each membership with no person that the old one, a
+  # leaver's in that tenant, kept refused, so the move can't admit it there
+  # again. Every change of a login's address comes through here.
+  #
   # @param password [String] random unless an operator supplies one
   # @param email [String, nil] a new address, or nil to keep this one
   # @return [void]
@@ -98,10 +102,12 @@ class User < ApplicationRecord
     transaction do
       lock!(CREDENTIALS_LOCK)
       end_mcp_access!
+      refused = email.nil? || email.casecmp?(self.email) ? [] : refused_as_leaver.to_a
       # The account row last, as clearing a unique column would block a code
       # exchange's foreign key check.
       update!(password:, password_confirmation: password, remember_created_at: nil,
               reset_password_token: nil, reset_password_sent_at: nil, provider: nil, uid: nil, **{ email: }.compact)
+      refused.group_by(&:tenant).each { |tenant, memberships| PersonlessMemberships.new(tenant).end_refused!(memberships.map(&:id)) }
     end
   end
 
@@ -452,6 +458,13 @@ class User < ApplicationRecord
   private_class_method :google_email_verified?, :provision_from_person!, :link_provisioned
 
   private
+
+  # `unscoped`: the login's memberships in every tenant, read before its
+  # address changes, as TenantUser::LEAVER_ADDRESS reads the current one.
+  def refused_as_leaver
+    TenantUser.unscoped.includes(:tenant).where(user_id: id, person_id: nil, forgotten_at: nil)
+      .where(Arel.sql(TenantUser::LEAVER_ADDRESS))
+  end
 
   # For a save that skips validation. Holds the source to the list the audit row accepts, before the
   # write, so the row can't fail after the flag is written and leave an outer transaction to commit it.
