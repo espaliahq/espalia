@@ -186,6 +186,12 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
       assert_not unit(@org[:payments]).retired?
     end
 
+    should "refuse someone who can't change the unit before looking up the one it merges into" do
+      assert_raises(OrgGraph::Authorization::Refused) do
+        call(Operations::OrgGraph::MergeUnit, as: @owner, unit_id: @org[:platform], into_unit_id: SecureRandom.uuid_v7)
+      end
+    end
+
     should "merge across structures for an owner of both units who can't change either structure (#521)" do
       group = SecureRandom.uuid_v7
       ActsAsTenant.with_tenant(@tenant) do
