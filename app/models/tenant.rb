@@ -397,7 +397,7 @@ class Tenant < ApplicationRecord
 
     ActsAsTenant.with_tenant(self) do
       OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).claim_facts(OrgGraph::StructureAggregate::HRIS_FACTS, hris_config.provider,
-                                                        effective_on: Date.current)
+                                                        effective_on: today)
     end
   end
 

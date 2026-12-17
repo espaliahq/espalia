@@ -17,18 +17,12 @@ class TenantTodayGuardTest < ActiveSupport::TestCase
   # and #469's last slice empties it.
   PENDING = %w[
     app/contexts/org_graph/forgetting.rb
-    app/controllers/tenant/org_people_controller.rb
-    app/models/pay_band.rb
-    app/models/tenant.rb
-    app/operations/operations/org_graph/confirm_fact.rb
-    app/operations/operations/org_graph/set_fact_provider.rb
     app/queries/org_graph/date_comparison.rb
     app/queries/team_planning/attention.rb
     app/read_models/org_leaver.rb
     app/views/evidence/conversation_chrome.rb
     app/views/tenant/org_graph/activity_sidebar.rb
     app/views/tenant/org_graph/comparison_bar.rb
-    app/views/tenant/org_graph/unit_step.rb
   ].freeze
 
   test "no business date reads the server's clock outside Tenant#today" do
