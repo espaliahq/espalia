@@ -204,7 +204,7 @@ class TenantUserTest < ActiveSupport::TestCase
 
       should "keep the link and report it when recording fails" do
         failing = Object.new
-        def failing.record_person(*, **) = raise("hibob supplies title; change it there")
+        def failing.record_person(*, **) = raise("HiBob supplies title; change it there")
         reported = []
 
         Rails.error.stub(:report, ->(error, **) { reported << error.message }) do
@@ -212,7 +212,7 @@ class TenantUserTest < ActiveSupport::TestCase
         end
 
         assert_equal @existing.id, @tenant_user.reload.person_id
-        assert_equal [ "hibob supplies title; change it there" ], reported
+        assert_equal [ "HiBob supplies title; change it there" ], reported
         assert_empty person_stream(@existing)
       end
 

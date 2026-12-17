@@ -1049,7 +1049,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
     should "report each refused person and finish the rest of the run" do
       people = ActsAsTenant.with_tenant(@tenant) { Person.all.to_a }
-      refused = @result[:errors].select { it[:error] == "espalia supplies title; change it there" }
+      refused = @result[:errors].select { it[:error] == "Espalia supplies title; change it there" }
 
       assert_equal people.map(&:id).sort, refused.pluck(:person_id).sort
       assert_equal @fixture["employees"].size, @result[:created]
