@@ -136,6 +136,18 @@ Use when the rebuild fits comfortably inside the predeploy window (small to medi
 
 **The rebuild is a visible outage window.** Predeploy runs against the production database while the previous release is still serving traffic, and a rebuild starts by truncating the projection's tables. For `person_development/current_assessment` that is every rating, assignment and progress row: for the one to two minutes the replay takes, every assessment in the app reads as empty, then fills back in. Schedule a deploy that rebuilds accordingly, and never leave the variable set — it was once left for four deploys and each one blanked assessments (2026-09-15).
 
+**An event the old release projects after the rebuild escapes it.** `events:projections:rebuild` stamps `projection_versions` as soon as its last tenant's replay ends, but the old release keeps serving, and keeps projecting with its old handlers, until it stops. An event recorded in that gap is projected the old way under the new stamp. Later deploys don't replay it: `events:projections:rebuild_if_stale` skips a projection whose stamp matches `CODE_VERSION`, and `verify` passes. So run the rebuild when nobody is writing the event types the change touches. Once the old release has stopped, count every event the projection handles recorded since the rebuild started. Count them all, not only the types whose handler changed: an old handler can get an unchanged type wrong too, as when it inserts a row without a column the new code fills.
+
+```
+bin/rails runner 'puts Rails.configuration.event_store.read
+  .of_type(Projections::Registry.fetch("<name>").handled_events)
+  .newer_than(<when the rebuild started, in UTC>).count'
+```
+
+Zero means nothing to do. Otherwise rebuild once more on the new release, in a quiet window: `bin/rails "events:projections:rebuild[<name>]"`. That rebuild is an outage window like the first.
+
+**A rebuild that fails part-way leaves some tenants rebuilt.** `events:projections:rebuild` goes a tenant at a time, and `Projections::Replayer.rebuild` commits each tenant on its own, so a failure keeps the tenants already finished on their new rows and the rest on their old. A projection that rebuilds a stream at a time (`Projections::Replayer::EXCEPTIONS`) splits the same way within a tenant. The stamp doesn't move, so `verify` fails. The service that runs the rebuild stays on the old release, but any service that doesn't run it goes live on the new one ([a failed predeploy stops only the service that runs it](#how-the-predeploy-guard-works)). Until the rerun, a reader of the old release sees each finished tenant as the new handlers project it and every other tenant as before. Anything the old release computes from the projection, beyond its rows, still follows the old rules, so the two can disagree on a finished tenant. Both releases project new events meanwhile, each with its own handlers and onto whichever rows the tenant holds: the old handlers onto a finished tenant's new rows, and the new handlers onto an unfinished tenant's old ones. Fix the cause and deploy again: the stamp is still behind, so `rebuild_if_stale` rebuilds every tenant from the start, and the count above runs from that rebuild's start.
+
 #### Recorded: `org_graph/people_columns` resets to where each stream ends, with no bump
 
 No `CODE_VERSION` bump and no `REBUILD_ON_DEPLOY`. The reset folds each recorded person's stream through the handlers' own code and writes the three columns in one statement. Its replay then writes nothing, and a rebuild ends on the same columns as before. The replayer still counts every event it reads, but for this projection the reset writes the columns and the replay writes none of them.

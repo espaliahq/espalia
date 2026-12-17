@@ -44,6 +44,14 @@ class FilterParameterLoggingTest < ActiveSupport::TestCase
                  filtered("role_id" => "id", "name_order" => "last_first", "titles_count" => 2, "body_id" => "id", "nameOrder" => "x"))
   end
 
+  should "keep a feedback draft's token out of the log, in the params and in the request line's address" do
+    assert_equal({ "draft" => "[FILTERED]", "form" => { "draft" => "[FILTERED]" }, "draft_status" => "open" },
+                 filtered("draft" => "tok", "form" => { "draft" => "tok" }, "draft_status" => "open"))
+    # The address is covered for a top-level draft only: ?form[draft]= reaches the query string as "form[draft]".
+    request = ActionDispatch::Request.new(Rack::MockRequest.env_for("/evidence?draft=tok&give=1").merge(Rails.application.env_config))
+    assert_equal "/evidence?draft=[FILTERED]&give=1", request.filtered_path
+  end
+
   should "leave a band's id and other limits readable" do
     assert_equal({ "pay_band_id" => "id", "maximum_rows" => 3 }, filtered("pay_band_id" => "id", "maximum_rows" => 3))
   end

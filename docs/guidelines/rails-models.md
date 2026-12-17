@@ -10,7 +10,7 @@
 - Use `attribute` declarations for strong typing with defaults
 - Use `counter_cache` for belongs_to relationships that need counts
 - Pass models to jobs, not IDs (serialized automatically)
-- Add YARD documentation to all public methods
+- Add YARD documentation to all public methods. A migration is documented by its class comment; `change`, `up` and `down` need no YARD.
 - Use concerns for shared functionality
 - **Slugs must use dashes, not underscores**: `"climate-action"` not `"climate_action"`
 - **UUID v7 primary keys** for all new models
