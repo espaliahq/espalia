@@ -217,12 +217,13 @@ class Hris::BaseAdapter
     true
   end
 
-  # Whether an admin confirmed exactly this hold: the same people, counts and
+  # Whether an admin confirmed this hold: the same people, leaving counts and
   # provider. The attempt is committed before any leaving is written, and the
   # confirmation stays pending until {#apply_confirmed_leavings} settles it,
   # so a run that fails partway can let through fewer leavings, never more.
   # A sync that can't write the Org Graph leaves a matching confirmation for
-  # one that can, but still voids one this hold no longer matches.
+  # one that can, unless its own hold, recorded again, no longer reads as the
+  # confirmed one, and still voids one this hold no longer matches.
   def let_confirmed_leavings_through?(counts, people_digest, missing:, inactive:)
     confirmation = HrisLeavingsConfirmation.transaction do
       taken = HrisLeavingsConfirmation.take_for(hold_id: HrisSyncIssue.leavings_held&.id, provider: provider_name, counts:,
