@@ -118,6 +118,48 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
     end
   end
 
+  context "values carried to a later line in the same method" do
+    should "flag a local assigned a message and logged later" do
+      [ %(def run\n  msg = e.message\n  Rails.logger.error(msg)\nend\n),
+        %(def run\n  line = "x \#{e.full_message}"\n  Rails.logger.warn("failed: \#{line}")\nend\n),
+        %(def run\n  first = e.message\n  second = first\n  warn second\nend\n),
+        %(def run\n  msg = nil\n  msg ||= e.backtrace\n  $stderr.puts msg\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a collection a message was appended to, printed later" do
+      [ %(def run(io)\n  errors = []\n  errors << "x: \#{e.message}"\n  errors.each { |line| io.puts line }\nend\n),
+        %(def run\n  errors = []\n  errors.push(e.message)\n  errors.first(5).each { |line| @io.puts "    \#{line}" }\nend\n),
+        %(def run\n  @errors << e.message\n  @errors.each { Rails.logger.warn(it) }\nend\n),
+        %(def run\n  errors = []\n  errors << e.inspect\n  puts errors\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "accept a carried value's class or size" do
+      [ %(def run\n  msg = e.message\n  Rails.logger.error(msg.class)\nend\n),
+        %(def run\n  errors = []\n  errors << e.message\n  puts "\#{errors.size} skipped"\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "accept a local logged before it carries a message, or in another method" do
+      [ %(def run\n  msg = "starting"\n  Rails.logger.info(msg)\n  msg = e.message\nend\n),
+        %(def one\n  msg = e.message\nend\n\ndef two\n  Rails.logger.info(msg)\nend\n),
+        %(def run\n  copy = first\n  Rails.logger.info(copy)\n  first = e.message\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "accept a local or collection built from classes and ids" do
+      [ %(def run\n  msg = "\#{e.class} tenant=\#{tenant.id}"\n  Rails.logger.warn(msg)\nend\n),
+        %(def run\n  errors = []\n  errors << ErrorReportLog.describe(e)\n  errors.each { |line| @io.puts line }\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+  end
+
   context "console lines that write classes and ids" do
     should "accept an error named through ErrorReportLog.describe or by class" do
       [ %(e = nil\nabort ErrorReportLog.describe(e)\n), %(e = nil\nputs "\#{e.class.name} at \#{ErrorReportLog.location_of(e)}"\n),
