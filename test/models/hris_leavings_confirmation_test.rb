@@ -13,6 +13,12 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
 
   teardown { ActsAsTenant.current_tenant = nil }
 
+  # A hold row as a sync left it, recorded without the sync that would void a
+  # confirmation of another hold.
+  def held(counts)
+    HrisSyncIssue.create!(kind: "leavings_held", provider: "hibob", counts:, first_seen_on: Date.current, last_seen_on: Date.current)
+  end
+
   def take(**changes)
     HrisLeavingsConfirmation.take_for(hold_id: @confirmation.hold_id, provider: "hibob", counts: COUNTS,
                                       people_digest: @confirmation.people_digest, **changes)
@@ -49,7 +55,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
 
   context ".pending_for" do
     setup do
-      @hold = HrisSyncIssue.record_leavings_held(provider: "hibob", **COUNTS.symbolize_keys, people_digest: "d" * 64)
+      @hold = held(COUNTS.merge("people_digest" => "d" * 64))
       @confirmation.update_columns(hold_id: @hold.id)
     end
 
@@ -134,7 +140,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
 
   context "#apply!" do
     setup do
-      @hold = HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 7, inactive: 0, employed: 12)
+      @hold = held(COUNTS)
       @confirmation.update_columns(hold_id: @hold.id)
     end
 
@@ -184,7 +190,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
   context "#fall_short!" do
     setup do
       @written = COUNTS.merge("would_leave" => 5, "missing" => 5)
-      @hold = HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 7, inactive: 0, employed: 12)
+      @hold = held(COUNTS)
       @confirmation.update_columns(hold_id: @hold.id)
       @confirmation.record_attempt!(correlation_id: "run-1")
     end

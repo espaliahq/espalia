@@ -168,16 +168,29 @@ class HrisSyncIssue < ApplicationRecord
     today ||= tenant.today
     counts = { "would_leave" => would_leave, "missing" => missing, "inactive" => inactive, "employed" => employed,
                "people_digest" => people_digest, "returned_nobody" => (true if returned_nobody) }.compact
-    issue = create_or_find_by!(kind: "leavings_held") do
-      it.assign_attributes(provider:, counts:, first_seen_on: today, last_seen_on: today)
+    transaction do
+      issue = create_or_find_by!(kind: "leavings_held") do
+        it.assign_attributes(provider:, counts:, first_seen_on: today, last_seen_on: today)
+      end
+      if issue.previously_new_record?
+        notify_leavings_held(issue)
+      else
+        issue.lock!.update!(provider:, counts:, last_seen_on: today)
+      end
+      void_unanswering_confirmation(issue)
+      issue
     end
-    if issue.previously_new_record?
-      notify_leavings_held(issue)
-    else
-      issue.update!(provider:, counts:, last_seen_on: today)
-    end
-    issue
   end
+
+  # A pending confirmation of the hold as it read before can't be shown, so
+  # no sync may apply it either.
+  def self.void_unanswering_confirmation(issue)
+    pending = HrisLeavingsConfirmation.pending_one
+    return if pending.nil? || pending.answers_hold?(issue)
+
+    HrisLeavingsConfirmation.void_pending!(counts: HrisLeavingsConfirmation.held_counts(issue.counts))
+  end
+  private_class_method :void_unanswering_confirmation
 
   # Tells the admins once the sync has committed. A failed delivery is
   # reported and never fails the sync that recorded the hold.

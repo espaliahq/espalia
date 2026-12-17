@@ -189,6 +189,19 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
   end
 
   context "leavings_held" do
+    should "void a pending confirmation once the hold it confirmed reads other people, and keep one that still answers it" do
+      record_held(people_digest: "d" * 64)
+      kept = HrisLeavingsConfirmation.confirm!(HrisSyncIssue.leavings_held, user_id: create(:user).id).first
+
+      record_held(people_digest: "d" * 64)
+      assert kept.reload.pending?
+
+      record_held(people_digest: "e" * 64)
+      assert_equal [ "voided", { "would_leave" => 7, "missing" => 7, "inactive" => 0, "employed" => 40 } ],
+                   [ kept.reload.outcome, kept.settled_counts ]
+      assert_nil HrisLeavingsConfirmation.pending_one
+    end
+
     should "keep one row for the tenant, by counts alone, with the day it first held" do
       record_held(today: Date.new(2026, 12, 1), would_leave: 6, missing: 4, inactive: 2)
       record_held(today: Date.new(2026, 12, 3))
