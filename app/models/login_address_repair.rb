@@ -100,15 +100,21 @@ class LoginAddressRepair
     leaves_no_admin?(login) ? :last_admin : :cleared
   end
 
+  # The address is written first, then every grants lock is taken in one
+  # tenant-id-ordered pass, the unlinks' and the endings' together.
   def apply(login, outcome, differing)
     if outcome == :followed
       login.replace_credentials!(email: differing.first.person.email.downcase)
     else
+      endings = PersonlessMemberships::Endings.new
+      login.clear_identity!(endings:) if outcome == :cleared
       differing.each do |link|
-        ActsAsTenant.with_tenant(link.tenant) { AccountGrants::CommandHandler.new.unlink_account(link) }
-        login.end_mcp_access!(tenant: link.tenant)
+        endings.add(link.tenant) do
+          ActsAsTenant.with_tenant(link.tenant) { AccountGrants::CommandHandler.new.unlink_account(link) }
+          login.end_mcp_access!(tenant: link.tenant)
+        end
       end
-      login.clear_identity! if outcome == :cleared
+      endings.run!
     end
     HrisSyncIssue.remove_login_rows(user_id: login.id)
   end

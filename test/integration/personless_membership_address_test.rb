@@ -306,22 +306,49 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
       assert_not @login.admitted_to?(@left)
     end
 
-    should "end them in tenant id order, so two moves sharing tenants can't deadlock" do
+    should "write the address before any grants lock, then take them in tenant id order" do
       first = create(:tenant, id: "00000000-0000-7000-8000-000000000001")
-      also_refused = ActsAsTenant.with_tenant(first) do
-        create(:person, tenant: first, email: OLD, status: "inactive")
-        create(:tenant_user, tenant: first, user: @login, person: nil)
-      end
-      ended = []
-      original = PersonlessMemberships.method(:new)
+      also_refused = refused_in(first)
 
-      PersonlessMemberships.stub(:new, ->(tenant) { ended << tenant.id; original.call(tenant) }) do
-        in_tenant { @person.update!(email: NEW) }
-      end
+      order = address_writes_and_grants_locks(first, @left, @tenant) { in_tenant { @person.update!(email: NEW) } }
 
-      assert_equal [ first.id, @left.id ], ended - [ @tenant.id ]
+      assert_equal [ :address, first.id, @left.id ], order
       assert_not_nil TenantUser.unscoped.find(also_refused.id).forgotten_at
       assert_not_nil TenantUser.unscoped.find(@refused.id).forgotten_at
+    end
+
+    should "take the repair's unlink and ending locks together in tenant id order, after the address" do
+      first = create(:tenant, id: "00000000-0000-7000-8000-000000000001")
+      also_refused = refused_in(first)
+      @refused.update_columns(role: "member")
+      create(:user, email: NEW)
+      in_tenant { @person.update_columns(email: NEW) }
+
+      order = address_writes_and_grants_locks(first, @left, @tenant) do
+        assert_equal :cleared, LoginAddressRepair.new(write: true).call([ @login.id ]).sole.outcome
+      end
+
+      assert_equal [ :address, *[ first, @tenant, @left ].map(&:id).sort ], order
+      assert_not_nil TenantUser.unscoped.find(also_refused.id).forgotten_at
+      assert_not_nil TenantUser.unscoped.find(@refused.id).forgotten_at
+    end
+
+    should "catch a leaving committed after the move began but before the tenant's lock" do
+      leaver = ActsAsTenant.with_tenant(@left) { Person.find_by!(email: OLD) }
+      leaver.update_columns(status: "active")
+
+      in_the_pass(-> { leaver.update_columns(status: "inactive") }) { in_tenant { @person.update!(email: NEW) } }
+
+      assert_not_nil TenantUser.unscoped.find(@refused.id).forgotten_at
+    end
+
+    should "leave alone a membership whose leaver returned before the tenant's lock" do
+      leaver = ActsAsTenant.with_tenant(@left) { Person.find_by!(email: OLD) }
+
+      in_the_pass(-> { leaver.update_columns(status: "active") }) { in_tenant { @person.update!(email: NEW) } }
+
+      assert_nil TenantUser.unscoped.find(@refused.id).forgotten_at
+      assert @login.reload.admitted_to?(@left)
     end
 
     should "end nothing when the address it's given is its own" do
@@ -407,6 +434,34 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
     post mcp_server_path, params: { jsonrpc: "2.0", id: 1, method: "initialize" }.to_json,
                           headers: { "Content-Type" => "application/json", "Authorization" => "Bearer #{@token.token}" }
     assert_response :unauthorized
+  end
+
+  def refused_in(tenant)
+    ActsAsTenant.with_tenant(tenant) do
+      create(:person, tenant:, email: OLD, status: "inactive")
+      create(:tenant_user, tenant:, user: @login, person: nil)
+    end
+  end
+
+  # Runs +change+ as the save's endings pass begins, once every address is written.
+  def in_the_pass(change, &)
+    endings = PersonlessMemberships::Endings.new
+    endings.define_singleton_method(:run!) { change.call; super() }
+    PersonlessMemberships::Endings.stub(:new, endings, &)
+  end
+
+  # Each write of a login's address as :address, and each grants lock as its
+  # tenant's id, in order, with repeats of the same lock in a row taken once.
+  def address_writes_and_grants_locks(*tenants, &)
+    keys = tenants.to_h { [ "hashtextextended('#{EventStreamNaming.account_grants_stream(tenant: it)}'", it.id ] }
+    order = []
+    counter = lambda do |*, payload|
+      sql = payload[:sql]
+      step = sql.match?(/\AUPDATE "users" SET .*"email"/) ? :address : keys.find { |key, _| sql.include?(key) }&.last
+      order << step if step && order.last != step
+    end
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record", &)
+    order
   end
 
   def grants_locks(&)

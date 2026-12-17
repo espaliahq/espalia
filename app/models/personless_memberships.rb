@@ -46,17 +46,19 @@ class PersonlessMemberships
     retire(memberships, now) { locked.select { logins.include?(it.id) }.each { close_login(it) } }
   end
 
-  # Ends those of the given memberships here that still have no person. A
-  # login moving off an address a leaver here holds ends them as it moves, so
-  # the move doesn't admit it here again ({User#replace_credentials!}). The
+  # Ends the login's memberships here with no person that a leaver here
+  # holding the address it moved off still refuses, read under the grants
+  # lock, so the move doesn't admit it here again. Run from
+  # {PersonlessMemberships::Endings#run!} once the address is written; the
   # caller must already hold the login's {User::CREDENTIALS_LOCK}.
   #
-  # @param ids [Array<String>] TenantUser ids
+  # @param login_id [String]
+  # @param from [String] the old address
   # @param now [Time]
   # @return [Array<String>] the logins whose membership ended
   # @raise [User::NoTransaction] outside a transaction
-  def end_refused!(ids, now: Time.current)
-    retire(held { TenantUser.unscoped.where(id: ids, tenant_id: @tenant.id, forgotten_at: nil, person_id: nil) }, now)
+  def end_refused!(login_id, from, now: Time.current)
+    retire(held { TenantUser.unscoped.where(tenant_id: @tenant.id, user_id: login_id, forgotten_at: nil, person_id: nil).where(LEAVER_AT, from) }, now)
   end
 
   # A login that is still a member of another tenant, or a global admin,
@@ -74,6 +76,11 @@ class PersonlessMemberships
   end
 
   private
+
+  LEAVER_AT = <<~SQL.squish.freeze
+    EXISTS (SELECT 1 FROM people leaver WHERE leaver.tenant_id = tenant_users.tenant_id
+              AND LOWER(leaver.email) = LOWER(?) AND leaver.status = 'inactive' AND leaver.forgotten_at IS NULL)
+  SQL
 
   def held
     raise User::NoTransaction, "memberships must end inside a transaction" unless TenantUser.connection.current_transaction.joinable?

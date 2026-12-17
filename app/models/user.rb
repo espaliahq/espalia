@@ -91,23 +91,29 @@ class User < ApplicationRecord
   # password digest), an outstanding reset link, the linked Google identity,
   # MCP access tokens and grants, and MCP calls awaiting approval.
   #
-  # A new address ends each membership with no person that the old one, a
-  # leaver's in that tenant, kept refused, so the move can't admit it there
-  # again. Every change of a login's address comes through here.
+  # A new address ends each membership with no person that a leaver holding
+  # the old one in that tenant refused, so the move can't admit it there
+  # again. Every change of a login's address comes through here. A caller that
+  # writes more addresses in the same save passes its own +endings+ and runs
+  # them once it has written them all.
   #
   # @param password [String] random unless an operator supplies one
   # @param email [String, nil] a new address, or nil to keep this one
+  # @param endings [PersonlessMemberships::Endings, nil] the save's endings, run here when nil
   # @return [void]
-  def replace_credentials!(password = SecureRandom.hex(24), email: nil)
+  def replace_credentials!(password = SecureRandom.hex(24), email: nil, endings: nil)
     transaction do
       lock!(CREDENTIALS_LOCK)
       end_mcp_access!
-      refused = email.nil? ? [] : refused_as_leaver.to_a
+      from = self.email
+      candidates = email.nil? ? [] : tenants_with_personless_memberships
       # The account row last, as clearing a unique column would block a code
       # exchange's foreign key check.
       update!(password:, password_confirmation: password, remember_created_at: nil,
               reset_password_token: nil, reset_password_sent_at: nil, provider: nil, uid: nil, **{ email: }.compact)
-      end_refused(refused) if saved_change_to_email?
+      if saved_change_to_email? && candidates.any?
+        (endings || PersonlessMemberships::Endings.new).refused(id, from, candidates).then { it.run! unless endings }
+      end
     end
   end
 
@@ -118,10 +124,11 @@ class User < ApplicationRecord
   # so nothing left on the row identifies the person, and their address can
   # find nothing here. Its login_address issues go with it.
   #
+  # @param endings [PersonlessMemberships::Endings, nil] as {#replace_credentials!} takes it
   # @return [void]
-  def clear_identity!
+  def clear_identity!(endings: nil)
     transaction do
-      replace_credentials!(email: "#{SecureRandom.uuid}@#{CLEARED_EMAIL_DOMAIN}")
+      replace_credentials!(email: "#{SecureRandom.uuid}@#{CLEARED_EMAIL_DOMAIN}", endings:)
       HrisSyncIssue.remove_login_rows(user_id: id)
     end
   end
@@ -459,18 +466,8 @@ class User < ApplicationRecord
 
   private
 
-  # `unscoped`: the login's memberships in every tenant, read before its
-  # address changes, as TenantUser::LEAVER_ADDRESS reads the current one.
-  def refused_as_leaver
-    TenantUser.unscoped.includes(:tenant).where(user_id: id, person_id: nil, forgotten_at: nil)
-      .where(Arel.sql(TenantUser::LEAVER_ADDRESS))
-  end
-
-  # In tenant id order, as each ending takes that tenant's grants lock.
-  def end_refused(memberships)
-    memberships.group_by(&:tenant).sort_by { |tenant, _| tenant.id }.each do |tenant, held|
-      PersonlessMemberships.new(tenant).end_refused!(held.map(&:id))
-    end
+  def tenants_with_personless_memberships
+    Tenant.where(id: TenantUser.unscoped.where(user_id: id, person_id: nil, forgotten_at: nil).select(:tenant_id)).to_a
   end
 
   # For a save that skips validation. Holds the source to the list the audit row accepts, before the
