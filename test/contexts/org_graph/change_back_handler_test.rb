@@ -328,11 +328,11 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
 
     should "say why it would refuse the group, and nothing while every part can change back" do
       cause = latest(@payments).cause_id
-      handler = OrgGraph::ChangeBackHandler.new(actor: SYSTEM)
+      page = -> { OrgGraph::ChangeBackHandler.new(actor: SYSTEM) }
 
-      assert_nil as_tenant { handler.group_refusal(cause) }
+      assert_nil as_tenant { page.call.group_refusal(cause) }
       change_back(latest(@payments))
-      assert_match "Part of this change", as_tenant { handler.group_refusal(cause) }
+      assert_match "Part of this change", as_tenant { page.call.group_refusal(cause) }
     end
 
     should "refuse once one part has been changed back alone, and point to changing back the rest one at a time" do

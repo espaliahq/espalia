@@ -513,7 +513,8 @@ parts. Each says who made it, or which provider supplied it, when it took effect
 the Org Graph learned it, with any plan reference. "Change it back" appears only where it
 would work for the reader: `ChangeBackHandler#refusal` and `#group_refusal` run the same
 rules and the same rights the change-back enforces, without locks or writes, and the entry
-shows the reason instead. A group that touched other units says how many it changes back.
+shows the reason instead. A page checks each whole change once, however many of its parts
+it lists. A group that touched other units says how many it changes back.
 A refusal only the write can find, such as a person who has since left, still comes back
 as a flash. The same feed is `org_graph_activity` over MCP, and `org_graph_change_back` and
 `org_graph_change_back_group` write the inverses.
