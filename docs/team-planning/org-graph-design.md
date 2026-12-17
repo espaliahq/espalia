@@ -676,7 +676,9 @@ Leaving ends every open membership on the leaving date (story 2.5).
 transaction, with the leaving as each end's cause. A membership that changed after a backdated
 leaving ends on the day it changed. A later `PersonLeft` that corrects the date moves each end the
 leaving made to the new date with a `MembershipEndMoved` caused by the correction, never before the
-membership's last change and never past its unit's retirement. An end someone set or changed by hand stays.
+membership's last change. A move to a later date stops at its unit's retirement; a move to an earlier
+date doesn't look at the retirement, so an end can stay past a retirement dated before it. An end
+someone set or changed by hand stays.
 A returner comes back with no membership, and a new person appears with none. No position is
 created for anyone automatically. A leaver who was a unit's only owner leaves it flagged as having
 none, as [Who may change it](#who-may-change-it) describes; leaving writes no ownership event.
