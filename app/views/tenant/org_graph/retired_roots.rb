@@ -43,5 +43,5 @@ class Views::Tenant::OrgGraph::RetiredRoots < Views::Base
     end
   end
 
-  def day(date) = date.year == Date.current.year ? date.strftime("%-d %b") : date.strftime("%-d %b %Y")
+  def day(date) = date.year == Tenant.today.year ? date.strftime("%-d %b") : date.strftime("%-d %b %Y")
 end
