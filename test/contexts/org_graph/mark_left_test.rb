@@ -108,7 +108,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
 
       error = assert_raises(RuntimeError) { mark_left(:brook) }
 
-      assert_equal "hibob supplies employment_status; change it there", error.message
+      assert_equal "HiBob supplies employment_status; change it there", error.message
     end
 
     should "refuse the actor themselves, and a login with no person that carries their address" do
@@ -463,7 +463,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
     should "refuse someone whose status an HRIS supplies" do
       hold_status_in_hibob(:brook)
 
-      assert_raises(RuntimeError, match: /hibob supplies employment_status/) do
+      assert_raises(RuntimeError, match: /HiBob supplies employment_status/) do
         mark_returned_as(@admin, @org[:brook].id, effective_on: Date.current)
       end
     end

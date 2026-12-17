@@ -50,7 +50,7 @@ class Hris::LevelHandover
   # @raise [Refused] when the level is not Espalia's, or the field is unknown or
   #   one a level may not read; raised before any value is read
   def compare(field_id:, matches: {}, resolutions: {})
-    raise Refused, "#{@level.provider} already supplies the #{@level.name} level" unless espalia?
+    raise Refused, "#{HrisConfig.provider_label(@level.provider)} already supplies the #{@level.name} level" unless espalia?
 
     field = catalogue_field(field_id)
     values = read(field)
