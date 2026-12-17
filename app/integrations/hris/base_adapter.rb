@@ -169,7 +169,11 @@ class Hris::BaseAdapter
     end
     return Person.none if hold_leavings?(current_external_ids, turning_inactive, result)
 
-    Person.where(hris_source: provider_name).where.not(external_id: nil).where.not(external_id: current_external_ids)
+    absent = Person.where(hris_source: provider_name).where.not(external_id: nil).where.not(external_id: current_external_ids)
+    return absent unless @confirmed_leavings
+
+    # A confirmed run leaves only the employed people the admin confirmed.
+    absent.where.not(status: "active").or(absent.where(id: @confirmed_leavings.last[:missing]))
   end
 
   # An empty response never applies a confirmation, so it voids any pending one.

@@ -1708,6 +1708,25 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_empty build_adapter(@staff.first(4)).sync_people[:errors]
     end
 
+    should "leave only the confirmed people when someone else goes missing during the confirmed run" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      tenant = @tenant
+      adapter = build_adapter(@staff.first(4))
+      adapter.define_singleton_method(:mirror_structure_levels) do |*args|
+        ActsAsTenant.with_tenant(tenant) do
+          FactoryBot.create(:person, tenant:, hris_source: "hibob", external_id: "syn-late", status: "active")
+        end
+        super(*args)
+      end
+
+      result = adapter.sync_people
+
+      assert_equal 6, result[:deactivated]
+      assert_equal "applied", confirmation.reload.outcome
+      ActsAsTenant.with_tenant(@tenant) { assert_equal "active", Person.find_by(external_id: "syn-late").status }
+    end
+
     should "leave a confirmation pending, with no attempt, through a refused sync" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings
