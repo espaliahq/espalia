@@ -149,7 +149,7 @@ class TenantUser < ApplicationRecord
       next if Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person.id, tenant: tenant)).first
 
       OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-        .record_person(person.id, **OrgGraph::PeopleCutover.row_facts(person))
+        .record_person(person.id, **OrgGraph::PeopleCutover.row_facts(person, on: tenant.today))
     end
   rescue ProjectionVersion::Rebuilding
     ActiveRecord.after_all_transactions_commit do
