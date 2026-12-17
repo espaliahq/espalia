@@ -76,7 +76,7 @@ class PersonlessMemberships
   private
 
   def held
-    raise User::NoTransaction, "end! must run inside a transaction" unless TenantUser.connection.current_transaction.joinable?
+    raise User::NoTransaction, "memberships must end inside a transaction" unless TenantUser.connection.current_transaction.joinable?
 
     ActsAsTenant.with_tenant(@tenant) { AccountGrants::Repository.new.hold }
     TenantUser.uncached { yield.pluck(:id, :user_id, :role) }
