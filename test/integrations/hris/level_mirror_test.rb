@@ -207,9 +207,13 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       handler = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
       def handler.create_unit(*, **) = raise("Unit name is taken")
 
-      result = OrgGraph::StructureCommandHandler.stub(:new, handler) { mirror(@staff[0] => { division: "d1", team: "t1" }) }
+      result = nil
+      reports = capture_error_reports(RuntimeError) do
+        result = OrgGraph::StructureCommandHandler.stub(:new, handler) { mirror(@staff[0] => { division: "d1", team: "t1" }) }
+      end
 
       assert_equal [ "Unit name is taken" ], result[:errors].pluck(:error)
+      assert_equal [ [ true, { tenant_id: @tenant.id } ] ], reports.map { [ it.handled, it.context ] }
       assert_empty result[:units_in_structures]
       assert_not HrisSyncIssue.exists?
     end
@@ -390,8 +394,12 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
 
       build = OrgGraph::CommandHandler.method(:new)
       refusing = ->(**options) { build.call(**options).tap { it.define_singleton_method(:move_membership) { |*| raise "refused" } } }
-      result = OrgGraph::CommandHandler.stub(:new, refusing) { mirror(crowd.to_h { [ it, { division: "d1", team: "t2" } ] }) }
+      result = nil
+      reports = capture_error_reports(RuntimeError) do
+        result = OrgGraph::CommandHandler.stub(:new, refusing) { mirror(crowd.to_h { [ it, { division: "d1", team: "t2" } ] }) }
+      end
 
+      assert_equal crowd.map { { tenant_id: @tenant.id, person_id: it.id } }.to_set, reports.to_set(&:context)
       assert OrgUnit.live.exists?(external_ref: "work.department/t1")
       assert(crowd.all? { team_membership(it) })
       assert_match(/8 of 16 memberships would end/, result[:errors].last[:error])

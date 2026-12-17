@@ -1055,6 +1055,14 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_equal @fixture["employees"].size, @result[:created]
       assert_empty org_graph_events
     end
+
+    should "report each refused person by id alone" do
+      people = ActsAsTenant.with_tenant(@tenant) { Person.all.to_a }
+
+      reports = capture_error_reports(RuntimeError) { build_adapter(@fixture["employees"]).sync_people }
+
+      assert_equal people.map { { tenant_id: @tenant.id, person_id: it.id } }.to_set, reports.to_set(&:context)
+    end
   end
 
   context "#sync_people Org Graph differences (Pass 2b)" do
@@ -1378,10 +1386,14 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         should "deactivate at once and write the PersonLeft on the next sync when the first write fails" do
           handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
           handler.define_singleton_method(:record_absence) { |*, **| raise "event store down" }
-          failed = OrgGraph::CommandHandler.stub(:new, handler) { build_adapter(@without_bob).sync_people }
+          failed = nil
+          reports = capture_error_reports(RuntimeError) do
+            failed = OrgGraph::CommandHandler.stub(:new, handler) { build_adapter(@without_bob).sync_people }
+          end
           retried = travel(1.day) { build_adapter(@without_bob).sync_people }
 
           assert_equal [ "event store down" ], failed[:errors].map { it[:error] }
+          assert_equal [ { tenant_id: @tenant.id, person_id: @people["bob-001"].id } ], reports.map(&:context)
           assert_equal "inactive", @people["bob-001"].reload.status
           assert_empty retried[:errors]
           assert_equal [ [ OrgGraph::Events::PersonLeft, Date.tomorrow.iso8601 ] ],

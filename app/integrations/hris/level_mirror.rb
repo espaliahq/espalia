@@ -99,6 +99,11 @@ class Hris::LevelMirror
 
   private
 
+  # Records an error the mirror rescued, with ids alone as its context.
+  def report(error, **ids)
+    Rails.error.report(error, handled: true, severity: :warning, context: { tenant_id: ActsAsTenant.current_tenant&.id, **ids }.compact)
+  end
+
   def mirror
     taxonomy = OrgTaxonomyLevel.taxonomy
     plans = @levels.filter_map { |level| plan(level, taxonomy) }
@@ -157,6 +162,7 @@ class Hris::LevelMirror
       end
       @result[:units_in_structures] << in_structure if in_structure
     rescue => e
+      report(e, unit_id: unit&.id)
       @result[:errors] << { unit: ref, error: e.message }
     end
     rename_unheld(level_plan, units) if level_plan.field.list?
@@ -171,6 +177,7 @@ class Hris::LevelMirror
 
       rename(unit, level_plan.live_keys[key])
     rescue => e
+      report(e, unit_id: unit.id)
       @result[:errors] << { unit: unit.external_ref, error: e.message }
     end
   end
@@ -307,6 +314,7 @@ class Hris::LevelMirror
     counted
     true
   rescue => e
+    report(e, person_id:)
     @result[:errors] << { person_id: person_id, error: e.message }
     false
   end
@@ -327,6 +335,7 @@ class Hris::LevelMirror
       structure.retire_unit(unit.id, provider: @provider, effective_on: @today)
       counted
     rescue => e
+      report(e, unit_id: unit.id)
       @result[:errors] << { unit_id: unit.id, error: e.message }
     end
   end
