@@ -107,13 +107,14 @@ class LoginAddressRepair
       login.replace_credentials!(email: differing.first.person.email.downcase)
     else
       endings = PersonlessMemberships::Endings.new
-      login.clear_identity!(endings:) if outcome == :cleared
       differing.each do |link|
         endings.add(link.tenant) do
           ActsAsTenant.with_tenant(link.tenant) { AccountGrants::CommandHandler.new.unlink_account(link) }
           login.end_mcp_access!(tenant: link.tenant)
         end
       end
+      # After the unlinks, so each tenant's ending sees the membership they leave with no person.
+      login.clear_identity!(endings:) if outcome == :cleared
       endings.run!
     end
     HrisSyncIssue.remove_login_rows(user_id: login.id)

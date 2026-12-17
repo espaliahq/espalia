@@ -93,9 +93,11 @@ class User < ApplicationRecord
   #
   # A new address ends each membership with no person that a leaver holding
   # the old one in that tenant refused, so the move can't admit it there
-  # again. Every change of a login's address comes through here. A caller that
-  # writes more addresses in the same save passes its own +endings+ and runs
-  # them once it has written them all.
+  # again. Every tenant the login belongs to is checked, linked or not, as a
+  # link can be undone after the address is read. Every change of a login's
+  # address comes through here. A caller that writes more addresses in the
+  # same save passes its own +endings+ and runs them once it has written them
+  # all.
   #
   # @param password [String] random unless an operator supplies one
   # @param email [String, nil] a new address, or nil to keep this one
@@ -106,7 +108,7 @@ class User < ApplicationRecord
       lock!(CREDENTIALS_LOCK)
       end_mcp_access!
       from = self.email
-      candidates = email.nil? ? [] : tenants_with_personless_memberships
+      candidates = email.nil? ? [] : tenants_with_memberships
       # The account row last, as clearing a unique column would block a code
       # exchange's foreign key check.
       update!(password:, password_confirmation: password, remember_created_at: nil,
@@ -466,8 +468,8 @@ class User < ApplicationRecord
 
   private
 
-  def tenants_with_personless_memberships
-    Tenant.where(id: TenantUser.unscoped.where(user_id: id, person_id: nil, forgotten_at: nil).select(:tenant_id)).to_a
+  def tenants_with_memberships
+    Tenant.where(id: TenantUser.unscoped.where(user_id: id, forgotten_at: nil).select(:tenant_id)).to_a
   end
 
   # For a save that skips validation. Holds the source to the list the audit row accepts, before the

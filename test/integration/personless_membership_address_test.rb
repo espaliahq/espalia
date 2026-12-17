@@ -296,6 +296,19 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
       assert_not @login.reload.admitted_to?(@left)
     end
 
+    should "end the membership the repair's own unlink leaves with no person where a leaver holds the old address" do
+      @refused.destroy!
+      create(:user, email: NEW)
+      in_tenant { @person.update_columns(email: NEW) }
+      in_tenant { create(:person, tenant: @tenant, email: OLD, status: "inactive") }
+      linked = TenantUser.unscoped.find_by!(user_id: @login.id, tenant_id: @tenant.id)
+
+      assert_equal :cleared, LoginAddressRepair.new(write: true).call([ @login.id ]).sole.outcome
+
+      assert_not_nil TenantUser.unscoped.find(linked.id).forgotten_at
+      assert_not @login.reload.admitted_to?(@tenant)
+    end
+
     should "end nothing there when the login can't move" do
       create(:user, email: NEW)
 
@@ -312,7 +325,7 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
 
       order = address_writes_and_grants_locks(first, @left, @tenant) { in_tenant { @person.update!(email: NEW) } }
 
-      assert_equal [ :address, first.id, @left.id ], order
+      assert_equal [ :address, *[ first, @tenant, @left ].map(&:id).sort ], order
       assert_not_nil TenantUser.unscoped.find(also_refused.id).forgotten_at
       assert_not_nil TenantUser.unscoped.find(@refused.id).forgotten_at
     end
@@ -349,6 +362,37 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
 
       assert_nil TenantUser.unscoped.find(@refused.id).forgotten_at
       assert @login.reload.admitted_to?(@left)
+    end
+
+    should "catch a link undone after the address was read but before the tenant's lock" do
+      colleague = ActsAsTenant.with_tenant(@left) { create(:person, tenant: @left, email: NEW) }
+      @refused.update_columns(person_id: colleague.id)
+
+      in_the_pass(-> { @refused.update_columns(person_id: nil) }) { in_tenant { @person.update!(email: NEW) } }
+
+      assert_not_nil TenantUser.unscoped.find(@refused.id).forgotten_at
+      assert_not @login.reload.admitted_to?(@left)
+    end
+
+    should "take the lock where the login is linked, and leave a membership still linked there alone" do
+      colleague = ActsAsTenant.with_tenant(@left) { create(:person, tenant: @left, email: NEW) }
+      @refused.update_columns(person_id: colleague.id)
+
+      order = address_writes_and_grants_locks(@left) { in_tenant { @person.update!(email: NEW) } }
+
+      assert_equal [ :address, @left.id ], order
+      assert_equal colleague.id, @refused.reload.person_id
+      assert_nil @refused.forgotten_at
+      assert @login.reload.admitted_to?(@left)
+    end
+
+    should "take one grants lock, its own tenant's, for a login with one membership" do
+      @refused.destroy!
+
+      order = address_writes_and_grants_locks(@tenant) { in_tenant { @person.update!(email: NEW) } }
+
+      assert_equal [ :address, @tenant.id ], order
+      assert_equal NEW, @login.reload.email
     end
 
     should "end nothing when the address it's given is its own" do
