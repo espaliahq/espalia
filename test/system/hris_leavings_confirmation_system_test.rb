@@ -23,16 +23,15 @@ class HrisLeavingsConfirmationSystemTest < ApplicationSystemTestCase
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
     context "at #{viewport}" do
       setup do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(@admin_user)
       end
 
       should "spell out what letting the leavings through takes away, then show who confirmed it" do
         visit tenant_integration_path("hris")
-        within("#leavings-held") do
-          assert_text "Leavings are being held back"
-          click_button "Let these leavings through"
-        end
+        within("#leavings-held") { assert_text "Leavings are being held back" }
+        wait_for_stimulus "modal", scope: "#leavings-held"
+        click_button_with_js_fallback "Let these leavings through", expect_text: "7 people will be marked as left."
 
         within("#confirm-leavings") do
           assert_text "7 people will be marked as left."
