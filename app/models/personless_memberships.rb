@@ -47,9 +47,9 @@ class PersonlessMemberships
   end
 
   # Ends those of the given memberships here that still have no person. A
-  # login moving off an address a leaver here holds ends them first, so the
-  # move doesn't admit it here again ({User#replace_credentials!}). The caller
-  # must already hold the login's {User::CREDENTIALS_LOCK}.
+  # login moving off an address a leaver here holds ends them as it moves, so
+  # the move doesn't admit it here again ({User#replace_credentials!}). The
+  # caller must already hold the login's {User::CREDENTIALS_LOCK}.
   #
   # @param ids [Array<String>] TenantUser ids
   # @param now [Time]
