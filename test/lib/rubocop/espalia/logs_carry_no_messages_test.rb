@@ -90,6 +90,47 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
     end
   end
 
+  context "console lines that write what a value says" do
+    should "flag abort, puts, print and warn, bare or on Kernel" do
+      %w[abort puts print warn Kernel.abort Kernel.puts Kernel.warn].each do |call|
+        assert_equal 1, offenses_for(%(#{call} e.message\n)).size, call
+      end
+    end
+
+    should "flag puts, print and write on the standard streams" do
+      %w[$stdout $stderr STDOUT STDERR ::STDERR].each do |stream|
+        %w[puts print write].each do |method|
+          assert_equal 1, offenses_for(%(#{stream}.#{method}("x \#{e.message}")\n)).size, "#{stream}.#{method}"
+        end
+      end
+    end
+
+    should "flag puts on an IO held in a variable" do
+      [ %(io = $stdout\nio.puts(e.message)\n), %(@out.puts(e.backtrace)\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag an exception written whole to the console" do
+      [ %(e = nil\nabort "failed: \#{e}"\n), %(e = nil\nputs e\n), %(e = nil\nwarn e.to_s\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+  end
+
+  context "console lines that write classes and ids" do
+    should "accept an error named through ErrorReportLog.describe or by class" do
+      [ %(e = nil\nabort ErrorReportLog.describe(e)\n), %(e = nil\nputs "\#{e.class.name} at \#{ErrorReportLog.location_of(e)}"\n),
+        %(e = nil\n$stderr.puts(e.class)\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "leave a write on another object alone" do
+      assert_empty offenses_for(%(file.write(e.message)\nFile.write(path, e.message)\nresult.print(e.message)\n))
+    end
+  end
+
   context "log lines that write classes, ids and counts" do
     should "accept the error class and ids" do
       assert_empty offenses_for(%(Rails.logger.warn("[slack] failed tenant=\#{tenant.id}: \#{e.class.name}")\n))
