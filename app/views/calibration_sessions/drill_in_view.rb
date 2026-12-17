@@ -67,11 +67,12 @@ class Views::CalibrationSessions::DrillInView < Views::Base
   #   `{ rater_means:, flagged: }`; nil when it has no comparable row
   # @param rater_filter [String, nil] the participant whose marks stay at
   #   full strength (`?rater=`); everyone else's dim
+  # @param log_open [Boolean] whether the session log renders open; see `LogPanel.open?`
   def initialize(session:, stats:, people:, person_card:, can_flag: false,
                  person_focus_ordinal: nil, person_action: nil,
                  request_candidates: nil,
                  view: nil, wall: nil, wall_filters: {}, pin_ids: [], pinned_cards: {},
-                 session_log: nil, can_note: false, orientation: nil, rater_filter: nil,
+                 session_log: nil, log_open: false, can_note: false, orientation: nil, rater_filter: nil,
                  user: nil, current_tenant: nil, tenants: [])
     @session = session
     @stats = stats
@@ -82,6 +83,7 @@ class Views::CalibrationSessions::DrillInView < Views::Base
     @can_flag = can_flag
     @request_candidates = request_candidates
     @session_log = session_log
+    @log_open = log_open
     @orientation = orientation
     @rater_filter = rater_filter
     @can_note = can_note
@@ -108,42 +110,48 @@ class Views::CalibrationSessions::DrillInView < Views::Base
         # data-drawer-host: the comparison-drawer controller pads this by
         # the drawer's measured height; with border-box the fixed-height
         # column shrinks, so the pane always ends above the fixed shelf.
-        # overflow-hidden: the column children (log pane's own max-h) may
-        # overshoot by a few px — the WINDOW must never become a second
-        # vertical scroller, that's the whole point of this layout.
+        # overflow-hidden: the WINDOW must never become a second vertical
+        # scroller, that's the whole point of this layout. The one-cell grid
+        # hands its fixed height down to the log panel's row.
         # 100vh minus the h-12 navbar and the layout main's p-6 (top+bottom).
-        class: "w-full h-[calc(100vh-6rem)] px-4 sm:px-6 pt-1 pb-2 flex gap-6 items-stretch overflow-hidden",
+        class: "w-full h-[calc(100vh-6rem)] px-4 sm:px-6 pt-1 pb-2 overflow-hidden " \
+               "grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]",
         data: {
           drawer_host: "true",
-          controller: "calibration-pane#{' activity-pane' if @session_log}",
-          activity_pane_cookie_value: Views::CalibrationSessions::LogPane::DRILL_IN_COOKIE,
+          controller: "calibration-pane",
           # One delegated handler for every in-page pane link (dots, tabs,
           # pins, unpin, close) — they all differ from the current URL only
           # by query string, which is exactly how the controller spots them.
           action: "click->calibration-pane#navigate"
         }
       ) do
-        div(class: "min-w-0 flex-1 flex flex-col") do
-          header_row
-          # overflow-anchor off: pane swaps insert/remove the wall and
-          # Chrome's scroll anchoring would turn that into a jump.
-          div(id: "drill-in-scroll",
-              class: "flex-1 min-h-0 overflow-auto mt-2 [overflow-anchor:none]") do
-            grid_card
-            bottom_pane
+        beside_the_log do
+          div(class: "h-full min-h-0 flex flex-col") do
+            header_row
+            # overflow-anchor off: pane swaps insert/remove the wall and
+            # Chrome's scroll anchoring would turn that into a jump.
+            div(id: "drill-in-scroll",
+                class: "flex-1 min-h-0 overflow-auto mt-2 [overflow-anchor:none]") do
+              grid_card
+              bottom_pane
+            end
           end
-        end
-        if @session_log
-          render Views::CalibrationSessions::LogPane.new(
-            session: @session, log: @session_log, people: @people, can_note: @can_note,
-            note_fields: note_fields
-          )
         end
       end
     end
   end
 
   private
+
+  # Closed on a first visit here: the grid wants the width.
+  def beside_the_log(&page)
+    return yield unless @session_log
+
+    render Views::CalibrationSessions::LogPanel.new(
+      surface: :drill_in, open: @log_open, session: @session, log: @session_log,
+      people: @people, can_note: @can_note, note_fields: note_fields, &page
+    )
+  end
 
   # The header rows live OUTSIDE the scroll pane, so the capability's name
   # is always visible without being sticky at all; the grid's rater/level
@@ -158,7 +166,7 @@ class Views::CalibrationSessions::DrillInView < Views::Base
         class: "flex-1 min-w-0 text-sm text-muted hover:underline") { "← #{@session.name}" }
       if @session_log
         render Views::CalibrationSessions::LogPaneToggle.new(
-          entry_count: @session_log[:entries].size
+          entry_count: @session_log[:entries].size, open: @log_open
         )
       end
     end

@@ -13,6 +13,16 @@ module CalibrationSessions::SessionLogData
 
   private
 
+  # Whether the log panel renders open on a surface: the URL's choice, then
+  # the viewer's cookie, then the surface's default.
+  #
+  # @param surface [Symbol] :session or :drill_in
+  # @return [Boolean]
+  def log_panel_open?(surface)
+    panel = Views::CalibrationSessions::LogPanel
+    panel.open?(surface, url: params[panel::URL_KEY], cookies:)
+  end
+
   # @param session [CalibrationSession]
   # @return [Hash, nil] nil while draft — a draft session has no outcomes
   # @param outcomes [CalibrationSessions::SessionOutcomes, nil] reuse the
