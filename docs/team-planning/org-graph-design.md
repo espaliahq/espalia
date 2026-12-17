@@ -674,7 +674,9 @@ that sync is empty, trips the brake or fails the write again, the one after trie
 Leaving ends every open membership on the leaving date (story 2.5).
 `OrgGraph::SyncHandlers::LeaverMemberships` runs on `PersonLeft`, as the system, and ends each from the person's stream in the leaving's
 transaction, with the leaving as each end's cause. A membership that changed after a backdated
-leaving ends on the day it changed. A later `PersonLeft` that corrects the date ends nothing again.
+leaving ends on the day it changed. A later `PersonLeft` that corrects the date moves each end the
+leaving made to the new date with a `MembershipEndMoved` caused by the correction, never before the
+membership's last change and never past its unit's retirement. An end someone set or changed by hand stays.
 A returner comes back with no membership, and a new person appears with none. No position is
 created for anyone automatically. A leaver who was a unit's only owner leaves it flagged as having
 none, as [Who may change it](#who-may-change-it) describes; leaving writes no ownership event.
@@ -713,7 +715,7 @@ Someone a projected tenant never recorded is first recorded from their row, as t
 records it, then left, in one transaction; a refused leaving records nothing. Only someone
 active whom no HRIS carries is recorded this way; anyone else is refused. Marking a leaver
 again with another date corrects the date, whoever wrote the leaving; the memberships the
-first leaving ended keep their end dates, and the tool and the drawer both say so. Both operations return
+first leaving ended move with it, as leaving describes above, and the tool and the drawer both say so. Both operations return
 the date the Org Graph now holds, never the one asked for. Marking a leaver again with the date
 already held writes nothing, and the tool and the drawer both say nothing changed. Marking
 someone returned who hasn't left is refused with "They haven't left".
