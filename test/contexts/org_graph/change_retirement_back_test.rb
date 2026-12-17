@@ -1866,6 +1866,48 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
                            "A change to Lab's structure came in the same change and can't be changed back, so neither can the retirement"
     end
 
+    should "change back a structure declared once with its type changes alongside a retirement" do
+      crew = SecureRandom.uuid_v7
+      lab = create_unit("Lab", @tribe)
+      bench = create_unit("Bench", @squad, parent_id: lab)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.declare_structure(lab, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                       conversion: { @squad => crew }, effective_on: @retired_on)
+        planned.retire_unit(@checkout, effective_on: @retired_on)
+      end
+
+      assert_nil as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply") }
+
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert_not structure.unit(@checkout).retired
+      assert_not structure.declared_structures.key?(lab)
+      assert_equal @squad, structure.unit(bench).level_id
+    end
+
+    should "change back a structure declared twice in one request, each declaration with its own type changes" do
+      crew = SecureRandom.uuid_v7
+      lab = create_unit("Lab", @tribe)
+      bench = create_unit("Bench", @squad, parent_id: lab)
+      levels = [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ]
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.declare_structure(lab, levels:, conversion: { @squad => crew }, effective_on: @retired_on)
+        planned.withdraw_structure(lab, conversion: { crew => @squad }, effective_on: @retired_on)
+        planned.declare_structure(lab, levels:, conversion: { @squad => crew }, effective_on: @retired_on)
+        planned.retire_unit(@checkout, effective_on: @retired_on)
+      end
+
+      assert_nil as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply") }
+
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert_not structure.unit(@checkout).retired
+      assert_not structure.declared_structures.key?(lab)
+      assert_equal @squad, structure.unit(bench).level_id
+    end
+
     should "give a retired unit's own reason when a nearer structure changed later in another request" do
       crew, other = Array.new(2) { SecureRandom.uuid_v7 }
       as_tenant { @system.set_kind_parents(@tribe, parent_ids: [ @department ], top: true, effective_on: @start) }

@@ -451,8 +451,14 @@ class OrgGraph::ChangeBackHandler
   # The type changes a structure's own change made to the units beneath it, as {#ensure_move_reversible!} reads a move's.
   def structure_kinds(structure, entries)
     entries.select do |kind|
-      kind.event_type == "UnitKindChanged" && beneath?(unit_for(kind.unit_id), structure.unit_id) && converted_by?(kind, structure)
+      kind.event_type == "UnitKindChanged" && beneath?(unit_for(kind.unit_id), structure.unit_id) &&
+        converted_by?(kind, structure) && published_with?(kind, structure, entries)
     end.uniq(&:event_id)
+  end
+
+  # The aggregate appends a structure's type changes straight after it, as TeamPlanning::Drift#heads_of reads them.
+  def published_with?(kind, structure, entries)
+    entries.select { it.event_type != "UnitKindChanged" && it.position < kind.position }.max_by(&:position)&.event_id == structure.event_id
   end
 
   def converted_by?(kind, structure)
