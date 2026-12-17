@@ -356,8 +356,10 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
     should "void the tenant's pending confirmation as it clears, and leave another tenant's" do
       other = create(:tenant)
       theirs = ActsAsTenant.with_tenant(other) { create(:hris_leavings_confirmation) }
-      ours = create(:hris_leavings_confirmation)
-      record_held
+      hold = record_held(people_digest: "a" * 64)
+      ours = create(:hris_leavings_confirmation, hold_id: hold.id, counts: hold.counts.slice(*HrisSyncIssue::HELD_COUNTS),
+                                                 people_digest: hold.held_people_digest)
+      assert ours.reload.pending?
 
       HrisSyncIssue.clear_leavings_held
 

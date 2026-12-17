@@ -350,9 +350,10 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
     assert @confirmation.reload.pending?
   end
 
-  should "refuse an applied row that names no run" do
-    assert_raises(ActiveRecord::StatementInvalid) do
-      @confirmation.update_columns(outcome: "applied", settled_at: Time.current)
+  should "refuse an applied row that names no run, even with the counts it settled" do
+    error = assert_raises(ActiveRecord::StatementInvalid) do
+      @confirmation.update_columns(outcome: "applied", settled_at: Time.current, settled_counts: COUNTS)
     end
+    assert_match "hris_leavings_confirmations_applied_names_its_run", error.message
   end
 end
