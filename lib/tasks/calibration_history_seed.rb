@@ -294,7 +294,7 @@ class CalibrationHistorySeed
     @stats[revising ? :ratings_revised : :ratings_confirmed] += 1
   rescue RuntimeError => e
     @stats[:vet_errors] += 1
-    @io.puts "    #{rating.person_id} / #{rating.capability_stable_id}: #{e.class.name} at #{ErrorReportLog.location_of(e)}" if @stats[:vet_errors] < 4
+    @io.puts "    #{rating.person_id} / #{rating.capability_stable_id}: #{ErrorReportLog.describe(e)} at #{ErrorReportLog.location_of(e)}" if @stats[:vet_errors] < 4
   end
 
   # Carried manager ratings in this cycle, grouped by the rater who owns
