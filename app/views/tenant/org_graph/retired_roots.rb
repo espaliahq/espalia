@@ -15,6 +15,9 @@ class Views::Tenant::OrgGraph::RetiredRoots < Views::Base
     @open_id = open_id
   end
 
+  # @return [Boolean] whether the page is one of these units' own
+  def open? = @units.any? { it.id == @open_id }
+
   def view_template
     return if @units.empty?
 

@@ -58,6 +58,7 @@ class Tenant::OrgRetiredUnitsControllerTest < ActionDispatch::IntegrationTest
       get tenant_org_retired_unit_path(legacy)
 
       assert_select "##{Views::Tenant::OrgGraph::RetiredRoots::ID} ~ ul a[aria-current='page']", text: /Legacy Ops/
+      assert_select "p", text: "No unit is open, as this retired unit sat at the top of the tree."
     end
 
     should "keep the retired top-level units under the tree while a drawer is open" do
@@ -116,18 +117,18 @@ class Tenant::OrgRetiredUnitsControllerTest < ActionDispatch::IntegrationTest
     end
 
     should "open no unit beside one with nothing above it still in the tree" do
-      legacy = SecureRandom.uuid_v7
       ActsAsTenant.with_tenant(@tenant) do
         structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-        structure.create_unit(legacy, "Legacy Ops", level_id: @org[:department], provider: "hibob", external_ref: "dept-900", effective_on: "2026-01-01")
-        structure.retire_unit(legacy, provider: "hibob", effective_on: "2026-02-01")
+        structure.create_unit(SecureRandom.uuid_v7, "Sales", level_id: @org[:department], provider: "hibob", external_ref: "dept-200", effective_on: "2026-01-01")
+        %i[checkout platform].each { structure.retire_unit(@org[it], effective_on: "2026-03-01") }
+        structure.retire_unit(@org[:engineering], provider: "hibob", effective_on: "2026-03-01")
       end
 
-      get tenant_org_retired_unit_path(legacy)
+      get tenant_org_retired_unit_path(@org[:payments])
 
       assert_select "#org-graph-unit", count: 0
       assert_select "p", text: "No unit is open, as nothing above this retired unit is still in the tree."
-      assert_select "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}", text: /Legacy Ops/
+      assert_select "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}", text: /Payments/
     end
 
     should "keep the retired unit's activity open when the window changes or clears" do

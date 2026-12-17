@@ -129,7 +129,13 @@ class Views::Tenant::OrgGraph::ShowView < Views::Base
             render Views::Tenant::OrgGraph::UnitPanel.new(overview: @overview, comparison: @comparison,
                                                           confirmations: @confirmations, viewer: @viewer)
           else
-            p(class: "text-sm text-muted") { "No unit is open, as nothing above this retired unit is still in the tree." }
+            p(class: "text-sm text-muted") do
+              if @retired_roots&.open?
+                "No unit is open, as this retired unit sat at the top of the tree."
+              else
+                "No unit is open, as nothing above this retired unit is still in the tree."
+              end
+            end
           end
           tray
         end
