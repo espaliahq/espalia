@@ -77,7 +77,7 @@ class OrgGraph::ChangeBackHandler
   # @param cause_id [String]
   # @return [String, nil]
   def group_refusal(cause_id)
-    previewing { refusal_for(OrgUnitActivity.caused_by(cause_id), apart_from: cause_id) }
+    previewing { reading_causes { cause_refusal(cause_id) } }
   end
 
   private
