@@ -365,9 +365,10 @@ class ProjectionVersion < ApplicationRecord
   end
   private_class_method :retry_or_give_up
 
-  def self.session_locks
-    connection.instance_variable_get(:@projection_session_locks) ||
-      connection.instance_variable_set(:@projection_session_locks, SessionLocks.new(0, false))
+  # The only reader and writer of a connection's lock count.
+  def self.session_locks(adapter = connection)
+    adapter.instance_variable_get(:@projection_session_locks) ||
+      adapter.instance_variable_set(:@projection_session_locks, SessionLocks.new(0, false))
   end
   private_class_method :session_locks
 
@@ -406,10 +407,11 @@ class ProjectionVersion < ApplicationRecord
   # @param adapter [ActiveRecord::ConnectionAdapters::AbstractAdapter]
   # @return [void]
   def self.let_go_at_checkin(adapter)
-    locks = adapter.instance_variable_get(:@projection_session_locks)
-    return unless locks && (locks.doomed || locks.held.positive?)
+    locks = session_locks(adapter)
+    return unless locks.doomed || locks.held.positive?
 
-    adapter.instance_variable_set(:@projection_session_locks, nil)
+    locks.held = 0
+    locks.doomed = false
     adapter.disconnect!
   rescue StandardError => e
     Rails.error.report(e, handled: true, context: { projection_lock: "goes with its connection" })
