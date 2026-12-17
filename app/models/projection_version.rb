@@ -397,6 +397,24 @@ class ProjectionVersion < ApplicationRecord
   end
   private_class_method :give_up
 
+  # A connection goes back to the pool holding no session lock. The retry
+  # and the disposal above wait on a transaction's commit callbacks, and a
+  # callback that raises before theirs skips both, so a connection that
+  # still counts a lock, or is marked, is closed here, and its locks with it.
+  # It reconnects at its next query.
+  #
+  # @param adapter [ActiveRecord::ConnectionAdapters::AbstractAdapter]
+  # @return [void]
+  def self.let_go_at_checkin(adapter)
+    locks = adapter.instance_variable_get(:@projection_session_locks)
+    return unless locks && (locks.doomed || locks.held.positive?)
+
+    adapter.instance_variable_set(:@projection_session_locks, nil)
+    adapter.disconnect!
+  rescue StandardError => e
+    Rails.error.report(e, handled: true, context: { projection_lock: "goes with its connection" })
+  end
+
   def self.settle
     locks = session_locks
     return unless locks.doomed && locks.held.zero? && !connection.transaction_open?

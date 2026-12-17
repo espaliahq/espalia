@@ -497,6 +497,34 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       end
     end
 
+    should "let go as the connection goes back to the pool when an earlier commit callback skips the retry" do
+      [ 1, Float::INFINITY ].each do |failures|
+        capture_error_reports(ActiveRecord::StatementInvalid) do
+          failing_unlocks(failures) do
+            assert_raises(RuntimeError) do
+              ActiveRecord::Base.transaction(joinable: false) do
+                ActiveRecord::Base.connection.current_transaction.after_commit { raise "an earlier callback fails" }
+                ProjectionVersion.unless_rebuilding("some/projection") { }
+              end
+            end
+          end
+        end
+
+        ActiveRecord::Base.connection_pool.release_connection
+
+        assert free?, "the lock outlived its connection's checkin after #{failures} failed unlocks"
+        assert_equal 1, ActiveRecord::Base.connection.select_value("SELECT 1")
+        @connection = ActiveRecord::Base.connection
+      end
+    end
+
+    should "keep a connection that holds no lock open as it goes back to the pool" do
+      ProjectionVersion.unless_rebuilding("some/projection") { }
+      ActiveRecord::Base.connection_pool.release_connection
+
+      assert @connection.active?
+    end
+
     should "let the connection's unlocks run once the failing block ends" do
       failing_unlocks(Float::INFINITY) { }
 
