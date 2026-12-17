@@ -181,6 +181,38 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_equal [ OrgGraph::Events::PersonLeft, "2026-11-01" ], [ leaving.class, leaving.data[:effective_on] ]
     end
 
+    should "leave someone employed on the start date the same sync moves past the leaving date" do
+      @handler.sync_person(@person_id, **PROVENANCE, employment_status: "employed", started_on: "2025-06-01")
+      @handler.sync_person(@person_id, **PROVENANCE, employment_status: "pending", started_on: "2026-12-01")
+
+      assert_equal 2, @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", started_on: "2026-12-10", left_on: "2026-11-15")
+      assert_equal 0, @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", started_on: "2026-12-10", left_on: "2026-11-15")
+      assert_equal [ [ OrgGraph::Events::StartDateChanged, "2026-12-10" ], [ OrgGraph::Events::PersonLeft, "2026-12-10" ] ],
+        stream_events.last(2).map { |e| [ e.class, e.data[:effective_on] ] }
+    end
+
+    should "leave someone employed on their held start date when the provider withholds it and dates the leaving before it" do
+      @handler.sync_person(@person_id, **PROVENANCE, employment_status: "employed", started_on: "2025-06-01")
+      @handler.sync_person(@person_id, **PROVENANCE, employment_status: "pending", started_on: "2026-12-01")
+
+      assert_equal 1, @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", left_on: "2026-11-15")
+      assert_equal 0, @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", left_on: "2026-11-15")
+      assert_equal [ OrgGraph::Events::PersonLeft, "2026-12-01" ], [ stream_events.last.class, stream_events.last.data[:effective_on] ]
+    end
+
+    should "leave someone employed on the sync's date when the provider dates the leaving before a start already behind it" do
+      other = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-2").id
+      [ @person_id, other ].each { @handler.sync_person(it, **PROVENANCE, employment_status: "employed", started_on: "2023-01-15") }
+
+      %w[2026-11-01 2026-11-02].each do |on|
+        @handler.sync_person(@person_id, provider: "hibob", effective_on: on, employment_status: "left", left_on: "2022-12-31")
+        @handler.sync_person(other, provider: "hibob", effective_on: on, employment_status: "left", started_on: "2023-01-15", left_on: "2022-12-31")
+      end
+
+      leavings = [ @person_id, other ].map { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(it)).last }
+      assert_equal [ [ OrgGraph::Events::PersonLeft, "2026-11-01" ] ] * 2, leavings.map { [ it.class, it.data[:effective_on] ] }
+    end
+
     should "not compare a leaver's facts or start date while their rehire is pending" do
       @handler.sync_person(@person_id, **PROVENANCE, employment_status: "employed", title: "Engineer")
       @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left")
@@ -394,10 +426,10 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
     end
 
     should "refuse a fact from a provider that doesn't hold it, naming the one that does" do
-      assert_raises(RuntimeError, match: "hibob supplies title; change it there") do
+      assert_raises(RuntimeError, match: "HiBob supplies title; change it there") do
         @handler.change_title(@person_id, "Designer", **HELD_BY_ESPALIA)
       end
-      assert_raises(RuntimeError, match: "hibob supplies site") do
+      assert_raises(RuntimeError, match: "HiBob supplies site") do
         @handler.apply_facts(@person_id, **HELD_BY_ESPALIA, site: "Sydney", country: "Australia")
       end
     end
@@ -407,17 +439,17 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
 
       @handler.change_title(@person_id, "Designer", **HELD_BY_ESPALIA)
       assert_equal "Designer", stream_events.last.data[:title]
-      assert_raises(RuntimeError, match: "espalia supplies title") { @handler.change_title(@person_id, "Lead", **PROVENANCE) }
+      assert_raises(RuntimeError, match: "Espalia supplies title") { @handler.change_title(@person_id, "Lead", **PROVENANCE) }
     end
 
     should "refuse a sync whose status another provider holds, before touching the stream" do
       @structure.set_fact_provider("employment_status", "espalia", effective_on: "2026-11-01")
       written = stream_events.size
 
-      assert_raises(RuntimeError, match: "espalia supplies employment_status") do
+      assert_raises(RuntimeError, match: "Espalia supplies employment_status") do
         @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left")
       end
-      assert_raises(RuntimeError, match: "espalia supplies employment_status") { @handler.leave(@person_id, **PROVENANCE) }
+      assert_raises(RuntimeError, match: "Espalia supplies employment_status") { @handler.leave(@person_id, **PROVENANCE) }
       assert_equal written, stream_events.size
     end
 
@@ -425,7 +457,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       @structure.set_fact_provider("employment_status", "espalia", effective_on: "2026-11-01")
       written = stream_events.size
 
-      assert_raises(RuntimeError, match: "espalia supplies employment_status") do
+      assert_raises(RuntimeError, match: "Espalia supplies employment_status") do
         @handler.record_absence(@person_id, provider: "hibob", effective_on: "2026-11-02")
       end
       assert_equal written, stream_events.size
@@ -447,10 +479,10 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       hand_added = create(:person, tenant: @tenant)
       @handler.record_person(hand_added.id, **HELD_BY_ESPALIA, employment_status: "employed")
 
-      assert_raises(RuntimeError, match: "espalia supplies employment_status;") do
+      assert_raises(RuntimeError, match: "Espalia supplies employment_status;") do
         @handler.sync_person(hand_added.id, **PROVENANCE, employment_status: "employed", title: "Engineer")
       end
-      assert_raises(RuntimeError, match: "espalia supplies title;") { @handler.change_title(hand_added.id, "Engineer", **PROVENANCE) }
+      assert_raises(RuntimeError, match: "Espalia supplies title;") { @handler.change_title(hand_added.id, "Engineer", **PROVENANCE) }
     end
 
     context "while a Structure rebuild has emptied the fact providers" do
@@ -462,13 +494,13 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       should "still refuse a fact from a provider that doesn't hold it, writing nothing" do
         written = stream_events.size
 
-        assert_raises(RuntimeError, match: "hibob supplies title; change it there") do
+        assert_raises(RuntimeError, match: "HiBob supplies title; change it there") do
           @handler.change_title(@person_id, "Designer", **HELD_BY_ESPALIA)
         end
-        assert_raises(RuntimeError, match: "hibob supplies site") do
+        assert_raises(RuntimeError, match: "HiBob supplies site") do
           @handler.apply_facts(@person_id, **HELD_BY_ESPALIA, site: "Sydney", country: "Australia")
         end
-        assert_raises(RuntimeError, match: "espalia supplies employment_status") do
+        assert_raises(RuntimeError, match: "Espalia supplies employment_status") do
           @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left")
         end
         assert_equal written, stream_events.size
@@ -489,11 +521,11 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       @structure.set_level_provider(level, "hibob", effective_on: "2026-01-01")
       @structure.create_unit(team, "Payments", level_id: level, effective_on: "2026-01-01", provider: "hibob", external_ref: "t-1")
 
-      assert_raises(OrgGraph::ProviderRefused, match: "hibob supplies this unit; change its members there") do
+      assert_raises(OrgGraph::ProviderRefused, match: "HiBob supplies this unit; change its members there") do
         @handler.set_membership(@person_id, team, **HELD_BY_ESPALIA)
       end
       @handler.set_membership(@person_id, team, **PROVENANCE)
-      assert_raises(OrgGraph::ProviderRefused, match: "hibob supplies this unit; change its members there") do
+      assert_raises(OrgGraph::ProviderRefused, match: "HiBob supplies this unit; change its members there") do
         @handler.end_membership(@person_id, team, **HELD_BY_ESPALIA)
       end
       assert_nothing_raised { @handler.end_membership(@person_id, team, **PROVENANCE) }
@@ -546,7 +578,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       should "still refuse a person the HRIS knows" do
         Person.find(@hand_added).update!(hris_source: "hibob", external_id: "hb-2")
 
-        assert_raises(OrgGraph::ProviderRefused, match: "hibob supplies this unit; change its members there") do
+        assert_raises(OrgGraph::ProviderRefused, match: "HiBob supplies this unit; change its members there") do
           @handler.set_membership(@hand_added, @team, **HELD_BY_ESPALIA)
         end
       end
@@ -561,7 +593,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       @structure.create_unit(team, "Billing", level_id: teams, effective_on: "2026-01-01", provider: "hibob", external_ref: "t-1")
       @handler.set_membership(@person_id, squad, **HELD_BY_ESPALIA)
 
-      assert_raises(OrgGraph::ProviderRefused, match: "hibob supplies this unit; change its members there") do
+      assert_raises(OrgGraph::ProviderRefused, match: "HiBob supplies this unit; change its members there") do
         @handler.move_membership(@person_id, squad, team, effective_on: "2026-12-01")
       end
     end
@@ -581,7 +613,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
         @handler.set_membership(@person_id, @squad, **HELD_BY_ESPALIA)
         empty_member_list
 
-        assert_raises(OrgGraph::ProviderRefused, match: "hibob supplies this unit; change its members there") do
+        assert_raises(OrgGraph::ProviderRefused, match: "HiBob supplies this unit; change its members there") do
           @handler.move_membership(@person_id, @squad, @team, effective_on: "2026-12-01")
         end
       end
@@ -590,7 +622,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
         @handler.set_membership(@person_id, @team, **PROVENANCE)
         empty_member_list
 
-        assert_raises(RuntimeError, match: "espalia supplies this unit;") do
+        assert_raises(RuntimeError, match: "Espalia supplies this unit;") do
           @handler.move_membership(@person_id, @team, @squad, effective_on: "2026-12-01")
         end
       end
