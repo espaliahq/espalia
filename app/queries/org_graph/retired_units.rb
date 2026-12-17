@@ -30,6 +30,12 @@ class OrgGraph::RetiredUnits
     openable(OrgUnit.where(parent_id: unit.id).where.not(retired_on: nil).order(retired_on: :desc, name: :asc))
   end
 
+  # @return [Array<OrgUnit>] the retired units that sat at the top of the tree,
+  #   which no unit's list holds, the latest retired first
+  def top_level
+    openable(OrgUnit.where(parent_id: nil).where.not(retired_on: nil).order(retired_on: :desc, name: :asc))
+  end
+
   # @param units [Enumerable<OrgUnit>]
   # @return [Array<OrgUnit>] those the viewer may open, in the order given
   def openable(units) = units.select { @policy.show_retired_unit?(it) }

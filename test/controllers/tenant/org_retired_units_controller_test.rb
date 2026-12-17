@@ -41,6 +41,40 @@ class Tenant::OrgRetiredUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_select "#retired-sub-units ~ ul a[href='#{tenant_org_retired_unit_path(@org[:payments])}']", text: "Payments"
     end
 
+    should "list the retired top-level units under the tree, linking to each one's activity and keeping the window" do
+      legacy = retire_top_level_unit
+
+      get tenant_org_graph_path(from: "2026-01-15")
+
+      assert_select "section[aria-labelledby='#{Views::Tenant::OrgGraph::RetiredRoots::ID}']" do
+        assert_select "a[href='#{tenant_org_retired_unit_path(legacy, from: '2026-01-15', by: 'effective')}']", text: /Legacy Ops\s*Retired 1 Feb/
+        assert_select "a", count: 1
+      end
+    end
+
+    should "mark the open retired top-level unit as the current page" do
+      legacy = retire_top_level_unit
+
+      get tenant_org_retired_unit_path(legacy)
+
+      assert_select "##{Views::Tenant::OrgGraph::RetiredRoots::ID} ~ ul a[aria-current='page']", text: /Legacy Ops/
+    end
+
+    should "list the retired top-level units once every unit has retired" do
+      legacy = retire_top_level_unit
+      ActsAsTenant.with_tenant(@tenant) do
+        structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        %i[checkout platform].each { structure.retire_unit(@org[it], effective_on: "2026-03-01") }
+        structure.retire_unit(@org[:engineering], provider: "hibob", effective_on: "2026-03-01")
+      end
+
+      get tenant_org_graph_path
+
+      assert_includes response.body, "No units yet"
+      assert_select "##{Views::Tenant::OrgGraph::RetiredRoots::ID} ~ ul a", text: /Legacy Ops/
+      assert_select "##{Views::Tenant::OrgGraph::RetiredRoots::ID} ~ ul a", text: /Engineering/
+    end
+
     should "link a unit retired in the window to its activity, keeping the window" do
       get tenant_org_graph_path(from: "2026-01-15", to: "2026-02-15")
 
@@ -179,6 +213,16 @@ class Tenant::OrgRetiredUnitsControllerTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def retire_top_level_unit
+    SecureRandom.uuid_v7.tap do |legacy|
+      ActsAsTenant.with_tenant(@tenant) do
+        structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        structure.create_unit(legacy, "Legacy Ops", level_id: @org[:department], provider: "hibob", external_ref: "dept-900", effective_on: "2026-01-01")
+        structure.retire_unit(legacy, provider: "hibob", effective_on: "2026-02-01")
+      end
+    end
+  end
 
   def retirement_cause
     ActsAsTenant.with_tenant(@tenant) { OrgUnitActivity.find_by!(unit_id: @org[:payments], event_type: "UnitRetired").cause_id }
