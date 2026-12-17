@@ -40,12 +40,14 @@ class OrgGraph::PersonAggregate
     @returned_on = nil
     @started_on = nil
     @left_on = nil
+    @left_on_before = nil
     @left_from = nil
     @fact_points = {}
     @membership_fold = OrgGraph::MembershipFold.new
     @memberships = @membership_fold.memberships
     @membership_ends = @membership_fold.ends
     @leaving_ends = {}
+    @leaving_ids = Set.new
     @forgotten = false
   end
 
@@ -288,6 +290,34 @@ class OrgGraph::PersonAggregate
     end
   end
 
+  # Moves the ends a leaving made to a corrected leaving date, never before the
+  # membership's last change, and never forward past the unit's retirement, as
+  # {OrgGraph::SyncHandlers::RetiredUnitMemberships.leaving_on} dates a
+  # retirement's end. A retirement only limits how far an end moves forward;
+  # one backdated before the end leaves it where it stands. An end moves only
+  # when it was written for one of the person's own leavings, so an end that
+  # merely looks like one stays put. A leaving that keeps the date held before
+  # it, such as a handover to another provider, moves nothing.
+  #
+  # @param effective_on [Date, String] the corrected leaving date
+  # @param retired_on [Hash{String => Date, nil}] each unit's retirement date, nil while live
+  def move_leaving_ends(effective_on:, retired_on: {})
+    ensure_recorded!
+    return unless left?
+
+    on = normalize_date(effective_on, :effective_on)
+    return if on == @left_on_before
+
+    own_leaving_ends.each do |unit_id, ends|
+      cap = retired_on[unit_id] && [ retired_on[unit_id], ends[:ended_on] ].max
+      moved_on = [ [ on, cap&.iso8601 ].compact.min, ends[:last_change].iso8601 ].max
+      next if moved_on == ends[:ended_on].iso8601
+
+      apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(@leaving_ends.dig(unit_id, :provider), moved_on)
+        .merge(unit_id: unit_id, was_on: ends[:ended_on].iso8601)))
+    end
+  end
+
   # Moves the person's membership of one unit to another, keeping its terms
   # and when it began, since the destination carries on from the unit they
   # were in. A person already in the destination keeps that membership, and a
@@ -347,9 +377,21 @@ class OrgGraph::PersonAggregate
   # @return [Hash{String => Hash}] unit_id => ended_on, the membership's last
   #   day, and last_change, the day before which its end can't move
   def leaving_ends
-    @leaving_ends.to_h do |unit_id, last_change|
-      [ unit_id, { ended_on: Date.iso8601(@membership_ends.fetch(unit_id)), last_change: Date.iso8601(last_change) } ]
+    @leaving_ends.to_h do |unit_id, held|
+      [ unit_id, { ended_on: Date.iso8601(@membership_ends.fetch(unit_id)), last_change: Date.iso8601(held[:last_change]) } ]
     end
+  end
+
+  # The units whose leaving-made end a correction to this date would move
+  # later, the only moves a unit's retirement can cap.
+  #
+  # @param effective_on [Date, String] the corrected leaving date
+  # @return [Array<String>] unit ids
+  def leaving_ends_moving_later(effective_on:)
+    on = normalize_date(effective_on, :effective_on)
+    return [] if !left? || on == @left_on_before
+
+    own_leaving_ends.select { |_unit_id, ends| [ Date.iso8601(on), ends[:last_change] ].max > ends[:ended_on] }.keys
   end
 
   # The day {#fact} reads when given none, which the Person Development feed
@@ -516,6 +558,8 @@ class OrgGraph::PersonAggregate
 
   private
 
+  def own_leaving_ends = leaving_ends.select { |unit_id, _ends| @leaving_ids.include?(@leaving_ends.dig(unit_id, :caused_by)) }
+
   def pair(facts, *keys)
     missing = keys - facts.keys
     raise ArgumentError, "#{keys.join(" and ")} travel together; missing #{missing.join(", ")}" if missing.any?
@@ -678,10 +722,14 @@ class OrgGraph::PersonAggregate
   }.each do |event_class, status|
     on event_class do |event|
       @left_from = @employment_status if event_class == OrgGraph::Events::PersonLeft && @employment_status != "left"
+      @left_on_before = (@left_on if @employment_status == "left") if event_class == OrgGraph::Events::PersonLeft
       @employment_status = status
       @last_status_change = [ event_class, event.data.values_at(:effective_on, :provider) ]
       @started_on = event.data[:effective_on] if event_class == OrgGraph::Events::PersonJoined
-      @left_on = event.data[:effective_on] if event_class == OrgGraph::Events::PersonLeft
+      if event_class == OrgGraph::Events::PersonLeft
+        @left_on = event.data[:effective_on]
+        @leaving_ids << event.event_id
+      end
       @returned_on = event.data[:effective_on] if event_class == OrgGraph::Events::PersonReturned
       @leaving_ends.clear if event_class == OrgGraph::Events::PersonReturned
     end
@@ -720,7 +768,10 @@ class OrgGraph::PersonAggregate
     return if event.is_a?(OrgGraph::Events::MembershipEndMoved)
 
     event.data.values_at(:unit_id, :from_unit_id).compact.each { @leaving_ends.delete(it) }
-    @leaving_ends[event.data[:unit_id]] = held[:changed_on].to_s if leaving_end?(event, held)
+    return unless leaving_end?(event, held)
+
+    @leaving_ends[event.data[:unit_id]] = { last_change: held[:changed_on].to_s, provider: event.data[:provider],
+                                            caused_by: event.metadata[:causation_id] }
   end
 
   def leaving_end?(event, held)

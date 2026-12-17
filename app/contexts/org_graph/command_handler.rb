@@ -348,6 +348,24 @@ class OrgGraph::CommandHandler
     end
   end
 
+  # Moves the ends a person's leaving made to a corrected leaving date, as the
+  # system does when the date changes, never past a unit's retirement. See
+  # {OrgGraph::PersonAggregate#move_leaving_ends}.
+  #
+  # @param person_id [String]
+  # @param effective_on [Date, String] the corrected leaving date
+  # @raise [ProjectionVersion::Rebuilding] while the structure is rebuilt, if
+  #   an end would move later
+  # @raise [RuntimeError] if the structure doesn't hold a unit whose end would move later
+  def move_leaving_ends(person_id, effective_on:, **plan)
+    authorize_structure!
+    with_person(person_id, OrgGraph::PlanReference.new(**plan)) do |person|
+      with_actor_reread { authorize_structure! }
+      later = person.leaving_ends_moving_later(effective_on:)
+      person.move_leaving_ends(effective_on:, retired_on: later.empty? ? {} : retirements_under_lock(later))
+    end
+  end
+
   # Moves a person's membership to a live unit, keeping its terms.
   #
   # @param person_id [String]
@@ -543,6 +561,18 @@ class OrgGraph::CommandHandler
   # no membership lands in a unit it has already emptied. Uncached, as the
   # check before the lock may have read the row.
   def live_unit_under_lock!(unit_id) = ActiveRecord::Base.uncached { ensure_live_unit!(unit_id) }
+
+  # Read as {#live_unit_under_lock!} reads a unit, so a retirement that
+  # committed before the lock was granted caps the move. The rebuild guard
+  # sits inside the person's lock, where a first leaving never reaches it; it
+  # only tries the lock, so it can't wait on a rebuild while holding the person.
+  def retirements_under_lock(unit_ids)
+    ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME) do
+      ActiveRecord::Base.uncached do
+        unit_ids.to_h { |unit_id| [ unit_id, (find_unit(unit_id) or raise "Unit not found").retired_on ] }
+      end
+    end
+  end
 
   # Reads who supplies each fact from the structure stream, whose lock
   # {#with_facts} holds. A provider holds a fact only for people who carry its

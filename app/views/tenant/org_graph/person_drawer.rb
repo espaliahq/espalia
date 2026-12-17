@@ -214,7 +214,8 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
         explanation: "#{pending_note}#{@person.name} loses access to Espalia at once and leaves their teams and cycles. " \
                      "They are forgotten once the retention period after their leaving date passes. Marking them as " \
                      "returned gives back their access, but not their teams or cycles. Correcting the leaving date later " \
-                     "doesn't change when they left their teams."
+                     "moves when they left their teams to match, as far as each team's own dates allow. A team end " \
+                     "someone set or changed by hand stays."
       )
     else
       status_form(
