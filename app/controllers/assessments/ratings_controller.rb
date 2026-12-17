@@ -48,6 +48,8 @@ class Assessments::RatingsController < ApplicationController
 
     respond_with_turbo_stream(capability_stable_id, level_ordinal, rating_params[:category_id],
       announce: operation.changed?)
+  rescue Operations::Base::RebuildingError => e
+    render_rating_rebuilding(capability_stable_id, level_ordinal, e.message)
   rescue Operations::Base::ParameterError, RuntimeError => e
     render_rating_error(capability_stable_id, level_ordinal, e.message)
   end
