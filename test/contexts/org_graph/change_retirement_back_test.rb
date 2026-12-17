@@ -1850,6 +1850,22 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_refused_whole "plan-apply", "Cell can't sit under Lead"
     end
 
+    should "refuse a retirement whose request then declared and withdrew a structure above it, naming the structure" do
+      crew = SecureRandom.uuid_v7
+      lab = create_unit("Lab", @tribe)
+      bench = create_unit("Bench", @squad, parent_id: lab)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(bench, effective_on: @retired_on - 2)
+        planned.declare_structure(lab, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                       conversion: {}, effective_on: @retired_on - 1)
+        planned.withdraw_structure(lab, conversion: {}, effective_on: @retired_on)
+      end
+
+      assert_refused_whole "plan-apply",
+                           "A change to Lab's structure came in the same change and can't be changed back, so neither can the retirement"
+    end
+
     should "refuse a retirement whose request then withdrew the structure above it, naming the withdrawal" do
       lab = create_unit("Lab", @tribe)
       declare_group(lab)

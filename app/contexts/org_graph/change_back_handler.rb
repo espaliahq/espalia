@@ -328,7 +328,8 @@ class OrgGraph::ChangeBackHandler
       next unless unit_for(retirement.unit_id)&.held_by_espalia?
 
       failing = reshaped.find do
-        it.subject == "structure" && beneath?(unit_for(retirement.unit_id), it.unit_id) && outside?(trial, retirement.unit_id, it)
+        it.subject == "structure" && beneath?(unit_for(retirement.unit_id), it.unit_id) &&
+          (it.effective_on > retirement.effective_on || outside?(trial, retirement.unit_id, it))
       end
       trial.change_retirement_back(retirement.unit_id, effective_on: retirement.effective_on.to_s,
                                                        changed_back_id: retirement.event_id, **structure_back(retirement, entries))
