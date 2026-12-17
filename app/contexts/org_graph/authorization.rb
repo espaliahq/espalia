@@ -10,9 +10,11 @@
 # with no actor raises, so a path that forgets one fails instead of skipping
 # the check.
 module OrgGraph::Authorization
-  # A refused command. The message says who may make the change. The web and
-  # the MCP approval page show it to the caller verbatim, so it may name only
-  # what the caller's own request named.
+  # A refused command. The message says who may make the change. A caller who
+  # can't open the Units view owns no unit and manages no one, so for them
+  # {UNITS_REFUSAL} names only admins and editors. The web and the MCP
+  # approval page show it to the caller verbatim, so it may name only what the
+  # caller's own request named.
   class Refused < Pundit::NotAuthorizedError; end
 
   # {#checking_once} called without the structure's lock: a bug in the caller,
@@ -27,6 +29,7 @@ module OrgGraph::Authorization
   # them nothing about what they sent.
   UNITS_REFUSAL = "You can't make this change. A tenant admin or an Org Graph editor can."
   PEOPLE_FACTS_REFUSAL = "Only a tenant admin or an Org Graph editor can change people's facts"
+  private_constant :PEOPLE_FACTS_REFUSAL
 
   # The refusal for a change to a structure, shared with the Operations that
   # check before they read anything about it.
