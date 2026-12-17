@@ -25,7 +25,7 @@ const LOG_PANEL_KEY = "activity"
 // Keys a popstate can change without the pane needing a reload: the log
 // panel's, and the grid's rater filter, which it sets in place.
 const NOT_THE_PANES = [ LOG_PANEL_KEY, "rater" ]
-const LOAD_FAILURES = [ "turbo:fetch-request-error", "turbo:frame-missing" ]
+const LOAD_FAILURES = [ "turbo:fetch-request-error", "turbo:before-fetch-response", "turbo:frame-missing" ]
 
 export default class extends BaseController {
   static targets = ["frame"]
@@ -40,7 +40,9 @@ export default class extends BaseController {
     // A pane that failed to load is reloaded by the next popstate.
     this.onLoadFailed = (event) => {
       if (!this.hasFrameTarget || !this.frameTarget.contains(event.target)) return
-      const { request, response } = event.detail
+      const { request, fetchResponse } = event.detail
+      if (fetchResponse && fetchResponse.succeeded && fetchResponse.isHTML) return
+      const response = event.detail.response ?? fetchResponse?.response
       // A redirect hides the URL the pane asked for, so assume it was this one.
       const failed = request?.url ?? (response?.redirected ? null : response?.url)
       if (failed && this.#paneKey(new URL(failed, location.href)) !== this.shown) return
