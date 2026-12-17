@@ -60,6 +60,16 @@ class Tenant::OrgRetiredUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_select "##{Views::Tenant::OrgGraph::RetiredRoots::ID} ~ ul a[aria-current='page']", text: /Legacy Ops/
     end
 
+    should "keep the retired top-level units under the tree while a drawer is open" do
+      retire_top_level_unit
+
+      [ edit_tenant_org_unit_path(@org[:checkout]), new_tenant_org_unit_retirement_path(@org[:checkout]), tenant_org_person_path(@org[:ezra]) ].each do |path|
+        get path
+
+        assert_select "##{Views::Tenant::OrgGraph::RetiredRoots::ID} ~ ul a", { text: /Legacy Ops/ }, path
+      end
+    end
+
     should "list the retired top-level units once every unit has retired" do
       legacy = retire_top_level_unit
       ActsAsTenant.with_tenant(@tenant) do

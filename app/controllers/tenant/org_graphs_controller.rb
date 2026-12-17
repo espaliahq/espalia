@@ -28,7 +28,7 @@ class Tenant::OrgGraphsController < ApplicationController
         cookie: cookies[Views::Tenant::OrgGraph::ShowView.sidebar_cookie(current_user)], default: true
       ),
       confirmations: OrgGraphPolicy::Confirmations.for_cards(policy(:org_graph), overview),
-      retired_roots: Views::Tenant::OrgGraph::RetiredRoots.new(units: OrgGraph::RetiredUnits.new(policy(:org_graph)).top_level),
+      retired_roots:,
       **comparison_slots(unit_id:)
     )
   end

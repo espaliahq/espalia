@@ -27,7 +27,7 @@ class Tenant::OrgRetiredUnitsController < ApplicationController
       sidebar_open: Components::Kit::SidePanel.open?(url: params[SIDEBAR], cookie: cookies[sidebar_cookie], default: true),
       sidebar_cookie:,
       confirmations: OrgGraphPolicy::Confirmations.for_cards(policy(:org_graph), overview),
-      retired_roots: Views::Tenant::OrgGraph::RetiredRoots.new(units: retired.top_level, open_id: unit.id),
+      retired_roots: retired_roots(open_id: unit.id),
       **comparison_slots(unit_id: overview.selected&.id, path: tenant_org_retired_unit_path(unit))
     )
   end

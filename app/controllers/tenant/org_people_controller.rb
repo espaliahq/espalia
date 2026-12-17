@@ -32,6 +32,7 @@ class Tenant::OrgPeopleController < ApplicationController
         close_href: close_path,
         alert: flash[:drawer_alert]
       ),
+      retired_roots:,
       **comparison_slots(unit_id: unit_param)
     )
   end
