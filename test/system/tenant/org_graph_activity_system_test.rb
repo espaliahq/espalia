@@ -122,6 +122,19 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       within("#unit-#{@org[:payments]}") { assert_text "Ada Quill" }
     end
 
+    should "open a retired top-level unit's activity from under the tree (#874)" do
+      retire_legacy_ops
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path
+
+      within("section[aria-labelledby='#{Views::Tenant::OrgGraph::RetiredRoots::ID}']") { click_link "Legacy Ops" }
+
+      within(SIDEBAR) { assert_text "Retired 1 Feb" }
+      assert_selector "a[aria-current='page']", text: "Legacy Ops"
+      screenshot("retired_top_level_unit")
+      assert_no_sideways_overflow
+    end
+
     should "open a retired unit's activity from a comparison, though the viewer had closed the panel" do
       retire_payments
       sign_in_as(@admin_user)
@@ -219,6 +232,18 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
 
       assert_selector SIDEBAR, visible: true, text: LINE
       screenshot("reporting_line_phone")
+      assert_no_sideways_overflow
+    end
+
+    should "open a retired top-level unit's activity from under the tree, with no sideways scroll (#874)" do
+      retire_legacy_ops
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path
+
+      within("section[aria-labelledby='#{Views::Tenant::OrgGraph::RetiredRoots::ID}']") { click_link "Legacy Ops" }
+
+      assert_selector SIDEBAR, visible: true, text: "Retired 1 Feb"
+      screenshot("retired_top_level_unit_phone")
       assert_no_sideways_overflow
     end
 
@@ -384,6 +409,15 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
                               .set_membership(@org[:ada].id, @org[:payments], provider: "espalia", effective_on: "2026-02-01", allocation: 0.5)
       OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: "retire-payments")
                                        .retire_unit(@org[:payments], effective_on: "2026-03-01")
+    end
+  end
+
+  def retire_legacy_ops
+    ActsAsTenant.with_tenant(@tenant) do
+      legacy = SecureRandom.uuid_v7
+      structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      structure.create_unit(legacy, "Legacy Ops", level_id: @org[:department], provider: "hibob", external_ref: "dept-900", effective_on: "2026-01-01")
+      structure.retire_unit(legacy, provider: "hibob", effective_on: "2026-02-01")
     end
   end
 
