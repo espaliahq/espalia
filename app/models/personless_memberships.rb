@@ -58,7 +58,20 @@ class PersonlessMemberships
   # @return [Array<String>] the logins whose membership ended
   # @raise [User::NoTransaction] outside a transaction
   def end_refused!(login_id, from, now: Time.current)
-    retire(held { TenantUser.unscoped.where(tenant_id: @tenant.id, user_id: login_id, forgotten_at: nil, person_id: nil).where(LEAVER_AT, from) }, now)
+    retire(held { self.class.refused(login_id, from).where(tenant_id: @tenant.id) }, now)
+  end
+
+  # The login's memberships, in every tenant, with no person that a leaver
+  # there holding +from+ refuses: the ones {#end_refused!} ends. +unlinking+
+  # counts memberships about to be unlinked as having no person already.
+  #
+  # @param login_id [String]
+  # @param from [String] the old address
+  # @param unlinking [Array<String>] ids of memberships about to lose their person
+  # @return [ActiveRecord::Relation<TenantUser>]
+  def self.refused(login_id, from, unlinking: [])
+    live = TenantUser.unscoped.where(user_id: login_id, forgotten_at: nil)
+    live.where(person_id: nil).or(live.where(id: unlinking)).where(LEAVER_AT, from)
   end
 
   # A login that is still a member of another tenant, or a global admin,
