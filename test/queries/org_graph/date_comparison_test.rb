@@ -82,8 +82,37 @@ class OrgGraph::DateComparisonTest < ActiveSupport::TestCase
     assert_equal({ "Joined" => 1, "Left" => 1, "Moved" => 1, "New units" => 1, "Renamed" => 1, "Units moved" => 1,
                    "Types changed" => 0, "Retired" => 0, "Succeeded" => 0 }, comparison.counts.to_h)
     assert_equal "Since 1 Oct", comparison.window_label
-    assert_equal({ from: "2026-10-01", by: "effective" }, comparison.params, "a window up to today keeps reaching today")
-    assert_equal({ from: "2026-10-01", to: "2026-11-01", by: "effective" }, compare("2026-10-01", "2026-11-01").params)
+    assert_equal({ from: "2026-10-01", by: "effective" }, as_tenant { comparison.params }, "a window up to today keeps reaching today")
+    assert_equal({ from: "2026-10-01", to: "2026-11-01", by: "effective" }, as_tenant { compare("2026-10-01", "2026-11-01").params })
+  end
+
+  def compare_to_today(from)
+    as_tenant do
+      OrgGraph::DateComparison.new(context: @context, window: OrgGraph::DateComparison.window(from:, to: nil, by: nil))
+    end
+  end
+
+  should "reach the tenant's today by default, counting a change made today east of UTC" do
+    @tenant.update!(time_zone: "Pacific/Auckland")
+    travel_to Time.utc(2026, 11, 12, 20)
+    as_tenant { @structure.rename_unit(@org[:platform], "Core Platform", effective_on: "2026-11-13") }
+    comparison = compare_to_today("2026-11-01")
+
+    assert_equal 1, comparison.counts.to_h["Renamed"]
+    assert_equal "Since 1 Nov", comparison.window_label
+    assert_equal({ from: "2026-11-01", by: "effective" }, as_tenant { comparison.params })
+  end
+
+  should "stop at the tenant's today by default, counting nothing dated after it west of UTC" do
+    @tenant.update!(time_zone: "America/Los_Angeles")
+    travel_to Time.utc(2026, 11, 13, 5)
+    as_tenant { @structure.rename_unit(@org[:platform], "Core Platform", effective_on: "2026-11-13") }
+
+    assert_equal 0, compare_to_today("2026-11-01").counts.to_h["Renamed"]
+    error = assert_raises(OrgGraph::DateComparison::InvalidWindow) do
+      as_tenant { OrgGraph::DateComparison.window(from: "2026-11-01", to: "2026-11-13", by: nil) }
+    end
+    assert_equal "Pick dates no later than today.", error.message
   end
 
   should "mark a unit whose type changed in the window with the type it was" do
