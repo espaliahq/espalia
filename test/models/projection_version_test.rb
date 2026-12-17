@@ -558,6 +558,65 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
     other&.close
   end
 
+  context "when a hold's connection goes back to the pool" do
+    setup do
+      config = ActiveRecord::Base.connection_db_config.configuration_hash
+      @other = PG.connect({ dbname: config[:database], user: config[:username], password: config[:password],
+                            host: config[:host], port: config[:port] }.compact)
+      @key = ProjectionVersion.lock_key("some/projection")
+    end
+
+    teardown { @other&.close }
+
+    should "keep its lock and connection through nested with_connection blocks" do
+      ProjectionVersion.with_operation_lock("some/projection") do
+        connection = ActiveRecord::Base.connection
+        ActiveRecord::Base.with_connection do |outer|
+          ActiveRecord::Base.with_connection do |inner|
+            assert_same connection, outer
+            assert_same connection, inner
+            inner.select_value("SELECT 1")
+          end
+          assert held?(@key)
+        end
+        assert held?(@key)
+        assert_same connection, ActiveRecord::Base.connection
+      end
+
+      assert free?
+    end
+
+    should "keep its lock when an executor around part of it checks the connection in, and report it once" do
+      assert_not Rails.application.executor.active?, "a rake task runs outside the executor"
+
+      reports = capture_error_reports(ProjectionVersion::CheckedInMidHold) do
+        ProjectionVersion.with_operation_lock("some/projection") do
+          Rails.application.executor.wrap { ActiveRecord::Base.connection.select_value("SELECT 1") }
+
+          assert held?(@key), "the hold lost its lock as its connection went back to the pool"
+        end
+      end
+
+      assert_equal 1, reports.size
+      assert free?
+    end
+
+    should "count a hold as running until its block ends, raising or not, nested or not" do
+      running = -> { ProjectionVersion.send(:session_locks).running }
+
+      assert_raises(RuntimeError) do
+        ProjectionVersion.with_operation_lock("some/projection") do
+          ProjectionVersion.unless_rebuilding("other/projection") { assert_equal 2, running.call }
+          assert_equal 1, running.call
+          raise "the rebuild fails"
+        end
+      end
+
+      assert_equal 0, running.call
+      assert free?
+    end
+  end
+
   private
 
   # Loses the thread's connection inside the guard's block, so its ensure

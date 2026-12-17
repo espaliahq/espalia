@@ -46,10 +46,14 @@ class ProjectionVersion < ApplicationRecord
   # after a reconnect: the guard it stood for was lost while its block ran.
   class LockLost < StandardError; end
 
+  # Reported when a connection goes back to the pool while a hold runs on
+  # it. It keeps its locks, so the hold keeps them too.
+  class CheckedInMidHold < StandardError; end
+
   # The session-level locks a connection holds through {.take_session_locks},
-  # and whether it is to be thrown away once it holds none. It lives on the
-  # connection, so it goes with it.
-  SessionLocks = Struct.new(:held, :doomed)
+  # whether it is to be thrown away once it holds none, and how many holds
+  # run on it ({.holding}). It lives on the connection, so it goes with it.
+  SessionLocks = Struct.new(:held, :doomed, :running)
 
   # How long an operation keeps trying for a projection's lock, and the
   # longest pause between tries.
@@ -75,12 +79,12 @@ class ProjectionVersion < ApplicationRecord
   # @return [Object] the block's value
   # @raise [LockUnavailable] when the lock stays held for {.rebuild_wait}
   def self.with_operation_lock(name, tenant: nil)
-    key = lock_key(name)
-    acquire_exclusive!(key, name:, tenant:)
-    acquired = true
-    yield
-  ensure
-    release_session_locks([ key ], shared: false) if acquired
+    holding(shared: false) do |held|
+      key = lock_key(name)
+      acquire_exclusive!(key, name:, tenant:)
+      held << key
+      yield
+    end
   end
 
   # {.with_operation_lock} on several projections at once, taken in name
@@ -133,15 +137,15 @@ class ProjectionVersion < ApplicationRecord
   # @return [Object] the block's value
   # @raise [Rebuilding] when a rebuild holds the stream or its tenant
   def self.writing_stream(stream, what:)
-    keys = [ tenant_streams_lock_key(stream[TENANT_PREFIX]), stream_lock_key(stream) ]
-    session = !in_real_transaction?
-    taken = session ? take_session_locks(*keys, wait: false) : take_xact_locks(keys)
-    held = keys.zip(taken).filter_map { |key, ok| key if ok && session }
-    raise Rebuilding, "#{what} is being rebuilt; try again in a minute." unless taken.all?
+    holding(until_transaction_ends: true) do |held|
+      keys = [ tenant_streams_lock_key(stream[TENANT_PREFIX]), stream_lock_key(stream) ]
+      session = !in_real_transaction?
+      taken = session ? take_session_locks(*keys, wait: false) : take_xact_locks(keys)
+      held.concat(keys.zip(taken).filter_map { |key, ok| key if ok && session })
+      raise Rebuilding, "#{what} is being rebuilt; try again in a minute." unless taken.all?
 
-    yield
-  ensure
-    release_when_transaction_ends(held) if held&.any?
+      yield
+    end
   end
 
   # Holds every stream's rebuild lock of a tenant exclusively while the block
@@ -154,14 +158,14 @@ class ProjectionVersion < ApplicationRecord
   # @return [Object] the block's value
   # @raise [LockUnavailable] when writes hold it throughout
   def self.with_tenant_streams_locked(tenant)
-    key = tenant_streams_lock_key(EventStreamNaming.org_structure_stream(tenant:)[TENANT_PREFIX])
-    try_until(rebuild_wait, REBUILD_BACKOFF_CAP) { take_session_locks(key, shared: false, wait: false).first } or
-      raise LockUnavailable, "Could not lock tenant #{tenant.id}'s streams within #{rebuild_wait.inspect}: " \
-                             "writes to them kept running. Nothing was reset or stamped. Run it again."
-    acquired = true
-    yield
-  ensure
-    release_session_locks([ key ], shared: false) if acquired
+    holding(shared: false) do |held|
+      key = tenant_streams_lock_key(EventStreamNaming.org_structure_stream(tenant:)[TENANT_PREFIX])
+      try_until(rebuild_wait, REBUILD_BACKOFF_CAP) { take_session_locks(key, shared: false, wait: false).first } or
+        raise LockUnavailable, "Could not lock tenant #{tenant.id}'s streams within #{rebuild_wait.inspect}: " \
+                               "writes to them kept running. Nothing was reset or stamped. Run it again."
+      held << key
+      yield
+    end
   end
 
   # Takes a stream's rebuild lock exclusively until the current transaction
@@ -229,16 +233,15 @@ class ProjectionVersion < ApplicationRecord
   def self.unless_rebuilding(*names, message: nil, &)
     return unless_rebuilding_until_commit(names, message, &) if in_real_transaction?
 
-    held = []
-    names.each do |name|
-      key = lock_key(name)
-      raise Rebuilding, message unless take_session_locks(key, wait: false).first
+    holding(until_transaction_ends: true) do |held|
+      names.each do |name|
+        key = lock_key(name)
+        raise Rebuilding, message unless take_session_locks(key, wait: false).first
 
-      held << key
+        held << key
+      end
+      yield
     end
-    yield
-  ensure
-    release_when_transaction_ends(held) if held
   end
 
   # Postgres frees a transaction's own locks when it ends, which no failing
@@ -277,6 +280,32 @@ class ProjectionVersion < ApplicationRecord
     uncached { connection.select_rows(sql).first }
   end
   private_class_method :take_xact_locks
+
+  # Runs a block that holds session-level locks, counting it as running on
+  # the connection until its locks are let go, so a connection going back to
+  # the pool mid-hold keeps them (see {.let_go_at_checkin}). The block adds
+  # each key it takes to the array it is given; they are let go as it ends,
+  # or as the transaction a write can join ends.
+  #
+  # @param shared [Boolean]
+  # @param until_transaction_ends [Boolean]
+  # @yieldparam held [Array<Integer>]
+  # @return [Object] the block's value
+  def self.holding(shared: true, until_transaction_ends: false)
+    locks = session_locks
+    locks.running += 1
+    held = []
+    yield held
+  ensure
+    begin
+      if held&.any?
+        until_transaction_ends ? release_when_transaction_ends(held) : release_session_locks(held, shared:)
+      end
+    ensure
+      # Lowered only after the release, so a checkin between the two finds a hold, not a leak.
+      locks.running -= 1 if locks
+    end
+  end
 
   # Takes session-level advisory locks, counting each one taken on the
   # connection. Every session-level lock the app takes goes through here, so
@@ -368,7 +397,7 @@ class ProjectionVersion < ApplicationRecord
   # The only reader and writer of a connection's lock count.
   def self.session_locks(adapter = connection)
     adapter.instance_variable_get(:@projection_session_locks) ||
-      adapter.instance_variable_set(:@projection_session_locks, SessionLocks.new(0, false))
+      adapter.instance_variable_set(:@projection_session_locks, SessionLocks.new(0, false, 0))
   end
   private_class_method :session_locks
 
@@ -408,6 +437,7 @@ class ProjectionVersion < ApplicationRecord
   # @return [void]
   def self.let_go_at_checkin(adapter)
     locks = session_locks(adapter)
+    return report_checked_in_mid_hold(adapter) if locks.running.positive?
     return unless locks.doomed || locks.held.positive?
 
     locks.held = 0
@@ -416,6 +446,12 @@ class ProjectionVersion < ApplicationRecord
   rescue StandardError => e
     Rails.error.report(e, handled: true, context: { projection_lock: "goes with its connection" })
   end
+
+  def self.report_checked_in_mid_hold(adapter)
+    error = CheckedInMidHold.new("a connection went back to the pool while a hold was running on it")
+    Rails.error.report(error, handled: true, context: { projection_lock: "checked in mid-hold", connection: adapter.object_id })
+  end
+  private_class_method :report_checked_in_mid_hold
 
   def self.settle
     locks = session_locks
