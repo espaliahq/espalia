@@ -89,12 +89,12 @@ class OrgGraph::CommandHandler
     plan, facts = OrgGraph::PlanReference.extract(facts)
     authorize_structure!
     written = 0
-    left_on = nil if leaves_before_start?(left_on, started_on)
     with_facts(person_id, plan, provider, :employment_status) do |person|
       person.check_facts!(facts)
       if person.recorded?
         was_left = person.left?
         person.change_start_date(started_on, provider:, today: effective_on, reported_status: employment_status) unless was_left
+        left_on = nil if leaves_before_start?(left_on, was_left ? started_on : person.started_on)
         person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:)
         unless person.left?
           facts = facts.reject { |key, _| withheld.include?(OrgGraph::PersonAggregate::FACT_KINDS[key]) }

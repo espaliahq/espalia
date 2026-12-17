@@ -310,6 +310,14 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
                      [ OrgGraph::Events::StartDateChanged, "2026-12-05" ] ], dated_events
     end
 
+    should "check a termination date against the start the stream keeps when the provider's start is ahead" do
+      sync("2026-11-01", "employed", started_on: "2025-06-01")
+
+      assert_equal [ 1, 0 ], [ sync("2026-11-20", "left", started_on: "2026-12-01", left_on: "2026-11-15"),
+                               sync("2026-11-21", "left", started_on: "2026-12-01", left_on: "2026-11-15") ]
+      assert_equal [ OrgGraph::Events::PersonLeft, "2026-11-15" ], dated_events.last
+    end
+
     should "write no leaving or return before its date across four syncs that call a rehire off" do
       sync("2026-01-15", "employed", started_on: "2025-06-01")
 
