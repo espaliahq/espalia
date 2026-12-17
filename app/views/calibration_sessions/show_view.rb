@@ -43,13 +43,14 @@ class Views::CalibrationSessions::ShowView < Views::Base
   # @param freshness_stamp [String, nil] CalibrationSessions::Freshness#stamp_token,
   #   read before the stats so a write in between reloads rather than hides
   # @param rendered_at [Time] when these numbers were computed
+  # @param log_open [Boolean] whether the session log renders open; see `LogPanel.open?`
   def initialize(session:, cycle:, people:, participant_ids:, calibrant_ids:,
                  groups:, suggestions:, readiness:, stats:,
                  add_calibrant_candidates:,
                  can_curate:, can_start:, can_close:,
                  overview_view: "tendency", cohorts: nil,
                  drawer_cards: [], drawer_person_id: nil, pin_ids: [],
-                 session_log: nil, can_note: false,
+                 session_log: nil, log_open: true, can_note: false,
                  can_rename: false, can_restore: false,
                  freshness_stamp: nil, rendered_at: Time.current,
                  user: nil, current_tenant: nil, tenants: [])
@@ -57,6 +58,7 @@ class Views::CalibrationSessions::ShowView < Views::Base
     @freshness_stamp = freshness_stamp
     @rendered_at = rendered_at
     @session_log = session_log
+    @log_open = log_open
     @can_note = can_note
     @stats = stats
     @cycle = cycle
@@ -86,34 +88,25 @@ class Views::CalibrationSessions::ShowView < Views::Base
     render Components::Shell::PageLayout.new(
       user: @user, current_tenant: @current_tenant, tenants: @tenants
     ) do
-      # The log rides alongside the page as a side panel, so it stays in
-      # view while the room reads the strip, the board, and the rosters.
       div(
         # data-drawer-host: padded by the drawer's measured height (see
         # comparison_drawer_controller); anchoring off so pane swaps can't
         # scroll-jump the room.
-        class: "w-full px-4 sm:px-6 py-8 flex gap-6 items-start [overflow-anchor:none]",
+        class: "w-full px-4 sm:px-6 py-8 [overflow-anchor:none]",
         data: {
           drawer_host: "true",
           # calibration-pane swaps the overview frame on same-page links
           # (tabs, cohort dots) with no scroll jump — the drill-in's rule.
-          controller: [ ("activity-pane" if @session_log),
-                        ("calibration-pane" unless @session.draft?),
-                        "calibration-freshness" ].compact.join(" "),
+          controller: [ ("calibration-pane" unless @session.draft?), "calibration-freshness" ].compact.join(" "),
           calibration_freshness_url_value: freshness_calibration_session_path(@session),
           calibration_freshness_stamp_value: @freshness_stamp.to_s,
           # A closed session's numbers can still move (late ratings), but
           # nobody is in the room: Refresh only, no poll.
           calibration_freshness_poll_value: (!@session.closed?).to_s,
-          action: ("click->calibration-pane#navigate" unless @session.draft?),
-          activity_pane_cookie_value: Views::CalibrationSessions::LogPane::SESSION_COOKIE,
-          # Open by default here: on the session page the log IS the
-          # artifact (the closed page is the next session's opening slide).
-          # The drill-in leaves it closed — the grid wants the width.
-          activity_pane_default_state_value: "open"
+          action: ("click->calibration-pane#navigate" unless @session.draft?)
         }.compact
       ) do
-        div(class: "min-w-0 flex-1") do
+        beside_the_log do
           header_row
           render Views::CalibrationSessions::FreshnessStatus.new
           overview_frame
@@ -123,22 +116,27 @@ class Views::CalibrationSessions::ShowView < Views::Base
           end
           closed_note if @session.closed?
         end
-        log_pane if @session_log
       end
     end
   end
 
   private
 
-  def log_pane
-    render Views::CalibrationSessions::LogPane.new(
-      session: @session, log: @session_log, people: @people, can_note: @can_note
+  # The log stays in view beside the page while the room reads the strip,
+  # the board and the rosters. It is open on a first visit: here the log is
+  # the record (a closed page is the next session's opening slide).
+  def beside_the_log(&page)
+    return yield unless @session_log
+
+    render Views::CalibrationSessions::LogPanel.new(
+      surface: :session, open: @log_open, session: @session, log: @session_log,
+      people: @people, can_note: @can_note, &page
     )
   end
 
   def log_pane_toggle
     render Views::CalibrationSessions::LogPaneToggle.new(
-      entry_count: @session_log[:entries].size
+      entry_count: @session_log[:entries].size, open: @log_open
     )
   end
 
