@@ -28,7 +28,8 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
               "changed since, or a call with no held_version, is refused with \"#{CHANGED}\". So is one the " \
               "HRIS returned nobody for, one recorded before it could be confirmed, or one whose confirmed " \
               "sync couldn't write all its leavings, until the next sync " \
-              "records it again. The next sync marks those people as left if the HRIS still shows the same people: " \
+              "records it again. The next sync marks those people as left if the HRIS still shows the same people " \
+              "leaving, in the same counts, whatever its employed total: " \
               "they lose sign-in and MCP access, are withdrawn from cycles and unassigned from frameworks, " \
               "and their team memberships end. If the HRIS later shows them employed, they come back without " \
               "their teams. They rejoin an open cycle only in the framework their job title maps to. " \

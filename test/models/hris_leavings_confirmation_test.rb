@@ -69,6 +69,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
         provider: HrisSyncIssue.new(id: @hold.id, provider: "bamboohr", counts: held),
         counts: HrisSyncIssue.new(id: @hold.id, provider: "hibob", counts: held.merge("missing" => 6, "inactive" => 1)),
         people: HrisSyncIssue.new(id: @hold.id, provider: "hibob", counts: held.merge("people_digest" => "e" * 64)),
+        employed: HrisSyncIssue.new(id: @hold.id, provider: "hibob", counts: held.merge("employed" => 13)),
         none: nil
       }.each { |key, hold| assert_nil HrisLeavingsConfirmation.pending_for(hold), key }
       assert @confirmation.reload.pending?
@@ -78,6 +79,12 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
   context ".take_for" do
     should "give the pending confirmation when hold, provider, counts and people all match, and write nothing" do
       assert_equal @confirmation, take
+      assert @confirmation.reload.pending?
+    end
+
+    should "give it whatever the run's employed total, as the held run may have brought someone back" do
+      assert_equal @confirmation, take(counts: COUNTS.merge("employed" => 13))
+      assert_equal @confirmation, take(counts: COUNTS.merge("employed" => 9))
       assert @confirmation.reload.pending?
     end
 

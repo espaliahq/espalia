@@ -5,9 +5,10 @@
 # its row, provider, counts and a keyed digest of the people counted, so the
 # same counts with one person swapped don't match.
 #
-# The next sync that reaches the brake settles it. If everything matches, the
-# run records an attempt and lets its leavings through, and the confirmation is
-# applied only once the run's last pass succeeds; a run that fails partway
+# The next sync that reaches the brake settles it. If the row, provider, people
+# and leaving counts match ({#answers_run?}), the run records an attempt and
+# lets its leavings through, and the confirmation is applied only once the
+# run's last pass succeeds; a run that fails partway
 # leaves it pending, with the attempt on the row. Anything else settles it:
 # voided when no run set out to apply it, attempted when one did and didn't
 # finish, so some or all of its leavings may have been written. Rows are kept:
@@ -52,6 +53,18 @@ class HrisLeavingsConfirmation < ApplicationRecord
       self.class.held_counts(self.counts) == self.class.held_counts(counts) && self.people_digest == people_digest
   end
 
+  # Whether a run may apply this confirmation: the same row, provider, people
+  # and leaving counts. The employed total isn't compared, as a returner the
+  # held run wrote raises it. Leaving it out can't widen what is let through:
+  # a run lets through only the people its own lists still show leaving, among
+  # those confirmed, and the people digest pins who they are.
+  #
+  # @return [Boolean]
+  def answers_run?(hold_id:, provider:, counts:, people_digest:)
+    self.hold_id == hold_id && self.provider == provider && self.people_digest == people_digest &&
+      self.class.leaving_counts(self.counts) == self.class.leaving_counts(counts)
+  end
+
   # @param hold [HrisSyncIssue]
   # @return [Boolean]
   def answers_hold?(hold)
@@ -70,7 +83,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
     OpenSSL::HMAC.hexdigest("SHA256", key, [ tenant.id, provider, *person_ids.map(&:to_s).sort ].join("\0"))
   end
 
-  # The pending confirmation, if it answers exactly the hold a run reads.
+  # The pending confirmation, if it answers the hold a run reads ({#answers_run?}).
   # Any other pending one is settled by {.void_pending!}, keeping what the run read.
   # It locks the row it reads, so call it inside the transaction that records
   # the run's attempt: a confirmation can't be voided between the two.
@@ -83,7 +96,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.take_for(hold_id:, provider:, counts:, people_digest:)
     pending = self.pending.where(tenant: Tenant.current!).lock.first or return
-    return pending if pending.answers?(hold_id:, provider:, counts:, people_digest:)
+    return pending if pending.answers_run?(hold_id:, provider:, counts:, people_digest:)
 
     void_pending!(counts: held_counts(counts))
     nil
@@ -114,6 +127,12 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @param counts [Hash]
   # @return [Hash{String => Integer}]
   def self.held_counts(counts) = counts.to_h.stringify_keys.slice(*HrisSyncIssue::HELD_COUNTS)
+
+  # The held counts but the employed total: what a run compares ({#answers_run?}).
+  #
+  # @param counts [Hash]
+  # @return [Hash{String => Integer}]
+  def self.leaving_counts(counts) = held_counts(counts).except("employed")
 
   # Settles the pending confirmation, if any, that no run will apply: attempted
   # when a run set out to apply it, voided when none did.

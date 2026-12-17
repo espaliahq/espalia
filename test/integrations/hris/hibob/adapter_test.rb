@@ -1771,6 +1771,36 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_empty build_adapter(@staff.first(4)).sync_people[:errors]
     end
 
+    should "apply a confirmation once when the held run brought someone back, settling the run's own counts" do
+      returner = synthetic_employees(11).last
+      build_adapter(@staff + [ returner.merge("isActive" => false) ]).sync_people
+      build_adapter(@staff.first(4) + [ returner ]).sync_people
+      confirmation = confirm_held_leavings
+
+      result = build_adapter(@staff.first(4) + [ returner ]).sync_people
+
+      assert_empty result[:errors]
+      confirmation.reload
+      assert_equal [ "applied", 10 ], [ confirmation.outcome, confirmation.counts["employed"] ]
+      assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 11 }, confirmation.settled_counts)
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal 5, Person.where(status: "active").count
+        assert_nil HrisSyncIssue.leavings_held
+      end
+    end
+
+    should "void a confirmation, and hold, when the next sync finds more people missing than were confirmed" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+
+      result = build_adapter(@staff.first(2)).sync_people
+
+      assert_equal "voided", confirmation.reload.outcome
+      assert_equal({ "would_leave" => 8, "missing" => 8, "inactive" => 0, "employed" => 10 }, confirmation.settled_counts)
+      assert_match(/\A8 of 10 employed people would leave at once/, result[:errors].sole[:error])
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
+    end
+
     should "leave only the confirmed people when a sync overlapping the confirmed run sees someone else go missing" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings
