@@ -241,6 +241,10 @@ class Hris::BaseAdapter
   # Writes one leaving the confirmation let through. Every void updates the
   # confirmation row, so the write holds that row FOR SHARE: a void that
   # commits first stops it, and one that comes later waits for it to commit.
+  # The voiders are HrisLeavingsConfirmation.take_for and .void_pending!,
+  # HrisSyncIssue.record_leavings_held and .clear_leavings_held,
+  # HrisLeavingsConfirmation.confirm! and Tenant#disconnect_hris!. A new one
+  # must update the row too, or it won't stop a run that is writing.
   # The tenant row comes first, FOR KEY SHARE, because a disconnect locks it
   # FOR UPDATE before it voids; the person and structure streams come after.
   # Once the confirmation no longer stands, the run writes no more confirmed
@@ -301,6 +305,7 @@ class Hris::BaseAdapter
 
     written = written_leavings(counts, people)
     if confirmed_leavings_withdrawn?
+      confirmation.record_written!(correlation_id: sync_correlation_id, counts: written)
       message = "The confirmation was withdrawn during this sync, so #{written['would_leave']} of " \
         "#{counts['would_leave']} confirmed leavings were written."
       Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: #{message}")

@@ -1878,7 +1878,9 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
       assert_equal 1, new_events.grep(OrgGraph::Events::PersonLeft).size
       assert_match(/withdrawn during this sync, so 1 of 6 confirmed leavings were written/, result[:errors].sole[:error])
-      assert_equal "attempted", confirmation.reload.outcome
+      confirmation.reload
+      assert_equal [ "attempted", nil ], [ confirmation.outcome, confirmation.settled_counts ]
+      assert_equal({ "would_leave" => 1, "missing" => 1, "inactive" => 0, "employed" => 10 }, confirmation.attempts.sole["written"])
       ActsAsTenant.with_tenant(@tenant) do
         assert_equal 9, Person.where(status: "active").count
         assert_equal "Principal Engineer", Person.find_by(external_id: "syn-0").job_title

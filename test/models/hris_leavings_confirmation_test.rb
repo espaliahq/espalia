@@ -187,6 +187,36 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
     end
   end
 
+  context "#record_written!" do
+    WRITTEN = { "would_leave" => 2, "missing" => 2, "inactive" => 0, "employed" => 12 }.freeze
+
+    setup do
+      @confirmation.record_attempt!(correlation_id: "run-1")
+      @confirmation.record_attempt!(correlation_id: "run-2")
+      HrisLeavingsConfirmation.void_pending!
+      @settled = @confirmation.reload.attributes.slice("outcome", "settled_at", "settled_counts", "settled_correlation_id")
+    end
+
+    should "write the counts onto that run's own entry only, leaving the outcome and settled fields" do
+      assert @confirmation.record_written!(correlation_id: "run-2", counts: WRITTEN)
+
+      @confirmation.reload
+      assert_equal [ nil, WRITTEN ], @confirmation.attempts.pluck("written")
+      assert_equal %w[run-1 run-2], @confirmation.attempts.pluck("correlation_id")
+      assert_equal @settled, @confirmation.attributes.slice("outcome", "settled_at", "settled_counts", "settled_correlation_id")
+    end
+
+    should "write once, and nothing for a run with no attempt or a row that is gone" do
+      assert @confirmation.record_written!(correlation_id: "run-2", counts: WRITTEN)
+      assert_not @confirmation.record_written!(correlation_id: "run-2", counts: COUNTS)
+      assert_not @confirmation.record_written!(correlation_id: "run-3", counts: WRITTEN)
+      assert_equal WRITTEN, @confirmation.reload.attempts.last["written"]
+
+      @confirmation.delete
+      assert_not @confirmation.record_written!(correlation_id: "run-1", counts: WRITTEN)
+    end
+  end
+
   context "#fall_short!" do
     setup do
       @written = COUNTS.merge("would_leave" => 5, "missing" => 5)
