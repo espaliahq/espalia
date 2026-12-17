@@ -368,9 +368,11 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
     end
 
     should "settle the tenant's pending confirmation attempted as it clears, once a run set out to apply it" do
-      ours = create(:hris_leavings_confirmation)
+      hold = record_held(people_digest: "a" * 64)
+      ours = create(:hris_leavings_confirmation, hold_id: hold.id, counts: hold.counts.slice(*HrisSyncIssue::HELD_COUNTS),
+                                                 people_digest: hold.held_people_digest)
       ours.record_attempt!(correlation_id: "run-1")
-      record_held
+      assert ours.reload.pending?
 
       HrisSyncIssue.clear_leavings_held
 
