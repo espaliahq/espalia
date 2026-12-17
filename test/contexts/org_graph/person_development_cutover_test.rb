@@ -211,6 +211,26 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
     assert_equal "missing level", failure.message
   end
 
+  should "hand the console the error that stopped a leaver's stream loading after their reconcile" do
+    feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false)
+    def feed.reconcile(_person_id) = %i[withdraw]
+    repository = Object.new
+    def repository.load_person(_person_id) = raise(KeyError, "stream unreadable")
+
+    failure = OrgGraph::PersonDevelopmentFeed.stub(:new, feed) do
+      OrgGraph::Repository.stub(:new, repository) { assert_no_side_effects { @cutover.failure_for(@ada.id) } }
+    end
+
+    assert_instance_of KeyError, failure
+    assert_equal "stream unreadable", failure.message
+  end
+
+  should "refuse a console lookup while a projection the feed reads is rebuilt" do
+    while_rebuilding(@tenant, AssessmentCycles::Projections::CurrentState) do
+      assert_raises(ProjectionVersion::Rebuilding) { @cutover.failure_for(@ada.id) }
+    end
+  end
+
   should "refuse a withdrawal or unassignment for someone who has not left" do
     ada_id = @ada.id
     feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false)

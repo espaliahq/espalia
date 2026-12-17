@@ -108,15 +108,16 @@ class OrgGraph::PersonDevelopmentCutover
   #
   # @param person_id [String] an id the report listed under could not be read
   # @return [Exception, nil] the error that stopped them, or nil when they read cleanly
+  # @raise [ProjectionVersion::Rebuilding] while a projection the feed plans from rebuilds
   def failure_for(person_id)
     failure = nil
     ActiveRecord::Base.transaction do
-      ActsAsTenant.with_tenant(@tenant) do
-        ActiveRecord::Base.transaction(requires_new: true) do
-          OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false).reconcile(person_id)
+      unless_rebuilding do
+        ActsAsTenant.with_tenant(@tenant) do
+          kinds_for(OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false), person_id)
+        rescue => e
+          failure = e
         end
-      rescue => e
-        failure = e
       end
       raise ActiveRecord::Rollback
     end
@@ -167,13 +168,16 @@ class OrgGraph::PersonDevelopmentCutover
     changes = Hash.new { |all, kind| all[kind] = [] }
     failed = {}
     Person.hris_managed.ids.sort.each do |person_id|
-      kinds = ActiveRecord::Base.transaction(requires_new: true) { feed.reconcile(person_id) }
-      as_left(person_id, kinds).uniq.each { changes[it] << person_id }
+      kinds_for(feed, person_id).uniq.each { changes[it] << person_id }
     rescue => e
       targets.delete(person_id)
       failed[person_id] = e.class.name
     end
     [ changes.sort_by { |kind, _| ORDER.index(kind) }.to_h, failed, targets ]
+  end
+
+  def kinds_for(feed, person_id)
+    as_left(person_id, ActiveRecord::Base.transaction(requires_new: true) { feed.reconcile(person_id) })
   end
 
   def as_left(person_id, kinds)
