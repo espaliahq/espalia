@@ -40,10 +40,9 @@ class HrisLeavingsConfirmationSystemTest < ApplicationSystemTestCase
           assert_text "If the HRIS later shows them employed, they come back without their teams. " \
                       "They rejoin an open cycle only in the framework their job title maps to."
           assert_no_sideways_overflow
-          click_button "Mark 7 people as left"
         end
-
-        assert_text "Confirmed. A sync is queued. It marks these 7 people as left if HiBob still shows the same people."
+        click_button_with_js_fallback "Mark 7 people as left",
+                                      expect_text: "Confirmed. A sync is queued. It marks these 7 people as left if HiBob still shows the same people."
         within("#leavings-held") do
           assert_text(/Ada Admin confirmed these leavings on \d+ \w+ \d{4}\. The next sync marks the 7 people as left if HiBob still shows the same people\./)
           assert_no_button "Let these leavings through"
@@ -62,9 +61,7 @@ class HrisLeavingsConfirmationSystemTest < ApplicationSystemTestCase
         assert_no_sideways_overflow
 
         fill_in "API token", with: "tok-new"
-        click_button "Save connection"
-
-        assert_text "HRIS connection saved."
+        click_button_with_js_fallback "Save connection", expect_text: "HRIS connection saved."
         assert_no_selector "#leavings-held"
         assert_no_selector "#connection-voids-confirmation"
       end
