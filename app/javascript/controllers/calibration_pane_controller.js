@@ -40,7 +40,9 @@ export default class extends BaseController {
     // A pane that failed to load is reloaded by the next popstate.
     this.onLoadFailed = (event) => {
       if (!this.hasFrameTarget || !this.frameTarget.contains(event.target)) return
-      const failed = event.detail.request?.url ?? event.detail.response?.url
+      const { request, response } = event.detail
+      // A redirect hides the URL the pane asked for, so assume it was this one.
+      const failed = request?.url ?? (response?.redirected ? null : response?.url)
       if (failed && this.#paneKey(new URL(failed, location.href)) !== this.shown) return
       this.shown = null
     }
