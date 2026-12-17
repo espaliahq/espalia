@@ -302,10 +302,12 @@ class ProjectionVersion < ApplicationRecord
     adapter = connection
     locks = session_locks(adapter)
     counted = false
-    # Marked in the same block, so an interrupt leaves the count high, never low.
-    locks.change do
-      it.running += 1
-      counted = true
+    # An interrupt waits until the count and its mark agree; the block and the release stay interruptible.
+    Thread.handle_interrupt(Object => :never) do
+      locks.change do
+        it.running += 1
+        counted = true
+      end
     end
     held = []
     yield held
@@ -320,7 +322,7 @@ class ProjectionVersion < ApplicationRecord
       end
     ensure
       # Lowered only after the release, so a checkin between the two finds a hold, not a leak.
-      locks.change { it.running -= 1 } if counted
+      Thread.handle_interrupt(Object => :never) { locks.change { it.running -= 1 } if counted }
     end
   end
 

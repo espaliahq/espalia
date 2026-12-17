@@ -671,6 +671,42 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       assert free?
     end
 
+    should "hold back an interrupt aimed inside the count until the count and its mark agree" do
+      interrupted = Class.new(StandardError)
+      inside = Queue.new
+      go = Queue.new
+      locks = nil
+      counted_before_delivery = nil
+      ran = false
+
+      holder = Thread.new do
+        locks = ProjectionVersion.send(:session_locks)
+        change = locks.method(:change)
+        calls = 0
+        pause_first = lambda do |&block|
+          next change.call(&block) unless (calls += 1) == 1
+
+          inside << true
+          go.pop
+          change.call(&block).tap { counted_before_delivery = locks.running }
+        end
+        locks.stub(:change, pause_first) { ProjectionVersion.with_operation_lock("some/projection") { ran = true } }
+      ensure
+        ActiveRecord::Base.connection_pool.release_connection
+      end
+      inside.pop
+      holder.raise(interrupted)
+      go << true
+
+      assert_raises(interrupted) { holder.join }
+      assert_equal 1, counted_before_delivery, "the interrupt landed before the count rose"
+      assert_not ran, "the interrupt was swallowed and the hold's block ran"
+      assert_equal 0, locks.running
+      assert free?
+    ensure
+      holder&.kill
+    end
+
     should "count a hold as running until its block ends, raising or not, nested or not" do
       running = -> { ProjectionVersion.send(:session_locks).running }
 
