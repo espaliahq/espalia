@@ -342,6 +342,21 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
                      [ OrgGraph::Events::PersonReturned, "2026-03-10" ] ], dated_events
     end
 
+    should "date no return before the leaving it follows, and keep History and the person on the same dates" do
+      sync("2026-01-15", "employed", started_on: "2025-06-01")
+
+      sync("2026-03-01", "left", left_on: "2026-03-31")
+      sync("2026-03-02", "employed", started_on: "2026-05-01")
+      sync("2026-03-05", "left", left_on: "2026-05-20")
+      sync("2026-03-10", "employed")
+
+      left_on = stream_events.grep(OrgGraph::Events::PersonLeft).map { it.data[:effective_on] }.min
+      assert stream_events.grep(OrgGraph::Events::PersonReturned).all? { it.data[:effective_on] > left_on }
+      person = OrgGraph::Repository.new.load_person(@person_id)
+      periods = OrgGraph::Projections::History.employment_status(stream_events).chunk_while { |a, b| a.last == b.last }.map(&:first)
+      assert_equal [ [ person.started_on, "employed" ], [ person.left_on + 1, "left" ], [ person.returned_on, "employed" ] ], periods
+    end
+
     should "return someone on the sync's date when the provider calls off a leaving before a start it moved ahead" do
       sync("2026-11-01", "employed", started_on: "2025-06-01")
       sync("2026-11-01", "pending", started_on: "2026-12-01")
