@@ -58,6 +58,32 @@ class TenantUserTest < ActiveSupport::TestCase
       assert_equal "tenant_id, lower((email)::text)", index.columns
       assert_nil index.where, "TenantUser.admitted depends on that index covering every person"
     end
+
+    # PersonlessMemberships#end_refused! asks the same question of an address
+    # the login has already left, so the two must agree on every person.
+    should "judge each person as PersonlessMemberships::LEAVER_AT does for the login's address" do
+      other = create(:tenant)
+      people = {
+        "a leaver" => [ true, @tenant, { status: "inactive" } ],
+        "a leaver in another case" => [ true, @tenant, { status: "inactive", email: "PAT@EXAMPLE.COM" } ],
+        "someone admitted" => [ false, @tenant, { status: "active" } ],
+        "a leaver in another tenant" => [ false, other, { status: "inactive" } ],
+        "a leaver at another address" => [ false, @tenant, { status: "inactive", email: "someone@example.com" } ]
+      }
+      leaver_at = PersonlessMemberships.const_get(:LEAVER_AT)
+
+      people.each do |name, (refused, tenant, attributes)|
+        TenantUser.transaction do
+          login = create(:user, email: "pat@example.com")
+          membership = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: login, person: nil) }
+          ActsAsTenant.with_tenant(tenant) { create(:person, tenant:, **{ email: "pat@example.com" }.merge(attributes)) }
+          scope = TenantUser.unscoped.where(id: membership.id)
+
+          assert_equal [ refused, refused ], [ scope.where(TenantUser::LEAVER_ADDRESS).exists?, scope.where(leaver_at, login.email).exists? ], name
+          raise ActiveRecord::Rollback
+        end
+      end
+    end
   end
 
   context "role enum" do
