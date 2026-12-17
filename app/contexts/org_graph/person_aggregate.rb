@@ -409,14 +409,14 @@ class OrgGraph::PersonAggregate
   # that gives the status without a status-change date. One that matches
   # writes nothing, so a repeat sync never moves the date of the last change.
   # A join is effective on the start date and a leaving on the termination
-  # date when the provider holds them, else on `effective_on`. No leaving is
-  # dated after `effective_on`, and one the provider dates later is written
+  # date when the provider holds them, else on `effective_on`. A return is
+  # effective on the start date only when it falls after the leaving, since
+  # a returner's provider may still hold the first start. No status change is
+  # dated after `effective_on`; a leaving the provider dates later is written
   # by the first sync on or after that date. An employed person whose
   # leaving falls before their start date leaves on `effective_on`; later
-  # syncs holding that date leave it be. A
-  # return is effective on the start date only when it falls after the
-  # leaving, since a returner's provider may still hold the first start. A
-  # leaver whose termination date arrives or changes gets a PersonLeft on that date. A
+  # syncs holding that date leave it be. A leaver whose termination date
+  # arrives or changes gets a PersonLeft on that date. A
   # reported `pending` never moves someone back from employed, nor a leaver
   # back before a rehire starts, nor joins a hire whose recorded start is
   # still ahead when the provider sends none.
@@ -443,11 +443,11 @@ class OrgGraph::PersonAggregate
       leave_on_sync(left_on || today, provider:, today:)
     when "employed"
       if @employment_status == "pending"
-        return if started_on.blank? && @started_on && @started_on > normalize_date(effective_on, :effective_on)
+        return if started_on.blank? && @started_on && @started_on > today
 
-        join(provider:, effective_on: started_on.presence || @started_on || effective_on)
+        join(provider:, effective_on: [ normalize_date(started_on, :started_on) || @started_on || today, today ].min)
       else
-        return_to_work(provider:, effective_on: return_date(started_on) || effective_on)
+        return_to_work(provider:, effective_on: [ return_date(started_on) || today, today ].min)
       end
     else raise "Can't move from #{@employment_status} to #{employment_status}"
     end

@@ -325,6 +325,21 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
                      [ OrgGraph::Events::PersonReturned, "2026-11-05" ] ], dated_events
     end
 
+    should "return a leaver reported employed with a start ahead on the sync's date, and write the start once it arrives" do
+      sync("2026-06-01", "employed", started_on: "2023-01-15")
+      sync("2026-06-30", "left", left_on: "2026-06-30")
+
+      assert_equal [ 1, 0 ], [ sync("2026-11-01", "employed", started_on: "2026-12-01"), sync("2026-11-02", "employed", started_on: "2026-12-01") ]
+      assert_equal [ OrgGraph::Events::PersonReturned, "2026-11-01" ], dated_events.last
+      assert_equal [ [ Date.new(2023, 1, 15), "employed" ], [ Date.new(2026, 7, 1), "left" ], [ Date.new(2026, 11, 1), "employed" ] ],
+        OrgGraph::Projections::History.employment_status(stream_events)
+
+      assert_equal [ 1, 0 ], [ sync("2026-12-01", "employed", started_on: "2026-12-01"), sync("2026-12-02", "employed", started_on: "2026-12-01") ]
+      assert_equal [ OrgGraph::Events::StartDateChanged, "2026-12-01" ], dated_events.last
+      assert_equal [ [ Date.new(2023, 1, 15), "employed" ], [ Date.new(2026, 7, 1), "left" ], [ Date.new(2026, 12, 1), "employed" ] ],
+        OrgGraph::Projections::History.employment_status(stream_events)
+    end
+
     should "leave someone employed on the sync's date when their stream already holds a start after it" do
       sync("2026-11-01", "employed", started_on: "2025-06-01")
       OrgGraph::Repository.new.with_person(@person_id) { it.change_start_date("2026-11-20", provider: "hibob", today: "2026-11-20") }

@@ -354,6 +354,21 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
       assert_equal "2026-11-05", other.unpublished_events.to_a.last.data[:effective_on]
     end
 
+    should "join a hire reported employed with a start ahead on the sync's date" do
+      record(employment_status: "pending")
+      @aggregate.match_status("employed", **PROVENANCE, started_on: "2026-12-01")
+
+      assert_equal [ OrgGraph::Events::PersonJoined, "2026-11-01" ], [ events.last.class, events.last.data[:effective_on] ]
+    end
+
+    should "return a leaver reported employed with a start ahead on the sync's date" do
+      record(started_on: "2023-01-15")
+      @aggregate.match_status("left", **PROVENANCE, left_on: "2026-06-30")
+      @aggregate.match_status("employed", **PROVENANCE, started_on: "2026-12-01")
+
+      assert_equal [ OrgGraph::Events::PersonReturned, "2026-11-01" ], [ events.last.class, events.last.data[:effective_on] ]
+    end
+
     should "keep a leaver left while a rehire's start date is still ahead" do
       record
       @aggregate.match_status("left", **PROVENANCE)
