@@ -351,10 +351,11 @@ class OrgGraph::ChangeBackHandler
     raise NOT_NOW
   end
 
-  # Whether the structure's change is what the entry's own change back rests on: the structure itself,
-  # a type change it made, or a unit the trial has beneath its unit.
+  # Whether the structure's change is what the entry's own change back rests on: the structure itself, or a
+  # type change it made, read also where the trial has the unit. A move fails on its own reason.
   def reshaped_by?(entry, structure, trial, entries)
     return true if entry == structure || structure_kinds(structure, entries).include?(entry)
+    return false unless entry.event_type == "UnitKindChanged" && converted_by?(entry, structure)
 
     unit = trial.unit(entry.unit_id)
     unit = trial.unit(unit.parent_id) while unit&.parent_id && unit.parent_id != structure.unit_id
@@ -436,12 +437,14 @@ class OrgGraph::ChangeBackHandler
 
   # The type changes a structure's own change made to the units beneath it, as {#ensure_move_reversible!} reads a move's.
   def structure_kinds(structure, entries)
-    conversion = Rails.configuration.event_store.read.event(structure.event_id).data[:conversion].to_h.transform_keys(&:to_s)
-    restored = restored_kind_ids(structure)
     entries.select do |kind|
-      kind.event_type == "UnitKindChanged" && beneath?(unit_for(kind.unit_id), structure.unit_id) &&
-        (conversion[kind.before&.dig("level_id").to_s] == kind.after&.dig("level_id") || restored.include?(kind.changes_back_id))
+      kind.event_type == "UnitKindChanged" && beneath?(unit_for(kind.unit_id), structure.unit_id) && converted_by?(kind, structure)
     end.uniq(&:event_id)
+  end
+
+  def converted_by?(kind, structure)
+    conversion = Rails.configuration.event_store.read.event(structure.event_id).data[:conversion].to_h.transform_keys(&:to_s)
+    conversion[kind.before&.dig("level_id").to_s] == kind.after&.dig("level_id") || restored_kind_ids(structure).include?(kind.changes_back_id)
   end
 
   def beneath?(unit, ancestor_id) = unit&.parent_id.present? && (unit.parent_id == ancestor_id || beneath?(unit.parent, ancestor_id))
