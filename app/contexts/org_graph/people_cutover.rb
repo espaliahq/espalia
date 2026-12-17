@@ -144,7 +144,35 @@ class OrgGraph::PeopleCutover
     report
   end
 
+  # Records one person from their row as the cut-over does, then rolls it back, so a console can show the error
+  # the report names only by class.
+  #
+  # @param person_id [String] an id the report listed under could not be recorded
+  # @return [Exception, nil] the error that stopped them, or nil when they record cleanly
+  def failure_for(person_id)
+    failure = nil
+    ActiveRecord::Base.transaction do
+      ActsAsTenant.with_tenant(@tenant) do
+        AuditMetadata.with(acting_via: :system, correlation_id: SecureRandom.uuid_v7) do
+          AuditMetadata.wrap_event_store { failure = record_failure(Person.find(person_id)) }
+        end
+      end
+      raise ActiveRecord::Rollback
+    end
+    failure
+  end
+
   private
+
+  def record_failure(person)
+    facts = self.class.row_facts(person, on: Date.current)
+    ActiveRecord::Base.transaction(requires_new: true) { recorder.record_person(person.id, **facts) }
+    nil
+  rescue => e
+    e
+  end
+
+  def recorder = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
 
   def lock_structure = ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.lock_structure }
 
@@ -170,7 +198,7 @@ class OrgGraph::PeopleCutover
   def rebuild = OrgGraph::Projections::PeopleColumns.fold!(tenant: @tenant, lock: :structure_held)
 
   def record_unrecorded(on:)
-    handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+    handler = recorder
     recorded = []
     failed = {}
     left_on_sources = Hash.new(0)

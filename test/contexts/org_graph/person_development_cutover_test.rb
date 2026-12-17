@@ -102,6 +102,15 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
   context "with a manager the HRIS no longer names" do
     setup { as_tenant { @people.change_manager(@ada.id, nil, **HIBOB) } }
 
+    should "read one person for the console without issuing anything or keeping any write" do
+      events = Rails.configuration.event_store.read.count
+
+      assert_nil @cutover.failure_for(@ada.id)
+
+      assert_equal events, Rails.configuration.event_store.read.count
+      assert_equal({ clear_manager: [ @ada.id ] }, @cutover.run(apply: false).changes)
+    end
+
     should "list the clear and keep nothing until the operator confirms it" do
       report = @cutover.run(apply: true)
 
@@ -188,6 +197,16 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
       assert_not @tenant.reload.person_development_fed?
       as_tenant { assert PersonFrameworkAssignment.exists?(person_id: @cy.id) }
     end
+  end
+
+  should "hand the console the error a person could not be read with, message and all" do
+    feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false)
+    def feed.reconcile(_person_id) = raise(KeyError, "missing level")
+
+    failure = OrgGraph::PersonDevelopmentFeed.stub(:new, feed) { @cutover.failure_for(@ada.id) }
+
+    assert_instance_of KeyError, failure
+    assert_equal "missing level", failure.message
   end
 
   should "refuse a withdrawal or unassignment for someone who has not left" do

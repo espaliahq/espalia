@@ -146,6 +146,29 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     assert_not @tenant.reload.org_graph_people_projected?
   end
 
+  context "looking up one person in a console" do
+    should "hand back the error that stopped them, message and all, and keep nothing" do
+      failing = Object.new
+      def failing.record_person(*, **) = raise("recording failed")
+
+      failure = OrgGraph::CommandHandler.stub(:new, failing) { @cutover.failure_for(@by_hand.id) }
+
+      assert_instance_of RuntimeError, failure
+      assert_equal "recording failed", failure.message
+      assert_empty stream(@by_hand)
+    end
+
+    should "record someone who would record cleanly, then roll them back" do
+      events = Rails.configuration.event_store.read.count
+
+      assert_nil @cutover.failure_for(@by_hand.id)
+
+      assert_empty stream(@by_hand)
+      assert_equal events, Rails.configuration.event_store.read.count
+      assert_not @tenant.reload.org_graph_people_projected?
+    end
+  end
+
   should "report a database error on one person and still finish the run" do
     as_tenant { @second_by_hand = create(:person, tenant: @tenant) }
     failing_id = [ @by_hand.id, @second_by_hand.id ].min

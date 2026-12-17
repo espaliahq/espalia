@@ -102,6 +102,26 @@ class OrgGraph::PersonDevelopmentCutover
     unless_rebuilding { run_unguarded(apply:, confirmation:, accept_feed:) }
   end
 
+  # Reconciles one person as the dry run does, issuing nothing and rolling back, so a console can show the error
+  # the report names only by class.
+  #
+  # @param person_id [String] an id the report listed under could not be read
+  # @return [Exception, nil] the error that stopped them, or nil when they read cleanly
+  def failure_for(person_id)
+    failure = nil
+    ActiveRecord::Base.transaction do
+      ActsAsTenant.with_tenant(@tenant) do
+        ActiveRecord::Base.transaction(requires_new: true) do
+          OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false).reconcile(person_id)
+        end
+      rescue => e
+        failure = e
+      end
+      raise ActiveRecord::Rollback
+    end
+    failure
+  end
+
   private
 
   def unless_rebuilding(&)
