@@ -57,14 +57,61 @@ class OrgGraph::SyncHandlers::LeaverMembershipsTest < ActiveSupport::TestCase
       assert_kind_of OrgGraph::Events::PersonReturned, ada_events.last
     end
 
-    should "end nothing again when a later sync corrects the leaving date" do
-      as_tenant do
-        assert_difference -> { ada_events.size }, 1 do
-          @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-15")
-        end
-      end
-      assert_kind_of OrgGraph::Events::PersonLeft, ada_events.last
+    should "move each end its leaving made to a later corrected date, caused by the correction" do
+      as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-15") }
+
+      correction = ada_events.grep(OrgGraph::Events::PersonLeft).last
+      moved = ada_events.grep(OrgGraph::Events::MembershipEndMoved)
+      assert_equal [ [ @billing, "2026-07-15", "2026-06-30" ], [ @payments, "2026-07-15", "2026-06-30" ] ].sort,
+                   moved.map { it.data.values_at(:unit_id, :effective_on, :was_on) }.sort
+      assert(moved.all? { it.metadata[:causation_id] == correction.event_id })
+      assert_not(ada_events.drop_while { it != correction }.any?(OrgGraph::Events::MembershipEnded))
     end
+
+    should "move each end back to an earlier corrected date" do
+      as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-05-31") }
+
+      assert_equal({ @billing => "2026-05-31", @payments => "2026-05-31" }, moved_ends)
+    end
+
+    should "move the ends again on a second correction, from where the first left them" do
+      as_tenant do
+        @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-15")
+        @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-31")
+      end
+
+      last = ada_events.grep(OrgGraph::Events::MembershipEndMoved).last(2)
+      assert_equal [ [ "2026-07-31", "2026-07-15" ] ] * 2, last.map { it.data.values_at(:effective_on, :was_on) }
+    end
+
+    should "move an end no later than the day its unit retired" do
+      as_tenant do
+        @structure.retire_unit(@billing, effective_on: "2026-07-10")
+        @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-15")
+      end
+
+      assert_equal({ @billing => "2026-07-10", @payments => "2026-07-15" }, moved_ends)
+    end
+  end
+
+  should "leave an end someone made by hand where they put it when the leaving date is corrected" do
+    as_tenant do
+      @people.end_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-06-30", ended_by_id: @grace.id)
+      @people.leave(@ada.id, provider: "espalia", effective_on: "2026-06-30")
+      @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-15")
+    end
+
+    assert_equal({ @payments => "2026-07-15" }, moved_ends)
+  end
+
+  should "move no end before the last change to its membership" do
+    as_tenant do
+      @people.set_membership(@ada.id, @payments, allocation: 0.5, **ESPALIA, effective_on: "2026-08-01")
+      @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-01")
+      @people.leave(@ada.id, provider: "espalia", effective_on: "2026-06-15")
+    end
+
+    assert_equal({ @billing => "2026-06-15" }, moved_ends)
   end
 
   should "end a membership that changed after a backdated leaving on the day it changed" do
@@ -128,6 +175,10 @@ class OrgGraph::SyncHandlers::LeaverMembershipsTest < ActiveSupport::TestCase
   end
 
   def ada_events = person_events(@ada)
+
+  def moved_ends
+    ada_events.grep(OrgGraph::Events::MembershipEndMoved).to_h { it.data.values_at(:unit_id, :effective_on) }
+  end
 
   def person_events(person)
     Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person.id, tenant: @tenant)).to_a
