@@ -41,6 +41,18 @@ class HrisLeavingsConfirmationApprovalTest < ActionDispatch::IntegrationTest
 
   def confirmation = ActsAsTenant.with_tenant(@tenant) { HrisLeavingsConfirmation.sole }
 
+  # The approval row, locked, refuses to be marked approved, so the operation's work rolls back.
+  def failing_lock
+    real_lock = Mcp::PendingApproval.method(:lock)
+    lambda do |*args|
+      real_lock.call(*args).tap do |relation|
+        relation.define_singleton_method(:find) do |*ids|
+          super(*ids).tap { |row| row.define_singleton_method(:update!) { |*| raise ActiveRecord::StatementInvalid, "refused" } }
+        end
+      end
+    end
+  end
+
   should "wait for an admin's approval, then record that admin as the confirmer and queue a sync" do
     admin = account(:admin)
     approval = ask_over_mcp(admin)
@@ -50,6 +62,20 @@ class HrisLeavingsConfirmationApprovalTest < ActionDispatch::IntegrationTest
     assert_enqueued_with(job: HrisSyncJob) { post approve_mcp_approval_path(approval) }
 
     assert_equal [ "approved", admin.id ], [ approval.reload.status, confirmation.confirmed_by_user_id ]
+  end
+
+  should "queue no sync when the approval fails after the confirmation, as nothing it did commits" do
+    admin = account(:admin)
+    approval = ask_over_mcp(admin)
+    sign_in admin
+
+    assert_no_enqueued_jobs(only: HrisSyncJob) do
+      Mcp::PendingApproval.stub(:lock, failing_lock) { post approve_mcp_approval_path(approval) }
+    end
+
+    assert_equal "Could not execute operation. The error has been logged.", flash[:alert]
+    assert_not_equal "approved", approval.reload.status
+    assert_not ActsAsTenant.with_tenant(@tenant) { HrisLeavingsConfirmation.exists? }
   end
 
   should "refuse a member's approval, and record nothing" do

@@ -65,7 +65,8 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
     payload = { confirmation: confirmation_payload(confirmation) }
     return payload.merge(sync: "already_confirmed", message: ALREADY_CONFIRMED) unless created
 
-    HrisSyncJob.perform_later(tenant)
+    # Through MCP this runs inside the approval's transaction, and the queue has its own database.
+    ActiveRecord.after_all_transactions_commit { HrisSyncJob.perform_later(tenant) }
     payload.merge(sync: "queued")
   end
 
