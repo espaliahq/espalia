@@ -1,30 +1,43 @@
 # frozen_string_literal: true
 
-# The session log as a right-hand activity SIDE PANEL — the product's
-# established pattern (the framework explorer's context pane, the
-# assessment screen's activity sidebar). Rendered on both the session
+# The session log as a `Kit::SidePanel` beside the page, on both the session
 # page and the capability drill-in, so the room can raise an outcome and
-# watch it land without leaving the context they're discussing.
+# watch it land without leaving what it is discussing.
 #
-# Inline and sticky on lg+; a fixed overlay below that, so the grid keeps
-# its full width on a narrow screen. Open/closed lives in the
-# `activity-pane` controller (its own cookie, so it doesn't share the
-# assessment sidebar's preference).
-class Views::CalibrationSessions::LogPane < Views::Base
+# @example
+#   render Views::CalibrationSessions::LogPanel.new(surface: :session, open:, session:, log:,
+#                                                   people:, can_note:) { page_content }
+class Views::CalibrationSessions::LogPanel < Views::Base
   PANE_ID = "calibration-log-pane"
+  URL_KEY = "activity"
 
-  # One preference per SURFACE, not per feature: the two pages have
-  # genuinely different width economics (the drill-in's grid wants the
-  # room), so a single slot would let a choice made on one silently
-  # override the other's documented default.
-  SESSION_COOKIE = "calibration_log_pane_open"
-  DRILL_IN_COOKIE = "calibration_drill_in_log_pane_open"
+  # One preference per surface: the drill-in's grid wants the width, so a
+  # choice made on one page must not override the other's default.
+  SURFACES = {
+    session: { cookie: "calibration_log_pane_open", default: true },
+    drill_in: { cookie: "calibration_drill_in_log_pane_open", default: false }
+  }.freeze
 
+  # Whether the panel renders open on a surface.
+  #
+  # @param surface [Symbol] :session or :drill_in
+  # @param url [String, nil] the `?activity=` value
+  # @param cookies [#[]] the request's cookies
+  def self.open?(surface, url:, cookies:)
+    rule = SURFACES.fetch(surface)
+    Components::Kit::SidePanel.open?(url:, cookie: cookies[rule[:cookie]], default: rule[:default])
+  end
+
+  # @param surface [Symbol] :session or :drill_in
+  # @param open [Boolean] whether it renders open; see `.open?`
   # @param session [CalibrationSession]
   # @param log [Hash] SessionLog's log hash
   # @param people [Hash{String => Person}]
   # @param can_note [Boolean]
-  def initialize(session:, log:, people:, can_note:, note_fields: [])
+  # @param note_fields [Array<Array(String, String)>] see SessionLog
+  def initialize(surface:, open:, session:, log:, people:, can_note:, note_fields: [])
+    @surface = surface
+    @open = open
     @session = session
     @log = log
     @people = people
@@ -32,22 +45,22 @@ class Views::CalibrationSessions::LogPane < Views::Base
     @note_fields = note_fields
   end
 
-  def view_template
-    aside(
-      id: PANE_ID,
-      class: "hidden bg-subtle overflow-auto " \
-             "border border-default " \
-             "max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-30 " \
-             "max-lg:w-80 max-lg:shadow-drawer max-lg:border-l max-lg:rounded-none " \
-             "lg:shrink-0 lg:w-80 lg:rounded-xl " \
-             "lg:sticky lg:self-start lg:max-h-[calc(100vh-2rem)]",
-      style: "top: 1rem",
-      data: { activity_pane_target: "pane", pane_state: "closed" }
-    ) do
-      render Views::CalibrationSessions::SessionLog.new(
-        session: @session, log: @log, people: @people, can_note: @can_note,
-        note_fields: @note_fields
-      )
+  # @yield the page beside the panel
+  def view_template(&page)
+    render Components::Kit::SidePanel.new(
+      id: PANE_ID, title: "Session log", open: @open,
+      cookie: SURFACES.fetch(@surface)[:cookie], url_key: URL_KEY,
+      # The drill-in's window never scrolls, so the panel must end inside it.
+      heading: false, sticky: true, fit_viewport: @surface == :drill_in,
+      # Open by default on the session page, so a phone would open on the overlay.
+      closed_when_narrow: @surface == :session
+    ) do |panel|
+      panel.main(&page)
+      panel.body do
+        render Views::CalibrationSessions::SessionLog.new(
+          session: @session, log: @log, people: @people, can_note: @can_note, note_fields: @note_fields
+        )
+      end
     end
   end
 end

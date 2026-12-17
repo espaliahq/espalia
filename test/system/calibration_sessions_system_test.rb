@@ -1058,6 +1058,71 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     )
   end
 
+  LOG_PANEL = "aside#calibration-log-pane"
+  LOG_TOGGLE = "button[aria-controls='calibration-log-pane']"
+
+  test "the session log sits beside the page on a desktop, open on the session and closed on the drill-in" do
+    seed_live_session
+    sign_in_as(@facilitator_user)
+
+    visit calibration_session_path(@live_session_id)
+    assert_text "RATER TENDENCY"
+    assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
+    assert_selector "#{LOG_TOGGLE}[aria-expanded='true']"
+
+    visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id)
+    assert_text "AT-LEVEL RATINGS BY LEVEL"
+    assert_no_selector LOG_PANEL, visible: true
+    assert_selector "#{LOG_TOGGLE}[aria-expanded='false']"
+
+    toggle_log_panel
+    assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
+    assert_selector "#{LOG_TOGGLE}[aria-expanded='true']"
+    assert_includes current_url, "activity=open"
+    # The drill-in's window never scrolls, so the panel has to end inside it.
+    page.document.synchronize do
+      inside = evaluate_script(<<~JS)
+        (p => parseFloat(getComputedStyle(p).maxHeight) <= innerHeight - p.getBoundingClientRect().top)(
+          document.querySelector("#{LOG_PANEL}"))
+      JS
+      raise Capybara::ExpectationNotMet, "the log runs past the window" unless inside
+    end
+
+    visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id)
+    assert_text "AT-LEVEL RATINGS BY LEVEL"
+    assert_selector "#{LOG_TOGGLE}[aria-expanded='true']"
+    assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
+  end
+
+  test "the session log overlays a phone, starts closed, and closes on Escape and Back" do
+    seed_live_session
+    resize_page_to(*MOBILE_SIZE)
+    sign_in_as(@facilitator_user)
+
+    visit calibration_session_path(@live_session_id)
+    assert_text "RATER TENDENCY"
+    assert_no_selector LOG_PANEL, visible: true
+    assert_selector "#{LOG_TOGGLE}[aria-expanded='false']"
+
+    toggle_log_panel
+    assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
+    press_escape
+    assert_no_selector LOG_PANEL, visible: true
+    assert_text "RATER TENDENCY"
+
+    visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id, activity: "open")
+    assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
+    page.go_back
+    assert_no_selector LOG_PANEL, visible: true
+    assert_text "AT-LEVEL RATINGS BY LEVEL"
+    assert_no_sideways_overflow
+  end
+
+  def toggle_log_panel
+    wait_for_stimulus "activity-pane"
+    page.execute_script("document.querySelector(arguments[0]).click()", LOG_TOGGLE)
+  end
+
   test "member without reports sees no Calibration nav link" do
     sign_in_as(@member_user)
 
