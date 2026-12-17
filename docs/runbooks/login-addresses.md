@@ -51,11 +51,12 @@ to the person's new login if they still need them.
 A follow or a clear also ends each of the login's memberships with no person
 where a leaver holds the address it moves off, as any address change does.
 Its line counts the grants those held: "Would end the memberships a leaver
-holding its old address refuses, which held: admin 1". Those are not left
-behind, so there is nothing to grant again for them. Both counts are read
-before the login changes, by the rule the ending itself applies. The counts are
-read just before the change; a leaving recorded at that same moment can end one
-more membership than the line shows.
+holding its old address refuses, which held: admin 1". The ending doesn't
+restore those grants. If the person still needs them, grant them again to the
+login they now use. Both counts are read before the login changes, by the rule
+the ending itself applies. The counts are read just before the change; a
+leaving or a role change recorded at that same moment can make the count one
+off.
 
 Each settled login's live connections close, and its *Sign-ins to settle* row
 goes. A person whose login was unlinked or cleared gets a fresh one the next
