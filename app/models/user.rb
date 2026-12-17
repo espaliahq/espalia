@@ -102,12 +102,12 @@ class User < ApplicationRecord
     transaction do
       lock!(CREDENTIALS_LOCK)
       end_mcp_access!
-      refused = email.nil? || email.casecmp?(self.email) ? [] : refused_as_leaver.to_a
+      refused = email.nil? ? [] : refused_as_leaver.to_a
       # The account row last, as clearing a unique column would block a code
       # exchange's foreign key check.
       update!(password:, password_confirmation: password, remember_created_at: nil,
               reset_password_token: nil, reset_password_sent_at: nil, provider: nil, uid: nil, **{ email: }.compact)
-      refused.group_by(&:tenant).each { |tenant, memberships| PersonlessMemberships.new(tenant).end_refused!(memberships.map(&:id)) }
+      end_refused(refused) if saved_change_to_email?
     end
   end
 
@@ -464,6 +464,13 @@ class User < ApplicationRecord
   def refused_as_leaver
     TenantUser.unscoped.includes(:tenant).where(user_id: id, person_id: nil, forgotten_at: nil)
       .where(Arel.sql(TenantUser::LEAVER_ADDRESS))
+  end
+
+  # In tenant id order, as each ending takes that tenant's grants lock.
+  def end_refused(memberships)
+    memberships.group_by(&:tenant).sort_by { |tenant, _| tenant.id }.each do |tenant, held|
+      PersonlessMemberships.new(tenant).end_refused!(held.map(&:id))
+    end
   end
 
   # For a save that skips validation. Holds the source to the list the audit row accepts, before the

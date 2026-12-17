@@ -306,6 +306,31 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
       assert_not @login.admitted_to?(@left)
     end
 
+    should "end them in tenant id order, so two moves sharing tenants can't deadlock" do
+      first = create(:tenant, id: "00000000-0000-7000-8000-000000000001")
+      also_refused = ActsAsTenant.with_tenant(first) do
+        create(:person, tenant: first, email: OLD, status: "inactive")
+        create(:tenant_user, tenant: first, user: @login, person: nil)
+      end
+      ended = []
+      original = PersonlessMemberships.method(:new)
+
+      PersonlessMemberships.stub(:new, ->(tenant) { ended << tenant.id; original.call(tenant) }) do
+        in_tenant { @person.update!(email: NEW) }
+      end
+
+      assert_equal [ first.id, @left.id ], ended - [ @tenant.id ]
+      assert_not_nil TenantUser.unscoped.find(also_refused.id).forgotten_at
+      assert_not_nil TenantUser.unscoped.find(@refused.id).forgotten_at
+    end
+
+    should "end nothing when the address it's given is its own" do
+      @login.replace_credentials!(email: OLD.upcase)
+
+      assert_equal OLD, @login.reload.email
+      assert_nil TenantUser.unscoped.find(@refused.id).forgotten_at
+    end
+
     should "leave a membership linked to the leaver alone, and the login where it is" do
       leaver = ActsAsTenant.with_tenant(@left) { Person.find_by!(email: OLD) }
       @refused.update_columns(person_id: leaver.id)
