@@ -32,6 +32,15 @@ module OrgGraphComparison
     }
   end
 
+  # Every page that shows the Units view lists these under its tree, so a
+  # drawer opened over it keeps them.
+  #
+  # @param open_id [String, nil] the retired unit whose page this is
+  # @return [Views::Tenant::OrgGraph::RetiredRoots]
+  def retired_roots(open_id: nil)
+    Views::Tenant::OrgGraph::RetiredRoots.new(units: OrgGraph::RetiredUnits.new(policy(:org_graph)).top_level, open_id:)
+  end
+
   def openable_retirements(comparison)
     return Set.new unless comparison
 

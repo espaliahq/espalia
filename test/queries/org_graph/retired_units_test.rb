@@ -25,6 +25,20 @@ class OrgGraph::RetiredUnitsTest < ActiveSupport::TestCase
     assert_empty as_tenant { retired_units(:member).openable([ unit(@org[:payments]) ]) }
   end
 
+  should "list the retired units that sat at the top of the tree, and none beneath it, for a viewer who may open them" do
+    legacy, archive = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+    as_tenant do
+      structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      structure.create_unit(legacy, "Legacy Ops", level_id: @org[:department], provider: "hibob", external_ref: "dept-900", effective_on: "2026-01-01")
+      structure.create_unit(archive, "Archive", level_id: @org[:department], provider: "hibob", external_ref: "dept-901", effective_on: "2026-01-01")
+      structure.retire_unit(legacy, provider: "hibob", effective_on: "2026-04-01")
+      structure.retire_unit(archive, provider: "hibob", effective_on: "2026-02-01")
+    end
+
+    assert_equal [ legacy, archive ], as_tenant { retired_units(:admin).top_level.map(&:id) }
+    assert_empty as_tenant { retired_units(:member).top_level }
+  end
+
   should "find a retired unit, and answer a live, unknown or unopenable one as not found" do
     assert_equal @org[:payments], as_tenant { retired_units(:admin).find(@org[:payments]).id }
 
