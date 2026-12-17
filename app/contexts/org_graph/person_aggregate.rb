@@ -468,7 +468,7 @@ class OrgGraph::PersonAggregate
   # @return [Boolean] whether a leaving must fall on or after their start date:
   #   for anyone but a hire yet to start, or one who left before starting.
   #   Someone first recorded as left counts as having started.
-  def leaves_after_start? = @employment_status != "pending" && !left_before_starting?
+  def leaves_after_start? = @employment_status != "pending" && !left_before_starting? && !left_before_held_start?
 
   # @return [Boolean] whether they left as a hire who never started
   def left_before_starting? = left? && @left_from == "pending"
@@ -567,12 +567,16 @@ class OrgGraph::PersonAggregate
                                               after_start: !(start && start > effective_on))
   end
 
-  def before_start?(left_on) = started? && @started_on && normalize_date(left_on, :left_on) < @started_on
+  def before_start?(left_on) = started? && !left_before_held_start? && @started_on && normalize_date(left_on, :left_on) < @started_on
 
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)
-    raise "A person can't leave before they start" if started? && @started_on && left_on < @started_on
+    raise "A person can't leave before they start" if started? && !left_before_held_start? && @started_on && left_on < @started_on
   end
+
+  # Someone who left while employed, before a start their stream still holds
+  # (see {#leave_on_sync}). That start can't bind a correction to the leaving.
+  def left_before_held_start? = left? && @left_from == "employed" && @started_on && @left_on && @left_on < @started_on
 
   # A value the person already holds, from the same provider, writes nothing.
   # The effective date is not compared: a sync dates every comparison today.

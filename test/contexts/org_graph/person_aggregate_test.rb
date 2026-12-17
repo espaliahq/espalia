@@ -369,6 +369,16 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
       assert_equal [ OrgGraph::Events::PersonReturned, "2026-11-01" ], [ events.last.class, events.last.data[:effective_on] ]
     end
 
+    should "let a leaving made before a start the stream holds move to another date before that start" do
+      record(started_on: "2025-06-01")
+      @aggregate.change_start_date("2026-11-20", provider: "hibob", today: "2026-11-20")
+      @aggregate.match_status("left", **PROVENANCE, left_on: "2026-11-10")
+
+      assert_not @aggregate.leaves_after_start?
+      @aggregate.mark_leaving(provider: "espalia", effective_on: "2026-10-28")
+      assert_equal [ OrgGraph::Events::PersonLeft, "2026-10-28" ], [ events.last.class, events.last.data[:effective_on] ]
+    end
+
     should "keep a leaver left while a rehire's start date is still ahead" do
       record
       @aggregate.match_status("left", **PROVENANCE)
