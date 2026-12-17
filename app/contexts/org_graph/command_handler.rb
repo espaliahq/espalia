@@ -68,6 +68,9 @@ class OrgGraph::CommandHandler
   # facts are not compared, even while a rehire waits for their start date,
   # so who holds them can't refuse a leaving.
   # A leaving date before the start date contradicts it and is dropped.
+  # Nothing is dated after `effective_on`: a leaver is first recorded as
+  # leaving on it at the latest, and someone employed keeps their start
+  # date when the provider's falls after it.
   # A withheld fact is recorded as it arrives but never compared, because
   # part of it went unread; the person's lock decides which applies.
   #
@@ -91,17 +94,19 @@ class OrgGraph::CommandHandler
       person.check_facts!(facts)
       if person.recorded?
         was_left = person.left?
-        person.change_start_date(started_on, provider:) unless was_left
+        person.change_start_date(started_on, provider:, today: effective_on) unless was_left
         person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:)
         unless person.left?
           facts = facts.reject { |key, _| withheld.include?(OrgGraph::PersonAggregate::FACT_KINDS[key]) }
           ensure_provides!(person_id, provider, *facts.keys)
-          person.change_start_date(started_on, provider:) if was_left
+          person.change_start_date(started_on, provider:, today: effective_on) if was_left
           person.apply_facts(provider:, effective_on:, **facts)
         end
       else
         ensure_provides!(person_id, provider, *facts.keys)
         left_on = nil unless employment_status == "left"
+        left_on = effective_on if left_on.present? && left_on.to_date > effective_on.to_date
+        left_on = nil if leaves_before_start?(left_on, started_on)
         left_on_source = nil unless left_on
         person.record(person_id, provider:, effective_on:, employment_status:, started_on:, left_on:, left_on_source:, **facts)
       end

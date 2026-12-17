@@ -123,7 +123,7 @@ class OrgGraph::LeftSinceHistoryTest < ActiveSupport::TestCase
 
   def apply(person, kind, on)
     case kind
-    when "start" then OrgGraph::Repository.new.with_person(person.id) { it.change_start_date(on, provider: "espalia") }
+    when "start" then OrgGraph::Repository.new.with_person(person.id) { it.change_start_date(on, provider: "espalia", today: on) }
     when "join" then @people.join(person.id, provider: "espalia", effective_on: on.iso8601)
     when "leave" then @people.leave(person.id, provider: "espalia", effective_on: on.iso8601)
     when "return" then @people.return_to_work(person.id, provider: "espalia", effective_on: on.iso8601)

@@ -4,6 +4,7 @@ require "test_helper"
 
 class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
   PROVENANCE = { provider: "hibob", effective_on: "2026-11-01" }.freeze
+  TODAY = { provider: "hibob", today: "2026-11-01" }.freeze
 
   setup do
     @aggregate = OrgGraph::PersonAggregate.new
@@ -21,7 +22,7 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
 
   def every_kind_of_event
     record(employment_status: "pending", title: "Engineer", manager_id: @manager_id, fte: 1)
-    @aggregate.change_start_date(PROVENANCE[:effective_on], provider: "hibob")
+    @aggregate.change_start_date(PROVENANCE[:effective_on], provider: "hibob", today: PROVENANCE[:effective_on])
     @aggregate.join(**PROVENANCE)
     @aggregate.change_title("Senior Engineer", **PROVENANCE)
     @aggregate.change_level("L4", **PROVENANCE)
@@ -372,9 +373,9 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
   context "#change_start_date" do
     should "supply a start date once, effective on that date, and correct a different one" do
       record
-      @aggregate.change_start_date("2023-01-15", provider: "hibob")
-      @aggregate.change_start_date(Date.new(2023, 1, 15), provider: "hibob")
-      @aggregate.change_start_date("2023-02-01", provider: "hibob")
+      @aggregate.change_start_date("2023-01-15", **TODAY)
+      @aggregate.change_start_date(Date.new(2023, 1, 15), **TODAY)
+      @aggregate.change_start_date("2023-02-01", **TODAY)
 
       assert_equal [ [ "2023-01-15", "2023-01-15" ], [ "2023-02-01", "2023-02-01" ] ],
         events.drop(1).map { |e| e.data.values_at(:effective_on, :started_on) }
@@ -382,15 +383,15 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
 
     should "write nothing for a blank date or the one the record holds" do
       record(started_on: "2023-01-15")
-      @aggregate.change_start_date(nil, provider: "hibob")
-      @aggregate.change_start_date("2023-01-15", provider: "hibob")
+      @aggregate.change_start_date(nil, **TODAY)
+      @aggregate.change_start_date("2023-01-15", **TODAY)
 
       assert_equal 1, events.size
     end
 
     should "hold the new start date when checking a leaving date" do
       record
-      @aggregate.change_start_date("2026-11-10", provider: "hibob")
+      @aggregate.change_start_date("2026-11-10", provider: "hibob", today: "2026-11-10")
 
       assert_raises(RuntimeError, match: /leave before they start/) do
         @aggregate.leave(provider: "hibob", effective_on: "2026-11-01")

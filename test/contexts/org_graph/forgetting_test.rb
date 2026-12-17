@@ -31,7 +31,7 @@ class OrgGraph::ForgettingTest < ActiveSupport::TestCase
     person = create(:person, tenant: @tenant, hris_source: "hibob", external_id:, name: "Pat Example #{external_id}")
     handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
     handler.sync_person(person.id, **PROVENANCE, employment_status: "employed")
-    handler.sync_person(person.id, **PROVENANCE, employment_status: "left", left_on:)
+    handler.sync_person(person.id, provider: "hibob", effective_on: left_on, employment_status: "left", left_on:)
     person
   end
 
