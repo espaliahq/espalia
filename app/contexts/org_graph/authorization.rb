@@ -89,6 +89,9 @@ module OrgGraph::Authorization
   # @see #check_membership!
   def check_structure! = authorize_structure!
 
+  # @see #check_membership!
+  def check_new_unit!(parent_id) = authorize_new_unit!(parent_id)
+
   # The marking's own check, for an Operation to run once the caller holds
   # the right to change people's facts, so only they learn whether the id
   # names someone with admin access.

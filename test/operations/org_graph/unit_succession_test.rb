@@ -46,6 +46,7 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
   def with_succession_raising(error, &)
     handler = Object.new
     handler.define_singleton_method(:check_succession!) { |*| nil }
+    handler.define_singleton_method(:check_new_unit!) { |*| nil }
     handler.define_singleton_method(:create_unit) { |*, **| nil }
     handler.define_singleton_method(:apply_succession) { |*, **| raise error }
     OrgGraph::StructureCommandHandler.stub(:new, handler, &)
@@ -233,6 +234,16 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
                                               placements: { @org[:cyril].id => "Core" })
       end
       assert_equal 4, ActsAsTenant.with_tenant(@tenant) { OrgUnit.count }
+    end
+
+    should "refuse an owner who can't add units beside theirs before saying what sits beneath it" do
+      assert_refused_before("Payments") do
+        call(Operations::OrgGraph::SplitUnit, as: @owner, unit_id: @org[:checkout], successor_names: %w[Core Edge])
+      end
+      assert_refused_before("Payments") do
+        call(Operations::OrgGraph::SplitUnit, as: @stranger, unit_id: @org[:checkout], successor_names: %w[Core Edge])
+      end
+      assert_not unit(@org[:checkout]).retired?
     end
 
     should "refuse with the aggregate's guard and let a bug surface as itself" do
