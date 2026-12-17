@@ -17,7 +17,7 @@ class OrgGraph::PeopleCutover
   # What a run found and did. Ids only, never names or emails.
   #
   # @!attribute recorded [Array<String>] people recorded from their row
-  # @!attribute failed [Hash{String => String}] person id to the reason recording failed
+  # @!attribute failed [Hash{String => String}] person id to the class of the error that stopped it
   # @!attribute differences [Hash{String => Array<String>}] column to the ids whose rebuilt value differs
   # @!attribute applied [Boolean] whether the tenant is now cut over
   # @!attribute left_on_sources [Hash{String => Integer}] how many leavers recorded
@@ -183,7 +183,7 @@ class OrgGraph::PeopleCutover
           recorded << person.id
           left_on_sources[facts[:left_on_source]] += 1 if facts[:left_on_source]
         rescue => e
-          failed[person.id] = e.message
+          failed[person.id] = e.class.name
         end
       end
     end

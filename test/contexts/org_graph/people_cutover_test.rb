@@ -141,7 +141,7 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
 
     report = OrgGraph::CommandHandler.stub(:new, failing) { @cutover.run(apply: true) }
 
-    assert_equal({ @by_hand.id => "recording failed" }, report.failed)
+    assert_equal({ @by_hand.id => "RuntimeError" }, report.failed)
     assert_not report.applied
     assert_not @tenant.reload.org_graph_people_projected?
   end
@@ -159,7 +159,7 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     report = OrgGraph::CommandHandler.stub(:new, flaky) { @cutover.run(apply: false) }
 
     assert_equal [ failing_id ], report.failed.keys
-    assert_match(/division by zero/, report.failed[failing_id])
+    assert_equal "ActiveRecord::StatementInvalid", report.failed[failing_id]
     assert_equal [ ([ @by_hand.id, @second_by_hand.id ] - [ failing_id ]).sole ], report.recorded
   end
 

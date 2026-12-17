@@ -48,7 +48,7 @@ class OrgGraph::PersonDevelopmentCutover
   # What a run found and did. Ids only, never names or emails.
   #
   # @!attribute changes [Hash{Symbol => Array<String>}] change kind to the person ids it would touch
-  # @!attribute failed [Hash{String => String}] person id to why they could not be read
+  # @!attribute failed [Hash{String => String}] person id to the class of the error that stopped it
   # @!attribute refusal [String, nil] why the cut-over was not applied, when it was asked to be
   # @!attribute applied [Boolean] whether the tenant is now fed
   # @!attribute accept_feed [Boolean] whether the run was asked to accept the feed's changes
@@ -150,7 +150,7 @@ class OrgGraph::PersonDevelopmentCutover
       as_left(person_id, kinds).uniq.each { changes[it] << person_id }
     rescue => e
       targets.delete(person_id)
-      failed[person_id] = e.message
+      failed[person_id] = e.class.name
     end
     [ changes.sort_by { |kind, _| ORDER.index(kind) }.to_h, failed, targets ]
   end
