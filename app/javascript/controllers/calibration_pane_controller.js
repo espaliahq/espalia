@@ -25,6 +25,7 @@ const LOG_PANEL_KEY = "activity"
 // Keys a popstate can change without the pane needing a reload: the log
 // panel's, and the grid's rater filter, which it sets in place.
 const NOT_THE_PANES = [ LOG_PANEL_KEY, "rater" ]
+const LOAD_FAILURES = [ "turbo:fetch-request-error", "turbo:frame-missing" ]
 
 export default class extends BaseController {
   static targets = ["frame"]
@@ -36,11 +37,17 @@ export default class extends BaseController {
       const url = new URL(window.location.href)
       if (this.#paneKey(url) !== this.shown) this.#load(url, { push: false })
     }
+    // A pane that failed to load is reloaded by the next popstate.
+    this.onLoadFailed = (event) => {
+      if (this.hasFrameTarget && this.frameTarget.contains(event.target)) this.shown = null
+    }
     window.addEventListener("popstate", this.onPopState)
+    LOAD_FAILURES.forEach(name => this.element.addEventListener(name, this.onLoadFailed))
   }
 
   disconnect() {
     window.removeEventListener("popstate", this.onPopState)
+    LOAD_FAILURES.forEach(name => this.element.removeEventListener(name, this.onLoadFailed))
   }
 
   // Delegated: any click inside the drill-in. Only links to THIS page
