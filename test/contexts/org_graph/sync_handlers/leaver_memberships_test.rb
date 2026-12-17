@@ -57,6 +57,23 @@ class OrgGraph::SyncHandlers::LeaverMembershipsTest < ActiveSupport::TestCase
       assert_kind_of OrgGraph::Events::PersonReturned, ada_events.last
     end
 
+    should "move no end on the first leaving or on a replay of it" do
+      as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-06-30") }
+
+      assert_empty ada_events.grep(OrgGraph::Events::MembershipEndMoved)
+    end
+
+    should "move no end when a correction keeps the date and changes only the provider" do
+      as_tenant do
+        @ada.update!(external_id: "bob-ada", hris_source: "hibob")
+        @structure.set_fact_provider(:employment_status, "hibob", effective_on: "2026-06-01")
+        @people.leave(@ada.id, provider: "hibob", effective_on: "2026-06-30")
+      end
+
+      assert_equal %w[espalia hibob], ada_events.grep(OrgGraph::Events::PersonLeft).map { it.data[:provider] }
+      assert_empty ada_events.grep(OrgGraph::Events::MembershipEndMoved)
+    end
+
     should "move each end its leaving made to a later corrected date, caused by the correction" do
       as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-15") }
 
