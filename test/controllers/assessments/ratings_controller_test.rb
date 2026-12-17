@@ -327,5 +327,4 @@ class Assessments::RatingsControllerTest < ActionDispatch::IntegrationTest
       end
     end
   end
-
 end

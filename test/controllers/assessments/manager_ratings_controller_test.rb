@@ -194,5 +194,4 @@ class Assessments::ManagerRatingsControllerTest < ActionDispatch::IntegrationTes
       end
     end
   end
-
 end

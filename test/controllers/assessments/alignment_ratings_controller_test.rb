@@ -177,5 +177,4 @@ class Assessments::AlignmentRatingsControllerTest < ActionDispatch::IntegrationT
       end
     end
   end
-
 end
