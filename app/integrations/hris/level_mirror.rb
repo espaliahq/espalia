@@ -314,7 +314,8 @@ class Hris::LevelMirror
     counted
     true
   rescue => e
-    report(e, person_id:)
+    # A person's error can quote their own membership dates, so it is reported without its message.
+    report(e.exception(""), person_id:)
     @result[:errors] << { person_id: person_id, error: e.message }
     false
   end

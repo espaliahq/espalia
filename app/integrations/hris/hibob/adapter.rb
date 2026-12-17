@@ -647,7 +647,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
           employment_status: org_graph_status(row[:status], row[:started_on], today),
           started_on: row[:started_on], left_on: row[:terminated_on], withheld: withheld_facts, **facts)
       rescue => e
-        report(e, person_id: person.id)
+        # A person's error can quote their own dates or FTE, so it is reported without its message.
+        report(e.exception(""), person_id: person.id)
         result[:errors] << { person_id: person.id, error: e.message }
       end
     end
@@ -710,7 +711,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       absent.find_each do |person|
         result[:org_graph_events] += handler.record_absence(person.id, provider: provider_name, effective_on: today)
       rescue => e
-        report(e, person_id: person.id)
+        # A person's error can quote their own dates or FTE, so it is reported without its message.
+        report(e.exception(""), person_id: person.id)
         result[:errors] << { person_id: person.id, error: e.message }
       end
     end
@@ -802,7 +804,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         result[:org_graph_events] += record_as_left(handler, person) unless recorded.include?(person.id)
         result[:deactivated] += 1 if person.reload.status == "inactive"
       rescue => e
-        report(e, person_id: person.id)
+        # A person's error can quote their own dates or FTE, so it is reported without its message.
+        report(e.exception(""), person_id: person.id)
         result[:errors] << { person_id: person.id, error: e.message }
       end
     end

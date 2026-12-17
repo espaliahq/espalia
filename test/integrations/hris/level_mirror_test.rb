@@ -406,6 +406,19 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       assert_match(/8 of 16 memberships would end/, result[:errors].last[:error])
     end
 
+    should "log a member's failed move by class, location and id, without the dates it quotes" do
+      member = recorded_person("hb-mover")
+      mirror({ member => { division: "d1", team: "t1" } })
+      @catalogue[1] = team_field(%w[t2 Search])
+
+      build = OrgGraph::CommandHandler.method(:new)
+      refusing = ->(**options) { build.call(**options).tap { it.define_singleton_method(:move_membership) { |*| raise "A membership can't move before its last change on 2031-02-28" } } }
+      lines = error_report_lines { OrgGraph::CommandHandler.stub(:new, refusing) { mirror({ member => { division: "d1", team: "t2" } }) } }
+
+      assert_match(/class=RuntimeError location=\S+ severity=warning handled=true tenant_id=#{@tenant.id} person_id=#{member.id}$/, lines.sole)
+      assert_no_match(/message=|2031/, lines.sole)
+    end
+
     should "count a membership once when it is both blanked and in a retiring unit" do
       mirror(@staff.to_h { [ it, { division: "d1", team: "t1" } ] })
       @catalogue[1] = team_field(%w[t2 Search])
