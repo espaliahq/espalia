@@ -169,6 +169,36 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
       assert_equal events, Rails.configuration.event_store.read.count
       assert_not @tenant.reload.org_graph_people_projected?
     end
+
+    should "hand back the error for an id no person has, rather than raise it" do
+      failure = assert_no_side_effects { @cutover.failure_for(SecureRandom.uuid_v7) }
+
+      assert_instance_of ActiveRecord::RecordNotFound, failure
+    end
+
+    should "say a tenant is already cut over" do
+      @cutover.run(apply: true)
+
+      assert_raises(ArgumentError, match: /already cut over/) { @cutover.failure_for(@by_hand.id) }
+    end
+
+    should "refuse while a sync runs, before it waits for the structure's lock" do
+      syncing = held_off_on_another_connection
+
+      taken = locks_taken do
+        assert_raises(RuntimeError, match: /sync is running/) { @cutover.failure_for(@by_hand.id) }
+      end
+
+      assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ] ], taken
+    ensure
+      release(syncing) if syncing
+    end
+
+    should "take the sync lock and then the structure's, as a cut-over does" do
+      taken = locks_taken { @cutover.failure_for(@by_hand.id) }
+
+      assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ], [ structure_stream, false ] ], taken.first(2)
+    end
   end
 
   should "report a database error on one person and still finish the run" do

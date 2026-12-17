@@ -150,12 +150,19 @@ class OrgGraph::PeopleCutover
   #
   # @param person_id [String] an id the report listed under could not be recorded
   # @return [Exception, nil] the error that stopped them, or nil when they record cleanly
+  # @raise [ArgumentError] if the tenant is already cut over
+  # @raise [RuntimeError] while a sync runs for the tenant
   def failure_for(person_id)
+    raise ArgumentError, "Tenant is already cut over" if @tenant.reload.org_graph_people_projected?
+
     failure = nil
     ActiveRecord::Base.transaction do
+      raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
+
+      lock_structure
       ActsAsTenant.with_tenant(@tenant) do
         AuditMetadata.with(acting_via: :system, correlation_id: SecureRandom.uuid_v7) do
-          AuditMetadata.wrap_event_store { failure = record_failure(Person.find(person_id)) }
+          AuditMetadata.wrap_event_store { failure = record_failure(person_id) }
         end
       end
       raise ActiveRecord::Rollback
@@ -165,7 +172,8 @@ class OrgGraph::PeopleCutover
 
   private
 
-  def record_failure(person)
+  def record_failure(person_id)
+    person = Person.find(person_id)
     facts = self.class.row_facts(person, on: Date.current)
     ActiveRecord::Base.transaction(requires_new: true) { recorder.record_person(person.id, **facts) }
     nil
