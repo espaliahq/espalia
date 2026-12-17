@@ -17,7 +17,8 @@ module RuboCop
       #
       # Within a method it follows such a value through a local it was
       # assigned to, and through a collection it was appended to, into a line
-      # written later.
+      # written later. The latest write before the line decides, so a local
+      # set back to something safe carries nothing.
       #
       # @example bad
       #   Rails.logger.warn("[slack] failed: #{e.class}: #{e.message}")
@@ -45,12 +46,22 @@ module RuboCop
         # An exception written whole goes through to_s, which returns its message.
         EXCEPTION_NAMES = %i[e ex err error exception].freeze
         APPENDS = %i[<< push append unshift prepend concat].freeze
+        # Calls that hand on a collection's elements, so a block over their
+        # result still sees what it holds.
+        KEEPS = %i[first last take drop sort uniq compact reverse select filter reject flatten to_a lazy].freeze
+        # Calls whose block's first parameter is an element of the collection.
+        ITERATES = %i[each each_with_index each_with_object map flat_map filter_map select filter reject find detect
+                      each_slice sort_by min_by max_by sum].freeze
         # What these answer about a value never includes what it says.
         SHAPE = %i[class size length count empty? any? none? nil? present? blank?].freeze
+        SCOPES = %i[def defs class module sclass].freeze
+        BLOCKS = %i[block numblock itblock].freeze
+        CARRIES = { exception: 1, text: 2 }.freeze
+        ARGUMENTS = %i[arg optarg restarg kwarg kwoptarg kwrestarg blockarg shadowarg].freeze
 
         # @return [void]
         def on_new_investigation
-          @carried = nil
+          @events = @declarations = nil
           super
         end
 
@@ -61,7 +72,7 @@ module RuboCop
 
           parts = node.arguments
           parts += [ node.block_node.body ] if node.block_node&.body
-          carried = carried_before(node)
+          carried = carried_at(node)
           add_offense(node) if parts.any? { revealing?(it, carried) }
         end
         alias on_csend on_send
@@ -98,83 +109,27 @@ module RuboCop
         def revealing?(node, carried = {})
           return false unless node.is_a?(RuboCop::AST::Node)
           return true if node.call_type? && REVEALING.include?(node.method_name)
-          return true if exception?(node) || carried_whole?(node, carried)
+          return true if exception?(node, carried) || text?(node, carried)
 
           node.each_descendant(:send, :csend).any? { REVEALING.include?(it.method_name) } ||
-            node.each_descendant(:lvar).any? { exception?(it) && written_through_to_s?(it) } ||
-            node.each_descendant(:lvar, :ivar).any? { carried_whole?(it, carried) }
+            node.each_descendant(:lvar, :ivar).any? do
+              text?(it, carried) || (exception?(it, carried) && written_through_to_s?(it))
+            end
         end
 
-        def carried_whole?(node, carried)
-          return false unless carried.key?(variable(node))
+        # An exception by its name, or a local, block parameter or collection
+        # that holds one.
+        def exception?(node, carried = {})
+          (node.lvar_type? && EXCEPTION_NAMES.include?(node.children.first)) || carried[variable(node)] == :exception
+        end
+
+        # A local, block parameter or collection holding what a value says,
+        # written as more than its shape.
+        def text?(node, carried)
+          return false unless carried[variable(node)] == :text
 
           parent = node.parent
           !(parent&.call_type? && parent.receiver.equal?(node) && SHAPE.include?(parent.method_name))
-        end
-
-        # The locals and collections in the line's method that carry a
-        # revealing value by the time the line runs, as [type, name] pairs.
-        def carried_before(node)
-          scope = node.each_ancestor(:def, :defs).first || node.each_ancestor.to_a.last || node
-          before(carried_in(scope), node)
-        end
-
-        def before(carried, node) = carried.select { |_, from| from < node.source_range.begin_pos }
-
-        def carried_in(scope)
-          @carried ||= {}.compare_by_identity
-          @carried[scope] ||= begin
-            carried = {}
-            loop do
-              known = carried.size
-              own_nodes(scope).each { carry(it, carried) }
-              break if carried.size == known
-            end
-            carried
-          end
-        end
-
-        def own_nodes(scope)
-          scope.each_descendant(:lvasgn, :or_asgn, :op_asgn, :send, :csend, :block, :numblock, :itblock).select do |it|
-            it.each_ancestor(:def, :defs).first.equal?(scope.def_type? || scope.defs_type? ? scope : nil)
-          end
-        end
-
-        def carry(node, carried)
-          earlier = before(carried, node)
-          case node.type
-          when :lvasgn
-            value = node.children[1]
-            note(carried, [ :lvar, node.children.first ], node) if value && revealing?(value, earlier)
-          when :or_asgn, :op_asgn
-            target, *, value = *node
-            note(carried, [ :lvar, target.children.first ], node) if target.lvasgn_type? && revealing?(value, earlier)
-          when :send, :csend
-            receiver = node.receiver
-            if APPENDS.include?(node.method_name) && variable(receiver) && node.arguments.any? { revealing?(it, earlier) }
-              note(carried, variable(receiver), node)
-            end
-          else
-            root = node.send_node
-            root = root.receiver while root&.call_type?
-            return unless root && earlier.key?(variable(root))
-
-            node.argument_list.each { note(carried, [ :lvar, it.name ], node) } if node.block_type?
-            note(carried, [ :lvar, node.numblock_type? ? :_1 : :it ], node) unless node.block_type?
-          end
-        end
-
-        def variable(node)
-          [ node.type, node.children.first ] if node.is_a?(RuboCop::AST::Node) && (node.lvar_type? || node.ivar_type?)
-        end
-
-        def note(carried, key, node)
-          from = node.source_range.begin_pos
-          carried[key] = from unless carried[key] && carried[key] <= from
-        end
-
-        def exception?(node)
-          node.lvar_type? && EXCEPTION_NAMES.include?(node.children.first)
         end
 
         def written_through_to_s?(lvar)
@@ -182,6 +137,114 @@ module RuboCop
           return parent.parent&.dstr_type? if parent&.begin_type?
 
           parent&.call_type? && parent.method?(:to_s) && parent.receiver.equal?(lvar)
+        end
+
+        # What each local, block parameter and collection the line can see
+        # holds when it runs, by the latest write to it before the line, as
+        # { [type, name] => :exception or :text }.
+        def carried_at(line)
+          from = line.source_range.begin_pos
+          latest = {}
+          events.each { latest[it[:key]] = it if it[:at] < from && visible?(it, line) }
+          latest.transform_values { it[:kind] }.compact
+        end
+
+        def events
+          @events ||= [].tap do |events|
+            @events = events
+            processed_source.ast&.each_node { record(it, events) }
+          end
+        end
+
+        def record(node, events)
+          case node.type
+          when :lvasgn, :ivasgn
+            value = node.children[1]
+            events << event(node, node.type == :lvasgn ? :lvar : :ivar, kind(value, carried_at(node))) if value
+          when :or_asgn, :op_asgn
+            target = node.children.first
+            carries = target.lvasgn_type? && kind(node.children.last, carried_at(node))
+            events << event(target, :lvar, carries) if carries
+          when :send, :csend
+            appended(node, events)
+          when *BLOCKS
+            element(node, events)
+          end
+        end
+
+        def appended(node, events)
+          key = variable(node.receiver)
+          return unless key && APPENDS.include?(node.method_name)
+
+          carried = carried_at(node)
+          carries = node.arguments.filter_map { kind(it, carried) }.push(carried[key]).compact.max_by { CARRIES[it] }
+          events << { key:, at: node.source_range.begin_pos, kind: carries, node: } if carries
+        end
+
+        # A block over a collection that holds a message carries it into its
+        # first parameter, inside that block only.
+        def element(block, events)
+          call = block.send_node
+          return unless ITERATES.include?(call.method_name)
+
+          root = call.receiver
+          root = root.receiver while root&.call_type? && KEEPS.include?(root.method_name)
+          carries = carried_at(block)[variable(root)]
+          name = { numblock: :_1, itblock: :it }.fetch(block.type) { block.argument_list.first&.name }
+          return unless carries && name
+
+          events << { key: [ :lvar, name ], at: block.source_range.begin_pos, kind: carries, node: block, inside: block }
+        end
+
+        def kind(value, carried)
+          if exception?(value, carried) then :exception
+          elsif revealing?(value, carried) then :text
+          end
+        end
+
+        def event(node, type, kind)
+          { key: [ type, node.children.first ], at: node.source_range.begin_pos, kind:, node: }
+        end
+
+        # Whether the line can see the variable the write wrote: in the same
+        # local scope, and inside the block the variable was declared in, as
+        # a write in a nested block reaches a variable declared outside it.
+        def visible?(event, line)
+          return false unless scope_of(event[:node]).equal?(scope_of(line))
+
+          home = event[:inside] || declared_in(event)
+          home.nil? || line.each_ancestor(*BLOCKS).any? { it.equal?(home) }
+        end
+
+        # The innermost block holding the variable's first declaration the
+        # write can see, or nil for the method or file itself.
+        def declared_in(event)
+          return if event[:key].first == :ivar
+
+          seen = event[:node].each_ancestor(*BLOCKS, *SCOPES).take_while { BLOCKS.include?(it.type) }
+          declaration = declarations(event[:node])[event[:key].last]&.find do |node|
+            block = enclosing_block(node)
+            block.nil? || seen.any? { it.equal?(block) }
+          end
+          declaration && enclosing_block(declaration)
+        end
+
+        def declarations(node)
+          scope = scope_of(node) || processed_source.ast
+          (@declarations ||= {}.compare_by_identity)[scope] ||= scope.each_node(:lvasgn, *ARGUMENTS)
+            .select { scope_of(it).equal?(scope_of(node)) }
+            .group_by { it.children.first }
+        end
+
+        def enclosing_block(node)
+          block = node.each_ancestor(*BLOCKS, *SCOPES).first
+          block if block && BLOCKS.include?(block.type)
+        end
+
+        def scope_of(node) = node.each_ancestor(*SCOPES).first
+
+        def variable(node)
+          [ node.type, node.children.first ] if node.is_a?(RuboCop::AST::Node) && (node.lvar_type? || node.ivar_type?)
         end
       end
     end

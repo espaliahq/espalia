@@ -158,6 +158,51 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
         assert_empty offenses_for(source), source
       end
     end
+
+    should "flag an exception held in a local or collection and written whole" do
+      [ %(def run(e)\n  last_error = e\n  Rails.logger.warn("failed: \#{last_error}")\nend\n),
+        %(def run(e)\n  failures = []\n  failures << e\n  failures.each { |f| $stderr.puts f.message }\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "accept an exception held in a local or collection and named through ErrorReportLog.describe" do
+      [ %(def run(e)\n  last_error = e\n  Rails.logger.warn(ErrorReportLog.describe(last_error))\nend\n),
+        %(def run(e)\n  failures = []\n  failures << e\n  failures.each { |f| Rails.logger.warn(ErrorReportLog.describe(f)) }\nend\n),
+        %(def run(e)\n  failures = []\n  failures << e\n  Rails.logger.warn("\#{failures.size} failed")\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "accept a local reassigned to something safe before the line" do
+      [ %(def run\n  msg = e.message\n  msg = e.class.name\n  Rails.logger.warn(msg)\nend\n),
+        %(def run\n  errors = [e.message]\n  errors << e.message\n  errors = []\n  errors.each { |line| puts line }\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "accept a block parameter name reused in a later, unrelated block" do
+      source = %(def run\n  errors = []\n  errors << e.message\n  errors.each { |line| store(line) }\n  rows.each { |line| puts line }\nend\n)
+      assert_empty offenses_for(source)
+    end
+
+    should "accept a block over a carried collection that gets no element" do
+      [ %(def run\n  errors = []\n  errors << e.message\n  errors.size.times { |i| puts i }\nend\n),
+        %(def run\n  errors = []\n  errors << e.message\n  errors.each_with_index { |_line, i| puts i }\nend\n),
+        %(def run(e)\n  errors = []\n  errors << e\n  errors.group_by(&:class).each { |klass, _| puts klass }\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "flag a collection declared outside a block, appended inside it and printed after it" do
+      source = %(def run\n  errors = []\n  rows.each do |row|\n    work(row)\n  rescue RuntimeError => e\n    errors << "row=\#{row.id}: \#{e.message}"\n  end\n  errors.first(5).each { |line| @io.puts "  \#{line}" }\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "keep a carried value inside the block or task it was set in" do
+      assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
+      assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
+    end
   end
 
   context "console lines that write classes and ids" do
