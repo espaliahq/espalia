@@ -205,7 +205,8 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       product = unit("work.division/d1")
       declare_lane(product.id)
       handler = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-      def handler.create_unit(*, **) = raise("Unit name is taken")
+      attempted = []
+      handler.define_singleton_method(:create_unit) { |unit_id, *, **| attempted << unit_id && raise("Unit name is taken") }
 
       result = nil
       reports = capture_error_reports(RuntimeError) do
@@ -213,7 +214,7 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       end
 
       assert_equal [ "Unit name is taken" ], result[:errors].pluck(:error)
-      assert_equal [ [ true, { tenant_id: @tenant.id } ] ], reports.map { [ it.handled, it.context ] }
+      assert_equal [ [ true, { tenant_id: @tenant.id, unit_id: attempted.sole } ] ], reports.map { [ it.handled, it.context ] }
       assert_empty result[:units_in_structures]
       assert_not HrisSyncIssue.exists?
     end

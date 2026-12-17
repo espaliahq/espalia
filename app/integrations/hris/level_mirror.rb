@@ -162,7 +162,7 @@ class Hris::LevelMirror
       end
       @result[:units_in_structures] << in_structure if in_structure
     rescue => e
-      report(e, unit_id: unit&.id)
+      report(e, unit_id: unit&.id || unit_id)
       @result[:errors] << { unit: ref, error: e.message }
     end
     rename_unheld(level_plan, units) if level_plan.field.list?
