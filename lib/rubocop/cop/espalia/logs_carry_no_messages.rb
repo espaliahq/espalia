@@ -21,7 +21,7 @@ module RuboCop
       # - a local it was assigned to, and a collection it was appended to;
       # - an element of that collection, in a block over it;
       # - a write in a branch or a rescue that closes before the line, or
-      #   later in an iterating block around it, as one that may have run;
+      #   later in a loop or block around it, as one that may have run;
       # - a collection of exceptions joined, or mapped through `&:message`.
       #
       # What it doesn't follow:
