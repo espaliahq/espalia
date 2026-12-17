@@ -6,9 +6,11 @@
 # than deadlock, and nothing writes an address while holding a grants lock.
 #
 # @example
-#   endings = PersonlessMemberships::Endings.new
-#   login.replace_credentials!(email: new_address, endings:)
-#   endings.run!
+#   User.transaction do
+#     endings = PersonlessMemberships::Endings.new
+#     login.replace_credentials!(email: new_address, endings:)
+#     endings.run!
+#   end
 class PersonlessMemberships::Endings
   def initialize
     @steps = Hash.new { |steps, tenant| steps[tenant] = [] }
