@@ -24,6 +24,12 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
 
   def dated_events = stream_events.map { [ it.class, it.data[:effective_on] ] }
 
+  def leaving_state(person_id)
+    person = OrgGraph::Repository.new.load_person(person_id)
+    [ person.left?, person.started_on.to_s, person.left_on.to_s, person.left_before_starting?, person.started?,
+      person.leaves_after_start?, OrgLeaver.find_by(person_id:)&.left_on&.iso8601 ]
+  end
+
   def stream_events
     Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person_id)).to_a
   end
@@ -139,7 +145,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_equal "2026-10-31", leaver.data[:left_on]
     end
 
-    should "keep where a leaving date came from when it first records them, and drop it with the date" do
+    should "keep where a leaving date came from when it first records them, and date one before the start on the sync's day" do
       @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", left_on: "2026-10-31", left_on_source: "first_recorded")
       other = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-2").id
       @handler.sync_person(other, **PROVENANCE, employment_status: "left", started_on: "2026-12-01", left_on: "2026-11-15",
@@ -147,7 +153,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
 
       assert_equal [ "2026-10-31", "first_recorded" ], stream_events.first.data.values_at(:left_on, :left_on_source)
       dropped = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(other)).first
-      assert_equal [ nil, nil ], dropped.data.values_at(:left_on, :left_on_source)
+      assert_equal [ "2026-11-01", "first_recorded" ], dropped.data.values_at(:left_on, :left_on_source)
     end
 
     should "supply a start date the stream lacks, once" do
@@ -174,13 +180,13 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_equal [ OrgGraph::Events::PersonLeft, "2026-10-31" ], [ stream_events.last.class, stream_events.last.data[:effective_on] ]
     end
 
-    should "drop a leaving date before the start date, so the person is still recorded and left" do
+    should "record someone left before their start as leaving on the sync's day, start kept" do
       @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", started_on: "2026-12-01", left_on: "2026-11-15")
       other = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-2").id
       @handler.sync_person(other, **PROVENANCE, employment_status: "employed", started_on: "2023-01-15")
       @handler.sync_person(other, **PROVENANCE, employment_status: "left", started_on: "2023-01-15", left_on: "2022-12-31")
 
-      assert_equal [ "left", nil ], stream_events.first.data.values_at(:employment_status, :left_on)
+      assert_equal [ "left", "2026-12-01", "2026-11-01" ], stream_events.first.data.values_at(:employment_status, :started_on, :left_on)
       leaving = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(other)).last
       assert_equal [ OrgGraph::Events::PersonLeft, "2026-11-01" ], [ leaving.class, leaving.data[:effective_on] ]
     end
@@ -318,6 +324,19 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_equal [ 1, 0 ], [ sync("2026-11-20", "left", started_on: "2026-12-01", left_on: "2026-11-15"),
                                sync("2026-11-21", "left", started_on: "2026-12-01", left_on: "2026-11-15") ]
       assert_equal [ OrgGraph::Events::PersonLeft, "2026-11-15" ], dated_events.last
+    end
+
+    should "end a hire first synced as left before their start where one first synced pending ends" do
+      recorded = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-2").id
+      hire = { provider: "hibob", started_on: "2027-01-10" }
+      @handler.sync_person(recorded, **hire, effective_on: "2026-12-17", employment_status: "pending")
+      [ "2026-12-18", "2027-01-10", "2027-01-20" ].each do |on|
+        @handler.sync_person(recorded, **hire, effective_on: on, employment_status: "left", left_on: "2027-01-10")
+        sync(on, "left", started_on: "2027-01-10", left_on: "2027-01-10")
+        assert_equal leaving_state(recorded), leaving_state(@person_id), on
+      end
+
+      assert_equal [ true, "2027-01-10", "2027-01-10", true ], leaving_state(@person_id).first(4)
     end
 
     should "keep a pending hire's leaving on the sync's date when later syncs hold a termination date before their start" do

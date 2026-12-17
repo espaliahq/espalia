@@ -79,7 +79,9 @@ class OrgGraph::PersonAggregate
 
     started_on = normalize_date(started_on, :started_on)
     left_on = normalize_date(left_on, :left_on)
-    raise "A person can't leave before they start" if started_on && left_on && left_on < started_on
+    if started_on && left_on && left_on < started_on && !(employment_status == "left" && left_on_source == "first_recorded")
+      raise "A person can't leave before they start"
+    end
     raise "Invalid leaving date source: #{left_on_source}" unless left_on_source.nil? || LEFT_ON_SOURCES.include?(left_on_source)
     raise "A leaving date source needs a leaving date" if left_on_source && left_on.nil?
 
@@ -711,6 +713,7 @@ class OrgGraph::PersonAggregate
     @employment_status = event.data[:employment_status]
     @started_on = event.data[:started_on]
     @left_on = event.data[:left_on]
+    @left_from = "pending" if @employment_status == "left" && @left_on && @started_on && @left_on.to_date < @started_on.to_date
     @fact_points = {}
     hold_facts(event.data, FACT_KEYS, recording: true)
   end
