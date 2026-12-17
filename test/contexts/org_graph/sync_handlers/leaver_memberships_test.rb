@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../../support/rebuild_lock"
 
 class OrgGraph::SyncHandlers::LeaverMembershipsTest < ActiveSupport::TestCase
+  include RebuildLock
+
   ESPALIA = { provider: "espalia", effective_on: "2026-02-01" }.freeze
 
   setup do
@@ -108,6 +111,27 @@ class OrgGraph::SyncHandlers::LeaverMembershipsTest < ActiveSupport::TestCase
       end
 
       assert_equal({ @billing => "2026-07-10", @payments => "2026-07-15" }, moved_ends)
+    end
+
+    should "refuse a correction to a later date while the structure is rebuilt, and write it on the next sync" do
+      correct = lambda do
+        as_tenant do
+          @people.sync_person(@ada.id, provider: "espalia", effective_on: "2026-07-20",
+                                       employment_status: "left", left_on: "2026-07-15")
+        end
+      end
+
+      while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+        assert_no_difference -> { ada_events.count } do
+          assert_raises(ProjectionVersion::Rebuilding) { correct.call }
+        end
+      end
+      replay(@tenant, OrgGraph::Projections::Structure)
+      assert_equal({}, moved_ends)
+      correct.call
+
+      assert_equal %w[2026-06-30 2026-07-15], ada_events.grep(OrgGraph::Events::PersonLeft).map { it.data[:effective_on] }
+      assert_equal({ @billing => "2026-07-15", @payments => "2026-07-15" }, moved_ends)
     end
   end
 
