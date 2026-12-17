@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 # The Units view's left column: every live unit in tree order, each with its
-# head count, and a link down to the In no team tray.
+# head count, a link down to the In no team tray, and the retired units that
+# sat at the top of the tree.
 class Views::Tenant::OrgGraph::UnitTree < Views::Base
   include Phlex::Rails::Helpers::Routes
   include Views::Tenant::OrgGraph::Formatting
@@ -10,10 +11,12 @@ class Views::Tenant::OrgGraph::UnitTree < Views::Base
   # @param overview [OrgGraph::UnitsOverview]
   # @param tray_id [String] the tray's element id, for the In no team link
   # @param comparison [OrgGraph::Comparison] marks a unit that changed in the window
-  def initialize(overview:, tray_id:, comparison: OrgGraph::Comparison::NONE)
+  # @param retired_roots [Views::Tenant::OrgGraph::RetiredRoots, nil]
+  def initialize(overview:, tray_id:, comparison: OrgGraph::Comparison::NONE, retired_roots: nil)
     @overview = overview
     @tray_id = tray_id
     @comparison = comparison
+    @retired_roots = retired_roots
   end
 
   def view_template
@@ -35,6 +38,7 @@ class Views::Tenant::OrgGraph::UnitTree < Views::Base
         span { "In no team" }
         span(class: "tabular-nums") { @overview.unplaced.size.to_s }
       end
+      render @retired_roots if @retired_roots
     end
   end
 
