@@ -301,7 +301,12 @@ class ProjectionVersion < ApplicationRecord
   def self.holding(shared: true, until_transaction_ends: false)
     adapter = connection
     locks = session_locks(adapter)
-    locks.change { it.running += 1 }
+    counted = false
+    # Marked in the same block, so an interrupt leaves the count high, never low.
+    locks.change do
+      it.running += 1
+      counted = true
+    end
     held = []
     yield held
   ensure
@@ -315,7 +320,7 @@ class ProjectionVersion < ApplicationRecord
       end
     ensure
       # Lowered only after the release, so a checkin between the two finds a hold, not a leak.
-      locks&.change { it.running -= 1 }
+      locks.change { it.running -= 1 } if counted
     end
   end
 

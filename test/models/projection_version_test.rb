@@ -650,6 +650,27 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       pool.checkin(second) if second
     end
 
+    should "never lower the count when an interrupt lands before the hold counts itself" do
+      locks = ProjectionVersion.send(:session_locks)
+      interrupted = Class.new(StandardError)
+
+      change = locks.method(:change)
+      calls = 0
+      interrupt_first = ->(&block) { (calls += 1) == 1 ? raise(interrupted) : change.call(&block) }
+
+      locks.stub(:change, interrupt_first) do
+        assert_raises(interrupted) { ProjectionVersion.with_operation_lock("some/projection") { flunk "the block ran" } }
+      end
+      assert_equal 0, locks.running
+
+      ProjectionVersion.with_operation_lock("some/projection") do
+        Rails.application.executor.wrap { ActiveRecord::Base.connection.select_value("SELECT 1") }
+
+        assert held?(@key), "the next hold lost its lock as its connection went back to the pool"
+      end
+      assert free?
+    end
+
     should "count a hold as running until its block ends, raising or not, nested or not" do
       running = -> { ProjectionVersion.send(:session_locks).running }
 
