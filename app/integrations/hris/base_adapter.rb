@@ -295,8 +295,9 @@ class Hris::BaseAdapter
   # written: applied, and the hold cleared, when it wrote every leaving it
   # let through; attempted with the leavings it wrote when it wrote fewer.
   # Only the leavings this run's own events record count, never who is
-  # inactive afterwards. A confirmation voided during the run is already
-  # settled, so the run reports what it wrote.
+  # inactive afterwards. A confirmation voided during the run, even after its
+  # last leaving, is already settled, so the run records and reports what it
+  # wrote.
   #
   # @param result [Hash] running tally of sync results
   # @return [void]
@@ -305,13 +306,18 @@ class Hris::BaseAdapter
     return unless confirmation
 
     written = written_leavings(counts, people)
-    if confirmed_leavings_withdrawn?
-      confirmation.record_written!(correlation_id: sync_correlation_id, counts: written)
-      message = "The confirmation was withdrawn during this sync, so #{written['would_leave']} of " \
-        "#{counts['would_leave']} confirmed leavings were written."
-      Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: #{message}")
-      result[:errors] << { error: message }
-    elsif written == counts
+    return if !confirmed_leavings_withdrawn? && settle_confirmed_leavings(confirmation, counts, written)
+
+    confirmation.record_written!(correlation_id: sync_correlation_id, counts: written)
+    message = "The confirmation was withdrawn during this sync, so #{written['would_leave']} of " \
+      "#{counts['would_leave']} confirmed leavings were written."
+    Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: #{message}")
+    result[:errors] << { error: message }
+  end
+
+  # @return [Boolean] false when the confirmation was settled meanwhile
+  def settle_confirmed_leavings(confirmation, counts, written)
+    if written == counts
       confirmation.apply!(correlation_id: sync_correlation_id, counts:)
     else
       confirmation.fall_short!(correlation_id: sync_correlation_id, counts: written)
