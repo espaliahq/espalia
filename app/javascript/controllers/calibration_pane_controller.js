@@ -39,7 +39,7 @@ export default class extends BaseController {
     }
     // A pane that failed to load is reloaded by the next popstate.
     this.onLoadFailed = (event) => {
-      if (!this.hasFrameTarget || !this.frameTarget.contains(event.target)) return
+      if (!this.hasFrameTarget || event.target !== this.frameTarget) return
       const { request, fetchResponse } = event.detail
       if (fetchResponse && fetchResponse.succeeded && fetchResponse.isHTML) return
       const response = event.detail.response ?? fetchResponse?.response
