@@ -22,6 +22,9 @@ import BaseController from "controllers/base_controller"
 // The session log panel's open/closed key. Opening or closing it moves
 // history without changing what the pane shows.
 const LOG_PANEL_KEY = "activity"
+// Keys a popstate can change without the pane needing a reload: the log
+// panel's, and the grid's rater filter, which it sets in place.
+const NOT_THE_PANES = [ LOG_PANEL_KEY, "rater" ]
 
 export default class extends BaseController {
   static targets = ["frame"]
@@ -139,7 +142,7 @@ export default class extends BaseController {
 
   #paneKey(url) {
     const params = new URLSearchParams(url.search)
-    params.delete(LOG_PANEL_KEY)
+    NOT_THE_PANES.forEach(key => params.delete(key))
     return `${url.pathname}?${params}`
   }
 

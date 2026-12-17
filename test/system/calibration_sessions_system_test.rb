@@ -1146,12 +1146,15 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     click_selector_with_js_fallback("a[data-person-id='#{@pax_id}']", expect_selector: "#calibration-person-card")
     frame = "[data-calibration-pane-target='frame']"
     pane_src = evaluate_script("document.querySelector(arguments[0]).src", frame)
+    wait_for_stimulus "drill-in-filter"
+    raj_chip = "button[data-drill-in-filter-rater-param='#{@em_2.id}']"
+    click_selector_with_js_fallback(raj_chip, expect_selector: "#{raj_chip}[aria-pressed='true']")
 
     toggle_log_panel
     assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
     page.execute_script("document.querySelector(\"#{LOG_PANEL} button[aria-label='Close the session log']\").click()")
     assert_no_selector LOG_PANEL, visible: true
-    assert_includes URI.parse(current_url).query.to_s, "activity=closed"
+    assert_current_path(/activity=closed/, url: true)
 
     assert_equal pane_src, evaluate_script("document.querySelector(arguments[0]).src", frame)
     assert_selector "#calibration-person-card", visible: true
