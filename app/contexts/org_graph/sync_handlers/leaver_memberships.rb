@@ -31,6 +31,7 @@ class OrgGraph::SyncHandlers::LeaverMemberships
     ActsAsTenant.with_tenant(Tenant.find(event.metadata[:tenant_id])) do
       people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
       leaving = { effective_on: data[:effective_on], **data.slice(:plan_id, :plan_change_id) }
+      # Two loads on purpose: the move matches ends by the causation id the event store stamps when it stores them.
       people.end_memberships(data[:person_id], **leaving)
       people.move_leaving_ends(data[:person_id], **leaving)
     end
