@@ -329,6 +329,26 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
       assert_equal({ left_on: @tenant.today, left_on_source: "first_recorded" }, as_tenant { OrgGraph::PeopleCutover.leaving(@by_hand.reload) })
     end
 
+    should "read the row's last update on the tenant's day, east of UTC" do
+      day = Date.current + 100
+      @tenant.update!(time_zone: "Pacific/Auckland")
+      as_tenant { @by_hand.update_columns(hris_raw_data: nil, updated_at: day.to_time(:utc) + 19.hours) }
+
+      travel_to(day.to_time(:utc) + 20.hours) do
+        assert_equal({ left_on: day + 1, left_on_source: "first_recorded" }, as_tenant { OrgGraph::PeopleCutover.leaving(@by_hand.reload) })
+      end
+    end
+
+    should "read the row's last update on the tenant's day, west of UTC" do
+      day = Date.current + 100
+      @tenant.update!(time_zone: "America/Los_Angeles")
+      as_tenant { @by_hand.update_columns(hris_raw_data: nil, updated_at: day.to_time(:utc) + 2.hours) }
+
+      travel_to(day.to_time(:utc) + 20.hours) do
+        assert_equal({ left_on: day - 1, left_on_source: "row_updated" }, as_tenant { OrgGraph::PeopleCutover.leaving(@by_hand.reload) })
+      end
+    end
+
     should "leave on the cut-over date with no evidence, and count them" do
       as_tenant { @by_hand.update!(hris_raw_data: nil) }
 

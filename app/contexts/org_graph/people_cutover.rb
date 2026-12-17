@@ -86,7 +86,7 @@ class OrgGraph::PeopleCutover
   # @return [Hash] :left_on and :left_on_source, one of {OrgGraph::PersonAggregate::LEFT_ON_SOURCES}
   def self.leaving(person, on: Tenant.today)
     evidence = { "hris_termination_date" => Hris::BaseAdapter.terminated_on(person)&.then { Date.iso8601(it) },
-                 "row_updated" => (person.updated_at&.to_date if person.status == "inactive")&.then { it if it < on } }
+                 "row_updated" => (Tenant.current!.today(at: person.updated_at) if person.updated_at && person.status == "inactive")&.then { it if it < on } }
     source, left_on = evidence.find { |_, date| date && date <= on } || [ "first_recorded", on ]
     { left_on:, left_on_source: source }
   end
