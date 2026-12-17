@@ -51,6 +51,14 @@ class AccountGrants::LinksTest < ActiveSupport::TestCase
       assert_nil column(@account)
       assert_empty link_events
     end
+
+    should "refuse a membership that ended after it was read, and record nothing" do
+      @ada.update_columns(email: "ada@example.com")
+      TenantUser.unscoped.where(id: @account.id).update_all(user_id: nil, forgotten_at: Time.current)
+
+      assert_raises(AccountGrants::Aggregate::AccountGone) { as_tenant { @account.ensure_person! } }
+      assert_empty link_events
+    end
   end
 
   context "link_to!" do
@@ -93,6 +101,24 @@ class AccountGrants::LinksTest < ActiveSupport::TestCase
 
       assert_raises(AccountGrants::Aggregate::PersonLeft) { as_tenant { @account.link_to!(stale, match: :sign_in) } }
       assert_nil column(@account)
+      assert_empty link_events
+    end
+
+    should "refuse an account that ended after it was read, record nothing, and leave the person free to link" do
+      TenantUser.unscoped.where(id: @account.id).update_all(user_id: nil, forgotten_at: Time.current)
+
+      assert_raises(AccountGrants::Aggregate::AccountGone) { as_tenant { @account.link_to!(@ada, match: :hris_email) } }
+      assert_empty link_events
+
+      as_tenant { @other.link_to!(@ada, match: :hris_email) }
+
+      assert_equal({ @other.id => @ada.id }, links)
+    end
+
+    should "refuse an account another login has taken since it was read" do
+      TenantUser.unscoped.where(id: @account.id).update_all(user_id: create(:user).id)
+
+      assert_raises(AccountGrants::Aggregate::AccountGone) { as_tenant { @account.link_to!(@ada, match: :sign_in) } }
       assert_empty link_events
     end
 
