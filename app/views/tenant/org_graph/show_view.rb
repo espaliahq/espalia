@@ -39,10 +39,12 @@ class Views::Tenant::OrgGraph::ShowView < Views::Base
   # @param comparison [OrgGraph::Comparison]
   # @param confirmations [OrgGraphPolicy::Confirmations, nil] stale flags for the members shown (#142)
   # @param viewer [OrgGraphPolicy::Viewer] the shell, Settings and people's drawers
+  # @param retired_roots [Views::Tenant::OrgGraph::RetiredRoots, nil] under the tree
   def initialize(overview:, user:, current_tenant:, viewer:, tenants: [], drawer: nil, sidebar: nil,
                  sidebar_open: true, sidebar_cookie: nil, comparison_bar: nil, comparison: OrgGraph::Comparison::NONE,
-                 confirmations: nil)
+                 confirmations: nil, retired_roots: nil)
     @overview = overview
+    @retired_roots = retired_roots
     @viewer = viewer
     @confirmations = confirmations
     @user = user
@@ -121,13 +123,19 @@ class Views::Tenant::OrgGraph::ShowView < Views::Base
     div(class: "flex flex-col lg:flex-row gap-6") do
       if @overview.any_units?
         render Views::Tenant::OrgGraph::UnitTree.new(overview: @overview, tray_id: Views::Tenant::OrgGraph::Tray::ID,
-                                                         comparison: @comparison)
+                                                         comparison: @comparison, retired_roots: @retired_roots)
         div(class: "flex-1 min-w-0 space-y-6") do
           if @overview.selected
             render Views::Tenant::OrgGraph::UnitPanel.new(overview: @overview, comparison: @comparison,
                                                           confirmations: @confirmations, viewer: @viewer)
           else
-            p(class: "text-sm text-muted") { "No unit is open, as nothing above this retired unit is still in the tree." }
+            p(class: "text-sm text-muted") do
+              if @retired_roots&.open?
+                "No unit is open, as this retired unit sat at the top of the tree."
+              else
+                "No unit is open, as nothing above this retired unit is still in the tree."
+              end
+            end
           end
           tray
         end
@@ -136,6 +144,7 @@ class Views::Tenant::OrgGraph::ShowView < Views::Base
           render Components::Kit::EmptyState.new(title: "No units yet") do
             "Units appear here once the Org Graph holds the organisation's structure."
           end
+          render @retired_roots if @retired_roots
           tray
         end
       end
