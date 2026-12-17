@@ -327,7 +327,9 @@ class OrgGraph::ChangeBackHandler
     retirements.sort_by { depth(unit_for(it.unit_id)) }.each do |retirement|
       next unless unit_for(retirement.unit_id)&.held_by_espalia?
 
-      failing = reshaped.find { it.subject == "structure" && beneath?(unit_for(retirement.unit_id), it.unit_id) }
+      failing = reshaped.find do
+        it.subject == "structure" && beneath?(unit_for(retirement.unit_id), it.unit_id) && outside?(trial, retirement.unit_id, it)
+      end
       trial.change_retirement_back(retirement.unit_id, effective_on: retirement.effective_on.to_s,
                                                        changed_back_id: retirement.event_id, **structure_back(retirement, entries))
     end
@@ -349,6 +351,17 @@ class OrgGraph::ChangeBackHandler
 
     Rails.error.report(e, handled: true)
     raise NOT_NOW
+  end
+
+  # Whether the unit's type falls outside the structure the change left over it, so that change is what holds it back.
+  def outside?(trial, unit_id, structure)
+    governing = trial.structure_in_force(unit_id)
+    over = if trial.declared_structures.key?(structure.unit_id)
+      governing == structure.unit_id
+    else
+      governing.nil? || beneath?(unit_for(structure.unit_id), governing)
+    end
+    over && !(governing ? trial.declared_structures[governing] : trial.taxonomy).kind(trial.unit(unit_id).level_id)
   end
 
   # Whether the structure's change is what the entry's own change back rests on: the structure itself, or a

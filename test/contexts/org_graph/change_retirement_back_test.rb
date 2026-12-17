@@ -1834,6 +1834,36 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal hub, as_tenant { OrgUnit.find(@checkout).parent_id }
     end
 
+    should "give a retired unit's own reason when its parent changed type later in another request" do
+      crew, cell, lead = Array.new(3) { SecureRandom.uuid_v7 }
+      desk = create_unit("Desk", @pod, parent_id: @checkout)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true },
+                                                       { level_id: cell, name: "Cell", parent_level_ids: [ crew ], top: false },
+                                                       { level_id: lead, name: "Lead", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => crew, @pod => cell }, effective_on: @retired_on)
+        planned.retire_unit(desk, effective_on: @retired_on)
+        @admin.change_unit_kind(@checkout, lead, effective_on: @today)
+      end
+
+      assert_refused_whole "plan-apply", "Cell can't sit under Lead"
+    end
+
+    should "refuse a retirement whose request then withdrew the structure above it, naming the withdrawal" do
+      lab = create_unit("Lab", @tribe)
+      declare_group(lab)
+      bench = create_unit("Bench", @group, parent_id: lab)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(bench, effective_on: @retired_on)
+        planned.withdraw_structure(lab, conversion: { @group => @squad }, effective_on: @retired_on + 1)
+      end
+
+      assert_refused_whole "plan-apply",
+                           "A change to Lab's structure came in the same change and can't be changed back, so neither can the retirement"
+    end
+
     should "give a moved unit's own reason when a structure changed elsewhere in the same request" do
       hub_level, crew = Array.new(2) { SecureRandom.uuid_v7 }
       as_tenant do
