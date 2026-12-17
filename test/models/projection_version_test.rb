@@ -615,6 +615,23 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       assert_equal 0, running.call
       assert free?
     end
+
+    should "find the connection still in use as the pool checks it in" do
+      seen = nil
+      pool = ActiveRecord::Base.connection_pool
+      ProjectionVersion.unless_rebuilding("some/projection") { }
+      idle = pool.stat[:idle]
+      original = ProjectionVersion.method(:let_go_at_checkin)
+      watching = lambda do |adapter|
+        seen = [ adapter.in_use?.present?, pool.stat[:idle] ]
+        original.call(adapter)
+      end
+
+      ProjectionVersion.stub(:let_go_at_checkin, watching) { pool.release_connection }
+
+      assert_equal [ true, idle ], seen
+      assert_equal idle + 1, pool.stat[:idle]
+    end
   end
 
   private
