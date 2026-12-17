@@ -27,10 +27,16 @@ The deploy that ships this projection needs `REBUILD_ON_DEPLOY=org_graph/people_
    It prints counts and person ids, never names or emails:
    - **recorded from their row**: people with no stream yet, such as someone added by hand or on first sign-in. A person with an HRIS external id is recorded as that provider's, and anyone else as Espalia's.
    - **leavers dated by**: how many inactive people took their leaving date from each source, best first. *hris termination date* is the termination date in the HiBob record the row last stored. *row updated* is the day the row last changed, used when that was before the cut-over day; any later write to the row moves it, so it can fall after the person truly left. *first recorded* is the cut-over date, for a leaver with no other evidence. Retention counts from this date, so a large *first recorded* count means those leavers are kept longer than the tenant's period says.
-   - **could not be recorded**: each id with its reason. Any entry here stops the cut-over.
+   - **could not be recorded**: each id with the class of the error that stopped it. Any entry here stops the cut-over.
    - **differs from the stream**: for each column, the people whose row disagrees with what their stream rebuilds. Any entry here stops the cut-over too.
 
-2. If there are differences, look up the ids in a console. The usual one is `manager_id`: a row the old sync wrote can keep a manager HiBob dropped, while the stream records the loss. If the stream is right, accept it in step 3. If the row is right, record the correction in the stream first (see *If it goes wrong* in [org-graph-first-sync.md](org-graph-first-sync.md)), then dry-run again.
+2. To read the full error for an id that could not be recorded, ask for it in a console. It records that one person as the cut-over does and rolls the record back, so it keeps nothing:
+
+   ```ruby
+   OrgGraph::PeopleCutover.new(Tenant.find("<tenant id>")).failure_for("<person id>")&.full_message
+   ```
+
+   If there are differences, look up the ids in a console. The usual one is `manager_id`: a row the old sync wrote can keep a manager HiBob dropped, while the stream records the loss. If the stream is right, accept it in step 3. If the row is right, record the correction in the stream first (see *If it goes wrong* in [org-graph-first-sync.md](org-graph-first-sync.md)), then dry-run again.
 
 3. Apply it:
 

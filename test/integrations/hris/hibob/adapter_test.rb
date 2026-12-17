@@ -599,6 +599,25 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_nil TenantUser.unscoped.find(account.id).person_id
     end
 
+    should "skip an account that ends before its link, and link the next" do
+      build_adapter(@fixture["employees"]).sync_people
+      alice_account, bob_account = ActsAsTenant.with_tenant(@tenant) do
+        %w[alice bob].map { create(:tenant_user, tenant: @tenant, user: create(:user, email: "#{it}@example.com"), person: nil) }
+      end
+      alice = ActsAsTenant.with_tenant(@tenant) { Person.find_by!(email: "alice@example.com") }
+      held = TenantUser.method(:exists?)
+      ending = lambda do |*args, **opts|
+        TenantUser.unscoped.where(id: alice_account.id).update_all(user_id: nil, forgotten_at: Time.current) if opts[:person_id] == alice.id
+        held.call(*args, **opts)
+      end
+
+      TenantUser.stub(:exists?, ending) { build_adapter(@fixture["employees"]).sync_people }
+
+      assert_nil TenantUser.unscoped.find(alice_account.id).person_id
+      assert_equal "bob@example.com", TenantUser.unscoped.find(bob_account.id).person.email
+      assert_not ActsAsTenant.with_tenant(@tenant) { AccountGrants::Repository.new.reading_locked(&:links) }.key?(alice_account.id)
+    end
+
     should "update last_synced_at on the config" do
       adapter = build_adapter(@fixture["employees"])
 
