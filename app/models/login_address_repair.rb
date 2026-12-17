@@ -100,8 +100,9 @@ class LoginAddressRepair
     leaves_no_admin?(login) ? :last_admin : :cleared
   end
 
-  # The address is written first, then every grants lock is taken in one
-  # tenant-id-ordered pass, the unlinks' and the endings' together.
+  # A followed or cleared login has its address written before any grants
+  # lock. An unlink or a clear then takes every grants lock in one
+  # tenant-id-ordered pass: the unlinks', and for a clear the endings' too.
   def apply(login, outcome, differing)
     if outcome == :followed
       login.replace_credentials!(email: differing.first.person.email.downcase)
