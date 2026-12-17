@@ -20,12 +20,13 @@ module RuboCop
       # What it follows:
       # - a local it was assigned to, and a collection it was appended to;
       # - an element of that collection, in a block over it;
-      # - a write in a branch, a rescue or a loop around the line, as one
-      #   that may have run;
+      # - a write in a branch or a rescue that closes before the line, or
+      #   later in an iterating block around it, as one that may have run;
       # - a collection of exceptions joined, or mapped through `&:message`.
       #
       # What it doesn't follow:
-      # - a value passed into or returned from a method call;
+      # - a value a method call returns (a call given such a value counts as
+      #   carrying it);
       # - a value across methods, or through an instance variable set in
       #   another method;
       # - a hash, a struct or any other object the value is stored in.
