@@ -320,6 +320,14 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_equal [ OrgGraph::Events::PersonLeft, "2026-11-15" ], dated_events.last
     end
 
+    should "keep a pending hire's leaving on the sync's date when later syncs hold a termination date before their start" do
+      sync("2026-11-01", "pending", started_on: "2027-01-10")
+
+      assert_equal [ 1, 0 ], [ sync("2026-12-05", "left", started_on: "2027-01-10", left_on: "2026-12-01"),
+                               sync("2026-12-06", "left", started_on: "2027-01-10", left_on: "2026-12-01") ]
+      assert_equal [ [ OrgGraph::Events::PersonRecorded, "2026-11-01" ], [ OrgGraph::Events::PersonLeft, "2026-12-05" ] ], dated_events
+    end
+
     should "write no leaving or return before its date across four syncs that call a rehire off" do
       sync("2026-01-15", "employed", started_on: "2025-06-01")
 
