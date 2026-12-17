@@ -79,6 +79,7 @@ class OrgGraph::PersonAggregate
 
     started_on = normalize_date(started_on, :started_on)
     left_on = normalize_date(left_on, :left_on)
+    # Only a first HRIS sync records a leaving before a start; the cut-over records no start.
     if started_on && left_on && left_on < started_on && !(employment_status == "left" && left_on_source == "first_recorded")
       raise "A person can't leave before they start"
     end

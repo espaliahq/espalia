@@ -359,6 +359,16 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
       as_tenant { assert_equal Date.current, OrgLeaver.find_by(person_id: @by_hand.id).left_on }
     end
 
+    should "record an inactive row with no start as left on the cut-over day, after a start it never had" do
+      as_tenant { @by_hand.update!(hris_raw_data: nil) }
+
+      @cutover.run(apply: true)
+
+      assert_equal [ "left", nil, Date.current.iso8601 ], stream(@by_hand).sole.data.values_at(:employment_status, :started_on, :left_on)
+      held = as_tenant { OrgGraph::Repository.new.load_person(@by_hand.id) }
+      assert_equal [ true, false, true ], [ held.left?, held.left_before_starting?, held.leaves_after_start? ]
+    end
+
     should "show the same counts on a dry run and write nothing" do
       report = @cutover.run(apply: false)
 
