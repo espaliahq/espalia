@@ -443,8 +443,15 @@ class OrgGraph::ChangeBackHandler
   end
 
   def converted_by?(kind, structure)
-    conversion = Rails.configuration.event_store.read.event(structure.event_id).data[:conversion].to_h.transform_keys(&:to_s)
-    conversion[kind.before&.dig("level_id").to_s] == kind.after&.dig("level_id") || restored_kind_ids(structure).include?(kind.changes_back_id)
+    conversion, restored = conversion_of(structure)
+    conversion[kind.before&.dig("level_id").to_s] == kind.after&.dig("level_id") || restored.include?(kind.changes_back_id)
+  end
+
+  def conversion_of(structure)
+    (@conversions ||= {})[structure.event_id] ||= [
+      Rails.configuration.event_store.read.event(structure.event_id).data[:conversion].to_h.transform_keys(&:to_s),
+      restored_kind_ids(structure)
+    ]
   end
 
   def beneath?(unit, ancestor_id) = unit&.parent_id.present? && (unit.parent_id == ancestor_id || beneath?(unit.parent, ancestor_id))

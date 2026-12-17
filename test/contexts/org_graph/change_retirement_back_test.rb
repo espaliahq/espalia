@@ -1882,6 +1882,28 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_refused_whole "plan-apply", "Squad can't sit under Tribe"
     end
 
+    should "give a retyped unit's own reason when the structure above it changed later in the same request" do
+      hub_level, hub_squad, crew = Array.new(3) { SecureRandom.uuid_v7 }
+      as_tenant do
+        @system.add_level(hub_level, "Hub", effective_on: @start)
+        @system.add_level(hub_squad, "Hub squad", parent_ids: [ hub_level ], top: false, effective_on: @start)
+        @system.set_kind_parents(@squad, parent_ids: [ @tribe, hub_level ], top: false, effective_on: @start)
+      end
+      lab = create_unit("Lab", hub_level)
+      bench = create_unit("Bench", @squad, parent_id: lab)
+      platform = create_unit("Platform", @tribe)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.change_unit_kind(bench, hub_squad, effective_on: @retired_on)
+        planned.declare_structure(lab, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                       conversion: { hub_squad => crew }, effective_on: @retired_on)
+        planned.retire_unit(platform, effective_on: @retired_on)
+        @system.set_kind_parents(@squad, parent_ids: [ @tribe ], top: false, effective_on: @today)
+      end
+
+      assert_refused_whole "plan-apply", "Bench can't change to Squad, as these wouldn't fit: Bench under Lab (Hub)"
+    end
+
     should "bring back a request that moved a unit and then retyped it, taking the type back before the move" do
       hub_level, hub_squad = Array.new(2) { SecureRandom.uuid_v7 }
       as_tenant do
