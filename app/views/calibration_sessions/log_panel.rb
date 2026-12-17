@@ -52,8 +52,9 @@ class Views::CalibrationSessions::LogPanel < Views::Base
       cookie: SURFACES.fetch(@surface)[:cookie], url_key: URL_KEY,
       # The drill-in's window never scrolls, so the panel must end inside it.
       heading: false, sticky: true, fit_viewport: @surface == :drill_in,
-      # Open by default on the session page, so a phone would open on the overlay.
-      closed_when_narrow: @surface == :session
+      # A phone would open the session page on the overlay, and a tap on a pane
+      # link behind it would race the room's own history entry.
+      closed_when_narrow: true
     ) do |panel|
       panel.main(&page)
       panel.body do

@@ -1118,6 +1118,24 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     assert_no_sideways_overflow
   end
 
+  test "a dot tapped behind the phone's session log opens that person and closes the log" do
+    seed_live_session
+    resize_page_to(*MOBILE_SIZE)
+    sign_in_as(@facilitator_user)
+
+    visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id, activity: "open")
+    assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
+    wait_for_stimulus "calibration-pane"
+    click_selector_with_js_fallback("a[data-person-id='#{@pax_id}']", expect_selector: "#calibration-person-card")
+
+    assert_no_selector LOG_PANEL, visible: true
+    assert_selector "#calibration-person-card", visible: true
+    assert_includes URI.parse(current_url).query.to_s, "person=#{@pax_id}"
+    page.go_back
+    assert_no_selector "#calibration-person-card"
+    assert_text "AT-LEVEL RATINGS BY LEVEL"
+  end
+
   def toggle_log_panel
     wait_for_stimulus "activity-pane"
     page.execute_script("document.querySelector(arguments[0]).click()", LOG_TOGGLE)
