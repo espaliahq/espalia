@@ -169,7 +169,10 @@ Solid Queue write for an unhandled request error, an error a controller
 rescues, a failed mail delivery, a failed, retried or discarded job, and a
 queue error. Live updates name a failed command or channel action by its
 error's class and the account's id. They quote nothing the browser sent
-beyond an error's own message, which stops at 300 characters. A failed job
+beyond an error's own message, which stops at 300 characters. The lines Puma
+writes about a failed request name an error the same way and never quote
+the request: a malformed request's line names the kind of fault, whatever
+`LOG_ERROR_MESSAGES` says. A failed job
 keeps its cleaned backtrace, which holds file paths, line numbers and method
 names. A message can include values from the record
 that failed, such as an email address in a database uniqueness error. Set
