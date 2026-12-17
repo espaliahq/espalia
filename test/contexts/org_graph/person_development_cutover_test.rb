@@ -3,10 +3,12 @@
 require "test_helper"
 require_relative "../../support/rebuild_lock"
 require_relative "../../support/advisory_lock_spy"
+require_relative "../../support/no_side_effects"
 
 class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
   include RebuildLock
   include AdvisoryLockSpy
+  include NoSideEffects
 
   HIBOB = { provider: "hibob", effective_on: "2026-02-01" }.freeze
 
@@ -105,7 +107,7 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
     should "read one person for the console without issuing anything or keeping any write" do
       events = Rails.configuration.event_store.read.count
 
-      assert_nil @cutover.failure_for(@ada.id)
+      assert_nil assert_no_side_effects { @cutover.failure_for(@ada.id) }
 
       assert_equal events, Rails.configuration.event_store.read.count
       assert_equal({ clear_manager: [ @ada.id ] }, @cutover.run(apply: false).changes)
@@ -203,7 +205,7 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
     feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false)
     def feed.reconcile(_person_id) = raise(KeyError, "missing level")
 
-    failure = OrgGraph::PersonDevelopmentFeed.stub(:new, feed) { @cutover.failure_for(@ada.id) }
+    failure = OrgGraph::PersonDevelopmentFeed.stub(:new, feed) { assert_no_side_effects { @cutover.failure_for(@ada.id) } }
 
     assert_instance_of KeyError, failure
     assert_equal "missing level", failure.message

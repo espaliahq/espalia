@@ -145,7 +145,8 @@ class OrgGraph::PeopleCutover
   end
 
   # Records one person from their row as the cut-over does, then rolls it back, so a console can show the error
-  # the report names only by class.
+  # the report names only by class. The synchronous subscribers to a recorded person write only this database,
+  # take only transaction-scoped locks, and enqueue a job only once the write commits, so the rollback leaves nothing.
   #
   # @param person_id [String] an id the report listed under could not be recorded
   # @return [Exception, nil] the error that stopped them, or nil when they record cleanly

@@ -2,9 +2,11 @@
 
 require "test_helper"
 require_relative "../../support/advisory_lock_spy"
+require_relative "../../support/no_side_effects"
 
 class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
   include AdvisoryLockSpy
+  include NoSideEffects
 
   setup do
     @tenant = create(:tenant)
@@ -151,7 +153,7 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
       failing = Object.new
       def failing.record_person(*, **) = raise("recording failed")
 
-      failure = OrgGraph::CommandHandler.stub(:new, failing) { @cutover.failure_for(@by_hand.id) }
+      failure = OrgGraph::CommandHandler.stub(:new, failing) { assert_no_side_effects { @cutover.failure_for(@by_hand.id) } }
 
       assert_instance_of RuntimeError, failure
       assert_equal "recording failed", failure.message
@@ -161,7 +163,7 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     should "record someone who would record cleanly, then roll them back" do
       events = Rails.configuration.event_store.read.count
 
-      assert_nil @cutover.failure_for(@by_hand.id)
+      assert_nil assert_no_side_effects { @cutover.failure_for(@by_hand.id) }
 
       assert_empty stream(@by_hand)
       assert_equal events, Rails.configuration.event_store.read.count

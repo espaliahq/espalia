@@ -103,7 +103,8 @@ class OrgGraph::PersonDevelopmentCutover
   end
 
   # Reconciles one person as the dry run does, issuing nothing and rolling back, so a console can show the error
-  # the report names only by class.
+  # the report names only by class. A dry-run reconcile issues no command, so nothing reaches a job, a broadcast
+  # or another connection.
   #
   # @param person_id [String] an id the report listed under could not be read
   # @return [Exception, nil] the error that stopped them, or nil when they read cleanly
