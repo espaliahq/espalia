@@ -36,7 +36,8 @@ module OrgGraph::Authorization
   def self.structure_refusal(unit)
     return "Only a tenant admin or an Org Graph editor can change the organisation's structure" unless unit
 
-    "You can change #{unit.name}'s structure if you own #{unit.name} or a unit above it, " \
+    possessive = unit.name.end_with?("s") ? "#{unit.name}'" : "#{unit.name}'s"
+    "You can change #{possessive} structure if you own #{unit.name} or a unit above it, " \
       "have such an owner below you in your reporting line, or are an Org Graph editor"
   end
 
