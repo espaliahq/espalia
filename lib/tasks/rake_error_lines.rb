@@ -23,6 +23,9 @@ module RakeErrorLines
 
   private
 
-  # ErrorReportLog autoloads only once Rails has initialised, so an error raised before then names its class alone.
-  def described(ex) = defined?(ErrorReportLog) ? ErrorReportLog.describe(ex) : ex.class.name
+  # A task without :environment never sets up the autoloader, so ErrorReportLog is loaded by hand; rake exits next.
+  def described(ex)
+    require_relative "../error_report_log" unless defined?(ErrorReportLog)
+    ErrorReportLog.describe(ex)
+  end
 end

@@ -33,6 +33,16 @@ class RakeErrorLinesTest < ActiveSupport::TestCase
     assert_match(/^KeyError: #{Regexp.escape(SECRET)}$/, err)
   end
 
+  [ true, false ].each do |on|
+    test "a task that never loads Rails names its error as one that does, with LOG_ERROR_MESSAGES #{on ? 'on' : 'off'}" do
+      err, status = run_failing_task(log_error_messages: on, task: "Rake::Task.define_task(:boom) { raise KeyError, #{SECRET.dump} }")
+
+      assert_not status.success?
+      assert_match(on ? /^KeyError: #{Regexp.escape(SECRET)}$/ : /^KeyError$/, err)
+      assert_no_match(/#{Regexp.escape(SECRET)}/, err) unless on
+    end
+  end
+
   NO_BACKTRACE_TASKS.each do |backtrace, task|
     test "an error with #{backtrace} still names its class and fails the run" do
       err, status = run_failing_task(log_error_messages: false, task:)
