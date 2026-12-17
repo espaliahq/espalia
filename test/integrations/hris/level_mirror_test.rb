@@ -205,11 +205,16 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       product = unit("work.division/d1")
       declare_lane(product.id)
       handler = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-      def handler.create_unit(*, **) = raise("Unit name is taken")
+      attempted = []
+      handler.define_singleton_method(:create_unit) { |unit_id, *, **| attempted << unit_id && raise("Unit name is taken") }
 
-      result = OrgGraph::StructureCommandHandler.stub(:new, handler) { mirror(@staff[0] => { division: "d1", team: "t1" }) }
+      result = nil
+      reports = capture_error_reports(RuntimeError) do
+        result = OrgGraph::StructureCommandHandler.stub(:new, handler) { mirror(@staff[0] => { division: "d1", team: "t1" }) }
+      end
 
       assert_equal [ "Unit name is taken" ], result[:errors].pluck(:error)
+      assert_equal [ [ true, { tenant_id: @tenant.id, unit_id: attempted.sole } ] ], reports.map { [ it.handled, it.context ] }
       assert_empty result[:units_in_structures]
       assert_not HrisSyncIssue.exists?
     end
@@ -390,11 +395,28 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
 
       build = OrgGraph::CommandHandler.method(:new)
       refusing = ->(**options) { build.call(**options).tap { it.define_singleton_method(:move_membership) { |*| raise "refused" } } }
-      result = OrgGraph::CommandHandler.stub(:new, refusing) { mirror(crowd.to_h { [ it, { division: "d1", team: "t2" } ] }) }
+      result = nil
+      reports = capture_error_reports(RuntimeError) do
+        result = OrgGraph::CommandHandler.stub(:new, refusing) { mirror(crowd.to_h { [ it, { division: "d1", team: "t2" } ] }) }
+      end
 
+      assert_equal crowd.map { { tenant_id: @tenant.id, person_id: it.id } }.to_set, reports.to_set(&:context)
       assert OrgUnit.live.exists?(external_ref: "work.department/t1")
       assert(crowd.all? { team_membership(it) })
       assert_match(/8 of 16 memberships would end/, result[:errors].last[:error])
+    end
+
+    should "log a member's failed move by class, location and id, without the dates it quotes" do
+      member = recorded_person("hb-mover")
+      mirror({ member => { division: "d1", team: "t1" } })
+      @catalogue[1] = team_field(%w[t2 Search])
+
+      build = OrgGraph::CommandHandler.method(:new)
+      refusing = ->(**options) { build.call(**options).tap { it.define_singleton_method(:move_membership) { |*| raise "A membership can't move before its last change on 2031-02-28" } } }
+      lines = error_report_lines { OrgGraph::CommandHandler.stub(:new, refusing) { mirror({ member => { division: "d1", team: "t2" } }) } }
+
+      assert_match(/class=RuntimeError location=\S+ severity=warning handled=true tenant_id=#{@tenant.id} person_id=#{member.id}$/, lines.sole)
+      assert_no_match(/message=|2031/, lines.sole)
     end
 
     should "count a membership once when it is both blanked and in a retiring unit" do
