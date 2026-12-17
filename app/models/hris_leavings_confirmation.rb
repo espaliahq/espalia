@@ -43,6 +43,21 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @return [Boolean]
   def fell_short? = attempted? && settled_correlation_id.present?
 
+  # Whether this confirmation is of exactly that hold: the same row, provider,
+  # counts and people.
+  #
+  # @return [Boolean]
+  def answers?(hold_id:, provider:, counts:, people_digest:)
+    self.hold_id == hold_id && self.provider == provider &&
+      self.class.held_counts(self.counts) == self.class.held_counts(counts) && self.people_digest == people_digest
+  end
+
+  # @param hold [HrisSyncIssue]
+  # @return [Boolean]
+  def answers_hold?(hold)
+    answers?(hold_id: hold.id, provider: hold.provider, counts: hold.counts, people_digest: hold.held_people_digest)
+  end
+
   # A keyed digest of the people a hold counts. It names no one, and needs no
   # credential beyond the app's own key, so the brake never waits on one.
   #
@@ -68,8 +83,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.take_for(hold_id:, provider:, counts:, people_digest:)
     pending = self.pending.where(tenant: Tenant.current!).lock.first or return
-    return pending if pending.hold_id == hold_id && pending.provider == provider &&
-                      held_counts(pending.counts) == held_counts(counts) && pending.people_digest == people_digest
+    return pending if pending.answers?(hold_id:, provider:, counts:, people_digest:)
 
     void_pending!(counts: held_counts(counts))
     nil
@@ -85,13 +99,11 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @return [Array(HrisLeavingsConfirmation, Boolean)] the confirmation, and whether it is new
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.confirm!(hold, user_id:, as_platform_admin: false)
-    counts = held_counts(hold.counts)
     pending = self.pending.where(tenant: Tenant.current!).lock.first
-    return [ pending, false ] if pending && pending.hold_id == hold.id && pending.provider == hold.provider &&
-                                 held_counts(pending.counts) == counts && pending.people_digest == hold.held_people_digest
+    return [ pending, false ] if pending&.answers_hold?(hold)
 
     void_pending! if pending
-    [ create!(hold_id: hold.id, provider: hold.provider, counts:, people_digest: hold.held_people_digest,
+    [ create!(hold_id: hold.id, provider: hold.provider, counts: held_counts(hold.counts), people_digest: hold.held_people_digest,
               hold_first_seen_on: hold.first_seen_on, confirmed_by_user_id: user_id,
               confirmed_as_platform_admin: as_platform_admin, confirmed_at: Time.current), true ]
   end
@@ -121,6 +133,16 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @return [HrisLeavingsConfirmation, nil]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.pending_one = pending.find_by(tenant: Tenant.current!)
+
+  # The current tenant's pending confirmation, only when it answers this hold
+  # as it reads now.
+  #
+  # @param hold [HrisSyncIssue, nil] the leavings_held row
+  # @return [HrisLeavingsConfirmation, nil]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.pending_for(hold)
+    pending_one if hold && pending_one&.answers_hold?(hold)
+  end
 
   # The current tenant's latest confirmation that is no longer pending.
   #

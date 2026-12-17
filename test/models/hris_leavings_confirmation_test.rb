@@ -47,6 +47,28 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
     end
   end
 
+  context ".pending_for" do
+    setup do
+      @hold = HrisSyncIssue.record_leavings_held(provider: "hibob", **COUNTS.symbolize_keys, people_digest: "d" * 64)
+      @confirmation.update_columns(hold_id: @hold.id)
+    end
+
+    should "give the pending confirmation of exactly this hold" do
+      assert_equal @confirmation, HrisLeavingsConfirmation.pending_for(@hold)
+    end
+
+    should "give nothing, and settle nothing, when the hold reads anything else" do
+      held = COUNTS.merge("people_digest" => "d" * 64)
+      {
+        provider: HrisSyncIssue.new(id: @hold.id, provider: "bamboohr", counts: held),
+        counts: HrisSyncIssue.new(id: @hold.id, provider: "hibob", counts: held.merge("missing" => 6, "inactive" => 1)),
+        people: HrisSyncIssue.new(id: @hold.id, provider: "hibob", counts: held.merge("people_digest" => "e" * 64)),
+        none: nil
+      }.each { |key, hold| assert_nil HrisLeavingsConfirmation.pending_for(hold), key }
+      assert @confirmation.reload.pending?
+    end
+  end
+
   context ".take_for" do
     should "give the pending confirmation when hold, provider, counts and people all match, and write nothing" do
       assert_equal @confirmation, take

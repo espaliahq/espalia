@@ -222,6 +222,19 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
         assert_select "#confirm-leavings", count: 0
       end
 
+      should "offer the confirmation again, and not name the earlier one, once the hold reads different people" do
+        ActsAsTenant.with_tenant(@tenant) do
+          HrisLeavingsConfirmation.confirm!(@hold, user_id: create(:tenant_user, tenant: @tenant, role: :admin).user_id)
+          HrisSyncIssue.record_leavings_held(provider: "hibob", **@hold.counts.slice(*HrisSyncIssue::HELD_COUNTS).symbolize_keys,
+                                             people_digest: "e" * 64)
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held", text: /confirmed these leavings/, count: 0
+        assert_select "#leavings-held button", text: "Let these leavings through"
+      end
+
       should "name a platform admin with no membership who confirmed the hold only as a platform admin" do
         platform_admin = create(:user, global_admin: true, email: "pat.platform@example.com")
         ActsAsTenant.with_tenant(@tenant) do

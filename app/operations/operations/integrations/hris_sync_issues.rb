@@ -86,7 +86,7 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
       last_seen_on: issue.last_seen_on.iso8601,
       message: issue.leavings_held_message,
       confirmable: issue.confirmable?,
-      confirmation: HrisLeavingsConfirmation.pending_one&.then { confirmation_payload(it) }
+      confirmation: HrisLeavingsConfirmation.pending_for(issue)&.then { confirmation_payload(it) }
     )
   end
 

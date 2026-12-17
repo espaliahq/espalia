@@ -115,9 +115,19 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
           @hold = HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
                                                      people_digest: "f" * 64)
           @admin.update!(person: create(:person, tenant: @tenant, name: "Ada Admin"))
-          @confirmation = create(:hris_leavings_confirmation, hold_id: @hold.id, confirmed_by_user_id: @admin.user_id,
+          @confirmation = create(:hris_leavings_confirmation, hold_id: @hold.id, counts: @hold.counts.slice(*HrisSyncIssue::HELD_COUNTS),
+                                                              people_digest: @hold.held_people_digest,
+                                                              confirmed_by_user_id: @admin.user_id,
                                                               confirmed_at: Time.zone.parse("2026-12-02 09:00"))
         end
+      end
+
+      should "show no confirmation once the hold reads different people" do
+        ActsAsTenant.with_tenant(@tenant) do
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40, people_digest: "e" * 64)
+        end
+
+        assert_nil call[:leavings_held][:confirmation]
       end
 
       should "say who confirmed the hold, and when, while it waits for a sync" do
@@ -151,7 +161,7 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
         assert_nil call[:leavings_held]
         assert_equal({ outcome: "applied", confirmed_at: "2026-12-02T09:00:00Z",
                        confirmed_by: { id: @admin.user_id, name: "Ada Admin" }, settled_at: "2026-12-03T02:00:00Z",
-                       run: "run-1", counts: { would_leave: 7, missing: 7, inactive: 0, employed: 12 } },
+                       run: "run-1", counts: { would_leave: 7, missing: 4, inactive: 3, employed: 40 } },
                      call[:last_leavings_confirmation])
       end
 

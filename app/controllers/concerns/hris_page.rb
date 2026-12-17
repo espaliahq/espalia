@@ -38,7 +38,7 @@ module HrisPage
       first_sync_stopped: saved.hris_first_sync_stopped,
       login_issues: HrisSyncIssue.login_rows,
       leavings_held: held,
-      leavings_confirmation: (HrisLeavingsConfirmation.pending_one if held),
+      leavings_confirmation: HrisLeavingsConfirmation.pending_for(held),
       leavings_shortfall: (leavings_shortfall(held) if held),
       can_confirm_leavings: can_confirm_leavings?,
       refused_fields: HrisSyncIssue.refused_rows,
