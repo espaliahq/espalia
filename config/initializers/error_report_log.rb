@@ -15,6 +15,9 @@ Rails.application.config.after_initialize do
   ActionCable::Connection::Base.prepend(ErrorReportLog::CableLines::Connection)
   ActionCable::Channel::Base.prepend(ErrorReportLog::CableLines::Channel)
   ActionCable::Server::Worker.prepend(ErrorReportLog::CableLines::Worker)
+  require "puma/log_writer"
+  Puma::ErrorLogger.prepend(ErrorReportLog::PumaLines::ErrorLogger)
+  Puma::LogWriter.prepend(ErrorReportLog::PumaLines::LogWriter)
 
   Rails.logger.info("[error_report] error messages in log lines: #{Rails.configuration.x.log_error_messages ? 'on' : 'off'} (LOG_ERROR_MESSAGES)")
 end
