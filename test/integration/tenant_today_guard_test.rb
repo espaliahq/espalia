@@ -18,7 +18,6 @@ class TenantTodayGuardTest < ActiveSupport::TestCase
   PENDING = %w[
     app/contexts/org_graph/forgetting.rb
     app/contexts/org_graph/people_cutover.rb
-    app/contexts/org_graph/person_aggregate.rb
     app/controllers/tenant/org_people_controller.rb
     app/models/pay_band.rb
     app/models/tenant.rb

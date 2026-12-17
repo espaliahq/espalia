@@ -354,11 +354,11 @@ class OrgGraph::PersonAggregate
 
   # The day {#fact} reads when given none, which the Person Development feed
   # places people by. {OrgGraph::PersonLevels} reads the same day so the HRIS
-  # page shows the level the feed applies. It is still the server's day: when
-  # #469 moves this to Tenant#today, PersonLevels moves with it.
+  # page shows the level the feed applies. It is the tenant's day, the day the
+  # HRIS sync dates what it writes.
   #
   # @return [Date]
-  def self.fact_day = Date.current
+  def self.fact_day = Tenant.today
 
   # @param key [Symbol, String] one of the person facts, such as :cost_centre
   # @param on [Date, String] the day to read it for
