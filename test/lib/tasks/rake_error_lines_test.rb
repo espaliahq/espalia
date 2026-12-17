@@ -54,6 +54,35 @@ class RakeErrorLinesTest < ActiveSupport::TestCase
     end
   end
 
+  def raise_from(*frames)
+    "Rake::Task.define_task(boom: :environment) { raise KeyError, #{SECRET.dump}, [ #{frames.join(', ')} ] }"
+  end
+
+  GEM_FRAME = '"/gems/activerecord-8.1.0/lib/active_record/connection_adapters/postgresql/database_statements.rb:51:in `exec_query\'"'
+
+  {
+    "a migration" => "db/migrate/20260101000000_add_x.rb:12:in `change'",
+    "the seeds" => "db/seeds.rb:3:in `<main>'"
+  }.each do |source, frame|
+    test "an error raised in #{source} names its own file and line, not the gem frame above it" do
+      err, status = run_failing_task(log_error_messages: false, task: raise_from(GEM_FRAME, "Rails.root.join(#{frame.dump}).to_s"))
+
+      assert_not status.success?
+      assert_match(/^KeyError\n#{Regexp.escape(frame)}$/, err)
+      assert_no_match(%r{/gems/|#{Regexp.escape(Rails.root.to_s)}}, err)
+      assert_no_match(/#{Regexp.escape(SECRET)}/, err)
+    end
+  end
+
+  test "an error with only vendored and gem frames still names the frame that raised it" do
+    vendored = Rails.root.join("vendor/bundle/ruby/3.4.0/gems/x-1.0/lib/x.rb").to_s + ":3:in `x'"
+    err, status = run_failing_task(log_error_messages: false, task: raise_from(vendored.dump, GEM_FRAME))
+
+    assert_not status.success?
+    assert_match(/^KeyError\n#{Regexp.escape(vendored)}$/, err)
+    assert_no_match(%r{/gems/activerecord}, err)
+  end
+
   test "an error raised inside a gem through bin/rails still names the frame that raised it" do
     env = { "RAILS_ENV" => "test", "LOG_ERROR_MESSAGES" => "false" }
     _out, err, status = Open3.capture3(env, "bin/rails", "db:migrate", "VERSION=not-a-version", chdir: Rails.root.to_s)

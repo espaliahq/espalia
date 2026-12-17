@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 # Rake prints the error that stops a task as ErrorReportLog prints any other: its class, its message only while
-# config.x.log_error_messages is on, and the backtrace Rails' cleaner keeps, or the frame that raised it when the
-# cleaner keeps none. Rake still exits non-zero.
+# config.x.log_error_messages is on, and the project's own frames (db/, bin/ and script/ as well as those Rails'
+# cleaner keeps), or the frame that raised it when there are none. Rake still exits non-zero.
 # Lives under lib/tasks, which Zeitwerk ignores, because the Rakefile loads it before Rails has initialised.
 module RakeErrorLines
   # @param ex [Exception]
@@ -17,11 +17,24 @@ module RakeErrorLines
     return super if options.backtrace
 
     backtrace = Array(ex.backtrace)
-    frames = Rails.backtrace_cleaner.clean(backtrace).presence || backtrace.first(1)
+    frames = project_frames(backtrace).presence || backtrace.first(1)
     trace frames.join("\n") if frames.any?
   end
 
   private
+
+  def project_frames(backtrace)
+    root = "#{Rails.root}/"
+    backtrace.filter_map do |line|
+      next line.delete_prefix(root) if project_file?(line, root)
+
+      Rails.backtrace_cleaner.clean([ line ]).first
+    end
+  end
+
+  def project_file?(line, root)
+    line.start_with?(root) && !line.start_with?("#{root}vendor/") && Gem.path.none? { line.start_with?(it) }
+  end
 
   # A task without :environment never sets up the autoloader, so ErrorReportLog is loaded by hand; rake exits next.
   def described(ex)
