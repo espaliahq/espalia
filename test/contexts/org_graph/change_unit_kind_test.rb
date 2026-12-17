@@ -74,7 +74,7 @@ class OrgGraph::ChangeUnitKindTest < ActiveSupport::TestCase
     assert_equal "HiBob supplies North; change it there", error.message
 
     error = assert_raises(RuntimeError) { @system.change_unit_kind(@commerce, @region, effective_on: "2026-12-10") }
-    assert_equal "hibob supplies Region units", error.message
+    assert_equal "HiBob supplies Region units", error.message
   end
 
   should "refuse a type the taxonomy doesn't hold" do

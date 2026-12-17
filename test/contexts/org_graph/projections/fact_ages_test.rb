@@ -150,8 +150,8 @@ class OrgGraph::Projections::FactAgesTest < ActiveSupport::TestCase
   should "refuse to confirm a fact another provider supplies" do
     as_tenant { hand_title_to("hibob") }
 
-    assert_raises(RuntimeError, match: "hibob supplies title") { confirm(@ada, "title") }
-    assert_raises(RuntimeError, match: "hibob supplies this unit") { confirm(@grace, "membership", unit_id: @engineering) }
+    assert_raises(RuntimeError, match: "HiBob supplies title") { confirm(@ada, "title") }
+    assert_raises(RuntimeError, match: "HiBob supplies this unit") { confirm(@grace, "membership", unit_id: @engineering) }
   end
 
   context ".stale" do
