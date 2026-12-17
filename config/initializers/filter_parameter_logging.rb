@@ -21,5 +21,7 @@ Rails.application.config.filter_parameters += [
   /[a-z0-9](?:#{free_text.map(&:capitalize).join("|")})\z/,
   /\A(?:q|role|level|cost_centre|department|location|country|facts|url|additional_links|desired_links|proposed_attributes|metadata)\z/,
   # Department, unit and level-type names that arrive under these keys
-  /\A(?:from|to|placements|conversion|matches|resolutions)\z/
+  /\A(?:from|to|placements|conversion|matches|resolutions)\z/,
+  # A feedback draft's token, which the evidence hub reads from the address. By exact key, so draft_status stays readable
+  /\Adraft\z/
 ]
