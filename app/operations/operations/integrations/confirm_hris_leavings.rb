@@ -92,6 +92,8 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
 
   # The counts can match over another set of people, so only the version the read returned proves which set it was.
   def shows_same_people?(hold)
+    return false unless hold.held_version.present?
+
     ActiveSupport::SecurityUtils.secure_compare(hold.held_version.to_s, params[:confirm_held_version].to_s)
   end
 

@@ -213,6 +213,22 @@ class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCas
     assert_refused(Operations::Integrations::ConfirmHrisLeavings::CHANGED) { call(confirm_held_version: @hold.held_version.chop) }
   end
 
+  should "never match a hold that has no version, even when the call carries none" do
+    unversioned = HrisSyncIssue.new(counts: {})
+    [ {}, { confirm_held_version: "" } ].each do |version|
+      operation = ActsAsTenant.with_tenant(@tenant) do
+        Operations::Integrations::ConfirmHrisLeavings.new(
+          context: AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person),
+          params: { hold_id: @hold.id, confirm_would_leave: 7, confirm_employed: 40, confirm_missing: 4, confirm_inactive: 3,
+                    confirm_first_seen_on: "2026-12-01" }.merge(version)
+        )
+      end
+
+      assert_nil unversioned.held_version
+      assert_not operation.send(:shows_same_people?, unversioned)
+    end
+  end
+
   should "never lock or confirm another tenant's hold" do
     other = create(:tenant)
     elsewhere = ActsAsTenant.with_tenant(other) do
