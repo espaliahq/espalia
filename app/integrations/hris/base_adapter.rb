@@ -138,6 +138,11 @@ class Hris::BaseAdapter
 
   private
 
+  # Records an error the sync rescued, with ids alone as its context.
+  def report(error, **ids)
+    Rails.error.report(error, handled: true, severity: :warning, context: { tenant_id: tenant.id, **ids })
+  end
+
   # Whether this run's leavings trip {ABSENCE_BRAKE}. The first call for a
   # result decides the run, so {#absent_people} keeps a provider's verdict.
   #

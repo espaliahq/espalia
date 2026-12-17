@@ -1055,6 +1055,25 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_equal @fixture["employees"].size, @result[:created]
       assert_empty org_graph_events
     end
+
+    should "report each refused person by id alone" do
+      people = ActsAsTenant.with_tenant(@tenant) { Person.all.to_a }
+
+      reports = capture_error_reports(RuntimeError) { build_adapter(@fixture["employees"]).sync_people }
+
+      assert_equal people.map { { tenant_id: @tenant.id, person_id: it.id } }.to_set, reports.to_set(&:context)
+    end
+
+    should "log a refused person's error by class, location and id, without the values it quotes" do
+      people = ActsAsTenant.with_tenant(@tenant) { Person.all.to_a }
+      handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      handler.define_singleton_method(:sync_person) { |*, **| raise "Invalid started_on: 2031-02-30" }
+
+      lines = error_report_lines { OrgGraph::CommandHandler.stub(:new, handler) { build_adapter(@fixture["employees"]).sync_people } }
+
+      assert_equal people.map(&:id).sort, lines.map { it[/person_id=(\S+)/, 1] }.sort
+      assert(lines.all? { it.include?("class=RuntimeError location=") && !it.include?("message=") && !it.include?("2031") })
+    end
   end
 
   context "#sync_people Org Graph differences (Pass 2b)" do
@@ -1378,14 +1397,28 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         should "deactivate at once and write the PersonLeft on the next sync when the first write fails" do
           handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
           handler.define_singleton_method(:record_absence) { |*, **| raise "event store down" }
-          failed = OrgGraph::CommandHandler.stub(:new, handler) { build_adapter(@without_bob).sync_people }
+          failed = nil
+          reports = capture_error_reports(RuntimeError) do
+            failed = OrgGraph::CommandHandler.stub(:new, handler) { build_adapter(@without_bob).sync_people }
+          end
           retried = travel(1.day) { build_adapter(@without_bob).sync_people }
 
           assert_equal [ "event store down" ], failed[:errors].map { it[:error] }
+          assert_equal [ { tenant_id: @tenant.id, person_id: @people["bob-001"].id } ], reports.map(&:context)
           assert_equal "inactive", @people["bob-001"].reload.status
           assert_empty retried[:errors]
           assert_equal [ [ OrgGraph::Events::PersonLeft, Date.tomorrow.iso8601 ] ],
             new_events.map { |e| [ e.class, e.data[:effective_on] ] }
+        end
+
+        should "log a failed leaving by class, location and id, without the values it quotes" do
+          handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          handler.define_singleton_method(:record_absence) { |*, **| raise "Invalid left_on: 2031-02-30" }
+
+          lines = error_report_lines { OrgGraph::CommandHandler.stub(:new, handler) { build_adapter(@without_bob).sync_people } }
+
+          assert_match(/class=RuntimeError location=\S+ severity=warning handled=true tenant_id=#{@tenant.id} person_id=#{@people["bob-001"].id}$/, lines.sole)
+          assert_no_match(/message=|2031/, lines.sole)
         end
 
         should "write nothing for a leaver HiBob already showed as inactive" do
@@ -1505,6 +1538,17 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
         assert_includes result[:errors].map { it[:error] }, "recording failed"
         assert_equal "inactive", Person.find_by!(external_id: "bob-004").status
+      end
+
+      should "log a failed recording of someone with no stream by class, location and id, without the values it quotes" do
+        stray = create(:person, tenant: @tenant, external_id: "bob-009", hris_source: "hibob", job_title: "Analyst")
+        handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        handler.define_singleton_method(:sync_person) { |*, **| raise "FTE must be greater than 0 and at most 1: 1.75" }
+
+        lines = error_report_lines { OrgGraph::CommandHandler.stub(:new, handler) { build_adapter(@fixture["employees"]).sync_people } }
+
+        assert_includes lines.map { it[/person_id=(\S+)/, 1] }, stray.id
+        assert(lines.all? { it.include?("class=RuntimeError location=") && !it.include?("message=") && !it.include?("1.75") })
       end
 
       should "record someone with no stream as having left when HiBob stops returning them" do
