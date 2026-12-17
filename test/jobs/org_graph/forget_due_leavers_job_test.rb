@@ -71,6 +71,40 @@ class OrgGraph::ForgetDueLeaversJobTest < ActiveJob::TestCase
     assert ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.exists?(kind: "no_admin") }
   end
 
+  should "check every organisation's admins, scheduled or not, and keep going past one whose check fails" do
+    failing, checked = create_list(:tenant, 2).each do |tenant|
+      ActsAsTenant.with_tenant(tenant) do
+        [ :admin, :member ].each { create(:tenant_user, tenant:, role: it, person: create(:person, tenant:)) }
+      end
+    end
+    real = HrisSyncIssue.method(:check_no_admin)
+    fake = ->(**) { ActsAsTenant.current_tenant == failing ? raise("unreachable") : real.call }
+    reported = []
+
+    Rails.error.stub(:report, ->(error, **) { reported << error.message }) do
+      HrisSyncIssue.stub(:check_no_admin, fake) { OrgGraph::ForgetDueLeaversJob.perform_now }
+    end
+
+    assert ActsAsTenant.with_tenant(checked) { HrisSyncIssue.exists?(kind: "one_admin") }
+    assert_equal [ "unreachable" ], reported
+  end
+
+  should "tell every organisation's only admin once on the first run, and nobody on the next" do
+    admins = create_list(:tenant, 2).map do |tenant|
+      ActsAsTenant.with_tenant(tenant) do
+        create(:tenant_user, tenant:, role: :member, person: create(:person, tenant:))
+        create(:tenant_user, tenant:, role: :admin, person: create(:person, tenant:)).user
+      end
+    end
+    told = -> { admins.map { it.notifications.joins(:event).where(noticed_events: { type: "SoleAdminNotifier" }).count } }
+
+    OrgGraph::ForgetDueLeaversJob.perform_now
+    assert_equal [ 1, 1 ], told.call
+
+    OrgGraph::ForgetDueLeaversJob.perform_now
+    assert_equal [ 1, 1 ], told.call
+  end
+
   should "fail loudly, forgetting nobody, without the key" do
     _, leaver = tenant_with_leaver(scheduled: true)
 

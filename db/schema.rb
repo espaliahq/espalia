@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_15_085716) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_15_105200) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -709,7 +709,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_15_085716) do
     t.index ["tenant_id"], name: "index_hris_sync_issues_on_tenant_id"
     t.index ["tenant_id"], name: "index_hris_sync_issues_one_leavings_held_per_tenant", unique: true, where: "((kind)::text = 'leavings_held'::text)"
     t.index ["tenant_id"], name: "index_hris_sync_issues_one_no_admin_per_tenant", unique: true, where: "((kind)::text = 'no_admin'::text)"
-    t.check_constraint "\nCASE kind\n    WHEN 'no_admin'::text THEN unit_id IS NULL AND user_id IS NULL\n    ELSE (kind::text = 'login_address'::text) = (unit_id IS NULL AND user_id IS NOT NULL)\nEND", name: "hris_sync_issues_names_what_its_kind_needs"
+    t.index ["tenant_id"], name: "index_hris_sync_issues_one_one_admin_per_tenant", unique: true, where: "((kind)::text = 'one_admin'::text)"
+    t.check_constraint "\nCASE\n    WHEN kind::text = 'no_admin'::text THEN unit_id IS NULL AND user_id IS NULL\n    WHEN kind::text = 'one_admin'::text THEN unit_id IS NULL\n    ELSE (kind::text = 'login_address'::text) = (unit_id IS NULL AND user_id IS NOT NULL)\nEND", name: "hris_sync_issues_names_what_its_kind_needs"
   end
 
   create_table "hris_unit_parent_proposals", id: :uuid, default: nil, force: :cascade do |t|
