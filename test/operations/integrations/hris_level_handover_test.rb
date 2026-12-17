@@ -15,7 +15,7 @@ class Operations::Integrations::HrisLevelHandoverTest < ActiveSupport::TestCase
   REFUSED = [
     -> { ArgumentError.new("level_id must be a UUID") }, -> { ArgumentError.new("A unit can't succeed itself") },
     -> { ArgumentError.new("Each match needs a reference") }, -> { RuntimeError.new("That person has already left") },
-    -> { OrgGraph::ProviderRefused.new("hibob supplies this unit; change its members there") },
+    -> { OrgGraph::ProviderRefused.new("HiBob supplies this unit; change its members there") },
     -> { OrgGraph::StructureAggregate::UnitUnavailable.new("Unit is retired", retired_name: "Payments") }
   ].freeze
   HANDOVER_REFUSED = { true => "The HRIS has no field work.team", false => "The level has changed since that comparison: compare again" }.freeze
