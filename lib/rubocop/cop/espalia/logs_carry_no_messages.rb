@@ -22,14 +22,14 @@ module RuboCop
       # - an element of that collection, in a block over it;
       # - a write in a branch or a rescue that closes before the line, or
       #   later in a loop or block around it, as one that may have run;
-      # - a collection of exceptions joined, or mapped through `&:message`.
+      # - a collection of exceptions joined, or mapped through `&:message`;
+      # - a hash, array or object built with the message, as a whole.
       #
       # What it doesn't follow:
       # - a value a method call returns (a call given such a value counts as
       #   carrying it);
       # - a value across methods, or through an instance variable set in
-      #   another method;
-      # - a hash, a struct or any other object the value is stored in.
+      #   another method.
       #
       # @example bad
       #   Rails.logger.warn("[slack] failed: #{e.class}: #{e.message}")
