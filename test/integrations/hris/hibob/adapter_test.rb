@@ -1371,6 +1371,37 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
           new_events.map { |e| [ e.class, e.data[:effective_on] ] }
       end
 
+      should "leave someone once, on their termination date, when it is the tenant's today but still yesterday in UTC" do
+        local_today = Date.current + 3
+        @tenant.update!(time_zone: "Pacific/Auckland")
+        employees = with_employee("bob-001") do |e|
+          e["isActive"] = false
+          e["internal"] = { "terminationDate" => local_today.iso8601 }
+        end
+
+        early = Time.utc(local_today.year, local_today.month, local_today.day) - 11.hours
+        travel_to(early) { build_adapter(employees).sync_people }
+        travel_to(early + 1.day) { build_adapter(employees).sync_people }
+
+        assert_equal [ [ OrgGraph::Events::PersonLeft, local_today.iso8601 ] ],
+          new_events.map { |e| [ e.class, e.data[:effective_on] ] }
+      end
+
+      should "date nothing after the tenant's today when UTC has already moved to the next day" do
+        local_today = Date.current + 3
+        @tenant.update!(time_zone: "Pacific/Honolulu")
+        employees = with_employee("bob-001") do |e|
+          e["isActive"] = false
+          e["internal"] = { "terminationDate" => (local_today + 1).iso8601 }
+        end
+        employees = employees.each { it["work"]["title"] = it["humanReadable"]["work"]["title"] = "Staff Engineer" if it["id"] == "bob-002" }
+
+        travel_to(Time.utc(local_today.year, local_today.month, local_today.day) + 32.hours) { build_adapter(employees).sync_people }
+
+        assert_equal [ OrgGraph::Events::PersonLeft, OrgGraph::Events::TitleChanged ].to_set, new_events.to_set(&:class)
+        assert_equal [ local_today.iso8601 ], new_events.map { it.data[:effective_on] }.uniq
+      end
+
       context "when HiBob no longer returns someone" do
         setup do
           @without_bob = @fixture["employees"].reject { it["id"] == "bob-001" }
