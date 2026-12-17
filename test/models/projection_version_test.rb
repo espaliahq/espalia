@@ -616,6 +616,35 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       assert free?
     end
 
+    should "keep a transaction that goes back to the pool with a lock, and report it once" do
+      reports = capture_error_reports(ProjectionVersion::CheckedInMidHold) do
+        ActiveRecord::Base.transaction(joinable: false) do
+          ProjectionVersion.take_session_locks(@key)
+          ActiveRecord::Base.connection.execute("CREATE TEMP TABLE kept (id integer)")
+          ActiveRecord::Base.connection_pool.release_connection
+
+          assert ActiveRecord::Base.connection.transaction_open?, "closing the connection rolled the transaction back"
+        end
+      end
+
+      assert_equal 1, reports.size
+      assert_equal 0, ActiveRecord::Base.connection.select_value("SELECT count(*) FROM kept")
+      ActiveRecord::Base.connection_pool.release_connection
+      assert free?
+    end
+
+    should "keep a pinned connection and its lock open, letting go once it is unpinned" do
+      pool = ActiveRecord::Base.connection_pool
+      pool.pin_connection!(true)
+      ProjectionVersion.take_session_locks(@key)
+
+      pool.release_connection
+      assert held?(@key), "a connection a test pins went back to the pool"
+
+      pool.unpin_connection!
+      assert free?
+    end
+
     should "find the connection still in use as the pool checks it in" do
       seen = nil
       pool = ActiveRecord::Base.connection_pool

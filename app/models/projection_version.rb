@@ -46,8 +46,8 @@ class ProjectionVersion < ApplicationRecord
   # after a reconnect: the guard it stood for was lost while its block ran.
   class LockLost < StandardError; end
 
-  # Reported when a connection goes back to the pool while a hold runs on
-  # it. It keeps its locks, so the hold keeps them too.
+  # Reported when a connection goes back to the pool while a hold or a
+  # transaction runs on it. It keeps its locks, so the hold keeps them too.
   class CheckedInMidHold < StandardError; end
 
   # The session-level locks a connection holds through {.take_session_locks},
@@ -431,14 +431,17 @@ class ProjectionVersion < ApplicationRecord
   # and the disposal above wait on a transaction's commit callbacks, and a
   # callback that raises before theirs skips both, so a connection that
   # still counts a lock, or is marked, is closed here, and its locks with it.
-  # It reconnects at its next query.
+  # It reconnects at its next query. One checked in while a hold or a
+  # transaction still runs on it keeps its locks, and is reported.
   #
   # @param adapter [ActiveRecord::ConnectionAdapters::AbstractAdapter]
   # @return [void]
   def self.let_go_at_checkin(adapter)
     locks = session_locks(adapter)
-    return report_checked_in_mid_hold(adapter) if locks.running.positive?
     return unless locks.doomed || locks.held.positive?
+    return report_checked_in_mid_hold(adapter, "a hold") if locks.running.positive?
+    # Closing it would roll back work its caller will go on to commit.
+    return report_checked_in_mid_hold(adapter, "a transaction") if adapter.transaction_open?
 
     locks.held = 0
     locks.doomed = false
@@ -447,8 +450,8 @@ class ProjectionVersion < ApplicationRecord
     Rails.error.report(e, handled: true, context: { projection_lock: "goes with its connection" })
   end
 
-  def self.report_checked_in_mid_hold(adapter)
-    error = CheckedInMidHold.new("a connection went back to the pool while a hold was running on it")
+  def self.report_checked_in_mid_hold(adapter, what)
+    error = CheckedInMidHold.new("a connection went back to the pool while #{what} was running on it")
     Rails.error.report(error, handled: true, context: { projection_lock: "checked in mid-hold", connection: adapter.object_id })
   end
   private_class_method :report_checked_in_mid_hold
