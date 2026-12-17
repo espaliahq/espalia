@@ -610,7 +610,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         mark_left(@ada, on: @retired_on + 1)
 
         assert_equal OrgGraph::ChangeBackHandler::WHOLE_RETIREMENT, change_back.refusal(part), "a part's read answers its cause once"
-        assert_equal left, change_back.group_refusal(cause_id)
+        assert_nil change_back.group_refusal(cause_id), "the group's read answers its cause once too"
         assert_raises(RuntimeError, match: left) { change_back.change_back(part) }
         assert_raises(RuntimeError, match: left) { change_back.change_back_group(cause_id) }
       end
@@ -634,8 +634,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
 
       assert_equal 5, item.parts.count { it.entry.event_type == "MembershipEnded" }
       assert item.changeable?, item.refusal
-      assert_equal ([ @ada, @grace, *others ].map(&:id) * 2).sort, reads.sort,
-                   "each member read once for the parts, however many, and once for the group"
+      assert_equal [ @ada, @grace, *others ].map(&:id).sort, reads.sort,
+                   "each member read once for the parts, however many, and the group"
     end
 
     should "read the retirement's refusals inside its page's snapshot" do
@@ -666,7 +666,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
 
       assert item.whole_cause?
       assert_equal [ :repeatable_read ], isolations
-      assert_equal [ true ] * 4, reads, "each member's statuses are read in the snapshot"
+      assert_equal [ true ] * 2, reads, "each member's statuses are read in the snapshot"
       assert_empty outside, "every activity read runs in the snapshot"
     end
 
