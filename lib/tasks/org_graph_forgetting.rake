@@ -23,7 +23,7 @@ namespace :org_graph do
                                                                                    before_due: ENV["BEFORE_DUE"] == "1")
           puts "[#{tenant.id}] #{args[:person_id]} #{forgot ? "forgotten" : "was already forgotten"}"
         rescue OrgGraph::Forgetting::Refused => e
-          abort "[#{tenant.id}] #{args[:person_id]} refused: #{e.message}"
+          abort "[#{tenant.id}] #{args[:person_id]} refused: #{e.class.name} at #{ErrorReportLog.location_of(e)}"
         end
       end
     end

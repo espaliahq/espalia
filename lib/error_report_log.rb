@@ -42,6 +42,13 @@ class ErrorReportLog
     nil
   end
 
+  # @param error [Exception]
+  # @return [String] the app file and line that raised it, else the first frame, else "unknown"
+  def self.location_of(error)
+    frame = Rails.backtrace_cleaner.clean(error.backtrace || []).first || error.backtrace&.first
+    frame.to_s[/\A[^:]+:\d+/] || "unknown"
+  end
+
   # @param text [String, nil] a line that quotes text a client sent; nil names an anonymous error class
   # @return [String] the text, cut at CLIENT_TEXT_LIMIT characters
   def self.capped(text) = text.to_s.truncate(CLIENT_TEXT_LIMIT)
@@ -53,7 +60,7 @@ class ErrorReportLog
   # @param source [String, nil]
   # @return [void]
   def report(error, handled:, severity:, context:, source: nil)
-    fields = [ "class=#{error.class.name}", "location=#{location(error)}", "severity=#{severity}", "handled=#{handled}" ]
+    fields = [ "class=#{error.class.name}", "location=#{self.class.location_of(error)}", "severity=#{severity}", "handled=#{handled}" ]
     fields += ids(context)
     message = self.class.message_of(error)
     fields << "message=#{JSON.generate(message)}" if message
@@ -63,11 +70,6 @@ class ErrorReportLog
   end
 
   private
-
-  def location(error)
-    frame = Rails.backtrace_cleaner.clean(error.backtrace || []).first || error.backtrace&.first
-    frame.to_s[/\A[^:]+:\d+/] || "unknown"
-  end
 
   def ids(context)
     context.filter_map do |key, value|
