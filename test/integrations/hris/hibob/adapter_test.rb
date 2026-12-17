@@ -1949,6 +1949,21 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
     end
 
+    should "write no confirmed leaving after a save replaces the HRIS token between two of them" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      tenant = @tenant
+
+      result = voiding_after_first_absence(-> { tenant.reload.update_hris!(api_token: "tok-new") }) do
+        build_adapter(@staff.first(4)).sync_people
+      end
+
+      assert_equal 1, new_events.grep(OrgGraph::Events::PersonLeft).size
+      assert_match(/so 1 of 6 confirmed leavings were written/, result[:errors].sole[:error])
+      assert_equal "attempted", confirmation.reload.outcome
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
     should "record what it wrote, and say the confirmation was withdrawn, after a disconnect between the last leaving and settling" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings

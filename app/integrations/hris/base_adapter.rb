@@ -244,10 +244,12 @@ class Hris::BaseAdapter
   # commits first stops it, and one that comes later waits for it to commit.
   # The voiders are HrisLeavingsConfirmation.take_for and .void_pending!,
   # HrisSyncIssue.record_leavings_held and .clear_leavings_held,
-  # HrisLeavingsConfirmation.confirm! and Tenant#disconnect_hris!. A new one
-  # must update the row too, or it won't stop a run that is writing.
-  # The tenant row comes first, FOR KEY SHARE, because a disconnect locks it
-  # FOR UPDATE before it voids; the person and structure streams come after.
+  # HrisLeavingsConfirmation.confirm!, Tenant#disconnect_hris! and
+  # Tenant#update_hris! when it changes the account. A new one must update the
+  # row too, or it won't stop a run that is writing.
+  # The tenant row comes first, FOR KEY SHARE, because a disconnect, or a save
+  # that changes the account, locks it FOR UPDATE before it voids; the person
+  # and structure streams come after.
   # Once the confirmation no longer stands, the run writes no more confirmed
   # leavings. Anyone else is written as before.
   #

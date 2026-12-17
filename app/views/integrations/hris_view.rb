@@ -321,6 +321,7 @@ class Views::Integrations::HrisView < Views::Base
             level_field
             switch_field(:sync_enabled, "Sync enabled", @form_config.sync_enabled?,
                          hint: "While on, the recurring sync imports people, roles and levels from the HRIS.")
+            confirmation_voided_note if @leavings_confirmation
 
             div(class: "flex justify-end") do
               render Components::Kit::Button.new(tone: :brand, type: :submit, touch: true) { "Save connection" }
@@ -329,6 +330,13 @@ class Views::Integrations::HrisView < Views::Base
           disconnect_action if @hris_secrets_stored.values.any?
         end
       end
+    end
+  end
+
+  def confirmation_voided_note
+    render Components::Kit::Alert.new(tone: :warning, id: "connection-voids-confirmation") do
+      "The held leavings are confirmed for the next sync. Saving another provider, service user id or API token " \
+        "voids that confirmation, and you confirm again after the next sync."
     end
   end
 
