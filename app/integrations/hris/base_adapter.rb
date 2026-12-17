@@ -155,7 +155,8 @@ class Hris::BaseAdapter
 
   # The provider's people a response no longer holds. None when the response
   # is empty, or when {#hold_leavings?} holds this run, so a provider that
-  # calls only this is still braked.
+  # calls only this is still braked. A confirmed run gives only the people
+  # the admin confirmed as missing, and the next sync weighs anyone else.
   #
   # @param current_external_ids [Array<String>] the ids the response holds
   # @param result [Hash] running tally of sync results
@@ -170,10 +171,7 @@ class Hris::BaseAdapter
     return Person.none if hold_leavings?(current_external_ids, turning_inactive, result)
 
     absent = Person.where(hris_source: provider_name).where.not(external_id: nil).where.not(external_id: current_external_ids)
-    return absent unless @confirmed_leavings
-
-    # A confirmed run leaves only the employed people the admin confirmed.
-    absent.where.not(status: "active").or(absent.where(id: @confirmed_leavings.last[:missing]))
+    @confirmed_leavings ? absent.where(id: @confirmed_leavings.last[:missing]) : absent
   end
 
   # An empty response never applies a confirmation, so it voids any pending one.

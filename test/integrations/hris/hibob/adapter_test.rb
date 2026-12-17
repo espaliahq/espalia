@@ -1708,7 +1708,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_empty build_adapter(@staff.first(4)).sync_people[:errors]
     end
 
-    should "leave only the confirmed people when someone else goes missing during the confirmed run" do
+    should "leave only the confirmed people when a sync overlapping the confirmed run sees someone else go missing" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings
       tenant = @tenant
