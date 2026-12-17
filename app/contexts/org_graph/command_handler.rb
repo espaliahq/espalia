@@ -551,7 +551,7 @@ class OrgGraph::CommandHandler
     providers = @fact_providers || @repository.fact_providers
     kinds.each do |kind|
       holder = self.class.holder(kind, source:, providers:)
-      raise "#{holder} supplies #{kind}; change it there" unless holder == provider.to_s
+      raise "#{HrisConfig.provider_label(holder)} supplies #{kind}; change it there" unless holder == provider.to_s
     end
   end
 
@@ -573,7 +573,7 @@ class OrgGraph::CommandHandler
     return if provider.to_s == OrgGraph::StructureAggregate::ESPALIA &&
               (held == provider.to_s || !known_to?(unit.provider, person_id))
 
-    raise OrgGraph::ProviderRefused, "#{unit.provider} supplies this unit; change its members there"
+    raise OrgGraph::ProviderRefused, "#{HrisConfig.provider_label(unit.provider)} supplies this unit; change its members there"
   end
 
   def known_to?(provider, person_id)
