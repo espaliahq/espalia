@@ -141,7 +141,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @return [HrisLeavingsConfirmation, nil]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.pending_for(hold)
-    pending_one if hold && pending_one&.answers_hold?(hold)
+    pending_one&.then { it if hold && it.answers_hold?(hold) }
   end
 
   # The current tenant's latest confirmation that is no longer pending.

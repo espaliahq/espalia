@@ -31,8 +31,8 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "could be confirmed, or when a confirmed sync let it through and couldn't write all its " \
               "leavings. No admin can let such a hold through; in the last two cases the next sync " \
               "records it again, and it can be confirmed then. " \
-              "confirmation is null until an admin lets the hold through. Then it holds when, and who, " \
-              "by id and name, until a sync settles it. last_leavings_confirmation is the latest one a " \
+              "confirmation is null until an admin lets this hold through as it now reads. Then it holds when, " \
+              "and who, by id and name, until a sync settles it. last_leavings_confirmation is the latest one a " \
               "sync settled, with its outcome. applied gives the run and the counts it let through. " \
               "attempted gives the runs that began, and says some or all of the leavings may have been " \
               "written; when a run finished but could not write every leaving, it gives that run and the " \
