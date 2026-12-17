@@ -17,7 +17,7 @@ class OrgGraph::PeopleCutover
   # What a run found and did. Ids only, never names or emails.
   #
   # @!attribute recorded [Array<String>] people recorded from their row
-  # @!attribute failed [Hash{String => String}] person id to the reason recording failed
+  # @!attribute failed [Hash{String => String}] person id to the class of the error that stopped it
   # @!attribute differences [Hash{String => Array<String>}] column to the ids whose rebuilt value differs
   # @!attribute applied [Boolean] whether the tenant is now cut over
   # @!attribute left_on_sources [Hash{String => Integer}] how many leavers recorded
@@ -144,7 +144,44 @@ class OrgGraph::PeopleCutover
     report
   end
 
+  # Records one person from their row as the cut-over does, then rolls it back, so a console can show the error
+  # the report names only by class. The synchronous subscribers to a recorded person write only this database,
+  # take only transaction-scoped locks, and enqueue a job only once the write commits, so the rollback leaves nothing.
+  #
+  # @param person_id [String] an id the report listed under could not be recorded
+  # @return [Exception, nil] the error that stopped them, or nil when they record cleanly
+  # @raise [ArgumentError] if the tenant is already cut over
+  # @raise [RuntimeError] while a sync runs for the tenant
+  def failure_for(person_id)
+    raise ArgumentError, "Tenant is already cut over" if @tenant.reload.org_graph_people_projected?
+
+    failure = nil
+    ActiveRecord::Base.transaction do
+      raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
+
+      lock_structure
+      ActsAsTenant.with_tenant(@tenant) do
+        AuditMetadata.with(acting_via: :system, correlation_id: SecureRandom.uuid_v7) do
+          AuditMetadata.wrap_event_store { failure = record_failure(person_id) }
+        end
+      end
+      raise ActiveRecord::Rollback
+    end
+    failure
+  end
+
   private
+
+  def record_failure(person_id)
+    person = Person.find(person_id)
+    facts = self.class.row_facts(person, on: Date.current)
+    ActiveRecord::Base.transaction(requires_new: true) { recorder.record_person(person.id, **facts) }
+    nil
+  rescue => e
+    e
+  end
+
+  def recorder = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
 
   def lock_structure = ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.lock_structure }
 
@@ -170,7 +207,7 @@ class OrgGraph::PeopleCutover
   def rebuild = OrgGraph::Projections::PeopleColumns.fold!(tenant: @tenant, lock: :structure_held)
 
   def record_unrecorded(on:)
-    handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+    handler = recorder
     recorded = []
     failed = {}
     left_on_sources = Hash.new(0)
@@ -178,12 +215,13 @@ class OrgGraph::PeopleCutover
     AuditMetadata.with(acting_via: :system, correlation_id: @correlation_id || SecureRandom.uuid_v7) do
       AuditMetadata.wrap_event_store do
         Person.where.not(id: recorded_ids).find_each do |person|
-          facts = self.class.row_facts(person, on:)
-          ActiveRecord::Base.transaction(requires_new: true) { handler.record_person(person.id, **facts) }
+          facts = ActiveRecord::Base.transaction(requires_new: true) do
+            self.class.row_facts(person, on:).tap { handler.record_person(person.id, **it) }
+          end
           recorded << person.id
           left_on_sources[facts[:left_on_source]] += 1 if facts[:left_on_source]
         rescue => e
-          failed[person.id] = e.message
+          failed[person.id] = e.class.name
         end
       end
     end
