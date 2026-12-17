@@ -42,12 +42,15 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     end
   end
 
-  # Ends the run as a sync does: Pass 3 writes the leavings it let through, then the confirmation settles.
+  # Ends the run as a sync does: each leaving it let through is written, then the confirmation settles.
+  # This adapter writes no events, so each write stands in for one that leaves the person.
   def settle
     ActsAsTenant.with_tenant(@tenant) do
       _, _, let_through = @adapter.instance_variable_get(:@confirmed_leavings)
-      Person.where(id: let_through.values.flatten).update_all(status: "inactive") if let_through
-      @adapter.send(:apply_confirmed_leavings)
+      @adapter.stub(:left_in_this_run?, true) do
+        let_through&.values&.flatten&.each { |id| @adapter.send(:write_confirmed_leaving, id) { 1 } }
+      end
+      @adapter.send(:apply_confirmed_leavings, @result)
     end
   end
 

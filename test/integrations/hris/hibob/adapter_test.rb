@@ -1844,6 +1844,60 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       end
     end
 
+    should "count only the leavings this run's own events wrote, so one another writer made reads short" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      refused = ActsAsTenant.with_tenant(@tenant) { Person.find_by(external_id: "syn-9").id }
+      adapter = build_adapter(@staff.first(4))
+      tenant = @tenant
+      other = ActsAsTenant.with_tenant(@tenant) { OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM) }
+      adapter.define_singleton_method(:apply_confirmed_leavings) do |result|
+        ActsAsTenant.with_tenant(tenant) do
+          Rails.configuration.event_store.with_metadata(tenant_id: tenant.id, correlation_id: "another-run") do
+            other.record_absence(refused, provider: "hibob", effective_on: Date.current)
+          end
+        end
+        super(result)
+      end
+
+      refusing_absence_of(refused) { adapter.sync_people }
+
+      confirmation.reload
+      assert_equal "attempted", confirmation.outcome
+      assert_equal({ "would_leave" => 5, "missing" => 5, "inactive" => 0, "employed" => 10 }, confirmation.settled_counts)
+      ActsAsTenant.with_tenant(@tenant) { assert_equal "inactive", Person.find(refused).status }
+    end
+
+    should "write no confirmed leaving after the confirmation is voided between two of them, and carry on with the sync" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      staff = @staff.first(4)
+      staff[0] = staff[0].deep_merge("humanReadable" => { "work" => { "title" => "Principal Engineer" } })
+
+      result = voiding_after_first_absence(-> { HrisLeavingsConfirmation.void_pending! }) { build_adapter(staff).sync_people }
+
+      assert_equal 1, new_events.grep(OrgGraph::Events::PersonLeft).size
+      assert_match(/withdrawn during this sync, so 1 of 6 confirmed leavings were written/, result[:errors].sole[:error])
+      assert_equal "attempted", confirmation.reload.outcome
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal 9, Person.where(status: "active").count
+        assert_equal "Principal Engineer", Person.find_by(external_id: "syn-0").job_title
+      end
+    end
+
+    should "write no confirmed leaving after a disconnect between two of them" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      tenant = @tenant
+
+      result = voiding_after_first_absence(-> { tenant.reload.disconnect_hris! }) { build_adapter(@staff.first(4)).sync_people }
+
+      assert_equal 1, new_events.grep(OrgGraph::Events::PersonLeft).size
+      assert_match(/so 1 of 6 confirmed leavings were written/, result[:errors].sole[:error])
+      assert_equal "attempted", confirmation.reload.outcome
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
     should "hold, and write no leaving, when the confirmation is voided before the run records its attempt" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings
@@ -2381,6 +2435,20 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       end
     end
     OrgGraph::CommandHandler.stub(:new, refusing, &)
+  end
+
+  # Runs the block with `void` called once, inside the first absence the Org Graph records.
+  def voiding_after_first_absence(void, &)
+    real_new = OrgGraph::CommandHandler.method(:new)
+    voided = false
+    voiding = lambda do |**args|
+      real_new.call(**args).tap do |handler|
+        handler.define_singleton_method(:record_absence) do |id, **options|
+          super(id, **options).tap { (voided = true) && void.call unless voided }
+        end
+      end
+    end
+    OrgGraph::CommandHandler.stub(:new, voiding, &)
   end
 
   # An admin's confirmation of the tenant's held leavings, as the hold reads.

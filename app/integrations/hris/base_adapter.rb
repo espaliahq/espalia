@@ -190,7 +190,7 @@ class Hris::BaseAdapter
   end
 
   def brake_trips?(current_external_ids, turning_inactive, result)
-    @confirmed_leavings = nil
+    @confirmed_leavings = @confirmation_withdrawn = @leavings_written = nil
     return false if current_external_ids.empty?
 
     employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil)
@@ -238,17 +238,74 @@ class Hris::BaseAdapter
     true
   end
 
-  # Settles the confirmation this run let through, once its last pass has
-  # written: applied, and the hold cleared, when every leaving it let through
-  # was written; attempted with the counts it wrote when any was refused.
+  # Writes one leaving the confirmation let through. Every void updates the
+  # confirmation row, so the write holds that row FOR SHARE: a void that
+  # commits first stops it, and one that comes later waits for it to commit.
+  # The tenant row comes first, FOR KEY SHARE, because a disconnect locks it
+  # FOR UPDATE before it voids; the person and structure streams come after.
+  # Once the confirmation no longer stands, the run writes no more confirmed
+  # leavings. Anyone else is written as before.
   #
+  # @param person_id [String]
+  # @yieldreturn [Integer] the events the block wrote
+  # @return [Integer] the events written, or 0 when the confirmation no longer stands
+  def write_confirmed_leaving(person_id)
+    return yield unless confirmed_leaving?(person_id)
+    return 0 if @confirmation_withdrawn
+
+    Person.transaction(requires_new: true) do
+      Tenant.where(id: tenant.id).lock("FOR KEY SHARE").pick(:id)
+      unless HrisLeavingsConfirmation.pending.where(id: @confirmed_leavings.first.id).lock("FOR SHARE").pick(:id)
+        @confirmation_withdrawn = true
+        next 0
+      end
+
+      written = yield
+      leavings_written << person_id if left_in_this_run?(person_id)
+      written
+    end
+  end
+
+  # Whether the run let this person's leaving through, and so writes it under {#write_confirmed_leaving}.
+  def confirmed_leaving?(person_id)
+    @confirmed_leavings.present? && @confirmed_leavings.last.values.any? { it.include?(person_id) }
+  end
+
+  # The confirmation has stopped this run's confirmed leavings, so the rest of it writes none.
+  def confirmed_leavings_withdrawn? = @confirmation_withdrawn.present?
+
+  def leavings_written = (@leavings_written ||= Set.new)
+
+  # Whether this run wrote the person's leaving: an event of this sync's
+  # correlation that leaves them, or records them as having left.
+  def left_in_this_run?(person_id)
+    Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person_id)).to_a.any? do |event|
+      event.metadata[:correlation_id] == sync_correlation_id &&
+        (event.is_a?(OrgGraph::Events::PersonLeft) ||
+          (event.is_a?(OrgGraph::Events::PersonRecorded) && event.data[:employment_status] == "left"))
+    end
+  end
+
+  # Settles the confirmation this run let through, once its last pass has
+  # written: applied, and the hold cleared, when it wrote every leaving it
+  # let through; attempted with the leavings it wrote when it wrote fewer.
+  # Only the leavings this run's own events record count, never who is
+  # inactive afterwards. A confirmation voided during the run is already
+  # settled, so the run reports what it wrote.
+  #
+  # @param result [Hash] running tally of sync results
   # @return [void]
-  def apply_confirmed_leavings
+  def apply_confirmed_leavings(result)
     confirmation, counts, people = @confirmed_leavings
     return unless confirmation
 
     written = written_leavings(counts, people)
-    if written == counts
+    if confirmed_leavings_withdrawn?
+      message = "The confirmation was withdrawn during this sync, so #{written['would_leave']} of " \
+        "#{counts['would_leave']} confirmed leavings were written."
+      Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: #{message}")
+      result[:errors] << { error: message }
+    elsif written == counts
       confirmation.apply!(correlation_id: sync_correlation_id, counts:)
     else
       confirmation.fall_short!(correlation_id: sync_correlation_id, counts: written)
@@ -256,8 +313,7 @@ class Hris::BaseAdapter
   end
 
   def written_leavings(counts, people)
-    still_employed = Person.where(id: people.values.flatten, status: "active").pluck(:id).to_set
-    missing, inactive = people.values_at(:missing, :inactive).map { |ids| ids.count { |id| !still_employed.include?(id) } }
+    missing, inactive = people.values_at(:missing, :inactive).map { |ids| ids.count { leavings_written.include?(it) } }
     counts.merge("would_leave" => missing + inactive, "missing" => missing, "inactive" => inactive)
   end
 
