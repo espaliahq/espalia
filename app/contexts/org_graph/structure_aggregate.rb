@@ -206,7 +206,7 @@ class OrgGraph::StructureAggregate
     level = @levels.find { |candidate| candidate[:level_id] == level_id }
     raise ArgumentError, "That unit type doesn't exist" unless level
     unless level_provider(level_id) == ESPALIA
-      raise "#{level[:name]} comes from #{level_provider(level_id)}; hand it back to Espalia before removing it"
+      raise "#{level[:name]} comes from #{HrisConfig.provider_label(level_provider(level_id))}; hand it back to Espalia before removing it"
     end
 
     define_taxonomy(@levels - [ level ], effective_on:, defined_by_id:)
@@ -282,7 +282,7 @@ class OrgGraph::StructureAggregate
     provider = require_provider(provider)
     raise ArgumentError, "Hand a level to an HRIS, or hand it back" if provider == ESPALIA
     raise "Level is not in the taxonomy" unless level_index(level_id)
-    raise "#{level_provider(level_id)} supplies this level, not Espalia" unless level_provider(level_id) == ESPALIA
+    raise "#{HrisConfig.provider_label(level_provider(level_id))} supplies this level, not Espalia" unless level_provider(level_id) == ESPALIA
 
     field = require_level_field(provider, field)
     raise ArgumentError, "A handover names the field" unless field
@@ -420,7 +420,7 @@ class OrgGraph::StructureAggregate
       raise "A live unit already mirrors #{provider} #{external_ref}"
     end
 
-    raise "#{level_provider(level_id)} supplies this level's units" unless provider == level_provider(level_id)
+    raise "#{HrisConfig.provider_label(level_provider(level_id))} supplies this level's units" unless provider == level_provider(level_id)
 
     effective_on = iso_date(effective_on)
     ensure_placeable!(provider, level_id, parent_id, on: effective_on)
@@ -517,7 +517,7 @@ class OrgGraph::StructureAggregate
     unit_id = unit.unit_id
     level_id = require_id(level_id, "Level id")
     raise "That unit type doesn't exist" unless kind_home(level_id)
-    raise "#{level_provider(level_id)} supplies #{level_name(level_id)} units" unless level_provider(level_id) == unit.provider
+    raise "#{HrisConfig.provider_label(level_provider(level_id))} supplies #{level_name(level_id)} units" unless level_provider(level_id) == unit.provider
     return if level_id == unit.level_id
 
     effective_on = dated_after_creation(unit, effective_on)
