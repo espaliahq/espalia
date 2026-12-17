@@ -177,7 +177,7 @@ class OrgGraph::PersonDevelopmentCutover
   end
 
   def kinds_for(feed, person_id)
-    as_left(person_id, ActiveRecord::Base.transaction(requires_new: true) { feed.reconcile(person_id) })
+    ActiveRecord::Base.transaction(requires_new: true) { as_left(person_id, feed.reconcile(person_id)) }
   end
 
   def as_left(person_id, kinds)

@@ -225,6 +225,26 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
     assert_equal "stream unreadable", failure.message
   end
 
+  should "read the next person after a database error loading one leaver's stream, and name that error to the console" do
+    failing_id, other_id = [ @lead.id, @ada.id ].sort
+    feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false)
+    def feed.reconcile(_person_id) = %i[withdraw]
+    repository = Object.new
+    repository.define_singleton_method(:load_person) do |person_id|
+      ActiveRecord::Base.connection.execute("SELECT 1/0") if person_id == failing_id
+      Struct.new(:left?).new(true)
+    end
+
+    report, failure = OrgGraph::PersonDevelopmentFeed.stub(:new, feed) do
+      OrgGraph::Repository.stub(:new, repository) { [ @cutover.run(apply: false), @cutover.failure_for(failing_id) ] }
+    end
+
+    assert_equal({ failing_id => "ActiveRecord::StatementInvalid" }, report.failed)
+    assert_equal [ other_id ], report.changes.values.flatten.uniq
+    assert_instance_of ActiveRecord::StatementInvalid, failure
+    assert_match(/division by zero/, failure.message)
+  end
+
   should "refuse a console lookup while a projection the feed reads is rebuilt" do
     while_rebuilding(@tenant, AssessmentCycles::Projections::CurrentState) do
       assert_raises(ProjectionVersion::Rebuilding) { @cutover.failure_for(@ada.id) }

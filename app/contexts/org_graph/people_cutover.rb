@@ -215,8 +215,9 @@ class OrgGraph::PeopleCutover
     AuditMetadata.with(acting_via: :system, correlation_id: @correlation_id || SecureRandom.uuid_v7) do
       AuditMetadata.wrap_event_store do
         Person.where.not(id: recorded_ids).find_each do |person|
-          facts = self.class.row_facts(person, on:)
-          ActiveRecord::Base.transaction(requires_new: true) { handler.record_person(person.id, **facts) }
+          facts = ActiveRecord::Base.transaction(requires_new: true) do
+            self.class.row_facts(person, on:).tap { handler.record_person(person.id, **it) }
+          end
           recorded << person.id
           left_on_sources[facts[:left_on_source]] += 1 if facts[:left_on_source]
         rescue => e

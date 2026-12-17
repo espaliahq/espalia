@@ -218,6 +218,25 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     assert_equal [ ([ @by_hand.id, @second_by_hand.id ] - [ failing_id ]).sole ], report.recorded
   end
 
+  should "record the next person after a database error reading one person's facts, and name that error to the console" do
+    as_tenant { @second_by_hand = create(:person, tenant: @tenant) }
+    failing_id, other_id = [ @by_hand.id, @second_by_hand.id ].sort
+    original = OrgGraph::PeopleCutover.method(:row_facts)
+    flaky = lambda do |person, **options|
+      ActiveRecord::Base.connection.execute("SELECT 1/0") if person.id == failing_id
+      original.call(person, **options)
+    end
+
+    report, failure = OrgGraph::PeopleCutover.stub(:row_facts, flaky) do
+      [ @cutover.run(apply: false), @cutover.failure_for(failing_id) ]
+    end
+
+    assert_equal({ failing_id => "ActiveRecord::StatementInvalid" }, report.failed)
+    assert_equal [ other_id ], report.recorded
+    assert_instance_of ActiveRecord::StatementInvalid, failure
+    assert_match(/division by zero/, failure.message)
+  end
+
   should "wait for a running sync, then cut over once it ends" do
     syncing = held_off_on_another_connection
 
