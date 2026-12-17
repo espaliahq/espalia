@@ -443,9 +443,9 @@ class ProjectionVersion < ApplicationRecord
     # Closing it would roll back work its caller will go on to commit.
     return report_checked_in_mid_hold(adapter, "a transaction") if adapter.transaction_open?
 
+    adapter.disconnect!
     locks.held = 0
     locks.doomed = false
-    adapter.disconnect!
   rescue StandardError => e
     Rails.error.report(e, handled: true, context: { projection_lock: "goes with its connection" })
   end

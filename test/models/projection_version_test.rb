@@ -525,6 +525,32 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       assert @connection.active?
     end
 
+    should "keep the lock count when the connection will not close, and close it at the next checkin" do
+      capture_error_reports(ActiveRecord::StatementInvalid) do
+        failing_unlocks(Float::INFINITY) do
+          assert_raises(RuntimeError) do
+            ActiveRecord::Base.transaction(joinable: false) do
+              @connection.current_transaction.after_commit { raise "an earlier callback fails" }
+              ProjectionVersion.unless_rebuilding("some/projection") { }
+            end
+          end
+        end
+      end
+
+      reports = capture_error_reports(IOError) do
+        @connection.stub(:disconnect!, -> { raise IOError, "the socket would not close" }) do
+          ActiveRecord::Base.connection_pool.release_connection
+        end
+      end
+
+      assert_equal 1, reports.size
+      assert_equal "f", @other.exec("SELECT pg_try_advisory_lock(#{@key})").getvalue(0, 0), "the lock went before its connection closed"
+
+      ActiveRecord::Base.connection_pool.with_connection { |connection| assert_same @connection, connection }
+
+      assert free?, "the next checkin left the lock held"
+    end
+
     should "let the connection's unlocks run once the failing block ends" do
       failing_unlocks(Float::INFINITY) { }
 
