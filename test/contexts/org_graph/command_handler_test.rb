@@ -186,6 +186,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       @handler.sync_person(@person_id, **PROVENANCE, employment_status: "pending", started_on: "2026-12-01")
 
       assert_equal 2, @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", started_on: "2026-12-10", left_on: "2026-11-15")
+      assert_equal 0, @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", started_on: "2026-12-10", left_on: "2026-11-15")
       assert_equal [ [ OrgGraph::Events::StartDateChanged, "2026-12-10" ], [ OrgGraph::Events::PersonLeft, "2026-12-10" ] ],
         stream_events.last(2).map { |e| [ e.class, e.data[:effective_on] ] }
     end
@@ -195,6 +196,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       @handler.sync_person(@person_id, **PROVENANCE, employment_status: "pending", started_on: "2026-12-01")
 
       assert_equal 1, @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", left_on: "2026-11-15")
+      assert_equal 0, @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", left_on: "2026-11-15")
       assert_equal [ OrgGraph::Events::PersonLeft, "2026-12-01" ], [ stream_events.last.class, stream_events.last.data[:effective_on] ]
     end
 
@@ -202,8 +204,10 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       other = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-2").id
       [ @person_id, other ].each { @handler.sync_person(it, **PROVENANCE, employment_status: "employed", started_on: "2023-01-15") }
 
-      @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", left_on: "2022-12-31")
-      @handler.sync_person(other, **PROVENANCE, employment_status: "left", started_on: "2023-01-15", left_on: "2022-12-31")
+      %w[2026-11-01 2026-11-02].each do |on|
+        @handler.sync_person(@person_id, provider: "hibob", effective_on: on, employment_status: "left", left_on: "2022-12-31")
+        @handler.sync_person(other, provider: "hibob", effective_on: on, employment_status: "left", started_on: "2023-01-15", left_on: "2022-12-31")
+      end
 
       leavings = [ @person_id, other ].map { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(it)).last }
       assert_equal [ [ OrgGraph::Events::PersonLeft, "2026-11-01" ] ] * 2, leavings.map { [ it.class, it.data[:effective_on] ] }

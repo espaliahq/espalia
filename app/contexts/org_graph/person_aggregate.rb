@@ -413,7 +413,8 @@ class OrgGraph::PersonAggregate
   # date when the provider holds them, else on `effective_on`. An employed
   # person whose leaving falls before their start date leaves on the later of
   # that start date and `effective_on`, as nobody leaves before they start
-  # and a start date already behind it never backdates a leaving. A return is
+  # and a start date already behind it never backdates a leaving; later syncs
+  # holding that date leave it be. A return is
   # effective on the start date only when it falls after the leaving, since
   # a returner's provider may still hold the first start. A leaver whose
   # termination date arrives or changes gets a PersonLeft on that date. A
@@ -430,7 +431,7 @@ class OrgGraph::PersonAggregate
     raise "This person has been forgotten" if forgotten?
 
     if employment_status == @employment_status
-      correct_leaving_date(left_on, provider) if left? && left_on.present?
+      correct_leaving_date(left_on, provider) if left? && left_on.present? && !before_start?(left_on)
       return
     end
 
@@ -556,6 +557,8 @@ class OrgGraph::PersonAggregate
 
     [ @started_on, effective_on ].max
   end
+
+  def before_start?(left_on) = started? && @started_on && normalize_date(left_on, :left_on) < @started_on
 
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)
