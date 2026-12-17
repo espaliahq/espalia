@@ -199,6 +199,20 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "flag a message a safe write in a branch may leave in place, or a loop may carry round" do
+      [ %(def run\n  msg = e.message\n  msg = "x" unless verbose\n  Rails.logger.warn(msg)\nend\n),
+        %(def run\n  last = nil\n  items.each do |i|\n    Rails.logger.warn("retry after \#{last}") if last\n    work(i)\n  rescue RuntimeError => e\n    last = e.message\n  end\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a collection of exceptions joined, or mapped through their messages" do
+      [ %(def run(e)\n  failures = []\n  failures << e\n  $stderr.puts failures.join("; ")\nend\n),
+        %(def run(e)\n  failures = []\n  failures << e\n  Rails.logger.warn(failures.map(&:message).join(", "))\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

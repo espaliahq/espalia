@@ -15,10 +15,20 @@ module RuboCop
       # bare or on `$stdout`, `$stderr`, `STDOUT` or `STDERR` (which also
       # `write`), and `puts` on any variable, such as an IO handed in.
       #
-      # Within a method it follows such a value through a local it was
-      # assigned to, and through a collection it was appended to, into a line
-      # written later. The latest write before the line decides, so a local
-      # set back to something safe carries nothing.
+      # Within a method it follows such a value into a line written later.
+      #
+      # What it follows:
+      # - a local it was assigned to, and a collection it was appended to;
+      # - an element of that collection, in a block over it;
+      # - a write in a branch, a rescue or a loop around the line, as one
+      #   that may have run;
+      # - a collection of exceptions joined, or mapped through `&:message`.
+      #
+      # What it doesn't follow:
+      # - a value passed into or returned from a method call;
+      # - a value across methods, or through an instance variable set in
+      #   another method;
+      # - a hash, a struct or any other object the value is stored in.
       #
       # @example bad
       #   Rails.logger.warn("[slack] failed: #{e.class}: #{e.message}")
@@ -57,6 +67,13 @@ module RuboCop
         SCOPES = %i[def defs class module sclass].freeze
         BLOCKS = %i[block numblock itblock].freeze
         CARRIES = { exception: 1, text: 2 }.freeze
+        # Code that may run without a write inside it, or run it again.
+        BRANCHES = %i[if case case_match when in_pattern rescue resbody and or while until while_post until_post for
+                      block numblock itblock].freeze
+        LOOPS = %i[while until while_post until_post for block numblock itblock].freeze
+        # Calls that write each element of a collection by what it says.
+        SPILLS = %i[join to_s inspect].freeze
+        MAPS = %i[map collect filter_map flat_map].freeze
         ARGUMENTS = %i[arg optarg restarg kwarg kwoptarg kwrestarg blockarg shadowarg].freeze
 
         # @return [void]
@@ -113,7 +130,7 @@ module RuboCop
 
           node.each_descendant(:send, :csend).any? { REVEALING.include?(it.method_name) } ||
             node.each_descendant(:lvar, :ivar).any? do
-              text?(it, carried) || (exception?(it, carried) && written_through_to_s?(it))
+              text?(it, carried) || (exception?(it, carried) && (written_through_to_s?(it) || spilled?(it)))
             end
         end
 
@@ -139,14 +156,42 @@ module RuboCop
           parent&.call_type? && parent.method?(:to_s) && parent.receiver.equal?(lvar)
         end
 
+        # A collection of exceptions written by their messages: joined, or
+        # mapped through `&:message`.
+        def spilled?(var)
+          call = var.parent
+          return false unless call&.call_type? && call.receiver.equal?(var)
+          return true if SPILLS.include?(call.method_name)
+
+          passed = call.block_argument? && call.last_argument.children.first
+          MAPS.include?(call.method_name) && passed&.sym_type? &&
+            (REVEALING.include?(passed.value) || SPILLS.include?(passed.value))
+        end
+
         # What each local, block parameter and collection the line can see
-        # holds when it runs, by the latest write to it before the line, as
-        # { [type, name] => :exception or :text }.
+        # may hold when it runs, as { [type, name] => :exception or :text }. A write that always runs before the line replaces what came
+        # earlier; one in a branch, or later in a loop around the line, adds.
         def carried_at(line)
           from = line.source_range.begin_pos
-          latest = {}
-          events.each { latest[it[:key]] = it if it[:at] < from && visible?(it, line) }
-          latest.transform_values { it[:kind] }.compact
+          around = line.each_ancestor.to_set { it.object_id }
+          events.each_with_object({}) do |event, carried|
+            next unless visible?(event, line)
+
+            key = event[:key]
+            if event[:at] < from && !event[:adds] && always?(event[:node], around)
+              carried[key] = event[:kind]
+            elsif event[:at] < from || looped?(event[:node], around)
+              carried[key] = [ carried[key], event[:kind] ].compact.max_by { CARRIES[it] }
+            end
+          end.compact
+        end
+
+        def always?(node, around)
+          node.each_ancestor.take_while { !around.include?(it.object_id) }.none? { BRANCHES.include?(it.type) }
+        end
+
+        def looped?(node, around)
+          node.each_ancestor(*LOOPS, *SCOPES).any? { LOOPS.include?(it.type) && around.include?(it.object_id) }
         end
 
         def events
@@ -164,7 +209,7 @@ module RuboCop
           when :or_asgn, :op_asgn
             target = node.children.first
             carries = target.lvasgn_type? && kind(node.children.last, carried_at(node))
-            events << event(target, :lvar, carries) if carries
+            events << event(target, :lvar, carries).merge(adds: true) if carries
           when :send, :csend
             appended(node, events)
           when *BLOCKS
