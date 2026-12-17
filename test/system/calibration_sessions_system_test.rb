@@ -1136,6 +1136,27 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     assert_text "AT-LEVEL RATINGS BY LEVEL"
   end
 
+  test "closing the phone's session log leaves the drill-in's pane as it was" do
+    seed_live_session
+    resize_page_to(*MOBILE_SIZE)
+    sign_in_as(@facilitator_user)
+
+    visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id)
+    wait_for_stimulus "calibration-pane"
+    click_selector_with_js_fallback("a[data-person-id='#{@pax_id}']", expect_selector: "#calibration-person-card")
+    frame = "[data-calibration-pane-target='frame']"
+    pane_src = evaluate_script("document.querySelector(arguments[0]).src", frame)
+
+    toggle_log_panel
+    assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
+    page.execute_script("document.querySelector(\"#{LOG_PANEL} button[aria-label='Close the session log']\").click()")
+    assert_no_selector LOG_PANEL, visible: true
+    assert_includes URI.parse(current_url).query.to_s, "activity=closed"
+
+    assert_equal pane_src, evaluate_script("document.querySelector(arguments[0]).src", frame)
+    assert_selector "#calibration-person-card", visible: true
+  end
+
   def toggle_log_panel
     wait_for_stimulus "activity-pane"
     page.execute_script("document.querySelector(arguments[0]).click()", LOG_TOGGLE)

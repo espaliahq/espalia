@@ -19,12 +19,20 @@
 
 import BaseController from "controllers/base_controller"
 
+// The session log panel's open/closed key. Opening or closing it moves
+// history without changing what the pane shows.
+const LOG_PANEL_KEY = "activity"
+
 export default class extends BaseController {
   static targets = ["frame"]
 
   connect() {
     super.connect()
-    this.onPopState = () => this.#load(new URL(window.location.href), { push: false })
+    this.shown = this.#paneKey(new URL(window.location.href))
+    this.onPopState = () => {
+      const url = new URL(window.location.href)
+      if (this.#paneKey(url) !== this.shown) this.#load(url, { push: false })
+    }
     window.addEventListener("popstate", this.onPopState)
   }
 
@@ -114,7 +122,7 @@ export default class extends BaseController {
     // `activity` (the log panel's open/closed state) is the pane
     // controller's, not the link's — carry it so a shared drill-in URL
     // keeps the panel as the room left it.
-    for (const key of [ "view", "wall_level", "wall_valence", "wall_rater", "activity" ]) {
+    for (const key of [ "view", "wall_level", "wall_valence", "wall_rater", LOG_PANEL_KEY ]) {
       url.searchParams.delete(key)
       if (live.get(key)) url.searchParams.set(key, live.get(key))
     }
@@ -129,7 +137,14 @@ export default class extends BaseController {
     if (rater) url.searchParams.set("rater", rater)
   }
 
+  #paneKey(url) {
+    const params = new URLSearchParams(url.search)
+    params.delete(LOG_PANEL_KEY)
+    return `${url.pathname}?${params}`
+  }
+
   #load(url, { push = true } = {}) {
+    this.shown = this.#paneKey(url)
     this.frameTarget.src = `${url.pathname}${url.search}`
     if (push) history.pushState({}, "", url)
   }
