@@ -484,16 +484,18 @@ class OrgGraph::PersonAggregate
 
   # Supplies or corrects the start date of someone already recorded. Blank or
   # unchanged writes nothing, nor does a start after `today` for someone
-  # employed: a hire yet to start may have one, but not someone already at work.
+  # employed or reported employed: a hire yet to start may have one, but not
+  # someone already at work.
   #
   # @param started_on [Date, String, nil]
   # @param provider [String] one of {PROVIDERS}
   # @param today [Date, String] the sync's date
-  def change_start_date(started_on, provider:, today:)
+  # @param reported_status [String, nil] the status the same sync reports
+  def change_start_date(started_on, provider:, today:, reported_status: nil)
     ensure_recorded!
     started_on = normalize_date(started_on, :started_on)
     return if started_on.nil? || started_on == @started_on
-    return if @employment_status == "employed" && started_on > normalize_date(today, :today)
+    return if [ @employment_status, reported_status ].include?("employed") && started_on > normalize_date(today, :today)
 
     apply(OrgGraph::Events::StartDateChanged.new(data: provenance(provider, started_on).merge(started_on:)))
   end

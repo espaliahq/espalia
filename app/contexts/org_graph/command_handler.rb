@@ -94,7 +94,7 @@ class OrgGraph::CommandHandler
       person.check_facts!(facts)
       if person.recorded?
         was_left = person.left?
-        person.change_start_date(started_on, provider:, today: effective_on) unless was_left
+        person.change_start_date(started_on, provider:, today: effective_on, reported_status: employment_status) unless was_left
         person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:)
         unless person.left?
           facts = facts.reject { |key, _| withheld.include?(OrgGraph::PersonAggregate::FACT_KINDS[key]) }
