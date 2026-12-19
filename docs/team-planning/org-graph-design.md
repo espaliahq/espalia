@@ -310,16 +310,27 @@ dated before the unit, or its new parent, joined its structure: the day it moved
 the declaring unit, or was created there, or the later day if it left and came back. The
 refusal names that day, as it does for a move dated before the structure's first
 declaration. A change that would hold on a day its structure stood withdrawn is refused, and
-the refusal names the day the structure was declared again; dating a change across a
-withdrawal is left for later. A placement or move beneath a structure since withdrawn,
-dated a day it still governed the new parent's children, is refused too, and the refusal names
-the day it was withdrawn: the withdrawal retyped those units. A structure declared further down
+the refusal names the day the structure was declared again. A placement or move beneath a
+structure since withdrawn, dated a day it still governed the new parent's children, is refused
+too, and the refusal names the day it was withdrawn: the withdrawal retyped those units. A move
+into a structure dated across its withdrawal is the exception below. A structure declared further down
 governs its own children, so a change beneath it, while it stands, is not refused for the outer
 structure's withdrawal. The move must also fit the rules on its date and on every later change,
 and the refusal names the day that doesn't fit. The views still show each structure's
 current rules. The move needs the right to change both
 structures, and the refusal names neither. A conversion on a move that crosses no structure
 is refused, and a move that crosses one without a conversion is asked for one.
+
+A move can be dated across a withdrawal, or a declaration again, of the structure it joins
+([#745](https://github.com/espaliahq/espalia/issues/745)). Each unit takes, on each day, a type
+of the rules in force: `conversion` names its type while the structure stood declared, and
+`withdrawn_conversion` its type while it stood withdrawn, beneath the parent in the structure
+above. A type that structure holds may stay as it is. The move writes its `UnitMoved`, then a
+`UnitKindChanged` for each unit on each day its type changes. It needs the right to change the
+structure above too. It is refused, naming the day, when the declared days carry different
+rules, or when the rules above change within the span: "Payments's structure had other rules
+from that day" or "The rules above Payments's structure changed on that day", each asking for
+the move to be dated then or later.
 
 A move across structures changes back as one group, needing the same rights. The unit goes
 back beneath its old parent, and it and each unit that moved with it go back to the type its
