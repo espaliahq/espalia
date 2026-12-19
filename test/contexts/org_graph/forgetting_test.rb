@@ -486,4 +486,30 @@ class OrgGraph::ForgettingTest < ActiveSupport::TestCase
       assert_not employed.reload.forgotten?
     end
   end
+
+  context "on the tenant's day" do
+    should "not forget, nor list, a leaver who falls due tomorrow where the tenant works" do
+      @tenant.update!(time_zone: "America/Los_Angeles")
+      tomorrow = leaver("hb-2", left_on: "2026-12-10")
+
+      travel_to Time.utc(2033, 12, 10, 4) do
+        assert_not_includes forgetting.dry_run.person_ids, tomorrow.id
+        assert_not_includes forgetting.forget_due.person_ids, tomorrow.id
+      end
+
+      assert_not tomorrow.reload.forgotten?
+    end
+
+    should "forget a leaver who falls due today where the tenant works, though the server's day is behind" do
+      @tenant.update!(time_zone: "Pacific/Auckland")
+      today = leaver("hb-2", left_on: "2026-12-10")
+
+      travel_to Time.utc(2033, 12, 9, 11, 30) do
+        assert_includes forgetting.dry_run.person_ids, today.id
+        assert_includes forgetting.forget_due.person_ids, today.id
+      end
+
+      assert today.reload.forgotten?
+    end
+  end
 end

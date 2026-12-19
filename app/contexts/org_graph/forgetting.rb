@@ -24,12 +24,12 @@
 #   forgetting.forget_due              # => #<data Report count=2, person_ids=[...]>
 #   forgetting.forget(person_id, requested_by: context, before_due: true)
 class OrgGraph::Forgetting
-  # The scheduled run's day, which is the server's until
-  # [#469](https://github.com/espaliahq/espalia/issues/469) moves it to the
-  # tenant's. The leaving-date refusal reads it too, so both move together.
+  # The run's day: the tenant's, so a leaver falls due at midnight where the
+  # tenant works. The leaving-date refusal reads it too, so both move together.
   #
+  # @param tenant [Tenant]
   # @return [Date]
-  def self.run_on = Date.current
+  def self.run_on(tenant) = tenant.today
 
   # A forgetting the guards don't allow.
   class Refused < StandardError; end
@@ -193,7 +193,7 @@ class OrgGraph::Forgetting
   # @param on [Date]
   # @return [Report] with the retention_years that chose them
   # @raise [Hris::Hibob::Errors::Error] and the like, when the HRIS can't be reached
-  def dry_run(on: self.class.run_on)
+  def dry_run(on: self.class.run_on(@tenant))
     years = TenantRetentionSetting.period(@tenant)
     due = within_tenant { OrgLeaver.due_to_be_forgotten(@tenant, on:, retention_years: years) }
     forgotten, held_back = without_the_last_admin(candidate_ids(due))
@@ -211,7 +211,7 @@ class OrgGraph::Forgetting
   # @param scheduled [Boolean] whether the daily schedule is running this
   # @return [Report] who was forgotten
   # @raise [KeyMissing] before anything is erased
-  def forget_due(on: self.class.run_on, scheduled: false)
+  def forget_due(on: self.class.run_on(@tenant), scheduled: false)
     self.class.key!
     forgotten = []
     held_back = skipped = 0
@@ -242,7 +242,7 @@ class OrgGraph::Forgetting
   # @raise [LastAdmin] when they hold the tenant's only admin account
   # @raise [AccountsChanged] when an account was linked to them during the erase
   # @raise [KeyMissing]
-  def forget(person_id, requested_by:, before_due: false, on: self.class.run_on)
+  def forget(person_id, requested_by:, before_due: false, on: self.class.run_on(@tenant))
     self.class.key!
     raise Pundit::NotAuthorizedError, "Only a tenant admin can forget a person" unless
       TenantPolicy.new(requested_by, @tenant).forget_person?
