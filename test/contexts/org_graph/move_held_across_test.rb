@@ -123,6 +123,24 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     assert_equal "The rules above Payments's structure changed on #{@today + 4}, so date the move then or later", error.message
   end
 
+  should "refuse a span in which a structure further above was withdrawn, naming the day" do
+    cell, aisle = Array.new(2) { SecureRandom.uuid_v7 }
+    area = create_unit("Area", @tribe)
+    as_tenant { @admin.declare_structure(area, levels: [ { level_id: cell, name: "Cell", parent_level_ids: [ cell ], top: true } ], conversion: {}, effective_on: @today) }
+    shop = create_unit("Shop", cell, parent_id: area)
+    aisles = [ { level_id: aisle, name: "Aisle", parent_level_ids: [], top: true } ]
+    as_tenant do
+      @admin.declare_structure(shop, levels: aisles, conversion: {}, effective_on: @today + 1)
+      @admin.withdraw_structure(shop, conversion: {}, effective_on: @today + 3)
+      @admin.withdraw_structure(area, conversion: { cell => @squad }, effective_on: @today + 4)
+    end
+
+    error = assert_raises(RuntimeError) do
+      as_tenant { @admin.move_unit(@till, shop, effective_on: @today + 2, conversion: { @pod => aisle }, withdrawn_conversion: { @pod => cell }) }
+    end
+    assert_equal "The rules above Shop's structure changed on #{@today + 4}, so date the move then or later", error.message
+  end
+
   should "need the right to change the structure above for the days the structure stood withdrawn" do
     cell, aisle, bit = Array.new(3) { SecureRandom.uuid_v7 }
     area = create_unit("Area", @tribe)

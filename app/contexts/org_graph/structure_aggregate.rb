@@ -59,7 +59,7 @@ class OrgGraph::StructureAggregate
   Unit = Struct.new(:unit_id, :name, :parent_id, :level_id, :provider, :external_ref, :retired, :owner_ids,
                     :created_on, :changed_on, :retired_on, keyword_init: true)
   Placement = Struct.new(:unit, :parent_id, :until_on, :level_id, :parent_level_id, keyword_init: true)
-  HeldAcross = Data.define(:structure_unit_id, :above, :runs, :ending)
+  HeldAcross = Data.define(:structure_unit_id, :above, :above_changed_on, :runs, :ending)
   private_constant :HeldAcross
 
   def initialize
@@ -1537,13 +1537,40 @@ class OrgGraph::StructureAggregate
         return if path.any? { @parents.fetch(it, {}).keys.any?(&within) }
         return if runs.any? { beneath_on?(unit.unit_id, id, it.first) }
 
-        return HeldAcross.new(structure_unit_id: id, above: structure_in_force(id), runs:, ending:)
+        return HeldAcross.new(structure_unit_id: id, above: structure_above_on(id, on), above_changed_on: changed_above_on(id, on, within),
+                              runs:, ending:)
       end
       return if declared_on?(id, on)
 
       id = @units[id]&.parent_id
     end
     nil
+  end
+
+  # The structure a declaring unit sat in on a day, by the tree as it stood then.
+  def structure_above_on(structure_unit_id, day)
+    seen = [ structure_unit_id ]
+    id = structure_unit_id
+    while (id = parent_on(id, day)) && !seen.include?(id)
+      return id if declared_on?(id, day)
+
+      seen << id
+    end
+    nil
+  end
+
+  # The first day within the span that a unit above the declaring unit moved,
+  # or a structure above it was declared or withdrawn: the rules the
+  # withdrawn days answer to may change then.
+  def changed_above_on(structure_unit_id, on, within)
+    seen = [ structure_unit_id ]
+    id = structure_unit_id
+    days = []
+    while (id = parent_on(id, on)) && !seen.include?(id)
+      days.concat(@parents.fetch(id, {}).keys, @structure_timelines.fetch(id, []).map(&:first))
+      seen << id
+    end
+    days.select(&within).min
   end
 
   # As {#moved_across_dated!}, less the parent's changes of type: the
@@ -1571,9 +1598,10 @@ class OrgGraph::StructureAggregate
             "so date the move then or later"
     end
 
-    days = withdrawn_days(held)
-    first = dated_rules(held.above, days.first).kinds
-    return unless (changed = days.find { dated_rules(held.above, it).kinds != first })
+    days = withdrawn_days(held).select { held.above_changed_on.nil? || it < held.above_changed_on }
+    first = days.any? && dated_rules(held.above, days.first).kinds
+    changed = days.find { dated_rules(held.above, it).kinds != first } || held.above_changed_on
+    return unless changed
 
     raise "The rules above #{structure_label(held.structure_unit_id)} changed on #{changed}, " \
           "so date the move then or later"
