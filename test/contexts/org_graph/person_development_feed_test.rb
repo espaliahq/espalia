@@ -114,6 +114,32 @@ class OrgGraph::PersonDevelopmentFeedTest < ActiveSupport::TestCase
     end
   end
 
+  should "enroll a returner again only in the open cycle of the framework they return to" do
+    reconcile(@ada)
+    as_tenant do
+      other = create(:framework_state)
+      other_role = create(:framework_role, code: "D", name: "Designer")
+      other_level = create(:framework_level, role_id: other_role.role_id, ordinal: 1, code: "D1", title: "Designer")
+      @development.assign_to_framework(@ada.id, other.framework_id, other_role.role_id, other_level.level_id)
+      cycles = AssessmentCycles::CommandHandler.new
+      @returned_to, @not_returned_to = [ @framework, other ].map do |framework|
+        SecureRandom.uuid_v7.tap do |cycle_id|
+          cycles.define_cycle(cycle_id, framework.framework_id, "Q1", "regular", 1)
+          cycles.enroll(cycle_id, @ada.id)
+        end
+      end
+      @people.leave(@ada.id, provider: "hibob", effective_on: "2026-06-30")
+    end
+    assert_equal %i[withdraw withdraw unassign unassign], reconcile(@ada)
+
+    as_tenant { @people.return_to_work(@ada.id, provider: "hibob", effective_on: "2026-09-01") }
+    assert_equal %i[assign], reconcile(@ada)
+    as_tenant do
+      assert_equal [ @returned_to ], AssessmentCycleEnrollment.active.where(person_id: @ada.id).pluck(:cycle_id)
+      assert AssessmentCycleEnrollment.withdrawn.exists?(person_id: @ada.id, cycle_id: @not_returned_to)
+    end
+  end
+
   should "clear a manager only when the HRIS recorded none" do
     reconcile(@ada)
     as_tenant { @people.change_manager(@ada.id, nil, **HIBOB) }

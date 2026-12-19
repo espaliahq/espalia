@@ -356,7 +356,10 @@ class Tenant < ApplicationRecord
   #
   # The row is locked and reloaded first, so sync state the sync job wrote since
   # this tenant was loaded (`last_synced_at`, mapping edits) is kept, not
-  # overwritten.
+  # overwritten. A save that changes the account the sync reads (provider,
+  # service user or token) voids a pending leavings confirmation and clears
+  # the hold, as {#disconnect_hris!} does, so a run in flight writes no more
+  # confirmed leavings.
   #
   # @param settings [Hash] HrisConfig attributes to change
   # @param service_user_id [String, nil]
@@ -369,6 +372,7 @@ class Tenant < ApplicationRecord
     # reload refuses unsaved changes: start from what is stored.
     restore_attributes(%w[hris_config hris_credentials])
     with_lock do
+      account = hris_account
       credentials = (hris_credentials.is_a?(Hash) ? hris_credentials : {}).dup
       { "service_user_id" => service_user_id, "api_token" => api_token, "webhook_secret" => webhook_secret }
         .each do |key, value|
@@ -381,6 +385,7 @@ class Tenant < ApplicationRecord
         hris_credentials: credentials.presence
       )
       save!
+      ActsAsTenant.with_tenant(self) { HrisSyncIssue.clear_leavings_held } unless hris_account == account
     end
     claim_hris_facts_after_save
     true
@@ -552,6 +557,12 @@ class Tenant < ApplicationRecord
   end
 
   private
+
+  # @return [Array<String, nil>] what names the account the HRIS sync reads
+  def hris_account
+    credentials = hris_credentials.is_a?(Hash) ? hris_credentials : {}
+    [ hris_config.provider, *credentials.values_at("service_user_id", "api_token") ]
+  end
 
   # The settings are saved by now, so a failed claim is reported rather than
   # raised; predeploy and the next save claim again.
