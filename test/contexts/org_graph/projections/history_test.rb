@@ -173,7 +173,7 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_equal [ [ "2026-01-20", nil, "employed" ] ], statuses(@ada)
     end
 
-    should "end on the leaving date, take a corrected date, and restore no membership on return" do
+    should "end on the leaving date, move its memberships with a corrected date, and restore none on return" do
       record(@ada)
       as_tenant do
         @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
@@ -185,7 +185,7 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
 
       assert_equal [ [ "2026-02-01", "2026-04-16", "employed" ], [ "2026-04-16", "2026-09-01", "left" ],
                      [ "2026-09-01", nil, "employed" ] ], statuses(@ada)
-      assert_equal [ [ "2026-02-01", "2026-05-01", { "allocation" => 1.0, "role" => nil } ], [ "2026-05-01", nil, nil ] ],
+      assert_equal [ [ "2026-02-01", "2026-04-16", { "allocation" => 1.0, "role" => nil } ], [ "2026-04-16", nil, nil ] ],
         timeline(@ada.id, "membership", key: @payments)
     end
 
