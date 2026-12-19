@@ -14,7 +14,7 @@ class Views::Tenant::OrgGraph::ComparisonBar < Views::Base
   # @param today [Date]
   # @param openable [Set<String>] ids of the retired units the viewer may open (#790)
   # @param path [String, nil] the page the window form returns to; the Units view when nil
-  def initialize(comparison:, error:, values:, unit_id:, today: Date.current, openable: Set.new, path: nil)
+  def initialize(comparison:, error:, values:, unit_id:, today: Tenant.current!.today, openable: Set.new, path: nil)
     @comparison = comparison
     @openable = openable
     @path = path

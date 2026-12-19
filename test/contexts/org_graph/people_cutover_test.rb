@@ -326,7 +326,27 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     should "take no leaving date from the last update of a row still active" do
       as_tenant { @by_hand.update_columns(status: "active", hris_raw_data: nil, updated_at: Time.zone.parse("2025-06-30 10:00")) }
 
-      assert_equal({ left_on: Date.current, left_on_source: "first_recorded" }, OrgGraph::PeopleCutover.leaving(@by_hand.reload))
+      assert_equal({ left_on: @tenant.today, left_on_source: "first_recorded" }, as_tenant { OrgGraph::PeopleCutover.leaving(@by_hand.reload) })
+    end
+
+    should "read the row's last update on the tenant's day, east of UTC" do
+      day = Date.current + 100
+      @tenant.update!(time_zone: "Pacific/Auckland")
+      as_tenant { @by_hand.update_columns(hris_raw_data: nil, updated_at: day.to_time(:utc) + 19.hours) }
+
+      travel_to(day.to_time(:utc) + 20.hours) do
+        assert_equal({ left_on: day + 1, left_on_source: "first_recorded" }, as_tenant { OrgGraph::PeopleCutover.leaving(@by_hand.reload) })
+      end
+    end
+
+    should "read the row's last update on the tenant's day, west of UTC" do
+      day = Date.current + 100
+      @tenant.update!(time_zone: "America/Los_Angeles")
+      as_tenant { @by_hand.update_columns(hris_raw_data: nil, updated_at: day.to_time(:utc) + 2.hours) }
+
+      travel_to(day.to_time(:utc) + 20.hours) do
+        assert_equal({ left_on: day - 1, left_on_source: "row_updated" }, as_tenant { OrgGraph::PeopleCutover.leaving(@by_hand.reload) })
+      end
     end
 
     should "leave on the cut-over date with no evidence, and count them" do
@@ -337,6 +357,16 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
       assert_equal [ Date.current.iso8601, "first_recorded" ], stream(@by_hand).sole.data.values_at(:left_on, :left_on_source)
       assert_equal({ "first_recorded" => 1 }, report.left_on_sources)
       as_tenant { assert_equal Date.current, OrgLeaver.find_by(person_id: @by_hand.id).left_on }
+    end
+
+    should "record an inactive row with no start as left on the cut-over day, after a start it never had" do
+      as_tenant { @by_hand.update!(hris_raw_data: nil) }
+
+      @cutover.run(apply: true)
+
+      assert_equal [ "left", nil, Date.current.iso8601 ], stream(@by_hand).sole.data.values_at(:employment_status, :started_on, :left_on)
+      held = as_tenant { OrgGraph::Repository.new.load_person(@by_hand.id) }
+      assert_equal [ true, false, true ], [ held.left?, held.left_before_starting?, held.leaves_after_start? ]
     end
 
     should "show the same counts on a dry run and write nothing" do
