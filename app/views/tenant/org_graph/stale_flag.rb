@@ -40,7 +40,7 @@ class Views::Tenant::OrgGraph::StaleFlag < Views::Base
   def view_template
     oldest = @ages.first
     div(class: "flex w-full flex-wrap items-center gap-x-2 gap-y-1", data: { stale_flag: @subject }) do
-      render Components::Kit::Badge.new("Not confirmed since #{oldest.checked_at.strftime('%-d %b %Y')}", tone: :warning)
+      render Components::Kit::Badge.new("Not confirmed since #{Tenant.current!.today(at: oldest.checked_at).strftime('%-d %b %Y')}", tone: :warning)
       span(class: "text-xs text-muted") { "Last checked by #{oldest.checked_by.name}." } if oldest.checked_by
       confirm_form if @confirm
     end

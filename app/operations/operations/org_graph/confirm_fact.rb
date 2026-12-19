@@ -35,7 +35,7 @@ class Operations::OrgGraph::ConfirmFact < Operations::Base
     end
     person = person!(:person_id)
 
-    confirmed_on = Date.current.iso8601
+    confirmed_on = ::Tenant.today.iso8601
     person_handler.confirm_fact(person.id, fact, unit_id:, effective_on: confirmed_on)
     { person_id: person.id, fact:, unit_id:, confirmed_on: }
   end

@@ -68,6 +68,9 @@ class OrgGraph::CommandHandler
   # facts are not compared, even while a rehire waits for their start date,
   # so who holds them can't refuse a leaving.
   # A leaving date before the start date contradicts it and is dropped.
+  # Nothing is dated after `effective_on`: a leaver is first recorded as
+  # leaving on it at the latest, and someone employed keeps their start
+  # date when the provider's falls after it.
   # A withheld fact is recorded as it arrives but never compared, because
   # part of it went unread; the person's lock decides which applies.
   #
@@ -86,22 +89,26 @@ class OrgGraph::CommandHandler
     plan, facts = OrgGraph::PlanReference.extract(facts)
     authorize_structure!
     written = 0
-    left_on = nil if leaves_before_start?(left_on, started_on)
     with_facts(person_id, plan, provider, :employment_status) do |person|
       person.check_facts!(facts)
       if person.recorded?
         was_left = person.left?
-        person.change_start_date(started_on, provider:) unless was_left
+        person.change_start_date(started_on, provider:, today: effective_on, reported_status: employment_status) unless was_left
+        left_on = nil if !person.left_before_held_start? && leaves_before_start?(left_on, person.started_on)
         person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:)
         unless person.left?
           facts = facts.reject { |key, _| withheld.include?(OrgGraph::PersonAggregate::FACT_KINDS[key]) }
           ensure_provides!(person_id, provider, *facts.keys)
-          person.change_start_date(started_on, provider:) if was_left
+          person.change_start_date(started_on, provider:, today: effective_on) if was_left
           person.apply_facts(provider:, effective_on:, **facts)
         end
       else
         ensure_provides!(person_id, provider, *facts.keys)
         left_on = nil unless employment_status == "left"
+        left_on = effective_on if left_on.present? && left_on.to_date > effective_on.to_date
+        if employment_status == "left" && (left_on.blank? || leaves_before_start?(left_on, started_on))
+          left_on, left_on_source = effective_on, "first_recorded"
+        end
         left_on_source = nil unless left_on
         person.record(person_id, provider:, effective_on:, employment_status:, started_on:, left_on:, left_on_source:, **facts)
       end
@@ -528,7 +535,7 @@ class OrgGraph::CommandHandler
       raise "They returned on #{person.returned_on.iso8601}, so the earliest leaving date is #{(person.returned_on - 1).iso8601}"
     end
 
-    forgotten_through = TenantRetentionSetting.forget_left_on_or_before(ActsAsTenant.current_tenant, [ today, OrgGraph::Forgetting.run_on ].max)
+    forgotten_through = TenantRetentionSetting.forget_left_on_or_before(ActsAsTenant.current_tenant, OrgGraph::Forgetting.run_on(ActsAsTenant.current_tenant))
     return unless forgotten_through && left_on <= forgotten_through
 
     raise "A leaving that early would be forgotten at once; the earliest leaving date is #{(forgotten_through + 1).iso8601}"
