@@ -638,7 +638,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
     with_hris_event_context do
       handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-      today = Date.current
+      today = tenant.today
 
       rows.each do |person, row|
         facts = row.slice(:title, :level, :cost_centre, :site, :country, :fte, :employment_type)
@@ -709,7 +709,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
     with_hris_event_context do
       handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-      today = Date.current
+      today = tenant.today
 
       absent.find_each do |person|
         result[:org_graph_events] += write_confirmed_leaving(person.id) do
@@ -766,7 +766,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   end
 
   def employed?(attrs, started_on)
-    org_graph_status(attrs[:status], started_on, Date.current) == "employed"
+    org_graph_status(attrs[:status], started_on, tenant.today) == "employed"
   end
 
   # Only while HiBob holds employment status: otherwise OrgGraph::CommandHandler#ensure_provides!
@@ -824,7 +824,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # carry facts split between HiBob and Espalia. They commit together, or a
   # half-written leaver would never be revisited.
   def record_as_left(handler, person)
-    today = Date.current
+    today = tenant.today
     providers = OrgGraph::Repository.new.fact_providers
     ours, espalias = first_record_facts(person).partition do |key, _|
       providers[OrgGraph::PersonAggregate::FACT_KINDS.fetch(key)] == provider_name

@@ -23,7 +23,7 @@ class OrgLeaver < ApplicationRecord
   # @param on [Date]
   # @param retention_years [Integer, nil] the period already read, when the caller reports it
   # @return [Array<String>] person ids
-  def self.due_to_be_forgotten(tenant, on: Date.current, retention_years: TenantRetentionSetting.period(tenant))
+  def self.due_to_be_forgotten(tenant, on: tenant.today, retention_years: TenantRetentionSetting.period(tenant))
     return [] unless retention_years
 
     where(tenant:, left_on: ..(on - retention_years.years)).order(:left_on, :person_id).pluck(:person_id)
