@@ -73,7 +73,7 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     create_unit("Crew", x, parent_id: hub, on: @today + 6)
   end
 
-  should "refuse a placement beneath a structure withdrawn today, dated a day it stood declared, and a move across rules above that changed" do
+  should "refuse a change beneath a structure withdrawn today, dated a day it stood declared, and a conversion across rules above that changed" do
     as_tenant do
       move_in(on: @today + 1)
       @admin.withdraw_structure(@payments, conversion: { @group => @squad, @stream => @pod }, effective_on: @today + 3)
@@ -84,7 +84,8 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
 
     refused = "Payments's structure was withdrawn on #{@today + 3}, so date the change then or later"
     assert_equal refused, assert_raises(RuntimeError) { create_unit("Crew", @pod, parent_id: @ledger, on: @today + 2) }.message
-    error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(nook, @ledger, effective_on: @today + 2) } }
+    assert_equal refused, assert_raises(RuntimeError) { as_tenant { @admin.move_unit(nook, @ledger, effective_on: @today + 2) } }.message
+    error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(nook, @ledger, effective_on: @today + 2, conversion: {}) } }
     assert_equal "The rules above Payments's structure changed on #{@today + 5}, so date the move then or later", error.message
   end
 
@@ -129,15 +130,16 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
       create_unit("Crew", @squad, parent_id: @payments, on: @today + 3)
     end
 
-    should "ask a move what its units become while the structure stood declared, and date one a later move ends after it" do
+    should "refuse a move with no conversion, ask one with a conversion what its units become while the structure stood declared, and date one a later move ends after it" do
+      assert_equal @refused, assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@pocket, @payments, effective_on: @today + 2) } }.message
       asked = "Say what Squad units become while Payments's structure stood declared, from #{@today + 2}"
-      assert_equal asked, assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@pocket, @payments, effective_on: @today + 2) } }.message
+      assert_equal asked, assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@pocket, @payments, effective_on: @today + 2, conversion: {}) } }.message
 
       as_tenant do
         @admin.move_unit(@pocket, @payments, effective_on: @today + 4)
         @admin.move_unit(@pocket, @core, effective_on: @today + 5)
       end
-      error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@pocket, @payments, effective_on: @today + 2) } }
+      error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@pocket, @payments, effective_on: @today + 2, conversion: {}) } }
       assert_equal "Pocket changed on #{@today + 5}, so date the move then or later", error.message
     end
 

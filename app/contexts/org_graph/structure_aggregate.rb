@@ -487,7 +487,7 @@ class OrgGraph::StructureAggregate
     parent_id = require_id(parent_id, "Parent id") if parent_id
     effective_on = dated_after_creation(unit, effective_on)
     until_on = @parents[unit_id].keys.select { it > effective_on }.min
-    if changed_back_id.nil? && (held = held_across(unit, parent_id, effective_on, until_on))
+    if changed_back_id.nil? && !(conversion.nil? && withdrawn_conversion.nil?) && (held = held_across(unit, parent_id, effective_on, until_on))
       return move_held_across(unit, parent_id, held, conversion, withdrawn_conversion, on: effective_on, moved_by_id:)
     end
     raise ArgumentError, "A withdrawn conversion is only for a move held across a withdrawal" if withdrawn_conversion

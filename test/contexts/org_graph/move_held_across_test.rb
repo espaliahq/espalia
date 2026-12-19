@@ -48,12 +48,15 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
                  written.drop(1).map { [ it.data[:unit_id], it.data[:previous_level_id], it.data[:level_id], Date.iso8601(it.data[:effective_on]) ] }
   end
 
-  should "ask what each unit becomes while the structure stood declared" do
-    error = assert_raises(RuntimeError) { move }
+  should "ask what each unit becomes while the structure stood declared, and keep a plain move's refusal" do
+    error = assert_raises(RuntimeError) { move(conversion: {}) }
     assert_equal "Say what Pod and Squad units become while Payments's structure stood declared, from #{@today + 2}", error.message
 
     error = assert_raises(RuntimeError) { move(conversion: { @squad => @group }) }
     assert_equal "Say what Pod units become while Payments's structure stood declared, from #{@today + 2}", error.message
+
+    error = assert_raises(RuntimeError) { move }
+    assert_equal "Payments's structure was withdrawn on #{@today + 3}, so date the change then or later", error.message
   end
 
   should "ask what each unit becomes while the structure stood withdrawn, when the rules above don't hold its type" do

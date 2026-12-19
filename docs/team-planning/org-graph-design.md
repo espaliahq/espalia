@@ -321,8 +321,9 @@ current rules. The move needs the right to change both
 structures, and the refusal names neither. A conversion on a move that crosses no structure
 is refused, and a move that crosses one without a conversion is asked for one.
 
-A move can be dated across a withdrawal, or a declaration again, of the structure it joins
-([#745](https://github.com/espaliahq/espalia/issues/745)). Each unit takes, on each day, a type
+A move given a conversion can be dated across a withdrawal, or a declaration again, of the
+structure it joins ([#745](https://github.com/espaliahq/espalia/issues/745)); one without keeps
+the refusal above. Each unit takes, on each day, a type
 of the rules in force: `conversion` names its type while the structure stood declared, and
 `withdrawn_conversion` its type while it stood withdrawn, beneath the parent in the structure
 above. A type that structure holds may stay as it is. The move writes its `UnitMoved`, then a
