@@ -35,11 +35,11 @@ class OrgGraph::PeopleCutover
   # @param tenant [Tenant]
   # @yield the work that must not straddle a cut-over
   def self.hold_off(tenant)
-    held = ProjectionVersion.take_session_locks(lock_key(tenant)).first
-    tenant.reload
-    yield
-  ensure
-    ProjectionVersion.release_session_locks([ lock_key(tenant) ]) if held
+    ProjectionVersion.holding do |held|
+      held << lock_key(tenant) if ProjectionVersion.take_session_locks(lock_key(tenant)).first
+      tenant.reload
+      yield
+    end
   end
 
   # Whether {hold_off} would start at once: false while a cut-over of
