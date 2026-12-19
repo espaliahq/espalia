@@ -85,6 +85,21 @@ class LoginAddressRepairTest < ActiveSupport::TestCase
     assert_equal({ admin: 2 }, LoginAddressRepair.new.call.sole.stranded)
   end
 
+  should "count alike, dry and written, the grants a clear ends where a leaver holds the old address and the ones it leaves" do
+    create(:user, email: "renamed@example.com")
+    in_tenant { create(:person, tenant: @tenant, email: "first@example.com", status: "inactive") }
+    elsewhere = create(:tenant)
+    create(:tenant_user, tenant: elsewhere, user: @account, role: :admin, person: nil)
+    create(:tenant_user, tenant: elsewhere, user: create(:user), role: :admin)
+
+    dry = LoginAddressRepair.new.call.sole
+    written = LoginAddressRepair.new(write: true).call([ @account.id ]).sole
+
+    assert_equal [ :cleared, { admin: 1 }, { admin: 1 } ], [ dry.outcome, dry.stranded, dry.ending ]
+    assert_equal [ dry.outcome, dry.stranded, dry.ending ], [ written.outcome, written.stranded, written.ending ]
+    assert_not_nil TenantUser.unscoped.find(@membership.id).forgotten_at
+  end
+
   should "report a login that fails by id and its error's class, and settle the rest" do
     second = create(:user, email: "second@example.com")
     in_tenant { create(:tenant_user, tenant: @tenant, user: second, person: create(:person, tenant: @tenant, email: "moved@example.com")) }

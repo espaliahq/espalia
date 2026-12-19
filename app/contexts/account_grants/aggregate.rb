@@ -45,7 +45,7 @@ class AccountGrants::Aggregate
   # Raised when a command would leave the tenant with no admin.
   class LastAdmin < StandardError; end
 
-  # Raised when a link is refused, for either reason below.
+  # Raised when a link is refused, for any reason below.
   class LinkRefused < StandardError; end
 
   # Raised when a link would break the one-account, one-person rule.
@@ -56,6 +56,9 @@ class AccountGrants::Aggregate
 
   # Raised when a link names a person who has left.
   class PersonLeft < LinkRefused; end
+
+  # Raised when a link names an account that has ended, or that another login now holds.
+  class AccountGone < LinkRefused; end
 
   def initialize
     @holdings = GRANTS.index_with { {} }
