@@ -276,6 +276,19 @@ class Tenant < ApplicationRecord
   # @return [ActiveSupport::TimeWithZone]
   def end_of_day_then(date) = [ end_in_zone_then(date.prev_day), end_in_zone_then(date) ].max
 
+  # The day an instant fell on where the tenant worked then: the day whose
+  # end_of_day_then is the first at or after it, so a label names the day a
+  # window bounded by end_of_day_then counted it in.
+  #
+  # @param at [Time]
+  # @return [Date]
+  def day_then(at)
+    day = today(at:)
+    day = day.prev_day while at <= end_of_day_then(day.prev_day)
+    day = day.next_day while at > end_of_day_then(day)
+    day
+  end
+
   # Drops the setting history read before, so the next read sees changes made since.
   #
   # @return [Tenant]

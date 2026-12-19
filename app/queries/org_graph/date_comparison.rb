@@ -213,7 +213,7 @@ class OrgGraph::DateComparison < OrgGraph::Comparison
     took_effect = day(last_day ? change.effective_on - 1 : change.effective_on)
     return took_effect unless learned?
 
-    "#{took_effect}, learned #{day(@tenant.today(at: change.learned_at))}"
+    "#{took_effect}, learned #{day(@tenant.day_then(change.learned_at))}"
   end
 
   def withdrawn(text, change) = change.withdrawn ? "#{text} (withdrawn)" : text
