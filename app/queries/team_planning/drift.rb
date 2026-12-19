@@ -207,21 +207,44 @@ class TeamPlanning::Drift
   end
 
   # A move that holds across a later withdrawal or re-declaration changes each
-  # unit's type again on that day, as that boundary's conversion says. The
-  # boundary may be of a structure above the one the move joined. A unit type
-  # belongs to one structure, so a conversion that matches names its own.
+  # unit's type again on that day: as that boundary's conversion says, or as
+  # the move's own conversions say for a boundary of a structure the moved
+  # unit sat in that day. The boundary may be of a structure above the one the
+  # move joined. A unit type belongs to one structure, so a conversion that
+  # matches names its own.
   def held_across?(move, retyped)
     return false unless move.is_a?(OrgGraph::Events::UnitMoved)
 
     day = retyped.data[:effective_on].to_s
     return false unless day > move.data[:effective_on].to_s
 
-    boundaries.any? { it.data[:effective_on].to_s == day && converts?(it, retyped) }
+    boundaries.any? do |boundary|
+      boundary.data[:effective_on].to_s == day &&
+        (converts?(boundary, retyped) || above_on?(boundary.data[:structure_unit_id], move.data[:parent_id], day))
+    end
   end
 
   def boundaries
     @boundaries ||= store.read.stream(EventStreamNaming.org_structure_stream).of_type([ OrgGraph::Events::TaxonomyDefined ]).to_a
                          .select { it.data[:structure_unit_id].present? && it.data.key?(:conversion) }
+  end
+
+  def above_on?(ancestor_id, unit_id, day)
+    seen = []
+    while unit_id && !seen.include?(unit_id)
+      return true if unit_id == ancestor_id
+
+      seen << unit_id
+      unit_id = parents.fetch(unit_id, []).select { it.first <= day }.reverse.max_by(&:first)&.last
+    end
+    false
+  end
+
+  def parents
+    @parents ||= store.read.stream(EventStreamNaming.org_structure_stream).of_type([ OrgGraph::Events::UnitCreated, OrgGraph::Events::UnitMoved ]).each
+                      .each_with_object(Hash.new { |hash, key| hash[key] = [] }) do |event, parents|
+                        parents[event.data[:unit_id]] << [ event.data[:effective_on].to_s, event.data[:parent_id] ]
+                      end
   end
 
   def cause(event) = event.metadata[:correlation_id]
