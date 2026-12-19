@@ -227,4 +227,14 @@ class OrgGraph::DateComparisonTest < ActiveSupport::TestCase
     assert comparison.learned?
     assert_equal [ "Dot Fennick moved in from Payments 15 Sep, learned 10 Nov" ], lines(comparison, :platform)
   end
+
+  should "by learned date, show the day the tenant learned a change on, east of UTC" do
+    @tenant.update!(time_zone: "Pacific/Auckland")
+    travel_to Time.utc(2026, 11, 9, 20)
+    as_tenant { @handler.move_membership(@org[:dot].id, @org[:payments], @org[:platform], effective_on: "2026-09-15") }
+    travel_to TODAY
+
+    assert_equal [ "Dot Fennick moved in from Payments 15 Sep, learned 10 Nov" ],
+                 lines(compare("2026-11-01", nil, "learned"), :platform)
+  end
 end

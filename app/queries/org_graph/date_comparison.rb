@@ -60,6 +60,7 @@ class OrgGraph::DateComparison < OrgGraph::Comparison
     super()
     @window = window
     @today = today
+    @tenant = Tenant.current!
     @changes = OrgGraph::ChangesBetween.new(context:, from: window.from, to: window.to, by: window.by).call.changes
   end
 
@@ -212,7 +213,7 @@ class OrgGraph::DateComparison < OrgGraph::Comparison
     took_effect = day(last_day ? change.effective_on - 1 : change.effective_on)
     return took_effect unless learned?
 
-    "#{took_effect}, learned #{day(change.learned_at.to_date)}"
+    "#{took_effect}, learned #{day(@tenant.today(at: change.learned_at))}"
   end
 
   def withdrawn(text, change) = change.withdrawn ? "#{text} (withdrawn)" : text
