@@ -318,7 +318,7 @@ GEM
       ffi (~> 1.15)
     pact-ffi (0.5.8.1-x86_64-linux-musl)
       ffi (~> 1.15)
-    pagy (43.8.7)
+    pagy (43.8.9)
       json
       uri
       yaml
@@ -536,7 +536,7 @@ GEM
     unicode-display_width (3.2.0)
       unicode-emoji (~> 4.1)
     unicode-emoji (4.2.0)
-    uri (1.1.2)
+    uri (1.1.4)
     useragent (0.16.11)
     uuid7 (0.2.0)
       zeitwerk (~> 2.4)
