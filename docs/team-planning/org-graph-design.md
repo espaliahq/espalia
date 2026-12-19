@@ -331,7 +331,8 @@ above. A type that structure holds may stay as it is. The move writes its `UnitM
 structure above too. It is refused, naming the day, when the declared days carry different
 rules, or when the rules above change within the span: "Payments's structure had other rules
 from that day" or "The rules above Payments's structure changed on that day", each asking for
-the move to be dated then or later.
+the move to be dated then or later. Such a move can't be changed back yet, and the change back
+says so; a new move can take the unit back.
 
 A move across structures changes back as one group, needing the same rights. The unit goes
 back beneath its old parent, and it and each unit that moved with it go back to the type its

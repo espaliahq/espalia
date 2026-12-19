@@ -155,6 +155,21 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     assert_equal [ @payments, @squad ], [ structure.unit(@ledger).parent_id, structure.unit(@ledger).level_id ]
   end
 
+  should "offer no change back for the move, naming why, writing nothing, and let a new move take the unit back" do
+    move(conversion: { @squad => @group, @pod => @stream })
+    cause = as_tenant { OrgUnitActivity.where(unit_id: @ledger, event_type: "UnitMoved").order(:position).last.cause_id }
+    handler = OrgGraph::ChangeBackHandler.new(actor: admin_context)
+    refused = "This came with a move between structures, which can't be changed back yet"
+
+    assert_equal refused, as_tenant { handler.group_refusal(cause) }
+    written = event_store.read.count
+    assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(cause) } }.message
+    assert_equal written, event_store.read.count
+
+    as_tenant { @admin.move_unit(@ledger, @core, effective_on: Date.current) }
+    assert_equal [ @core, @squad ], [ parent_on(@ledger, Date.current), kind_on(@ledger, Date.current) ]
+  end
+
   private
 
   def move(unit: @ledger, on: @today + 2, **conversions)
