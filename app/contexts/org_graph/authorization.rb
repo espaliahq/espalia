@@ -191,12 +191,13 @@ module OrgGraph::Authorization
   #
   # @param from [String, nil] the structure the unit leaves, nil for the organisation's
   # @param into [String, nil] the structure it joins, nil for the organisation's
-  def authorize_move_across!(from, into)
+  # @param held [Array<String, nil>] any other structure it sits in on a day the move holds
+  def authorize_move_across!(from, into, *held)
     raise Refused, "The system cannot change a structure" if system?
 
     refusal = "You need the right to change both structures to move a unit between them"
 
-    [ from, into ].uniq.each do |structure_unit_id|
+    [ from, into, *held ].uniq.each do |structure_unit_id|
       next authorize!(:edit_taxonomy?) { refusal } unless structure_unit_id
 
       authorize!(:edit_structure_of?, unit_for(structure_unit_id)) { refusal }
