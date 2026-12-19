@@ -137,7 +137,7 @@ gem "lexxy", "~> 1.0.3"
 gem "json_translate"
 
 # Type-safe structured objects in JSONB columns
-gem "store_model", "~> 4.6"
+gem "store_model", "~> 4.7"
 
 # Renders the Markdown people write in feedback and comments (#482)
 gem "commonmarker", "~> 3.0"
