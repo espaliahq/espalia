@@ -143,15 +143,18 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal "employed", employment(:brook)
     end
 
-    should "refuse a leaving the scheduled run would forget on the server's day, while the tenant's day is behind it" do
+    should "draw the line the scheduled run forgets at on the tenant's day, while the server's day is ahead of it" do
       travel_to Time.utc(2026, 12, 5, 5) do
         @tenant.update!(time_zone: "Pacific/Honolulu")
         assert_equal Date.new(2026, 12, 4), Tenant.find(@tenant.id).today
 
-        assert_raises(RuntimeError, match: "the earliest leaving date is 2019-12-06") do
-          mark_left(:brook, on: Date.new(2019, 12, 5))
+        assert_raises(RuntimeError, match: "the earliest leaving date is 2019-12-05") do
+          mark_left(:brook, on: Date.new(2019, 12, 4))
         end
+        mark_left(:brook, on: Date.new(2019, 12, 5))
       end
+
+      assert_equal "left", employment(:brook)
     end
   end
 

@@ -40,7 +40,7 @@ class Operations::OrgGraph::SetFactProvider < Operations::Base
     fields = params[:fields]&.to_h&.transform_values { field_path(it) }
     require_selectable_fields!("fields", fields.to_h.values) unless provider == ::OrgGraph::StructureAggregate::ESPALIA
     refusals do
-      structure.set_fact_provider(params[:fact], provider, fields:, effective_on: Date.current)
+      structure.set_fact_provider(params[:fact], provider, fields:, effective_on: ::Tenant.today)
     end
     row = OrgFactProvider.find_by(fact: params[:fact])
     { fact: params[:fact], provider: row&.provider || ::OrgGraph::StructureAggregate::ESPALIA, fields: row&.fields || {} }

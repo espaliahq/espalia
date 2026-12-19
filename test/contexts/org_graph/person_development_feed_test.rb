@@ -49,6 +49,30 @@ class OrgGraph::PersonDevelopmentFeedTest < ActiveSupport::TestCase
     assert_equal @e6.level_id, held(@ada).level_id
   end
 
+  should "apply a level synced on the tenant's today while UTC is still on the day before" do
+    reconcile(@ada)
+    local_today = Date.current + 3
+    @tenant.update!(time_zone: "Pacific/Auckland")
+
+    travel_to(Time.utc(local_today.year, local_today.month, local_today.day) - 11.hours) do
+      as_tenant { @people.change_level(@ada.id, "6", provider: "hibob", effective_on: local_today) }
+
+      assert_equal %i[change_level], reconcile(@ada)
+    end
+  end
+
+  should "not apply a level dated after the tenant's today though UTC has reached it" do
+    reconcile(@ada)
+    local_today = Date.current + 3
+    @tenant.update!(time_zone: "Pacific/Honolulu")
+
+    travel_to(Time.utc(local_today.year, local_today.month, local_today.day) + 32.hours) do
+      as_tenant { @people.change_level(@ada.id, "6", provider: "hibob", effective_on: local_today + 1) }
+
+      assert_empty reconcile(@ada)
+    end
+  end
+
   should "read the level label as a decimal number" do
     as_tenant do
       create(:framework_level, role_id: @e_role.role_id, ordinal: 8, code: "E8", title: "Principal SWE")
