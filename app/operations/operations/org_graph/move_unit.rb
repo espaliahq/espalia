@@ -13,7 +13,7 @@ class Operations::OrgGraph::MoveUnit < Operations::Base
               "structure it joins for each type the unit and those beneath it hold. Each changes type in the same " \
               "change, and a unit with a structure of its own takes it along, nested. That needs the right to " \
               "change both structures, which a tenant admin or an Org Graph editor holds for any structure, and " \
-              "an owner of a unit, or anyone above them in the reporting line, holds for the structures that unit or one beneath it declares. A move given a conversion and dated before a day " \
+              "an owner of a unit, or anyone above them in the reporting line, holds for the structures that unit or one beneath it declares. A move given withdrawn_conversion and dated before a day " \
               "the structure it joins was withdrawn, or declared again, takes each set of rules on the days it was in force: " \
               "conversion gives each type its type while the structure stood declared, and withdrawn_conversion " \
               "its type while it stood withdrawn, beneath the parent in the structure above. A type that structure " \

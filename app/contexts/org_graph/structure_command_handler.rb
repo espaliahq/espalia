@@ -203,8 +203,9 @@ class OrgGraph::StructureCommandHandler
   end
 
   # A move with a conversion also needs the right to change the structure it
-  # leaves and the one it joins, checked under the structure's lock before
-  # anything about the move is.
+  # leaves and the one it joins, and with a withdrawn conversion the structure
+  # above the one it joins, checked under the structure's lock before anything
+  # about the move is.
   #
   # @see OrgGraph::StructureAggregate#move_unit
   def move_unit(unit_id, parent_id, **options)
@@ -315,7 +316,7 @@ class OrgGraph::StructureCommandHandler
       with_actor_reread do
         authorize_move_unit!(unit_id, parent_id) # implied by both structure rights; kept as defence
         authorize_move_across!(structure.structure_left_by(unit_id), structure.structure_joined_beneath(parent_id),
-                               *structure.structures_held_across(unit_id, parent_id, options[:effective_on]))
+                               *(options[:withdrawn_conversion] ? structure.structures_held_across(unit_id, parent_id, options[:effective_on]) : []))
       end
       unless_kinds_rebuilding { structure.move_unit(unit_id, parent_id, **attributed(options, :moved_by_id)) }
     end

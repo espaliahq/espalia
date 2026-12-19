@@ -85,7 +85,7 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     refused = "Payments's structure was withdrawn on #{@today + 3}, so date the change then or later"
     assert_equal refused, assert_raises(RuntimeError) { create_unit("Crew", @pod, parent_id: @ledger, on: @today + 2) }.message
     assert_equal refused, assert_raises(RuntimeError) { as_tenant { @admin.move_unit(nook, @ledger, effective_on: @today + 2) } }.message
-    error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(nook, @ledger, effective_on: @today + 2, conversion: {}) } }
+    error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(nook, @ledger, effective_on: @today + 2, conversion: {}, withdrawn_conversion: {}) } }
     assert_equal "The rules above Payments's structure changed on #{@today + 5}, so date the move then or later", error.message
   end
 
@@ -133,13 +133,13 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
     should "refuse a move with no conversion, ask one with a conversion what its units become while the structure stood declared, and date one a later move ends after it" do
       assert_equal @refused, assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@pocket, @payments, effective_on: @today + 2) } }.message
       asked = "Say what Squad units become while Payments's structure stood declared, from #{@today + 2}"
-      assert_equal asked, assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@pocket, @payments, effective_on: @today + 2, conversion: {}) } }.message
+      assert_equal asked, assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@pocket, @payments, effective_on: @today + 2, conversion: {}, withdrawn_conversion: {}) } }.message
 
       as_tenant do
         @admin.move_unit(@pocket, @payments, effective_on: @today + 4)
         @admin.move_unit(@pocket, @core, effective_on: @today + 5)
       end
-      error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@pocket, @payments, effective_on: @today + 2, conversion: {}) } }
+      error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@pocket, @payments, effective_on: @today + 2, conversion: {}, withdrawn_conversion: {}) } }
       assert_equal "Pocket changed on #{@today + 5}, so date the move then or later", error.message
     end
 
@@ -156,7 +156,7 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
       assert_equal @refused, error.message
     end
 
-    should "ask a move out of another structure what its units become while the structure stood withdrawn" do
+    should "refuse a move out of another structure with no withdrawn conversion, naming the day, and ask one with it what its units become" do
       x, y = Array.new(2) { SecureRandom.uuid_v7 }
       as_tenant do
         @admin.declare_structure(@core, levels: [ { level_id: x, name: "X", parent_level_ids: [], top: true },
@@ -164,7 +164,8 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
                                         conversion: { @squad => x, @pod => y }, effective_on: @today)
       end
 
-      error = assert_raises(RuntimeError) { move_in(conversion: { x => @group, y => @stream }, on: @today + 2) }
+      assert_equal @refused, assert_raises(RuntimeError) { move_in(conversion: { x => @group, y => @stream }, on: @today + 2) }.message
+      error = assert_raises(RuntimeError) { move_in(conversion: { x => @group, y => @stream }, on: @today + 2, withdrawn_conversion: {}) }
       assert_equal "Say what X and Y units become while Payments's structure stood withdrawn, from #{@today + 3}", error.message
 
       move_in(conversion: { x => @group, y => @stream }, on: @today + 2, withdrawn_conversion: { x => @squad, y => @pod })
@@ -376,7 +377,7 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
                                           conversion: {}, effective_on: @today + 5)
     end
 
-    as_tenant { @admin.move_unit(@till, @payments, effective_on: @today + 4, conversion: { @pod => quay }) }
+    as_tenant { @admin.move_unit(@till, @payments, effective_on: @today + 4, conversion: { @pod => quay }, withdrawn_conversion: {}) }
     assert_equal [ @pod, quay ], [ @today + 4, @today + 5 ].map { structure.send(:kind_on, @till, it.iso8601) }
     assert_equal @payments, structure.unit(@till).parent_id
   end
@@ -435,10 +436,10 @@ class OrgGraph::MoveIntoStructureTest < ActiveSupport::TestCase
                                           conversion: {}, effective_on: @today + 6)
     end
 
-    error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @payments, effective_on: @today + 2, conversion: { @pod => quay }) } }
+    error = assert_raises(RuntimeError) { as_tenant { @admin.move_unit(@till, @payments, effective_on: @today + 2, conversion: { @pod => quay }, withdrawn_conversion: {}) } }
     assert_equal "Payments's structure had other rules from #{@today + 6}, so date the move then or later", error.message
 
-    as_tenant { @admin.move_unit(@till, @payments, effective_on: @today + 3, conversion: { @pod => quay }) }
+    as_tenant { @admin.move_unit(@till, @payments, effective_on: @today + 3, conversion: { @pod => quay }, withdrawn_conversion: {}) }
     assert_equal [ @payments, quay ], [ structure.unit(@till).parent_id, structure.unit(@till).level_id ]
     assert_equal @pod, structure.send(:kind_on, @till, (@today + 3).iso8601)
   end

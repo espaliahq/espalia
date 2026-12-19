@@ -27,7 +27,8 @@ class OrgGraph::MoveHeldAcrossReadsTest < ActiveSupport::TestCase
     as_tenant { @admin.declare_structure(@payments, levels: groups_and_streams, conversion: {}, effective_on: @today + 1) }
     @hub = create_unit("Hub", @group, parent_id: @payments, on: @today + 1)
     as_tenant { @admin.withdraw_structure(@payments, conversion: { @group => @squad, @stream => @pod }, effective_on: @today + 3) }
-    as_tenant { @admin.move_unit(@ledger, @payments, effective_on: @today + 2, conversion: { @squad => @group, @pod => @stream }) }
+    as_tenant { @admin.move_unit(@ledger, @payments, effective_on: @today + 2, conversion: { @squad => @group, @pod => @stream },
+                                              withdrawn_conversion: {}) }
   end
 
   should "write the events the readers were proven against" do

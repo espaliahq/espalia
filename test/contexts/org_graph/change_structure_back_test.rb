@@ -60,7 +60,7 @@ class OrgGraph::ChangeStructureBackTest < ActiveSupport::TestCase
     ops = create_unit("Ops", @tribe)
     pocket = create_unit("Pocket", @squad, parent_id: ops)
 
-    as_tenant { @admin.move_unit(pocket, @payments, effective_on: @today + 3, conversion: { @squad => @group }) }
+    as_tenant { @admin.move_unit(pocket, @payments, effective_on: @today + 3, conversion: { @squad => @group }, withdrawn_conversion: {}) }
 
     assert_equal [ @squad, @group ], [ @today + 3, @today + 4 ].map { structure.send(:kind_on, pocket, it.iso8601) }
     assert_equal @payments, structure.unit(pocket).parent_id
