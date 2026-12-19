@@ -104,7 +104,7 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     assert_equal [ [ @payments, @squad ], [ @ledger, @pod ] ], stood(@today + 4)
     assert_equal [ [ @payments, @group ], [ @ledger, @stream ] ], stood(@today + 5)
     moved = event_store.read.of_type(OrgGraph::Events::UnitMoved).backward.first
-    assert_equal [ nil, { @squad => @squad, @pod => @pod } ], [ moved.data[:structure_joined_id], moved.data[:conversion].transform_keys(&:to_s) ]
+    assert_equal [ @payments, { @squad => @squad, @pod => @pod } ], [ moved.data[:structure_joined_id], moved.data[:conversion].transform_keys(&:to_s) ]
   end
 
   should "refuse a span whose declared days had other rules, naming the day to date it from" do
@@ -165,6 +165,22 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
 
     as_tenant { @admin.move_unit(bolt, shop, effective_on: @today + 2, **conversions) }
     assert_equal [ aisle, cell, aisle ], [ 2, 3, 5 ].map { kind_on(bolt, @today + it) }
+  end
+
+  should "find the structure a move holds across by the tree on its date, and date it after a parent's later move" do
+    as_tenant { @admin.move_unit(@hub, @core, effective_on: Date.current + 10) }
+
+    error = assert_raises(RuntimeError) do
+      as_tenant { @admin.move_unit(@till, @hub, effective_on: @today + 2, conversion: { @pod => @stream }, withdrawn_conversion: {}) }
+    end
+    assert_equal "Hub last changed on #{Date.current + 10}, so date the move then or later", error.message
+  end
+
+  should "name a parent that isn't there, given a withdrawn conversion" do
+    error = assert_raises(OrgGraph::StructureAggregate::UnitUnavailable) do
+      as_tenant { @admin.move_unit(@ledger, SecureRandom.uuid_v7, effective_on: @today + 2, conversion: {}, withdrawn_conversion: {}) }
+    end
+    assert_equal "Parent unit not found", error.message
   end
 
   should "leave a move that holds within one set of rules to the checks it had" do

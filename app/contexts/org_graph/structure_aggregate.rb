@@ -488,10 +488,15 @@ class OrgGraph::StructureAggregate
     parent_id = require_id(parent_id, "Parent id") if parent_id
     effective_on = dated_after_creation(unit, effective_on)
     until_on = @parents[unit_id].keys.select { it > effective_on }.min
-    if changed_back_id.nil? && withdrawn_conversion && (held = held_across(unit, parent_id, effective_on, until_on))
-      return move_held_across(unit, parent_id, held, conversion, withdrawn_conversion, on: effective_on, moved_by_id:)
+    if withdrawn_conversion
+      live_unit!(parent_id, role: :parent) if parent_id
+      if changed_back_id.nil? && (held = held_across(unit, parent_id, effective_on, until_on))
+        return move_held_across(unit, parent_id, held, conversion, withdrawn_conversion, on: effective_on, moved_by_id:)
+      end
+      unless changed_back_id.nil? && structure_changed_within?(parent_id, effective_on, until_on)
+        raise ArgumentError, "A withdrawn conversion is only for a move held across a withdrawal"
+      end
     end
-    raise ArgumentError, "A withdrawn conversion is only for a move held across a withdrawal" if withdrawn_conversion
     return move_across_structures(unit, parent_id, conversion, effective_on:, until_on:, moved_by_id:) unless conversion.nil?
     return if parent_id == parent_on(unit_id, effective_on)
 
@@ -1543,9 +1548,27 @@ class OrgGraph::StructureAggregate
       end
       return if declared_on?(id, on)
 
-      id = @units[id]&.parent_id
+      id = parent_on(id, on)
     end
     nil
+  end
+
+  # Whether a structure above the parent was declared, withdrawn or redefined
+  # on a day the move holds. A move held across one that {#held_across} won't
+  # take is left to the checks a move has without a withdrawn conversion,
+  # which name the day.
+  def structure_changed_within?(parent_id, on, until_on)
+    ending = [ until_on, (Date.iso8601(today) + 1).iso8601 ].compact.min
+    seen = []
+    id = parent_id
+    while id && !seen.include?(id)
+      return true if @structure_timelines.fetch(id, []).any? { it.first > on && it.first < ending }
+      return false if declared_on?(id, on)
+
+      seen << id
+      id = parent_on(id, on)
+    end
+    false
   end
 
   # The structure a declaring unit sat in on a day, by the tree as it stood then.
@@ -1651,7 +1674,7 @@ class OrgGraph::StructureAggregate
     apply(OrgGraph::Events::UnitMoved.new(data: {
       unit_id: unit.unit_id, parent_id:, previous_parent_id: unit.parent_id, provider: unit.provider, effective_on: on, moved_by_id:,
       conversion: starts_declared ? declared : withdrawn, structure_left_id: from,
-      structure_joined_id: starts_declared ? held.structure_unit_id : held.above
+      structure_joined_id: held.structure_unit_id
     }))
     held_types = moved.to_h { [ it, it.level_id ] }
     previous = held_types.transform_keys(&:unit_id)
