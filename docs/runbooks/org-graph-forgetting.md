@@ -62,7 +62,7 @@ The row keeps an HMAC of its external id, so a later sync recognises the person 
 
 The schedule ships off for every tenant. `OrgGraph::ForgetDueLeaversJob` runs daily at 02:17 and acts only in tenants that turned it on.
 
-1. Check the retention period on the tenant (`retention_years`, default seven years). A tenant set to never can't turn the schedule on.
+1. Check the tenant's retention period in its `tenant_retention_settings` row, or on the panel ([where the settings live](#where-the-settings-live)). No row means seven years. A tenant set to never can't turn the schedule on.
 2. Run the dry run. It applies the same HRIS check as a real run and erases nothing:
 
    ```bash
