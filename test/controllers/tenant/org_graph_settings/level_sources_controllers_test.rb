@@ -58,12 +58,16 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
       assert_equal "Tribe now comes from Espalia.", flash[:notice]
     end
 
-    should "not tell an admin that an admin chooses a type's source" do
+    should "give an admin each type's choice of source in place of the note an editor sees" do
       hand_tribe_to_hibob
 
       Hris::BaseAdapter.stub(:for, @adapter) { get tenant_org_graph_settings_path }
 
       assert_response :success
+      assert_select "#org-graph-level-espalia-#{@tribe_id}"
+      assert_select "#org-graph-level-#{@tribe_id} turbo-frame"
+      assert_select "#org-graph-level-#{@squad_id}", text: /changes hands through the handover below/
+      assert_select "#org-graph-handover-#{@squad_id}"
       assert_select "#org-graph-levels", text: /A tenant admin chooses/, count: 0
     end
 
