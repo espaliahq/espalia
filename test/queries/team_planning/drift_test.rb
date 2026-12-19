@@ -393,6 +393,21 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
                    moved.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids&.sort ] }
     end
 
+    should "leave a type change written with such a move as its own when it changes a unit the move didn't carry (#745)" do
+      add_hub
+      on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => @tribe }, effective_on: "2026-03-09") }
+      on(Time.utc(2026, 3, 10, 9)) do
+        event_store.with_metadata(correlation_id: "one-request") do
+          @admin.move_unit(@payments, @platform, effective_on: "2026-03-05", conversion: { @squads => @pod }, withdrawn_conversion: { @squads => @squads })
+          @admin.change_unit_kind(@tab, @tribe, effective_on: "2026-03-09")
+        end
+      end
+
+      moved = drift.changes.select { [ @payments, @cards, @tab ].include?(it.change.unit_id) }
+      assert_equal [ [ :moved_between_structures, @payments, [ @cards, @payments ].sort ], [ :unit_kind_changed, @tab, nil ] ],
+                   moved.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids&.sort ] }
+    end
+
     should "leave a later type change in a move's write as its own when no boundary that day explains it (#745)" do
       on(Time.utc(2026, 3, 10, 9)) { publish_move_held_across(@payments, into: @platform, on: "2026-03-05", boundaries: { "2026-03-09" => [ @pod, @squads ] }) }
 
