@@ -216,6 +216,17 @@ class ErrorReportLogTest < ActiveSupport::TestCase
     end
   end
 
+  context "location_of" do
+    should "give the app file and line that raised an error, the first frame when none is the app's, else unknown" do
+      app = RuntimeError.new.tap { it.set_backtrace([ "/gems/x/lib/x.rb:9:in 'x'", "#{Rails.root}/app/models/person.rb:4:in 'y'" ]) }
+      gem = RuntimeError.new.tap { it.set_backtrace([ "/gems/x/lib/x.rb:9:in 'x'" ]) }
+
+      assert_equal "app/models/person.rb:4", ErrorReportLog.location_of(app)
+      assert_equal "/gems/x/lib/x.rb:9", ErrorReportLog.location_of(gem)
+      assert_equal "unknown", ErrorReportLog.location_of(RuntimeError.new)
+    end
+  end
+
   context "capped" do
     should "cut a line that quotes client text at 300 characters" do
       assert_equal 300, ErrorReportLog.capped("x" * 10_000).length

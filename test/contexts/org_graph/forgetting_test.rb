@@ -57,6 +57,28 @@ class OrgGraph::ForgettingTest < ActiveSupport::TestCase
     assert_operator taken.index([ EventStreamNaming.person_stream(@leaver.id), false ]), :>, taken.index([ :tenant_row, "SHARE" ])
   end
 
+  should "keep the address of a login refused elsewhere by a leaver holding it, taking no lock there" do
+    login = create(:tenant_user, tenant: @tenant, person: @leaver, user: create(:user, email: @leaver.email)).user
+    other = create(:tenant)
+    refused = ActsAsTenant.with_tenant(other) do
+      create(:person, tenant: other, email: @leaver.email, status: "inactive")
+      create(:tenant_user, tenant: other, user: login, person: nil)
+    end
+    stream = "hashtextextended('#{EventStreamNaming.account_grants_stream(tenant: other)}'"
+    locked_there = false
+    spy = ->(*, payload) { locked_there ||= payload[:sql].include?(stream) }
+
+    ActiveSupport::Notifications.subscribed(spy, "sql.active_record") do
+      forgetting.forget(@leaver.id, requested_by: @admin, before_due: true)
+    end
+
+    assert @leaver.reload.forgotten?
+    assert_equal refused.user_id, login.id
+    assert_equal login.email, login.reload.email
+    assert_nil refused.reload.forgotten_at
+    assert_not locked_there
+  end
+
   context "#forget_due" do
     should "skip and count each person refused while a table their forgetting feeds rebuilds, then forget them next run" do
       other = leaver("hb-2", left_on: "2026-10-01")

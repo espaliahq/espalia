@@ -16,6 +16,14 @@ class Slack::ErrorsLogLabelTest < ActiveSupport::TestCase
       end
     end
 
+    should "add Slack's code to an authentication error, for each code that raises one" do
+      with_log_error_messages(false) do
+        Slack::Client::AUTH_ERRORS.each do |code|
+          assert_equal "Slack::Errors::AuthenticationError code=#{code}", Slack::Errors::AuthenticationError.new(code:).log_label
+        end
+      end
+    end
+
     should "leave out a code that is anything else" do
       with_log_error_messages(false) do
         assert_equal "Slack::Errors::ApiError", Slack::Errors::ApiError.new(code: "user priya@example.com").log_label
