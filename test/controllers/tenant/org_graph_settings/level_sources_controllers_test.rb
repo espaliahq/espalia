@@ -44,8 +44,28 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
     end
   end
 
+  def hold_a_unit_in_an_hris_tribe
+    ActsAsTenant.with_tenant(@tenant) do
+      structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      structure.set_level_provider(@tribe_id, "hibob", field: TEAM.id, effective_on: Date.current)
+      structure.create_unit(SecureRandom.uuid_v7, "Platform", level_id: @tribe_id, provider: "hibob", external_ref: "7",
+                                                             effective_on: Date.current)
+    end
+  end
+
   context "as a tenant admin" do
     setup { sign_in @admin_user }
+
+    should "offer the handover for a type an HRIS supplies that holds units once the HRIS is disconnected" do
+      hold_a_unit_in_an_hris_tribe
+      @tenant.reload.disconnect_hris!
+
+      get tenant_org_graph_settings_path
+
+      assert_select "#org-graph-handover-#{@tribe_id}"
+      assert_select "#org-graph-level-espalia-#{@tribe_id}", count: 0
+      assert_select "#org-graph-levels", text: /A tenant admin chooses/, count: 0
+    end
 
     should "read an empty level from an HRIS field, and hold it in Espalia again" do
       hand_tribe_to_hibob
@@ -58,12 +78,16 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
       assert_equal "Tribe now comes from Espalia.", flash[:notice]
     end
 
-    should "not tell an admin that an admin chooses a type's source" do
+    should "give an admin each type's choice of source in place of the note an editor sees" do
       hand_tribe_to_hibob
 
       Hris::BaseAdapter.stub(:for, @adapter) { get tenant_org_graph_settings_path }
 
       assert_response :success
+      assert_select "#org-graph-level-espalia-#{@tribe_id}"
+      assert_select "#org-graph-level-#{@tribe_id} turbo-frame"
+      assert_select "#org-graph-level-#{@squad_id}", text: /changes hands through the handover below/
+      assert_select "#org-graph-handover-#{@squad_id}"
       assert_select "#org-graph-levels", text: /A tenant admin chooses/, count: 0
     end
 
@@ -171,6 +195,16 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
 
       assert_select "#org-graph-level-#{@tribe_id}", text: /A tenant admin chooses/
       assert_select "#org-graph-level-#{@squad_id}", text: /A tenant admin chooses/, count: 0
+    end
+
+    should "say an admin chooses for a type an HRIS supplies that holds units once the HRIS is disconnected" do
+      hold_a_unit_in_an_hris_tribe
+      @tenant.reload.disconnect_hris!
+
+      get tenant_org_graph_settings_path
+
+      assert_select "#org-graph-level-#{@tribe_id}", text: /holds Platform/
+      assert_select "#org-graph-level-#{@tribe_id}", text: /A tenant admin chooses where this type is read from\./
     end
   end
 

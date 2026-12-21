@@ -46,13 +46,13 @@ class OrgGraphDrawerTest < ActiveSupport::TestCase
     end
 
     should "come back with the reason for each refusal the aggregate raises by its own class" do
-      [ OrgGraph::ProviderRefused.new("HiBob supplies this unit"),
-        OrgGraph::StructureAggregate::UnitUnavailable.new("Platform is retired"),
-        ArgumentError.new("That unit type doesn't exist") ].each do |refusal|
+      { OrgGraph::ProviderRefused.new("the HiBob sync supplies this unit") => "The HiBob sync supplies this unit",
+        OrgGraph::StructureAggregate::UnitUnavailable.new("platform is retired") => "Platform is retired",
+        ArgumentError.new("that unit type doesn't exist") => "That unit type doesn't exist" }.each do |refusal, alert|
         drawer = host
         drawer.send(:write, notice: "Saved.") { raise refusal }
 
-        assert_equal [ { drawer_alert: refusal.message } ], drawer.redirects.map { |_, options| options[:flash] }
+        assert_equal [ { drawer_alert: alert } ], drawer.redirects.map { |_, options| options[:flash] }
       end
     end
 
