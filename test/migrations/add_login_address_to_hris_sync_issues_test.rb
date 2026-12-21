@@ -3,7 +3,7 @@
 require "test_helper"
 require Rails.root.join("db/migrate/20261130210143_add_login_address_to_hris_sync_issues")
 require Rails.root.join("db/migrate/20261203020459_allow_no_admin_hris_sync_issues")
-require Rails.root.join("db/migrate/20261215105200_allow_one_admin_hris_sync_issues")
+require Rails.root.join("db/migrate/20261221231217_allow_one_admin_hris_sync_issues")
 
 class AddLoginAddressToHrisSyncIssuesTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
