@@ -5,14 +5,14 @@ require "test_helper"
 class OrgGraph::ForgetDueLeaversJobTest < ActiveJob::TestCase
   PROVENANCE = { provider: "espalia", effective_on: "2020-01-01" }.freeze
 
-  def tenant_with_leaver(scheduled:)
+  def tenant_with_leaver(scheduled:, left_on: "2010-01-01")
     tenant = create(:tenant)
     TenantSettings::CommandHandler.new(tenant).enable_scheduled_forgetting { 1 } if scheduled
     leaver = ActsAsTenant.with_tenant(tenant) do
       person = create(:person, tenant:)
       handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
       handler.sync_person(person.id, **PROVENANCE, employment_status: "employed")
-      handler.sync_person(person.id, **PROVENANCE, employment_status: "left", left_on: "2010-01-01")
+      handler.sync_person(person.id, **PROVENANCE, effective_on: [ left_on, PROVENANCE[:effective_on] ].max, employment_status: "left", left_on:)
       person
     end
     [ tenant, leaver ]
@@ -78,5 +78,17 @@ class OrgGraph::ForgetDueLeaversJobTest < ActiveJob::TestCase
       assert_raises(OrgGraph::Forgetting::KeyMissing) { OrgGraph::ForgetDueLeaversJob.perform_now }
     end
     assert_not leaver.reload.forgotten?
+  end
+
+  should "forget each tenant's leavers on that tenant's own day" do
+    behind, waiting = tenant_with_leaver(scheduled: true, left_on: "2026-12-10")
+    ahead, due = tenant_with_leaver(scheduled: true, left_on: "2026-12-10")
+    behind.update!(time_zone: "America/Los_Angeles")
+    ahead.update!(time_zone: "Pacific/Auckland")
+
+    travel_to(Time.utc(2033, 12, 9, 12)) { OrgGraph::ForgetDueLeaversJob.perform_now }
+
+    assert_not waiting.reload.forgotten?
+    assert due.reload.forgotten?
   end
 end

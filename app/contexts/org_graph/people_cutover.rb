@@ -66,9 +66,9 @@ class OrgGraph::PeopleCutover
   # on the date {leaving} finds.
   #
   # @param person [Person]
-  # @param on [Date] the cut-over date
+  # @param on [Date] the cut-over date, the tenant's today unless given
   # @return [Hash] keywords for {OrgGraph::CommandHandler#record_person}
-  def self.row_facts(person, on: Date.current)
+  def self.row_facts(person, on: Tenant.today)
     employment_status = OrgGraph::Projections::PeopleColumns.employment_status(person.status)
     { provider: provider_for(person), effective_on: on, employment_status:,
       title: person.job_title, manager_id: person.manager_id == person.id ? nil : person.manager_id,
@@ -84,9 +84,9 @@ class OrgGraph::PeopleCutover
   # @param person [Person]
   # @param on [Date] the day they are first recorded: the cut-over date, or a sign-in or sync after it
   # @return [Hash] :left_on and :left_on_source, one of {OrgGraph::PersonAggregate::LEFT_ON_SOURCES}
-  def self.leaving(person, on: Date.current)
+  def self.leaving(person, on: Tenant.today)
     evidence = { "hris_termination_date" => Hris::BaseAdapter.terminated_on(person)&.then { Date.iso8601(it) },
-                 "row_updated" => (person.updated_at&.to_date if person.status == "inactive")&.then { it if it < on } }
+                 "row_updated" => (Tenant.current!.today(at: person.updated_at) if person.updated_at && person.status == "inactive")&.then { it if it < on } }
     source, left_on = evidence.find { |_, date| date && date <= on } || [ "first_recorded", on ]
     { left_on:, left_on_source: source }
   end
@@ -130,7 +130,7 @@ class OrgGraph::PeopleCutover
 
       ActsAsTenant.with_tenant(@tenant) do
         before = snapshot
-        recorded, failed, left_on_sources = record_unrecorded(on: Date.current)
+        recorded, failed, left_on_sources = record_unrecorded(on: @tenant.today)
         @tenant.update!(org_graph_people_projected_at: Time.current)
         rebuild
         differences = compare(before, snapshot)
@@ -174,7 +174,7 @@ class OrgGraph::PeopleCutover
 
   def record_failure(person_id)
     person = Person.find(person_id)
-    facts = self.class.row_facts(person, on: Date.current)
+    facts = self.class.row_facts(person, on: @tenant.today)
     ActiveRecord::Base.transaction(requires_new: true) { recorder.record_person(person.id, **facts) }
     nil
   rescue => e
