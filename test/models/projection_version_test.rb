@@ -518,6 +518,35 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       end
     end
 
+    should "let go as the connection goes back to the pool when the retry fails and an earlier commit callback skips the settle" do
+      reports = capture_error_reports(ActiveRecord::StatementInvalid) do
+        failing_unlocks(Float::INFINITY) do
+          assert_raises(RuntimeError) do
+            ActiveRecord::Base.transaction(joinable: false) do
+              ActiveRecord::Base.connection.current_transaction.after_commit { raise "an earlier callback fails" }
+              ActiveRecord::Base.transaction(requires_new: true) do
+                ActiveRecord::Base.transaction(requires_new: true) do
+                  ProjectionVersion.unless_rebuilding("some/projection") { }
+                  raise ActiveRecord::Rollback
+                end
+                raise ActiveRecord::Rollback
+              end
+
+              locks = ProjectionVersion.send(:session_locks, @connection)
+              assert_equal [ true, 0 ], [ locks.doomed, locks.held ], "the retry did not fail through to giving up"
+            end
+          end
+        end
+      end
+
+      assert_equal 1, reports.size
+      assert held?(@key), "the settle ran despite the earlier callback"
+      ActiveRecord::Base.connection_pool.release_connection
+
+      assert free?, "the lock outlived its connection's checkin"
+      assert_equal 1, ActiveRecord::Base.connection.select_value("SELECT 1")
+    end
+
     should "report a connection that goes back to the pool while a hold runs inside a transaction, and keep it open" do
       stream = "tenant-t/PersonDev-#{SecureRandom.uuid}"
 
