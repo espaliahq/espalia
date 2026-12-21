@@ -62,19 +62,161 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
       @tenant.save!
     end
 
-    should "say what the absence brake held, by counts alone, with what to do" do
+    should "say what the absence brake held, by counts alone, with what to do, and never the people digest" do
       issue = ActsAsTenant.with_tenant(@tenant) do
-        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40, today: Date.new(2026, 12, 1))
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                           people_digest: "f" * 64, today: Date.new(2026, 12, 1))
       end
 
-      assert_equal({ would_leave: 7, missing: 4, inactive: 3, employed: 40, provider: "hibob",
-                     first_seen_on: "2026-12-01", last_seen_on: "2026-12-01", message: issue.leavings_held_message },
+      assert_equal({ hold_id: issue.id, would_leave: 7, missing: 4, inactive: 3, employed: 40, provider: "hibob",
+                     first_seen_on: "2026-12-01", last_seen_on: "2026-12-01", message: issue.leavings_held_message,
+                     confirmable: true, held_version: issue.held_version, confirmation: nil },
                    call[:leavings_held])
+      assert_not_includes call.to_json, "f" * 64
       assert_equal [ "in_structure" ], call[:issues].map { it[:kind] }
+    end
+
+    should "say a hold can't be let through until the refused sync is back on, beside why it is off" do
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                           people_digest: "f" * 64, today: Date.new(2026, 12, 1))
+      end
+
+      result = call
+
+      assert result[:sync_refused]
+      assert_match(/The HRIS sync is off, so nobody can let these leavings through yet\./, result[:leavings_held][:message])
+      assert_no_match(/an admin can let these leavings through once from the HRIS page/, result[:leavings_held][:message])
     end
 
     should "hold no leavings_held while the brake holds nothing" do
       assert_nil call[:leavings_held]
+    end
+
+    should "mark a hold from a response that held nobody as one no admin can confirm" do
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 7, inactive: 0, employed: 7, returned_nobody: true)
+      end
+
+      assert_equal false, call[:leavings_held][:confirmable]
+      assert_nil call[:leavings_held][:held_version]
+    end
+
+    should "mark a hold recorded with no people digest as one no admin can confirm" do
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40)
+      end
+
+      assert_equal false, call[:leavings_held][:confirmable]
+      assert_nil call[:leavings_held][:held_version]
+    end
+
+    context "with a confirmation" do
+      setup do
+        ActsAsTenant.with_tenant(@tenant) do
+          @hold = HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                                     people_digest: "f" * 64)
+          @admin.update!(person: create(:person, tenant: @tenant, name: "Ada Admin"))
+          @confirmation = create(:hris_leavings_confirmation, hold_id: @hold.id, counts: @hold.counts.slice(*HrisSyncIssue::HELD_COUNTS),
+                                                              people_digest: @hold.held_people_digest,
+                                                              confirmed_by_user_id: @admin.user_id,
+                                                              confirmed_at: Time.zone.parse("2026-12-02 09:00"))
+        end
+      end
+
+      should "show no confirmation once the hold reads different people" do
+        ActsAsTenant.with_tenant(@tenant) do
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40, people_digest: "e" * 64)
+        end
+
+        assert_nil call[:leavings_held][:confirmation]
+      end
+
+      should "say who confirmed the hold, and when, while it waits for a sync" do
+        assert_equal({ confirmed_at: "2026-12-02T09:00:00Z", confirmed_by: { id: @admin.user_id, name: "Ada Admin" } },
+                     call[:leavings_held][:confirmation])
+        assert_nil call[:last_leavings_confirmation]
+      end
+
+      should "not ask for a confirmation in the message while one waits for a sync" do
+        @tenant.update!(person_development_fed_at: Time.current)
+
+        result = call
+
+        assert_nil result[:sync_refused]
+        assert result[:leavings_held][:confirmation]
+        assert_match(/Last held on \d+ \w+ \d{4}\.\z/, result[:leavings_held][:message])
+        assert_no_match(/an admin can let/, result[:leavings_held][:message])
+      end
+
+      should "name a confirmer who has since been forgotten as a former member, keeping their id" do
+        ActsAsTenant.with_tenant(@tenant) { @admin.person.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil) }
+
+        assert_equal({ id: @admin.user_id, name: Person::FORMER_MEMBER }, call[:leavings_held][:confirmation][:confirmed_by])
+      end
+
+      should "give the run and its counts once a sync applied it" do
+        ActsAsTenant.with_tenant(@tenant) do
+          travel_to(Time.zone.parse("2026-12-03 02:00")) { @confirmation.apply!(correlation_id: "run-1", counts: @confirmation.counts) }
+        end
+
+        assert_nil call[:leavings_held]
+        assert_equal({ outcome: "applied", confirmed_at: "2026-12-02T09:00:00Z",
+                       confirmed_by: { id: @admin.user_id, name: "Ada Admin" }, settled_at: "2026-12-03T02:00:00Z",
+                       run: "run-1", counts: { would_leave: 7, missing: 4, inactive: 3, employed: 40 } },
+                     call[:last_leavings_confirmation])
+      end
+
+      should "give the runs that began, and say some leavings may have been written, once one was attempted" do
+        ActsAsTenant.with_tenant(@tenant) do
+          travel_to(Time.zone.parse("2026-12-03 02:00")) { @confirmation.record_attempt!(correlation_id: "run-1") }
+          travel_to(Time.zone.parse("2026-12-04 02:00")) { HrisSyncIssue.clear_leavings_held }
+        end
+
+        assert_equal({ outcome: "attempted", confirmed_at: "2026-12-02T09:00:00Z",
+                       confirmed_by: { id: @admin.user_id, name: "Ada Admin" }, settled_at: "2026-12-04T02:00:00Z",
+                       runs: [ { run: "run-1", began_at: "2026-12-03T02:00:00Z" } ],
+                       message: Operations::Integrations::HrisSyncIssues::ATTEMPTED },
+                     call[:last_leavings_confirmation])
+      end
+
+      should "give the run and the counts it wrote, and say it could not write the rest, once it fell short" do
+        ActsAsTenant.with_tenant(@tenant) do
+          travel_to(Time.zone.parse("2026-12-03 02:00")) do
+            @confirmation.record_attempt!(correlation_id: "run-1")
+            @confirmation.fall_short!(correlation_id: "run-1", counts: { "would_leave" => 5, "missing" => 5, "inactive" => 0, "employed" => 12 })
+          end
+        end
+
+        assert_equal({ outcome: "attempted", confirmed_at: "2026-12-02T09:00:00Z",
+                       confirmed_by: { id: @admin.user_id, name: "Ada Admin" }, settled_at: "2026-12-03T02:00:00Z",
+                       run: "run-1", counts: { would_leave: 5, missing: 5, inactive: 0, employed: 12 },
+                       message: Operations::Integrations::HrisSyncIssues::FELL_SHORT },
+                     call[:last_leavings_confirmation])
+      end
+
+      should "show no other tenant's confirmation, pending or settled" do
+        other = create(:tenant)
+        ActsAsTenant.with_tenant(other) do
+          create(:hris_leavings_confirmation)
+          create(:hris_leavings_confirmation, outcome: "voided", settled_at: 1.minute.from_now)
+        end
+        ActsAsTenant.with_tenant(@tenant) { @confirmation.destroy! }
+
+        assert_nil call[:leavings_held][:confirmation]
+        assert_nil call[:last_leavings_confirmation]
+      end
+
+      should "say nothing was let through once one was voided" do
+        ActsAsTenant.with_tenant(@tenant) do
+          travel_to(Time.zone.parse("2026-12-04 02:00")) { HrisSyncIssue.clear_leavings_held }
+        end
+
+        assert_equal({ outcome: "voided", confirmed_at: "2026-12-02T09:00:00Z",
+                       confirmed_by: { id: @admin.user_id, name: "Ada Admin" }, settled_at: "2026-12-04T02:00:00Z",
+                       message: Operations::Integrations::HrisSyncIssues::VOIDED },
+                     call[:last_leavings_confirmation])
+      end
     end
 
     should "carry the HRIS page's notice and its runbooks while the Org Graph does not feed Person Development" do
