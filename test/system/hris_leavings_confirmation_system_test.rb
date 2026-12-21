@@ -64,7 +64,9 @@ class HrisLeavingsConfirmationSystemTest < ApplicationSystemTestCase
         click_button_with_js_fallback "Save connection", expect_text: "HRIS connection saved."
         assert_no_selector "#leavings-held"
         assert_no_selector "#connection-voids-confirmation"
-        ActsAsTenant.with_tenant(@tenant) { assert_not HrisLeavingsConfirmation.pending.exists? }
+        ActsAsTenant.with_tenant(@tenant) do
+          assert_equal [ "voided" ], HrisLeavingsConfirmation.where(tenant: @tenant).pluck(:outcome)
+        end
       end
 
       should "say a confirmed sync marked only some of the people as left, and offer no confirmation until the next sync" do
