@@ -622,8 +622,8 @@ class OrgGraph::PersonAggregate
 
   def before_start?(left_on) = started? && !left_before_held_start? && @started_on && normalize_date(left_on, :left_on) < @started_on
 
-  # A leaving takes effect the next day, so one dated the day before a return replaces it.
-  def before_return?(left_on) = returned_on.present? && left_on.to_date + 1 < returned_on
+  # A sync's floor is the return itself: only a marking may replace a return with the day before it.
+  def before_return?(left_on) = returned_on.present? && left_on.to_date < returned_on
 
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)

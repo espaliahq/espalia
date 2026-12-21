@@ -435,6 +435,15 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal (Date.current - 5).iso8601, last_status_event(:brook).data[:effective_on]
     end
 
+    should "let a marking replace their latest return with a leaving the day before it" do
+      mark_returned_as(@admin, @org[:brook].id, effective_on: Date.current - 4)
+      mark_left(:brook, on: Date.current - 5)
+      person = in_tenant { OrgGraph::Repository.new.load_person(@org[:brook].id) }
+
+      assert_nil person.returned_on
+      assert_equal Date.current - 5, person.left_on
+    end
+
     should "refuse to return a hire who left before starting" do
       hire = in_tenant { create(:person, tenant: @tenant) }
       in_tenant do

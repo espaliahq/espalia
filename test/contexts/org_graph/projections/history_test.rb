@@ -251,15 +251,32 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
                      [ "2026-09-01", "2026-11-02", "employed" ], [ "2026-11-02", nil, "left" ] ], statuses(@ada)
     end
 
-    should "date a returner's leaving the day before their return when a sync says so" do
+    should "date a returner's leaving on the sync's day when the sync dates it the day before their return" do
       record(@ada, started_on: "2025-06-01")
       as_tenant do
         @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
         @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-09-01", employment_status: "employed")
         @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-11-01", employment_status: "left", left_on: "2026-08-31")
       end
+      person = as_tenant { OrgGraph::Repository.new.load_person(@ada.id) }
 
-      assert_equal Date.new(2026, 8, 31), as_tenant { OrgGraph::Repository.new.load_person(@ada.id).left_on }
+      assert_equal Date.new(2026, 9, 1), person.returned_on
+      assert_equal Date.new(2026, 11, 1), person.left_on
+    end
+
+    should "keep a return when a sync repeats the stale leaving date the return followed" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-08-31", employment_status: "left", left_on: "2026-08-31")
+        @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-09-01", employment_status: "employed")
+        @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-11-01", employment_status: "left", left_on: "2026-08-31")
+      end
+      person = as_tenant { OrgGraph::Repository.new.load_person(@ada.id) }
+
+      assert_equal Date.new(2026, 9, 1), person.returned_on
+      assert_equal Date.new(2026, 11, 1), person.left_on
+      assert_equal [ [ "2025-06-01", "2026-09-01", "employed" ], [ "2026-09-01", "2026-11-02", "employed" ],
+                     [ "2026-11-02", nil, "left" ] ], statuses(@ada)
     end
 
     should "let a sync correct a leaving to before a return that a later leaving replaced" do
@@ -267,7 +284,7 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       as_tenant do
         @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
         @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-09-01", employment_status: "employed")
-        @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-11-01", employment_status: "left", left_on: "2026-08-31")
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-08-31")
         @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-11-05", employment_status: "left", left_on: "2026-04-30")
       end
       person = as_tenant { OrgGraph::Repository.new.load_person(@ada.id) }
