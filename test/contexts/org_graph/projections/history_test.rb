@@ -262,6 +262,21 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_equal Date.new(2026, 8, 31), as_tenant { OrgGraph::Repository.new.load_person(@ada.id).left_on }
     end
 
+    should "let a sync correct a leaving to before a return that a later leaving replaced" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-09-01", employment_status: "employed")
+        @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-11-01", employment_status: "left", left_on: "2026-08-31")
+        @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-11-05", employment_status: "left", left_on: "2026-04-30")
+      end
+      person = as_tenant { OrgGraph::Repository.new.load_person(@ada.id) }
+
+      assert_nil person.returned_on
+      assert_equal Date.new(2026, 4, 30), person.left_on
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", nil, "left" ] ], statuses(@ada)
+    end
+
     should "cancel a leaving dated ahead when the person returns before it takes effect, keeping what was known before" do
       record(@ada, started_on: "2025-06-01")
       as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-02-20") }

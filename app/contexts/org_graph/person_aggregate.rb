@@ -37,7 +37,7 @@ class OrgGraph::PersonAggregate
     @person_id = nil
     @employment_status = nil
     @last_status_change = nil
-    @returned_on = nil
+    @returns = []
     @started_on = nil
     @left_on = nil
     @left_on_before = nil
@@ -526,8 +526,8 @@ class OrgGraph::PersonAggregate
   # @return [Date, nil] their latest leaving date, as the stream holds it
   def left_on = @left_on&.then { it.to_date }
 
-  # @return [Date, nil] their latest return date, which no later leaving may precede
-  def returned_on = @returned_on&.then { it.to_date }
+  # @return [Date, nil] their latest return that no later leaving replaced, which no later leaving may precede
+  def returned_on = @returns.last&.then { it.to_date }
 
   # @return [Date, nil] the date of their latest leaving or return
   def status_changed_on = @last_status_change&.last&.first&.then { it.to_date }
@@ -623,7 +623,7 @@ class OrgGraph::PersonAggregate
   def before_start?(left_on) = started? && !left_before_held_start? && @started_on && normalize_date(left_on, :left_on) < @started_on
 
   # A leaving takes effect the next day, so one dated the day before a return replaces it.
-  def before_return?(left_on) = @returned_on.present? && left_on.to_date + 1 < returned_on
+  def before_return?(left_on) = returned_on.present? && left_on.to_date + 1 < returned_on
 
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)
@@ -737,8 +737,10 @@ class OrgGraph::PersonAggregate
       if event_class == OrgGraph::Events::PersonLeft
         @left_on = event.data[:effective_on]
         @leaving_ids << event.event_id
+        # A leaving dated before a return, or the day before it, replaces that return.
+        @returns.reject! { it.to_date > @left_on.to_date }
       end
-      @returned_on = event.data[:effective_on] if event_class == OrgGraph::Events::PersonReturned
+      @returns << event.data[:effective_on] if event_class == OrgGraph::Events::PersonReturned
       @leaving_ends.clear if event_class == OrgGraph::Events::PersonReturned
     end
   end
