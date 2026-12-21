@@ -10,7 +10,11 @@
 # - +leavings_held+: the absence brake held a sync, so nobody was marked as
 #   left ({Hris::BaseAdapter::ABSENCE_BRAKE}). It names no one: one row per
 #   tenant, with the brake's counts, cleared by the next sync the brake lets
-#   through, an empty response when nobody is employed, or disconnecting.
+#   through, an empty response when nobody is employed, or disconnecting. An
+#   admin's confirmation binds to the row's id ({HrisLeavingsConfirmation}).
+#   A confirmed sync that writes only some leavings leaves the row, marked
+#   with that confirmation's id (+shortfall_of+), and it can't be confirmed
+#   again until the next sync records it afresh.
 # - +login_address+: a person's address changed and their login couldn't
 #   move with it ({LoginFollowsAddress}). It names the login and the person by
 #   id only, and stands until the login's address is its person's again.
@@ -37,7 +41,8 @@ class HrisSyncIssue < ApplicationRecord
 
   KINDS = %w[in_structure leavings_held login_address no_admin unrecorded_person refused_field].freeze
 
-  # What a leavings_held issue counts, and all it holds of the people held.
+  # What a leavings_held issue counts. Of the people held, it keeps only these
+  # and a digest no reader returns ({#held_people_digest}).
   HELD_COUNTS = %w[would_leave missing inactive employed].freeze
 
   # The facts a refused_field setting may name, as {Hris::StoredFieldCheck::Stored#setting} spells them.
@@ -142,7 +147,8 @@ class HrisSyncIssue < ApplicationRecord
   end
 
   # @return [HrisSyncIssue, nil] the current tenant's leavings_held issue
-  def self.leavings_held = find_by(kind: "leavings_held")
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.leavings_held = find_by(tenant: Tenant.current!, kind: "leavings_held")
 
   # Records, or sees again, a sync the absence brake held, by counts alone.
   #
@@ -151,37 +157,129 @@ class HrisSyncIssue < ApplicationRecord
   # @param missing [Integer] of those, the ones the response no longer held
   # @param inactive [Integer] of those, the ones it marked inactive
   # @param employed [Integer] the employed people the brake weighed them against
+  # @param people_digest [String, nil] {HrisLeavingsConfirmation.people_digest} of the people counted; nil for an empty response
+  # @param returned_nobody [Boolean] whether the response held nobody, which no confirmation lets through
   # @param today [Date, nil] the tenant's today when nil
   # @return [HrisSyncIssue]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
-  def self.record_leavings_held(provider:, would_leave:, missing:, inactive:, employed:, today: nil)
+  def self.record_leavings_held(provider:, would_leave:, missing:, inactive:, employed:, people_digest: nil, returned_nobody: false,
+                                today: nil)
     tenant = Tenant.current!
     today ||= tenant.today
-    counts = { "would_leave" => would_leave, "missing" => missing, "inactive" => inactive, "employed" => employed }
-    issue = create_or_find_by!(kind: "leavings_held") do
-      it.assign_attributes(provider:, counts:, first_seen_on: today, last_seen_on: today)
+    counts = { "would_leave" => would_leave, "missing" => missing, "inactive" => inactive, "employed" => employed,
+               "people_digest" => people_digest, "returned_nobody" => (true if returned_nobody) }.compact
+    transaction do
+      issue = create_or_find_by!(kind: "leavings_held") do
+        it.assign_attributes(provider:, counts:, first_seen_on: today, last_seen_on: today)
+      end
+      if issue.previously_new_record?
+        notify_leavings_held(issue)
+      else
+        issue.lock!.update!(provider:, counts:, last_seen_on: today)
+      end
+      void_unanswering_confirmation(issue)
+      issue
     end
-    issue.update!(provider:, counts:, last_seen_on: today) unless issue.previously_new_record?
-    issue
   end
 
+  # A pending confirmation of the hold as it read before can't be shown, so
+  # no sync may apply it either.
+  def self.void_unanswering_confirmation(issue)
+    pending = HrisLeavingsConfirmation.pending_one
+    return if pending.nil? || pending.answers_hold?(issue)
+
+    HrisLeavingsConfirmation.void_pending!(counts: HrisLeavingsConfirmation.held_counts(issue.counts))
+  end
+  private_class_method :void_unanswering_confirmation
+
+  # Tells the admins once the sync has committed. A failed delivery is
+  # reported and never fails the sync that recorded the hold.
+  #
+  # @param issue [HrisSyncIssue]
+  # @return [void]
+  def self.notify_leavings_held(issue)
+    ActiveRecord.after_all_transactions_commit do
+      HrisLeavingsHeldNotifier.notify(issue)
+    rescue => e
+      Rails.error.report(e, handled: true, context: { tenant_id: issue.tenant_id })
+    end
+  end
+  private_class_method :notify_leavings_held
+
   # Clears the current tenant's leavings_held issue, once nothing is held: a
-  # sync that writes its leavings, or the HRIS disconnected.
+  # sync that writes its leavings, or the HRIS disconnected. A confirmation
+  # still pending answered a hold that is gone, so it is settled with it.
   #
   # @return [void]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.clear_leavings_held
-    where(tenant: Tenant.current!, kind: "leavings_held").delete_all
+    tenant = Tenant.current!
+    transaction do
+      # The hold before the confirmation, as a confirming admin takes them.
+      held = where(tenant:, kind: "leavings_held").lock
+      held.load
+      HrisLeavingsConfirmation.void_pending!
+      held.delete_all
+    end
   end
 
+  # The digest of the people a leavings_held issue counted. Read it only
+  # here: it never leaves the server, so no reader of the counts returns it.
+  #
+  # @return [String, nil]
+  def held_people_digest = counts["people_digest"]
+
+  # The token a confirmation must carry back: a keyed hash of this tenant,
+  # this hold and the people it counted. It names no one and can't be turned
+  # back into ids. A sync that records the same people keeps it; a changed set
+  # of people, another hold or another tenant gives another.
+  #
+  # @return [String, nil] nil for a hold recorded with no people digest
+  def held_version
+    digest = held_people_digest.presence or return
+    key = Rails.application.key_generator.generate_key("hris-leavings-held-version")
+    OpenSSL::HMAC.hexdigest("SHA256", key, [ tenant_id, id, digest ].join("\0"))
+  end
+
+  # @return [Boolean] whether a leavings_held issue came from a response that held nobody
+  def returned_nobody? = counts["returned_nobody"] == true
+
+  # The confirmation a sync let through on a leavings_held issue and couldn't
+  # write in full. Its counts still count the people it wrote, so it stands
+  # until the next sync records the issue again.
+  #
+  # @return [String, nil] the confirmation's id
+  def shortfall_of = counts["shortfall_of"]
+
+  # Marks a leavings_held issue as the one a confirmation fell short on.
+  # Recording the issue again replaces its counts, which clears the mark.
+  #
+  # @param confirmation_id [String]
+  # @return [void]
+  def stand_shortfall!(confirmation_id) = update!(counts: counts.merge("shortfall_of" => confirmation_id))
+
+  # Whether an admin could let a leavings_held issue through. A response
+  # that held nobody can't be, nor a hold recorded with no people digest,
+  # as no confirmation could be checked against the people it held, nor
+  # one whose shortfall stands.
+  #
+  # @return [Boolean]
+  def confirmable? = !returned_nobody? && held_people_digest.present? && shortfall_of.nil?
+
   # What a leavings_held issue tells an admin: what the brake held, who keeps
-  # access while it holds, and what to do.
+  # access while it holds, and what to do. A confirmed sync between its first
+  # and last day may have marked people as left, so it never says none were.
   #
   # @return [String]
   def leavings_held_message
-    "Since #{first_seen_on.strftime('%-d %b %Y')}, each HRIS sync has marked nobody as left: #{held_counts_sentence} " \
-      "Anyone who has really left keeps their access until a sync lets the leavings through. Last held on " \
-      "#{last_seen_on.strftime('%-d %b %Y')}. If this is a real change, contact support."
+    access = if shortfall_of
+      "A sync let them through and couldn't write all of them. Anyone it didn't mark as left keeps their access " \
+        "until a sync lets the rest through."
+    else
+      "Anyone who has really left keeps their access until a sync lets the leavings through."
+    end
+    [ "Since #{first_seen_on.strftime('%-d %b %Y')}, HRIS syncs have held back leavings: #{held_counts_sentence}", access,
+      "Last held on #{last_seen_on.strftime('%-d %b %Y')}.", leavings_held_remedy ].compact.join(" ")
   end
 
   # Records, or sees again, a person the Org Graph never recorded.
@@ -284,14 +382,46 @@ class HrisSyncIssue < ApplicationRecord
     end
   end
 
-  private
-
+  # The counts a leavings_held issue held, as a sentence.
+  #
+  # @return [String]
   def held_counts_sentence
     would_leave, missing, inactive, employed = counts.values_at(*HELD_COUNTS)
     provider_label = HrisConfig.provider_label(provider)
-    return "#{provider_label} returned none of the #{employed} employed people." if missing == employed
+    return "#{provider_label} returned none of the #{employed} employed people." if returned_nobody?
 
     "#{would_leave} of #{employed} employed people would have left at once (#{missing} missing from #{provider_label}, " \
       "#{inactive} marked inactive), more than the sync lets go in one run."
+  end
+
+  # What an admin can do about a leavings_held issue, or why they can't let it
+  # through. Nothing once an admin has confirmed it and the sync is on.
+  #
+  # @return [String, nil]
+  def leavings_held_remedy
+    if returned_nobody?
+      "Check the HRIS connection; leavings from an empty response can't be let through."
+    elsif shortfall_of
+      "The next sync weighs the rest again, and they can be confirmed then."
+    elsif confirmable? && sync_refused?
+      "The HRIS sync is off, so nobody can let these leavings through yet. The HRIS page says why, and how to turn " \
+        "it back on#{'; then an admin can let them through once from there' unless confirmation_pending?}."
+    elsif confirmable?
+      "If this is a real change, an admin can let these leavings through once from the HRIS page." unless confirmation_pending?
+    else
+      "This hold was recorded before it could be confirmed. The next sync records it again, and it can be confirmed then."
+    end
+  end
+
+  # Whether an admin has confirmed this hold and no sync has settled it yet.
+  #
+  # @return [Boolean]
+  def confirmation_pending? = HrisLeavingsConfirmation.pending.exists?(tenant_id:, hold_id: id)
+
+  # Confirming starts a sync, which a refused sync would turn away.
+  #
+  # @return [Boolean]
+  def sync_refused?
+    tenant.hris_config.configured?(tenant) && Hris::SyncRefused.for(tenant).present?
   end
 end

@@ -16,6 +16,10 @@
 - **UUID v7 primary keys** for all new models
 - Use `has_prefix_id` for API-facing models
 
+## Class methods on tenant-scoped models
+
+A class method that reads or writes many rows must take `Tenant.current!` first and name that tenant in its query, as `HrisLeavingsConfirmation.void_pending!` does. The default scope is no guard: with no current tenant set, it matches every tenant's rows. Background jobs are where this bites, as nothing sets a tenant for them.
+
 ## Migrations over copied tables
 
 An archived plan keeps a sealed copy of the tenant's pay bands, exchange rates, budget lines, reference currencies and planning rule defaults (`TeamPlanning::PricingInputs::MODELS`). No upcaster can reach inside it, and old copies keep the columns they were taken with. A migration that renames or drops one of those columns must also read the old name in `TeamPlanning::PricingInputs#rows`, or an archived plan loses that value. An old copy takes a new column's current default, so adding one is safe only when that default prices an archived plan as it was priced before. If it doesn't, or a later migration changes the default, supply the old value in `#rows` too.

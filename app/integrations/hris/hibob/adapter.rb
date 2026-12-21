@@ -212,7 +212,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
         current_ids = employees.filter_map { it["id"] }
         turning = org_graph_facts.keys.select { turning_inactive?(it, org_graph_facts[it]) }
-        hold = hold_leavings?(current_ids, turning.size, result)
+        hold = hold_leavings?(current_ids, turning, result)
 
         # Pass 2b: Record new people in the Org Graph, then write each fact that differs.
         # A fed tenant's Person Development follows from these writes.
@@ -234,6 +234,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         auto_link_tenant_users
 
         stamp_last_synced
+        apply_confirmed_leavings(result)
       end
     end
   end
@@ -643,9 +644,11 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         facts = row.slice(:title, :level, :cost_centre, :site, :country, :fte, :employment_type)
         facts.merge!(manager_fact(row, person, managers))
 
-        result[:org_graph_events] += handler.sync_person(person.id, provider: provider_name, effective_on: today,
-          employment_status: org_graph_status(row[:status], row[:started_on], today),
-          started_on: row[:started_on], left_on: row[:terminated_on], withheld: withheld_facts, **facts)
+        result[:org_graph_events] += write_confirmed_leaving(person.id) do
+          handler.sync_person(person.id, provider: provider_name, effective_on: today,
+            employment_status: org_graph_status(row[:status], row[:started_on], today),
+            started_on: row[:started_on], left_on: row[:terminated_on], withheld: withheld_facts, **facts)
+        end
       rescue => e
         # A person's error can quote their own dates or FTE, so it is reported without its message.
         report(e.exception(""), person_id: person.id)
@@ -709,7 +712,9 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       today = tenant.today
 
       absent.find_each do |person|
-        result[:org_graph_events] += handler.record_absence(person.id, provider: provider_name, effective_on: today)
+        result[:org_graph_events] += write_confirmed_leaving(person.id) do
+          handler.record_absence(person.id, provider: provider_name, effective_on: today)
+        end
       rescue => e
         # A person's error can quote their own dates or FTE, so it is reported without its message.
         report(e.exception(""), person_id: person.id)
@@ -801,7 +806,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
       recorded = OrgGraph::Projections::PeopleColumns.recorded_person_ids(tenant).to_set
       stale_people.find_each do |person|
-        result[:org_graph_events] += record_as_left(handler, person) unless recorded.include?(person.id)
+        result[:org_graph_events] += write_confirmed_leaving(person.id) { record_as_left(handler, person) } unless recorded.include?(person.id)
         result[:deactivated] += 1 if person.reload.status == "inactive"
       rescue => e
         # A person's error can quote their own dates or FTE, so it is reported without its message.
