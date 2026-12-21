@@ -7,7 +7,8 @@ module OrgGraphDrawer
   extend ActiveSupport::Concern
   include PlainParam
 
-  # Guards match by exact class, so a subclass such as FrozenError surfaces as the bug it is.
+  # SourceSupport::Refusal matches by exact class, so a subclass such as FrozenError
+  # surfaces as the bug it is. The other two rescue their subclasses too.
   FAILURES = [ OrgGraph::Authorization::Refused, Operations::Base::ParameterError,
                Operations::OrgGraph::SourceSupport::Refusal ].freeze
 
