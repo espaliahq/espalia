@@ -730,7 +730,8 @@ The drawer's notice and the tool's result give the date recorded. A later leavin
 effect before the latest return; one dated the day before it takes effect with it and replaces
 it, so after a same-day undo an admin can still end their access that day. A sync's leaving dated
 before the latest return is recorded on the sync's day, and a sync's correction to a date before
-it is ignored; only a marking may be dated the day before it. A hire who left before starting can't be returned; they are recorded again as a hire.
+it is ignored; only a marking may be dated the day before it. A sync's leaving on its own day
+still replaces a return dated after that day, as the HRIS holds the status. A hire who left before starting can't be returned; they are recorded again as a hire.
 Once an HRIS adopts their row and holds the fact, its sync overrules the marking.
 
 The first sync after this ships writes `PersonRecorded` for everyone. Nothing earlier can
