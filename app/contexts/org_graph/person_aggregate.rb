@@ -478,7 +478,7 @@ class OrgGraph::PersonAggregate
     left_on = normalize_date(left_on, :left_on)
 
     if employment_status == @employment_status
-      correct_leaving_date(left_on, provider) if left? && left_on && left_on <= today && !before_start?(left_on)
+      correct_leaving_date(left_on, provider) if left? && left_on && left_on <= today && !before_start?(left_on) && !before_return?(left_on)
       return
     end
 
@@ -609,17 +609,21 @@ class OrgGraph::PersonAggregate
   end
 
   # A sync's leaving, never dated after the sync. Someone employed whose
-  # leaving falls before their start leaves on the sync's date, even before a
-  # start still ahead: a stream written before starts were held to the sync's
-  # date can hold one, and the leaving must still end their access.
+  # leaving falls before their start or their latest return leaves on the
+  # sync's date, even before a start still ahead: a stream written before
+  # starts were held to the sync's date can hold one, and the leaving must
+  # still end their access.
   def leave_on_sync(left_on, provider:, today:)
     start = @started_on if @employment_status == "employed"
-    effective_on = start && left_on < start ? today : [ left_on, today ].min
+    effective_on = (start && left_on < start) || before_return?(left_on) ? today : [ left_on, today ].min
     move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:,
                                               after_start: !(start && start > effective_on))
   end
 
   def before_start?(left_on) = started? && !left_before_held_start? && @started_on && normalize_date(left_on, :left_on) < @started_on
+
+  # A leaving takes effect the next day, so one dated the day before a return replaces it.
+  def before_return?(left_on) = @returned_on.present? && left_on.to_date + 1 < returned_on
 
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)
