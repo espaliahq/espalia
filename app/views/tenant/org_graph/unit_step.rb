@@ -64,7 +64,7 @@ class Views::Tenant::OrgGraph::UnitStep < Views::Base
   def memberships = @memberships ||= @overview.members_of(@unit).sort_by { |membership| membership.person.name }
 
   def back_link
-    a(href: edit_tenant_org_unit_path(@unit, on: (@effective_on unless @effective_on == Date.current.iso8601), **compared),
+    a(href: edit_tenant_org_unit_path(@unit, on: (@effective_on unless @effective_on == Tenant.today.iso8601), **compared),
       class: "inline-block text-sm text-link hover:underline") { "Back to #{@unit.name}" }
   end
 

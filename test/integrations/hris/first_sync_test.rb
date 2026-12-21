@@ -41,6 +41,32 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
     assert_equal 0, second[:created]
   end
 
+  context "a first sync on a day UTC has not reached, or has passed" do
+    [ [ "America/Los_Angeles", "in the tenant's evening, west of UTC", 2.hours ],
+      [ "Pacific/Auckland", "in the tenant's morning, east of UTC", 20.hours ] ].each do |zone, moment, utc_time|
+      should "record everyone on the tenant's day and restate no fact, #{moment}" do
+        @tenant.update!(time_zone: zone)
+        day = Date.current + 3
+
+        travel_to(day.to_time(:utc) + utc_time) do
+          by_hand = add_by_hand(@tenant)
+          sync
+          create(:person, tenant: @tenant, email: "late@example.com", job_title: "Designer")
+          signed_in = create(:tenant_user, tenant: @tenant, user: create(:user, email: "late@example.com")).ensure_person!
+
+          as_tenant do
+            people = [ *Person.where(external_id: %w[bob-001 bob-002 bob-003]), *by_hand, signed_in ].uniq
+            events = people.flat_map { stream_of(it) }
+            assert_equal [ @tenant.today.iso8601 ] * people.size, events.grep(OrgGraph::Events::PersonRecorded).map { it.data[:effective_on].to_s }
+            assert_equal @tenant.today.iso8601, events.map { it.data[:effective_on].to_s }.max
+            assert_empty people.flat_map { repeated_facts(stream_of(it)) }
+            assert_equal "Designer", OrgGraph::Repository.new.load_person(signed_in.id).fact(:title)
+          end
+        end
+      end
+    end
+  end
+
   should "try the cut-over key, then take the structure's lock, then the tenant's row, when it cuts over" do
     taken = locks_taken { sync }
 
@@ -319,6 +345,19 @@ class Hris::FirstSyncTest < ActiveSupport::TestCase
   def release(connection)
     connection.exec_params("SELECT pg_advisory_unlock_shared($1)", [ OrgGraph::PeopleCutover.lock_key(@tenant) ])
     connection.close
+  end
+
+  # Title and manager changes that restate the value and provider already in force.
+  def repeated_facts(events)
+    held = {}
+    events.filter_map do |event|
+      recorded = event.is_a?(OrgGraph::Events::PersonRecorded)
+      keys = recorded ? %i[title manager_id] : event.data.keys & %i[title manager_id]
+      supplied = keys.index_with { [ event.data[it], event.data[:provider] ] }
+      repeated = keys.select { held[it] == supplied[it] } unless recorded
+      held.merge!(supplied)
+      [ event.class, repeated ] if repeated.present?
+    end
   end
 
   def stream_of(person)

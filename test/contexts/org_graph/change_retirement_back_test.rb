@@ -983,7 +983,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       as_tenant do
         on_hibob(@ada)
         @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on - 1, employment_status: "left", left_on: @retired_on - 1)
-        OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date(@retired_on + 1, provider: "hibob") }
+        OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date(@retired_on + 1, provider: "hibob", today: @retired_on + 1) }
       end
 
       assert_equal [ @retired_on + 1 ], start_corrections(@ada)
@@ -996,7 +996,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         on_hibob(@ada)
         @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on - 1, employment_status: "left", left_on: @retired_on - 1)
         @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on + 1, employment_status: "employed")
-        @people.sync_person(@ada.id, provider: "hibob", effective_on: @today, employment_status: "employed", started_on: @retired_on + 5)
+        start_ahead(@ada, @retired_on + 5)
         @people.sync_person(@ada.id, provider: "hibob", effective_on: @today, employment_status: "left", left_on: @retired_on + 10)
         @people.sync_person(@ada.id, provider: "hibob", effective_on: @retired_on + 11, employment_status: "employed")
       end
@@ -1029,11 +1029,25 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
                                            "so the retirement can't be changed back")
     end
 
+    should "refuse a retirement whose member left on the sync's date, before a start held past it" do
+      cause_id = retirement_cause(@checkout)
+      as_tenant do
+        on_hibob(@ada)
+        start_ahead(@ada, @retired_on + 5)
+        @people.sync_person(@ada.id, provider: "hibob", effective_on: @today, employment_status: "left", left_on: @retired_on + 3)
+      end
+
+      assert_equal [ [ @today + 1, "left" ] ],
+        as_tenant { OrgGraph::Projections::History.employment_status(Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id)).to_a) }
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement isn't known to have been employed on every day since, " \
+                                           "so the retirement can't be changed back")
+    end
+
     should "refuse a retirement whose member's start was corrected past the day after it, with no leaving" do
       cause_id = retirement_cause(@checkout)
       as_tenant do
         on_hibob(@ada)
-        @people.sync_person(@ada.id, provider: "hibob", effective_on: @today, employment_status: "employed", started_on: @retired_on + 5)
+        start_ahead(@ada, @retired_on + 5)
       end
 
       assert_equal [ @retired_on + 5 ], start_corrections(@ada)
@@ -1077,7 +1091,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       cause_id = retirement_cause(@checkout)
       as_tenant do
         @people.join(hire.id, provider: "espalia", effective_on: @retired_on + 5)
-        OrgGraph::Repository.new.with_person(hire.id) { it.change_start_date(@start, provider: "espalia") }
+        OrgGraph::Repository.new.with_person(hire.id) { it.change_start_date(@start, provider: "espalia", today: @start) }
       end
 
       as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
@@ -2316,6 +2330,11 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
   def on_hibob(person)
     person.update_columns(external_id: "#{person.id}-hris", hris_source: "hibob")
     @system.set_fact_provider("employment_status", "hibob", effective_on: @start)
+  end
+
+  # A start after the sync's date, as a sync wrote it before starts were held to that date.
+  def start_ahead(person, on)
+    OrgGraph::Repository.new.with_person(person.id) { it.change_start_date(on, provider: "hibob", today: on) }
   end
 
   def start_corrections(person)
