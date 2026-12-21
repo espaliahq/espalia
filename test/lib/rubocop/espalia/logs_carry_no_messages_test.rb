@@ -1,0 +1,268 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "rubocop"
+require Rails.root.join("lib/rubocop/cop/espalia/logs_carry_no_messages")
+
+class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
+  # @param source [String] Ruby source to inspect
+  # @return [Array<String>] offense messages, in source order
+  def offenses_for(source)
+    cop = RuboCop::Cop::Espalia::LogsCarryNoMessages.new
+    processed = RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f)
+    commissioner = RuboCop::Cop::Commissioner.new([ cop ])
+    report = commissioner.investigate(processed)
+    assert_empty report.errors
+    report.offenses.reject(&:disabled?).sort_by(&:line).map(&:message)
+  end
+
+  context "log lines that write what a value says" do
+    should "flag an exception message in Rails.logger" do
+      messages = offenses_for(%(Rails.logger.warn("[slack] failed: \#{e.class}: \#{e.message}")\n))
+      assert_equal 1, messages.size
+      assert_match(/ErrorReportLog\.describe\(e\)/, messages.first)
+      assert_match(/Rails\.error\.report/, messages.first)
+    end
+
+    should "flag every level and a bare logger" do
+      %w[debug info warn error fatal unknown].each do |level|
+        assert_equal 1, offenses_for(%(logger.#{level}("x \#{error.message}")\n)).size, level
+      end
+    end
+
+    should "flag full_message, detailed_message, backtrace and inspect" do
+      %w[full_message detailed_message backtrace inspect].each do |method|
+        assert_equal 1, offenses_for(%(Rails.logger.error("x \#{value.#{method}}")\n)).size, method
+      end
+    end
+
+    should "flag a message built outside the interpolation" do
+      assert_equal 1, offenses_for(%(Rails.logger.warn("x " + e.message.to_s[0, 300])\n)).size
+    end
+
+    should "flag the block form" do
+      assert_equal 1, offenses_for(%(Rails.logger.info { "x \#{e.message}" }\n)).size
+    end
+
+    should "flag a logger reached through another object" do
+      assert_equal 1, offenses_for(%(job.logger.warn("x \#{e.message}")\n)).size
+    end
+
+    should "flag an exception passed bare" do
+      %w[e ex err error exception].each do |name|
+        assert_equal 1, offenses_for(%(#{name} = nil\nRails.logger.warn(#{name})\n)).size, name
+      end
+    end
+
+    should "flag an exception interpolated whole" do
+      %w[e ex err error exception].each do |name|
+        assert_equal 1, offenses_for(%(#{name} = nil\nRails.logger.warn("x \#{#{name}}")\n)).size, name
+      end
+    end
+
+    should "flag to_s on an exception" do
+      assert_equal 1, offenses_for(%(e = nil\nRails.logger.warn("x " + e.to_s)\n)).size
+    end
+
+    should "flag safe navigation" do
+      [ %(Rails.logger.warn("x \#{e&.message}")\n),
+        %(Rails.logger&.warn("x \#{e.message}")\n),
+        %(e = nil\nRails.logger.warn("x " + e&.to_s)\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag Logger#log" do
+      assert_equal 1, offenses_for(%(Rails.logger.log(Logger::WARN, "x \#{e.message}")\n)).size
+    end
+
+    should "flag a message written beside ErrorReportLog.describe" do
+      source = %(e = nil\nRails.logger.warn("x \#{ErrorReportLog.describe(e)} \#{e.message}")\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag a message handed to ErrorReportLog.describe" do
+      assert_equal 1, offenses_for(%(Rails.logger.warn("x \#{ErrorReportLog.describe(e.message)}")\n)).size
+    end
+
+    should "flag an exception interpolated in the block form" do
+      assert_equal 1, offenses_for(%(e = nil\nRails.logger.info { "x \#{e}" }\n)).size
+    end
+  end
+
+  context "console lines that write what a value says" do
+    should "flag abort, puts, print and warn, bare or on Kernel" do
+      %w[abort puts print warn Kernel.abort Kernel.puts Kernel.warn].each do |call|
+        assert_equal 1, offenses_for(%(#{call} e.message\n)).size, call
+      end
+    end
+
+    should "flag puts, print and write on the standard streams" do
+      %w[$stdout $stderr STDOUT STDERR ::STDERR].each do |stream|
+        %w[puts print write].each do |method|
+          assert_equal 1, offenses_for(%(#{stream}.#{method}("x \#{e.message}")\n)).size, "#{stream}.#{method}"
+        end
+      end
+    end
+
+    should "flag puts on an IO held in a variable" do
+      [ %(io = $stdout\nio.puts(e.message)\n), %(@out.puts(e.backtrace)\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag an exception written whole to the console" do
+      [ %(e = nil\nabort "failed: \#{e}"\n), %(e = nil\nputs e\n), %(e = nil\nwarn e.to_s\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+  end
+
+  context "values carried to a later line in the same method" do
+    should "flag a local assigned a message and logged later" do
+      [ %(def run\n  msg = e.message\n  Rails.logger.error(msg)\nend\n),
+        %(def run\n  line = "x \#{e.full_message}"\n  Rails.logger.warn("failed: \#{line}")\nend\n),
+        %(def run\n  first = e.message\n  second = first\n  warn second\nend\n),
+        %(def run\n  msg = nil\n  msg ||= e.backtrace\n  $stderr.puts msg\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a collection a message was appended to, printed later" do
+      [ %(def run(io)\n  errors = []\n  errors << "x: \#{e.message}"\n  errors.each { |line| io.puts line }\nend\n),
+        %(def run\n  errors = []\n  errors.push(e.message)\n  errors.first(5).each { |line| @io.puts "    \#{line}" }\nend\n),
+        %(def run\n  @errors << e.message\n  @errors.each { Rails.logger.warn(it) }\nend\n),
+        %(def run\n  errors = []\n  errors << e.inspect\n  puts errors\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "accept a carried value's class or size" do
+      [ %(def run\n  msg = e.message\n  Rails.logger.error(msg.class)\nend\n),
+        %(def run\n  errors = []\n  errors << e.message\n  puts "\#{errors.size} skipped"\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "accept a local logged before it carries a message, or in another method" do
+      [ %(def run\n  msg = "starting"\n  Rails.logger.info(msg)\n  msg = e.message\nend\n),
+        %(def one\n  msg = e.message\nend\n\ndef two\n  Rails.logger.info(msg)\nend\n),
+        %(def run\n  copy = first\n  Rails.logger.info(copy)\n  first = e.message\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "accept a local or collection built from classes and ids" do
+      [ %(def run\n  msg = "\#{e.class} tenant=\#{tenant.id}"\n  Rails.logger.warn(msg)\nend\n),
+        %(def run\n  errors = []\n  errors << ErrorReportLog.describe(e)\n  errors.each { |line| @io.puts line }\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "flag an exception held in a local or collection and written whole" do
+      [ %(def run(e)\n  last_error = e\n  Rails.logger.warn("failed: \#{last_error}")\nend\n),
+        %(def run(e)\n  failures = []\n  failures << e\n  failures.each { |f| $stderr.puts f.message }\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "accept an exception held in a local or collection and named through ErrorReportLog.describe" do
+      [ %(def run(e)\n  last_error = e\n  Rails.logger.warn(ErrorReportLog.describe(last_error))\nend\n),
+        %(def run(e)\n  failures = []\n  failures << e\n  failures.each { |f| Rails.logger.warn(ErrorReportLog.describe(f)) }\nend\n),
+        %(def run(e)\n  failures = []\n  failures << e\n  Rails.logger.warn("\#{failures.size} failed")\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "accept a local reassigned to something safe before the line" do
+      [ %(def run\n  msg = e.message\n  msg = e.class.name\n  Rails.logger.warn(msg)\nend\n),
+        %(def run\n  errors = [e.message]\n  errors << e.message\n  errors = []\n  errors.each { |line| puts line }\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "accept a block parameter name reused in a later, unrelated block" do
+      source = %(def run\n  errors = []\n  errors << e.message\n  errors.each { |line| store(line) }\n  rows.each { |line| puts line }\nend\n)
+      assert_empty offenses_for(source)
+    end
+
+    should "accept a block over a carried collection that gets no element" do
+      [ %(def run\n  errors = []\n  errors << e.message\n  errors.size.times { |i| puts i }\nend\n),
+        %(def run\n  errors = []\n  errors << e.message\n  errors.each_with_index { |_line, i| puts i }\nend\n),
+        %(def run(e)\n  errors = []\n  errors << e\n  errors.group_by(&:class).each { |klass, _| puts klass }\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "flag a collection declared outside a block, appended inside it and printed after it" do
+      source = %(def run\n  errors = []\n  rows.each do |row|\n    work(row)\n  rescue RuntimeError => e\n    errors << "row=\#{row.id}: \#{e.message}"\n  end\n  errors.first(5).each { |line| @io.puts "  \#{line}" }\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag a message a safe write in a branch may leave in place, or a loop may carry round" do
+      [ %(def run\n  msg = e.message\n  msg = "x" unless verbose\n  Rails.logger.warn(msg)\nend\n),
+        %(def run\n  last = nil\n  items.each do |i|\n    Rails.logger.warn("retry after \#{last}") if last\n    work(i)\n  rescue RuntimeError => e\n    last = e.message\n  end\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a collection of exceptions joined, or mapped through their messages" do
+      [ %(def run(e)\n  failures = []\n  failures << e\n  $stderr.puts failures.join("; ")\nend\n),
+        %(def run(e)\n  failures = []\n  failures << e\n  Rails.logger.warn(failures.map(&:message).join(", "))\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "keep a carried value inside the block or task it was set in" do
+      assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
+      assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
+    end
+  end
+
+  context "console lines that write classes and ids" do
+    should "accept an error named through ErrorReportLog.describe or by class" do
+      [ %(e = nil\nabort ErrorReportLog.describe(e)\n), %(e = nil\nputs "\#{e.class.name} at \#{ErrorReportLog.location_of(e)}"\n),
+        %(e = nil\n$stderr.puts(e.class)\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "leave a write on another object alone" do
+      assert_empty offenses_for(%(file.write(e.message)\nFile.write(path, e.message)\nresult.print(e.message)\n))
+    end
+  end
+
+  context "log lines that write classes, ids and counts" do
+    should "accept the error class and ids" do
+      assert_empty offenses_for(%(Rails.logger.warn("[slack] failed tenant=\#{tenant.id}: \#{e.class.name}")\n))
+    end
+
+    should "accept an exception's class and log label" do
+      source = %(e = nil\nRails.logger.warn("x \#{e.class} \#{e.class.name} \#{e.log_label}")\n)
+      assert_empty offenses_for(source)
+    end
+
+    should "accept an error named through ErrorReportLog.describe" do
+      %w[e ex err error exception].each do |name|
+        source = %(#{name} = nil\nRails.logger.warn("[slack] failed tenant=\#{tenant.id}: \#{ErrorReportLog.describe(#{name})}")\n)
+        assert_empty offenses_for(source), name
+      end
+    end
+
+    should "accept ErrorReportLog.describe in the block form" do
+      assert_empty offenses_for(%(e = nil\nRails.logger.info { "x \#{ErrorReportLog.describe(e)}" }\n))
+    end
+
+    should "accept a variable with another name" do
+      assert_empty offenses_for(%(count = 1\nRails.logger.warn("x \#{count}")\n))
+    end
+
+    should "accept a count" do
+      assert_empty offenses_for(%(Rails.logger.warn("[hris] \#{titles.size} titles skipped")\n))
+    end
+
+    should "leave calls that are not log lines alone" do
+      assert_empty offenses_for(%(flash[:alert] = e.message\nresult.warn(e.message)\n))
+    end
+  end
+end

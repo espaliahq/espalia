@@ -297,6 +297,7 @@ mcp_pending_approvals:
   reason: An MCP call waiting for approval. The call it approves runs through an Operation, whose events carry it.
   writers:
     - app/controllers/mcp/approvals_controller.rb
+    - app/jobs/mcp/prune_stale_clients_job.rb
     - app/models/user.rb
     - app/services/mcp/request_handler.rb
 
@@ -320,6 +321,14 @@ planning_rule_defaults:
 
 # Working data
 
+hris_leavings_confirmations:
+  owner: plain
+  reason: >-
+    A record, not a to-do list: an admin's confirmation that one held HRIS sync may mark its people as
+    left, kept after it settles. The confirmation Operation writes it through the model; the sync records
+    each attempt, then applies or voids it.
+  writers:
+    - app/models/hris_leavings_confirmation.rb
 hris_sync_issues:
   owner: plain
   reason: >-

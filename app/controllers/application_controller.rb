@@ -156,7 +156,8 @@ class ApplicationController < ActionController::Base
   end
 
   # A page that needs the account's person, where the link to them was
-  # refused: the person is held by another account, or was forgotten.
+  # refused: the person is held by another account, was forgotten or has
+  # left, or the account has ended.
   #
   # @param exception [AccountGrants::Aggregate::LinkRefused]
   # @return [void]
@@ -224,7 +225,7 @@ class ApplicationController < ActionController::Base
     tenant_user&.ensure_person!
   rescue ActiveRecord::RecordInvalid, AccountGrants::Aggregate::LinkRefused => e
     Rails.logger.warn(
-      "ensure_person! failed for TenantUser #{tenant_user&.id}: #{e.message}"
+      "ensure_person! failed for TenantUser #{tenant_user&.id}: #{ErrorReportLog.describe(e)}"
     )
   end
 

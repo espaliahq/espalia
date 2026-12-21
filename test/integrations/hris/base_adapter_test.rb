@@ -29,6 +29,31 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
 
   def held_issue = ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.leavings_held || flunk("no leavings_held row") }
 
+  def held_counts = held_issue.counts.slice(*HrisSyncIssue::HELD_COUNTS)
+
+  def people(*external_ids) = ActsAsTenant.with_tenant(@tenant) { Person.where(external_id: external_ids).to_a }
+
+  # What an admin's confirmation copies from the hold it answers.
+  def confirm_hold(counts: held_counts)
+    hold = held_issue
+    ActsAsTenant.with_tenant(@tenant) do
+      create(:hris_leavings_confirmation, hold_id: hold.id, provider: hold.provider, counts:,
+                                          people_digest: hold.held_people_digest, hold_first_seen_on: hold.first_seen_on)
+    end
+  end
+
+  # Ends the run as a sync does: each leaving it let through is written, then the confirmation settles.
+  # This adapter writes no events, so each write stands in for one that leaves the person.
+  def settle
+    ActsAsTenant.with_tenant(@tenant) do
+      _, _, let_through = @adapter.instance_variable_get(:@confirmed_leavings)
+      @adapter.stub(:left_in_this_run?, true) do
+        let_through&.values&.flatten&.each { |id| @adapter.send(:write_confirmed_leaving, id) { 1 } }
+      end
+      @adapter.send(:apply_confirmed_leavings, @result)
+    end
+  end
+
   def next_sync
     @adapter = AbsenceOnlyAdapter.new(@tenant)
     @result = { errors: [] }
@@ -157,17 +182,19 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     should "brake a provider that calls it without hold_leavings?" do
       assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3])
       assert_equal [ "6 of 10 employed people would leave at once (6 missing from HiBob, 0 marked inactive), " \
-                     "more than 10% and 5 people, so no one was marked as left. If this is a real change, contact support." ],
+                     "more than 10% and 5 people, so no one was marked as left. " \
+                     "If this is a real change, an admin can let these leavings through once from the HRIS page." ],
         @result[:errors].map { it[:error] }
     end
 
     should "count the people marked inactive it is told of" do
-      assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6], turning_inactive: 3)
+      assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6], turning_inactive: people("syn-4", "syn-5", "syn-6"))
       assert_match(/\A6 of 10 employed people would leave at once \(3 missing from HiBob, 3 marked inactive\)/, @result[:errors].sole[:error])
     end
 
     should "keep the first verdict of a sync, and report it once" do
-      ActsAsTenant.with_tenant(@tenant) { assert @adapter.send(:hold_leavings?, %w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6], 3, @result) }
+      turning = people("syn-4", "syn-5", "syn-6")
+      ActsAsTenant.with_tenant(@tenant) { assert @adapter.send(:hold_leavings?, %w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6], turning, @result) }
 
       assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6])
       assert_equal 1, @result[:errors].size
@@ -198,15 +225,15 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
         absent(%w[syn-0 syn-1 syn-2 syn-3])
 
         issue = held_issue
-        assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 }, issue.counts)
+        assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 }, held_counts)
         assert_equal [ Date.new(2026, 12, 1), Date.new(2026, 12, 1) ], [ issue.first_seen_on, issue.last_seen_on ]
         assert_equal [ nil, nil, nil ], [ issue.person_id, issue.unit_id, issue.user_id ]
       end
 
       should "count the people marked inactive it is told of" do
-        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6], turning_inactive: 3)
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6], turning_inactive: people("syn-4", "syn-5", "syn-6"))
 
-        assert_equal({ "would_leave" => 6, "missing" => 3, "inactive" => 3, "employed" => 10 }, held_issue.counts)
+        assert_equal({ "would_leave" => 6, "missing" => 3, "inactive" => 3, "employed" => 10 }, held_counts)
       end
 
       should "keep the day it first held and move the day it last held" do
@@ -231,7 +258,8 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       should "record a response that holds nobody as every employed person missing" do
         assert_empty absent([])
 
-        assert_equal({ "would_leave" => 10, "missing" => 10, "inactive" => 0, "employed" => 10 }, held_issue.counts)
+        assert_equal({ "would_leave" => 10, "missing" => 10, "inactive" => 0, "employed" => 10 }, held_counts)
+        assert held_issue.returned_nobody?
         assert_equal [ "HiBob returned nobody, so no one was marked as left" ], @result[:errors].map { it[:error] }
       end
 
@@ -293,6 +321,137 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
         other_issue = ActsAsTenant.with_tenant(other) { HrisSyncIssue.leavings_held }
         assert_equal [ 9, Date.new(2026, 11, 1) ], [ other_issue.counts["would_leave"], other_issue.last_seen_on ]
       end
+    end
+  end
+
+  context "a confirmed hold" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        10.times { |i| create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-#{i}", status: "active") }
+      end
+      next_sync
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      @confirmation = confirm_hold
+      next_sync
+    end
+
+    should "let the same people leave, recording the attempt, and settle it applied with the run's counts" do
+      assert_equal %w[syn-4 syn-5 syn-6 syn-7 syn-8 syn-9], absent(%w[syn-0 syn-1 syn-2 syn-3]).sort
+      assert_empty @result[:errors]
+      @confirmation.reload
+      assert_equal [ "pending", 1 ], [ @confirmation.outcome, @confirmation.attempts.size ]
+      assert held_issue, "the hold stands until the run ends"
+
+      settle
+
+      @confirmation.reload
+      assert_equal "applied", @confirmation.outcome
+      assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 }, @confirmation.settled_counts)
+      assert_equal @confirmation.attempts.sole["correlation_id"], @confirmation.settled_correlation_id
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
+    should "apply although the hold row carries more than the four counts" do
+      assert_operator held_issue.counts.keys.size, :>, HrisSyncIssue::HELD_COUNTS.size
+      @confirmation.update_columns(counts: held_issue.counts)
+
+      assert_equal 6, absent(%w[syn-0 syn-1 syn-2 syn-3]).size
+      settle
+
+      assert_equal "applied", @confirmation.reload.outcome
+    end
+
+    should "hold, and void it, when one person is swapped for another" do
+      digest = held_issue.held_people_digest
+
+      assert_empty absent(%w[syn-0 syn-1 syn-2 syn-4])
+
+      assert_equal "voided", @confirmation.reload.outcome
+      assert_empty @confirmation.attempts
+      assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 }, held_counts)
+      assert_not_equal digest, held_issue.held_people_digest
+    end
+
+    should "hold, and void it, when the counts move" do
+      assert_empty absent(%w[syn-0 syn-1 syn-2])
+
+      assert_equal "voided", @confirmation.reload.outcome
+      assert_equal 7, held_counts["would_leave"]
+    end
+
+    should "stay pending with its attempt when the run ends before it settles, and let the same people through next" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      next_sync
+
+      assert_equal 6, absent(%w[syn-0 syn-1 syn-2 syn-3]).size
+      settle
+
+      @confirmation.reload
+      assert_equal [ "applied", 2 ], [ @confirmation.outcome, @confirmation.attempts.size ]
+    end
+
+    should "settle it attempted on the next sync after an unsettled attempt when the people differ" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      next_sync
+
+      assert_empty absent(%w[syn-0 syn-1 syn-2 syn-4])
+
+      @confirmation.reload
+      assert_equal [ "attempted", 1 ], [ @confirmation.outcome, @confirmation.attempts.size ]
+    end
+
+    should "settle it attempted when a different hold replaces it after an unsettled attempt" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      next_sync
+
+      assert_empty absent([ "syn-0" ])
+
+      @confirmation.reload
+      assert_equal [ "attempted", 1 ], [ @confirmation.outcome, @confirmation.attempts.size ]
+      assert_equal 9, held_counts["would_leave"]
+    end
+
+    should "settle it attempted when the hold clears after an unsettled attempt" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      next_sync
+
+      assert_empty absent(Array.new(10) { "syn-#{it}" })
+
+      @confirmation.reload
+      assert_equal [ "attempted", 1 ], [ @confirmation.outcome, @confirmation.attempts.size ]
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
+    should "never let a later, different hold through" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+      assert_equal "voided", @confirmation.reload.outcome
+      next_sync
+
+      assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3])
+      assert held_issue
+    end
+
+    should "hold, and void it, on a response that holds nobody" do
+      assert_empty absent([])
+
+      assert_equal "voided", @confirmation.reload.outcome
+      assert held_issue.returned_nobody?
+    end
+
+    should "leave it pending, and hold, during a sync that can't write the Org Graph" do
+      @adapter.define_singleton_method(:org_graph_writable?) { false }
+
+      assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3])
+
+      @confirmation.reload
+      assert_equal [ "pending", 0 ], [ @confirmation.outcome, @confirmation.attempts.size ]
+    end
+
+    should "name nobody and no digest in what the run reports" do
+      absent(%w[syn-0 syn-1 syn-2 syn-4])
+
+      assert_not_includes @result[:errors].sole[:error], held_issue.held_people_digest
+      assert_not_includes held_issue.leavings_held_message, held_issue.held_people_digest
     end
   end
 

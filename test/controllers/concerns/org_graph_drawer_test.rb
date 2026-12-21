@@ -31,14 +31,14 @@ class OrgGraphDrawerTest < ActiveSupport::TestCase
       assert_equal [ [ "/drawer?on=", { status: :found, notice: "Saved." } ] ], drawer.redirects
     end
 
-    should "come back with a refusal's reason, naming the provider by its label" do
+    should "come back with a refusal's reason as a sentence" do
       drawer = host
-      drawer.send(:write, notice: "Saved.", status: :see_other) { raise "hibob supplies this unit" }
+      drawer.send(:write, notice: "Saved.", status: :see_other) { raise "only admins can change this unit" }
 
-      assert_equal [ [ "/drawer?on=", { status: :see_other, flash: { drawer_alert: "HiBob supplies this unit" } } ] ], drawer.redirects
+      assert_equal [ [ "/drawer?on=", { status: :see_other, flash: { drawer_alert: "Only admins can change this unit" } } ] ], drawer.redirects
     end
 
-    should "keep a provider's label it was already given" do
+    should "keep the provider's label the refusal gives" do
       drawer = host
       drawer.send(:write, notice: "Saved.", status: :see_other) { raise "HiBob supplies Engineering; change it there" }
 
@@ -46,13 +46,13 @@ class OrgGraphDrawerTest < ActiveSupport::TestCase
     end
 
     should "come back with the reason for each refusal the aggregate raises by its own class" do
-      [ OrgGraph::ProviderRefused.new("hibob supplies this unit"),
-        OrgGraph::StructureAggregate::UnitUnavailable.new("Platform is retired"),
-        ArgumentError.new("That unit type doesn't exist") ].each do |refusal|
+      { OrgGraph::ProviderRefused.new("the HiBob sync supplies this unit") => "The HiBob sync supplies this unit",
+        OrgGraph::StructureAggregate::UnitUnavailable.new("platform is retired") => "Platform is retired",
+        ArgumentError.new("that unit type doesn't exist") => "That unit type doesn't exist" }.each do |refusal, alert|
         drawer = host
         drawer.send(:write, notice: "Saved.") { raise refusal }
 
-        assert_equal [ { drawer_alert: refusal.message.sub("hibob", "HiBob") } ], drawer.redirects.map { |_, options| options[:flash] }
+        assert_equal [ { drawer_alert: alert } ], drawer.redirects.map { |_, options| options[:flash] }
       end
     end
 

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_21_231217) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_15_105123) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -686,6 +686,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_231217) do
     t.check_constraint "source::text = ANY (ARRAY['admin_task'::character varying, 'seed'::character varying, 'console'::character varying, 'baseline'::character varying]::text[])", name: "global_admin_changes_source"
   end
 
+  create_table "hris_leavings_confirmations", id: :uuid, default: nil, force: :cascade do |t|
+    t.uuid "tenant_id", null: false
+    t.uuid "hold_id", null: false
+    t.string "provider", null: false
+    t.jsonb "counts", null: false
+    t.string "people_digest", null: false
+    t.date "hold_first_seen_on", null: false
+    t.uuid "confirmed_by_user_id", null: false
+    t.datetime "confirmed_at", null: false
+    t.string "outcome", default: "pending", null: false
+    t.jsonb "attempts", default: [], null: false
+    t.datetime "settled_at"
+    t.jsonb "settled_counts"
+    t.string "settled_correlation_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.boolean "confirmed_as_platform_admin", default: false, null: false
+    t.index ["tenant_id"], name: "index_hris_leavings_confirmations_on_tenant_id"
+    t.index ["tenant_id"], name: "index_hris_leavings_confirmations_one_pending_per_tenant", unique: true, where: "((outcome)::text = 'pending'::text)"
+    t.check_constraint "(outcome::text = 'pending'::text) = (settled_at IS NULL)", name: "hris_leavings_confirmations_settled_unless_pending"
+    t.check_constraint "outcome::text <> 'applied'::text OR settled_correlation_id IS NOT NULL AND settled_counts IS NOT NULL", name: "hris_leavings_confirmations_applied_names_its_run"
+    t.check_constraint "outcome::text = ANY (ARRAY['pending'::character varying, 'applied'::character varying, 'attempted'::character varying, 'voided'::character varying]::text[])", name: "hris_leavings_confirmations_outcome"
+  end
+
   create_table "hris_sync_issues", id: :uuid, default: nil, force: :cascade do |t|
     t.uuid "tenant_id", null: false
     t.string "provider", null: false
@@ -709,8 +733,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_231217) do
     t.index ["tenant_id"], name: "index_hris_sync_issues_on_tenant_id"
     t.index ["tenant_id"], name: "index_hris_sync_issues_one_leavings_held_per_tenant", unique: true, where: "((kind)::text = 'leavings_held'::text)"
     t.index ["tenant_id"], name: "index_hris_sync_issues_one_no_admin_per_tenant", unique: true, where: "((kind)::text = 'no_admin'::text)"
-    t.index ["tenant_id"], name: "index_hris_sync_issues_one_one_admin_per_tenant", unique: true, where: "((kind)::text = 'one_admin'::text)"
-    t.check_constraint "\nCASE\n    WHEN kind::text = 'no_admin'::text THEN unit_id IS NULL AND user_id IS NULL\n    WHEN kind::text = 'one_admin'::text THEN unit_id IS NULL\n    ELSE (kind::text = 'login_address'::text) = (unit_id IS NULL AND user_id IS NOT NULL)\nEND", name: "hris_sync_issues_names_what_its_kind_needs"
+    t.check_constraint "\nCASE kind\n    WHEN 'no_admin'::text THEN unit_id IS NULL AND user_id IS NULL\n    ELSE (kind::text = 'login_address'::text) = (unit_id IS NULL AND user_id IS NOT NULL)\nEND", name: "hris_sync_issues_names_what_its_kind_needs"
   end
 
   create_table "hris_unit_parent_proposals", id: :uuid, default: nil, force: :cascade do |t|

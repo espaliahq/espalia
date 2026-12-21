@@ -113,10 +113,13 @@ class AccountGrants::CommandHandler
   # @raise [AccountGrants::Aggregate::LinkTaken] when the account or the person is linked elsewhere
   # @raise [AccountGrants::Aggregate::PersonForgotten] when the person was forgotten
   # @raise [AccountGrants::Aggregate::PersonLeft] when the person has left
+  # @raise [AccountGrants::Aggregate::AccountGone] when the account has ended, or another login now holds it
   def link_account(account, person, match:, linked_by_id: nil)
     grants = ActiveRecord::Base.transaction do
       hold_person(person.id)
       @repository.with_grants do |grants|
+        raise AccountGrants::Aggregate::AccountGone, "an ended account can't be linked" unless live?(account)
+
         release_destroyed_links(grants, account.id, person.id)
         raise AccountGrants::Aggregate::PersonForgotten, "a forgotten person can't be linked" if forgotten?(person.id)
         raise AccountGrants::Aggregate::PersonLeft, "a person who has left can't be linked" if left?(person.id)
@@ -235,6 +238,11 @@ class AccountGrants::CommandHandler
 
     holders = grants.accounts_of(person_id)
     (holders - TenantUser.unscoped.where(id: holders).pluck(:id)).each { grants.unlink_account(tenant_user_id: it, effective_on: today, reason: :account_removed) }
+  end
+
+  # Read again under the grants lock, as an ending commits before it is taken.
+  def live?(account)
+    TenantUser.uncached { TenantUser.unscoped.where(id: account.id, user_id: account.user_id, forgotten_at: nil).exists? }
   end
 
   def forgotten?(person_id) = Person.unscoped.where(id: person_id).where.not(forgotten_at: nil).exists?

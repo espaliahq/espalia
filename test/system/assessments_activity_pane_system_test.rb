@@ -569,10 +569,13 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
 
     # The matrix pushes one same-URL entry when its frame first loads (#433),
     # so the page may take two Backs to leave; toggles must add none on top.
+    # The first Back reloads the frame, and a push landing before the second
+    # Back would keep the page, so the reload is held.
     should "leave the page on Back after the pane is opened and closed beside the matrix" do
       visit assessments_path
       assert_text "My Assessments"
       mark_history_entry
+      hold_matrix_frame_loads
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
       toggle_activity_pane

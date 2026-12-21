@@ -154,6 +154,9 @@ Rails.application.routes.draw do
       resource :structure_move, only: [ :new, :create ], controller: "org_unit_structure_moves"
     end
 
+    # A retired unit's activity beside its parent in the tree (#790).
+    resources :org_retired_units, only: :show, path: "org_graph/retired_units"
+
     # A unit's own structure on a page of its own, for anyone who may change it (#537).
     resources :org_structures, only: :edit, path: "org_graph/structures", param: :unit_id
 
@@ -215,6 +218,10 @@ Rails.application.routes.draw do
     # travels as a form field — titles carry spaces, slashes and brackets.
     resource :hris_title_mapping, only: [ :create, :destroy ],
       path: "integrations/hris/title_mapping", controller: "hris_title_mappings"
+
+    # Let one held HRIS sync's leavings through the absence brake.
+    resource :hris_leavings_confirmation, only: :create,
+      path: "integrations/hris/leavings_confirmation", controller: "hris_leavings_confirmations"
 
     # Per-tenant Slack install (OAuth v2). install → Slack consent → callback.
     get    "slack/install",  to: "slack_connections#install",  as: :slack_install

@@ -43,6 +43,8 @@ class OrgGraph::StructureAggregate
   REFUSALS = [ RuntimeError, ArgumentError, UnitUnavailable ].freeze
 
   ESPALIA = "espalia"
+  # A retirement written before UnitRetired named its withdrawal.
+  UNLINKED = :unlinked
   PROVIDERS = OrgGraph::PersonAggregate::PROVIDERS
   UUID = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
   # The kinds of person fact a provider supplies, one per family of person event.
@@ -69,12 +71,14 @@ class OrgGraph::StructureAggregate
     @fact_providers = {}
     @fact_fields = {}
     @successions = {}
+    @retirements = {}
     @kinds_change_dates = []
     @kind_timelines = {}
     @structures = {}
     @structure_timelines = {}
     @structure_levels = {}
     @structure_changed_on = {}
+    @withdrawals = {}
   end
 
   # Defines or redefines the tenant's taxonomy, top level first.
@@ -202,7 +206,7 @@ class OrgGraph::StructureAggregate
     level = @levels.find { |candidate| candidate[:level_id] == level_id }
     raise ArgumentError, "That unit type doesn't exist" unless level
     unless level_provider(level_id) == ESPALIA
-      raise "#{level[:name]} comes from #{level_provider(level_id)}; hand it back to Espalia before removing it"
+      raise "#{level[:name]} comes from #{HrisConfig.provider_label(level_provider(level_id))}; hand it back to Espalia before removing it"
     end
 
     define_taxonomy(@levels - [ level ], effective_on:, defined_by_id:)
@@ -278,7 +282,7 @@ class OrgGraph::StructureAggregate
     provider = require_provider(provider)
     raise ArgumentError, "Hand a level to an HRIS, or hand it back" if provider == ESPALIA
     raise "Level is not in the taxonomy" unless level_index(level_id)
-    raise "#{level_provider(level_id)} supplies this level, not Espalia" unless level_provider(level_id) == ESPALIA
+    raise "#{HrisConfig.provider_label(level_provider(level_id))} supplies this level, not Espalia" unless level_provider(level_id) == ESPALIA
 
     field = require_level_field(provider, field)
     raise ArgumentError, "A handover names the field" unless field
@@ -416,7 +420,7 @@ class OrgGraph::StructureAggregate
       raise "A live unit already mirrors #{provider} #{external_ref}"
     end
 
-    raise "#{level_provider(level_id)} supplies this level's units" unless provider == level_provider(level_id)
+    raise "#{HrisConfig.provider_label(level_provider(level_id))} supplies this level's units" unless provider == level_provider(level_id)
 
     effective_on = iso_date(effective_on)
     ensure_placeable!(provider, level_id, parent_id, on: effective_on)
@@ -513,7 +517,7 @@ class OrgGraph::StructureAggregate
     unit_id = unit.unit_id
     level_id = require_id(level_id, "Level id")
     raise "That unit type doesn't exist" unless kind_home(level_id)
-    raise "#{level_provider(level_id)} supplies #{level_name(level_id)} units" unless level_provider(level_id) == unit.provider
+    raise "#{HrisConfig.provider_label(level_provider(level_id))} supplies #{level_name(level_id)} units" unless level_provider(level_id) == unit.provider
     return if level_id == unit.level_id
 
     effective_on = dated_after_creation(unit, effective_on)
@@ -638,23 +642,7 @@ class OrgGraph::StructureAggregate
   # @param defined_by_id [String, nil]
   # @raise [ArgumentError, RuntimeError] naming what doesn't fit
   def change_withdrawal_back(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id: nil)
-    unit = live_unit!(unit_id)
-    raise "#{unit.name} already has its own structure" if @structures.key?(unit.unit_id)
-
-    levels = declared_levels(levels, nil, home: unit.unit_id)
-    governed = governed_by(unit.unit_id)
-    ensure_all_espalia!(governed, unit)
-    kind_of = restored_kinds!(governed, kinds, unit)
-    effective_on = structure_dated!(unit, governed, effective_on)
-    into = OrgGraph::Taxonomy.new(levels.map { it.slice(:level_id, :name, :parent_level_ids, :top) })
-    ensure_restorable!(governed, kind_of, into:, label: "#{unit.name}'s structure") do |parent_id|
-      parent_id == unit.unit_id ? nil : parent_id
-    end
-    apply(OrgGraph::Events::TaxonomyDefined.new(data: {
-      levels:, previous_levels: [], structure_unit_id: unit.unit_id, copied_from: nil,
-      conversion: restored_conversion(governed, kind_of), effective_on:, defined_by_id:, changed_back_id:
-    }))
-    restore_kinds(governed, kinds, effective_on, defined_by_id)
+    declare_withdrawn_again(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id:)
   end
 
   # Changes back a move between structures: the unit goes back beneath its
@@ -712,6 +700,43 @@ class OrgGraph::StructureAggregate
     unit = retirable_unit!(unit_id, provider, on: effective_on)
 
     retire(unit, effective_on:, retired_by_id:, provider:)
+  end
+
+  # Changes a retirement back: the unit exists again from its retirement
+  # date, beneath the same parent with the same type and owners, so it reads
+  # as never retired. A structure the retirement withdrew is declared again
+  # with the same type ids. Its members come back through their own changes
+  # back, once it is live.
+  #
+  # @param unit_id [String] a unit Espalia holds, retired other than through a succession
+  # @param changed_back_id [String] the retirement
+  # @param effective_on [Date, String] the retirement's own date
+  # @param levels [Array<Hash>, nil] the types the retirement withdrew, as the
+  #   withdrawal recorded them; nil when it withdrew none
+  # @param withdrawal_id [String, nil] that withdrawal, which the retirement
+  #   must name when it names one
+  # @param reinstated_by_id [String, nil]
+  # @raise [RuntimeError] naming what stands in the way
+  def change_retirement_back(unit_id, changed_back_id:, effective_on:, levels: nil, withdrawal_id: nil, reinstated_by_id: nil)
+    unit = reinstatable_unit!(unit_id, changed_back_id)
+    on = iso_date(effective_on)
+    raise "A retirement changes back on its own date, #{unit.retired_on}" unless on == unit.retired_on
+    raise ArgumentError, "A withdrawn structure needs both its types and its withdrawal" if levels.nil? != withdrawal_id.nil?
+    linked = @retirements.dig(unit.unit_id, :withdrawal)
+    unless linked == UNLINKED || linked == withdrawal_id
+      raise "That isn't the structure #{unit.name}'s retirement withdrew"
+    end
+    withdrawn = withdrawal_id && @withdrawals[withdrawal_id]
+    raise "That isn't a withdrawal of #{unit.name}'s structure" if withdrawal_id && withdrawn&.fetch(:unit_id) != unit.unit_id
+
+    ensure_placeable!(unit.provider, unit.level_id, unit.parent_id, on:, unit_id: unit.unit_id)
+    apply(OrgGraph::Events::UnitReinstated.new(data: {
+      unit_id: unit.unit_id, provider: unit.provider, effective_on: on, reinstated_by_id:, changed_back_id:
+    }))
+    return unless withdrawal_id
+
+    declare_withdrawn_again(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,
+                                          defined_by_id: reinstated_by_id, withdrawn_on: withdrawn.fetch(:on))
   end
 
   # States that the successors carry on from the predecessors: a split, a
@@ -816,6 +841,7 @@ class OrgGraph::StructureAggregate
     levels = event.data[:levels].map { |level| level.to_h.symbolize_keys }
     if (structure_unit_id = event.data[:structure_unit_id])
       define_declared_structure(structure_unit_id, levels, event.data[:effective_on])
+      @withdrawals[event.event_id] = { unit_id: structure_unit_id, on: event.data[:effective_on].to_s } if levels.empty?
     else
       define_top_structure(levels, event)
     end
@@ -887,6 +913,10 @@ class OrgGraph::StructureAggregate
     unit = @units.fetch(event.data[:unit_id])
     unit.retired = true
     unit.retired_on = event.data[:effective_on]
+    @retirements[unit.unit_id] = {
+      event_id: event.event_id, succession_id: event.data[:succession_id], provider: event.data[:provider],
+      withdrawal: event.data.key?(:withdrawal_id) ? event.data[:withdrawal_id] : UNLINKED
+    }
     touch(unit.parent_id, event.data[:effective_on])
   end
 
@@ -894,6 +924,7 @@ class OrgGraph::StructureAggregate
     unit = @units.fetch(event.data[:unit_id])
     unit.retired = false
     unit.retired_on = nil
+    @retirements.delete(unit.unit_id)
     touch(unit.parent_id, event.data[:effective_on])
   end
 
@@ -945,6 +976,24 @@ class OrgGraph::StructureAggregate
 
   # @return [Hash{String => OrgGraph::Taxonomy}] each declared structure, by its declaring unit's id
   def declared_structures = @structures.dup
+
+  # A retired unit can't come back over days an HRIS supplied its type, even
+  # if the type has since come back to Espalia: the HRIS held it empty then.
+  #
+  # @param unit_id [String] a retired unit
+  # @return [String, nil] why it can't, or nil if Espalia supplied its type
+  #   every day from its retirement on
+  def supplied_since_retirement_refusal(unit_id)
+    unit = @units.fetch(unit_id.to_s.downcase)
+    return unless unit.retired
+
+    current = kind_home(unit.level_id) ? [ level_provider(unit.level_id) ] : []
+    provider = [ *kind_since_retirement(unit).filter_map { it.last&.fetch(:provider) }, *current ].find { it != ESPALIA }
+    return unless provider
+
+    "#{HrisConfig.provider_label(provider)} has supplied #{any_kind_name(unit.level_id)} since #{unit.name}'s retirement, " \
+      "so #{unit.name} can't come back"
+  end
 
   # The live units sitting where their kind's rules no longer allow, each
   # judged by the structure in force where it sits. A unit directly beneath a
@@ -1122,13 +1171,35 @@ class OrgGraph::StructureAggregate
     end.tap { ensure_every_kind_can_sit!(it) }
   end
 
-  # A structure changes on a day no later than today, and no earlier than its
-  # own last change, the declaring unit's last change of type, or the last
-  # change to any unit it governs: a unit's arrival, move or change of type,
-  # or the end of one that sat beneath.
-  def structure_dated!(unit, governed, effective_on)
+  def declare_withdrawn_again(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id:, withdrawn_on: nil)
+    unit = live_unit!(unit_id)
+    raise "#{unit.name} already has its own structure" if @structures.key?(unit.unit_id)
+
+    levels = declared_levels(levels, nil, home: unit.unit_id)
+    governed = governed_by(unit.unit_id)
+    ensure_all_espalia!(governed, unit)
+    kind_of = restored_kinds!(governed, kinds, unit)
+    effective_on = structure_dated!(unit, governed, effective_on, withdrawn_on:)
+    into = OrgGraph::Taxonomy.new(levels.map { it.slice(:level_id, :name, :parent_level_ids, :top) })
+    ensure_restorable!(governed, kind_of, into:, label: "#{unit.name}'s structure") do |parent_id|
+      parent_id == unit.unit_id ? nil : parent_id
+    end
+    apply(OrgGraph::Events::TaxonomyDefined.new(data: {
+      levels:, previous_levels: [], structure_unit_id: unit.unit_id, copied_from: nil,
+      conversion: restored_conversion(governed, kind_of), effective_on:, defined_by_id:, changed_back_id:
+    }))
+    restore_kinds(governed, kinds, effective_on, defined_by_id)
+  end
+
+  # A structure changes on a day no later than today, unless it is the day a
+  # withdrawal took that is going back. It changes no earlier than its own
+  # last change, the declaring unit's last change of type, or the last change
+  # to any unit it governs: a unit's arrival, move or change of type, or the
+  # end of one that sat beneath.
+  def structure_dated!(unit, governed, effective_on, withdrawn_on: nil)
     on = iso_date(effective_on)
-    raise "A structure can't change after today. Date it today or earlier" if on > today
+    # A retirement dated after today withdrew its structure on that day, so its change back declares it then.
+    raise "A structure can't change after today. Date it today or earlier" if on > today && on != withdrawn_on
     raise "#{unit.name} was created on #{unit.created_on}, so date this then or later" if on < unit.created_on
     if (last = @structure_changed_on[unit.unit_id]) && on < last
       raise "#{unit.name}'s structure last changed on #{last}, so date this then or later"
@@ -1584,6 +1655,46 @@ class OrgGraph::StructureAggregate
     unit
   end
 
+  # A succession's successors carry on from the unit, so bringing it back
+  # would leave two units doing one job.
+  def reinstatable_unit!(unit_id, retirement_id)
+    unit = @units[require_id(unit_id, "Unit id")] or raise UnitUnavailable.new("Unit not found")
+    raise "#{unit.name} isn't retired" unless unit.retired
+    raise "This isn't #{unit.name}'s latest retirement" unless @retirements.dig(unit.unit_id, :event_id) == retirement_id
+    raise "#{unit.name} was retired through a succession, so it can't come back" if @retirements.dig(unit.unit_id, :succession_id)
+    raise "#{HrisConfig.provider_label(unit.provider)} supplies #{unit.name}; change it there" unless unit.provider == ESPALIA
+    if (refusal = supplied_since_retirement_refusal(unit.unit_id))
+      raise refusal
+    end
+    if !kind_home(unit.level_id) || kind_since_retirement(unit).any? { it.last.nil? }
+      raise "#{unit.name}'s unit type has been removed, so #{unit.name} can't come back"
+    end
+    if (parent = unit.parent_id && @units[unit.parent_id])&.retired
+      raise retired_parent_refusal(parent)
+    end
+
+    unit
+  end
+
+  # A retired parent comes back only the way it went.
+  def retired_parent_refusal(parent)
+    retirement = @retirements.fetch(parent.unit_id, {})
+    provider = retirement[:provider] || ESPALIA
+    if retirement[:succession_id]
+      "#{parent.name} was retired through a succession, so it can't come back"
+    elsif provider != ESPALIA
+      "#{HrisConfig.provider_label(provider)} retired #{parent.name}, so it can't come back"
+    else
+      "#{parent.name} is retired too, so change its retirement back first"
+    end
+  end
+
+  # The type's dated values from the one in force on the retirement date on.
+  def kind_since_retirement(unit)
+    points = @kind_timelines.fetch(unit.level_id, [])
+    points.drop(points.rindex { it.first <= unit.retired_on } || 0)
+  end
+
   def handed_over(unit, provider, external_ref, effective_on, handed_over_by_id, field:, previous_field:)
     if external_ref && live_units.any? { |other| other.provider == provider && other.external_ref == external_ref }
       raise "A live unit already mirrors #{provider} #{external_ref}"
@@ -1606,19 +1717,21 @@ class OrgGraph::StructureAggregate
 
         withdrawn_on = last
       end
-      apply(withdrawal(unit, conversion: {}, effective_on: withdrawn_on, withdrawn_by_id: retired_by_id))
+      withdrawn = withdrawal(unit, conversion: {}, effective_on: withdrawn_on, withdrawn_by_id: retired_by_id)
+      apply(withdrawn)
     end
-    apply(retirement(unit, effective_on:, retired_by_id:, **succession))
+    apply(retirement(unit, effective_on:, retired_by_id:, withdrawal_id: withdrawn&.event_id, **succession))
   end
 
-  def retirement(unit, effective_on:, retired_by_id:, succession_id: nil, successor_ids: nil)
+  def retirement(unit, effective_on:, retired_by_id:, withdrawal_id:, succession_id: nil, successor_ids: nil)
     OrgGraph::Events::UnitRetired.new(data: {
       unit_id: unit.unit_id,
       provider: unit.provider,
       effective_on: effective_on,
       retired_by_id: retired_by_id,
       succession_id: succession_id,
-      successor_ids: successor_ids
+      successor_ids: successor_ids,
+      withdrawal_id: withdrawal_id
     })
   end
 

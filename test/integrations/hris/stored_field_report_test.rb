@@ -67,4 +67,18 @@ class Hris::StoredFieldReportTest < ActiveSupport::TestCase
       assert_nil Rails.cache.read(@adapter.send(:field_catalogue_cache_key))
     end
   end
+
+  should "list a disconnected tenant's stored fields for a provider without an adapter, and none for a blank provider (#841)" do
+    @tenant.disconnect_hris!
+
+    Hris::BaseAdapter.stub(:for, ->(*) { raise "no adapter for a disconnected tenant" }) do
+      assert_equal [
+        [ "integrations level_field", "work.customColumns.column_test_id" ],
+        [ "fact department.department", "work.department" ],
+        [ "fact site.site", "home.city" ],
+        [ "level #{@level.id}", "work.missing" ]
+      ], Hris::StoredFieldReport.stored(@tenant, "hibob")
+      assert_empty Hris::StoredFieldReport.stored(@tenant, nil)
+    end
+  end
 end

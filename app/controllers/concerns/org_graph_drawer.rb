@@ -7,13 +7,10 @@ module OrgGraphDrawer
   extend ActiveSupport::Concern
   include PlainParam
 
-  # Guards match by exact class, so a subclass such as FrozenError surfaces as the bug it is.
+  # SourceSupport::Refusal matches by exact class, so a subclass such as FrozenError
+  # surfaces as the bug it is. The other two rescue their subclasses too.
   FAILURES = [ OrgGraph::Authorization::Refused, Operations::Base::ParameterError,
                Operations::OrgGraph::SourceSupport::Refusal ].freeze
-
-  # A guard that names its provider by key; a label already given ("HiBob") isn't one.
-  PROVIDER_KEY = /\A(#{Regexp.union(*HrisConfig::PROVIDERS, OrgGraph::StructureAggregate::ESPALIA)}) supplies/
-  private_constant :PROVIDER_KEY
 
   private
 
@@ -28,10 +25,7 @@ module OrgGraphDrawer
     redirect_to drawer_path, status:, flash: { drawer_alert: readable(e.message) }
   end
 
-  # A provider guard names the provider by its key ("hibob supplies this unit").
-  def readable(message)
-    message.sub(PROVIDER_KEY) { "#{HrisConfig.provider_label(Regexp.last_match(1))} supplies" }.upcase_first
-  end
+  def readable(message) = message.upcase_first
 
   # The date a change takes effect, kept across the redirect so a run of
   # changes back-dated to one day needs choosing once.

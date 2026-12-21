@@ -34,7 +34,7 @@ namespace :contract do
 
   desc "Fetch Chip's pact of us into #{peer_cache} (kept a day; FRESH=1 fetches anyway)"
   task :fetch_peer do
-    puts resolve_peer.call.message
+    puts resolve_peer.call.message # rubocop:disable Espalia/LogsCarryNoMessages -- the peer contract's own status line, not an error's message
   end
 
   desc "Verify our app as provider against Chip's pact of us: PACT_FILE=<a pact or a /contract response>, " \
@@ -43,7 +43,7 @@ namespace :contract do
     pact_file = ENV["PACT_FILE"].presence
     unless pact_file
       result = resolve_peer.call
-      puts result.message
+      puts result.message # rubocop:disable Espalia/LogsCarryNoMessages -- the peer contract's own status line, not an error's message
       next annotate.call("warning", "Provider verification skipped: #{result.message}") unless result.pact_file
 
       pact_file = result.pact_file

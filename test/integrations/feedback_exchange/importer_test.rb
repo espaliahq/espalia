@@ -328,6 +328,19 @@ class FeedbackExchange::ImporterTest < ActiveSupport::TestCase
       assert_equal @priya.id, ledger.recipient_id
     end
 
+    should "log a record not keyed by the peer by its id only when that id is a UUID" do
+      peer_uuid = SecureRandom.uuid
+      log = StringIO.new
+      with_logger(Logger.new(log)) do
+        @importer.import(exchange_record(origin: nil, id: "priya@example.com"))
+        @importer.import(exchange_record(origin: nil, id: peer_uuid))
+      end
+
+      assert_match(/Skipped a record, not keyed by the peer$/, log.string)
+      assert_match(/Skipped record #{peer_uuid}, not keyed by the peer$/, log.string)
+      assert_no_match(/priya@example\.com/, log.string)
+    end
+
     should "skip a record with no usable id" do
       result = @importer.import(exchange_record(id: nil))
       assert_equal [ :skipped, "invalid_record" ], [ result.outcome, result.skip_reason ]
@@ -383,5 +396,15 @@ class FeedbackExchange::ImporterTest < ActiveSupport::TestCase
       assert_equal @priya.id, EvidenceItem.find(evidence_id).person_id
       assert_nil ledger.record
     end
+  end
+
+  private
+
+  def with_logger(logger)
+    original = Rails.logger
+    Rails.logger = logger
+    yield
+  ensure
+    Rails.logger = original
   end
 end

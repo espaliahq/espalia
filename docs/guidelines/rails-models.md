@@ -10,11 +10,15 @@
 - Use `attribute` declarations for strong typing with defaults
 - Use `counter_cache` for belongs_to relationships that need counts
 - Pass models to jobs, not IDs (serialized automatically)
-- Add YARD documentation to all public methods
+- Add YARD documentation to all public methods. A migration is documented by its class comment; `change`, `up` and `down` need no YARD.
 - Use concerns for shared functionality
 - **Slugs must use dashes, not underscores**: `"climate-action"` not `"climate_action"`
 - **UUID v7 primary keys** for all new models
 - Use `has_prefix_id` for API-facing models
+
+## Class methods on tenant-scoped models
+
+A class method that reads or writes many rows must take `Tenant.current!` first and name that tenant in its query, as `HrisLeavingsConfirmation.void_pending!` does. The default scope is no guard: with no current tenant set, it matches every tenant's rows. Background jobs are where this bites, as nothing sets a tenant for them.
 
 ## Migrations over copied tables
 

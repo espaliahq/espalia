@@ -124,6 +124,12 @@ class NotificationType
       label: "You're the only admin",
       description: "You become the only admin of an organisation that has other members.",
       defaults: { in_app: true, slack: true, email: false }
+    ),
+    hris_leavings_held: Definition.new(
+      key: :hris_leavings_held,
+      label: "HRIS sync held back leavers",
+      description: "Admins only: an HRIS sync would have marked too many people as left at once, so it marked nobody.",
+      defaults: { in_app: true, slack: false, email: false }
     )
   }.freeze
 

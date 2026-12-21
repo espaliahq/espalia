@@ -116,6 +116,7 @@ class TenantUser < ApplicationRecord
   # @raise [AccountGrants::Aggregate::LinkTaken] when the account or the person is linked elsewhere
   # @raise [AccountGrants::Aggregate::PersonForgotten] when the person was forgotten
   # @raise [AccountGrants::Aggregate::PersonLeft] when the person has left
+  # @raise [AccountGrants::Aggregate::AccountGone] when this account has ended, or another login now holds it
   def link_to!(person, match:, linked_by_id: nil)
     AccountGrants::CommandHandler.new.link_account(self, person, match:, linked_by_id:)
     self.person = person
@@ -161,7 +162,7 @@ class TenantUser < ApplicationRecord
       next if Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person.id, tenant: tenant)).first
 
       OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-        .record_person(person.id, **OrgGraph::PeopleCutover.row_facts(person))
+        .record_person(person.id, **OrgGraph::PeopleCutover.row_facts(person, on: tenant.today))
     end
   rescue ProjectionVersion::Rebuilding
     ActiveRecord.after_all_transactions_commit do

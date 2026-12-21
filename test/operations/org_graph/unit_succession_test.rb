@@ -43,25 +43,30 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
   GUARD = -> { RuntimeError.new("Platform is retired") }
   BUGS = [ -> { FrozenError.new("can't modify frozen Hash: {secret: 1}") }, -> { Class.new(ArgumentError).new("an id: hb-1") } ].freeze
 
-  def with_succession_raising(error, &)
+  def with_handler_raising(error, from:, &)
     handler = Object.new
-    handler.define_singleton_method(:check_succession!) { |*| nil }
-    handler.define_singleton_method(:create_unit) { |*, **| nil }
-    handler.define_singleton_method(:apply_succession) { |*, **| raise error }
+    %i[check_succession! check_new_unit! create_unit apply_succession].each do |step|
+      handler.define_singleton_method(step) { |*, **| step == from ? raise(error) : nil }
+    end
     OrgGraph::StructureCommandHandler.stub(:new, handler, &)
   end
 
-  def assert_bug_before_the_aggregate_surfaces(&write)
+  # The members are counted just before the aggregate is called, outside the
+  # rescue that turns its refusals into messages.
+  def assert_bug_before_the_aggregate_surfaces(operation, &write)
     bug = RuntimeError.new("undefined step")
-    Person.stub(:active, -> { raise bug }) { assert_same bug, assert_raises(RuntimeError, &write) }
+    operation.define_method(:active_memberships) { |*| raise bug }
+    assert_same bug, assert_raises(RuntimeError, &write)
+  ensure
+    operation.remove_method(:active_memberships)
   end
 
-  def assert_guards_refuse_and_bugs_surface(&write)
-    with_succession_raising(GUARD.call) do
+  def assert_guards_refuse_and_bugs_surface(from: :apply_succession, &write)
+    with_handler_raising(GUARD.call, from:) do
       assert_equal "Platform is retired", assert_raises(Operations::Base::ParameterError, &write).message
     end
     BUGS.map(&:call).each do |bug|
-      with_succession_raising(bug) { assert_same bug, assert_raises(bug.class, &write) }
+      with_handler_raising(bug, from:) { assert_same bug, assert_raises(bug.class, &write) }
     end
   end
 
@@ -185,6 +190,12 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
       assert_not unit(@org[:payments]).retired?
     end
 
+    should "refuse someone who can't change the unit before looking up the one it merges into" do
+      assert_raises(OrgGraph::Authorization::Refused) do
+        call(Operations::OrgGraph::MergeUnit, as: @owner, unit_id: @org[:platform], into_unit_id: SecureRandom.uuid_v7)
+      end
+    end
+
     should "merge across structures for an owner of both units who can't change either structure (#521)" do
       group = SecureRandom.uuid_v7
       ActsAsTenant.with_tenant(@tenant) do
@@ -217,7 +228,7 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
     end
 
     should "let a RuntimeError raised before the aggregate surface as itself" do
-      assert_bug_before_the_aggregate_surfaces do
+      assert_bug_before_the_aggregate_surfaces(Operations::OrgGraph::MergeUnit) do
         call(Operations::OrgGraph::MergeUnit, unit_id: @org[:payments], into_unit_id: @org[:platform])
       end
     end
@@ -235,14 +246,30 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
       assert_equal 4, ActsAsTenant.with_tenant(@tenant) { OrgUnit.count }
     end
 
+    should "refuse an owner who can't add units beside theirs before saying what sits beneath it" do
+      assert_refused_before("Payments") do
+        call(Operations::OrgGraph::SplitUnit, as: @owner, unit_id: @org[:checkout], successor_names: %w[Core Edge])
+      end
+      assert_refused_before("Payments") do
+        call(Operations::OrgGraph::SplitUnit, as: @stranger, unit_id: @org[:checkout], successor_names: %w[Core Edge])
+      end
+      assert_not unit(@org[:checkout]).retired?
+    end
+
     should "refuse with the aggregate's guard and let a bug surface as itself" do
       assert_guards_refuse_and_bugs_surface do
         call(Operations::OrgGraph::SplitUnit, unit_id: @org[:platform], successor_names: %w[Core Edge])
       end
     end
 
+    should "refuse with the aggregate's guard and let a bug surface as itself when creating a successor" do
+      assert_guards_refuse_and_bugs_surface(from: :create_unit) do
+        call(Operations::OrgGraph::SplitUnit, unit_id: @org[:platform], successor_names: %w[Core Edge])
+      end
+    end
+
     should "let a RuntimeError raised before the aggregate surface as itself" do
-      assert_bug_before_the_aggregate_surfaces do
+      assert_bug_before_the_aggregate_surfaces(Operations::OrgGraph::SplitUnit) do
         call(Operations::OrgGraph::SplitUnit, unit_id: @org[:platform], successor_names: %w[Core Edge])
       end
     end

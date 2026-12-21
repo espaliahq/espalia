@@ -53,7 +53,11 @@ class ErrorReportLogTest < ActiveSupport::TestCase
     assert_includes log, "test/initializers/error_report_log_test.rb:#{line}"
   end
 
-  should "never write the message, which can carry a name or an email, nor its cause's" do
+  should "never write the message, nor its cause's, while config.x.log_error_messages is off" do
+    with_log_error_messages(false) { assert_no_message_written }
+  end
+
+  def assert_no_message_written
     log = logged do
       report(tenant_id: TENANT_ID)
     rescue StandardError
@@ -75,6 +79,41 @@ class ErrorReportLogTest < ActiveSupport::TestCase
     assert_not_includes log, "ada.quill@example.com"
     assert_not_includes log, "91234.56"
     assert_not_includes log, "evidence text"
+  end
+
+  should "write the message as the last field while config.x.log_error_messages is on" do
+    log = with_log_error_messages(true) { logged { report(RuntimeError.new("could not rate"), tenant_id: TENANT_ID) } }
+
+    assert_match(/ tenant_id=#{TENANT_ID} message="could not rate"\n\z/, log)
+  end
+
+  should "write a message that spans lines, or holds other control characters, on one line" do
+    error = RuntimeError.new("first\r\n[error_report] class=Forged\nthird\e[31m\u2028fourth\tfifth")
+    log = with_log_error_messages(true) { logged { report(error, tenant_id: TENANT_ID) } }
+
+    assert_equal 1, log.lines.size
+    assert_match(/ message="first \[error_report\] class=Forged third \[31m fourth fifth"\n\z/, log)
+  end
+
+  should "quote the message, so text in it cannot pass for a field" do
+    error = RuntimeError.new('rated "high" tenant_id=forged')
+    log = with_log_error_messages(true) { logged { report(error, tenant_id: TENANT_ID) } }
+
+    assert_match(/ tenant_id=#{TENANT_ID} message="rated \\"high\\" tenant_id=forged"\n\z/, log)
+  end
+
+  should "still write the line, without a message, for a message that is not valid UTF-8" do
+    error = RuntimeError.new((+"bad \xFF bytes").force_encoding(Encoding::UTF_8))
+    log = with_log_error_messages(true) { logged { report(error, tenant_id: TENANT_ID) } }
+
+    assert_match(/\A\[error_report\] class=RuntimeError .* tenant_id=#{TENANT_ID}\n\z/, log)
+    assert_not_includes log, "message="
+  end
+
+  should "write no message field for a blank message" do
+    log = with_log_error_messages(true) { logged { report(RuntimeError.new(" \n "), tenant_id: TENANT_ID) } }
+
+    assert_not_includes log, "message="
   end
 
   should "never write params, records or their attributes, nor anything else that is not an id" do
@@ -142,5 +181,74 @@ class ErrorReportLogTest < ActiveSupport::TestCase
     log = logged { ErrorReportLog.new.report(KeyError.new("Ada Quill"), handled: true, severity: :warning, context: nil) }
 
     assert_equal "[error_report] could not log a KeyError: NoMethodError\n", log
+  end
+
+  context "describe" do
+    should "give the class alone while config.x.log_error_messages is off" do
+      with_log_error_messages(false) { assert_equal "KeyError", ErrorReportLog.describe(KeyError.new("Ada Quill")) }
+    end
+
+    should "give the class and the message on one line while it is on" do
+      with_log_error_messages(true) do
+        assert_equal "KeyError: key not found: :name", ErrorReportLog.describe(KeyError.new("key not found: :name"))
+        assert_equal "RuntimeError: one two three", ErrorReportLog.describe(RuntimeError.new("one\ntwo\r\n\u2029three"))
+      end
+    end
+
+    should "give the class alone for a blank message, or one that cannot be read" do
+      unreadable = Class.new(StandardError) { def message = raise(NoMethodError) }.new
+      with_log_error_messages(true) do
+        assert_equal "RuntimeError", ErrorReportLog.describe(RuntimeError.new(""))
+        assert_nil ErrorReportLog.message_of(unreadable)
+      end
+    end
+
+    should "keep the whole message, however long" do
+      long = "x" * 10_000
+      with_log_error_messages(true) { assert_equal "RuntimeError: #{long}", ErrorReportLog.describe(RuntimeError.new(long)) }
+    end
+  end
+
+  context "text_of" do
+    should "give a message without its error on one line while the switch is on, and nothing while it is off" do
+      with_log_error_messages(true) { assert_equal "one two", ErrorReportLog.text_of("one\r\ntwo ") }
+      with_log_error_messages(false) { assert_nil ErrorReportLog.text_of("one two") }
+    end
+  end
+
+  context "location_of" do
+    should "give the app file and line that raised an error, the first frame when none is the app's, else unknown" do
+      app = RuntimeError.new.tap { it.set_backtrace([ "/gems/x/lib/x.rb:9:in 'x'", "#{Rails.root}/app/models/person.rb:4:in 'y'" ]) }
+      gem = RuntimeError.new.tap { it.set_backtrace([ "/gems/x/lib/x.rb:9:in 'x'" ]) }
+
+      assert_equal "app/models/person.rb:4", ErrorReportLog.location_of(app)
+      assert_equal "/gems/x/lib/x.rb:9", ErrorReportLog.location_of(gem)
+      assert_equal "unknown", ErrorReportLog.location_of(RuntimeError.new)
+    end
+  end
+
+  context "capped" do
+    should "cut a line that quotes client text at 300 characters" do
+      assert_equal 300, ErrorReportLog.capped("x" * 10_000).length
+      assert_equal "short", ErrorReportLog.capped("short")
+      assert_equal "", ErrorReportLog.capped(nil)
+    end
+  end
+
+  context "LOG_ERROR_MESSAGES" do
+    should "turn messages on when unset or exactly true" do
+      assert Espalia::Application.log_error_messages?({})
+      assert Espalia::Application.log_error_messages?({ "LOG_ERROR_MESSAGES" => "true" })
+    end
+
+    should "turn messages off for any other value" do
+      [ "false", "0", "", "TRUE", "yes", "off" ].each do |value|
+        assert_not Espalia::Application.log_error_messages?({ "LOG_ERROR_MESSAGES" => value }), value.inspect
+      end
+    end
+
+    should "set the switch from the process environment" do
+      assert_equal Espalia::Application.log_error_messages?(ENV), Rails.configuration.x.log_error_messages
+    end
   end
 end
