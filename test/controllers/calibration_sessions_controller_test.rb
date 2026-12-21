@@ -104,7 +104,7 @@ class CalibrationSessionsControllerTest < ActionDispatch::IntegrationTest
       get calibration_session_path(session_record)
       assert_select "button[aria-label='Remove #{Person::FORMER_MEMBER} from the population']"
       page = Nokogiri::HTML(response.body)
-      page.css("input[name='authenticity_token'], meta[name^='csrf-']").each(&:remove)
+      page.css("input[name='authenticity_token'], meta[name^='csrf-'], [signed-stream-name]").each(&:remove)
       assert_no_match(/Ivy/, page.to_html)
 
       store = Rails.configuration.event_store
