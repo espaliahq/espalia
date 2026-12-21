@@ -76,7 +76,7 @@ class HrisSyncIssue < ApplicationRecord
   # Reported to the error tracker, handled, when a tenant is first found with
   # no admitted admin. It carries no one's name; the report adds the tenant id.
   class NoAdmin < StandardError
-    def initialize(message = "the tenant has members and no admitted admin") = super
+    def initialize(message = "the tenant has admitted members and no admitted admin") = super
   end
 
   # Checks for a tenant with no admitted admin ({.record_no_admin}), then for
@@ -93,9 +93,10 @@ class HrisSyncIssue < ApplicationRecord
     check_one_admin(today:)
   end
 
-  # Records the day the tenant came to have members and no admitted admin, or
-  # clears that once an admitted admin exists again. It reports only when it
-  # first records, so a state that lasts across syncs is reported once.
+  # Records the day the tenant came to have admitted members and no admitted admin,
+  # or clears that once an admitted admin exists again or no admitted member is
+  # left. It reports only when it first records, so a state that lasts across
+  # syncs is reported once.
   #
   # It reads state alone, never what the caller just changed, under the grants
   # lock a role change writes under ({.hold_grants}), so the last of the two to
@@ -109,7 +110,7 @@ class HrisSyncIssue < ApplicationRecord
     transaction(requires_new: true) do
       hold_grants
       today ||= tenant.today
-      if TenantUser.exists? && !TenantUser.admitted_admins.exists?
+      if TenantUser.admitted.exists? && !TenantUser.admitted_admins.exists?
         issue = create_or_find_by!(kind: "no_admin") do
           it.assign_attributes(provider: "espalia", first_seen_on: today, last_seen_on: today)
         end

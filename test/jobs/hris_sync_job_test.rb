@@ -79,10 +79,11 @@ class HrisSyncJobTest < ActiveSupport::TestCase
       end
     end
 
-    should "report a tenant left with no admitted admin once, by tenant id, and not again on the next sync" do
+    should "report a tenant left with a member and no admitted admin once, by tenant id, and not again on the next sync" do
       tenant = create(:tenant, :with_hibob_config)
       ActsAsTenant.with_tenant(tenant) do
         create(:tenant_user, tenant:, role: :admin, person: create(:person, tenant:, status: "inactive"))
+        create(:tenant_user, tenant:, person: create(:person, tenant:))
       end
       adapter = Struct.new(:sync_people).new({ created: 0, updated: 0, deactivated: 0, errors: [] })
       reported = []

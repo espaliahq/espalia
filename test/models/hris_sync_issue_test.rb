@@ -103,6 +103,37 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       end
     end
 
+    should "clear a standing issue once every member has left, as for a tenant with no members" do
+      @admin.person.update!(status: "inactive")
+      HrisSyncIssue.check_no_admin
+      assert HrisSyncIssue.exists?(kind: "no_admin")
+
+      Person.update_all(status: "inactive")
+      TenantUser.unscoped.create!(tenant: @tenant, role: :member, user: nil, forgotten_at: Time.current)
+      HrisSyncIssue.check_no_admin
+
+      assert_not TenantUser.admitted.exists?
+      assert_not HrisSyncIssue.exists?(kind: "no_admin")
+    end
+
+    should "record once for a lone admitted member with no admin, person or not, and clear when the membership ends" do
+      ActsAsTenant.with_tenant(create(:tenant)) do
+        member = create(:tenant_user, tenant: ActsAsTenant.current_tenant)
+        reported = []
+
+        Rails.error.stub(:report, ->(error, **) { reported << error }) do
+          HrisSyncIssue.check_no_admin
+          HrisSyncIssue.check_no_admin
+        end
+        assert_equal 1, HrisSyncIssue.where(kind: "no_admin").count
+        assert_instance_of HrisSyncIssue::NoAdmin, reported.sole
+
+        member.destroy!
+        HrisSyncIssue.check_no_admin
+        assert_not HrisSyncIssue.exists?(kind: "no_admin")
+      end
+    end
+
     # The only admin membership with no login is a forgotten one: the table refuses any other.
     should "count admins as a marked leaving does, an admin membership with no login included" do
       TenantUser.unscoped.create!(tenant: @tenant, role: :admin, user: nil, forgotten_at: Time.current)
@@ -286,7 +317,10 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
 
     should "still check for a sole admin when the no-admin check fails" do
       reported = []
-      TenantUser.stub(:exists?, ->(*) { raise "no-admin read failed" }) do
+      admitted = TenantUser.method(:admitted)
+      reads = 0
+      first_read_fails = -> { (reads += 1) == 1 ? raise("no-admin read failed") : admitted.call }
+      TenantUser.stub(:admitted, first_read_fails) do
         Rails.error.stub(:report, ->(error, **) { reported << error.message }) do
           HrisSyncIssue.check_no_admin
         end

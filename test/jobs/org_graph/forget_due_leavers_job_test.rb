@@ -59,10 +59,11 @@ class OrgGraph::ForgetDueLeaversJobTest < ActiveJob::TestCase
     assert_equal({ tenant_id: tenant.id, held_back: 1, job: OrgGraph::ForgetDueLeaversJob.name }, options[:context])
   end
 
-  should "record a tenant whose only admin has left as having no admitted admin" do
+  should "record a tenant whose only admin has left, while a member remains, as having no admitted admin" do
     tenant, leaver = tenant_with_leaver(scheduled: true)
     ActsAsTenant.with_tenant(tenant) do
       create(:tenant_user, tenant:, role: :admin, person: create(:person, tenant:, status: "inactive"))
+      create(:tenant_user, tenant:, person: create(:person, tenant:))
       leaver.update!(status: "inactive")
     end
 
