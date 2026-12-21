@@ -1032,8 +1032,12 @@ screen (6.9, below) hosts them.
 editor reach it, and the Units view links to it. An editor sees it in the app's own layout,
 with the unit types and freshness only: they add, arrange and remove types and set the
 staleness threshold, but see no Sources panel, field picker, handover, forgetting or editors
-([#781](https://github.com/espaliahq/espalia/issues/781)). Where an admin would choose a type's
-source, the editor is told so. Each panel writes through the
+([#781](https://github.com/espaliahq/espalia/issues/781)). On each type whose source an admin
+would choose, the editor reads "A tenant admin chooses where this type is read from." That is
+an empty type while an HRIS is connected (the admin picks its field), an empty type an HRIS
+supplies (the admin hands it back), and a type holding units that an HRIS supplies or could
+take over (the admin hands it over or back)
+([#804](https://github.com/espaliahq/espalia/issues/804)). Each panel writes through the
 Operations above, so the screen and MCP share one implementation.
 
 - **Where each fact comes from.** Each fact's provider, and, for a fact the HRIS supplies,
