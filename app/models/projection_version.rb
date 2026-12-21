@@ -462,9 +462,9 @@ class ProjectionVersion < ApplicationRecord
   def self.let_go_at_checkin(adapter)
     locks = session_locks(adapter)
     locked, running = locks.change { [ it.doomed || it.held.positive?, it.running.positive? ] }
-    return unless locked
     # Another thread can take it from the pool while the hold runs: #934.
     return report_checked_in_mid_hold(adapter, "a hold") if running
+    return unless locked
     # Closing it would roll back work its caller will go on to commit.
     return report_checked_in_mid_hold(adapter, "a transaction") if adapter.transaction_open?
 

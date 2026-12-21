@@ -518,6 +518,24 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       end
     end
 
+    should "report a connection that goes back to the pool while a hold runs inside a transaction, and keep it open" do
+      stream = "tenant-t/PersonDev-#{SecureRandom.uuid}"
+
+      reports = capture_error_reports(ProjectionVersion::CheckedInMidHold) do
+        ActiveRecord::Base.transaction do
+          ProjectionVersion.writing_stream(stream, what: "Someone's facts") do
+            ActiveRecord::Base.connection_pool.release_connection
+
+            assert ActiveRecord::Base.connection.transaction_open?, "closing the connection rolled the transaction back"
+          end
+        end
+      end
+
+      assert_equal 1, reports.size
+      assert @connection.active?
+      assert free?(ProjectionVersion.stream_lock_key(stream))
+    end
+
     should "keep a connection that holds no lock open as it goes back to the pool" do
       ProjectionVersion.unless_rebuilding("some/projection") { }
       ActiveRecord::Base.connection_pool.release_connection
