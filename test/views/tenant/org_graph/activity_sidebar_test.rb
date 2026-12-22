@@ -111,6 +111,22 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     assert_equal "Change it all back", group.at_css("form").text.strip
   end
 
+  should "offer to change back a lone change once its change back was itself changed back" do
+    as_tenant do
+      handler(cause_id: "request-3").set_membership(@org[:ezra].id, @org[:platform], provider: "espalia", effective_on: "2026-02-01")
+      entry = OrgUnitActivity.find_by!(cause_id: "request-3")
+      OrgGraph::ChangeBackHandler.new(actor: OrgGraph::Authorization::SYSTEM).change_back(entry)
+      OrgGraph::ChangeBackHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                 .change_back(OrgUnitActivity.find_by!(changes_back_id: entry.event_id))
+    end
+
+    group = render_sidebar(@org[:platform]).at_css("li#activity-request-3")
+
+    assert_not_includes group.text, "Changed back"
+    form = group.at_css("form")
+    assert_equal [ "request-3", "Change it back" ], [ form.at_css("input[name='cause_id']")["value"], form.text.strip ]
+  end
+
   should "show a plan reference, and mark a change already changed back" do
     entry = as_tenant do
       handler.set_membership(@org[:ezra].id, @org[:platform], provider: "espalia", effective_on: "2026-02-01",
