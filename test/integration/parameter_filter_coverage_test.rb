@@ -12,29 +12,31 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
   UNREAD = "unread "
 
   # Reviewed: ids, enums, numbers, flags, dates, settings and form wrappers whose own fields are walked separately.
-  # None carries a name or text a person wrote.
+  # None carries a name or text a person wrote. held_version and confirm_held_version are a keyed hash
+  # (HrisSyncIssue#held_version) that names no one and can't be turned back into ids.
   NOT_FREE_TEXT = %w[
     activity activity_page ai_model aligned_from aligned_to all allocation applies_from approved_on archive archived
     as_level as_role assessment_cycle back base_on base_url basis before behavioural_expectation binding budget_lines by
     calibration_session calls calls_field capability capability_category card category cells challenge changes choice
     clarification clear cohort_person collaborator color_scheme colour_scheme compare compare_level comparisons confirm
-    confirm_count confirm_memberships_ended confirm_units_retired copied_from count currency current custom_domain
-    custom_theme cycle_type dark date deficit_threshold delegation direction due_at effective_on effort enabled
-    ends_on enrollment entity_type entry error evidence evidence_request evidence_type exchange_rates expires_at
-    export_kinds external_reference facet fact feedback_exchange field fields fingerprint focus font_family frame
-    framework framework_role_code frequency fresh from_currency from_level_ordinal fte funding give group
-    hris_connection hris_title_mapping illustration import_kinds include_withdrawn inline inputs intent is_entry items
-    key kind known_on layout leaves_on left_on level_ordinal levels light limit link_valences loaded map_scenario
-    mapping_type mastery_threshold meeting_expectation_threshold migration_mappings min_group_size mode model month move
-    new_ordering no_end notification_preferences on ordinal org_unit origin original outcome overperformance_cap page
-    panel parts pay_bands period person person_action person_level perspective pins pivot place placement plan
-    planned_end_at planning_rules plans position primary_cell provider rater rating reach redirect_uris
-    reference_currency relation removed_page reorder retention return_to returned_on role_family roles rule scenario
-    scenarios scheme scope scope_type settings settlement share shown sidebar since snapshot_every_months stage
-    staleness_days start starts_on state status step suggestion suggestions suggestions_enabled sync_enabled system tab
-    target target_entity_type target_start team_compare team_level team_people team_ratings team_role tenant tenant_slug
-    tenant_user theme time_zone to_currency top track type underperforming_threshold unit until valence version view
-    wall_level wall_rater wall_valence was_top weight zoom
+    confirm_count confirm_first_seen_on confirm_held_version confirm_memberships_ended confirm_units_retired copied_from
+    count currency current custom_domain custom_theme cycle_type dark date deficit_threshold delegation direction due_at
+    effective_on effort employed enabled ends_on enrollment entity_type entry error evidence evidence_request
+    evidence_type exchange_rates expires_at export_kinds external_reference facet fact feedback_exchange field fields
+    fingerprint first_seen_on focus font_family frame framework framework_role_code frequency fresh from_currency
+    from_level_ordinal fte funding give group held_version hris_connection hris_leavings_confirmation hris_title_mapping
+    illustration import_kinds inactive include_withdrawn inline inputs intent is_entry items key kind known_on layout
+    leaves_on left_on level_ordinal levels light limit link_valences loaded map_scenario mapping_type mastery_threshold
+    meeting_expectation_threshold migration_mappings min_group_size missing mode model month move new_ordering no_end
+    notification_preferences on ordinal org_unit origin original outcome overperformance_cap page panel parts pay_bands
+    period person person_action person_level perspective pins pivot place placement plan planned_end_at planning_rules
+    plans position primary_cell provider rater rating reach redirect_uris reference_currency relation removed_page
+    reorder retention return_to returned_on role_family roles rule scenario scenarios scheme scope scope_type settings
+    settlement share shown sidebar since snapshot_every_months stage staleness_days start starts_on state status step
+    suggestion suggestions suggestions_enabled sync_enabled system tab target target_entity_type target_start
+    team_compare team_level team_people team_ratings team_role tenant tenant_slug tenant_user theme time_zone
+    to_currency top track type underperforming_threshold unit until valence version view wall_level wall_rater
+    wall_valence was_top weight would_leave zoom
   ].to_set.freeze
 
   # Reads the keys named in params[:key], .expect, .permit, .require, .fetch, .dig, .slice and the like on params, the

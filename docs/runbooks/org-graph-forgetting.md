@@ -75,6 +75,8 @@ The schedule ships off for every tenant. `OrgGraph::ForgetDueLeaversJob` runs da
 
 `tenants_disable_scheduled_forgetting` turns it off. A run already going stops before the next person, and anyone already forgotten stays forgotten. A run also reads the retention period afresh for each person, so lengthening it spares anyone it no longer covers. Shortening it, or moving it from never to a number of years, turns the schedule off, since the count it was turned on with no longer holds. Run the dry run again and turn it back on.
 
+A deploy that changes which day forgetting counts from should finish on every worker before a scheduled forgetting run, and such a release is not rolled back with scheduled forgetting on.
+
 ### Where the settings live
 
 The period and the schedule are events on the tenant's `TenantSettings` stream, projected to `tenant_retention_settings`, and that row is all a run reads. A tenant with no row reads as seven years, off. The panel shows who turned the schedule on and when, and "a former member" once that admin is forgotten too.
