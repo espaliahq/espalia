@@ -857,7 +857,6 @@ class OrgGraph::PersonAggregate
         @returns -= withdrawn
       end
       if event_class == OrgGraph::Events::PersonReturned
-        # A return that follows a return replaces it.
         @returns.pop if replaces_return
         @returns << [ event.data[:effective_on], @left_on ]
         @withdrawn_from = nil
