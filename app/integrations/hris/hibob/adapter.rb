@@ -647,7 +647,9 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         result[:org_graph_events] += write_confirmed_leaving(person.id) do
           handler.sync_person(person.id, provider: provider_name, effective_on: today,
             employment_status: org_graph_status(row[:status], row[:started_on], today),
-            started_on: row[:started_on], left_on: row[:terminated_on], withheld: withheld_facts, **facts)
+            started_on: row[:started_on], left_on: row[:terminated_on], withheld: withheld_facts, **facts) do |held_left_on|
+            note_leaving_date_held(person, row[:terminated_on], held_left_on)
+          end
         end
       rescue => e
         # A person's error can quote their own dates or FTE, so it is reported without its message.
@@ -655,6 +657,15 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         result[:errors] << { person_id: person.id, error: e.message }
       end
     end
+  end
+
+  # A row the Org Graph now agrees with clears the person's issue; one whose
+  # leaving a return held raises it.
+  def note_leaving_date_held(person, sent, held_left_on)
+    return HrisSyncIssue.clear_leaving_date_held(person.id) unless held_left_on
+
+    HrisSyncIssue.record_leaving_date_held(person_id: person.id, provider: provider_name, hris_left_on: sent.to_date,
+                                           held_left_on:, today: tenant.today)
   end
 
   # The manager fact a row supplies: an explicit null clears it, and a field
