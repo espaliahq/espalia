@@ -154,6 +154,15 @@ class OrgUnitActivity < ApplicationRecord
   end
   private :traced_steps
 
+  def in_force_days
+    @in_force_days ||= [ [ self, true ], *traced_steps ].then do |steps|
+      steps.map { it.first.effective_on }.uniq.sort.map do |day|
+        [ day, steps.select { it.first.effective_on <= day }.max_by { it.first.position }.last ]
+      end
+    end
+  end
+  private :in_force_days
+
   # Each change back in turn: this entry's latest, then that one's, and so on.
   #
   # @return [Array<OrgUnitActivity>]
@@ -169,12 +178,12 @@ class OrgUnitActivity < ApplicationRecord
   # the latest learned of them dated by then decides. Nil once nothing leaves it in force.
   #
   # @return [Date, nil]
-  def in_force_from
-    steps = [ [ self, true ], *traced_steps ]
-    steps.map { it.first.effective_on }.uniq.sort.find do |day|
-      steps.select { it.first.effective_on <= day }.max_by { it.first.position }.last
-    end
-  end
+  def in_force_from = in_force_days.find { |_day, in_force| in_force }&.first
+
+  # Out of force again on some day after it first came back, so one change back can't remove it from every day.
+  #
+  # @return [Boolean]
+  def in_force_twice? = in_force_days.map(&:last).drop_while(&:!).include?(false)
 
   # The event ids of every change back traced to these events, however many steps on.
   #
