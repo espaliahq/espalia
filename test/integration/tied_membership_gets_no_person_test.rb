@@ -45,6 +45,14 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
     assert @moved.admitted_to?(@tenant)
   end
 
+  should "be linked and admitted once someone here is given its login's address" do
+    chosen = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: @moved.email) }
+
+    assert_equal @moved.id, chosen.ensure_user!&.id
+    assert_equal chosen.id, @tied.reload.person_id
+    assert @moved.admitted_to?(@tenant)
+  end
+
   context "an admin on the tenant users screens" do
     setup { sign_in @admin_user }
 
