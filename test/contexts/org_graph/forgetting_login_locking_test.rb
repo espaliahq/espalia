@@ -557,6 +557,10 @@ class OrgGraph::ForgettingLoginLockingTest < ActiveSupport::TestCase
         false
       end
     end
+    notifications = Noticed::Notification.where(recipient_type: "User", recipient_id: users.compact)
+    event_ids = notifications.pluck(:event_id)
+    notifications.delete_all
+    Noticed::Event.where(id: event_ids).or(Noticed::Event.where("params->>'tenant_id' IN (?)", ids)).delete_all
     User.where(id: users.compact).delete_all
     Tenant.where(id: ids).delete_all
   end

@@ -46,6 +46,19 @@ class TenantUserTest < ActiveSupport::TestCase
     end
   end
 
+  context "destroying a membership" do
+    should "tell the admin left behind that they are the only one" do
+      ada, bo = ActsAsTenant.with_tenant(@tenant) do
+        create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant))
+        [ :admin, :admin ].map { create(:tenant_user, tenant: @tenant, role: it, person: create(:person, tenant: @tenant)) }
+      end
+
+      ActsAsTenant.with_tenant(@tenant) { bo.destroy! }
+
+      assert_equal ada.user_id, ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.find_by!(kind: "one_admin").user_id }
+    end
+  end
+
   context ".admitted" do
     # LEAVER_ADDRESS asks only whether a leaver holds a login's address. It
     # can skip asking whether someone admitted holds it too because this index
@@ -233,7 +246,7 @@ class TenantUserTest < ActiveSupport::TestCase
         def failing.record_person(*, **) = raise("HiBob supplies title; change it there")
         reported = []
 
-        Rails.error.stub(:report, ->(error, **) { reported << error.message }) do
+        Rails.error.stub(:report, ->(error, **) { reported << error.message unless error.is_a?(HrisSyncIssue::NoAdmin) }) do
           OrgGraph::CommandHandler.stub(:new, failing) { assert_equal @existing, @tenant_user.ensure_person! }
         end
 
