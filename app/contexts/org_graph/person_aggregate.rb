@@ -37,7 +37,8 @@ class OrgGraph::PersonAggregate
     @person_id = nil
     @employment_status = nil
     @last_status_change = nil
-    @returned_on = nil
+    @returns = []
+    @withdrawn_from = nil
     @started_on = nil
     @left_on = nil
     @left_on_before = nil
@@ -552,7 +553,7 @@ class OrgGraph::PersonAggregate
     left_on = normalize_date(left_on, :left_on)
 
     if employment_status == @employment_status
-      correct_leaving_date(left_on, provider) if left? && left_on && left_on <= today && !before_start?(left_on)
+      correct_leaving_date(left_on, provider) if left? && left_on && left_on <= today && !before_start?(left_on) && !before_return?(left_on)
       return
     end
 
@@ -600,8 +601,16 @@ class OrgGraph::PersonAggregate
   # @return [Date, nil] their latest leaving date, as the stream holds it
   def left_on = @left_on&.then { it.to_date }
 
-  # @return [Date, nil] their latest return date, which no later leaving may precede
-  def returned_on = @returned_on&.then { it.to_date }
+  # @return [Date, nil] their latest return that no later leaving replaced, which no later leaving may precede
+  def returned_on = @returns.last&.first&.then { it.to_date }
+
+  # @return [Date, nil] the leaving that the return their latest leaving
+  #   withdrew had followed. A correction can't go before it, as the
+  #   memberships that leaving ended don't move with the correction.
+  def withdrawn_from = @withdrawn_from&.then { it.to_date }
+
+  # @return [Date, nil] the leaving their latest standing return followed, which a correction can't go before
+  def return_followed = @returns.last&.last&.then { it.to_date }
 
   # @return [Date, nil] the date of their latest leaving or return
   def status_changed_on = @last_status_change&.last&.first&.then { it.to_date }
@@ -697,17 +706,24 @@ class OrgGraph::PersonAggregate
   end
 
   # A sync's leaving, never dated after the sync. Someone employed whose
-  # leaving falls before their start leaves on the sync's date, even before a
-  # start still ahead: a stream written before starts were held to the sync's
-  # date can hold one, and the leaving must still end their access.
+  # leaving falls before their start or their latest return leaves on the
+  # sync's date, even before a start still ahead: a stream written before
+  # starts were held to the sync's date can hold one, and the leaving must
+  # still end their access.
   def leave_on_sync(left_on, provider:, today:)
     start = @started_on if @employment_status == "employed"
-    effective_on = start && left_on < start ? today : [ left_on, today ].min
+    effective_on = (start && left_on < start) || before_return?(left_on) ? today : [ left_on, today ].min
     move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:,
                                               after_start: !(start && start > effective_on))
   end
 
   def before_start?(left_on) = started? && !left_before_held_start? && @started_on && normalize_date(left_on, :left_on) < @started_on
+
+  # A sync's floor is the return itself, or the leaving a withdrawn return had followed:
+  # only a marking may replace a return with the day before it.
+  def before_return?(left_on)
+    (returned_on.present? && left_on.to_date < returned_on) || (withdrawn_from.present? && left_on.to_date < withdrawn_from)
+  end
 
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)
@@ -821,8 +837,15 @@ class OrgGraph::PersonAggregate
       if event_class == OrgGraph::Events::PersonLeft
         @left_on = event.data[:effective_on]
         @leaving_ids << event.event_id
+        # A leaving dated before a return, or the day before it, replaces that return.
+        withdrawn = @returns.select { |on, _| on.to_date > @left_on.to_date }
+        @withdrawn_from = withdrawn.first.last if withdrawn.any?
+        @returns -= withdrawn
       end
-      @returned_on = event.data[:effective_on] if event_class == OrgGraph::Events::PersonReturned
+      if event_class == OrgGraph::Events::PersonReturned
+        @returns << [ event.data[:effective_on], @left_on ]
+        @withdrawn_from = nil
+      end
       @leaving_ends.clear if event_class == OrgGraph::Events::PersonReturned
     end
   end
