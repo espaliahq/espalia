@@ -72,6 +72,44 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
     end
   end
 
+  context "leaving_date_held" do
+    setup { @person = create(:person, tenant: @tenant) }
+
+    should "keep the day it was first seen while the HRIS sends a new early date" do
+      record(hris_left_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1), today: Date.new(2026, 11, 1))
+      record(hris_left_on: Date.new(2026, 8, 20), held_left_on: Date.new(2026, 11, 1), today: Date.new(2026, 11, 8))
+
+      assert_equal [ [ Date.new(2026, 8, 20), Date.new(2026, 11, 1), Date.new(2026, 11, 1), Date.new(2026, 11, 8) ] ],
+        HrisSyncIssue.where(kind: "leaving_date_held").pluck(:hris_left_on, :held_left_on, :first_seen_on, :last_seen_on)
+    end
+
+    should "list only the people not forgotten, and clear one person's row" do
+      other = create(:person, tenant: @tenant)
+      record(hris_left_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1))
+      record(person: other, hris_left_on: Date.new(2026, 4, 30), held_left_on: Date.new(2026, 10, 1))
+      other.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      assert_equal [ @person ], HrisSyncIssue.held_leaving_rows.map(&:person)
+
+      HrisSyncIssue.clear_leaving_date_held(@person.id)
+      assert_equal [ other.id ], HrisSyncIssue.where(kind: "leaving_date_held").pluck(:person_id)
+    end
+
+    should "refuse a row naming no person, a unit or login, or a held date no later than the HRIS's" do
+      row = { tenant_id: @tenant.id, provider: "hibob", kind: "leaving_date_held", first_seen_on: Date.current, last_seen_on: Date.current,
+              person_id: @person.id, hris_left_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1) }
+      [ { person_id: nil }, { unit_id: SecureRandom.uuid_v7 }, { user_id: create(:user).id }, { hris_left_on: nil },
+        { held_left_on: Date.new(2026, 8, 15) } ].each do |change|
+        assert_raises(ActiveRecord::StatementInvalid, change.inspect) do
+          HrisSyncIssue.transaction(requires_new: true) { HrisSyncIssue.insert_all!([ row.merge(change) ]) }
+        end
+      end
+      assert_raises(ActiveRecord::StatementInvalid) do
+        HrisSyncIssue.transaction(requires_new: true) { HrisSyncIssue.insert_all!([ row.merge(kind: "unrecorded_person") ]) }
+      end
+    end
+  end
+
   context ".check_no_admin" do
     setup do
       @admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant))
@@ -652,5 +690,8 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
 
   def replace(*found, today:, keep_levels: false)
     HrisSyncIssue.replace_refused_fields(provider: "hibob", refused: found, today:, keep_levels:)
+  end
+  def record(person: @person, today: Date.current, **dates)
+    HrisSyncIssue.record_leaving_date_held(person_id: person.id, provider: "hibob", today:, **dates)
   end
 end
