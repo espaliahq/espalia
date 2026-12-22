@@ -171,8 +171,8 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     assert_equal "colleague@example.com", @account.email
   end
 
-  # A forgotten membership leaves the login for good, so the default scope's
-  # forgotten_at is the only tenant_users state the forget's
+  # A forgotten membership leaves the login for good, and so does a tie to
+  # someone forgotten or gone: those are the tenant_users states the forget's
   # PersonlessMemberships#member_elsewhere? must honour. A left person bars
   # entry too, but only until they return, so member_elsewhere? counts those
   # memberships. A new column that could bar
@@ -180,7 +180,41 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
   should "find no tenant_users state but forgotten_at that bars entry" do
     assert_equal({ "forgotten_at" => nil }, TenantUser.where(nil).where_values_hash)
     assert_equal %w[created_at forgotten_at id org_graph_editor person_id role slack_user_id
-                    team_planner tenant_id updated_at user_id], TenantUser.column_names.sort
+                    team_planner tenant_id tied_person_id updated_at user_id], TenantUser.column_names.sort
+  end
+
+  context "a login whose other membership is tied to someone" do
+    setup do
+      @other = create(:tenant)
+      @tied_to = ActsAsTenant.with_tenant(@other) { create(:person, tenant: @other, email: "colleague@example.com") }
+      elsewhere = member(@other, @account, person: nil)
+      elsewhere.update_columns(tied_person_id: @tied_to.id)
+      member(@tenant, @account, person: @leaver)
+    end
+
+    should "keep its password while that person has only left" do
+      @tied_to.update_columns(status: "inactive")
+
+      forget_due
+
+      assert @account.reload.valid_password?("old-password-1")
+    end
+
+    should "lose its password once that person is forgotten" do
+      @tied_to.update_columns(name: Person::FORMER_MEMBER, email: nil, status: "inactive", forgotten_at: Time.current)
+
+      forget_due
+
+      assert_not @account.reload.valid_password?("old-password-1")
+    end
+
+    should "lose its password once that person's row is gone" do
+      TenantUser.unscoped.where(tied_person_id: @tied_to.id).update_all(tied_person_id: SecureRandom.uuid_v7)
+
+      forget_due
+
+      assert_not @account.reload.valid_password?("old-password-1")
+    end
   end
 
   should "keep a global admin's password and end only this tenant's MCP access" do

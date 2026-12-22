@@ -116,8 +116,11 @@ class PersonlessMemberships
   end
 
   # Does the login still belong anywhere else, left or not? A login that left
-  # another tenant keeps its password, so it can sign in there on return.
+  # another tenant keeps its password, so it can sign in there on return. A
+  # membership tied to someone forgotten or gone can never return.
   def member_elsewhere?(account)
-    ActsAsTenant.without_tenant { account.tenants_including_left.where.not(id: @tenant.id).exists? }
+    ActsAsTenant.without_tenant do
+      account.tenant_users.where.not(tenant_id: @tenant.id).where.not(Arel.sql(TenantUser::TIED_FOR_GOOD)).exists?
+    end
   end
 end

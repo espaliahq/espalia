@@ -51,6 +51,11 @@ class TenantUser < ApplicationRecord
       where(person_id: nil, tied_person_id: person_ids).pluck(:tied_person_id, :id)
   end
 
+  TIED_FOR_GOOD = <<~SQL.squish.freeze
+    tenant_users.person_id IS NULL AND tenant_users.tied_person_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM people tied WHERE tied.id = tenant_users.tied_person_id AND tied.forgotten_at IS NULL)
+  SQL
+
   TIED_TO_UNADMITTED = <<~SQL.squish.freeze
     tenant_users.tied_person_id IS NOT NULL AND NOT EXISTS (
       SELECT 1 FROM people tied WHERE tied.id = tenant_users.tied_person_id
