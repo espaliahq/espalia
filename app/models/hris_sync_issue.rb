@@ -41,7 +41,8 @@
 #   ({OrgGraph::PersonAggregate#leaving_held_from}). It names the person by
 #   id, the date the HRIS sent and the date the Org Graph holds, one row per
 #   person. It stands until a sync that returns the person finds the two
-#   agree, through syncs that stop returning them.
+#   agree, through syncs that stop returning them, and goes when they are
+#   forgotten or the HRIS is disconnected.
 # Nothing projects these rows.
 #
 class HrisSyncIssue < ApplicationRecord
@@ -438,10 +439,23 @@ class HrisSyncIssue < ApplicationRecord
     issue.update!(provider:, hris_left_on:, held_left_on:, last_seen_on: today)
   end
 
-  # @param person_id [String] a person whose leaving the HRIS and the Org Graph now agree on
+  # @param person_id [String] a person whose leaving the HRIS and the Org
+  #   Graph now agree on, or who is being forgotten
   # @return [void]
   def self.clear_leaving_date_held(person_id)
     where(kind: "leaving_date_held", person_id:).delete_all
+  end
+
+  # Clears the issues that speak for the HRIS connected until now: the hold
+  # on its leavings, and each leaving date it sent.
+  #
+  # @return [void]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.clear_held_by_hris
+    transaction do
+      clear_leavings_held
+      where(tenant: Tenant.current!, kind: "leaving_date_held").delete_all
+    end
   end
 
   # The refused_field issues, each with its setting's name.
