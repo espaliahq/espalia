@@ -404,6 +404,18 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_equal Date.new(2026, 4, 15), returned_on(@ada)
     end
 
+    should "hold a pending hire employed from a return dated before their record, as the person holds" do
+      record(@ada, employment_status: "pending")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-02-10")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-01-20")
+      end
+
+      assert_equal [ [ "2026-01-20", nil, "employed" ] ], statuses(@ada)
+      assert_not as_tenant { OrgGraph::Repository.new.load_person(@ada.id) }.left?
+      assert_folds_as_projected(@ada)
+    end
+
     should "never bring back a replaced return when a leaving drops the return that replaced it, in either order" do
       standing = {}
       [ %w[2026-08-01 2026-09-01], %w[2026-09-01 2026-08-01] ].each do |first, second|
