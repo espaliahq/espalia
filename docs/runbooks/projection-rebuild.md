@@ -178,15 +178,9 @@ Every count should be 0. If one isn't, run `bin/rails events:reconcile`: it reco
 
 **The release after a4b** ([#583](https://github.com/espaliahq/espalia/issues/583)) stops the models ignoring `updated_by_id`. Deploy a4b first and confirm its migration ran; do not skip to this release. A deployment that jumps from before a4b straight to it can have the migration refuse while its worker goes live without the ignore, which is the hazard the ignore was kept for.
 
-#### Recorded: `org_graph/history` folds a corrected return ([#856](https://github.com/espaliahq/espalia/issues/856)), with no bump
+#### Recorded: `org_graph/history` v4 (a corrected return replaces the one before it, [#856](https://github.com/espaliahq/espalia/issues/856))
 
-No `CODE_VERSION` bump and no `REBUILD_ON_DEPLOY`. History now writes different rows for two shapes: two returns in a row, where the later one replaces the earlier, and a return dated before the person's pending record, which holds them employed from the return. Both shapes need a `PersonReturned`, so count those first. The count reads and writes nothing else:
-
-```
-bin/rails runner 'puts Rails.configuration.event_store.read.of_type(OrgGraph::Events::PersonReturned).count'
-```
-
-Zero means nothing to do. Otherwise rebuild `org_graph/history` once after the release is serving, in a quiet window: `bin/rails "events:projections:rebuild[org_graph/history]"`.
+Path A: `REBUILD_ON_DEPLOY=org_graph/history`, removed once the deploy is live. History writes different rows for two shapes: two returns in a row, where the later one replaces the earlier, and a return dated before the person's pending record, which holds them employed from the return. Both shapes need a `PersonReturned`, and every stream without one rebuilds to the rows it holds now. While it runs, the unit type and structure changes in [Writes that refuse during a rebuild](#writes-that-refuse-during-a-rebuild) refuse, and History's readers see a half-built timeline.
 
 #### Recorded: suggestions stop the catch-up ([#539](https://github.com/espaliahq/espalia/issues/539) c5), with no bump
 

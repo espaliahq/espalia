@@ -30,7 +30,7 @@ class OrgGraph::Projections::History
   # Bump when `reset!` or any handler would write different state from the
   # same event payload than before. Version 3 takes a return dated before a
   # leaving takes effect as cancelling it.
-  CODE_VERSION = 3
+  CODE_VERSION = 4
 
   # The events a person's employment status folds from.
   STATUS_EVENTS = [ OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonLeft,
