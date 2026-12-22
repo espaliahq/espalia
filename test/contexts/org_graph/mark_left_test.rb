@@ -444,7 +444,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal Date.current - 5, person.left_on
     end
 
-    should "let a leaving move back to the leaving before a return a marking withdrew, and no further, each marking in activity" do
+    should "let a leaving move back to the leaving before a return a marking withdrew, that day included, and no further, each marking in activity" do
       start_ada_on(Date.current - 60)
       mark_left(:ada, on: Date.current - 10)
       mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 4)
@@ -457,8 +457,10 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
       assert_nil person.returned_on
       assert_equal Date.current - 8, person.left_on
+      mark_left(:ada, on: Date.current - 10)
+      assert_equal Date.current - 10, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on, "the floor day itself is accepted"
       markings = status_events(:ada)
-      assert_equal 4, markings.size
+      assert_equal 5, markings.size
       in_tenant do
         markings.each do |event|
           assert_equal @admin.person.id, OrgUnitActivity.find_by!(event_id: event.event_id, unit_id: nil).actor_id
