@@ -20,7 +20,13 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
 
   def empty_member_list = OrgGraph::Projections::Members.reset!(tenant: @tenant)
 
-  def sync(on, status, **dates) = @handler.sync_person(@person_id, provider: "hibob", effective_on: on, employment_status: status, **dates)
+  def sync(on, status, **dates, &) = @handler.sync_person(@person_id, provider: "hibob", effective_on: on, employment_status: status, **dates, &)
+
+  def held(on, status, **dates)
+    answer = :not_yielded
+    sync(on, status, **dates) { answer = it }
+    answer
+  end
 
   def dated_events = stream_events.map { [ it.class, it.data[:effective_on] ] }
 
@@ -279,6 +285,39 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_raises(RuntimeError, match: /forgotten/) do
         @handler.sync_person(@person_id, **PROVENANCE, employment_status: "left", left_on: "2026-09-01")
       end
+    end
+  end
+
+  context "#sync_person, holding a leaving to the latest return" do
+    setup do
+      @handler.record_person(@person_id, provider: "hibob", effective_on: "2025-06-01", employment_status: "employed", started_on: "2025-06-01")
+      sync("2026-04-30", "left", left_on: "2026-04-30")
+      sync("2026-09-01", "employed")
+    end
+
+    should "answer with the sync's own day for a leaving HiBob dates before the return, the day before it included" do
+      assert_equal Date.new(2026, 11, 1), held("2026-11-01", "left", left_on: "2026-08-15")
+      assert_equal Date.new(2026, 11, 1), held("2026-11-08", "left", left_on: "2026-08-31")
+    end
+
+    should "answer with the leaving it keeps when HiBob corrects it to before the return, and nothing once they agree" do
+      assert_nil held("2026-11-01", "left", left_on: "2026-10-31")
+      assert_equal Date.new(2026, 10, 31), held("2026-11-05", "left", left_on: "2026-08-15")
+      assert_nil held("2026-11-06", "left", left_on: "2026-10-20")
+      assert_equal Date.new(2026, 10, 20), OrgGraph::Repository.new.load_person(@person_id).left_on
+    end
+
+    should "answer nothing for someone employed, a leaving with no date, or one still to come" do
+      assert_nil held("2026-11-01", "employed")
+      assert_nil held("2026-11-01", "left", left_on: "2026-12-15")
+      assert_nil held("2026-11-02", "left")
+    end
+
+    should "hold a correction to before the leaving a withdrawn return had followed" do
+      @handler.leave(@person_id, provider: "hibob", effective_on: "2026-08-31")
+
+      assert_equal Date.new(2026, 8, 31), held("2026-11-05", "left", left_on: "2026-04-15")
+      assert_nil held("2026-11-06", "left", left_on: "2026-04-30")
     end
   end
 
