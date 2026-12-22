@@ -95,6 +95,22 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     assert_includes group.text, "This changes it back in all 2 units it touched."
   end
 
+  should "offer to change a request back whole once its part changed back alone was restored" do
+    as_tenant do
+      handler(cause_id: "request-2").move_membership(@org[:cyril].id, @org[:checkout], @org[:platform],
+                                                     effective_on: "2026-02-01")
+      move = OrgUnitActivity.find_by!(cause_id: "request-2", unit_id: @org[:platform])
+      OrgGraph::ChangeBackHandler.new(actor: OrgGraph::Authorization::SYSTEM).change_back(move)
+      OrgGraph::ChangeBackHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                 .change_back(OrgUnitActivity.find_by!(changes_back_id: move.event_id, unit_id: @org[:platform]))
+    end
+
+    group = render_sidebar(@org[:platform]).at_css("li#activity-request-2")
+
+    assert_not_includes group.text, "Changed back"
+    assert_equal "Change it all back", group.at_css("form").text.strip
+  end
+
   should "show a plan reference, and mark a change already changed back" do
     entry = as_tenant do
       handler.set_membership(@org[:ezra].id, @org[:platform], provider: "espalia", effective_on: "2026-02-01",
