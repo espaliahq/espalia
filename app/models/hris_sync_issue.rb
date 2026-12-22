@@ -142,7 +142,8 @@ class HrisSyncIssue < ApplicationRecord
   # longer stands. Only the check whose insert wins the tenant's one_admin
   # index, or that finds the row naming another login, tells that admin,
   # after its transaction commits. The row clears when a second admin appears
-  # or no other member is left, so the admin is told each time it becomes true.
+  # or no other member is left, so the admin is sent one notice each time it
+  # becomes true. A failed send is reported and not retried.
   #
   # Like {.record_no_admin}, it reads state under the grants lock and never
   # fails a caller inside a tenant.
