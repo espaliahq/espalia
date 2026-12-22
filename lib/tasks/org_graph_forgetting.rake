@@ -7,9 +7,13 @@ namespace :org_graph do
     task :dry_run, %i[tenant_id] => :environment do |_task, args|
       tenant = Tenant.find(args.fetch(:tenant_id))
       OrgGraph::Forgetting.key!
-      report = OrgGraph::Forgetting.new(tenant).dry_run
+      report = OrgGraph::Forgetting.new(tenant).dry_run(moved_earlier: true)
       puts "[#{tenant.id}] #{report.count} due: #{report.person_ids.join(", ")}"
       puts "[#{tenant.id}] #{report.held_back} held back: they hold the only admin account" if report.held_back.positive?
+      puts "[#{tenant.id}] moved leaving dates can't be checked while History is rebuilt" if report.moved_earlier.nil?
+      Array(report.moved_earlier).each do |moved|
+        puts "[#{tenant.id}] #{moved[:person_id]} left #{moved[:left_on]}, moved earlier in Espalia from #{moved[:moved_from]}"
+      end
     end
 
     desc "Forget one leaver at a tenant admin's request. BEFORE_DUE=1 forgets a leaver whose period hasn't ended."

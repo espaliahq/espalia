@@ -11,7 +11,9 @@
 # run's last pass succeeds; a run that fails partway
 # leaves it pending, with the attempt on the row. Anything else settles it:
 # voided when no run set out to apply it, attempted when one did and didn't
-# finish, so some or all of its leavings may have been written. Rows are kept:
+# finish, so some or all of its leavings may have been written. A voided row
+# says why ({VOID_REASONS}): the app voids one only as its hold changes or
+# clears, and an operator's console sweep marks its own. Rows are kept:
 # they answer who let leavings through, and which run wrote them.
 # Forgetting a person erases nothing here: confirmed_by_user_id stays, and a
 # reader names a confirmer with no membership left {Person::FORMER_MEMBER},
@@ -25,6 +27,8 @@ class HrisLeavingsConfirmation < ApplicationRecord
   belongs_to :tenant
 
   OUTCOMES = %w[pending applied attempted voided].freeze
+  # Null on a row voided before reasons were recorded.
+  VOID_REASONS = %w[hold_changed operator].freeze
   PLATFORM_ADMIN = "A platform admin"
   AN_ADMIN = "An admin"
 
@@ -34,6 +38,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
   validates :hold_id, :provider, :counts, :people_digest, :hold_first_seen_on,
             :confirmed_by_user_id, :confirmed_at, presence: true
   validates :outcome, inclusion: { in: OUTCOMES }
+  validates :void_reason, inclusion: { in: VOID_REASONS }, allow_nil: true
 
   scope :pending, -> { where(outcome: "pending") }
 
@@ -135,7 +140,8 @@ class HrisLeavingsConfirmation < ApplicationRecord
   def self.leaving_counts(counts) = held_counts(counts).except("employed")
 
   # Settles the pending confirmation, if any, that no run will apply: attempted
-  # when a run set out to apply it, voided when none did.
+  # when a run set out to apply it, voided when none did, as its hold changed
+  # or cleared.
   #
   # @param counts [Hash, nil] what the run that settled it read
   # @return [void]
@@ -144,7 +150,8 @@ class HrisLeavingsConfirmation < ApplicationRecord
     tenant = Tenant.current!
     now = Time.current
     outcome = Arel.sql("CASE WHEN jsonb_array_length(attempts) > 0 THEN 'attempted' ELSE 'voided' END")
-    pending.where(tenant:).update_all(outcome:, settled_at: now, settled_counts: counts, updated_at: now)
+    void_reason = Arel.sql("CASE WHEN jsonb_array_length(attempts) > 0 THEN NULL ELSE 'hold_changed' END")
+    pending.where(tenant:).update_all(outcome:, void_reason:, settled_at: now, settled_counts: counts, updated_at: now)
   end
 
   # The current tenant's pending confirmation.

@@ -115,6 +115,35 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
         assert_selector "turbo-frame#org-graph-forgetting-due[complete]", visible: :all
       end
 
+      should "say how many of those due had their leaving date moved earlier in Espalia" do
+        ActsAsTenant.with_tenant(@tenant) do
+          handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          { "Lee Leaver" => 2.years.ago.to_date, "Moe Moved" => 6.months.ago.to_date }.each do |name, left_on|
+            leaver = FactoryBot.create(:person, tenant: @tenant, name:)
+            handler.sync_person(leaver.id, provider: "espalia", effective_on: "2020-01-01", employment_status: "employed")
+            handler.sync_person(leaver.id, provider: "espalia", effective_on: left_on, employment_status: "left", left_on:)
+            next unless name == "Moe Moved"
+
+            handler.sync_person(leaver.id, provider: "espalia", effective_on: Date.current, employment_status: "left",
+                                           left_on: 3.years.ago.to_date)
+          end
+        end
+
+        visit tenant_org_graph_settings_path
+        select "1 year", from: "Forget leavers after"
+        click_button_with_js_fallback("org-graph-retention-save",
+                                      expect_text: "Leavers are now forgotten 1 year after they leave.")
+        assert_selector "turbo-frame#org-graph-forgetting-due[complete]", visible: :all
+        within("#org-graph-forgetting") do
+          assert_text "2 people reach their date today"
+          assert_text "1 of them had their leaving date moved earlier in Espalia. Check those dates before turning this on."
+          assert_no_text "Moe Moved"
+        end
+        assert_no_sideways_overflow
+        page.scroll_to(find("#org-graph-forgetting"))
+        screenshot("forgetting_moved_earlier_#{viewport}")
+      end
+
       should "move a fact to the HRIS, preview a field and read it from there" do
         connect_hibob
         adapter = FakeAdapter.new({ "hb-1" => Hris::FieldValue.new(state: :value, id: nil, label: "CC-7") })

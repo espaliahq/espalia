@@ -11,9 +11,10 @@ class Tenant::OrgGraphSettings::ForgettingDuesController < ApplicationController
 
   private
 
-  # @return [Hash] `count:` or `problem:` for the frame
+  # @return [Hash] `count:` and `moved_earlier:`, or `problem:`, for the frame
   def due
-    { count: Operations::Tenants::ForgettingDryRun.call(context: pundit_user, params: {})[:count] }
+    report = Operations::Tenants::ForgettingDryRun.call(context: pundit_user, params: {})
+    { count: report[:count], moved_earlier: report[:moved_earlier]&.size }
   rescue Operations::Base::ParameterError
     { problem: "Forgetting isn't set up on this server, so nobody can be counted." }
   rescue StandardError => e
