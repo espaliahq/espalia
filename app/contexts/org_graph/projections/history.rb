@@ -89,16 +89,16 @@ class OrgGraph::Projections::History
   def self.employment_status(events) = new.employment_status(events)
 
   # A return that follows a return replaces it, as the person aggregate holds,
-  # so the latest return of a run is folded where the run's first return
-  # stood. A start date recorded between them applies as it did then.
+  # so the earlier one is folded as though it was never written.
   #
   # @param events [Array<RubyEventStore::Event>] a person's status events, oldest first
-  # @return [Array<RubyEventStore::Event>] the events with each run of returns folded as its latest, at its first's place
+  # @return [Array<RubyEventStore::Event>] the events without the returns a later return replaced
   def self.standing(events)
-    in_place = events.select { STATUS_CHANGES.include?(it.class) }
-                     .chunk_while { |earlier, later| [ earlier, later ].all?(OrgGraph::Events::PersonReturned) }
-                     .flat_map { |run| run.map.with_index { |event, at| [ event.event_id, (run.last if at.zero?) ] } }.to_h
-    events.filter_map { in_place.fetch(it.event_id, it) }
+    changes = events.select { STATUS_CHANGES.include?(it.class) }
+    replaced = changes.each_cons(2).filter_map do |earlier, later|
+      earlier.event_id if earlier.is_a?(OrgGraph::Events::PersonReturned) && later.is_a?(OrgGraph::Events::PersonReturned)
+    end
+    events.reject { replaced.include?(it.event_id) }
   end
 
   # @param event [RubyEventStore::Event]
