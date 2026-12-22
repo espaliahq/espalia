@@ -14,12 +14,12 @@ class AllowLeavingDateHeldHrisSyncIssues < ActiveRecord::Migration[8.1]
     add_column :hris_sync_issues, :held_left_on, :date
     remove_check_constraint :hris_sync_issues, name: NAME
     add_check_constraint :hris_sync_issues, <<~SQL.squish, name: NAME
-      CASE WHEN kind = 'no_admin' THEN unit_id IS NULL AND user_id IS NULL
-      WHEN kind = 'one_admin' THEN unit_id IS NULL
-      WHEN kind = 'leaving_date_held' THEN unit_id IS NULL AND user_id IS NULL AND person_id IS NOT NULL
+      CASE WHEN kind = 'leaving_date_held' THEN unit_id IS NULL AND user_id IS NULL AND person_id IS NOT NULL
         AND hris_left_on IS NOT NULL AND held_left_on IS NOT NULL AND hris_left_on < held_left_on
-      ELSE (kind = 'login_address') = (unit_id IS NULL AND user_id IS NOT NULL)
-        AND hris_left_on IS NULL AND held_left_on IS NULL END
+      WHEN hris_left_on IS NOT NULL OR held_left_on IS NOT NULL THEN false
+      WHEN kind = 'no_admin' THEN unit_id IS NULL AND user_id IS NULL
+      WHEN kind = 'one_admin' THEN unit_id IS NULL
+      ELSE (kind = 'login_address') = (unit_id IS NULL AND user_id IS NOT NULL) END
     SQL
     add_index :hris_sync_issues, %i[tenant_id person_id], unique: true, where: "kind = 'leaving_date_held'", name: INDEX
   end

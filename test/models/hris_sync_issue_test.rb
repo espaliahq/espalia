@@ -95,7 +95,7 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_equal [ other.id ], HrisSyncIssue.where(kind: "leaving_date_held").pluck(:person_id)
     end
 
-    should "refuse a row naming no person, a unit or login, or a held date no later than the HRIS's" do
+    should "refuse a row naming no person, a unit or login, a held date no later than the HRIS's, or another kind" do
       row = { tenant_id: @tenant.id, provider: "hibob", kind: "leaving_date_held", first_seen_on: Date.current, last_seen_on: Date.current,
               person_id: @person.id, hris_left_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1) }
       [ { person_id: nil }, { unit_id: SecureRandom.uuid_v7 }, { user_id: create(:user).id }, { hris_left_on: nil },
@@ -104,8 +104,10 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
           HrisSyncIssue.transaction(requires_new: true) { HrisSyncIssue.insert_all!([ row.merge(change) ]) }
         end
       end
-      assert_raises(ActiveRecord::StatementInvalid) do
-        HrisSyncIssue.transaction(requires_new: true) { HrisSyncIssue.insert_all!([ row.merge(kind: "unrecorded_person") ]) }
+      %w[unrecorded_person no_admin one_admin].each do |kind|
+        assert_raises(ActiveRecord::StatementInvalid, kind) do
+          HrisSyncIssue.transaction(requires_new: true) { HrisSyncIssue.insert_all!([ row.merge(kind:) ]) }
+        end
       end
     end
   end
