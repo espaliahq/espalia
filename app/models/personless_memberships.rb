@@ -62,6 +62,20 @@ class PersonlessMemberships
     retire(held { self.class.refused(login_id, from).where(tenant_id: @tenant.id) }, now)
   end
 
+  # Ends the login's membership here that is tied to someone forgotten or
+  # gone, and this tenant's MCP access with it, so a fresh membership can
+  # take its place in the same transaction. The caller must already hold
+  # the login's {User::CREDENTIALS_LOCK}.
+  #
+  # @param account [User] locked by the caller
+  # @param now [Time]
+  # @return [Array<String>] the logins whose membership ended
+  # @raise [User::NoTransaction] outside a transaction
+  def end_tied_for_good!(account, now: Time.current)
+    ended = held { live.where(user_id: account.id).where(Arel.sql(TenantUser::TIED_FOR_GOOD)) }
+    retire(ended, now) { account.end_mcp_access!(tenant: @tenant) }
+  end
+
   # The login's memberships, in every tenant, with no person that a leaver
   # there holding +from+ refuses: the ones {#end_refused!} ends. +unlinking+
   # counts memberships about to be unlinked as having no person already.

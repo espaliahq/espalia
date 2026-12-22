@@ -176,6 +176,7 @@ class Person < ApplicationRecord
 
         account = found&.tap { it.replace_credentials! if it.unvouched? } ||
                   User.create!(email: address, password: SecureRandom.hex(24))
+        PersonlessMemberships.new(tenant).end_tied_for_good!(account) if found
         membership = TenantUser.find_or_initialize_by(tenant: tenant, user: account)
         next if membership.person_id.present? && membership.person_id != id
 
