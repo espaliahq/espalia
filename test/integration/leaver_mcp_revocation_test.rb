@@ -142,6 +142,18 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
       assert_predicate token.reload, :revoked?
     end
 
+    should "end the token on the sync's date when the provider dates the leaving later" do
+      employ
+      token = token_for(@account)
+
+      sync_person("left", left_on: "2026-11-20")
+
+      assert_predicate token.reload, :revoked?
+      assert_equal "inactive", @person.reload.status
+      leaving = in_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id)).last }
+      assert_equal [ OrgGraph::Events::PersonLeft, PROVENANCE[:effective_on] ], [ leaving.class, leaving.data[:effective_on] ]
+    end
+
     should "end the token of a person first recorded as already gone" do
       token = token_for(@account)
 

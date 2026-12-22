@@ -477,7 +477,8 @@ It is refused:
 - for a unit whose type an HRIS has supplied on any day since its retirement, even one handed
   back since, or whose type was removed on any day since, or whose parent's structure no longer
   holds its type;
-- for a parent that gave up its structure with a unit retired beneath it in the same change;
+- for a parent that gave up its structure over a unit another request retired the same day, or over
+  one retired with it that has changed since;
 - while the parent is still retired. The refusal says how it went: through a succession,
   or by an HRIS, either of which means it can't come back; or directly;
 - while a unit the request moved would go back beneath a parent retired apart from it since, named;
@@ -501,10 +502,11 @@ with the whole change, as does a unit moved out from under it.
 A change the request made to another unit, such as a rename in the same plan, can be changed
 back alone, unless the request also declared or withdrew another unit's structure, or moved a
 unit between structures. With the whole change, each of those goes back as it would alone,
-newest first after the retirement, and needs the same rights. A request that also declared or
-withdrew another structure, or moved a unit between structures, is refused whole. One already
-changed back alone is passed over, unless that change back was itself changed back since. One
-that can't be changed back refuses the whole change, named.
+newest first after the retirement, and needs the same rights. The whole change is refused when
+the request changed another structure's types, or when a type change a structure made can't
+come back: one a later change has replaced, or one on a unit that has since left the structure,
+named. One already changed back alone is passed over, unless that change back was itself
+changed back since. One that can't be changed back refuses the whole change, named.
 
 The change back runs through `org_graph_change_back_group` with the retirement's cause. On
 the web, the whole-change button on another unit's activity brings it back when the same
@@ -687,7 +689,11 @@ that sync is empty, trips the brake or fails the write again, the one after trie
 Leaving ends every open membership on the leaving date (story 2.5).
 `OrgGraph::SyncHandlers::LeaverMemberships` runs on `PersonLeft`, as the system, and ends each from the person's stream in the leaving's
 transaction, with the leaving as each end's cause. A membership that changed after a backdated
-leaving ends on the day it changed. A later `PersonLeft` that corrects the date ends nothing again.
+leaving ends on the day it changed. A later `PersonLeft` that corrects the date moves each end the
+leaving made to the new date with a `MembershipEndMoved` caused by the correction, never before the
+membership's last change. A move to a later date stops at its unit's retirement; a move to an earlier
+date doesn't look at the retirement, so an end can stay past a retirement dated before it. An end
+someone set or changed by hand stays.
 A returner comes back with no membership, and a new person appears with none. No position is
 created for anyone automatically. A leaver who was a unit's only owner leaves it flagged as having
 none, as [Who may change it](#who-may-change-it) describes; leaving writes no ownership event.
@@ -726,7 +732,7 @@ Someone a projected tenant never recorded is first recorded from their row, as t
 records it, then left, in one transaction; a refused leaving records nothing. Only someone
 active whom no HRIS carries is recorded this way; anyone else is refused. Marking a leaver
 again with another date corrects the date, whoever wrote the leaving; the memberships the
-first leaving ended keep their end dates, and the tool and the drawer both say so. Both operations return
+first leaving ended move with it, as leaving describes above, and the tool and the drawer both say so. Both operations return
 the date the Org Graph now holds, never the one asked for. Marking a leaver again with the date
 already held writes nothing, and the tool and the drawer both say nothing changed. Marking
 someone returned who hasn't left is refused with "They haven't left".
@@ -1041,8 +1047,12 @@ screen (6.9, below) hosts them.
 editor reach it, and the Units view links to it. An editor sees it in the app's own layout,
 with the unit types and freshness only: they add, arrange and remove types and set the
 staleness threshold, but see no Sources panel, field picker, handover, forgetting or editors
-([#781](https://github.com/espaliahq/espalia/issues/781)). Where an admin would choose a type's
-source, the editor is told so. Each panel writes through the
+([#781](https://github.com/espaliahq/espalia/issues/781)). On each type whose source an admin
+would choose, the editor reads "A tenant admin chooses where this type is read from." That is
+an empty type while an HRIS is connected (the admin picks its field), an empty type an HRIS
+supplies (the admin hands it back), and a type holding units that an HRIS supplies or could
+take over (the admin hands it over or back)
+([#804](https://github.com/espaliahq/espalia/issues/804)). Each panel writes through the
 Operations above, so the screen and MCP share one implementation.
 
 - **Where each fact comes from.** Each fact's provider, and, for a fact the HRIS supplies,

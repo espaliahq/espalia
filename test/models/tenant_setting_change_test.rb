@@ -199,6 +199,18 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
       assert_equal Time.utc(2025, 12, 31).end_of_day, @tenant.end_of_day_then(Date.new(2025, 12, 31))
     end
 
+    should "name the day an instant fell on in the zone in force then" do
+      assert_equal Date.new(2026, 3, 10), @tenant.day_then(Time.utc(2026, 3, 10, 20))
+      assert_equal Date.new(2026, 4, 15), @tenant.day_then(Time.utc(2026, 4, 14, 14))
+    end
+
+    should "count a day's last instant in that day, and the next instant in the day after" do
+      last = @tenant.end_of_day_then(Date.new(2026, 3, 15))
+
+      assert_equal Date.new(2026, 3, 15), @tenant.day_then(last)
+      assert_equal Date.new(2026, 3, 16), @tenant.day_then(last + 0.000001r)
+    end
+
     should "see a change made since the tenant was read, once it reloads" do
       travel_to Time.utc(2026, 4, 1, 13)
       Tenant.find(@tenant.id).update!(time_zone: "Europe/Paris")

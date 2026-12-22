@@ -732,8 +732,11 @@ class OrgGraph::StructureAggregate
   # @param withdrawal_id [String, nil] that withdrawal, which the retirement
   #   must name when it names one
   # @param reinstated_by_id [String, nil]
+  # @param returning [Array<String>] units whose retirements come back in the same write,
+  #   so their placements don't date the structure
   # @raise [RuntimeError] naming what stands in the way
-  def change_retirement_back(unit_id, changed_back_id:, effective_on:, levels: nil, withdrawal_id: nil, reinstated_by_id: nil)
+  def change_retirement_back(unit_id, changed_back_id:, effective_on:, levels: nil, withdrawal_id: nil, reinstated_by_id: nil,
+                             returning: [])
     unit = reinstatable_unit!(unit_id, changed_back_id)
     on = iso_date(effective_on)
     raise "A retirement changes back on its own date, #{unit.retired_on}" unless on == unit.retired_on
@@ -752,7 +755,7 @@ class OrgGraph::StructureAggregate
     return unless withdrawal_id
 
     declare_withdrawn_again(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,
-                                          defined_by_id: reinstated_by_id, withdrawn_on: withdrawn.fetch(:on))
+                                          defined_by_id: reinstated_by_id, withdrawn_on: withdrawn.fetch(:on), returning:)
   end
 
   # States that the successors carry on from the predecessors: a split, a
@@ -1201,7 +1204,8 @@ class OrgGraph::StructureAggregate
     end.tap { ensure_every_kind_can_sit!(it) }
   end
 
-  def declare_withdrawn_again(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id:, withdrawn_on: nil)
+  def declare_withdrawn_again(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id:, withdrawn_on: nil,
+                              returning: [])
     unit = live_unit!(unit_id)
     raise "#{unit.name} already has its own structure" if @structures.key?(unit.unit_id)
 
@@ -1209,7 +1213,7 @@ class OrgGraph::StructureAggregate
     governed = governed_by(unit.unit_id)
     ensure_all_espalia!(governed, unit)
     kind_of = restored_kinds!(governed, kinds, unit)
-    effective_on = structure_dated!(unit, governed, effective_on, withdrawn_on:)
+    effective_on = structure_dated!(unit, governed, effective_on, withdrawn_on:, returning:)
     into = OrgGraph::Taxonomy.new(levels.map { it.slice(:level_id, :name, :parent_level_ids, :top) })
     ensure_restorable!(governed, kind_of, into:, label: "#{unit.name}'s structure") do |parent_id|
       parent_id == unit.unit_id ? nil : parent_id
@@ -1226,7 +1230,7 @@ class OrgGraph::StructureAggregate
   # last change, the declaring unit's last change of type, or the last change
   # to any unit it governs: a unit's arrival, move or change of type, or the
   # end of one that sat beneath.
-  def structure_dated!(unit, governed, effective_on, withdrawn_on: nil)
+  def structure_dated!(unit, governed, effective_on, withdrawn_on: nil, returning: [])
     on = iso_date(effective_on)
     # A retirement dated after today withdrew its structure on that day, so its change back declares it then.
     raise "A structure can't change after today. Date it today or earlier" if on > today && on != withdrawn_on
@@ -1235,7 +1239,7 @@ class OrgGraph::StructureAggregate
       raise "#{unit.name}'s structure last changed on #{last}, so date this then or later"
     end
 
-    day, changed = last_change_after(on, governed, retyped: unit)
+    day, changed = last_change_after(on, governed, retyped: unit, returning:)
     raise "#{changed.name} changed on #{day}, so date this then or later" if changed
 
     on
@@ -1243,16 +1247,25 @@ class OrgGraph::StructureAggregate
 
   # The latest change after `on` to any of `units`: its arrival, a move or a
   # change of type, or the end of a unit that sat beneath one of them. Of
-  # `retyped`, only a change of type counts.
+  # `retyped`, only a change of type counts. A placement that ended with the
+  # retirement of a unit in `returning` resumes in the same write, so it
+  # doesn't count.
   # @return [Array(String, Unit), nil] the day and the unit changed
-  def last_change_after(on, units, retyped: nil)
+  def last_change_after(on, units, retyped: nil, returning: [])
     changes = units.flat_map do |child|
       [ child.created_on, *@parents.fetch(child.unit_id, {}).keys, *@unit_kinds.fetch(child.unit_id, {}).keys ].map { [ it, child ] }
     end
     changes += @unit_kinds.fetch(retyped.unit_id, {}).keys.map { [ it, retyped ] } if retyped
     beneath = [ retyped, *units ].compact.map(&:unit_id)
-    changes += placements_ended_after(on).select { beneath.include?(it.parent_id) }.map { [ it.until_on, it.unit ] }
+    changes += placements_ended_after(on).select { beneath.include?(it.parent_id) && !resumes?(it, returning) }
+                                         .map { [ it.until_on, it.unit ] }
     changes.select { |changed_on, _| changed_on > on }.max_by { |changed_on, child| [ changed_on, child.name ] }
+  end
+
+  # retirable_unit! keeps a parent's retirement on or after every change beneath it, so the date can't differ today; it guards a loosening.
+  def resumes?(placement, returning)
+    unit = placement.unit
+    returning.include?(unit.unit_id) && unit.retired_on && placement.until_on == (Date.iso8601(unit.retired_on) + 1).iso8601
   end
 
   # Checks a conversion against the units it covers and the structure they

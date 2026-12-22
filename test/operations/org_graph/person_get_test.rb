@@ -41,6 +41,20 @@ class Operations::OrgGraph::PersonGetTest < ActiveSupport::TestCase
     assert_equal({ last_checked_on: 91.days.ago.to_date, checked_by: nil }, checkout[:stale])
   end
 
+  should "date a membership's last check on the tenant's day, as the confirmation does" do
+    @tenant.update!(time_zone: "Pacific/Auckland")
+    day = Date.current + 1
+    travel_to(day.to_time(:utc) + 20.hours) do
+      ActsAsTenant.with_tenant(@tenant) do
+        context = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: create(:person, tenant: @tenant))
+        Operations::OrgGraph::ConfirmFact.call(context:, params: { person_id: @org[:brook].id, fact: "membership", unit_id: @org[:checkout] })
+      end
+    end
+    travel_to(day.to_time(:utc) + 20.hours + 91.days)
+
+    assert_equal day + 1, call(person_id: @org[:brook].id)[:memberships].first[:stale][:last_checked_on]
+  end
+
   should "read a forgotten person as a former member" do
     ActsAsTenant.with_tenant(@tenant) { @org[:brook].update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current) }
 

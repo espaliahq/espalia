@@ -130,7 +130,7 @@ For each HRIS-held person it reconciles, the feed picks exactly one path:
 }
 ```
 
-Unmapped titles are the primary feedback loop for refining `role_mappings`: the integrations page lists them (and anyone still on an assignment an earlier title gave them), `HrisSyncJob` logs the four skip sets as a warning, and tenant admins map a title from the page or through the `integrations_*` MCP tools. See [hris-integration.md](../guidelines/hris-integration.md#configuring-rolelevel-mappings).
+Unmapped titles are the primary feedback loop for refining `role_mappings`: the integrations page lists them (and anyone still on an assignment an earlier title gave them), `HrisSyncJob` logs the four skip sets as a warning, and tenant admins map a title from the page or through the `integrations_*` MCP tools. See [hris-integration.md](../guidelines/hris-integration/mappings.md#configuring-rolelevel-mappings).
 
 ### Scheduling
 

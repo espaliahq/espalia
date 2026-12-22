@@ -32,6 +32,6 @@ class Operations::OrgGraph::StaleFacts < Operations::Base
 
   def row(age)
     { person_id: age.person_id, fact: age.fact, unit_id: age.unit_id,
-      last_checked_on: age.checked_at.to_date, checked_by_id: age.checked_by_id }
+      last_checked_on: ::Tenant.current!.today(at: age.checked_at), checked_by_id: age.checked_by_id }
   end
 end
