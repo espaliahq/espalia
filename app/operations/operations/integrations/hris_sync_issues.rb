@@ -40,8 +40,8 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "written; a run that stopped because the confirmation was withdrawn can also give written, " \
               "the counts it recorded. When a run finished but could not write every leaving, it gives that run and the " \
               "counts it wrote instead. voided says nothing was let through, and void_reason why: hold_changed when the " \
-              "hold changed or cleared first, operator when an operator voided it, so the hold may still be waiting to " \
-              "be confirmed again, or null when the reason wasn't recorded. sync_refused is null unless the sync is off " \
+              "hold changed or cleared first, operator when an operator voided it, or null when the reason wasn't " \
+              "recorded; leavings_held says whether the hold can be confirmed again and whether it has been. sync_refused is null unless the sync is off " \
               "for this organisation; then it holds why, and the runbooks that turn it back on, in order. " \
               "Admins only."
   category :read
