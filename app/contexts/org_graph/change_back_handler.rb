@@ -22,6 +22,7 @@ class OrgGraph::ChangeBackHandler
   GRANT = "Who may edit the Org Graph changes in its settings, not here"
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
+  LATER = "A later change has replaced this one; change that back first"
   RESHAPES = %w[UnitMoved UnitKindChanged].freeze
   # The rows a change back reads to choose what to invert.
   ACTIVITY = OrgGraph::Projections::UnitActivity::PROJECTION_NAME
@@ -263,7 +264,7 @@ class OrgGraph::ChangeBackHandler
     end
     passing_over = passed_over(entries, apart_from:)
     unless entries.all? { |entry| entry.latest?(apart_from:, passing_over:) }
-      raise "A later change has replaced this one; change that back first"
+      raise LATER
     end
     return unless entries.any? { |entry| moved_start_earlier?(entry) }
 
@@ -312,7 +313,7 @@ class OrgGraph::ChangeBackHandler
       (structures.include?(entry) || (RESHAPES.include?(entry.event_type) && retyped.exclude?(entry))) &&
         !retired_since(entry, retirements) && entry_latest?(entry, entries, apart_from:)
     end
-    ensure_retirements_return!(retirements, reshaped.sort_by(&:position).reverse, entries)
+    ensure_retirements_return!(retirements, reshaped.sort_by(&:position).reverse, entries, apart_from:)
   end
 
   def entry_latest?(entry, entries, apart_from:) = entry.latest?(apart_from:, passing_over: passed_over(entries, apart_from:))
@@ -321,7 +322,7 @@ class OrgGraph::ChangeBackHandler
   def alongside_structures(entries, retirements) = alongside(entries, retirements).select { it.subject == "structure" }
 
   # Tries the write's own checks on a structure loaded for this alone; the trial is never stored.
-  def ensure_retirements_return!(retirements, reshaped, entries)
+  def ensure_retirements_return!(retirements, reshaped, entries, apart_from:)
     failing = nil
     trial = @repository.load_structure
     retirements.sort_by { depth(unit_for(it.unit_id)) }.each do |retirement|
@@ -342,7 +343,7 @@ class OrgGraph::ChangeBackHandler
     end
   rescue StandardError => e
     if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
-      raise failing ? same_change_refusal(failing) : e.message
+      raise failing ? kinds_refusal(failing, entries, apart_from:) || same_change_refusal(failing) : e.message
     end
     # A failed statement has ended the page's snapshot; the feed retries it.
     raise if !@previewing || e.is_a?(ActiveRecord::ActiveRecordError) || e.is_a?(ProjectionVersion::Rebuilding)
@@ -373,6 +374,19 @@ class OrgGraph::ChangeBackHandler
     unit = trial.unit(entry.unit_id)
     unit = trial.unit(unit.parent_id) while unit&.parent_id && unit.parent_id != structure.unit_id
     unit&.parent_id == structure.unit_id
+  end
+
+  # The reason a type change the structure made gives for not coming back, which would otherwise read as the structure's.
+  def kinds_refusal(structure, entries, apart_from:)
+    return unless structure.subject == "structure"
+    return LATER unless structure_kinds(structure, entries).all? { entry_latest?(it, entries, apart_from:) }
+
+    moved = entries.select { it.event_type == "UnitMoved" }.map(&:unit_id)
+    stray = entries.find do |kind|
+      kind.event_type == "UnitKindChanged" && moved.exclude?(kind.unit_id) && published_with?(kind, structure, entries) &&
+        converted_by?(kind, structure) && !beneath?(unit_for(kind.unit_id), structure.unit_id)
+    end
+    "#{unit_name(unit_for(stray.unit_id))} no longer sits beneath #{unit_name(unit_for(structure.unit_id))}" if stray
   end
 
   def same_change_refusal(entry) = "#{part_name(entry)} came in the same change and can't be changed back, so neither can the retirement"
