@@ -1988,6 +1988,22 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal mate, as_tenant { OrgUnit.find(bench).level_id }
     end
 
+    should "name a unit added to a structure the request declared, and say to move or retire it" do
+      crew = SecureRandom.uuid_v7
+      lab = create_unit("Lab", @tribe)
+      bench = create_unit("Bench", @squad, parent_id: lab)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.declare_structure(lab, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                       conversion: { @squad => crew }, effective_on: @retired_on)
+        planned.retire_unit(bench, effective_on: @retired_on)
+      end
+      as_tenant { @system.create_unit(SecureRandom.uuid_v7, "Stool", level_id: crew, parent_id: lab, effective_on: @today) }
+
+      assert_refused_whole("plan-apply", "Stool was added to Lab's units since, so Lab's structure can't be changed back; " \
+                                         "move or retire Stool first")
+    end
+
     should "pass over a later move that has been changed back when naming what stands in the way" do
       crew, mate = SecureRandom.uuid_v7, SecureRandom.uuid_v7
       lab = create_unit("Lab", @tribe)

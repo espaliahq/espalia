@@ -24,7 +24,7 @@ class OrgGraph::ChangeBackHandler
   NOT_NOW = "This can't be changed back right now"
   LATER = "A later change has replaced this one; change that back first"
   RESHAPES = %w[UnitMoved UnitKindChanged].freeze
-  LATER_SHAPES = %w[UnitMoved UnitKindChanged UnitRetired UnitCreated TaxonomyDefined].freeze
+  LATER_SHAPES = %w[UnitMoved UnitKindChanged UnitRetired UnitCreated].freeze
   # A trial's reasons that name a rule or a date, not the change that stands in the way.
   UNACTIONABLE = [ /, so date this then or later\z/, /\A.+ can't sit under .+\z/ ].freeze
   # The rows a change back reads to choose what to invert.
@@ -372,7 +372,8 @@ class OrgGraph::ChangeBackHandler
 
     owner = "#{unit_name(unit_for(structure_id))}'s" if structure_id
     held = owner ? "#{owner} structure" : "the retirement"
-    "#{since(later, unit, owner, structure_id)}, so #{held} can't be changed back; change that back first"
+    first = later.event_type == "UnitCreated" ? "move or retire #{unit_name(unit)} first" : "change that back first"
+    "#{since(later, unit, owner, structure_id)}, so #{held} can't be changed back; #{first}"
   end
 
   # A retirement recorded earlier but dated on or after the request's still stands in the way, and its refusal
@@ -399,6 +400,7 @@ class OrgGraph::ChangeBackHandler
     when "UnitMoved"
       structure_id && later.after&.dig("parent_id") == structure_id ? "#{name} joined #{owner} units since" : "#{name} moved since"
     when "UnitKindChanged" then "#{name}'s type changed since"
+    when "UnitCreated" then owner ? "#{name} was added to #{owner} units since" : "#{name} was added since"
     else "#{name} changed since"
     end
   end
