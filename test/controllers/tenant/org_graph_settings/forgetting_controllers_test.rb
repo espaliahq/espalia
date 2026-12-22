@@ -107,12 +107,15 @@ class Tenant::OrgGraphSettings::ForgettingControllersTest < ActionDispatch::Inte
                    frame.at_css("#org-graph-forgetting-moved-earlier").text
     end
 
-    should "say plainly that nobody can be counted while the history is rebuilt" do
+    should "still count and offer the schedule while the history is rebuilt, saying moved dates can't be checked" do
       while_rebuilding(@tenant, OrgGraph::Projections::History) do
         get tenant_org_graph_settings_forgetting_due_path, headers: { "Turbo-Frame" => "org-graph-forgetting-due" }
       end
 
-      assert_includes response.body, "The Org Graph&#39;s history is being rebuilt, so nobody can be counted."
+      frame = Nokogiri::HTML5(response.body).at_css("turbo-frame#org-graph-forgetting-due")
+      assert_includes frame.text, "1 person reaches their date today"
+      assert_includes frame.at_css("#org-graph-forgetting-moved-earlier").text, "can't be checked while"
+      assert frame.at_css("#org-graph-forgetting-on")
     end
 
     should "say nothing of moved dates when none was moved" do

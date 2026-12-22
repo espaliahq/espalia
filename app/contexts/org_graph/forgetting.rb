@@ -196,9 +196,9 @@ class OrgGraph::Forgetting
   # @param on [Date]
   # @param moved_earlier [Boolean] whether to read History for moved leaving dates
   # @return [Report] with the retention_years that chose them, and moved_earlier
-  #   as `{ person_id:, left_on:, moved_from: }`, in the order they would go
+  #   as `{ person_id:, left_on:, moved_from: }`, in the order they would go, or
+  #   nil while History is rebuilt
   # @raise [Hris::Hibob::Errors::Error] and the like, when the HRIS can't be reached
-  # @raise [ProjectionVersion::Rebuilding] with `moved_earlier: true`, while History is rebuilt
   def dry_run(on: self.class.run_on(@tenant), moved_earlier: false)
     years = TenantRetentionSetting.period(@tenant)
     due = within_tenant { OrgLeaver.due_to_be_forgotten(@tenant, on:, retention_years: years) }
@@ -276,6 +276,8 @@ class OrgGraph::Forgetting
     candidate_ids(within_tenant { OrgLeaver.due_to_be_forgotten(@tenant, on:) })
   end
 
+  # A History rebuild leaves the count standing, so nil says the moved dates
+  # couldn't be checked rather than that none was moved.
   def moved_earlier_among(person_ids)
     within_tenant do
       moved = OrgLeaver.moved_earlier(person_ids)
@@ -284,6 +286,8 @@ class OrgGraph::Forgetting
         { person_id:, left_on: left_on[person_id], moved_from: moved[person_id] } if moved.key?(person_id)
       end
     end
+  rescue ProjectionVersion::Rebuilding
+    nil
   end
 
   # A rehire whose start is still ahead has no `PersonReturned` yet, so they

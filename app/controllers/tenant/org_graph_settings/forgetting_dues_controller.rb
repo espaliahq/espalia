@@ -14,9 +14,7 @@ class Tenant::OrgGraphSettings::ForgettingDuesController < ApplicationController
   # @return [Hash] `count:` and `moved_earlier:`, or `problem:`, for the frame
   def due
     report = Operations::Tenants::ForgettingDryRun.call(context: pundit_user, params: {})
-    { count: report[:count], moved_earlier: report[:moved_earlier].size }
-  rescue Operations::Base::RebuildingError
-    { problem: "The Org Graph's history is being rebuilt, so nobody can be counted. Try again in a few minutes." }
+    { count: report[:count], moved_earlier: report[:moved_earlier]&.size }
   rescue Operations::Base::ParameterError
     { problem: "Forgetting isn't set up on this server, so nobody can be counted." }
   rescue StandardError => e

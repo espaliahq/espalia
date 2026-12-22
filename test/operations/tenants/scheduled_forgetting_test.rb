@@ -105,10 +105,11 @@ class Operations::Tenants::ScheduledForgettingTest < ActiveSupport::TestCase
       assert config.scheduled_forgetting
     end
 
-    should "refuse the dry run while History is rebuilt" do
-      while_rebuilding(@tenant, OrgGraph::Projections::History) do
-        assert_raises(Operations::Base::RebuildingError) { call(Operations::Tenants::ForgettingDryRun) }
-      end
+    should "count while History is rebuilt, saying the moved dates couldn't be checked" do
+      result = while_rebuilding(@tenant, OrgGraph::Projections::History) { call(Operations::Tenants::ForgettingDryRun) }
+
+      assert_equal 1, result[:count]
+      assert_nil result[:moved_earlier]
     end
 
     should "need the count the dry run gives, and record when it was turned on" do
