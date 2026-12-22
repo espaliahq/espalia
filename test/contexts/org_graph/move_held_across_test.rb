@@ -227,6 +227,21 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     assert_equal [ @payments, @squad ], [ structure.unit(@ledger).parent_id, structure.unit(@ledger).level_id ]
   end
 
+  should "refuse a withdrawn conversion for a move across a redefinition alone" do
+    cell = SecureRandom.uuid_v7
+    area = create_unit("Area", @tribe)
+    as_tenant do
+      @admin.declare_structure(area, levels: [ { level_id: cell, name: "Cell", parent_level_ids: [ cell ], top: true } ], conversion: {},
+                                     effective_on: @today)
+      @admin.add_level(SecureRandom.uuid_v7, "Bay", structure_unit_id: area, top: true, effective_on: @today + 3)
+    end
+
+    error = assert_raises(ArgumentError) do
+      as_tenant { @admin.move_unit(@till, area, effective_on: @today + 2, conversion: { @pod => cell }, withdrawn_conversion: { @pod => @pod }) }
+    end
+    assert_equal "A withdrawn conversion is only for a move held across a withdrawal", error.message
+  end
+
   should "offer no change back for the move, naming why, writing nothing, and let a new move take the unit back" do
     move(conversion: { @squad => @group, @pod => @stream })
     cause = as_tenant { OrgUnitActivity.where(unit_id: @ledger, event_type: "UnitMoved").order(:position).last.cause_id }

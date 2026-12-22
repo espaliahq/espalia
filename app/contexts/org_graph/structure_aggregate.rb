@@ -493,7 +493,7 @@ class OrgGraph::StructureAggregate
       if changed_back_id.nil? && (held = held_across(unit, parent_id, effective_on, until_on))
         return move_held_across(unit, parent_id, held, conversion, withdrawn_conversion, on: effective_on, moved_by_id:)
       end
-      unless changed_back_id.nil? && structure_changed_within?(parent_id, effective_on, until_on)
+      unless changed_back_id.nil? && structure_withdrawn_within?(parent_id, effective_on, until_on)
         raise ArgumentError, "A withdrawn conversion is only for a move held across a withdrawal"
       end
     end
@@ -1566,16 +1566,17 @@ class OrgGraph::StructureAggregate
     nil
   end
 
-  # Whether a structure above the parent was declared, withdrawn or redefined
-  # on a day the move holds. A move held across one that {#held_across} won't
+  # Whether a structure above the parent was declared, withdrawn or declared
+  # again on a day the move holds. A move held across one that {#held_across} won't
   # take is left to the checks a move has without a withdrawn conversion,
-  # which name the day.
-  def structure_changed_within?(parent_id, on, until_on)
+  # which name the day. A redefinition alone withdraws nothing.
+  def structure_withdrawn_within?(parent_id, on, until_on)
     ending = [ until_on, (Date.iso8601(today) + 1).iso8601 ].compact.min
     seen = []
     id = parent_id
     while id && !seen.include?(id)
-      return true if @structure_timelines.fetch(id, []).any? { it.first > on && it.first < ending }
+      points = [ [ nil, nil ], *@structure_timelines.fetch(id, []) ]
+      return true if points.each_cons(2).any? { |before, point| point.first > on && point.first < ending && before.last.nil? != point.last.nil? }
       return false if declared_on?(id, on)
 
       seen << id
