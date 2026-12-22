@@ -15,7 +15,7 @@ class Tenant::Users::CollaboratorsController < ApplicationController
   # POST /tenant/users/:user_id/collaborators
   def create
     authorize @tenant_user, :manage_collaborators?
-    person = @tenant_user.ensure_person!
+    person = @tenant_user.ensure_person! or return refuse_tied
     p = params.expect(collaborator: [ :framework_id, :role, :scope_type, :scope_id ])
 
     Operations::Frameworks::AddCollaborator.call(
@@ -41,7 +41,7 @@ class Tenant::Users::CollaboratorsController < ApplicationController
   # latter two may be empty.
   def destroy
     authorize @tenant_user, :manage_collaborators?
-    person = @tenant_user.ensure_person!
+    person = @tenant_user.ensure_person! or return refuse_tied
     fw_id, role, scope_type, scope_id = params.expect(:id).split(":", 4)
 
     Operations::Frameworks::RemoveCollaborator.call(
@@ -62,6 +62,10 @@ class Tenant::Users::CollaboratorsController < ApplicationController
   end
 
   private
+
+  def refuse_tied
+    redirect_to tenant_users_path, alert: TenantUser::NO_ONE_HERE, status: :see_other
+  end
 
   def set_tenant_user
     @tenant_user = TenantUser.find(params.expect(:user_id))

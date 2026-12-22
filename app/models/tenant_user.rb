@@ -56,6 +56,8 @@ class TenantUser < ApplicationRecord
       SELECT 1 FROM people tied WHERE tied.id = tenant_users.tied_person_id AND tied.forgotten_at IS NULL)
   SQL
 
+  NO_ONE_HERE = "This account belongs to someone who is no longer here, so it can't be changed."
+
   TIED_TO_UNADMITTED = <<~SQL.squish.freeze
     tenant_users.tied_person_id IS NOT NULL AND NOT EXISTS (
       SELECT 1 FROM people tied WHERE tied.id = tenant_users.tied_person_id
@@ -112,9 +114,14 @@ class TenantUser < ApplicationRecord
   #
   # Called from ApplicationController (web request) and db/seeds.rb.
   #
-  # @return [Person]
+  # A membership tied to someone the tenant no longer admits gets no person:
+  # linking one would admit it again. An admin links it to a person they
+  # choose instead ({#link_to!}).
+  #
+  # @return [Person, nil] nil for a membership refused for its tie
   def ensure_person!
     return person if person_id.present?
+    return if refused_for_tie?
 
     ActsAsTenant.with_tenant(tenant) do
       transaction do
@@ -127,6 +134,11 @@ class TenantUser < ApplicationRecord
         link_to!(linked, match: :sign_in)
       end
     end
+  end
+
+  # @return [Boolean]
+  def refused_for_tie?
+    tied_person_id.present? && TenantUser.unscoped.where(id:).where(Arel.sql(TIED_TO_UNADMITTED)).exists?
   end
 
   # Links the account to its person through the grants stream, whose
