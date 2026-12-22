@@ -1988,6 +1988,25 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal mate, as_tenant { OrgUnit.find(bench).level_id }
     end
 
+    should "pass over a later move that has been changed back when naming what stands in the way" do
+      crew, mate = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+      lab = create_unit("Lab", @tribe)
+      bench = create_unit("Bench", @squad, parent_id: lab)
+      stool = create_unit("Stool", @squad, parent_id: @payments)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.declare_structure(lab, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true },
+                                                 { level_id: mate, name: "Mate", parent_level_ids: [], top: true } ],
+                                       conversion: { @squad => crew }, effective_on: @retired_on)
+        planned.retire_unit(@checkout, effective_on: @retired_on)
+        @admin.change_unit_kind(bench, mate, effective_on: @retired_on + 1)
+        @admin.move_unit(stool, lab, effective_on: @today, conversion: { @squad => crew })
+      end
+      change_back_whole(as_tenant { OrgUnitActivity.where(unit_id: stool, event_type: "UnitMoved").sole.cause_id })
+
+      assert_refused_whole("plan-apply", "Bench's type changed since, so Lab's structure can't be changed back; change that back first")
+    end
+
     should "give a retired unit's own reason when a nearer structure changed later in another request" do
       crew, other = Array.new(2) { SecureRandom.uuid_v7 }
       as_tenant { @system.set_kind_parents(@tribe, parent_ids: [ @department ], top: true, effective_on: @start) }
