@@ -167,8 +167,9 @@ class AccountGrants::CommandHandler
   # {#unlink_forgotten}, so the unlink clears the column.
   #
   # @param account [TenantUser]
+  # @param check [Boolean] false when the caller runs {HrisSyncIssue.check_no_admin} once its own writes are done
   # @return [AccountGrants::Aggregate]
-  def unlink_account(account)
+  def unlink_account(account, check: true)
     person_id = account.person_id
     grants = ActiveRecord::Base.transaction do
       hold_person(person_id)
@@ -181,7 +182,7 @@ class AccountGrants::CommandHandler
         grants.unlink_account(tenant_user_id: account.id, effective_on: today, reason: :admin)
       end
     end
-    HrisSyncIssue.check_no_admin
+    HrisSyncIssue.check_no_admin if check
     grants
   end
 

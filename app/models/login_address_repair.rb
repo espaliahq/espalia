@@ -119,6 +119,9 @@ class LoginAddressRepair
   # A followed or cleared login has its address written before any grants
   # lock. An unlink or a clear then takes every grants lock in one
   # tenant-id-ordered pass: the unlinks', and for a clear the endings' too.
+  # Each tenant is checked for its admins last in its turn, as a check
+  # between an unlink and its membership's ending reads a state that never
+  # commits.
   def apply(login, outcome, differing)
     if outcome == :followed
       login.replace_credentials!(email: differing.first.person.email.downcase)
@@ -126,12 +129,13 @@ class LoginAddressRepair
       endings = PersonlessMemberships::Endings.new
       differing.each do |link|
         endings.add(link.tenant) do
-          ActsAsTenant.with_tenant(link.tenant) { AccountGrants::CommandHandler.new.unlink_account(link) }
+          ActsAsTenant.with_tenant(link.tenant) { AccountGrants::CommandHandler.new.unlink_account(link, check: false) }
           login.end_mcp_access!(tenant: link.tenant)
         end
       end
       # After the unlinks, so each tenant's ending sees the membership they leave with no person.
       login.clear_identity!(endings:) if outcome == :cleared
+      differing.map(&:tenant).uniq.each { |tenant| endings.add(tenant) { ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.check_no_admin } } }
       endings.run!
     end
     HrisSyncIssue.remove_login_rows(user_id: login.id)
