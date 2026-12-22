@@ -466,8 +466,9 @@ reads as never retired. The withdrawn structure is declared again with the same 
 Then the members come back on their earlier terms.
 
 Each last day the retirement held back moves first to the day it asked for. It goes no later
-than the leaving date now held, the day before a return, or two days before the person joined
-the unit again. Two, because the history ends a period the day after its last day, which would
+than the day before a return, or two days before the person joined the unit again. A last day
+a leaving set also goes no later than the leaving date now held. A last day set by hand goes
+back to where it stood, as a later leaving never moves it. Two, because the history ends a period the day after its last day, which would
 take the first day of a period starting then. A last day that moved since, or that would not move
 later, stays. The change back still runs, and both its preview and the unit's activity say how
 many stayed, as a count with no names. `org_graph_change_back_group` returns that count as
