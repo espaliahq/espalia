@@ -52,10 +52,23 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
     end
   end
 
+  RESTORED = "This was restored after its change back; change that restoration back instead"
+
+  def assert_restored_part_points_to_its_restoration
+    within(SIDEBAR) do
+      find("summary", text: "Show 2 parts").click
+      assert_selector "li", text: /Moved Cyril Moss in from Checkout.*#{Regexp.escape(RESTORED)}/m
+    end
+  end
+
   def change_restored_group_back
     click_selector_with_js_fallback(change_back_button("cause_id", "reorg-1"), expect_text: "Changed back.")
     within(SIDEBAR) { assert_text "Moved 2 people out" }
     within("#unit-#{@org[:platform]}") { assert_no_text "Cyril Moss" }
+    { checkout: "Cyril Moss", payments: "Dot Fennick" }.each do |unit, person|
+      visit tenant_org_graph_path(unit: @org[unit])
+      within("#unit-#{@org[unit]}") { assert_text person }
+    end
   end
 
   def brook_added
@@ -108,9 +121,8 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       sign_in_as(@admin_user)
       visit tenant_org_graph_path(unit: @org[:platform])
 
+      assert_restored_part_points_to_its_restoration
       change_restored_group_back
-      visit tenant_org_graph_path(unit: @org[:checkout])
-      within("#unit-#{@org[:checkout]}") { assert_text "Cyril Moss" }
     end
 
     should "refuse to change a group back once a restored part went out of force again" do
@@ -331,6 +343,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
 
       toggle_activity_panel
       assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
+      assert_restored_part_points_to_its_restoration
       assert_no_sideways_overflow
       change_restored_group_back
     end
