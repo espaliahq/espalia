@@ -24,6 +24,9 @@ class OrgGraph::ChangeBackHandler
   NOT_NOW = "This can't be changed back right now"
   LATER = "A later change has replaced this one; change that back first"
   RESHAPES = %w[UnitMoved UnitKindChanged].freeze
+  LATER_SHAPES = %w[UnitMoved UnitKindChanged UnitRetired UnitCreated TaxonomyDefined].freeze
+  # A trial's reasons that name a rule or a date, not the change that stands in the way.
+  UNACTIONABLE = [ /, so date this then or later\z/, /\A.+ can't sit under .+\z/ ].freeze
   # The rows a change back reads to choose what to invert.
   ACTIVITY = OrgGraph::Projections::UnitActivity::PROJECTION_NAME
   # Matched by exact class, so a bug that subclasses one still raises.
@@ -343,13 +346,63 @@ class OrgGraph::ChangeBackHandler
     end
   rescue StandardError => e
     if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
-      raise failing ? kinds_refusal(failing, entries, apart_from:) || same_change_refusal(failing) : e.message
+      reason = failing ? kinds_refusal(failing, entries, apart_from:) : e.message
+      raise reason unless reason.nil? || reason == LATER || UNACTIONABLE.any? { reason.match?(it) }
+
+      raise later_shape_refusal(retirements, failing, entries) || retyped_parent_refusal(retirements, entries) ||
+            reason || same_change_refusal(failing)
     end
     # A failed statement has ended the page's snapshot; the feed retries it.
     raise if !@previewing || e.is_a?(ActiveRecord::ActiveRecordError) || e.is_a?(ProjectionVersion::Rebuilding)
 
     Rails.error.report(e, handled: true)
     raise NOT_NOW
+  end
+
+  # A later request's change around what the trial put back, which the date the change back takes can't step over:
+  # to a retired unit's parent or a unit above it, a unit beneath a retired unit, or a unit beneath the failing structure.
+  def later_shape_refusal(retirements, failing, entries)
+    structure_id = failing&.subject == "structure" ? failing.unit_id : nil
+    others = OrgUnitActivity.where(event_type: LATER_SHAPES).where.not(cause_id: entries.map(&:cause_id))
+    dated = others.where(position: (entries.map(&:position).max + 1)..)
+                  .or(others.where(effective_on: retirements.map(&:effective_on).min..))
+    later = dated.order(:position).select { shaped_around?(it, retirements, structure_id) }
+    return if later.empty?
+
+    later = later.find { it.event_type == "UnitMoved" && it.cause_id == later.last.cause_id } || later.last
+    unit = unit_for(later.unit_id)
+    return retired_refusal(unit) if later.event_type == "UnitRetired"
+
+    owner = "#{unit_name(unit_for(structure_id))}'s" if structure_id
+    held = owner ? "#{owner} structure" : "the retirement"
+    "#{since(later, unit, owner, structure_id)}, so #{held} can't be changed back; change that back first"
+  end
+
+  def since(later, unit, owner, structure_id)
+    name = unit_name(unit)
+    case later.event_type
+    when "UnitMoved" then later.after&.dig("parent_id") == structure_id ? "#{name} joined #{owner} units since" : "#{name} moved since"
+    when "UnitKindChanged" then "#{name}'s type changed since"
+    else "#{name} changed since"
+    end
+  end
+
+  def shaped_around?(row, retirements, structure_id)
+    unit = unit_for(row.unit_id)
+    return beneath?(unit, structure_id) || row.after&.dig("parent_id") == structure_id if structure_id
+
+    retirements.any? do |retirement|
+      retired = unit_for(retirement.unit_id)
+      row.unit_id != retirement.unit_id && (beneath?(retired, row.unit_id) || beneath?(unit, retirement.unit_id))
+    end
+  end
+
+  # A type change the request made to a retired unit's parent, or a unit above it, which the retired unit returns beneath.
+  def retyped_parent_refusal(retirements, entries)
+    retyped = alongside(entries, retirements).find do |entry|
+      entry.event_type == "UnitKindChanged" && retirements.any? { beneath?(unit_for(it.unit_id), entry.unit_id) }
+    end
+    same_change_refusal(retyped) if retyped
   end
 
   # Whether the structure's change keeps the retired unit from coming back on its date: the nearest structure above it,
@@ -406,6 +459,7 @@ class OrgGraph::ChangeBackHandler
     when "MembershipEndMoved" then "Moving someone's last day in #{unit}"
     when "TaxonomyDefined" then "A change to #{unit}'s structure"
     when "UnitMoved" then "Moving #{unit} into another structure"
+    when "UnitKindChanged" then "A change to #{unit}'s type"
     else entry.unit_id ? "#{entry.event_type.titleize} for #{unit}" : entry.event_type.titleize
     end
   end
