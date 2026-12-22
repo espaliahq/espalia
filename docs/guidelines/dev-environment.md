@@ -163,6 +163,6 @@ Without a `~/.politburo/sessions` folder (or `$POLITBURO_HOME/sessions`), both h
 
 The hooks hold no invite, token, workspace or server address. A joined session keeps those under its home, never in the repository. Never commit an invite or enrolment code.
 
-When two sessions share one home, each must set `POLITBURO_POSITION` to its own position id, or use its own `POLITBURO_HOME`. A home that holds several positions and names none makes the hooks print one line and do nothing. A home that holds one position makes every session in it act as that position.
+Two sessions can share one home: a session that joins through its own tool call is bound to its position by the harness's session id, and its hooks act for that position alone. A session that joined before CLI 0.3.0 is unbound until it joins again. Until then it must set `POLITBURO_POSITION` to its own position id, or use its own `POLITBURO_HOME`: a home that holds several positions, with a session that names none and is bound to none, makes the hooks print one line and do nothing.
 
-The CLI version is pinned. Moving the pin is its own PR; `npx -y @politburo/cli@<version> init --cli-version <version>` prints the hook text.
+The CLI version is pinned. Moving the pin is its own PR. `npx -y @politburo/cli@<version> init --cli-version <version> --replace` prints the file with the hooks an earlier `init` wrote replaced and every other setting kept; add `--write` to save it. The hook text changes between versions, so never edit the version in place.
