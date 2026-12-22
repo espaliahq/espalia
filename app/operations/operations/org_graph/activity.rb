@@ -95,7 +95,7 @@ class Operations::OrgGraph::Activity < Operations::Base
       person_name: entry.person_id && (entry.person&.name || Person::FORMER_MEMBER),
       effective_on: entry.effective_on&.iso8601,
       learned_at: entry.learned_at.iso8601,
-      changed_back: entry.changed_back?,
+      changed_back: entry.changed_back? && !entry.redone?,
       end_kept: part.end_kept,
       can_change_back: part.changeable?,
       cannot_change_back_because: part.refusal
