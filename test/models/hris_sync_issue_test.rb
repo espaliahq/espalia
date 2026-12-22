@@ -78,16 +78,19 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       create(:tenant_user, tenant: @tenant, person: create(:person, tenant: @tenant))
     end
 
-    should "report a failure handled, without raising, when no tenant is set" do
-      reported = []
+    should "raise outside a tenant, before reading or writing a row, whether or not a day is passed" do
       ActsAsTenant.current_tenant = nil
-      Rails.error.stub(:report, ->(error, **options) { reported << [ error, options ] }) do
-        assert_nil HrisSyncIssue.check_no_admin
+      statements = []
+      record = ->(*, payload) { statements << payload[:sql] unless payload[:name] == "SCHEMA" }
+
+      ActiveSupport::Notifications.subscribed(record, "sql.active_record") do
+        [ {}, { today: Date.current } ].each do |args|
+          assert_raises(ActsAsTenant::Errors::NoTenantSet) { HrisSyncIssue.check_no_admin(**args) }
+          assert_raises(ActsAsTenant::Errors::NoTenantSet) { HrisSyncIssue.check_one_admin(**args) }
+        end
       end
 
-      error, options = reported.sole
-      assert_instance_of NoMethodError, error
-      assert_equal [ true, { tenant_id: nil } ], options.values_at(:handled, :context)
+      assert_empty statements
     end
 
     should "record nothing while an admitted admin remains, or for a tenant with no members" do
@@ -95,6 +98,37 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_not HrisSyncIssue.exists?(kind: "no_admin")
 
       ActsAsTenant.with_tenant(create(:tenant)) do
+        HrisSyncIssue.check_no_admin
+        assert_not HrisSyncIssue.exists?(kind: "no_admin")
+      end
+    end
+
+    should "clear a standing issue once every member has left, as for a tenant with no members" do
+      @admin.person.update!(status: "inactive")
+      HrisSyncIssue.check_no_admin
+      assert HrisSyncIssue.exists?(kind: "no_admin")
+
+      Person.update_all(status: "inactive")
+      TenantUser.unscoped.create!(tenant: @tenant, role: :member, user: nil, forgotten_at: Time.current)
+      HrisSyncIssue.check_no_admin
+
+      assert_not TenantUser.admitted.exists?
+      assert_not HrisSyncIssue.exists?(kind: "no_admin")
+    end
+
+    should "record once for a lone admitted member with no admin, person or not, and clear when the membership ends" do
+      ActsAsTenant.with_tenant(create(:tenant)) do
+        member = create(:tenant_user, tenant: ActsAsTenant.current_tenant)
+        reported = []
+
+        Rails.error.stub(:report, ->(error, **) { reported << error }) do
+          HrisSyncIssue.check_no_admin
+          HrisSyncIssue.check_no_admin
+        end
+        assert_equal 1, HrisSyncIssue.where(kind: "no_admin").count
+        assert_instance_of HrisSyncIssue::NoAdmin, reported.sole
+
+        member.destroy!
         HrisSyncIssue.check_no_admin
         assert_not HrisSyncIssue.exists?(kind: "no_admin")
       end
@@ -185,6 +219,143 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
         end
         assert_match "hris_sync_issues_names_what_its_kind_needs", error.message
       end
+    end
+  end
+
+  context ".check_one_admin" do
+    setup do
+      @admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant))
+      @member = create(:tenant_user, tenant: @tenant, person: create(:person, tenant: @tenant))
+    end
+
+    should "record the sole admin's login and tell them once, after commit, while it lasts" do
+      HrisSyncIssue.check_one_admin(today: Date.new(2026, 12, 1))
+      HrisSyncIssue.check_one_admin(today: Date.new(2026, 12, 2))
+
+      issue = HrisSyncIssue.find_by!(kind: "one_admin")
+      assert_equal [ "espalia", @admin.user_id, nil, Date.new(2026, 12, 1), Date.new(2026, 12, 2) ],
+        issue.values_at(:provider, :user_id, :unit_id, :first_seen_on, :last_seen_on)
+      event = sole_admin_events.sole
+      assert_equal [ @admin.user ], event.notifications.map(&:recipient)
+      assert_equal @tenant.id, event.params[:tenant_id]
+    end
+
+    should "name no one but the organisation in what it tells the admin" do
+      @tenant.update!(name: "Acme")
+      HrisSyncIssue.check_one_admin
+
+      notification = sole_admin_events.sole.notifications.sole
+      assert_equal "You're the only admin of Acme", notification.inbox_title
+      assert_equal "While you're away, no one else can manage its members or settings. Make another member an admin.",
+                   notification.inbox_body
+      assert_equal %i[tenant_id tenant_name], sole_admin_events.sole.params.keys.sort
+    end
+
+    should "tell no one when the check's transaction rolls back" do
+      HrisSyncIssue.transaction do
+        HrisSyncIssue.check_one_admin
+        assert HrisSyncIssue.exists?(kind: "one_admin")
+        raise ActiveRecord::Rollback
+      end
+
+      assert_not HrisSyncIssue.exists?(kind: "one_admin")
+      assert_empty sole_admin_events
+    end
+
+    should "clear when a second admin appears, and tell the admin again when it recurs" do
+      HrisSyncIssue.check_one_admin
+      @member.update_columns(role: "admin")
+      HrisSyncIssue.check_one_admin
+      assert_not HrisSyncIssue.exists?(kind: "one_admin")
+
+      @member.update_columns(role: "member")
+      HrisSyncIssue.check_one_admin
+
+      assert HrisSyncIssue.exists?(kind: "one_admin")
+      assert_equal [ @admin.user, @admin.user ], sole_admin_events.flat_map { it.notifications.map(&:recipient) }
+    end
+
+    should "record nothing while the only other member has no person, and clear once no other member is left" do
+      @member.update_columns(person_id: nil)
+      HrisSyncIssue.check_one_admin
+      assert_not HrisSyncIssue.exists?(kind: "one_admin")
+
+      @member.update_columns(person_id: create(:person, tenant: @tenant).id)
+      HrisSyncIssue.check_one_admin
+      assert HrisSyncIssue.exists?(kind: "one_admin")
+
+      @member.person.update!(status: "inactive")
+      HrisSyncIssue.check_one_admin
+      assert_not HrisSyncIssue.exists?(kind: "one_admin")
+    end
+
+    should "move the row to a different sole admin and tell them, though the last one's row stands" do
+      HrisSyncIssue.check_one_admin(today: Date.new(2026, 12, 1))
+      @member.update_columns(role: "admin")
+      @admin.update_columns(role: "member")
+
+      HrisSyncIssue.check_one_admin(today: Date.new(2026, 12, 3))
+
+      issue = HrisSyncIssue.find_by!(kind: "one_admin")
+      assert_equal [ @member.user_id, Date.new(2026, 12, 3), Date.new(2026, 12, 3) ],
+        issue.values_at(:user_id, :first_seen_on, :last_seen_on)
+      assert_equal [ @admin.user, @member.user ], sole_admin_events.order(:created_at).map { it.notifications.sole.recipient }
+    end
+
+    should "tell only the current tenant's admin" do
+      other = create(:tenant)
+      ActsAsTenant.with_tenant(other) do
+        create(:tenant_user, tenant: other, role: :admin, person: create(:person, tenant: other))
+        create(:tenant_user, tenant: other, person: create(:person, tenant: other))
+      end
+
+      HrisSyncIssue.check_one_admin
+
+      assert_equal [ @admin.user ], sole_admin_events.flat_map { it.notifications.map(&:recipient) }
+      assert_not ActsAsTenant.with_tenant(other) { HrisSyncIssue.exists?(kind: "one_admin") }
+    end
+
+    should "still check for a sole admin when the no-admin check fails" do
+      reported = []
+      admitted = TenantUser.method(:admitted)
+      reads = 0
+      first_read_fails = -> { (reads += 1) == 1 ? raise("no-admin read failed") : admitted.call }
+      TenantUser.stub(:admitted, first_read_fails) do
+        Rails.error.stub(:report, ->(error, **) { reported << error.message }) do
+          HrisSyncIssue.check_no_admin
+        end
+      end
+
+      assert_equal [ "no-admin read failed" ], reported
+      assert HrisSyncIssue.exists?(kind: "one_admin")
+      assert_equal [ @admin.user ], sole_admin_events.sole.notifications.map(&:recipient)
+    end
+
+    should "report a failure handled, by tenant id, without failing the caller" do
+      reported = []
+      TenantUser.stub(:sole_admin, -> { raise "sole-admin read failed" }) do
+        Rails.error.stub(:report, ->(error, **options) { reported << [ error.message, options ] }) do
+          assert_nil HrisSyncIssue.check_one_admin
+        end
+      end
+
+      message, options = reported.sole
+      assert_equal "sole-admin read failed", message
+      assert_equal [ true, { tenant_id: @tenant.id } ], options.values_at(:handled, :context)
+    end
+
+    should "refuse a one_admin row that names a unit, and take one that names a login" do
+      error = assert_raises(ActiveRecord::CheckViolation) do
+        HrisSyncIssue.transaction(requires_new: true) do
+          HrisSyncIssue.insert!({ id: SecureRandom.uuid_v7, tenant_id: @tenant.id, kind: "one_admin", provider: "espalia",
+                                  unit_id: SecureRandom.uuid_v7, first_seen_on: Date.current, last_seen_on: Date.current })
+        end
+      end
+      assert_match "hris_sync_issues_names_what_its_kind_needs", error.message
+
+      HrisSyncIssue.insert!({ id: SecureRandom.uuid_v7, tenant_id: @tenant.id, kind: "one_admin", provider: "espalia",
+                              user_id: @admin.user_id, first_seen_on: Date.current, last_seen_on: Date.current })
+      assert HrisSyncIssue.exists?(kind: "one_admin")
     end
   end
 
@@ -399,6 +570,8 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
   end
 
   private
+
+  def sole_admin_events = Noticed::Event.where(type: "SoleAdminNotifier")
 
   def record_held(today: Date.current, would_leave: nil, missing: 7, inactive: 0, employed: 40, **marks)
     HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: would_leave || missing + inactive, missing:, inactive:,
