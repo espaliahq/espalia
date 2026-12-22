@@ -334,8 +334,16 @@ above. A type that structure holds may stay as it is. The move writes its `UnitM
 structure above too. It is refused, naming the day, when the declared days carry different
 rules, or when the rules above change within the span: "Payments's structure had other rules
 from that day" or "The rules above Payments's structure changed on that day", each asking for
-the move to be dated then or later. Such a move can't be changed back yet, and the change back
-says so; a new move can take the unit back.
+the move to be dated then or later.
+
+Such a move changes back as one group, on its own date
+([#982](https://github.com/espaliahq/espalia/issues/982)). The unit goes back beneath its old
+parent, and each type change the move wrote is undone on its own day, to the type the unit
+held before the move. Where that type already stood on a later day, the undo writes it again,
+and the activity reads "Kept its type". The change back needs the rights the move needed: the
+structures the move recorded leaving and joining, and the one above that it held across. A
+withdrawal or declaration again that such a move crossed changes back only once the move has:
+the refusal names the units that moved into the structure across it.
 
 A move across structures changes back as one group, needing the same rights. The unit goes
 back beneath its old parent, and it and each unit that moved with it go back to the type its
