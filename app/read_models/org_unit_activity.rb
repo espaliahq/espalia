@@ -202,10 +202,11 @@ class OrgUnitActivity < ApplicationRecord
     in_force_days.each_cons(2).reverse_each.find { |(_, was), (_, now)| now && !was }&.last&.first || in_force_from
   end
 
-  # Out of force again on a day after it first came into force, so one change back can't undo it on every day.
+  # Out of force again on a day after it first came into force, or never in force as its own fact's steps
+  # leave it, so one change back can't undo it on every day.
   #
   # @return [Boolean]
-  def out_of_force_again? = in_force_days.map(&:last).drop_while(&:!).include?(false)
+  def out_of_force_again? = in_force_again_from.nil? || in_force_days.map(&:last).drop_while(&:!).include?(false)
 
   # The event ids of every change back traced to these events, however many steps on.
   #

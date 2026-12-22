@@ -325,9 +325,9 @@ class OrgGraph::ChangeBackHandler
       if entry.changed_back? && !(apart_from && entry.redone?)
         raise entry.redone? ? "This was restored after its change back; change that restoration back instead" : "This change has already been changed back"
       end
+      raise out_of_force_refusal(entry) if apart_from && out_of_force_for?(entry, named_day)
       raise redone_earlier_refusal(entry) if apart_from && redone_earlier?(entry)
       raise redone_later_refusal(entry) if apart_from && redone_later_beside?(entry, entries)
-      raise out_of_force_refusal(entry) if apart_from && out_of_force_for?(entry, named_day)
       raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
     end
     passing_over = passed_over(entries, apart_from:)
