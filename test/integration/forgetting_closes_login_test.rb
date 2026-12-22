@@ -279,6 +279,68 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     assert_equal [ true, true, true ], live_states(credentials)
   end
 
+  context "a login with no person tied to the leaver" do
+    setup do
+      @tied = login("moved@example.com")
+      @tied_membership = member(@tenant, @tied, person: nil, slack_user_id: "U-TIED")
+      @tied_membership.update_columns(tied_person_id: @leaver.id)
+    end
+
+    should "end with the forgetting and lose its password when it belongs nowhere else" do
+      forget_due
+
+      assert @leaver.reload.forgotten?
+      assert_equal [ nil, nil, nil ], tied_row(@tied_membership).values_at(:user_id, :slack_user_id, :tied_person_id)
+      assert tied_row(@tied_membership).forgotten_at
+      assert_not @tied.reload.valid_password?("old-password-1")
+    end
+
+    should "end with the forgetting and keep its password when it is a member elsewhere" do
+      other = create(:tenant)
+      member(other, @tied, person: nil)
+
+      forget_due
+
+      assert tied_row(@tied_membership).forgotten_at
+      assert @tied.reload.valid_password?("old-password-1")
+    end
+
+    should "end nothing when the forget is held back" do
+      ActsAsTenant.with_tenant(@tenant) { TenantUser.where(role: "admin").update_all(role: "member") }
+      member(@tenant, @account, person: @leaver, role: :admin)
+
+      assert_equal 1, forget_due.held_back
+
+      assert_equal [ @tied.id, @leaver.id, nil ], tied_row(@tied_membership).values_at(:user_id, :tied_person_id, :forgotten_at)
+      assert @tied.reload.valid_password?("old-password-1")
+    end
+
+    should "roll the erase back when it appears after the locks were taken" do
+      forgetting = OrgGraph::Forgetting.new(@tenant, hris: nil)
+      forgetting.define_singleton_method(:lock_logins) { |*| [] }
+
+      refusal = assert_raises(OrgGraph::Forgetting::Refused) do
+        forgetting.forget(@leaver.id, requested_by: @admin, on: TODAY)
+      end
+
+      assert_instance_of OrgGraph::Forgetting::AccountsChanged, refusal
+      assert_not @leaver.reload.forgotten?
+      assert_equal [ @tied.id, nil ], tied_row(@tied_membership).values_at(:user_id, :forgotten_at)
+      assert @tied.reload.valid_password?("old-password-1")
+    end
+
+    should "be left alone when someone else is forgotten" do
+      @tied_membership.update_columns(tied_person_id: create(:person, tenant: @tenant, status: "inactive").id)
+      member(@tenant, @account, person: @leaver)
+
+      forget_due
+
+      assert @leaver.reload.forgotten?
+      assert_equal @tied.id, tied_row(@tied_membership).user_id
+      assert_nil tied_row(@tied_membership).forgotten_at
+    end
+  end
+
   should "clear the tie on an account the forget erases" do
     linked = member(@tenant, @account, person: @leaver)
     linked.update_columns(tied_person_id: @leaver.id)
@@ -372,6 +434,8 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     ActiveSupport::Notifications.subscribed(counter, "sql.active_record", &)
     locks
   end
+
+  def tied_row(membership) = TenantUser.unscoped.find(membership.id)
 
   def login(email)
     create(:user, email:, password: "old-password-1", password_confirmation: "old-password-1")

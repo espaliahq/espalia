@@ -18,12 +18,11 @@ class PersonlessMemberships
   end
 
   # @param address [String, nil]
+  # @param tied_to [String, nil] a person whose tied memberships count too
   # @return [ActiveRecord::Relation<TenantUser>]
-  def carrying(address)
-    return TenantUser.none if address.blank?
-
-    TenantUser.unscoped.where(tenant_id: @tenant.id, forgotten_at: nil, person_id: nil).where.not(user_id: nil)
-      .where(user_id: User.where("LOWER(email) = ?", address.downcase).select(:id))
+  def carrying(address, tied_to: nil)
+    by_address = address.blank? ? live.none : live.where(user_id: User.where("LOWER(email) = ?", address.downcase).select(:id))
+    tied_to ? by_address.or(tied(tied_to)) : by_address
   end
 
   # Takes the grants lock, then reads them again and ends them, so no link
@@ -35,12 +34,13 @@ class PersonlessMemberships
   #
   # @param address [String, nil]
   # @param locked [Array<User>] the logins the caller locked
+  # @param tied_to [String, nil] a person whose tied memberships end too
   # @param now [Time]
   # @return [Array<String>] the logins whose membership ended
   # @raise [LoginAppeared] when one of them has a login the caller didn't lock
   # @raise [User::NoTransaction] outside a transaction
-  def end!(address, locked, now: Time.current)
-    memberships = held { carrying(address) }
+  def end!(address, locked, tied_to: nil, now: Time.current)
+    memberships = held { carrying(address, tied_to:) }
     logins = memberships.map(&:second)
     raise LoginAppeared unless (logins - locked.map(&:id)).empty?
 
@@ -95,6 +95,10 @@ class PersonlessMemberships
     EXISTS (SELECT 1 FROM people leaver WHERE leaver.tenant_id = tenant_users.tenant_id
               AND LOWER(leaver.email) = LOWER(?) AND leaver.status = 'inactive' AND leaver.forgotten_at IS NULL)
   SQL
+
+  def live = TenantUser.unscoped.where(tenant_id: @tenant.id, forgotten_at: nil, person_id: nil).where.not(user_id: nil)
+
+  def tied(person_id) = live.where(tied_person_id: person_id)
 
   def held
     raise User::NoTransaction, "memberships must end inside a transaction" unless TenantUser.connection.current_transaction.joinable?

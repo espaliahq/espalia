@@ -416,11 +416,11 @@ class OrgGraph::Forgetting
 
   # A person's link can't change while their row is held, so these are the
   # logins the grants lock will unlink, with those
-  # {PersonlessMemberships#end!} ends: once the address is erased nothing would
-  # tie them to the leaver.
+  # {PersonlessMemberships#end!} ends: carrying their address or tied to them,
+  # so no live login stays paired with a former member.
   def lock_logins(person)
     User.where(id: TenantUser.where(person_id: person.id).where.not(user_id: nil).select(:user_id))
-      .or(User.where(id: personless.carrying(person.email).select(:user_id)))
+      .or(User.where(id: personless.carrying(person.email, tied_to: person.id).select(:user_id)))
       .order(:id).lock(User::CREDENTIALS_LOCK).to_a
   end
 
@@ -439,7 +439,7 @@ class OrgGraph::Forgetting
 
     TenantUser.where(id: accounts).update_all(user_id: nil, slack_user_id: nil, tied_person_id: nil, forgotten_at: now, updated_at: now)
     locked.select { logins.include?(it.id) }.each { personless.close_login(it) }
-    personless.end!(address, locked, now:)
+    personless.end!(address, locked, tied_to: person.id, now:)
     ActiveRecord.after_all_transactions_commit { ApplicationCable::Connection.disconnect_nonmembers(logins) }
   rescue PersonlessMemberships::LoginAppeared
     raise AccountsChanged
@@ -450,12 +450,12 @@ class OrgGraph::Forgetting
   end
 
   # Their own inbox in this tenant, and that of each login with no person that
-  # carries their address, read before the address is erased. A login still a
-  # member elsewhere keeps working, so notifications would otherwise tie it to
-  # the former member.
+  # carries their address or is tied to them, read before the address is
+  # erased. A login still a member elsewhere keeps working, so notifications
+  # would otherwise tie it to the former member.
   def drop_notifications_to(person)
     user_ids = TenantUser.where(person_id: person.id).where.not(user_id: nil).pluck(:user_id) +
-               personless.carrying(person.email).pluck(:user_id)
+               personless.carrying(person.email, tied_to: person.id).pluck(:user_id)
     Noticed::Notification.where(recipient_type: "User", recipient_id: user_ids)
       .where(event_id: tenant_events.select(:id)).delete_all
   end
