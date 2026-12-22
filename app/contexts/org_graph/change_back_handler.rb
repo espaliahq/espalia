@@ -214,8 +214,33 @@ class OrgGraph::ChangeBackHandler
   # joins, read without the lock; the write checks them again under it.
   def authorize_move_back_across!(entry)
     authorize_move_across!(loaded_structure.structure_left_by(entry.unit_id),
-                           loaded_structure.structure_joined_beneath(entry.before["parent_id"]))
+                           loaded_structure.structure_joined_beneath(entry.before["parent_id"]), *held_structures(entry), *held_above(entry))
   end
+
+  def held_above(move)
+    joined = held_structures(move).last or return []
+    held_kinds(move).map { loaded_structure.structure_declared_above(joined, it.effective_on) }
+  end
+
+  # A held move changes structures on days today's tree doesn't show, so its change back needs the ones it recorded too.
+  def held_structures(move) = held_kinds(move).any? ? recorded(move).data.values_at(:structure_left_id, :structure_joined_id) : []
+
+  # The type changes a move held across a withdrawal wrote, which name it.
+  def held_kinds(move)
+    OrgUnitActivity.where(cause_id: move.cause_id, event_type: "UnitKindChanged").order(:position).to_a.uniq(&:event_id)
+                   .select { recorded(it).data[:move_id] == move.event_id }
+  end
+
+  # Each unit goes back to the type it held before the move, on each day the move retyped it.
+  def held_move_kinds(move)
+    held_kinds(move).group_by(&:unit_id).transform_values do |changes|
+      changes.map { { effective_on: it.effective_on.to_s, level_id: changes.first.before["level_id"], changed_back_id: it.event_id } }
+    end
+  end
+
+  def recorded(entry) = recorded_id(entry.event_id)
+
+  def recorded_id(event_id) = Rails.configuration.event_store.read.event(event_id)
 
   def loaded_structure = @loaded_structure ||= @repository.load_structure
 
@@ -679,9 +704,28 @@ class OrgGraph::ChangeBackHandler
     carried = structure_kinds(structure, entries)
     stray = entries.find { it != structure && carried.exclude?(it) }
     ensure_kind_carried!(stray, structure) if stray
+    crossed = crossed_by_held_move(structure)
+    raise crossed if crossed
     return unless structure.before && structure.after
 
     raise "A change to a structure's unit types can't be changed back yet"
+  end
+
+  # A move held across the change was written after it, so it comes back first, as every later change does.
+  def crossed_by_held_move(structure)
+    held = OrgUnitActivity.where(event_type: "UnitKindChanged", effective_on: structure.effective_on, changed_back_by_id: nil)
+                          .order(:position).to_a.uniq(&:event_id).filter_map do |kind|
+      move_id = recorded(kind).data[:move_id]
+      next unless move_id
+      next unless Rails.configuration.event_store.read.event(move_id).data[:structure_joined_id] == structure.unit_id
+
+      [ kind, move_id ]
+    end
+    return if held.empty?
+
+    names = held.map { |kind, _| unit_name(unit_for(kind.unit_id)) }.uniq.sort.to_sentence
+    moves = held.map(&:last).uniq.one? ? "that move" : "those moves"
+    "#{names} moved into #{unit_name(unit_for(structure.unit_id))}'s structure across this change, so change #{moves} back first"
   end
 
   # A type change the structure's conversion made, on a unit that has since left it, has nowhere to go back to.
@@ -708,9 +752,27 @@ class OrgGraph::ChangeBackHandler
       kind.event_type == "UnitKindChanged" &&
         (conversion[kind.before&.dig("level_id").to_s] == kind.after&.dig("level_id") || restored.include?(kind.changes_back_id))
     end
-    return if entries.all? { it.event_id == move.event_id || carried.(it) }
+    if entries.any? { it.event_type == "UnitKindChanged" && it.changes_back_id && recorded_id(it.changes_back_id).data[:move_id] }
+      raise "This changed back a move held across a withdrawal, so move the unit again instead"
+    end
+    held = held_kinds(move).map(&:event_id)
+    unless entries.all? { it.event_id == move.event_id || carried.(it) || held.include?(it.event_id) }
+      raise "This came with a move between structures, which can't be changed back yet"
+    end
+    trial_held_move_back!(move) if held.any?
+  end
 
-    raise "This came with a move between structures, which can't be changed back yet"
+  # Tries the write's own checks on a structure loaded for this alone; the trial is never stored.
+  def trial_held_move_back!(move)
+    @repository.load_structure.change_held_move_back(move.unit_id, move.before["parent_id"], kinds: held_move_kinds(move),
+                                                                                             changed_back_id: move.event_id,
+                                                                                             effective_on: move.effective_on.to_s)
+  rescue StandardError => e
+    raise e.message if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
+    raise if !@previewing || e.is_a?(ActiveRecord::ActiveRecordError) || e.is_a?(ProjectionVersion::Rebuilding)
+
+    Rails.error.report(e, handled: true)
+    raise NOT_NOW
   end
 
   def restored_kind_ids(move)
@@ -776,10 +838,19 @@ class OrgGraph::ChangeBackHandler
 
   # Each unit that moved goes back to the type its own entry says it held.
   def undo_move_across(entry, options, entries)
+    return undo_held_move(entry, options) if held_kinds(entry).any?
+
     kinds = entries.select { it.event_type == "UnitKindChanged" }.to_h do |kind|
       [ kind.unit_id, { level_id: kind.before["level_id"], changed_back_id: kind.event_id } ]
     end
     @structure.change_move_back(entry.unit_id, entry.before["parent_id"], kinds:, **options)
+  end
+
+  def undo_held_move(entry, options)
+    raise "A move held across a withdrawal changes back on its own date" unless options[:effective_on] == entry.effective_on.to_s
+
+    @structure.change_held_move_back(entry.unit_id, entry.before["parent_id"], held: held_structures(entry),
+                                                                               kinds: held_move_kinds(entry), **options)
   end
 
   def undo_membership_set(entry, options)
