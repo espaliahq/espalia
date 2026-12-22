@@ -15,7 +15,7 @@ class Tenant::OrgGraphSettings::ForgettingControllersTest < ActionDispatch::Inte
     ActsAsTenant.with_tenant(@tenant) do
       create(:tenant_user, tenant: @tenant, user: @admin_user, role: :admin)
       create(:tenant_user, tenant: @tenant, user: @editor_user, role: :member, org_graph_editor: true)
-      leaver = create(:person, tenant: @tenant)
+      @leaver = leaver = create(:person, tenant: @tenant)
       handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
       handler.sync_person(leaver.id, **PROVENANCE, employment_status: "employed")
       handler.sync_person(leaver.id, **PROVENANCE, employment_status: "left", left_on: "2010-01-01")
@@ -90,6 +90,25 @@ class Tenant::OrgGraphSettings::ForgettingControllersTest < ActionDispatch::Inte
       frame = Nokogiri::HTML5(response.body).at_css("turbo-frame#org-graph-forgetting-due")
       assert_includes frame.text, "1 person reaches their date today"
       assert_equal "1", frame.at_css("input[name='confirm_count']")["value"]
+    end
+
+    should "say when the one leaver due had their leaving date moved earlier by hand" do
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          .sync_person(@leaver.id, **PROVENANCE, effective_on: "2020-02-01", employment_status: "left", left_on: "2009-01-01")
+      end
+
+      get tenant_org_graph_settings_forgetting_due_path, headers: { "Turbo-Frame" => "org-graph-forgetting-due" }
+
+      frame = Nokogiri::HTML5(response.body).at_css("turbo-frame#org-graph-forgetting-due")
+      assert_equal "Their leaving date was moved earlier by hand. Check it before turning this on.",
+                   frame.at_css("#org-graph-forgetting-moved-earlier").text
+    end
+
+    should "say nothing of moved dates when none was moved" do
+      get tenant_org_graph_settings_forgetting_due_path, headers: { "Turbo-Frame" => "org-graph-forgetting-due" }
+
+      assert_nil Nokogiri::HTML5(response.body).at_css("#org-graph-forgetting-moved-earlier")
     end
 
     should "say plainly when the key is missing, without saying where it lives" do

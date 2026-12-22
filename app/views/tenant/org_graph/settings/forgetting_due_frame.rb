@@ -9,10 +9,12 @@ class Views::Tenant::OrgGraph::Settings::ForgettingDueFrame < Views::Base
   FRAME_ID = "org-graph-forgetting-due"
 
   # @param count [Integer, nil] leavers due today
+  # @param moved_earlier [Integer] how many of them had their leaving date moved earlier by hand
   # @param problem [String, nil] why they couldn't be counted
   # @param src [String, nil] the frame's own path, for the placeholder
-  def initialize(count: nil, problem: nil, src: nil)
+  def initialize(count: nil, moved_earlier: 0, problem: nil, src: nil)
     @count = count
+    @moved_earlier = moved_earlier
     @problem = problem
     @src = src
   end
@@ -39,10 +41,21 @@ class Views::Tenant::OrgGraph::Settings::ForgettingDueFrame < Views::Base
         "#{@count} #{@count == 1 ? 'person reaches' : 'people reach'} their date today and would be forgotten on the next run."
       end
     end
+    moved_earlier if @moved_earlier.positive?
     settings_form(tenant_org_graph_settings_forgetting_schedule_path, class: "mt-3", data: { turbo_frame: "_top" }) do
       input(type: "hidden", name: "confirm_count", value: @count)
       render Components::Kit::Button.new(variant: :outline, tone: :danger, type: :submit, id: "org-graph-forgetting-on") do
         "Turn on scheduled forgetting"
+      end
+    end
+  end
+
+  def moved_earlier
+    p(class: "mt-2 text-default", id: "org-graph-forgetting-moved-earlier") do
+      if @count == 1
+        "Their leaving date was moved earlier by hand. Check it before turning this on."
+      else
+        "#{@moved_earlier} of them had their leaving date moved earlier by hand. Check those dates before turning this on."
       end
     end
   end
