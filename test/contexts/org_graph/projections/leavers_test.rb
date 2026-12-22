@@ -160,6 +160,15 @@ class OrgGraph::Projections::LeaversTest < ActiveSupport::TestCase
       assert_equal({ @ada.id => Date.new(2027, 1, 1) }, moved_earlier(@ada))
     end
 
+    should "give a leaving recorded without a date that was moved one day earlier" do
+      as_tenant do
+        @handler.sync_person(@ada.id, provider: "espalia", effective_on: "2027-01-01", employment_status: "left")
+      end
+      correct(@ada, "2026-12-31")
+
+      assert_equal({ @ada.id => Date.new(2027, 1, 1) }, moved_earlier(@ada))
+    end
+
     should "refuse while History is being rebuilt" do
       leave(@ada, "2027-01-01")
       correct(@ada, "2026-01-01")

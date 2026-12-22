@@ -31,10 +31,10 @@ class OrgLeaver < ApplicationRecord
 
   # The leavers among these whose leaving date was last moved earlier in
   # Espalia, by hand or from a plan, with the date it was moved from. History
-  # shows the move: the change that wrote the open leaving also ended a
-  # leaving that began later. The earlier date comes from that leaving's event,
-  # by this projection's own rule, since a period's start alone can't tell a
-  # dated leaving from one recorded without a date.
+  # shows the change that wrote the open leaving, and the leavings it ended.
+  # Each one's date comes from its event, by this projection's own rule, since
+  # a period's start alone can't tell a dated leaving from one recorded
+  # without a date. A move counts when an ended leaving was later than now.
   #
   # @param person_ids [Array<String>]
   # @return [Hash{String => Date}] person_id => the leaving date before the move
@@ -45,11 +45,21 @@ class OrgLeaver < ApplicationRecord
     replaced = ProjectionVersion.unless_rebuilding(OrgGraph::Projections::History::PROJECTION_NAME) do
       replaced_leavings(person_ids)
     end
-    events = Rails.configuration.event_store.read.events(replaced.values.uniq).index_by(&:event_id)
-    replaced.transform_values { |event_id| leaving_date(events.fetch(event_id)) }
+    return {} if replaced.empty?
+
+    events = Rails.configuration.event_store.read.events(replaced.map(&:last).uniq).index_by(&:event_id)
+    left_on = where(person_id: replaced.map(&:first)).pluck(:person_id, :left_on).to_h
+    replaced.group_by(&:first).filter_map do |person_id, rows|
+      from = rows.map { |_, event_id| leaving_date(events.fetch(event_id)) }.max
+      [ person_id, from ] if left_on[person_id] && from > left_on[person_id]
+    end.to_h
   end
 
-  # @return [Hash{String => String}] person_id => the event of the latest leaving the move ended
+  # A leaving recorded without a date begins its period on that day, a dated
+  # one the day after, so an ended leaving may begin on the same day as the
+  # open one and still be a day later.
+  #
+  # @return [Array<Array(String, String)>] person_id and the event of each leaving the move ended
   def self.replaced_leavings(person_ids)
     OrgFactPeriod.current.left.where(subject_id: person_ids, provider: OrgGraph::StructureAggregate::ESPALIA,
                                      effective_to: nil)
@@ -60,10 +70,9 @@ class OrgLeaver < ApplicationRecord
                      AND replaced.fact = org_fact_periods.fact
                      AND replaced.superseded_by_event_id = org_fact_periods.event_id
                      AND replaced.value ->> 'employment_status' = 'left'
-                     AND replaced.effective_from > org_fact_periods.effective_from
+                     AND replaced.effective_from >= org_fact_periods.effective_from
                  SQL
-                 .order(:subject_id, "replaced.effective_from DESC")
-                 .pluck(:subject_id, "replaced.event_id").uniq(&:first).to_h
+                 .pluck(:subject_id, "replaced.event_id")
   end
   private_class_method :replaced_leavings
 
