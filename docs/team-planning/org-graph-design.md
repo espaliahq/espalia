@@ -451,8 +451,11 @@ against a part only when it came from outside the group. One refused part refuse
 and writes nothing. Once one part has been changed back alone, the rest go back one entry
 at a time. A part whose change back was itself changed back is in force again, so it goes back
 with the rest, unless anything else has changed the same fact since. Its change back takes
-effect on the later of its own day and its restoring change's, and is refused, named, when
-that restoring change took effect before the part did ([#891](https://github.com/espaliahq/espalia/issues/891)).
+effect on the later of its own day and its restoring change's. It is refused, named, when that
+restoring change took effect before the part did, or after it while another part of the request
+changed the same fact, since no single day for its change back leaves that fact right in between
+([#891](https://github.com/espaliahq/espalia/issues/891)). A change alone in its request that was
+restored this way goes back through its request too.
 A unit's feed shows only that unit's parts of a cause, but changing the group
 back reverses the cause in every unit it touched, so the sidebar (5.4) must say so. An approved succession is always refused, since it retires a unit. The
 inverses share one new cause, so the change-back reads as one entry too.
