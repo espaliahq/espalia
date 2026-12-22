@@ -162,6 +162,29 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
     end
   end
 
+  context "a retirement whose only memberships are ends it capped" do
+    setup do
+      as_tenant do
+        @people.end_membership(@grace.id, @billing, provider: "espalia", effective_on: "2026-06-30")
+        @people.leave(@ada.id, provider: "espalia", effective_on: "2026-06-30")
+        @structure.retire_unit(@billing, effective_on: "2026-07-10")
+        @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-15")
+      end
+    end
+
+    should "refuse the change back in the preview and the write alike to someone who can't change a capped membership" do
+      written = structure_events.to_a.size
+      refusal, raised = without_membership_rights do
+        as_tenant { [ handler.group_refusal(retirement_cause), assert_raises(OrgGraph::Authorization::Refused) { change_back_retirement } ] }
+      end
+
+      assert_match(/can change this membership/, refusal)
+      assert_equal refusal, raised.message
+      assert_equal written, structure_events.to_a.size
+      assert as_tenant { OrgUnit.find(@billing).retired_on }
+    end
+  end
+
   context "a membership ending after a retirement backdated before it" do
     setup do
       as_tenant do
@@ -386,6 +409,15 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
 
   def as_tenant(&block)
     ActsAsTenant.with_tenant(@tenant, &block)
+  end
+
+  # Every other right stays, so only the capped memberships refuse.
+  def without_membership_rights(&)
+    build = OrgGraphPolicy.method(:new)
+    refusing = lambda do |*args|
+      build.call(*args).tap { |policy| policy.define_singleton_method(:edit_membership?) { |*| false } }
+    end
+    OrgGraphPolicy.stub(:new, refusing, &)
   end
 
   def admin
