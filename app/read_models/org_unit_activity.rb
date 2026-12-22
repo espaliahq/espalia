@@ -147,6 +147,7 @@ class OrgUnitActivity < ApplicationRecord
     while frontier.any?
       rows = self.class.where(changes_back_id: frontier).to_a
       traced_dates.merge!(rows.to_h { [ it.event_id, it.effective_on ] })
+      traced_types.merge(rows.map(&:event_type))
       restores = !restores
       found.concat(rows.select { it.unit_id == unit_id && it.subject == subject }.map { [ it, restores ] })
       frontier = rows.map(&:event_id).uniq
@@ -157,7 +158,9 @@ class OrgUnitActivity < ApplicationRecord
 
   # History reads a step's target's day from the target itself, whichever unit or fact its row sits on.
   def traced_dates = @traced_dates ||= { event_id => effective_on }
-  private :traced_dates
+
+  def traced_types = @traced_types ||= Set.new
+  private :traced_dates, :traced_types
 
   # The days its value starts or stops being in force, replaying each step as dated history writes it: a
   # change back on its target's own day withdraws the target, and any other step puts its value on its day.
@@ -207,6 +210,17 @@ class OrgUnitActivity < ApplicationRecord
   #
   # @return [Boolean]
   def out_of_force_again? = in_force_again_from.nil? || in_force_days.map(&:last).drop_while(&:!).include?(false)
+
+  # Dated history puts these on the day after their own, which the replay in in_force_days doesn't model.
+  DATED_NEXT_DAY = %w[MembershipEnded MembershipEndMoved UnitRetired UnitReinstated UnitOwnerRemoved PersonLeft].freeze
+
+  # A step in its chain lands in dated history a day after its own day, so its days can't be read here.
+  #
+  # @return [Boolean]
+  def dated_apart?
+    in_force_days
+    traced_types.add(event_type).intersect?(DATED_NEXT_DAY)
+  end
 
   # The event ids of every change back traced to these events, however many steps on.
   #

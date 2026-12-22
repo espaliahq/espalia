@@ -458,7 +458,8 @@ effect from the first day its value is in force again, as its change backs and r
 it. It is refused, named, when that day is before the part's own, or after it while another part
 of the request changed the same fact, since no single day for its change back leaves that fact
 right in between. It is refused too when it went out of force again on a later day, since one
-change back can't undo it on every day
+change back can't undo it on every day, and when any step of its chain is an ending or a removal,
+which dated history records from the next day
 ([#891](https://github.com/espaliahq/espalia/issues/891)). A change alone in its request that was
 restored this way goes back through its request too.
 A unit's feed shows only that unit's parts of a cause, but changing the group
