@@ -444,6 +444,45 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal Date.current - 5, person.left_on
     end
 
+    should "let a leaving move to any day from their start once a marking withdraws their only return, each marking in activity" do
+      start_ada_on(Date.current - 60)
+      mark_left(:ada, on: Date.current - 10)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 4)
+      mark_left(:ada, on: Date.current - 5)
+
+      assert_raises(RuntimeError, match: "They started on #{(Date.current - 60).iso8601}, the earliest leaving date") do
+        mark_left(:ada, on: Date.current - 61)
+      end
+      mark_left(:ada, on: Date.current - 20)
+
+      person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
+      assert_nil person.returned_on
+      assert_equal Date.current - 20, person.left_on
+      markings = status_events(:ada)
+      assert_equal 4, markings.size
+      in_tenant do
+        markings.each do |event|
+          assert_equal @admin.person.id, OrgUnitActivity.find_by!(event_id: event.event_id, unit_id: nil).actor_id
+        end
+      end
+    end
+
+    should "keep an earlier standing return as the floor once a marking withdraws the latest one" do
+      start_ada_on(Date.current - 60)
+      mark_left(:ada, on: Date.current - 30)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 20)
+      mark_left(:ada, on: Date.current - 15)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 4)
+      mark_left(:ada, on: Date.current - 5)
+
+      refusal = "They returned on #{(Date.current - 20).iso8601}, so the earliest leaving date is #{(Date.current - 21).iso8601}"
+      assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 25) }
+      mark_left(:ada, on: Date.current - 12)
+
+      person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
+      assert_equal [ Date.current - 20, Date.current - 12 ], [ person.returned_on, person.left_on ]
+    end
+
     should "refuse to return a hire who left before starting" do
       hire = in_tenant { create(:person, tenant: @tenant) }
       in_tenant do
@@ -526,7 +565,15 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
     end
   end
 
-  def employment(person) = in_tenant { OrgGraph::Repository.new.load_person(@org[person].id) }.left? ? "left" : "employed"
+  def start_ada_on(day)
+    in_tenant do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .sync_person(@org[:ada].id, provider: "espalia", effective_on: day.iso8601,
+                                                          employment_status: "employed", started_on: day.iso8601)
+    end
+  end
+
+  def employment(person) =in_tenant { OrgGraph::Repository.new.load_person(@org[person].id) }.left? ? "left" : "employed"
 
   def hold_status_in_hibob(person)
     in_tenant do
