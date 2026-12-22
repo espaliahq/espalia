@@ -14,9 +14,13 @@ class SoleAdminNotifier < ApplicationNotifier
     end
 
     # The link names no organisation, so it shows only to a reader already in
-    # this one. Slack's job has none, so its message carries no button.
+    # this one.
     def inbox_url
       "/tenant/users" if ActsAsTenant.current_tenant&.id == params[:tenant_id]
     end
+
+    # A Slack reader may be signed in to another organisation, where the link
+    # would open its members page instead.
+    def slack_url = nil
   end
 end
