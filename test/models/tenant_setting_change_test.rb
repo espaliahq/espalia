@@ -151,7 +151,7 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
   end
 
   should "keep a row unchanged once saved" do
-    row = ActsAsTenant.with_tenant(tenant = create(:tenant)) { tenant.setting_changes.first }
+    row = ActsAsTenant.with_tenant(tenant = create(:tenant)) { tenant.setting_changes.find_by!(setting: "time_zone") }
 
     assert_raises(ActiveRecord::ReadOnlyRecord) { row.update!(value: "Europe/Paris") }
     assert_raises(ActiveRecord::ReadOnlyRecord) { row.destroy! }
