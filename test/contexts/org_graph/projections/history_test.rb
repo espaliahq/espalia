@@ -416,6 +416,22 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_folds_as_projected(@ada)
     end
 
+    should "let a start date recorded under a replaced return leave the return that replaced it in place" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+        OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date("2026-05-25", **ESPALIA, today: "2026-06-01") }
+      end
+      assert_equal "2026-05-25", statuses(@ada).last.first, "the start date moves the first return"
+
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-10") }
+
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-06-10", "left" ],
+                     [ "2026-06-10", nil, "employed" ] ], statuses(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
     should "never bring back a replaced return when a leaving drops the return that replaced it, in either order" do
       standing = {}
       [ %w[2026-08-01 2026-09-01], %w[2026-09-01 2026-08-01] ].each do |first, second|
