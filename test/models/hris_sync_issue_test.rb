@@ -344,6 +344,58 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_equal [ true, { tenant_id: @tenant.id } ], options.values_at(:handled, :context)
     end
 
+    should "leave the notice unsent when its send fails, and send it once on the next check" do
+      reported = []
+      SoleAdminNotifier.stub(:with, ->(*) { raise "send failed" }) do
+        Rails.error.stub(:report, ->(error, **) { reported << error.message }) { HrisSyncIssue.check_one_admin }
+      end
+      assert_equal [ "send failed" ], reported
+      assert_nil HrisSyncIssue.find_by!(kind: "one_admin").notified_at
+      assert_empty sole_admin_events
+
+      HrisSyncIssue.check_one_admin
+      HrisSyncIssue.check_one_admin
+
+      assert HrisSyncIssue.find_by!(kind: "one_admin").notified_at
+      assert_equal [ @admin.user ], sole_admin_events.sole.notifications.map(&:recipient)
+    end
+
+    should "queue the notice's delivery once, after the transaction that marks it sent has ended" do
+      enqueued = []
+      outside = HrisSyncIssue.connection.open_transactions
+      mark = -> { HrisSyncIssue.find_by!(kind: "one_admin").notified_at.present? }
+      depth = -> { HrisSyncIssue.connection.open_transactions }
+      Noticed::EventJob.stub(:perform_later, ->(event) { enqueued << [ event, mark.call, depth.call ] }) do
+        HrisSyncIssue.check_one_admin
+        HrisSyncIssue.check_one_admin
+      end
+
+      assert_equal [ [ sole_admin_events.sole, true, outside ] ], enqueued
+    end
+
+    should "wait on an erasure before locking the row, as an erasure takes its lock before writing the row" do
+      sql = []
+      ActiveSupport::Notifications.subscribed(->(*, payload) { sql << payload[:sql] }, "sql.active_record") do
+        HrisSyncIssue.check_one_admin
+      end
+
+      key = OrgGraph::PeopleCutover.lock_key(@tenant).to_s
+      row = sql.index { it.include?('"notified_at" IS NULL') && it.include?("FOR UPDATE") }
+      assert row, sql.join("\n")
+      opened = sql[0...row].rindex { it == "BEGIN" || it.start_with?("SAVEPOINT") }
+      assert sql[opened...row].any? { it.include?("pg_advisory_xact_lock_shared(#{key})") }, sql.join("\n")
+    end
+
+    should "send nothing for a row whose notice already went" do
+      HrisSyncIssue.insert!({ id: SecureRandom.uuid_v7, tenant_id: @tenant.id, kind: "one_admin", provider: "espalia",
+                              user_id: @admin.user_id, first_seen_on: Date.current, last_seen_on: Date.current,
+                              notified_at: 1.day.ago })
+
+      HrisSyncIssue.check_one_admin
+
+      assert_empty sole_admin_events
+    end
+
     should "refuse a one_admin row that names a unit, and take one that names a login" do
       error = assert_raises(ActiveRecord::CheckViolation) do
         HrisSyncIssue.transaction(requires_new: true) do
@@ -371,6 +423,24 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_equal [ "voided", { "would_leave" => 7, "missing" => 7, "inactive" => 0, "employed" => 40 } ],
                    [ kept.reload.outcome, kept.settled_counts ]
       assert_nil HrisLeavingsConfirmation.pending_one
+    end
+
+    should "tell the admins once per hold, and again on the next sync when the send failed" do
+      admin = create(:tenant_user, tenant: @tenant, role: :admin)
+      told = -> { admin.user.notifications.joins(:event).where(noticed_events: { type: "HrisLeavingsHeldNotifier" }).count }
+      reported = []
+      HrisLeavingsHeldNotifier.stub(:notify, ->(*, **) { raise "send failed" }) do
+        Rails.error.stub(:report, ->(error, **) { reported << error.message }) { record_held }
+      end
+      assert_equal [ "send failed" ], reported
+      assert_nil HrisSyncIssue.leavings_held.notified_at
+      assert_equal 0, told.call
+
+      record_held
+      record_held
+
+      assert HrisSyncIssue.leavings_held.notified_at
+      assert_equal 1, told.call
     end
 
     should "keep one row for the tenant, by counts alone, with the day it first held" do
