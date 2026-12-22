@@ -176,6 +176,26 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
     end
   end
 
+  context "a forgotten former member whose end falls after a retirement backdated before it" do
+    setup do
+      as_tenant do
+        @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-15")
+        @people.forget_person(@ada.id, effective_on: "2033-11-01", reason: "retention", retention_years: 7)
+        @forgotten = person_events(@ada).map(&:event_id)
+        @structure.retire_unit(@billing, effective_on: "2026-07-10")
+      end
+    end
+
+    should "retire the unit, writing nothing to the forgotten stream" do
+      assert_equal Date.new(2026, 7, 10), as_tenant { OrgUnit.find(@billing).retired_on }
+      assert_equal @forgotten, person_events(@ada).map(&:event_id)
+    end
+
+    should "name the forgotten person nowhere in the retirement" do
+      assert_not_includes retirement.data.values.flatten.map(&:to_s), @ada.id
+    end
+  end
+
   private
 
   def as_tenant(&block)

@@ -334,12 +334,15 @@ class OrgGraph::PersonAggregate
   # Brings the end of a membership that closed after a unit's retirement
   # back to the retirement, or to the day the membership last changed if
   # later, as {OrgGraph::SyncHandlers::RetiredUnitMemberships.leaving_on}
-  # dates the end of an open one. Only the unit's latest period is capped.
+  # dates the end of an open one. Only the unit's latest period is capped,
+  # and a forgotten person's stream takes nothing.
   #
   # @param unit_id [String]
   # @param on [Date, String] the retirement date
   # @param capped_by_id [String] the retirement's event id
   def cap_membership_end(unit_id, on:, capped_by_id:)
+    return if forgotten?
+
     ensure_recorded!
     unit_id = validated_unit(unit_id)
     closed = @closed_ends[unit_id]
