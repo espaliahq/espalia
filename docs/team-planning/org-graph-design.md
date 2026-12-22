@@ -144,8 +144,11 @@ placement outside the successors, or for someone in no predecessor, applies noth
 member's own stream. Every `MembershipEnded` or `MembershipMoved` it writes has the
 retirement as its cause. A plain retirement ends every open membership in the unit on
 the retirement date, each as its own provider holds it. A membership that began after
-a backdated retirement closes on the day it began. A unit with live sub-units still
-can't be retired, so its members stay where they are.
+a backdated retirement closes on the day it began. A last day after the retirement,
+from a backdated retirement or a leaving corrected past one, is held back to the
+retirement date. Its `MembershipEndMoved` names the retirement (`capped_by_id`) and the
+day it asked for (`uncapped_on`). Only each person's latest period in the unit is held
+back. A unit with live sub-units still can't be retired, so its members stay where they are.
 
 Units carry their provider too: a unit mirrored from an HRIS team is read-only in
 Espalia, and units Espalia holds can hang beneath it. A mirrored unit also carries the
@@ -461,6 +464,21 @@ Changing the group back writes `UnitReinstated` for each unit, parents first. Ea
 beneath the same parent, with the same type and owners, from the retirement's date, so it
 reads as never retired. The withdrawn structure is declared again with the same type ids.
 Then the members come back on their earlier terms.
+
+Each last day the retirement held back moves first to the day it asked for. It goes no later
+than the day before a return, or two days before the person joined the unit again. A last day
+a leaving set also goes no later than the leaving date now held. A last day set by hand goes
+back to where it stood, as a later leaving never moves it. Two, because the history ends a period the day after its last day, which would
+take the first day of a period starting then. A last day that moved since, or that would not move
+later, stays. The change back still runs, and both its preview and the unit's activity say how
+many stayed, as a count with no names. `org_graph_change_back_group` returns that count as
+`ends_kept`, and `org_graph_activity` previews it as `ends_kept_on_change_back`. The unit's
+return lists the retirement's own moves of those ends (`kept_cap_ids`), and the activity marks
+them changed back too, so the whole retirement reads as changed back. Each such move says its
+last day stayed, its MCP part carries `end_kept: true`, and none offers a change back of its own.
+A leaving correction can replace a retirement's move with one of its own. The return then also
+lists the retirement's replaced move (`superseded_cap_ids`), and the activity marks it changed
+back, lifted or not, without saying its last day stayed.
 
 `UnitRetired` names the withdrawal it made (`withdrawal_id`), and only that structure comes
 back. A structure withdrawn by a change of its own stays withdrawn. A retirement written
