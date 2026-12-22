@@ -188,19 +188,23 @@ class OrgGraph::Forgetting
 
   # Who {#forget_due} would forget today, after the same HRIS check. The
   # period is read once, before the HRIS is asked, and reported with them.
-  # It takes them in the same order, so it holds back the same admins. Those
-  # whose leaving date was last moved earlier in Espalia are listed with the
-  # date it was moved from, since the move may be what made them due.
+  # It takes them in the same order, so it holds back the same admins. With
+  # `moved_earlier: true`, those whose leaving date was last moved earlier in
+  # Espalia are listed with the date it was moved from, since the move may be
+  # what made them due.
   #
   # @param on [Date]
+  # @param moved_earlier [Boolean] whether to read History for moved leaving dates
   # @return [Report] with the retention_years that chose them, and moved_earlier
   #   as `{ person_id:, left_on:, moved_from: }`, in the order they would go
   # @raise [Hris::Hibob::Errors::Error] and the like, when the HRIS can't be reached
-  def dry_run(on: self.class.run_on(@tenant))
+  # @raise [ProjectionVersion::Rebuilding] with `moved_earlier: true`, while History is rebuilt
+  def dry_run(on: self.class.run_on(@tenant), moved_earlier: false)
     years = TenantRetentionSetting.period(@tenant)
     due = within_tenant { OrgLeaver.due_to_be_forgotten(@tenant, on:, retention_years: years) }
     forgotten, held_back = without_the_last_admin(candidate_ids(due))
-    Report.of(forgotten, retention_years: years, held_back:, moved_earlier: moved_earlier(forgotten))
+    Report.of(forgotten, retention_years: years, held_back:,
+                         moved_earlier: moved_earlier ? moved_earlier_among(forgotten) : [])
   end
 
   # Forgets every leaver whose retention period has ended and whom the HRIS
@@ -272,7 +276,7 @@ class OrgGraph::Forgetting
     candidate_ids(within_tenant { OrgLeaver.due_to_be_forgotten(@tenant, on:) })
   end
 
-  def moved_earlier(person_ids)
+  def moved_earlier_among(person_ids)
     within_tenant do
       moved = OrgLeaver.moved_earlier(person_ids)
       left_on = OrgLeaver.where(person_id: moved.keys).pluck(:person_id, :left_on).to_h

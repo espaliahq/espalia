@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/rebuild_lock"
 
 class Operations::Tenants::ScheduledForgettingTest < ActiveSupport::TestCase
+  include RebuildLock
+
   PROVENANCE = { provider: "espalia", effective_on: "2020-01-01" }.freeze
 
   setup do
@@ -94,6 +97,20 @@ class Operations::Tenants::ScheduledForgettingTest < ActiveSupport::TestCase
   end
 
   context "turning the schedule on" do
+    should "take the count while History is rebuilt, since it doesn't read the moved dates" do
+      while_rebuilding(@tenant, OrgGraph::Projections::History) do
+        call(Operations::Tenants::EnableScheduledForgetting, confirm_count: 1)
+      end
+
+      assert config.scheduled_forgetting
+    end
+
+    should "refuse the dry run while History is rebuilt" do
+      while_rebuilding(@tenant, OrgGraph::Projections::History) do
+        assert_raises(Operations::Base::RebuildingError) { call(Operations::Tenants::ForgettingDryRun) }
+      end
+    end
+
     should "need the count the dry run gives, and record when it was turned on" do
       admin = as(:admin)
       assert_raises(Operations::Base::ParameterError) do

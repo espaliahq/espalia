@@ -27,7 +27,7 @@ class Operations::Tenants::ForgettingDryRun < Operations::Base
   # @raise [ParameterError] when the forgetting key is not set
   def perform
     tenant = ActsAsTenant.current_tenant
-    report = self.class.report(tenant)
+    report = self.class.report(tenant, moved_earlier: true)
     Rails.logger.info("[OrgGraph::Forgetting] dry_run tenant=#{tenant.id} requested_by=#{context.tenant_user&.id} " \
                       "reason=#{params[:reason] || 'retention'} count=#{report.count} held_back=#{report.held_back} person_ids=#{report.person_ids.join(',')}")
     { tenant_id: tenant.id, retention_years: report.retention_years, count: report.count, held_back: report.held_back,
@@ -35,11 +35,12 @@ class Operations::Tenants::ForgettingDryRun < Operations::Base
   end
 
   # @param tenant [Tenant]
+  # @param moved_earlier [Boolean] whether to list leavers whose leaving date was moved earlier
   # @return [OrgGraph::Forgetting::Report]
   # @raise [ParameterError] when the forgetting key is not set
-  def self.report(tenant)
+  def self.report(tenant, moved_earlier: false)
     ::OrgGraph::Forgetting.key!
-    ::OrgGraph::Forgetting.new(tenant).dry_run
+    ::OrgGraph::Forgetting.new(tenant).dry_run(moved_earlier:)
   rescue ::OrgGraph::Forgetting::KeyMissing => e
     raise ParameterError, e.message
   end
