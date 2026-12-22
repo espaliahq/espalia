@@ -375,7 +375,7 @@ class OrgGraph::Forgetting
   def without_the_last_admin(person_ids)
     within_tenant do
       admins = admitted_admins
-      accounts = TenantUser.where(person_id: person_ids).pluck(:person_id, :id).group_by(&:first)
+      accounts = TenantUser.reaching(person_ids).group_by(&:first)
       held_back = 0
       forgotten = person_ids.select do |person_id|
         theirs = accounts.fetch(person_id, []).map(&:last)

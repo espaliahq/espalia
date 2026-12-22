@@ -145,6 +145,30 @@ class OrgGraph::ForgettingLastAdminTest < ActiveSupport::TestCase
     assert_equal 1, [ @leaver, second ].count { it.reload.forgotten? }
   end
 
+  should "refuse forgetting someone still here whose tied membership holds the only admin" do
+    @account.update!(role: :member)
+    here = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-4", name: "Pat Example hb-4", email: "here@example.com")
+    handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+    handler.sync_person(here.id, **PROVENANCE, employment_status: "employed")
+    handler.sync_person(here.id, **PROVENANCE, employment_status: "left", left_on: (@tenant.today + 30).iso8601)
+    assert_equal "active", here.reload.status
+    tied = create(:tenant_user, tenant: @tenant, role: :admin, user: create(:user, email: "here@example.com"))
+    tied.link_to!(here, match: :admin)
+    AccountGrants::Repository.new.with_grants do |grants|
+      grants.unlink_account(tenant_user_id: tied.id, effective_on: @tenant.today, reason: :cleared)
+    end
+    tied.user.update_columns(email: "moved@example.com")
+    assert_equal [ nil, here.id ], TenantUser.unscoped.find(tied.id).values_at(:person_id, :tied_person_id)
+
+    assert_raises(OrgGraph::Forgetting::LastAdmin) do
+      forgetting.forget(here.id, requested_by: AuthorizationContext.new(user: tied.user, tenant_user: tied.reload, person: nil),
+        before_due: true, on: TODAY)
+    end
+
+    assert_not here.reload.forgotten?
+    assert TenantUser.admitted.exists?(tied.id)
+  end
+
   should "forget everyone due when the tenant has no admin at all" do
     @account.update!(role: :member)
 

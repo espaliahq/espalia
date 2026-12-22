@@ -44,6 +44,13 @@ class TenantUser < ApplicationRecord
   # to one whose row is gone. The tie names who the membership stood for
   # before it lost its person, so their leaving reaches it whatever address
   # its login has now.
+  # @param person_ids [Array<String>]
+  # @return [Array<Array(String, String)>] each person id with the id of a membership linked or tied to them
+  def self.reaching(person_ids)
+    where(person_id: person_ids).pluck(:person_id, :id) +
+      where(person_id: nil, tied_person_id: person_ids).pluck(:tied_person_id, :id)
+  end
+
   TIED_TO_UNADMITTED = <<~SQL.squish.freeze
     tenant_users.tied_person_id IS NOT NULL AND NOT EXISTS (
       SELECT 1 FROM people tied WHERE tied.id = tenant_users.tied_person_id
