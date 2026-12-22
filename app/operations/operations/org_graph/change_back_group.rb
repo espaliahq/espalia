@@ -10,8 +10,8 @@ class Operations::OrgGraph::ChangeBackGroup < Operations::Base
               "org_graph_activity. Reverses it in every unit it touched, not just the one read, as new " \
               "changes; history keeps both. Refused as a whole, with the reason, unless every part can " \
               "be changed back. A unit's retirement changes back only this way, with the structure it gave " \
-              "up and the members it ended; one made through a succession can't. ends_kept counts the people " \
-              "whose last day, held back by the retirement, stayed where it was. Admins and Org Graph " \
+              "up and the members it ended; one made through a succession can't. ends_kept counts the last days, " \
+              "held back by the retirement, that stayed where they were; one person can have several. Admins and Org Graph " \
               "editors only."
   category :write
   approval :mcp_client

@@ -97,7 +97,7 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
       assert_equal({ "reinstated" => true, "ends_kept" => 1 }, reinstated_row.after)
       parts = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@billing), actor: @admin).items.flat_map(&:parts) }
       description = parts.find { it.entry.event_type == "UnitReinstated" }.description
-      assert_equal "Brought the unit back, leaving 1 person's last day where it was", description
+      assert_equal "Brought the unit back, leaving 1 last day where it was", description
     end
 
     should "count no end kept, and report, when a capped person can't be read" do
@@ -227,7 +227,7 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
       items = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@billing), actor: @admin).items }
       assert items.find { it.group.cause_id == cause_id }.group.changed_back?
       count = items.flat_map(&:parts).find { it.entry.event_type == "UnitReinstated" }.description
-      assert_equal "Brought the unit back, leaving 1 person's last day where it was", count
+      assert_equal "Brought the unit back, leaving 1 last day where it was", count
       assert_no_match(/#{Regexp.escape(name)}|#{@ada.id}/, count)
     end
 
@@ -307,6 +307,23 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
       assert_equal [ ada_moves.first.event_id ], reinstated.data[:kept_cap_ids]
       assert_equal [ [ "2026-02-01", "2026-07-11" ], [ "2026-07-12", "2026-08-21" ] ], billing_periods
     end
+  end
+
+  should "count both ends one person keeps, and say so" do
+    as_tenant do
+      @people.end_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-07-11")
+      @people.set_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-07-12")
+      @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-15")
+      @structure.retire_unit(@billing, effective_on: "2026-07-10")
+      @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-12")
+    end
+
+    assert_equal 2, as_tenant { handler.ends_kept(retirement_cause) }
+    assert_includes sidebar_text, "2 last days will stay where they are."
+    assert_equal 2, change_back_retirement
+    parts = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@billing), actor: @admin).items.flat_map(&:parts) }
+    assert_equal "Brought the unit back, leaving 2 last days where they were",
+                 parts.find { it.entry.event_type == "UnitReinstated" }.description
   end
 
   should "cap only the periods that end after the retirement" do
@@ -394,6 +411,15 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
     person_events(@ada).select { it.data[:unit_id] == @billing }
                        .select { [ OrgGraph::Events::MembershipEnded, OrgGraph::Events::MembershipEndMoved ].include?(it.class) }
                        .last&.data&.dig(:effective_on)
+  end
+
+  def sidebar_text
+    as_tenant do
+      feed = OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@billing), actor: @admin)
+      controller = ApplicationController.new
+      controller.request = ActionDispatch::TestRequest.create
+      Nokogiri::HTML5(controller.view_context.render(Views::Tenant::OrgGraph::ActivitySidebar.new(feed:, organisation: true))).text
+    end
   end
 
   def billing_periods

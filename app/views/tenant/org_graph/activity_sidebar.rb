@@ -198,7 +198,7 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
         p(class: "mt-1 text-xs text-muted") { "This changes it back in all #{item.unit_count} units it touched." }
       end
       if item.ends_kept.positive?
-        p(class: "mt-1 text-xs text-muted") { "#{OrgGraph::ActivityFeed.last_days(item.ends_kept)} will stay where it is." }
+        p(class: "mt-1 text-xs text-muted") { "#{OrgGraph::ActivityFeed.last_days(item.ends_kept)} will stay where #{item.ends_kept == 1 ? 'it is' : 'they are'}." }
       end
     else
       refusal(item.refusal)
