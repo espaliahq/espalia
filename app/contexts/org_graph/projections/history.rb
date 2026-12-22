@@ -241,13 +241,19 @@ class OrgGraph::Projections::History
   end
 
   def follows_return?
+    return false unless status_events
+
     status_events[...-1].reverse.find { STATUS_CHANGES.include?(it.class) }.is_a?(OrgGraph::Events::PersonReturned)
   end
 
-  # The person's status events up to this one, as rebuilding reads them too.
+  # The person's status events up to this one, as rebuilding reads them too; nil when the stream doesn't hold it.
   def status_events
-    @status_events ||= Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@data[:person_id]))
-                            .of_type(STATUS_EVENTS).to_a.take_while { it.event_id != @event.event_id } + [ @event ]
+    return @status_events if defined?(@status_events)
+
+    events = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@data[:person_id]))
+                  .of_type(STATUS_EVENTS).to_a
+    at = events.index { it.event_id == @event.event_id }
+    @status_events = (events.take(at) + [ @event ] if at)
   end
 
   def status(&) = revise(PERSON, @data[:person_id], "employment_status", &)

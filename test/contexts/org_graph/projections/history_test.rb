@@ -416,6 +416,24 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_folds_as_projected(@ada)
     end
 
+    should "fold a return read from outside the person's stream onto what that stream holds, not refold the stream" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+      end
+      as_tenant do
+        Rails.configuration.event_store.publish(
+          OrgGraph::Events::PersonReturned.new(data: { person_id: @ada.id, provider: "espalia", effective_on: "2026-06-10" },
+                                               metadata: { tenant_id: @tenant.id }),
+          stream_name: "Elsewhere-#{@ada.id}"
+        )
+      end
+
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-06-01", "left" ],
+                     [ "2026-06-01", "2026-06-10", "employed" ], [ "2026-06-10", nil, "employed" ] ], statuses(@ada)
+    end
+
     should "let a start date recorded under a replaced return leave the return that replaced it in place" do
       record(@ada, started_on: "2025-06-01")
       as_tenant do
