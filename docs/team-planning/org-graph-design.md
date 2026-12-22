@@ -771,7 +771,7 @@ it is ignored; only a marking may be dated the day before it. A hire who left be
 Once an HRIS adopts their row and holds the fact, its sync overrules the marked status. It
 doesn't date that leaving before a standing return: the leaving takes the sync's day.
 
-A return recorded while the person is already back replaces the one before it. History reads the new return where the earlier one stood. A start date recorded under a return dates a spell, and applies while that spell exists. If the new return cancels the leaving, the spell after that leaving is gone, and a start date that dated it goes with it. A start date before the leaving dates the original spell and stays. Otherwise the start date moves the new return, as it moves the person's held start date, even when the new return is dated before it. Apart from that case, a return holds the person employed on every day from its date, so it also erases any leaving, or pending record, dated after it.
+A return recorded while the person is already back replaces the one before it. History reads the new return where the earlier one stood, so a start date recorded under the earlier return moves the new one, as it moves the person's held start date. That holds even when the new return is dated before that start date. A return holds the person employed on every day from its date, so it also erases any leaving, or pending record, dated after it.
 
 The first sync after this ships writes `PersonRecorded` for everyone. Nothing earlier can
 be reconstructed.
