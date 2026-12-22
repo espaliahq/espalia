@@ -195,33 +195,17 @@ class TeamPlanning::Drift
   # type change written after it in the same request, but apart from it,
   # stays its own. A change back restores each unit's own type, which no one
   # conversion can say when two types became one, so it holds every type
-  # change back that follows it.
+  # change back that follows it. A move held across a withdrawal names its
+  # own type changes, so only those join it.
   def carries?(head, retyped)
     return true if head.data[:changed_back_id] && retyped.data[:changed_back_id]
+    return retyped.data[:move_id] == head.event_id if retyped.data.key?(:move_id)
 
-    converts?(head, retyped) || held_across?(head, retyped)
+    converts?(head, retyped)
   end
 
   def converts?(write, retyped)
     write.data[:conversion].to_h.transform_keys(&:to_s)[retyped.data[:previous_level_id].to_s] == retyped.data[:level_id]
-  end
-
-  # A move that holds across a later withdrawal or re-declaration changes each
-  # unit's type again on that day, as that boundary's conversion says. The
-  # boundary may be of a structure above the one the move joined. A unit type
-  # belongs to one structure, so a conversion that matches names its own.
-  def held_across?(move, retyped)
-    return false unless move.is_a?(OrgGraph::Events::UnitMoved)
-
-    day = retyped.data[:effective_on].to_s
-    return false unless day > move.data[:effective_on].to_s
-
-    boundaries.any? { it.data[:effective_on].to_s == day && converts?(it, retyped) }
-  end
-
-  def boundaries
-    @boundaries ||= store.read.stream(EventStreamNaming.org_structure_stream).of_type([ OrgGraph::Events::TaxonomyDefined ]).to_a
-                         .select { it.data[:structure_unit_id].present? && it.data.key?(:conversion) }
   end
 
   def cause(event) = event.metadata[:correlation_id]

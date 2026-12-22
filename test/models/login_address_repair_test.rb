@@ -66,6 +66,30 @@ class LoginAddressRepairTest < ActiveSupport::TestCase
     end
   end
 
+  context "a cleared admin who had left, whose old address a leaver holds" do
+    setup do
+      create(:user, email: "renamed@example.com")
+      @person.update_columns(status: "inactive")
+      in_tenant do
+        create(:person, tenant: @tenant, email: "first@example.com", status: "inactive")
+        @other_admin.update!(person: create(:person, tenant: @tenant, email: @other_admin.user.email))
+        member = create(:user)
+        create(:tenant_user, tenant: @tenant, user: member, person: create(:person, tenant: @tenant, email: member.email))
+        HrisSyncIssue.check_no_admin
+      end
+    end
+
+    should "tell the admin left in charge nothing again, as their sole charge never lapsed" do
+      told = -> { Noticed::Event.where(type: "SoleAdminNotifier").flat_map { it.notifications.map(&:recipient) } }
+      assert_equal [ @other_admin.user ], told.call
+
+      assert_equal [ :cleared ], repair.map(&:outcome)
+
+      assert_equal [ @other_admin.user ], told.call
+      assert in_tenant { HrisSyncIssue.exists?(kind: "one_admin", user_id: @other_admin.user_id) }
+    end
+  end
+
   should "count, on a dry run, the grants a clear would leave on the membership it unlinks, and change nothing" do
     create(:user, email: "renamed@example.com")
     @membership.update_columns(org_graph_editor: true)
