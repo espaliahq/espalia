@@ -37,5 +37,30 @@
       "Bash(coderabbit review *)",
       "Bash(bin/pr-screenshots *)"
     ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -d \"${POLITBURO_HOME:-$HOME/.politburo}/sessions\" ] || exit 0; command -v npx >/dev/null 2>&1 || { echo \"politburo: the session kit cannot run: it needs Node, with npx, on the PATH.\"; exit 0; }; npx --prefer-offline -y @politburo/cli@0.1.0 hook session-start; s=$?; case \"$s\" in 0|2) exit \"$s\";; esac; echo \"politburo: the session kit could not start the CLI through npx (exit $s).\"; exit 0",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -d \"${POLITBURO_HOME:-$HOME/.politburo}/sessions\" ] || exit 0; command -v npx >/dev/null 2>&1 || exit 0; npx --prefer-offline -y @politburo/cli@0.1.0 hook tool-use; s=$?; case \"$s\" in 0|2) exit \"$s\";; esac; exit 0",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
   }
 }
