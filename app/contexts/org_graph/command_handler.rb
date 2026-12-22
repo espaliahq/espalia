@@ -84,11 +84,14 @@ class OrgGraph::CommandHandler
   #   the person's row came from; kept only when they are first recorded
   # @param withheld [Array<String>] fact kinds, such as "site", the provider read only part of
   # @param facts [Hash] keywords accepted by {OrgGraph::PersonAggregate#apply_facts}
+  # @yieldparam held_left_on [Date, nil] once the events are stored, the later
+  #   leaving date the stream holds in place of `left_on`, if a return held it
   # @return [Integer] how many events were written
   def sync_person(person_id, provider:, effective_on:, employment_status:, started_on: nil, left_on: nil, left_on_source: nil, withheld: [], **facts)
     plan, facts = OrgGraph::PlanReference.extract(facts)
     authorize_structure!
     written = 0
+    held_left_on = nil
     with_facts(person_id, plan, provider, :employment_status) do |person|
       person.check_facts!(facts)
       if person.recorded?
@@ -96,6 +99,7 @@ class OrgGraph::CommandHandler
         person.change_start_date(started_on, provider:, today: effective_on, reported_status: employment_status) unless was_left
         left_on = nil if !person.left_before_held_start? && leaves_before_start?(left_on, person.started_on)
         person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:)
+        held_left_on = person.leaving_held_from(left_on, today: effective_on)
         unless person.left?
           facts = facts.reject { |key, _| withheld.include?(OrgGraph::PersonAggregate::FACT_KINDS[key]) }
           ensure_provides!(person_id, provider, *facts.keys)
@@ -114,6 +118,7 @@ class OrgGraph::CommandHandler
       end
       written = person.unpublished_events.count
     end
+    yield held_left_on if block_given?
     written
   end
 

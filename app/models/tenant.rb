@@ -398,7 +398,7 @@ class Tenant < ApplicationRecord
         hris_credentials: credentials.presence
       )
       save!
-      ActsAsTenant.with_tenant(self) { HrisSyncIssue.clear_leavings_held } unless hris_account == account
+      ActsAsTenant.with_tenant(self) { HrisSyncIssue.clear_held_by_hris } unless hris_account == account
     end
     claim_hris_facts_after_save
     true
@@ -435,7 +435,7 @@ class Tenant < ApplicationRecord
         hris_credentials: nil,
         updated_at: Time.current
       )
-      ActsAsTenant.with_tenant(self) { HrisSyncIssue.clear_leavings_held }
+      ActsAsTenant.with_tenant(self) { HrisSyncIssue.clear_held_by_hris }
     end
     true
   end
