@@ -113,6 +113,14 @@ class HrisLeavingsHeldNotifierTest < ActiveSupport::TestCase
     end
   end
 
+  should "give the Slack message no link, inside the held organisation or out of it" do
+    record_held
+    notice = notices_for(@admin).first
+
+    assert_nil notice.slack_url
+    ActsAsTenant.with_tenant(create(:tenant)) { assert_nil notice.slack_url }
+  end
+
   should "report a failed delivery and still record the hold" do
     failure = RuntimeError.new("inbox down")
     HrisLeavingsHeldNotifier.stub(:with, ->(*) { raise failure }) do

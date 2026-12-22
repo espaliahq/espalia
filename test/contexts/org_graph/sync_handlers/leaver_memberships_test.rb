@@ -66,6 +66,13 @@ class OrgGraph::SyncHandlers::LeaverMembershipsTest < ActiveSupport::TestCase
       assert_empty ada_events.grep(OrgGraph::Events::MembershipEndMoved)
     end
 
+    should "load the person's stream once to settle the memberships of a correction" do
+      loads = count_person_loads { as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-31") } }
+
+      assert_equal 2, loads, "one load for the correction, one for its memberships"
+      assert_equal({ @billing => "2026-07-31", @payments => "2026-07-31" }, moved_ends)
+    end
+
     should "move no end when a correction keeps the date and changes only the provider" do
       as_tenant do
         @ada.update!(external_id: "bob-ada", hris_source: "hibob")
@@ -198,6 +205,12 @@ class OrgGraph::SyncHandlers::LeaverMembershipsTest < ActiveSupport::TestCase
     as_tenant { assert_equal 2, OrgMembership.where(person_id: @ada.id).count }
   end
 
+  should "load the person's stream once to settle the memberships of a first leaving" do
+    loads = count_person_loads { as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-06-30") } }
+
+    assert_equal 2, loads, "one load for the leaving, one for its memberships"
+  end
+
   should "leave a unit whose only owner left flagged as having none, writing no ownership change" do
     as_tenant do
       @structure.add_unit_owner(@billing, @ada.id, effective_on: "2026-02-01")
@@ -216,6 +229,13 @@ class OrgGraph::SyncHandlers::LeaverMembershipsTest < ActiveSupport::TestCase
   end
 
   def ada_events = person_events(@ada)
+
+  def count_person_loads(&block)
+    loads = 0
+    build = OrgGraph::PersonAggregate.method(:new)
+    OrgGraph::PersonAggregate.stub(:new, ->(*args) { loads += 1; build.call(*args) }, &block)
+    loads
+  end
 
   def moved_ends
     ada_events.grep(OrgGraph::Events::MembershipEndMoved).to_h { it.data.values_at(:unit_id, :effective_on) }

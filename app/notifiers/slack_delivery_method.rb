@@ -64,7 +64,7 @@ class SlackDeliveryMethod < Noticed::DeliveryMethod
     body = notification.inbox_body
     blocks << { type: "section", text: { type: "mrkdwn", text: mrkdwn_escape(body) } } if body.present?
 
-    url = absolute_url(notification.inbox_url)
+    url = absolute_url(notification.slack_url)
     if url
       blocks << {
         type: "actions",

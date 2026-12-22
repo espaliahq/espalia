@@ -120,6 +120,63 @@ class NotificationsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "a notification with no target" do
+    setup do
+      other = create(:tenant, name: "Elsewhere")
+      ActsAsTenant.with_tenant(other) { create(:tenant_user, tenant: other, user: @user, role: :admin) }
+      SoleAdminNotifier.with(tenant_id: other.id, tenant_name: other.name).deliver(@user)
+      @notification = @user.notifications.reload.first
+      sign_in @user
+      post users_tenant_switch_path, params: { tenant_id: @tenant.id }
+    end
+
+    should "show without a hover, still clickable, that a click marks read" do
+      get notifications_path
+
+      row = css_select("form[action='#{notification_path(@notification)}'] button").first
+      assert_match "You're the only admin of Elsewhere", row.text
+      assert_equal "Mark as read", row.css(".sr-only").text
+      assert_not_includes row["class"], "hover:bg-hover"
+      assert_includes row["class"], "cursor-pointer"
+    end
+
+    should "mark read and stay in the inbox" do
+      patch notification_path(@notification)
+
+      assert_redirected_to notifications_path
+      assert @notification.reload.read?
+    end
+
+    should "mark read from the bell and stay on the page it was opened from" do
+      patch notification_path(@notification), headers: { "HTTP_REFERER" => root_url }
+
+      assert_redirected_to root_url
+      assert @notification.reload.read?
+    end
+
+    should "fall back to the inbox when the referrer is another site" do
+      patch notification_path(@notification), headers: { "HTTP_REFERER" => "https://elsewhere.example/phish" }
+
+      assert_redirected_to notifications_path
+      assert @notification.reload.read?
+    end
+  end
+
+  context "a notification with a target" do
+    should "show as a link with no extra label" do
+      SoleAdminNotifier.with(tenant_id: @tenant.id, tenant_name: @tenant.name).deliver(@user)
+      notification = @user.notifications.reload.first
+      sign_in @user
+
+      get notifications_path
+
+      row = css_select("form[action='#{notification_path(notification)}'] button").first
+      assert_empty row.css(".sr-only")
+      assert_includes row["class"], "hover:bg-hover"
+      assert_includes row["class"], "cursor-pointer"
+    end
+  end
+
   context "POST /notifications/read_all" do
     should "mark every unread notification read" do
       sign_in @user
