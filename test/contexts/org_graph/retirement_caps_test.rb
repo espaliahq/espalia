@@ -172,7 +172,8 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
       end
     end
 
-    should "refuse the change back in the preview and the write alike to someone who can't change a capped membership" do
+    # No one has that split today: the right to bring a unit back covers its memberships, so the policy is stubbed.
+    should "refuse the change back in the preview and the write alike if bringing a unit back ever outreaches its memberships" do
       written = structure_events.to_a.size
       refusal, raised = without_membership_rights do
         as_tenant { [ handler.group_refusal(retirement_cause), assert_raises(OrgGraph::Authorization::Refused) { change_back_retirement } ] }
