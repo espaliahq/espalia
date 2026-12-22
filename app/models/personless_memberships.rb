@@ -108,7 +108,7 @@ class PersonlessMemberships
 
     logins = memberships.map(&:second)
     TenantUser.unscoped.where(id: memberships.map(&:first))
-      .update_all(user_id: nil, slack_user_id: nil, forgotten_at: now, updated_at: now)
+      .update_all(user_id: nil, slack_user_id: nil, tied_person_id: nil, forgotten_at: now, updated_at: now)
     yield if block_given?
     ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.check_no_admin } if memberships.any? { it.third == "admin" }
     ActiveRecord.after_all_transactions_commit { ApplicationCable::Connection.disconnect_nonmembers(logins) }

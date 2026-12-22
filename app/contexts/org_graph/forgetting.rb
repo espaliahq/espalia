@@ -437,7 +437,7 @@ class OrgGraph::Forgetting
     logins = TenantUser.where(id: accounts).where.not(user_id: nil).pluck(:user_id)
     raise AccountsChanged unless (logins - locked.map(&:id)).empty?
 
-    TenantUser.where(id: accounts).update_all(user_id: nil, slack_user_id: nil, forgotten_at: now, updated_at: now)
+    TenantUser.where(id: accounts).update_all(user_id: nil, slack_user_id: nil, tied_person_id: nil, forgotten_at: now, updated_at: now)
     locked.select { logins.include?(it.id) }.each { personless.close_login(it) }
     personless.end!(address, locked, now:)
     ActiveRecord.after_all_transactions_commit { ApplicationCable::Connection.disconnect_nonmembers(logins) }

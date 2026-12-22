@@ -279,6 +279,15 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     assert_equal [ true, true, true ], live_states(credentials)
   end
 
+  should "clear the tie on an account the forget erases" do
+    linked = member(@tenant, @account, person: @leaver)
+    linked.update_columns(tied_person_id: @leaver.id)
+
+    forget_due
+
+    assert_nil TenantUser.unscoped.find(linked.id).tied_person_id
+  end
+
   context "a login with no person whose address is the leaver's" do
     setup do
       @leaver.update_columns(status: "inactive")
