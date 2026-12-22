@@ -280,7 +280,7 @@ class OrgGraph::ActivityFeed
   end
 
   def ends_kept(group, changeable)
-    return 0 unless changeable && !group.changed_back? && group.parts.any? { it.event_type == "UnitRetired" }
+    return 0 unless changeable && !group.changed_back?
 
     @change_back.ends_kept(group.cause_id)
   end

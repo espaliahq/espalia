@@ -224,6 +224,22 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
     end
   end
 
+  should "count an end kept on every unit a retirement's cause changed, not only the retired one" do
+    cause_id = "rename-and-retire"
+    as_tenant do
+      @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-15")
+      shared = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id:)
+      shared.rename_unit(@payments, "Payments and Billing", effective_on: "2026-07-10")
+      shared.retire_unit(@billing, effective_on: "2026-07-10")
+      @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-05")
+    end
+    item = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@payments), actor: @admin).items.find { it.group.cause_id == cause_id } }
+
+    assert_nil item.refusal
+    assert_equal 1, item.ends_kept
+    assert_equal item.ends_kept, as_tenant { handler.change_back_group(cause_id) }
+  end
+
   context "a forgotten former member whose end falls after a retirement backdated before it" do
     setup do
       as_tenant do
