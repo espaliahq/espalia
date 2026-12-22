@@ -328,6 +328,12 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
   end
 
   should "show nothing of another tenant's issues" do
+    ActsAsTenant.with_tenant(@tenant) do
+      HrisSyncIssue.record_leaving_date_held(person_id: create(:person, tenant: @tenant).id, provider: "hibob",
+                                             hris_left_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1), today: Date.new(2026, 11, 1))
+    end
+    assert_equal 1, call[:held_leavings].size
+
     other = create(:tenant)
     admin = ActsAsTenant.with_tenant(other) { create(:tenant_user, tenant: other, role: :admin) }
 
