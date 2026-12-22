@@ -117,6 +117,7 @@ class AccountGrants::CommandHandler
   def link_account(account, person, match:, linked_by_id: nil)
     grants = ActiveRecord::Base.transaction do
       hold_person(person.id)
+      end_tied_mcp_access(account)
       @repository.with_grants do |grants|
         raise AccountGrants::Aggregate::AccountGone, "an ended account can't be linked" unless live?(account)
 
@@ -216,6 +217,14 @@ class AccountGrants::CommandHandler
   # the row, rather than holding the grants lock the forget waits for.
   def hold_person(person_id)
     Person.unscoped.where(id: person_id).lock("FOR KEY SHARE").pick(:id)
+  end
+
+  # A tied membership's tokens predate its refusal, so a link that admits it
+  # again ends them and its login consents afresh. The login's lock comes
+  # after the person's and before the grants', as an address change takes them.
+  def end_tied_mcp_access(account)
+    tied = TenantUser.unscoped.where(id: account.id).where.not(tied_person_id: nil)
+    User.find_by(id: tied.select(:user_id))&.end_mcp_access!(tenant: account.tenant)
   end
 
   # A release before this stream, still serving during a deploy, writes only
