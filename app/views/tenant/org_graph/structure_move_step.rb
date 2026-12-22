@@ -3,15 +3,23 @@
 # Moves a unit into another structure ([#494](https://github.com/espaliahq/espalia/issues/494), [#521](https://github.com/espaliahq/espalia/issues/521)): it and every unit
 # its structure governs change type on the way, so the step asks what each
 # type becomes. A type the units last held in the structure they join comes
-# preselected, so a move back puts each where it was.
+# preselected, so a move back puts each where it was. A move dated across a
+# withdrawal of that structure also asks what each type is on the withdrawn
+# days, beneath the parent in the structure above ([#983](https://github.com/espaliahq/espalia/issues/983)).
 class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::StructureStep
   # @param parent [OrgUnit, nil] where it moves
   # @param to_top [Boolean] whether it moves to the top of the organisation's
   #   structure; a parent that is no longer live never means the top
-  def initialize(parent:, to_top:, **)
+  # @param held_across [Boolean] whether the date holds across a withdrawal of
+  #   the structure it joins
+  # @param withdrawn_into [String, nil] the structure the withdrawn days answer
+  #   to; nil for the organisation's
+  def initialize(parent:, to_top:, held_across: false, withdrawn_into: nil, **)
     super(**)
     @parent = parent
     @to_top = to_top
+    @held_across = held_across
+    @withdrawn_into = withdrawn_into
   end
 
   private
@@ -47,8 +55,24 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
         kinds = type.id == @unit.level_id ? own_kinds : into_kinds
         type_select("conversion[#{type.id}]", id, kinds, selected: preselect("conversion", type, kinds, previous_type(moved, type, kinds), same_name(type, kinds)))
       end
+      withdrawn_choices(moved) if @held_across
       date_field
       submit(title)
+    end
+  end
+
+  # The withdrawn days follow the structure above, where a type it holds may stay.
+  def withdrawn_choices(moved)
+    taxonomy = @overview.taxonomy_of(@withdrawn_into)
+    p(class: "text-sm text-default") do
+      "#{structure_name(into_id).upcase_first} stood withdrawn on some of the days from #{@effective_on}. " \
+        "On those days #{moved.one? ? 'it sits' : 'they sit'} in #{structure_name(@withdrawn_into)}."
+    end
+    legend_text = "On the days #{structure_name(into_id)} stood withdrawn, each type becomes a type in #{structure_name(@withdrawn_into)}"
+    conversion_fieldset(moved, legend_text, prefix: "org-unit-withdrawn-convert", id: "org-unit-withdrawn-conversion") do |type, id|
+      kinds = taxonomy.kinds.select { it.provider == ::OrgGraph::Taxonomy::ESPALIA || it.id == type.id }
+      type_select("withdrawn_conversion[#{type.id}]", id, kinds,
+                  selected: preselect("withdrawn_conversion", type, kinds, type.id, same_name(type, kinds)))
     end
   end
 

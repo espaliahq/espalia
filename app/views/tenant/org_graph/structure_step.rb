@@ -61,11 +61,11 @@ class Views::Tenant::OrgGraph::StructureStep < Views::Tenant::OrgGraph::UnitStep
   def count_of(units, type) = units.count { it.level_id == type.id }
 
   # One row per type held: what it is now, and the field that says what it becomes.
-  def conversion_fieldset(units, legend_text)
-    fieldset(class: "space-y-3") do
+  def conversion_fieldset(units, legend_text, prefix: "org-unit-convert", **attrs)
+    fieldset(class: "space-y-3", **attrs) do
       legend(class: "text-sm font-medium text-default") { legend_text }
       held_types(units).each do |type|
-        id = "org-unit-convert-#{type.id}"
+        id = "#{prefix}-#{type.id}"
         div(class: "grid grid-cols-1 gap-1 sm:grid-cols-[1fr_14rem] sm:items-center sm:gap-3") do
           label(for: id, class: "text-sm text-default") do
             plain type.name

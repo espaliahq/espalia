@@ -22,8 +22,10 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
     end
 
     render_drawer do |overview, rights|
+      parent = overview.unit(parent_id)
+      held_across, withdrawn_into = holds_across(overview, parent, step_date)
       Views::Tenant::OrgGraph::StructureMoveStep.new(unit: @unit, overview:, rights:, effective_on: step_date,
-                                                     alert: flash[:drawer_alert], parent: overview.unit(parent_id),
+                                                     alert: flash[:drawer_alert], parent:, held_across:, withdrawn_into:,
                                                      to_top: params[:parent_id].blank?, carried: carried_choices)
     end
   end
@@ -34,7 +36,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
     notice = moved_notice(OrgGraph::UnitsOverview.new(selected_unit_id: @unit.id))
     # Raw, so a malformed parent is refused: a nil one moves the unit to the top.
     Operations::OrgGraph::MoveUnit.call(context: pundit_user, params: with_date(
-      unit_id: @unit.id, parent_id: params[:parent_id].presence, conversion:
+      unit_id: @unit.id, parent_id: params[:parent_id].presence, conversion:, **withdrawn_option
     ))
     redirect_to edit_tenant_org_unit_path(@unit, on: drawer_on, **comparison_params), status: :see_other, notice:
   rescue *FAILURES => e
@@ -51,6 +53,34 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   private
 
   def parent_id = plain_param(:parent_id)
+
+  # Whether a move beneath the parent from that day holds across a withdrawal
+  # of the structure it joins, and the structure the withdrawn days answer to.
+  #
+  # @return [Array(Boolean, String)] false when it holds across none
+  def holds_across(overview, parent, on)
+    return false unless parent
+
+    held, above = structure.structures_held_across(@unit.id, parent.id, on)
+    held && held == overview.structure_beneath(parent) ? [ true, above ] : false
+  rescue ArgumentError # not a date: the step shows it, and the write refuses it
+    false
+  end
+
+  # Sent only while the date still holds across a withdrawal: the command
+  # refuses a withdrawn conversion for any other move, and the date can change
+  # after the step drew its choices.
+  def withdrawn_option
+    choices = choices(:withdrawn_conversion)
+    return {} if choices.empty? || parent_id.nil?
+    return {} if structure.structures_held_across(@unit.id, parent_id, effective_on || Tenant.today.iso8601).empty?
+
+    { withdrawn_conversion: choices }
+  rescue ArgumentError # not a date: the write refuses it
+    {}
+  end
+
+  def structure = @structure ||= OrgGraph::Repository.new.load_structure
 
   # Read before the move, so it names the structure and the types it moved into.
   def moved_notice(overview)
