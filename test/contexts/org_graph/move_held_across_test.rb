@@ -219,11 +219,30 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
       loaded = structure
       withdrawn = loaded.withdrawn_rules_held_across(@ledger, @payments, @today + 2)
       assert_equal %w[Tribe Squad Pod], withdrawn.rules.kinds.map(&:name)
-      assert_equal @tribe, withdrawn.parent_kind_id
-      assert_equal @squad, loaded.withdrawn_rules_held_across(@ledger, @hub, @today + 2).parent_kind_id
+      assert_equal [ @squad, @pod ], withdrawn.fitting_kind_ids
+      assert_equal [ @pod ], loaded.withdrawn_rules_held_across(@ledger, @hub, @today + 2).fitting_kind_ids
       assert_includes loaded.taxonomy.kinds.map(&:name), "Band"
       assert_nil loaded.withdrawn_rules_held_across(@ledger, @payments, @today + 4)
       assert_nil loaded.withdrawn_rules_held_across(@ledger, @core, @today + 2)
+    end
+  end
+
+  should "offer the withdrawn days only the types that fit beneath the parent on each of them (#983)" do
+    as_tenant do
+      @admin.change_unit_kind(@hub, @pod, effective_on: @today + 6)
+      @admin.change_unit_kind(@payments, @squad, effective_on: @today + 6)
+    end
+
+    assert_equal [ @pod ], as_tenant { structure.withdrawn_rules_held_across(@ledger, @payments, @today + 2) }.fitting_kind_ids
+  end
+
+  should "leave out of the withdrawn days' choices a type an HRIS supplies now (#983)" do
+    squad = @squad
+    as_tenant do
+      loaded = structure
+      loaded.define_singleton_method(:level_provider) { |id| id == squad ? "hibob" : OrgGraph::Taxonomy::ESPALIA }
+
+      assert_equal [ @tribe, @pod ], loaded.withdrawn_rules_held_across(@ledger, @payments, @today + 2).changeable_kind_ids
     end
   end
 

@@ -79,11 +79,10 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
   # Those the user may choose, and the moved unit's own type only where it may
   # sit beneath the parent on those days, as {#own_kinds} does for the rest.
   def withdrawn_kinds(type, moved)
-    rules = @withdrawn.rules
-    kinds = rules.kinds.select { it.provider == ::OrgGraph::Taxonomy::ESPALIA || it.id == type.id }
+    kinds = @withdrawn.rules.kinds.select { @withdrawn.changeable_kind_ids.include?(it.id) || it.id == type.id }
     return kinds unless type.id == moved.first.level_id
 
-    fitting = kinds.select { rules.allows?(it.id, beneath: @withdrawn.parent_kind_id) }
+    fitting = kinds.select { @withdrawn.fitting_kind_ids.include?(it.id) }
     fitting.presence || kinds
   end
 

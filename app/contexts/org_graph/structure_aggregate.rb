@@ -60,8 +60,9 @@ class OrgGraph::StructureAggregate
                     :created_on, :changed_on, :retired_on, keyword_init: true)
   Placement = Struct.new(:unit, :parent_id, :until_on, :level_id, :parent_level_id, keyword_init: true)
   # What {#withdrawn_rules_held_across} reads: the rules above on the first
-  # withdrawn day, and the parent's type then.
-  WithdrawnRules = Data.define(:rules, :parent_kind_id)
+  # withdrawn day, the types among them a unit may change to (no HRIS mirrors
+  # them), and those that fit beneath the parent on every withdrawn day.
+  WithdrawnRules = Data.define(:rules, :changeable_kind_ids, :fitting_kind_ids)
 
   HeldAcross = Data.define(:structure_unit_id, :above, :above_changed_on, :runs, :ending)
   private_constant :HeldAcross
@@ -1009,8 +1010,8 @@ class OrgGraph::StructureAggregate
 
   # The rules a move held across a withdrawal answers to on the withdrawn
   # days, the structure above's as they stood on the first of them, and the
-  # parent's type that day. The command checks the withdrawn conversion
-  # against these same rules.
+  # types among them the command would accept. It checks the withdrawn
+  # conversion against these same rules, days and providers.
   #
   # @param unit_id [String]
   # @param parent_id [String, nil]
@@ -1023,8 +1024,10 @@ class OrgGraph::StructureAggregate
     until_on = @parents.fetch(unit.unit_id, {}).keys.select { it > on }.min
     parent_id = parent_id&.to_s&.downcase
     held = held_across(unit, parent_id, on, until_on) or return
-    day = withdrawn_days(held).first
-    WithdrawnRules.new(rules: dated_rules(held.above, day), parent_kind_id: kind_on(parent_id, day))
+    rules = dated_rules(held.above, withdrawn_days(held).first)
+    kind_ids = rules.kinds.map(&:id)
+    WithdrawnRules.new(rules:, changeable_kind_ids: kind_ids.select { level_provider(it) == ESPALIA },
+                       fitting_kind_ids: kind_ids.select { fits_every_withdrawn_day?(it, parent_id, held) })
   end
 
   # @param unit_id [String]
@@ -1738,6 +1741,16 @@ class OrgGraph::StructureAggregate
   # Each run as its first day, the day after its last, and its rules.
   def held_runs(held)
     held.runs.each_with_index.map { |(start, rules), index| [ start, held.runs[index + 1]&.first || held.ending, rules ] }
+  end
+
+  # The days {#ensure_fits_held!} checks a withdrawn run on.
+  def fits_every_withdrawn_day?(kind_id, parent_id, held)
+    held_runs(held).reject(&:last).all? do |start, ending, _|
+      [ start, *[ *rule_days, *kind_change_days(parent_id) ].select { it > start && it < ending } ].all? do |day|
+        rules = dated_rules(held.above, day)
+        parent_id ? rules.allows?(kind_id, beneath: kind_on(parent_id, day)) : rules.may_be_top?(kind_id)
+      end
+    end
   end
 
   def withdrawn_days(held)
