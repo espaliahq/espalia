@@ -17,6 +17,8 @@ class AddLoginAddressToHrisSyncIssuesTest < ActiveSupport::TestCase
       ActiveRecord::Migration.suppress_messages { AllowOneAdminHrisSyncIssues.new.migrate(:up) }
     end
     HrisSyncIssue.reset_column_information
+    # Moving a column breaks the plans other pooled connections prepared before.
+    HrisSyncIssue.connection_pool.connections.each(&:clear_cache!)
     HrisSyncIssue.unscoped.where(tenant_id: @tenant.id).delete_all if @tenant
     TenantSettingChange.unscoped.where(tenant_id: @tenant.id).delete_all if @tenant
     @tenant&.delete

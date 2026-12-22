@@ -8,13 +8,14 @@
 class HrisLeavingsHeldNotifier < ApplicationNotifier
   notifies :hris_leavings_held
 
-  # @param issue [HrisSyncIssue] a leavings_held issue just created
-  # @return [void]
-  def self.notify(issue)
+  # @param issue [HrisSyncIssue] a leavings_held issue
+  # @param options [Hash] passed to Noticed's deliver
+  # @return [Noticed::Event]
+  def self.notify(issue, **options)
     with(tenant_id: issue.tenant_id, provider: issue.provider, hold_id: issue.id,
          counts: issue.counts.slice(*HrisSyncIssue::HELD_COUNTS, "returned_nobody"),
          first_seen_on: issue.first_seen_on.iso8601, confirmable: issue.confirmable?)
-      .deliver(admins_of(issue.tenant_id))
+      .deliver(admins_of(issue.tenant_id), **options)
   end
 
   # Named by the issue's tenant: delivery runs after commit, when any tenant or none may be current.

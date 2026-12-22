@@ -9,6 +9,8 @@ class AddLeavingsHeldToHrisSyncIssuesTest < ActiveSupport::TestCase
   teardown do
     migrate(:up) unless HrisSyncIssue.connection.column_exists?(:hris_sync_issues, :counts)
     HrisSyncIssue.reset_column_information
+    # Moving a column breaks the plans other pooled connections prepared before.
+    HrisSyncIssue.connection_pool.connections.each(&:clear_cache!)
     HrisSyncIssue.unscoped.where(tenant_id: @tenant.id).delete_all if @tenant
     TenantSettingChange.unscoped.where(tenant_id: @tenant.id).delete_all if @tenant
     @tenant&.delete
