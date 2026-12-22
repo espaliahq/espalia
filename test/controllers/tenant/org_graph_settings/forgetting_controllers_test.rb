@@ -1,9 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../../support/rebuild_lock"
 
 # The forgetting panel's writes and its lazy count.
 class Tenant::OrgGraphSettings::ForgettingControllersTest < ActionDispatch::IntegrationTest
+  include RebuildLock
   include Devise::Test::IntegrationHelpers
 
   PROVENANCE = { provider: "espalia", effective_on: "2020-01-01" }.freeze
@@ -103,6 +105,14 @@ class Tenant::OrgGraphSettings::ForgettingControllersTest < ActionDispatch::Inte
       frame = Nokogiri::HTML5(response.body).at_css("turbo-frame#org-graph-forgetting-due")
       assert_equal "Their leaving date was moved earlier by hand. Check it before turning this on.",
                    frame.at_css("#org-graph-forgetting-moved-earlier").text
+    end
+
+    should "say plainly that nobody can be counted while the history is rebuilt" do
+      while_rebuilding(@tenant, OrgGraph::Projections::History) do
+        get tenant_org_graph_settings_forgetting_due_path, headers: { "Turbo-Frame" => "org-graph-forgetting-due" }
+      end
+
+      assert_includes response.body, "The Org Graph&#39;s history is being rebuilt, so nobody can be counted."
     end
 
     should "say nothing of moved dates when none was moved" do

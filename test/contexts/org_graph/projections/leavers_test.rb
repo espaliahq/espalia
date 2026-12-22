@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../../support/rebuild_lock"
 require_relative "../../../support/projection_replay"
 
 class OrgGraph::Projections::LeaversTest < ActiveSupport::TestCase
   include ProjectionReplayHelpers
+  include RebuildLock
 
   ESPALIA = { provider: "espalia" }.freeze
   TODAY = Date.new(2033, 6, 1)
@@ -138,6 +140,33 @@ class OrgGraph::Projections::LeaversTest < ActiveSupport::TestCase
       correct(@ada, "2026-01-01")
 
       assert_equal({ @ada.id => Date.new(2027, 1, 1) }, moved_earlier(@ada))
+    end
+
+    should "leave out a leaver whose earlier spell's leaving was moved, but not their current one" do
+      leave(@ada, "2022-01-01")
+      correct(@ada, "2020-01-01", on: "2022-02-01")
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2021-01-01") }
+      leave(@ada, "2027-01-01")
+
+      assert_empty moved_earlier(@ada)
+    end
+
+    should "give the date of a leaving recorded without one, as this projection reads it" do
+      as_tenant do
+        @handler.sync_person(@ada.id, provider: "espalia", effective_on: "2027-01-01", employment_status: "left")
+      end
+      correct(@ada, "2026-01-01")
+
+      assert_equal({ @ada.id => Date.new(2027, 1, 1) }, moved_earlier(@ada))
+    end
+
+    should "refuse while History is being rebuilt" do
+      leave(@ada, "2027-01-01")
+      correct(@ada, "2026-01-01")
+
+      while_rebuilding(@tenant, OrgGraph::Projections::History) do
+        assert_raises(ProjectionVersion::Rebuilding) { moved_earlier(@ada) }
+      end
     end
 
     should "leave out a leaving moved later, or never moved" do

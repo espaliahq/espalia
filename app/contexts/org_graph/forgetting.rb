@@ -272,8 +272,6 @@ class OrgGraph::Forgetting
     candidate_ids(within_tenant { OrgLeaver.due_to_be_forgotten(@tenant, on:) })
   end
 
-  # A rehire whose start is still ahead has no `PersonReturned` yet, so they
-  # stay on the due list. The HRIS still holding them active keeps them.
   def moved_earlier(person_ids)
     within_tenant do
       moved = OrgLeaver.moved_earlier(person_ids)
@@ -284,6 +282,8 @@ class OrgGraph::Forgetting
     end
   end
 
+  # A rehire whose start is still ahead has no `PersonReturned` yet, so they
+  # stay on the due list. The HRIS still holding them active keeps them.
   def candidate_ids(person_ids)
     held = within_tenant { Person.where(id: person_ids).where.not(external_id: nil).pluck(:id, :external_id).to_h }
     return person_ids if held.empty? || @hris.nil?
