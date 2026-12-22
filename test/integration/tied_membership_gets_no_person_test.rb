@@ -45,7 +45,7 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
     assert @moved.admitted_to?(@tenant)
   end
 
-  should "be linked and admitted once someone here is given its login's address" do
+  should "be linked and admitted once a person carrying its login's address is provisioned" do
     chosen = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: @moved.email) }
 
     assert_equal @moved.id, chosen.ensure_user!&.id

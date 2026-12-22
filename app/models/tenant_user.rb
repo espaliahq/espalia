@@ -115,8 +115,8 @@ class TenantUser < ApplicationRecord
   # Called from ApplicationController (web request) and db/seeds.rb.
   #
   # A membership tied to someone the tenant no longer admits gets no person:
-  # linking one would admit it again. It comes back once an admitted person
-  # here is given its login's address.
+  # linking one would admit it again. Only {Person#ensure_user!} or an
+  # admin's link brings it back.
   #
   # @return [Person, nil] nil for a membership refused for its tie
   def ensure_person!
