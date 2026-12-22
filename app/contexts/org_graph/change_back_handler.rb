@@ -213,7 +213,9 @@ class OrgGraph::ChangeBackHandler
     end
   end
 
-  def recorded(entry) = Rails.configuration.event_store.read.event(entry.event_id)
+  def recorded(entry) = recorded_id(entry.event_id)
+
+  def recorded_id(event_id) = Rails.configuration.event_store.read.event(event_id)
 
   def loaded_structure = @loaded_structure ||= @repository.load_structure
 
@@ -628,6 +630,9 @@ class OrgGraph::ChangeBackHandler
     carried = lambda do |kind|
       kind.event_type == "UnitKindChanged" &&
         (conversion[kind.before&.dig("level_id").to_s] == kind.after&.dig("level_id") || restored.include?(kind.changes_back_id))
+    end
+    if entries.any? { it.event_type == "UnitKindChanged" && it.changes_back_id && recorded_id(it.changes_back_id).data[:move_id] }
+      raise "This changed back a move held across a withdrawal, so move the unit again instead"
     end
     held = held_kinds(move).map(&:event_id)
     unless entries.all? { it.event_id == move.event_id || carried.(it) || held.include?(it.event_id) }

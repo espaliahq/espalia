@@ -262,6 +262,11 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     described = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@ledger), actor: admin_context).items.flat_map(&:parts).map(&:description) }
     assert_includes described, "Changed its type from Group to Squad"
     assert_includes described, "Kept its type, Squad"
+
+    inverse = as_tenant { OrgUnitActivity.where(unit_id: @ledger, event_type: "UnitMoved").order(:position).last.cause_id }
+    refused = "This changed back a move held across a withdrawal, so move the unit again instead"
+    assert_equal refused, as_tenant { handler.group_refusal(inverse) }
+    assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(inverse) } }.message
   end
 
   should "refuse to change the move back once a unit it moved has left, naming it, writing nothing" do
