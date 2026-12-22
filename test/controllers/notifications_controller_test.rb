@@ -130,15 +130,14 @@ class NotificationsControllerTest < ActionDispatch::IntegrationTest
       post users_tenant_switch_path, params: { tenant_id: @tenant.id }
     end
 
-    should "show as text that a click marks read" do
+    should "show without a hover, still clickable, that a click marks read" do
       get notifications_path
 
       row = css_select("form[action='#{notification_path(@notification)}'] button").first
       assert_match "You're the only admin of Elsewhere", row.text
       assert_equal "Mark as read", row.css(".sr-only").text
       assert_not_includes row["class"], "hover:bg-hover"
-      assert_not_includes row["class"], "cursor-pointer"
-      assert_includes row["class"], "cursor-default"
+      assert_includes row["class"], "cursor-pointer"
     end
 
     should "mark read and stay in the inbox" do

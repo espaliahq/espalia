@@ -8,8 +8,8 @@
 # (e.g. /evidence#evidence-request-<id>). Turbo follows redirects via fetch,
 # whose response URL strips the fragment — a native submit lets the browser
 # follow the 302 with the anchor intact and scroll to it. A notification with
-# no target still marks read on click, but is styled as text and stays on the
-# page it was clicked from.
+# no target still marks read on click, without the hover that suggests a link,
+# and stays on the page it was clicked from.
 class Views::Notifications::Row < Views::Base
   # @param notification [Noticed::Notification]
   def initialize(notification:)
@@ -53,7 +53,8 @@ class Views::Notifications::Row < Views::Base
   def row_classes
     base = "flex items-start gap-3 px-4 py-3 min-h-11 transition-colors " \
            "focus:outline-hidden focus:ring-2 focus:ring-inset focus:ring-focus"
-    base += target? ? " cursor-pointer hover:bg-hover" : " cursor-default"
+    base += " cursor-pointer"
+    base += " hover:bg-hover" if target?
     base += " bg-info-subtle" if @notification.unread?
     base
   end
