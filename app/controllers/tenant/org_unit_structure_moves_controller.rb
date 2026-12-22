@@ -83,9 +83,11 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
 
   # A date changed on the step to one across a withdrawal arrives without the
   # withdrawn days' choices the step draws only for that date, so it goes back
-  # to ask for them rather than to the write's refusal.
+  # to ask for them rather than to the write's refusal. Only for someone who
+  # may open the step, so no one else learns of a withdrawal.
   def withdrawn_days_prompt(overview)
     return unless effective_on && parent_id && choices(:withdrawn_conversion).empty?
+    return unless policy(:org_graph).edit_unit?(@unit)
 
     parent = overview.unit(parent_id)
     return unless withdrawn_days(overview, parent, effective_on)

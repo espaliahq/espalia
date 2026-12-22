@@ -519,7 +519,7 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
 
   context "as Checkout's owner" do
     setup do
-      owner_user = create(:user)
+      @owner_user = owner_user = create(:user)
       ActsAsTenant.with_tenant(@tenant) do
         create(:tenant_user, tenant: @tenant, user: owner_user, person: @org[:ada], role: :member)
         OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
@@ -538,6 +538,20 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
         get path
         assert_redirected_to root_path, path
       end
+    end
+
+    should "learn nothing of a withdrawal by moving a unit out of their reach (#983)" do
+      owner_user = @owner_user
+      sign_out owner_user
+      sign_in @admin_user
+      withdrawn_between
+      sign_out @admin_user
+      sign_in owner_user
+
+      post tenant_org_unit_structure_move_path(@org[:platform]),
+           params: { parent_id: @org[:checkout], effective_on: (Date.current - 3).iso8601 }
+
+      assert_not_includes flash[:drawer_alert].to_s, "withdrawn"
     end
   end
 
