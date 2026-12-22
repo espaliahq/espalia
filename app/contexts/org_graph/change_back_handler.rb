@@ -150,7 +150,7 @@ class OrgGraph::ChangeBackHandler
       ProjectionVersion.unless_rebuilding(ACTIVITY) do
         held = lock(rows.call)
         entries = still_due(rows.call.to_a, apart_from:)
-        raise "This change is still being written; try again in a moment" unless streams(entries) <= held
+        raise "This change is still being written; try again in a moment" unless streams(entries) | capped_people(entries) <= held
         ensure_reversible!(entries, apart_from:)
         build_handlers(cause_id: inverse_cause)
         inverted(entries).each do |entry|
@@ -161,7 +161,7 @@ class OrgGraph::ChangeBackHandler
 
           send(:"undo_#{entry.event_type.underscore}", entry, options)
         end
-        entries.uniq(&:event_id).each { ensure_inverted!(it) }
+        entries.uniq(&:event_id).reject { cap?(it, entries) }.each { ensure_inverted!(it) }
       end
     end
   end
@@ -204,11 +204,39 @@ class OrgGraph::ChangeBackHandler
   # and the inverses. A person's write shares the structure's, so a change-back
   # of people alone shares it too. The caller reads the entries afresh once
   # they are held.
+  #
+  # The people whose ends a retirement held back are found once the
+  # structure's is held, since a leaving corrected under a retirement writes
+  # its cap under the structure's shared lock.
   def lock(entries)
+    entries = entries.to_a
     structure, person_ids = streams(entries).partition { |stream| stream == :structure }
     @repository.lock_structure(shared: structure.none?)
-    person_ids.sort.each { |person_id| @repository.lock_person(person_id) }
-    streams(entries)
+    capped = capped_people(entries)
+    (person_ids | capped.to_a).sort.each { |person_id| @repository.lock_person(person_id) }
+    streams(entries) | capped
+  end
+
+  # The ends each retirement held back: those in its own cause, and those a
+  # leaving corrected while it stood, which name it.
+  def caps_of(entries)
+    entries.select { it.event_type == "UnitRetired" }.flat_map do |retirement|
+      OrgUnitActivity.where(unit_id: retirement.unit_id, event_type: "MembershipEndMoved")
+                     .where(position: retirement.position..).order(:position)
+                     .select { capped_by(it) == retirement.event_id }
+    end
+  end
+
+  def capped_people(entries) = caps_of(entries).to_set(&:person_id)
+
+  def cap?(entry, entries)
+    entry.event_type == "MembershipEndMoved" && entries.any? { it.event_type == "UnitRetired" && capped_by(entry) == it.event_id }
+  end
+
+  def capped_by(entry)
+    (@capped_by ||= {}).fetch(entry.event_id) do
+      @capped_by[entry.event_id] = Rails.configuration.event_store.read.event(entry.event_id).data[:capped_by_id]
+    end
   end
 
   def streams(entries)
@@ -249,6 +277,7 @@ class OrgGraph::ChangeBackHandler
     ensure_move_reversible!(move, entries, apart_from:) if move && !structure
 
     entries.each do |entry|
+      next if cap?(entry, retirements)
       if retirements.none? && retired_in_cause.any? { it.cause_id == entry.cause_id && touches?(entry, it.unit_id) }
         raise whole_refusal(entry.cause_id, WHOLE_RETIREMENT)
       end
@@ -263,7 +292,7 @@ class OrgGraph::ChangeBackHandler
       raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
     end
     passing_over = passed_over(entries, apart_from:)
-    unless entries.all? { |entry| entry.latest?(apart_from:, passing_over:) }
+    unless entries.reject { cap?(it, retirements) }.all? { |entry| entry.latest?(apart_from:, passing_over:) }
       raise LATER
     end
     return unless entries.any? { |entry| moved_start_earlier?(entry) }
@@ -516,7 +545,8 @@ class OrgGraph::ChangeBackHandler
     return true if entry == retirement
     return false unless entry.unit_id == retirement.unit_id
 
-    entry.event_type == "MembershipEnded" || (entry.subject == "structure" && entry.event_id == withdrawal_of(retirement)&.event_id)
+    entry.event_type == "MembershipEnded" || (entry.event_type == "MembershipEndMoved" && capped_by(entry) == retirement.event_id) ||
+      (entry.subject == "structure" && entry.event_id == withdrawal_of(retirement)&.event_id)
   end
 
   # A member an HRIS supplies comes back only through it.
@@ -623,9 +653,15 @@ class OrgGraph::ChangeBackHandler
     @structure.change_withdrawal_back(entry.unit_id, levels:, kinds:, **options)
   end
 
-  # The unit comes back, with any structure it withdrew, before its members do.
+  # The unit comes back, with any structure it withdrew, before its members
+  # do. Each end it held back lifts first, so the unit's return can say how
+  # many stayed where they were.
   def undo_retirement(entry, options, entries)
+    kept = caps_of([ entry ]).map(&:person_id).uniq.count do |person_id|
+      !@people.lift_membership_cap(person_id, entry.unit_id, capped_by_id: entry.event_id)
+    end
     @structure.change_retirement_back(entry.unit_id, **structure_back(entry, entries), **options)
+    kept
   end
 
   # A structure the retirement withdrew comes back over the units retired with it, as they come back too.

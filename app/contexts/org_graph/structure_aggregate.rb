@@ -1052,6 +1052,10 @@ class OrgGraph::StructureAggregate
     super
   end
 
+
+  # @param unit_id [String]
+  # @return [String, nil] the event id of the unit's latest retirement, nil while live
+  def retirement_id(unit_id) = @retirements.dig(unit_id.to_s.downcase, :event_id)
   private
 
   def structure_taxonomy(structure_unit_id, top) = structure_unit_id ? @structures.fetch(structure_unit_id) : top

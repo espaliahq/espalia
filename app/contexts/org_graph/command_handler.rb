@@ -364,8 +364,42 @@ class OrgGraph::CommandHandler
     with_person(person_id, OrgGraph::PlanReference.new(**plan)) do |person|
       with_actor_reread { authorize_structure! }
       later = person.leaving_ends_moving_later(effective_on:)
-      person.move_leaving_ends(effective_on:, retired_on: later.empty? ? {} : retirements_under_lock(later))
+      person.move_leaving_ends(effective_on:, retirements: later.empty? ? {} : retirements_under_lock(later))
     end
+  end
+
+  # Brings a closed membership's end back to its unit's retirement, as the
+  # system does when the unit retires. See
+  # {OrgGraph::PersonAggregate#cap_membership_end}.
+  #
+  # @param person_id [String]
+  # @param unit_id [String]
+  # @param on [Date, String] the retirement date
+  # @param capped_by_id [String] the retirement's event id
+  def cap_membership_end(person_id, unit_id, on:, capped_by_id:, **plan)
+    authorize_structure!
+    with_person(person_id, OrgGraph::PlanReference.new(**plan)) do |person|
+      with_actor_reread { authorize_structure! }
+      person.cap_membership_end(unit_id, on:, capped_by_id:)
+    end
+  end
+
+  # Lifts an end a retirement capped, as changing the retirement back does.
+  # Whoever may change the membership may lift it. See
+  # {OrgGraph::PersonAggregate#lift_membership_cap}.
+  #
+  # @param person_id [String]
+  # @param unit_id [String]
+  # @param capped_by_id [String] the retirement's event id
+  # @return [Boolean] whether the end moved
+  def lift_membership_cap(person_id, unit_id, capped_by_id:)
+    authorize_membership!(person_id, unit_id)
+    lifted = false
+    with_person(person_id, nil) do |person|
+      with_actor_reread { authorize_membership!(person_id, unit_id) }
+      lifted = person.lift_membership_cap(unit_id, capped_by_id:)
+    end
+    lifted
   end
 
   # Moves a person's membership to a live unit, keeping its terms.
@@ -571,7 +605,11 @@ class OrgGraph::CommandHandler
   def retirements_under_lock(unit_ids)
     ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME) do
       ActiveRecord::Base.uncached do
-        unit_ids.to_h { |unit_id| [ unit_id, (find_unit(unit_id) or raise "Unit not found").retired_on ] }
+        structure = @repository.load_structure
+        unit_ids.to_h do |unit_id|
+          retired_on = (find_unit(unit_id) or raise "Unit not found").retired_on
+          [ unit_id, retired_on && { on: retired_on, event_id: structure.retirement_id(unit_id) } ]
+        end
       end
     end
   end
