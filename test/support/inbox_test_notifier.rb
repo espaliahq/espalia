@@ -10,5 +10,6 @@ class InboxTestNotifier < ApplicationNotifier
     def inbox_title = "Test: #{params[:title]}"
     def inbox_body = params[:body]
     def inbox_url = params[:url] || "/"
+    def slack_url = params.key?(:slack_url) ? params[:slack_url] : inbox_url
   end
 end
