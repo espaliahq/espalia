@@ -23,9 +23,9 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
 
     render_drawer do |overview, rights|
       parent = overview.unit(parent_id)
-      held_across, withdrawn_into = holds_across(overview, parent, step_date)
+      withdrawn_into, withdrawn_rules = withdrawn_days(overview, parent, step_date)
       Views::Tenant::OrgGraph::StructureMoveStep.new(unit: @unit, overview:, rights:, effective_on: step_date,
-                                                     alert: flash[:drawer_alert], parent:, held_across:, withdrawn_into:,
+                                                     alert: flash[:drawer_alert], parent:, withdrawn_into:, withdrawn_rules:,
                                                      to_top: params[:parent_id].blank?, carried: carried_choices)
     end
   end
@@ -54,17 +54,21 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
 
   def parent_id = plain_param(:parent_id)
 
-  # Whether a move beneath the parent from that day holds across a withdrawal
-  # of the structure it joins, and the structure the withdrawn days answer to.
+  # The structure a move beneath the parent from that day answers to on the
+  # withdrawn days of the one it joins, and its rules then; none when the
+  # move holds across no withdrawal of the structure it joins.
   #
-  # @return [Array(Boolean, String)] false when it holds across none
-  def holds_across(overview, parent, on)
-    return false unless parent
+  # @return [Array(String, OrgGraph::Taxonomy), nil]
+  def withdrawn_days(overview, parent, on)
+    return unless parent
 
     held, above = structure.structures_held_across(@unit.id, parent.id, on)
-    held && held == overview.structure_beneath(parent) ? [ true, above ] : false
-  rescue ArgumentError # not a date: the step shows it, and the write refuses it
-    false
+    return unless held && held == overview.structure_beneath(parent)
+
+    rules = structure.withdrawn_rules_held_across(@unit.id, parent.id, on)
+    [ above, rules ] if rules
+  rescue ArgumentError, RuntimeError # not a date, or no rules stood above then: the write says which
+    nil
   end
 
   # Sent only while the date still holds across a withdrawal: the command
