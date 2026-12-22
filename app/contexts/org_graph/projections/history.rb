@@ -28,8 +28,8 @@ class OrgGraph::Projections::History
   PROJECTION_NAME = "org_graph/history"
 
   # Bump when `reset!` or any handler would write different state from the
-  # same event payload than before. Version 3 takes a return dated before a
-  # leaving takes effect as cancelling it.
+  # same event payload than before. Version 4 lets a return replace the one
+  # before it and erase every status point dated after it.
   CODE_VERSION = 4
 
   # The events a person's employment status folds from.

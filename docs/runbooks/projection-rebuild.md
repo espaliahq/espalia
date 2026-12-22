@@ -180,7 +180,7 @@ Every count should be 0. If one isn't, run `bin/rails events:reconcile`: it reco
 
 #### Recorded: `org_graph/history` v4 (a corrected return replaces the one before it, [#856](https://github.com/espaliahq/espalia/issues/856))
 
-Path A: `REBUILD_ON_DEPLOY=org_graph/history`, removed once the deploy is live. History writes different rows for two shapes: two returns in a row, where the later one replaces the earlier, and a return dated before the person's pending record, which holds them employed from the return. Both shapes need a `PersonReturned`, and every stream without one rebuilds to the rows it holds now. While it runs, the unit type and structure changes in [Writes that refuse during a rebuild](#writes-that-refuse-during-a-rebuild) refuse, and History's readers see a half-built timeline.
+Path A: `REBUILD_ON_DEPLOY=org_graph/history`, removed once the deploy is live. History writes different rows for three shapes: two returns in a row, where the later one replaces the earlier; a return dated before the person's pending record, which holds them employed from the return; and a return dated before an earlier absence, which now erases that absence along with the leaving it follows. Each shape needs a `PersonReturned`, and every stream without one rebuilds to the rows it holds now. While it runs, the unit type and structure changes in [Writes that refuse during a rebuild](#writes-that-refuse-during-a-rebuild) refuse, and History's readers see a half-built timeline.
 
 #### Recorded: suggestions stop the catch-up ([#539](https://github.com/espaliahq/espalia/issues/539) c5), with no bump
 
