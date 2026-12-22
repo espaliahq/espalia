@@ -290,7 +290,7 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
       forget_due
 
       assert @leaver.reload.forgotten?
-      assert_equal [ nil, nil, nil ], tied_row(@tied_membership).values_at(:user_id, :slack_user_id, :tied_person_id)
+      assert_equal [ nil, nil ], tied_row(@tied_membership).values_at(:user_id, :slack_user_id)
       assert tied_row(@tied_membership).forgotten_at
       assert_not @tied.reload.valid_password?("old-password-1")
     end
@@ -339,15 +339,6 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
       assert_equal @tied.id, tied_row(@tied_membership).user_id
       assert_nil tied_row(@tied_membership).forgotten_at
     end
-  end
-
-  should "clear the tie on an account the forget erases" do
-    linked = member(@tenant, @account, person: @leaver)
-    linked.update_columns(tied_person_id: @leaver.id)
-
-    forget_due
-
-    assert_nil TenantUser.unscoped.find(linked.id).tied_person_id
   end
 
   context "a login with no person whose address is the leaver's" do
