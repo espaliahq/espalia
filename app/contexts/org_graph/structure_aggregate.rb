@@ -1003,6 +1003,23 @@ class OrgGraph::StructureAggregate
     [ held.structure_unit_id, held.above ]
   end
 
+  # The rules a move held across a withdrawal answers to on the withdrawn
+  # days: the structure above's, as they stood on the first of them. The
+  # command checks the withdrawn conversion against these same rules.
+  #
+  # @param unit_id [String]
+  # @param parent_id [String, nil]
+  # @param effective_on [Date, String]
+  # @return [OrgGraph::Taxonomy, nil] nil when the move holds across no withdrawal
+  # @raise [RuntimeError] when the structure above stood withdrawn that day too
+  def withdrawn_rules_held_across(unit_id, parent_id, effective_on)
+    unit = @units[unit_id.to_s.downcase] or return
+    on = iso_date(effective_on)
+    until_on = @parents.fetch(unit.unit_id, {}).keys.select { it > on }.min
+    held = held_across(unit, parent_id&.to_s&.downcase, on, until_on) or return
+    dated_rules(held.above, withdrawn_days(held).first)
+  end
+
   # @param unit_id [String]
   # @return [OrgGraph::Taxonomy] the types of the structure in force at a unit
   def taxonomy_for(unit_id) = structure_taxonomy(structure_in_force(unit_id), taxonomy)

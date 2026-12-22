@@ -212,6 +212,18 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     assert_equal "Hub last changed on #{Date.current + 10}, so date the move then or later", error.message
   end
 
+  should "read the rules above as they stood on the first withdrawn day, unchanged by a later type there (#983)" do
+    as_tenant { @system.add_level(@band, "Band", effective_on: @today + 5) }
+
+    as_tenant do
+      loaded = structure
+      assert_equal %w[Tribe Squad Pod], loaded.withdrawn_rules_held_across(@ledger, @payments, @today + 2).kinds.map(&:name)
+      assert_includes loaded.taxonomy.kinds.map(&:name), "Band"
+      assert_nil loaded.withdrawn_rules_held_across(@ledger, @payments, @today + 4)
+      assert_nil loaded.withdrawn_rules_held_across(@ledger, @core, @today + 2)
+    end
+  end
+
   should "name a parent that isn't there, given a withdrawn conversion" do
     error = assert_raises(OrgGraph::StructureAggregate::UnitUnavailable) do
       as_tenant { @admin.move_unit(@ledger, SecureRandom.uuid_v7, effective_on: @today + 2, conversion: {}, withdrawn_conversion: {}) }
