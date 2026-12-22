@@ -54,9 +54,9 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
   VOIDED = {
     "hold_changed" => "The hold changed or cleared before a sync used this confirmation, so nothing was let through.",
     "operator" => "An operator voided this confirmation before a sync used it, so nothing was let through. " \
-                  "If the hold still shows, it is waiting for a new confirmation and can be confirmed again.",
+                  "If the hold still shows, leavings_held says whether it can be confirmed again and whether it has been.",
     nil => "This confirmation was voided before a sync used it, so nothing was let through. " \
-           "If the hold still shows, it can be confirmed again."
+           "If the hold still shows, leavings_held says whether it can be confirmed again and whether it has been."
   }.freeze
 
   def policy_check

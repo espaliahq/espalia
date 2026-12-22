@@ -238,8 +238,21 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
 
         result = call
         assert_equal "operator", result[:last_leavings_confirmation][:void_reason]
-        assert_match "can be confirmed again", result[:last_leavings_confirmation][:message]
+        assert_equal Operations::Integrations::HrisSyncIssues::VOIDED["operator"], result[:last_leavings_confirmation][:message]
         assert result[:leavings_held]
+      end
+
+      should "leave whether the hold can be confirmed again, or has been, to leavings_held after an operator void" do
+        ActsAsTenant.with_tenant(@tenant) do
+          @confirmation.update_columns(outcome: "voided", void_reason: "operator", settled_at: Time.zone.parse("2026-12-04 02:00"))
+          create(:hris_leavings_confirmation, hold_id: @hold.id, counts: @hold.counts.slice(*HrisSyncIssue::HELD_COUNTS),
+                                              people_digest: @hold.held_people_digest, confirmed_by_user_id: @admin.user_id)
+        end
+
+        result = call
+        assert result[:leavings_held][:confirmation]
+        assert_equal "operator", result[:last_leavings_confirmation][:void_reason]
+        refute_match(/waiting/, result[:last_leavings_confirmation][:message])
       end
 
       should "say only that nothing was let through when the void reason wasn't recorded" do
