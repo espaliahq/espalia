@@ -341,6 +341,17 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     assert_equal [ [ bench, bit ] ] * 3, [ 2, 3, 5 ].map { [ parent_on(bolt, @today + it), kind_on(bolt, @today + it) ] }
   end
 
+  should "name the move held across a withdrawal once the units it moved have left the structure" do
+    move(conversion: { @squad => @group, @pod => @stream })
+    as_tenant { @admin.move_unit(@ledger, @core, effective_on: @today + 5) }
+    withdrawal = as_tenant { OrgUnitActivity.where(unit_id: @payments, subject: "structure").order(:position).last.cause_id }
+    handler = OrgGraph::ChangeBackHandler.new(actor: admin_context)
+    refused = "Ledger and Till moved into Payments's structure across this change, so change that move back first"
+
+    assert_equal refused, as_tenant { handler.group_refusal(withdrawal) }
+    assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(withdrawal) } }.message
+  end
+
   private
 
   def move_cause = as_tenant { OrgUnitActivity.where(unit_id: @ledger, event_type: "UnitMoved").order(:position).last.cause_id }

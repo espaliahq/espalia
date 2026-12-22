@@ -657,7 +657,7 @@ class OrgGraph::ChangeBackHandler
     held = OrgUnitActivity.where(event_type: "UnitKindChanged", effective_on: structure.effective_on, changed_back_by_id: nil)
                           .order(:position).to_a.uniq(&:event_id).filter_map do |kind|
       move_id = recorded(kind).data[:move_id]
-      next unless move_id && beneath?(unit_for(kind.unit_id), structure.unit_id)
+      next unless move_id
       next unless Rails.configuration.event_store.read.event(move_id).data[:structure_joined_id] == structure.unit_id
 
       [ kind, move_id ]
