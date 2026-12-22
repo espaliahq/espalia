@@ -5,7 +5,8 @@
 # person is one transaction, so a run that dies partway is finished by the
 # next. The log holds counts and person ids only.
 #
-# It also carries the daily admin check for every organisation.
+# Then it runs the daily admin check for every organisation, after forgetting,
+# so no tenant's check can hold back another tenant's retention deadline.
 class OrgGraph::ForgetDueLeaversJob < ApplicationJob
   queue_as :default
   limits_concurrency to: 1, key: "org_graph_forget_due_leavers", duration: 6.hours
@@ -13,8 +14,14 @@ class OrgGraph::ForgetDueLeaversJob < ApplicationJob
   # @return [void]
   # @raise [OrgGraph::Forgetting::KeyMissing] when any tenant is scheduled and the key is not set
   def perform
+    forget_due
+  ensure
     Tenant.find_each { |tenant| check_admins_in(tenant) }
+  end
 
+  private
+
+  def forget_due
     tenants = TenantRetentionSetting.scheduled_tenants
     return unless tenants.exists?
 
@@ -24,9 +31,7 @@ class OrgGraph::ForgetDueLeaversJob < ApplicationJob
     end
   end
 
-  private
-
-  # Runs first, so a forgetting run that raises can't skip it.
+  # Runs from perform's ensure, so a forgetting run that raises can't skip it.
   def check_admins_in(tenant)
     ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.check_no_admin }
   rescue => e

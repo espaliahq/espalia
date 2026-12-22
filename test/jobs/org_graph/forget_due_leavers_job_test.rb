@@ -106,6 +106,34 @@ class OrgGraph::ForgetDueLeaversJobTest < ActiveJob::TestCase
     assert_equal [ 1, 1 ], told.call
   end
 
+  should "forget every due leaver before any organisation's admin check runs" do
+    tenant, leaver = tenant_with_leaver(scheduled: true)
+    create(:tenant)
+    forgotten_at_first_check = nil
+    real = HrisSyncIssue.method(:check_no_admin)
+    first = lambda do |**kw|
+      forgotten_at_first_check = leaver.reload.forgotten? if forgotten_at_first_check.nil?
+      real.call(**kw)
+    end
+
+    HrisSyncIssue.stub(:check_no_admin, first) { OrgGraph::ForgetDueLeaversJob.perform_now }
+
+    assert forgotten_at_first_check, "an admin check ran before #{tenant.id}'s leaver was forgotten"
+  end
+
+  should "still check every organisation's admins when forgetting raises" do
+    tenant_with_leaver(scheduled: true)
+    other = create(:tenant)
+    ActsAsTenant.with_tenant(other) do
+      [ :admin, :member ].each { create(:tenant_user, tenant: other, role: it, person: create(:person, tenant: other)) }
+    end
+
+    OrgGraph::Forgetting.stub(:key, nil) do
+      assert_raises(OrgGraph::Forgetting::KeyMissing) { OrgGraph::ForgetDueLeaversJob.perform_now }
+    end
+    assert ActsAsTenant.with_tenant(other) { HrisSyncIssue.exists?(kind: "one_admin") }
+  end
+
   should "fail loudly, forgetting nobody, without the key" do
     _, leaver = tenant_with_leaver(scheduled: true)
 
