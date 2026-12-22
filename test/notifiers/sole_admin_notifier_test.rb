@@ -24,6 +24,7 @@ class SoleAdminNotifierTest < ActiveSupport::TestCase
     ActsAsTenant.with_tenant(@tenant) do
       create(:tenant_user, tenant: @tenant, user: @user, role: :admin,
                            person: create(:person, tenant: @tenant, email: "alex@acme.com"))
+      @other = create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant))
     end
     @user.update_notification_preference(:sole_admin, in_app: false, slack: true)
   end
@@ -43,5 +44,20 @@ class SoleAdminNotifierTest < ActiveSupport::TestCase
     blocks = fake.posted.sole[:blocks]
     assert_match "You're the only admin of Acme Robotics", blocks.first.dig(:text, :text)
     assert_not blocks.any? { |block| block[:type] == "actions" }
+  end
+
+  should "send no Slack message when the reader is demoted before it goes out" do
+    fake = FakeSlack.new
+    ActsAsTenant.with_tenant(@tenant) do
+      SoleAdminNotifier.with(tenant_id: @tenant.id, tenant_name: @tenant.name).deliver(@user)
+      @other.update!(role: :admin)
+      TenantUser.find_by!(user: @user).update!(role: :member)
+    end
+
+    Slack::Client.stub(:new, fake) { 2.times { perform_enqueued_jobs } }
+
+    assert_performed_jobs 1, only: SlackDeliveryMethod
+
+    assert_empty fake.posted
   end
 end

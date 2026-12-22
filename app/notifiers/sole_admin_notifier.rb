@@ -28,5 +28,17 @@ class SoleAdminNotifier < ApplicationNotifier
     #
     # @return [nil]
     def slack_url = nil
+
+    # The Slack message waits for its delay, and by then someone may have
+    # been made an admin, or this reader demoted.
+    #
+    # @param channel [Symbol]
+    # @return [Boolean]
+    def escalate_external?(channel) = super && still_sole_admin?
+
+    # @return [Boolean] whether the reader is still this organisation's only admitted admin
+    def still_sole_admin?
+      ActsAsTenant.with_tenant(Tenant.find(params[:tenant_id])) { TenantUser.sole_admin&.user_id == recipient.id }
+    end
   end
 end
