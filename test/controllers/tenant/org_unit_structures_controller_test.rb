@@ -379,6 +379,21 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     assert_includes drawer.text, "On those days it sits in Engineering's structure."
   end
 
+  should "leave out the withdrawn days' choices when the structure above them has gone (#983)" do
+    withdrawn_between
+    loaded = ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.load_structure }
+    gone = SecureRandom.uuid_v7
+    checkout = @org[:checkout]
+    loaded.define_singleton_method(:structures_held_across) { |*| [ checkout, gone ] }
+
+    OrgGraph::Repository.stub(:new, Struct.new(:load_structure).new(loaded)) do
+      get new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on: (Date.current - 3).iso8601)
+    end
+
+    assert_response :success
+    assert_nil withdrawn_choices
+  end
+
   should "move without the withdrawn days' choices once the date no longer holds across a withdrawal (#983)" do
     group = withdrawn_between
 

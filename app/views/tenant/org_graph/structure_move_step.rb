@@ -12,14 +12,15 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
   #   structure; a parent that is no longer live never means the top
   # @param withdrawn_into [String, nil] the structure the withdrawn days answer
   #   to; nil for the organisation's
-  # @param withdrawn_rules [OrgGraph::Taxonomy, nil] its rules on those days;
-  #   nil when the date holds across no withdrawal
-  def initialize(parent:, to_top:, withdrawn_into: nil, withdrawn_rules: nil, **)
+  # @param withdrawn [OrgGraph::StructureAggregate::WithdrawnRules, nil] its
+  #   rules and the parent's type on those days; nil when the date holds
+  #   across no withdrawal
+  def initialize(parent:, to_top:, withdrawn_into: nil, withdrawn: nil, **)
     super(**)
     @parent = parent
     @to_top = to_top
     @withdrawn_into = withdrawn_into
-    @withdrawn_rules = withdrawn_rules
+    @withdrawn = withdrawn
   end
 
   private
@@ -55,7 +56,7 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
         kinds = type.id == @unit.level_id ? own_kinds : into_kinds
         type_select("conversion[#{type.id}]", id, kinds, selected: preselect("conversion", type, kinds, previous_type(moved, type, kinds), same_name(type, kinds)))
       end
-      withdrawn_choices(moved) if @withdrawn_rules
+      withdrawn_choices(moved) if @withdrawn
       date_field
       submit(title)
     end
@@ -78,10 +79,11 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
   # Those the user may choose, and the moved unit's own type only where it may
   # sit beneath the parent on those days, as {#own_kinds} does for the rest.
   def withdrawn_kinds(type, moved)
-    kinds = @withdrawn_rules.kinds.select { it.provider == ::OrgGraph::Taxonomy::ESPALIA || it.id == type.id }
+    rules = @withdrawn.rules
+    kinds = rules.kinds.select { it.provider == ::OrgGraph::Taxonomy::ESPALIA || it.id == type.id }
     return kinds unless type.id == moved.first.level_id
 
-    fitting = kinds.select { @withdrawn_rules.allows?(it.id, beneath: @parent.level_id) }
+    fitting = kinds.select { rules.allows?(it.id, beneath: @withdrawn.parent_kind_id) }
     fitting.presence || kinds
   end
 

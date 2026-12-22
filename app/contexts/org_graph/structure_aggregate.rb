@@ -59,6 +59,10 @@ class OrgGraph::StructureAggregate
   Unit = Struct.new(:unit_id, :name, :parent_id, :level_id, :provider, :external_ref, :retired, :owner_ids,
                     :created_on, :changed_on, :retired_on, keyword_init: true)
   Placement = Struct.new(:unit, :parent_id, :until_on, :level_id, :parent_level_id, keyword_init: true)
+  # What {#withdrawn_rules_held_across} reads: the rules above on the first
+  # withdrawn day, and the parent's type then.
+  WithdrawnRules = Data.define(:rules, :parent_kind_id)
+
   HeldAcross = Data.define(:structure_unit_id, :above, :above_changed_on, :runs, :ending)
   private_constant :HeldAcross
 
@@ -1004,20 +1008,23 @@ class OrgGraph::StructureAggregate
   end
 
   # The rules a move held across a withdrawal answers to on the withdrawn
-  # days: the structure above's, as they stood on the first of them. The
-  # command checks the withdrawn conversion against these same rules.
+  # days, the structure above's as they stood on the first of them, and the
+  # parent's type that day. The command checks the withdrawn conversion
+  # against these same rules.
   #
   # @param unit_id [String]
   # @param parent_id [String, nil]
   # @param effective_on [Date, String]
-  # @return [OrgGraph::Taxonomy, nil] nil when the move holds across no withdrawal
+  # @return [WithdrawnRules, nil] nil when the move holds across no withdrawal
   # @raise [RuntimeError] when the structure above stood withdrawn that day too
   def withdrawn_rules_held_across(unit_id, parent_id, effective_on)
     unit = @units[unit_id.to_s.downcase] or return
     on = iso_date(effective_on)
     until_on = @parents.fetch(unit.unit_id, {}).keys.select { it > on }.min
-    held = held_across(unit, parent_id&.to_s&.downcase, on, until_on) or return
-    dated_rules(held.above, withdrawn_days(held).first)
+    parent_id = parent_id&.to_s&.downcase
+    held = held_across(unit, parent_id, on, until_on) or return
+    day = withdrawn_days(held).first
+    WithdrawnRules.new(rules: dated_rules(held.above, day), parent_kind_id: kind_on(parent_id, day))
   end
 
   # @param unit_id [String]

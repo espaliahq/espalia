@@ -217,7 +217,10 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
 
     as_tenant do
       loaded = structure
-      assert_equal %w[Tribe Squad Pod], loaded.withdrawn_rules_held_across(@ledger, @payments, @today + 2).kinds.map(&:name)
+      withdrawn = loaded.withdrawn_rules_held_across(@ledger, @payments, @today + 2)
+      assert_equal %w[Tribe Squad Pod], withdrawn.rules.kinds.map(&:name)
+      assert_equal @tribe, withdrawn.parent_kind_id
+      assert_equal @squad, loaded.withdrawn_rules_held_across(@ledger, @hub, @today + 2).parent_kind_id
       assert_includes loaded.taxonomy.kinds.map(&:name), "Band"
       assert_nil loaded.withdrawn_rules_held_across(@ledger, @payments, @today + 4)
       assert_nil loaded.withdrawn_rules_held_across(@ledger, @core, @today + 2)

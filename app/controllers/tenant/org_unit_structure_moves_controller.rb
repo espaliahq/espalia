@@ -23,9 +23,9 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
 
     render_drawer do |overview, rights|
       parent = overview.unit(parent_id)
-      withdrawn_into, withdrawn_rules = withdrawn_days(overview, parent, step_date)
+      withdrawn_into, withdrawn = withdrawn_days(overview, parent, step_date)
       Views::Tenant::OrgGraph::StructureMoveStep.new(unit: @unit, overview:, rights:, effective_on: step_date,
-                                                     alert: flash[:drawer_alert], parent:, withdrawn_into:, withdrawn_rules:,
+                                                     alert: flash[:drawer_alert], parent:, withdrawn_into:, withdrawn:,
                                                      to_top: params[:parent_id].blank?, carried: carried_choices)
     end
   end
@@ -56,17 +56,20 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
 
   # The structure a move beneath the parent from that day answers to on the
   # withdrawn days of the one it joins, and its rules then; none when the
-  # move holds across no withdrawal of the structure it joins.
+  # move holds across no withdrawal of the structure it joins, or when that
+  # structure's unit has gone, which the write refuses by name.
   #
-  # @return [Array(String, OrgGraph::Taxonomy), nil]
+  # @return [Array(String, OrgGraph::StructureAggregate::WithdrawnRules), nil]
   def withdrawn_days(overview, parent, on)
     return unless parent
 
     held, above = structure.structures_held_across(@unit.id, parent.id, on)
     return unless held && held == overview.structure_beneath(parent)
 
-    rules = structure.withdrawn_rules_held_across(@unit.id, parent.id, on)
-    [ above, rules ] if rules
+    return if above && overview.unit(above).nil?
+
+    withdrawn = structure.withdrawn_rules_held_across(@unit.id, parent.id, on)
+    [ above, withdrawn ] if withdrawn
   rescue ArgumentError, RuntimeError # not a date, or no rules stood above then: the write says which
     nil
   end
