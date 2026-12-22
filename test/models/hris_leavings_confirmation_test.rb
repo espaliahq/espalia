@@ -224,6 +224,19 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
     end
   end
 
+  context "#record_written! for a run a retry began twice" do
+    should "write the counts once, onto its latest entry" do
+      written = { "would_leave" => 2, "missing" => 2, "inactive" => 0, "employed" => 12 }
+      @confirmation.record_attempt!(correlation_id: "job-1")
+      @confirmation.record_attempt!(correlation_id: "job-1")
+      HrisLeavingsConfirmation.void_pending!
+
+      assert @confirmation.record_written!(correlation_id: "job-1", counts: written)
+      assert_not @confirmation.record_written!(correlation_id: "job-1", counts: COUNTS)
+      assert_equal [ nil, written ], @confirmation.reload.attempts.pluck("written")
+    end
+  end
+
   context "#fall_short!" do
     setup do
       @written = COUNTS.merge("would_leave" => 5, "missing" => 5)
