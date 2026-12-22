@@ -1786,22 +1786,39 @@ class OrgGraph::StructureAggregate
     if (parent = parent_id && @units[parent_id])
       raise "The parent unit was created on #{parent.created_on}" if on < parent.created_on
 
-      entered = parent_id == into ? [] : [ *@parents.fetch(parent_id, {}).keys, *@unit_kinds.fetch(parent_id, {}).keys ]
+      entered = parent_id == into ? [] : standing_changes(parent_id)
       raise "#{parent.name} changed on #{entered.max}, so change that back first" if entered.any? { it > on }
     end
     ensure_joined!(parent_id, into, on)
     ensure_declared_by!(into, on)
-    changes = moved.flat_map do |child|
-      own = kinds.fetch(child.unit_id, []).map { it[:effective_on] }
-      [ child.created_on, *@parents.fetch(child.unit_id, {}).keys, *(@unit_kinds.fetch(child.unit_id, {}).keys - own) ].map { [ it, child ] }
-    end
     undone = ->(id) { kinds.fetch(id, []).map { it[:effective_on] } }
-    changes += placements_ended_after(on).select { moved.map(&:unit_id).include?(it.parent_id) }.reject do |placement|
-      [ placement.parent_id, placement.unit.unit_id ].any? { undone.(it).include?(placement.until_on) } &&
-        !@parents.fetch(placement.unit.unit_id, {}).key?(placement.until_on)
+    changes = moved.flat_map do |child|
+      [ child.created_on, *(standing_changes(child.unit_id) - undone.(child.unit_id)) ].map { [ it, child ] }
+    end
+    moved_ids = moved.to_set(&:unit_id)
+    changes += placements_ended_after(on).select { moved_ids.include?(it.parent_id) }.select do |placement|
+      day = placement.until_on
+      retired_through?(placement) || moved_on?(placement.unit.unit_id, day) ||
+        [ placement.parent_id, placement.unit.unit_id ].any? { retyped_on?(it, day) && undone.(it).exclude?(day) }
     end.map { [ it.until_on, it.unit ] }
     day, changed = changes.select { |changed_on, _| changed_on > on }.max_by { |changed_on, child| [ changed_on, child.name ] }
     raise "#{changed.name} changed on #{day}, so change that back first" if changed
+  end
+
+  # The days a unit's parent or type took a new value. A change changed back
+  # keeps its day in the timeline with the value it replaced, so it no longer counts.
+  def standing_changes(unit_id)
+    [ *@parents.fetch(unit_id, {}).keys.select { moved_on?(unit_id, it) },
+      *@unit_kinds.fetch(unit_id, {}).keys.select { retyped_on?(unit_id, it) } ].uniq
+  end
+
+  def moved_on?(unit_id, day) = parent_on(unit_id, day) != parent_on(unit_id, (Date.iso8601(day) - 1).iso8601)
+
+  def retyped_on?(unit_id, day) = kind_on(unit_id, day) != kind_on(unit_id, (Date.iso8601(day) - 1).iso8601)
+
+  def retired_through?(placement)
+    retired_on = placement.unit.retired_on
+    retired_on.present? && placement.until_on == (Date.iso8601(retired_on) + 1).iso8601
   end
 
   # Each run as its first day, the day after its last, and its rules.

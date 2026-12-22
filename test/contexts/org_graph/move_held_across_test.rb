@@ -341,6 +341,20 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     assert_equal [ [ bench, bit ] ] * 3, [ 2, 3, 5 ].map { [ parent_on(bolt, @today + it), kind_on(bolt, @today + it) ] }
   end
 
+  should "change the move back once a later move of the unit it left is changed back" do
+    as_tenant { @admin.move_unit(@till, @hub, effective_on: @today + 2, conversion: { @pod => @stream }, withdrawn_conversion: {}) }
+    held = as_tenant { OrgUnitActivity.where(unit_id: @till, event_type: "UnitMoved").order(:position).last.cause_id }
+    area = create_unit("Area", @tribe)
+    as_tenant { @admin.move_unit(@ledger, area, effective_on: @today + 5) }
+    handler = OrgGraph::ChangeBackHandler.new(actor: admin_context)
+    assert_equal "Ledger changed on #{@today + 5}, so change that back first", as_tenant { handler.group_refusal(held) }
+
+    as_tenant { handler.change_back_group(move_cause) }
+    assert_nil as_tenant { handler.group_refusal(held) }
+    as_tenant { handler.change_back_group(held) }
+    [ 2, 3, 9 ].each { assert_equal [ [ @core, @squad ], [ @ledger, @pod ] ], stood(@today + it) }
+  end
+
   should "name the move held across a withdrawal once the units it moved have left the structure" do
     move(conversion: { @squad => @group, @pod => @stream })
     as_tenant { @admin.move_unit(@ledger, @core, effective_on: @today + 5) }
@@ -350,6 +364,18 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
 
     assert_equal refused, as_tenant { handler.group_refusal(withdrawal) }
     assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(withdrawal) } }.message
+  end
+
+  should "refuse to change the move back once a unit in a structure of its own retired, ending on a day the move retyped the unit above it" do
+    bench = create_unit("Bench", @pod, parent_id: @ledger)
+    bit = SecureRandom.uuid_v7
+    as_tenant { @admin.declare_structure(bench, levels: [ { level_id: bit, name: "Bit", parent_level_ids: [ bit ], top: true } ], conversion: {}, effective_on: @today) }
+    bolt = create_unit("Bolt", bit, parent_id: bench)
+    move(conversion: { @squad => @group, @pod => @stream })
+    as_tenant { @admin.retire_unit(bolt, effective_on: @today + 2) }
+
+    refused = "Bolt changed on #{@today + 3}, so change that back first"
+    assert_equal refused, as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin_context).group_refusal(move_cause) }
   end
 
   private
