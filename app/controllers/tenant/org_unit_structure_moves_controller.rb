@@ -33,7 +33,14 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   # POST /tenant/org_graph/units/:org_unit_id/structure_move
   def create
     authorize :org_graph, :show_units?
-    notice = moved_notice(OrgGraph::UnitsOverview.new(selected_unit_id: @unit.id))
+    overview = OrgGraph::UnitsOverview.new(selected_unit_id: @unit.id)
+    if (prompt = withdrawn_days_prompt(overview))
+      return redirect_to new_tenant_org_unit_structure_move_path(@unit, parent_id:, on: effective_on,
+                                                                        **carried_choices.symbolize_keys, **comparison_params),
+                         flash: { drawer_alert: prompt }
+    end
+
+    notice = moved_notice(overview)
     # Raw, so a malformed parent is refused: a nil one moves the unit to the top.
     Operations::OrgGraph::MoveUnit.call(context: pundit_user, params: with_date(
       unit_id: @unit.id, parent_id: params[:parent_id].presence, conversion:, **withdrawn_option
@@ -72,6 +79,19 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
     [ above, withdrawn ] if withdrawn
   rescue ArgumentError, RuntimeError # not a date, or no rules stood above then: the write says which
     nil
+  end
+
+  # A date changed on the step to one across a withdrawal arrives without the
+  # withdrawn days' choices the step draws only for that date, so it goes back
+  # to ask for them rather than to the write's refusal.
+  def withdrawn_days_prompt(overview)
+    return unless effective_on && parent_id && choices(:withdrawn_conversion).empty?
+
+    parent = overview.unit(parent_id)
+    return unless withdrawn_days(overview, parent, effective_on)
+
+    into = Views::Tenant::OrgGraph::StructureStep.structure_name(overview, overview.structure_beneath(parent))
+    "#{into.upcase_first} stood withdrawn on some of the days from #{effective_on}. Say what each type becomes on those days."
   end
 
   # Sent only while the date still holds across a withdrawal: the command

@@ -394,6 +394,23 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     assert_nil withdrawn_choices
   end
 
+  should "ask for the withdrawn days' types when the step's date is changed to one across them (#983)" do
+    group = withdrawn_between
+    since = (Date.current - 3).iso8601
+
+    post tenant_org_unit_structure_move_path(@org[:platform]),
+         params: { parent_id: @org[:checkout], effective_on: since, conversion: { @org[:team] => group } }
+
+    assert_redirected_to new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on: since,
+                                                                                  conversion: { @org[:team] => group })
+    assert_not_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+    follow_redirect!
+    assert_equal "Checkout's structure stood withdrawn on some of the days from #{since}. Say what each type becomes on those days.",
+                 drawer.at_css("#org-unit-alert").text.strip
+    assert withdrawn_choices
+    assert_equal "Group", selected("conversion[#{@org[:team]}]")
+  end
+
   should "move without the withdrawn days' choices once the date no longer holds across a withdrawal (#983)" do
     group = withdrawn_between
 
