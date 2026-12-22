@@ -12,15 +12,17 @@ class Views::Tenant::Users::IndexView < Views::Base
   # @param user [User, nil]
   # @param current_tenant [Tenant, nil]
   # @param tenants [Array<Tenant>]
+  # @param sole_admin [Boolean] whether the viewer is the tenant's only admin
   def initialize(tenant_users:, collaborator_counts:,
                  impersonatable_ids: Set.new,
-                 user: nil, current_tenant: nil, tenants: [])
+                 user: nil, current_tenant: nil, tenants: [], sole_admin: false)
     @tenant_users = tenant_users
     @collaborator_counts = collaborator_counts
     @impersonatable_ids = impersonatable_ids
     @user = user
     @current_tenant = current_tenant
     @tenants = tenants
+    @sole_admin = sole_admin
   end
 
   def view_template
@@ -29,6 +31,7 @@ class Views::Tenant::Users::IndexView < Views::Base
       user: @user, current_tenant: @current_tenant, tenants: @tenants
     ) do
       page_header
+      sole_admin_alert
       table_card
     end
   end
@@ -41,6 +44,15 @@ class Views::Tenant::Users::IndexView < Views::Base
       "Tenant users",
       subtitle: "#{count} #{'member'.pluralize(count)} in this tenant"
     )
+  end
+
+  def sole_admin_alert
+    return unless @sole_admin
+
+    render Components::Kit::Alert.new(tone: :info, title: "You're the only admin of this organisation", class: "mb-4",
+                                      data: { sole_admin: true }) do
+      "While you're away, no one else can manage its members or settings. Open a member to make them an admin too."
+    end
   end
 
   def table_card

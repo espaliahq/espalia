@@ -40,14 +40,19 @@ class NotificationsController < ApplicationController
     )
   end
 
-  # PATCH /notifications/:id — mark one read, then go to its target surface.
+  # PATCH /notifications/:id — mark one read, then go to its target surface,
+  # or back to the page it was clicked from when it has none.
   # Found globally then authorized (defense in depth) so a cross-user attempt
   # is a Pundit denial, not a silent 404.
   def update
     notification = Noticed::Notification.find(params[:id])
     authorize notification, policy_class: NotificationPolicy
     notification.mark_as_read
-    redirect_to safe_inbox_url(notification)
+    if notification.inbox_url.nil?
+      redirect_back fallback_location: notifications_path
+    else
+      redirect_to safe_inbox_url(notification)
+    end
   end
 
   # POST /notifications/read_all
