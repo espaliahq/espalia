@@ -303,6 +303,7 @@ class OrgGraph::ChangeBackHandler
     structure = entries.find { it.subject == "structure" }
     withdrawn = retirements.any? ? entries.select { it.subject == "structure" } : [ structure ]
     move = entries.find { across?(it) }
+    ensure_redone_reversible!(entries.reject { cap?(it, retirements) }, named_day:) if apart_from
     if retirements.any?
       ensure_retirement_reversible!(retirements, entries, apart_from:)
     elsif structure
@@ -325,9 +326,6 @@ class OrgGraph::ChangeBackHandler
       if entry.changed_back? && !(apart_from && entry.redone?)
         raise entry.redone? ? "This was restored after its change back; change that restoration back instead" : "This change has already been changed back"
       end
-      raise out_of_force_refusal(entry) if apart_from && out_of_force_for?(entry, named_day)
-      raise redone_earlier_refusal(entry) if apart_from && redone_earlier?(entry)
-      raise redone_later_refusal(entry) if apart_from && redone_later_beside?(entry, entries)
       raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
     end
     passing_over = passed_over(entries, apart_from:)
@@ -602,6 +600,15 @@ class OrgGraph::ChangeBackHandler
   # A named day on or after its last stretch in force undoes that stretch, so only an undated change back is refused.
   def out_of_force_for?(entry, named_day)
     entry.redone? && entry.out_of_force_again? && (named_day.nil? || entry.in_force_again_from.nil?)
+  end
+
+  # Before any trial reads a restored part's days, which a part these refuse doesn't have.
+  def ensure_redone_reversible!(entries, named_day:)
+    entries.select(&:redone?).each do |entry|
+      raise out_of_force_refusal(entry) if out_of_force_for?(entry, named_day)
+      raise redone_earlier_refusal(entry) if redone_earlier?(entry)
+      raise redone_later_refusal(entry) if redone_later_beside?(entry, entries)
+    end
   end
 
   def ensure_on_or_after_restorations!(entries, effective_on)

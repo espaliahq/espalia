@@ -1594,6 +1594,37 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
     end
 
+    should "name a rename made with a retirement that was changed back, then restored from a day before it" do
+      platform = rename_with_retirement
+      rename = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitRenamed") }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(rename) }
+      inverse = as_tenant { OrgUnitActivity.find_by!(changes_back_id: rename.event_id) }
+      as_tenant do
+        OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(inverse, effective_on: (@retired_on - 1).iso8601)
+      end
+
+      reason = "A change to Core was changed back, then restored from a day before it; change that back first"
+      assert_equal reason, as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
+      assert_equal "Core", as_tenant { OrgUnit.find(platform).name }
+    end
+
+    should "name a move made with a retirement that was changed back, then restored from a day before it" do
+      platform = create_unit("Platform", @tribe)
+      basket = create_unit("Basket", @squad, parent_id: @payments)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.move_unit(basket, platform, effective_on: @retired_on)
+        planned.retire_unit(@checkout, effective_on: @retired_on)
+      end
+      move = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitMoved", unit_id: basket) }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(move) }
+      inverse = as_tenant { OrgUnitActivity.find_by!(changes_back_id: move.event_id) }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(inverse, effective_on: (@retired_on - 1).iso8601) }
+
+      refusal = as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
+      assert_match "was changed back, then restored from a day before it; change that back first", refusal
+    end
+
     should "pass over a rename made with a retirement that was changed back, redone and changed back again" do
       platform = rename_with_retirement
       rename = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitRenamed") }
