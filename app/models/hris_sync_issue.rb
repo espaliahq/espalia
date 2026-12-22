@@ -141,7 +141,8 @@ class HrisSyncIssue < ApplicationRecord
   # ({TenantUser.sole_admin}), naming their login, or clears that once it no
   # longer stands. The row clears when a second admin appears or no other
   # member is left, so the admin is sent one notice each time it becomes true
-  # ({.send_notice}). A send that fails is sent again by the next check.
+  # ({.send_notice}). A send that fails before it is marked is sent again by
+  # the next check.
   #
   # Like {.record_no_admin}, it reads state under the grants lock and never
   # fails a caller inside a tenant.
@@ -186,8 +187,8 @@ class HrisSyncIssue < ApplicationRecord
   # Sends an issue's notice once, after the caller commits: in its own
   # transaction, under the row's lock, unless the row is gone, names another
   # login or has sent it already. The notice and its mark commit together, so
-  # a raise leaves the notice for the next sighting to send. Its delivery job
-  # is queued only after that commits.
+  # a raise before then leaves the notice for the next sighting to send. Its
+  # delivery job is queued only after that commits.
   #
   # @param issue [HrisSyncIssue] a leavings_held or one_admin issue
   # @return [void]
@@ -198,6 +199,7 @@ class HrisSyncIssue < ApplicationRecord
     ActiveRecord.after_all_transactions_commit do
       ActsAsTenant.without_tenant do
         transaction do
+          OrgGraph::Forgetting.hold_off_erasure(tenant_id)
           held = lock.find_by(id:, user_id:, notified_at: nil)
           event = held&.deliver_notice
           held&.update!(notified_at: Time.current)

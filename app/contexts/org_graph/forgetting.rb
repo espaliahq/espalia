@@ -136,6 +136,12 @@ class OrgGraph::Forgetting
     recipients.reject { it.is_a?(User) && !members.include?(it.id) }
   end
 
+  # Waits on an erasure of the tenant in flight, then holds one off until the
+  # transaction ends. A caller that also locks a row an erasure writes takes
+  # this first, as an erasure takes it before that row.
+  #
+  # @param tenant_id [String, nil]
+  # @return [Tenant, nil] nil, holding nothing, when no such tenant exists
   def self.hold_off_erasure(tenant_id)
     tenant = tenant_id.presence && Tenant.find_by(id: tenant_id)
     return if tenant.nil?
@@ -168,7 +174,7 @@ class OrgGraph::Forgetting
     end
     params
   end
-  private_class_method :named_ids, :drop_names, :hold_off_erasure
+  private_class_method :named_ids, :drop_names
 
   # @param tenant [Tenant]
   # @param source [String] the HRIS the id comes from

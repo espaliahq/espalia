@@ -371,6 +371,19 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_equal [ [ sole_admin_events.sole, true ] ], enqueued
     end
 
+    should "wait on an erasure before locking the row, as an erasure takes its lock before writing the row" do
+      sql = []
+      ActiveSupport::Notifications.subscribed(->(*, payload) { sql << payload[:sql] }, "sql.active_record") do
+        HrisSyncIssue.check_one_admin
+      end
+
+      key = OrgGraph::PeopleCutover.lock_key(@tenant).to_s
+      row = sql.index { it.include?('"notified_at" IS NULL') && it.include?("FOR UPDATE") }
+      assert row, sql.join("\n")
+      opened = sql[0...row].rindex { it == "BEGIN" || it.start_with?("SAVEPOINT") }
+      assert sql[opened...row].any? { it.include?("pg_advisory_xact_lock_shared(#{key})") }, sql.join("\n")
+    end
+
     should "send nothing for a row whose notice already went" do
       HrisSyncIssue.insert!({ id: SecureRandom.uuid_v7, tenant_id: @tenant.id, kind: "one_admin", provider: "espalia",
                               user_id: @admin.user_id, first_seen_on: Date.current, last_seen_on: Date.current,
