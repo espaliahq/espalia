@@ -95,7 +95,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
         counts: COUNTS.merge("missing" => 6, "inactive" => 1),
         people_digest: "e" * 64
       }.each do |key, value|
-        @confirmation.update_columns(outcome: "pending", settled_at: nil, settled_counts: nil)
+        @confirmation.update_columns(outcome: "pending", void_reason: nil, settled_at: nil, settled_counts: nil)
 
         assert_nil take(key => value), key
         @confirmation.reload
@@ -286,7 +286,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       HrisLeavingsConfirmation.void_pending!(counts: COUNTS)
 
       assert @confirmation.reload.voided?
-      assert_equal COUNTS, @confirmation.settled_counts
+      assert_equal [ COUNTS, "hold_changed" ], [ @confirmation.settled_counts, @confirmation.void_reason ]
     end
 
     should "settle it attempted once a run set out to apply it" do
@@ -297,6 +297,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       @confirmation.reload
       assert @confirmation.attempted?
       assert_equal [ COUNTS, [ "run-1" ] ], [ @confirmation.settled_counts, @confirmation.attempts.pluck("correlation_id") ]
+      assert_nil @confirmation.void_reason
       assert @confirmation.settled_at
     end
   end

@@ -227,8 +227,28 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
 
         assert_equal({ outcome: "voided", confirmed_at: "2026-12-02T09:00:00Z",
                        confirmed_by: { id: @admin.user_id, name: "Ada Admin" }, settled_at: "2026-12-04T02:00:00Z",
-                       message: Operations::Integrations::HrisSyncIssues::VOIDED },
+                       void_reason: "hold_changed", message: Operations::Integrations::HrisSyncIssues::VOIDED["hold_changed"] },
                      call[:last_leavings_confirmation])
+      end
+
+      should "say the hold may still be waiting once an operator voided its confirmation" do
+        ActsAsTenant.with_tenant(@tenant) do
+          @confirmation.update_columns(outcome: "voided", void_reason: "operator", settled_at: Time.zone.parse("2026-12-04 02:00"))
+        end
+
+        result = call
+        assert_equal "operator", result[:last_leavings_confirmation][:void_reason]
+        assert_match "can be confirmed again", result[:last_leavings_confirmation][:message]
+        assert result[:leavings_held]
+      end
+
+      should "say only that nothing was let through when the void reason wasn't recorded" do
+        ActsAsTenant.with_tenant(@tenant) do
+          @confirmation.update_columns(outcome: "voided", settled_at: Time.zone.parse("2026-12-04 02:00"))
+        end
+
+        assert_equal({ void_reason: nil, message: Operations::Integrations::HrisSyncIssues::VOIDED[nil] },
+                     call[:last_leavings_confirmation].slice(:void_reason, :message))
       end
     end
 
