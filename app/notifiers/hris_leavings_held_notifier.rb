@@ -3,6 +3,8 @@
 # Tells a tenant's admins, once per hold, that the absence brake held an HRIS
 # sync back, by counts alone. Notifications are global to the user, so the
 # link to the HRIS page shows only while the reader is in the held tenant.
+# The Slack message carries no button: its link would open whichever tenant
+# the reader is signed in to.
 class HrisLeavingsHeldNotifier < ApplicationNotifier
   notifies :hris_leavings_held
 
@@ -34,6 +36,8 @@ class HrisLeavingsHeldNotifier < ApplicationNotifier
       routes = Rails.application.routes.url_helpers
       in_held_tenant? ? routes.tenant_integration_path("hris") : routes.notifications_path
     end
+
+    def slack_url = nil
 
     private
 
