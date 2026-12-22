@@ -180,6 +180,19 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
                      call[:last_leavings_confirmation])
       end
 
+      should "give the counts a run wrote when the confirmation was withdrawn while it ran" do
+        ActsAsTenant.with_tenant(@tenant) do
+          travel_to(Time.zone.parse("2026-12-03 02:00")) do
+            @confirmation.record_attempt!(correlation_id: "run-1")
+            HrisSyncIssue.clear_leavings_held
+            @confirmation.record_written!(correlation_id: "run-1", counts: { "would_leave" => 2, "missing" => 2, "inactive" => 0, "employed" => 40 })
+          end
+        end
+
+        assert_equal [ { run: "run-1", began_at: "2026-12-03T02:00:00Z", written: { would_leave: 2, missing: 2, inactive: 0, employed: 40 } } ],
+                     call[:last_leavings_confirmation][:runs]
+      end
+
       should "give the run and the counts it wrote, and say it could not write the rest, once it fell short" do
         ActsAsTenant.with_tenant(@tenant) do
           travel_to(Time.zone.parse("2026-12-03 02:00")) do

@@ -202,9 +202,10 @@ class HrisLeavingsConfirmation < ApplicationRecord
   end
 
   # Writes onto a run's own attempt entry the counts it wrote, when the row was
-  # voided while the run was writing. It changes neither the outcome nor any
-  # settled field, and writes nothing once the entry holds counts, or when the
-  # row or the attempt is gone.
+  # voided while the run was writing. A retried job keeps its correlation id, so
+  # a run can hold several entries; the counts cover all of them and go on its
+  # latest. It changes neither the outcome nor any settled field, and writes
+  # nothing once that entry holds counts, or when the row or the attempt is gone.
   #
   # @param correlation_id [String] the run's
   # @param counts [Hash{String => Integer}] what the run wrote
@@ -212,14 +213,18 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
   def record_written!(correlation_id:, counts:)
     ensure_current_tenant!
+    latest = <<~SQL.squish
+      (SELECT max(i) FROM jsonb_array_elements(attempts) WITH ORDINALITY AS entries(a, i)
+        WHERE a->>'correlation_id' = :correlation_id)
+    SQL
     entry = <<~SQL.squish
-      attempts = (SELECT jsonb_agg(CASE WHEN a->>'correlation_id' = :correlation_id AND a->'written' IS NULL
+      attempts = (SELECT jsonb_agg(CASE WHEN i = #{latest}
                                         THEN a || jsonb_build_object('written', CAST(:counts AS jsonb)) ELSE a END ORDER BY i)
                     FROM jsonb_array_elements(attempts) WITH ORDINALITY AS entries(a, i)),
       updated_at = :now
     SQL
-    unwritten = "EXISTS (SELECT 1 FROM jsonb_array_elements(attempts) a WHERE a->>'correlation_id' = ? AND a->'written' IS NULL)"
-    self.class.where(id:).where(unwritten, correlation_id)
+    unwritten = "#{latest} IS NOT NULL AND attempts -> (#{latest} - 1)::int -> 'written' IS NULL"
+    self.class.where(id:).where(unwritten, correlation_id:)
         .update_all([ entry, { correlation_id:, counts: counts.to_json, now: Time.current } ]) == 1
   end
 
