@@ -484,6 +484,19 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal [ Date.current - 20, Date.current - 15 ], [ person.returned_on, person.left_on ], "the date the refusal named is accepted"
     end
 
+    should "name the day before a return as the earliest date, after a return days after its leaving" do
+      start_ada_on(Date.current - 60)
+      mark_left(:ada, on: Date.current - 10)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 4)
+
+      assert_raises(RuntimeError, match: "They returned on #{(Date.current - 4).iso8601}, so the earliest leaving date is #{(Date.current - 5).iso8601}") do
+        mark_left(:ada, on: Date.current - 12)
+      end
+      mark_left(:ada, on: Date.current - 5)
+
+      assert_equal Date.current - 5, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on, "the date the refusal named is accepted"
+    end
+
     should "keep a marking from going before the leaving a sync's same-day return followed, that day accepted and repeatable" do
       start_ada_on(Date.current - 60)
       sync_ada(Date.current - 10, employment_status: "left", left_on: (Date.current - 10).iso8601)
@@ -492,6 +505,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
 
       refusal = "They left on #{(Date.current - 10).iso8601} before returning on #{(Date.current - 10).iso8601}, the earliest leaving date"
       assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 11) }
+      assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 15) }
       mark_left(:ada, on: Date.current - 10)
       mark_left(:ada, on: Date.current - 10)
 
