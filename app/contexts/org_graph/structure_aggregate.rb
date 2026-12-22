@@ -1786,14 +1786,14 @@ class OrgGraph::StructureAggregate
     if (parent = parent_id && @units[parent_id])
       raise "The parent unit was created on #{parent.created_on}" if on < parent.created_on
 
-      entered = parent_id == into ? [] : standing_changes(parent_id)
+      entered = parent_id == into ? [] : [ *standing_moves(parent_id), *standing_retypes(parent_id) ]
       raise "#{parent.name} changed on #{entered.max}, so change that back first" if entered.any? { it > on }
     end
     ensure_joined!(parent_id, into, on)
     ensure_declared_by!(into, on)
     undone = ->(id) { kinds.fetch(id, []).map { it[:effective_on] } }
     changes = moved.flat_map do |child|
-      [ child.created_on, *(standing_changes(child.unit_id) - undone.(child.unit_id)) ].map { [ it, child ] }
+      [ child.created_on, *standing_moves(child.unit_id), *(standing_retypes(child.unit_id) - undone.(child.unit_id)) ].map { [ it, child ] }
     end
     moved_ids = moved.to_set(&:unit_id)
     changes += placements_ended_after(on).select { moved_ids.include?(it.parent_id) }.select do |placement|
@@ -1805,12 +1805,11 @@ class OrgGraph::StructureAggregate
     raise "#{changed.name} changed on #{day}, so change that back first" if changed
   end
 
-  # The days a unit's parent or type took a new value. A change changed back
-  # keeps its day in the timeline with the value it replaced, so it no longer counts.
-  def standing_changes(unit_id)
-    [ *@parents.fetch(unit_id, {}).keys.select { moved_on?(unit_id, it) },
-      *@unit_kinds.fetch(unit_id, {}).keys.select { retyped_on?(unit_id, it) } ].uniq
-  end
+  # The days a unit's parent, or its type, took a new value. A change changed
+  # back keeps its day in the timeline with the value it replaced, so it no longer counts.
+  def standing_moves(unit_id) = @parents.fetch(unit_id, {}).keys.select { moved_on?(unit_id, it) }
+
+  def standing_retypes(unit_id) = @unit_kinds.fetch(unit_id, {}).keys.select { retyped_on?(unit_id, it) }
 
   def moved_on?(unit_id, day) = parent_on(unit_id, day) != parent_on(unit_id, (Date.iso8601(day) - 1).iso8601)
 

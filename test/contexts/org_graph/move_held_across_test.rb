@@ -378,6 +378,15 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     assert_equal refused, as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin_context).group_refusal(move_cause) }
   end
 
+  should "refuse to change the move back once the unit it moved moved again, on a day the move retyped it" do
+    as_tenant { @admin.move_unit(@till, @hub, effective_on: @today + 2, conversion: { @pod => @stream }, withdrawn_conversion: {}) }
+    held = as_tenant { OrgUnitActivity.where(unit_id: @till, event_type: "UnitMoved").order(:position).last.cause_id }
+    as_tenant { @admin.move_unit(@till, @core, effective_on: @today + 3) }
+
+    refused = "Till changed on #{@today + 3}, so change that back first"
+    assert_equal refused, as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin_context).group_refusal(held) }
+  end
+
   private
 
   def move_cause = as_tenant { OrgUnitActivity.where(unit_id: @ledger, event_type: "UnitMoved").order(:position).last.cause_id }
