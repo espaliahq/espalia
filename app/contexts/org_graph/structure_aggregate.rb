@@ -734,9 +734,12 @@ class OrgGraph::StructureAggregate
   # @param reinstated_by_id [String, nil]
   # @param returning [Array<String>] units whose retirements come back in the same write,
   #   so their placements don't date the structure
+  # @param ends_kept [Integer] how many ends the retirement held back stayed where they were
+  # @param kept_cap_ids [Array<String>] the caps in the retirement's own cause whose ends stayed
+  # @param superseded_cap_ids [Array<String>] the caps in the retirement's own cause a later cap replaced
   # @raise [RuntimeError] naming what stands in the way
   def change_retirement_back(unit_id, changed_back_id:, effective_on:, levels: nil, withdrawal_id: nil, reinstated_by_id: nil,
-                             returning: [])
+                             returning: [], ends_kept: 0, kept_cap_ids: [], superseded_cap_ids: [])
     unit = reinstatable_unit!(unit_id, changed_back_id)
     on = iso_date(effective_on)
     raise "A retirement changes back on its own date, #{unit.retired_on}" unless on == unit.retired_on
@@ -751,7 +754,8 @@ class OrgGraph::StructureAggregate
     ensure_placeable!(unit.provider, unit.level_id, unit.parent_id, on:, unit_id: unit.unit_id)
     apply(OrgGraph::Events::UnitReinstated.new(data: {
       unit_id: unit.unit_id, provider: unit.provider, effective_on: on, reinstated_by_id:, changed_back_id:
-    }))
+    }.merge(ends_kept.positive? ? { ends_kept: } : {}, kept_cap_ids.any? ? { kept_cap_ids: } : {},
+            superseded_cap_ids.any? ? { superseded_cap_ids: } : {})))
     return unless withdrawal_id
 
     declare_withdrawn_again(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,
@@ -1082,6 +1086,10 @@ class OrgGraph::StructureAggregate
     super
   end
 
+
+  # @param unit_id [String]
+  # @return [String, nil] the event id of the unit's latest retirement, nil while live
+  def retirement_id(unit_id) = @retirements.dig(unit_id.to_s.downcase, :event_id)
   private
 
   def structure_taxonomy(structure_unit_id, top) = structure_unit_id ? @structures.fetch(structure_unit_id) : top
