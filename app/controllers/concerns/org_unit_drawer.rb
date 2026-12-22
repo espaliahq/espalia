@@ -41,11 +41,11 @@ module OrgUnitDrawer
   def carried_choices = params.to_unsafe_h.slice("conversion", "withdrawn_conversion", "names")
 
   # The type each held type becomes, keyed by the held type.
-  def conversion = choices(:conversion)
+  def conversion = choices_param(:conversion)
 
   # Anything but a set of choices (`conversion=x`, `conversion[a][b]=c`) is
   # refused rather than read as none, which would let the write go through.
-  def choices(name)
+  def choices_param(name)
     choices = params[name].presence or return {}
     choices = choices.to_unsafe_h if choices.is_a?(ActionController::Parameters)
     return choices if choices.is_a?(Hash) && choices.values.all?(String)

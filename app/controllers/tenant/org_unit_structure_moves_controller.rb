@@ -90,7 +90,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   # to ask for them rather than to the write's refusal. Only for someone the
   # step would let make the move, so no one else learns of a withdrawal.
   def withdrawn_days_prompt(overview)
-    return unless effective_on && parent_id && choices(:withdrawn_conversion).empty?
+    return unless effective_on && parent_id && choices_param(:withdrawn_conversion).empty?
     return unless policy(:org_graph).edit_unit?(@unit)
 
     parent = overview.unit(parent_id)
@@ -107,7 +107,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   # refuses a withdrawn conversion for any other move, and the date can change
   # after the step drew its choices.
   def withdrawn_option
-    choices = choices(:withdrawn_conversion)
+    choices = choices_param(:withdrawn_conversion)
     return {} if choices.empty? || parent_id.nil?
     return {} if structure.structures_held_across(@unit.id, parent_id, effective_on || Tenant.today.iso8601).empty?
 
