@@ -66,6 +66,10 @@ class AccountGrants::Aggregate
   # Raised when a link names an account that has ended, or that another login now holds.
   class AccountGone < LinkRefused; end
 
+  # Raised when a link names a membership tied to someone forgotten or gone,
+  # which never returns: giving the person a login starts a fresh one.
+  class MembershipEnded < LinkRefused; end
+
   def initialize
     @holdings = GRANTS.index_with { {} }
     @roles = {}

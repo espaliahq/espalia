@@ -114,12 +114,14 @@ class AccountGrants::CommandHandler
   # @raise [AccountGrants::Aggregate::PersonForgotten] when the person was forgotten
   # @raise [AccountGrants::Aggregate::PersonLeft] when the person has left
   # @raise [AccountGrants::Aggregate::AccountGone] when the account has ended, or another login now holds it
+  # @raise [AccountGrants::Aggregate::MembershipEnded] when the account is tied to someone forgotten or gone
   def link_account(account, person, match:, linked_by_id: nil)
     grants = ActiveRecord::Base.transaction do
       hold_person(person.id)
       end_tied_mcp_access(account)
       @repository.with_grants do |grants|
         raise AccountGrants::Aggregate::AccountGone, "an ended account can't be linked" unless live?(account)
+        raise AccountGrants::Aggregate::MembershipEnded, "a membership tied for good can't be linked" if tied_for_good?(account)
 
         release_destroyed_links(grants, account.id, person.id)
         raise AccountGrants::Aggregate::PersonForgotten, "a forgotten person can't be linked" if forgotten?(person.id)
@@ -222,6 +224,10 @@ class AccountGrants::CommandHandler
   # A tied membership's tokens predate its refusal, so a link that admits it
   # again ends them and its login consents afresh. The login's lock comes
   # after the person's and before the grants', as an address change takes them.
+  def tied_for_good?(account)
+    TenantUser.uncached { TenantUser.unscoped.where(id: account.id).where(Arel.sql(TenantUser::TIED_FOR_GOOD)).exists? }
+  end
+
   def end_tied_mcp_access(account)
     tied = TenantUser.unscoped.where(id: account.id).where.not(tied_person_id: nil)
     User.find_by(id: tied.select(:user_id))&.end_mcp_access!(tenant: account.tenant)
