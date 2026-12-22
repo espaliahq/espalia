@@ -99,6 +99,26 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
       assert_equal "Brought the unit back, leaving 1 person's last day where it was", description
     end
 
+    should "count no end kept, and report, when a capped person can't be read" do
+      as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-05") }
+      repository = OrgGraph::Repository.new
+
+      repository.stub(:load_person, ->(*) { raise KeyError, "an unreadable stream" }) do
+        assert_error_reported(KeyError) do
+          assert_equal 0, as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin, repository:).ends_kept(retirement_cause) }
+        end
+      end
+    end
+
+    should "count no end kept while the activity is rebuilt" do
+      as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-05") }
+      cause_id = retirement_cause
+
+      ProjectionVersion.stub(:unless_rebuilding, ->(*, **) { raise ProjectionVersion::Rebuilding }) do
+        assert_equal 0, as_tenant { handler.ends_kept(cause_id) }
+      end
+    end
+
     should "carry the count into no later row" do
       as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-05") }
       change_back_retirement

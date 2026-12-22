@@ -83,17 +83,22 @@ class OrgGraph::ChangeBackHandler
   end
 
   # How many ends a retirement held back would stay where they are if
-  # {#change_back_group} ran now, read as the write would lift them.
+  # {#change_back_group} ran now, read as the write would lift them. A fault
+  # reads as none, as the button it sits under is refused then too.
   #
   # @param cause_id [String]
   # @return [Integer]
   def ends_kept(cause_id)
-    retirements = OrgUnitActivity.caused_by(cause_id).where(event_type: "UnitRetired").to_a
-    retirements.sum do |retirement|
-      caps_of([ retirement ]).map(&:person_id).uniq.count do |person_id|
-        !@repository.load_person(person_id).cap_lifts?(retirement.unit_id, capped_by_id: retirement.event_id)
+    previewing do
+      ProjectionVersion.unless_rebuilding(ACTIVITY) do
+        OrgUnitActivity.caused_by(cause_id).where(event_type: "UnitRetired").to_a.sum { kept_caps(it).size }
       end
     end
+  rescue ProjectionVersion::Rebuilding
+    0
+  rescue *UNREADABLE => e
+    Rails.error.report(e, handled: true)
+    0
   end
 
   private
@@ -245,6 +250,13 @@ class OrgGraph::ChangeBackHandler
   end
 
   def capped_people(entries) = caps_of(entries).to_set(&:person_id)
+
+  # The people whose end a retirement held back that a change back would leave.
+  def kept_caps(retirement)
+    caps_of([ retirement ]).map(&:person_id).uniq.reject do |person_id|
+      @repository.load_person(person_id).cap_lifts?(retirement.unit_id, capped_by_id: retirement.event_id)
+    end
+  end
 
   def cap?(entry, entries)
     entry.event_type == "MembershipEndMoved" && entries.any? { it.event_type == "UnitRetired" && capped_by(entry) == it.event_id }
