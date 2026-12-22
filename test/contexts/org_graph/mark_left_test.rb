@@ -477,11 +477,25 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       mark_left(:ada, on: Date.current - 5)
 
       refusal = "They left on #{(Date.current - 15).iso8601} before the return this leaving replaced, the earliest leaving date"
-      assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 16) }
-      mark_left(:ada, on: Date.current - 12)
+      assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 25) }
+      mark_left(:ada, on: Date.current - 15)
 
       person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
-      assert_equal [ Date.current - 20, Date.current - 12 ], [ person.returned_on, person.left_on ]
+      assert_equal [ Date.current - 20, Date.current - 15 ], [ person.returned_on, person.left_on ], "the date the refusal named is accepted"
+    end
+
+    should "keep a marking from going before the leaving a sync's same-day return followed, that day accepted and repeatable" do
+      start_ada_on(Date.current - 60)
+      sync_ada(Date.current - 10, employment_status: "left", left_on: (Date.current - 10).iso8601)
+      sync_ada(Date.current - 10, employment_status: "employed")
+      assert_equal Date.current - 10, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.returned_on
+
+      refusal = "They left on #{(Date.current - 10).iso8601} before returning on #{(Date.current - 10).iso8601}, the earliest leaving date"
+      assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 11) }
+      mark_left(:ada, on: Date.current - 10)
+      mark_left(:ada, on: Date.current - 10)
+
+      assert_equal Date.current - 10, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on
     end
 
     should "refuse to return a hire who left before starting" do
@@ -571,6 +585,13 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
                               .sync_person(@org[:ada].id, provider: "espalia", effective_on: day.iso8601,
                                                           employment_status: "employed", started_on: day.iso8601)
+    end
+  end
+
+  def sync_ada(day, **facts)
+    in_tenant do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .sync_person(@org[:ada].id, provider: "espalia", effective_on: day.iso8601, **facts)
     end
   end
 

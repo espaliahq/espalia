@@ -535,6 +535,9 @@ class OrgGraph::PersonAggregate
   #   memberships that leaving ended don't move with the correction.
   def withdrawn_from = @withdrawn_from&.then { it.to_date }
 
+  # @return [Date, nil] the leaving their latest standing return followed, which a correction can't go before
+  def return_followed = @returns.last&.last&.then { it.to_date }
+
   # @return [Date, nil] the date of their latest leaving or return
   def status_changed_on = @last_status_change&.last&.first&.then { it.to_date }
 

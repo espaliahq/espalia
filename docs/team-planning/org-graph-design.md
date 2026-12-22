@@ -730,7 +730,9 @@ is recorded for that next day: History holds both on one day, and the later writ
 every read shows them as never having left, while History and activity keep both entries.
 The drawer's notice and the tool's result give the date recorded. A later leaving can't take
 effect before the latest standing return; one dated the day before it takes effect with it and
-withdraws it, so after a same-day undo an admin can still end their access that day. Once a
+withdraws it, so after a same-day undo an admin can still end their access that day. Nor can it
+go before the leaving that return followed, which a sync's return dated on its own leaving day
+would otherwise allow. Once a
 return is withdrawn, the floor is the leaving it had followed: the memberships that leaving ended
 can't move with a correction before it. A sync's leaving dated
 before the latest standing return is recorded on the sync's day, and a sync's correction to a date before
