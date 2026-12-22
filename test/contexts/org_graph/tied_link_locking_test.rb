@@ -34,6 +34,17 @@ class OrgGraph::TiedLinkLockingTest < ActiveSupport::TestCase
     assert_not Person.unscoped.exists?(tenant_id: @tenant.id, email: "moved@example.com")
   end
 
+  should "read the tie again under the lock when the loaded row predates it" do
+    stale = TenantUser.find(@tied.id)
+    stale.tied_person_id = nil
+    stale.clear_attribute_changes(%i[tied_person_id])
+
+    results = race(first: -> { mark_left }, second: -> { stale.ensure_person! })
+
+    assert_equal %i[committed committed], results
+    assert_nil @tied.reload.person_id
+  end
+
   private
 
   def mark_left
