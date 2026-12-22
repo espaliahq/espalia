@@ -683,7 +683,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_041920) do
     t.string "source", null: false
     t.datetime "created_at", null: false
     t.index ["user_id"], name: "index_global_admin_changes_on_user_id"
-    t.check_constraint "source::text = ANY (ARRAY['admin_task'::character varying, 'seed'::character varying, 'console'::character varying, 'baseline'::character varying]::text[])", name: "global_admin_changes_source"
+    t.check_constraint "source::text = ANY (ARRAY['admin_task'::character varying::text, 'seed'::character varying::text, 'console'::character varying::text, 'baseline'::character varying::text])", name: "global_admin_changes_source"
   end
 
   create_table "hris_leavings_confirmations", id: :uuid, default: nil, force: :cascade do |t|
@@ -703,11 +703,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_041920) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.boolean "confirmed_as_platform_admin", default: false, null: false
+    t.string "void_reason"
     t.index ["tenant_id"], name: "index_hris_leavings_confirmations_on_tenant_id"
     t.index ["tenant_id"], name: "index_hris_leavings_confirmations_one_pending_per_tenant", unique: true, where: "((outcome)::text = 'pending'::text)"
     t.check_constraint "(outcome::text = 'pending'::text) = (settled_at IS NULL)", name: "hris_leavings_confirmations_settled_unless_pending"
     t.check_constraint "outcome::text <> 'applied'::text OR settled_correlation_id IS NOT NULL AND settled_counts IS NOT NULL", name: "hris_leavings_confirmations_applied_names_its_run"
-    t.check_constraint "outcome::text = ANY (ARRAY['pending'::character varying, 'applied'::character varying, 'attempted'::character varying, 'voided'::character varying]::text[])", name: "hris_leavings_confirmations_outcome"
+    t.check_constraint "outcome::text = ANY (ARRAY['pending'::character varying::text, 'applied'::character varying::text, 'attempted'::character varying::text, 'voided'::character varying::text])", name: "hris_leavings_confirmations_outcome"
+    t.check_constraint "void_reason IS NULL OR outcome::text = 'voided'::text AND (void_reason::text = ANY (ARRAY['hold_changed'::character varying::text, 'operator'::character varying::text]))", name: "hris_leavings_confirmations_void_reason"
   end
 
   create_table "hris_sync_issues", id: :uuid, default: nil, force: :cascade do |t|
@@ -1334,7 +1336,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_041920) do
     t.datetime "changed_at", null: false
     t.index ["tenant_id", "setting", "changed_at"], name: "idx_on_tenant_id_setting_changed_at_01e4d5d272"
     t.check_constraint "setting::text <> 'min_group_size'::text OR value::text ~ '^[0-9]+$'::text", name: "tenant_setting_changes_min_group_size_whole"
-    t.check_constraint "setting::text = ANY (ARRAY['time_zone'::character varying, 'min_group_size'::character varying]::text[])", name: "tenant_setting_changes_setting"
+    t.check_constraint "setting::text = ANY (ARRAY['time_zone'::character varying::text, 'min_group_size'::character varying::text])", name: "tenant_setting_changes_setting"
   end
 
   create_table "tenant_users", id: :uuid, default: nil, force: :cascade do |t|
