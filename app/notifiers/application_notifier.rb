@@ -122,7 +122,7 @@ class ApplicationNotifier < Noticed::Event
       params[:url].presence || "/"
     end
 
-    # @return [String, nil] where a Slack message's button links to; nil sends no button
+    # @return [String, nil] where the Slack message's button links to; nil sends no button
     def slack_url = inbox_url
 
     private
