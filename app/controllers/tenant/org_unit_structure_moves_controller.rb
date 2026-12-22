@@ -26,6 +26,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
       withdrawn_into, withdrawn = withdrawn_days(overview, parent, step_date)
       Views::Tenant::OrgGraph::StructureMoveStep.new(unit: @unit, overview:, rights:, effective_on: step_date,
                                                      alert: flash[:drawer_alert], parent:, withdrawn_into:, withdrawn:,
+                                                     withdrawn_editable: withdrawn.nil? || may_edit_above?(overview, withdrawn_into),
                                                      to_top: params[:parent_id].blank?, carried: carried_choices)
     end
   end
@@ -81,16 +82,22 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
     nil
   end
 
+  # @param above [String, nil] nil for the organisation's structure
+  def may_edit_above?(overview, above) = policy(:org_graph).edit_structure_of?(above && overview.unit(above))
+
   # A date changed on the step to one across a withdrawal arrives without the
   # withdrawn days' choices the step draws only for that date, so it goes back
-  # to ask for them rather than to the write's refusal. Only for someone who
-  # may open the step, so no one else learns of a withdrawal.
+  # to ask for them rather than to the write's refusal. Only for someone the
+  # step would let make the move, so no one else learns of a withdrawal.
   def withdrawn_days_prompt(overview)
     return unless effective_on && parent_id && choices(:withdrawn_conversion).empty?
     return unless policy(:org_graph).edit_unit?(@unit)
 
     parent = overview.unit(parent_id)
-    return unless withdrawn_days(overview, parent, effective_on)
+    return unless OrgGraphPolicy::UnitRights.new(policy(:org_graph), @unit, overview).conversion_parent_choices.include?(parent)
+
+    above, withdrawn = withdrawn_days(overview, parent, effective_on)
+    return unless withdrawn && may_edit_above?(overview, above)
 
     into = Views::Tenant::OrgGraph::StructureStep.structure_name(overview, overview.structure_beneath(parent))
     "#{into.upcase_first} stood withdrawn on some of the days from #{effective_on}. Say what each type becomes on those days."

@@ -13,23 +13,33 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
   # @param withdrawn_into [String, nil] the structure the withdrawn days answer
   #   to; nil for the organisation's
   # @param withdrawn [OrgGraph::StructureAggregate::WithdrawnRules, nil] its
-  #   rules and the parent's type on those days; nil when the date holds
+  #   rules and the types it accepts on those days; nil when the date holds
   #   across no withdrawal
-  def initialize(parent:, to_top:, withdrawn_into: nil, withdrawn: nil, **)
+  # @param withdrawn_editable [Boolean] whether the viewer may change that
+  #   structure, which the move also does
+  def initialize(parent:, to_top:, withdrawn_into: nil, withdrawn: nil, withdrawn_editable: true, **)
     super(**)
     @parent = parent
     @to_top = to_top
     @withdrawn_into = withdrawn_into
     @withdrawn = withdrawn
+    @withdrawn_editable = withdrawn_editable
   end
 
   private
 
   def title = "Move #{@unit.name}"
 
-  def allowed? = @to_top ? @rights.root_conversion_choice? : @rights.conversion_parent_choices.include?(@parent)
+  def allowed? = parent_allowed? && (@withdrawn.nil? || @withdrawn_editable)
 
-  def not_allowed_because = "#{@unit.name} can't move into another structure from here. Choose a parent in its drawer."
+  def parent_allowed? = @to_top ? @rights.root_conversion_choice? : @rights.conversion_parent_choices.include?(@parent)
+
+  def not_allowed_because
+    return "#{@unit.name} can't move into another structure from here. Choose a parent in its drawer." unless parent_allowed?
+
+    "From that date the move also changes #{structure_name(@withdrawn_into)} on the days #{structure_name(into_id)} " \
+      "stood withdrawn, and you can't change it. Choose a later date."
+  end
 
   def from_id = @overview.structure_unit_of(@unit)
 
