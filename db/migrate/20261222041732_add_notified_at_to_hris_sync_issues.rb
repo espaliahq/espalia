@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 # When a leavings_held or one_admin issue's notice went out; nil until it
-# has, so the next sighting sends it. The rows already here had their one
-# try at a notice, so deploying this sends none again.
+# has, so the next sighting sends it. The rows already here are treated as
+# told, so deploying this sends none again.
 class AddNotifiedAtToHrisSyncIssues < ActiveRecord::Migration[8.1]
   def up
     add_column :hris_sync_issues, :notified_at, :datetime
