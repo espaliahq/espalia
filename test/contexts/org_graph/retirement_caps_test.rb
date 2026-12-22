@@ -61,6 +61,36 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
 
       assert_equal "2026-07-12", billing_end
     end
+    should "rewrite the cap with a second correction, offering no change back of its own" do
+      as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-20") }
+      rewrite = ada_moves.last
+
+      assert_equal [ "2026-07-10", "2026-07-10", "2026-07-20" ], rewrite.data.values_at(:effective_on, :was_on, :uncapped_on)
+      row = as_tenant { OrgUnitActivity.find_by!(event_id: rewrite.event_id) }
+      assert_not row.reversible?
+      assert_not_nil as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin).refusal(row) }
+    end
+
+    should "leave an end moved since the cap where it is, and still change the retirement back" do
+      as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-05") }
+      change_back_retirement
+
+      assert as_tenant { OrgUnit.find(@billing).retired_on.nil? }
+      assert_equal "2026-07-05", billing_end
+    end
+
+    should "refuse to change back the change back, by name, leaving the lifted end" do
+      change_back_retirement
+      reinstated = structure_events.grep(OrgGraph::Events::UnitReinstated).last
+      cause_id = as_tenant { OrgUnitActivity.find_by!(event_id: reinstated.event_id).cause_id }
+      handler = OrgGraph::ChangeBackHandler.new(actor: @admin)
+
+      assert_equal "Bringing Billing back can't be changed back", as_tenant { handler.group_refusal(cause_id) }
+      assert_raises(RuntimeError, match: /Bringing Billing back can't be changed back/) do
+        as_tenant { handler.change_back_group(cause_id) }
+      end
+      assert_equal "2026-07-15", billing_end
+    end
   end
 
   context "a membership ending after a retirement backdated before it" do
