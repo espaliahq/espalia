@@ -1,0 +1,58 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "rake"
+
+class AccountsTiedMembershipsTaskTest < ActiveSupport::TestCase
+  TASK = "accounts:tied_memberships"
+
+  setup do
+    Rails.application.load_tasks if Rake::Task.tasks.empty?
+    @tenant = create(:tenant)
+    ActsAsTenant.with_tenant(@tenant) do
+      @ada = create(:person, tenant: @tenant, email: "ada@example.com")
+      @account = create(:tenant_user, tenant: @tenant, role: :admin, user: create(:user, email: "ada@example.com"))
+      @account.link_to!(@ada, match: :admin)
+      AccountGrants::Repository.new.with_grants do |grants|
+        grants.unlink_account(tenant_user_id: @account.id, effective_on: @tenant.today, reason: :cleared)
+      end
+    end
+    @account.user.update_columns(email: "moved@example.com")
+    TenantUser.unscoped.where(id: @account.id).update_all(tied_person_id: nil)
+  end
+
+  teardown { Rake::Task[TASK].reenable }
+
+  def run_task = capture_io { Rake::Task[TASK].invoke }.first
+
+  should "list nothing while the person is still here" do
+    assert_equal "none\n", run_task
+  end
+
+  should "list a membership whose person has left, and say when it holds the last admin" do
+    @ada.update_columns(status: "inactive")
+
+    assert_equal "[#{@tenant.id}] 1 stop being admitted, 1 of them admins; that leaves no admitted admin: #{@account.id}\n", run_task
+    assert_nil TenantUser.unscoped.find(@account.id).tied_person_id
+  end
+
+  should "run before the migration adds the column" do
+    @ada.update_columns(status: "inactive")
+    ActiveRecord::Base.connection.remove_column :tenant_users, :tied_person_id
+    TenantUser.reset_column_information
+
+    assert_includes run_task, "1 stop being admitted"
+  ensure
+    TenantUser.reset_column_information
+  end
+
+  should "skip a membership an admin unlinked" do
+    ActsAsTenant.with_tenant(@tenant) do
+      @account.reload.link_to!(@ada, match: :admin)
+      AccountGrants::CommandHandler.new.unlink_account(@account.reload)
+    end
+    @ada.update_columns(status: "inactive")
+
+    assert_equal "none\n", run_task
+  end
+end
