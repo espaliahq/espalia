@@ -34,7 +34,7 @@ class OrgGraph::MoveHeldAcrossReadsTest < ActiveSupport::TestCase
   should "write the events the readers were proven against" do
     written = event_store.read.stream(as_tenant { EventStreamNaming.org_structure_stream }).backward.limit(5).to_a.reverse
 
-    assert_equal hand_published.map { [ it.class, it.data.as_json ] }, written.map { [ it.class, it.data.as_json ] }
+    assert_equal hand_published(move_id: written.first.event_id).map { [ it.class, it.data.as_json ] }, written.map { [ it.class, it.data.as_json ] }
   end
 
   should "leave each unit with the type the boundary gave it, beneath the unit it moved to" do
@@ -100,11 +100,11 @@ class OrgGraph::MoveHeldAcrossReadsTest < ActiveSupport::TestCase
   # The move and each unit's type change on its own day, then each one's type
   # change again on the day the structure was withdrawn, as first published
   # by hand to prove the readers before the command wrote them.
-  def hand_published
+  def hand_published(move_id:)
     moved_by_id = nil
     retype = lambda do |id, from, to, day|
       OrgGraph::Events::UnitKindChanged.new(data: { unit_id: id, level_id: to, previous_level_id: from, provider: "espalia",
-                                                    effective_on: day.iso8601, kind_changed_by_id: moved_by_id })
+                                                    effective_on: day.iso8601, kind_changed_by_id: moved_by_id, move_id: })
     end
     [
       OrgGraph::Events::UnitMoved.new(data: { unit_id: @ledger, parent_id: @payments, previous_parent_id: @core, provider: "espalia",

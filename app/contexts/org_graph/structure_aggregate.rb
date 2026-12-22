@@ -1689,11 +1689,12 @@ class OrgGraph::StructureAggregate
   def write_held_move(moved, parent_id, from, held, on:, moved_by_id:, declared:, withdrawn:)
     unit = moved.first
     starts_declared = held.runs.first.last.present?
-    apply(OrgGraph::Events::UnitMoved.new(data: {
+    move = OrgGraph::Events::UnitMoved.new(data: {
       unit_id: unit.unit_id, parent_id:, previous_parent_id: unit.parent_id, provider: unit.provider, effective_on: on, moved_by_id:,
       conversion: starts_declared ? declared : withdrawn, structure_left_id: from,
       structure_joined_id: held.structure_unit_id
-    }))
+    })
+    apply(move)
     held_types = moved.to_h { [ it, it.level_id ] }
     previous = held_types.transform_keys(&:unit_id)
     held.runs.each do |start, rules|
@@ -1703,7 +1704,7 @@ class OrgGraph::StructureAggregate
 
         apply(OrgGraph::Events::UnitKindChanged.new(data: {
           unit_id: child.unit_id, level_id:, previous_level_id: previous[child.unit_id], provider: child.provider,
-          effective_on: start, kind_changed_by_id: moved_by_id
+          effective_on: start, kind_changed_by_id: moved_by_id, move_id: move.event_id
         }))
         previous[child.unit_id] = level_id
       end

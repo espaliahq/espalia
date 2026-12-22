@@ -73,22 +73,24 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
     SecureRandom.uuid_v7.tap { |hub| as_tenant { @admin.create_unit(hub, "Hub", level_id: @pod, parent_id: @platform, effective_on: "2026-02-01") } }
   end
 
-  # No command writes a move held across a withdrawal yet, so its write goes
-  # straight into the stream: the move, each unit's type change on its own
-  # day, and each one's type change again on each boundary day it held across.
-  def publish_move_held_across(unit_id, on:, boundaries:, into: nil, out_of: nil, also: [])
+  # A move held across a withdrawal, written straight into the stream as the
+  # command writes it: the move, then each carried unit's type change on its
+  # day and on each boundary day, each naming the move. Those in `apart` name
+  # no move, as a separate write in the same request would.
+  def publish_move_held_across(unit_id, on:, boundaries:, into: nil, out_of: nil, carried: [ unit_id, @cards ], apart: [])
     moved_by_id = @planner.person.id
     from, to = out_of ? [ @pod, @squads ] : [ @squads, @pod ]
-    retype = lambda do |id, from, to, day|
+    move = OrgGraph::Events::UnitMoved.new(data: { unit_id:, parent_id: into, previous_parent_id: out_of, provider: "espalia", effective_on: on,
+                                                   moved_by_id:, conversion: { from => to }, structure_left_id: out_of, structure_joined_id: into })
+    retype = lambda do |id, from, to, day, move_id = move.event_id|
       OrgGraph::Events::UnitKindChanged.new(data: { unit_id: id, level_id: to, previous_level_id: from, provider: "espalia",
-                                                    effective_on: day, kind_changed_by_id: moved_by_id })
+                                                    effective_on: day, kind_changed_by_id: moved_by_id, **({ move_id: } if move_id) })
     end
     events = [
-      OrgGraph::Events::UnitMoved.new(data: { unit_id:, parent_id: into, previous_parent_id: out_of, provider: "espalia", effective_on: on,
-                                              moved_by_id:, conversion: { from => to }, structure_left_id: out_of, structure_joined_id: into }),
-      *[ unit_id, @cards ].map { retype.(it, from, to, on) },
-      *boundaries.flat_map { |day, (from, to)| [ unit_id, @cards ].map { retype.(it, from, to, day) } },
-      *also.map { |id, from, to, day| retype.(id, from, to, day) }
+      move,
+      *carried.map { retype.(it, from, to, on) },
+      *boundaries.flat_map { |day, (from, to)| carried.map { retype.(it, from, to, day) } },
+      *apart.map { |id, from, to, day| retype.(id, from, to, day, nil) }
     ]
     event_store.with_metadata(tenant_id: @tenant.id, correlation_id: SecureRandom.uuid_v7, timestamp: Time.now.utc) do
       event_store.publish(events, stream_name: EventStreamNaming.org_structure_stream)
@@ -429,7 +431,7 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
       on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => @squads }, effective_on: "2026-03-09") }
       on(Time.utc(2026, 3, 10, 9)) do
         publish_move_held_across(@payments, into: @platform, on: "2026-03-05", boundaries: { "2026-03-09" => [ @pod, @squads ] },
-                                            also: [ [ hub, @pod, @squads, "2026-03-09" ] ])
+                                            apart: [ [ hub, @pod, @squads, "2026-03-09" ] ])
       end
 
       moved = drift.changes.select { [ @payments, @cards, hub ].include?(it.change.unit_id) }
@@ -437,37 +439,29 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
                    moved.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids&.sort ] }
     end
 
-    should "leave a later type change in a move's write as its own when no boundary that day explains it (#745)" do
-      on(Time.utc(2026, 3, 10, 9)) { publish_move_held_across(@payments, into: @platform, on: "2026-03-05", boundaries: { "2026-03-09" => [ @pod, @squads ] }) }
-
-      assert_equal [ [ :moved_between_structures, @payments ], [ :unit_kind_changed, @payments ], [ :unit_kind_changed, @cards ] ],
-                   drift.changes.map { [ it.change.kind, it.change.unit_id ] }
-    end
-
-    should "leave a type change dated before the move as its own, though a boundary that day would explain it (#745)" do
+    should "leave a later type change that names no move as its own, though a boundary that day would explain it (#745)" do
       add_hub
-      on(Time.utc(2026, 3, 2, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => @squads }, effective_on: "2026-03-02") }
-      on(Time.utc(2026, 3, 4, 9)) do
-        @admin.declare_structure(@platform, levels: [ { level_id: @pod, name: "Pod", parent_level_ids: [ @pod ], top: true } ],
-                                            conversion: { @squads => @pod }, effective_on: "2026-03-04")
+      on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => @squads }, effective_on: "2026-03-09") }
+      on(Time.utc(2026, 3, 10, 9)) do
+        publish_move_held_across(@payments, into: @platform, on: "2026-03-05", boundaries: {}, carried: [ @payments ],
+                                            apart: [ [ @payments, @pod, @squads, "2026-03-09" ] ])
       end
-      on(Time.utc(2026, 3, 10, 9)) { publish_move_held_across(@payments, out_of: @platform, on: "2026-03-05", boundaries: { "2026-03-04" => [ @squads, @pod ] }) }
 
-      kinds = drift.changes.select { [ @payments, @cards ].include?(it.change.unit_id) }.map { [ it.change.kind, it.change.unit_id, it.change.effective_on.iso8601 ] }
-      assert_equal [ [ :unit_kind_changed, @payments, "2026-03-04" ], [ :unit_kind_changed, @cards, "2026-03-04" ] ].sort_by(&:inspect), kinds.sort_by(&:inspect)
+      kinds = drift.changes.select { [ @payments, @cards ].include?(it.change.unit_id) }.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids ] }
+      assert_equal [ [ :moved_between_structures, @payments, [ @payments ] ], [ :unit_kind_changed, @payments, nil ] ], kinds
     end
 
-    should "not let another structure's withdrawal that day explain a type change in a move's write (#745)" do
-      lane = SecureRandom.uuid_v7
-      as_tenant do
-        @admin.declare_structure(@ledger, levels: [ { level_id: lane, name: "Lane", parent_level_ids: [ lane ], top: true } ],
-                                          conversion: { @squads => lane }, effective_on: "2026-02-01")
+    should "keep a carried unit's type changes with the move after a later move takes the unit out that day (#745)" do
+      add_hub
+      on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => @tribe }, effective_on: "2026-03-09") }
+      on(Time.utc(2026, 3, 10, 9)) do
+        @admin.move_unit(@payments, @platform, effective_on: "2026-03-05", conversion: { @squads => @pod }, withdrawn_conversion: { @squads => @squads })
       end
-      on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@ledger, conversion: { lane => @squads }, effective_on: "2026-03-09") }
-      on(Time.utc(2026, 3, 10, 9)) { publish_move_held_across(@payments, into: @platform, on: "2026-03-05", boundaries: { "2026-03-09" => [ @pod, @squads ] }) }
+      on(Time.utc(2026, 3, 11, 9)) { @admin.move_unit(@cards, @ledger, effective_on: "2026-03-09") }
 
-      kinds = drift.changes.select { [ @payments, @cards ].include?(it.change.unit_id) }.map { [ it.change.kind, it.change.unit_id ] }
-      assert_equal [ [ :moved_between_structures, @payments ], [ :unit_kind_changed, @payments ], [ :unit_kind_changed, @cards ] ], kinds
+      moved = drift.changes.select { [ @payments, @cards ].include?(it.change.unit_id) && it.change.kind != :unit_moved }
+      assert_equal [ [ :moved_between_structures, @payments, [ @cards, @payments ].sort ] ],
+                   moved.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids&.sort ] }
     end
 
     should "say only that it crossed when the move was written before it named the structures" do
