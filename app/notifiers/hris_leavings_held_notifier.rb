@@ -3,8 +3,8 @@
 # Tells a tenant's admins, once per hold, that the absence brake held an HRIS
 # sync back, by counts alone. Notifications are global to the user, so the
 # link to the HRIS page shows only while the reader is in the held tenant.
-# The Slack message carries no button: its link would open whichever tenant
-# the reader is signed in to.
+# The Slack message names the held tenant and carries no button: its link
+# would open whichever tenant the reader is signed in to.
 class HrisLeavingsHeldNotifier < ApplicationNotifier
   notifies :hris_leavings_held
 
@@ -37,6 +37,14 @@ class HrisLeavingsHeldNotifier < ApplicationNotifier
       in_held_tenant? ? routes.tenant_integration_path("hris") : routes.notifications_path
     end
 
+    # @return [String]
+    def slack_title = [ inbox_title, tenant_name ].compact.join(" in ")
+
+    # A Slack reader can't switch organisation from the message.
+    #
+    # @return [String]
+    def slack_body = [ held.held_counts_sentence, remedy ].compact.join(" ")
+
     def slack_url = nil
 
     private
@@ -52,8 +60,11 @@ class HrisLeavingsHeldNotifier < ApplicationNotifier
     def in_held_tenant? = ActsAsTenant.current_tenant&.id == params[:tenant_id]
 
     def switch_hint
-      name = ActsAsTenant.without_tenant { Tenant.find_by(id: params[:tenant_id])&.name }
-      "Switch to #{name} to see it." if name
+      "Switch to #{tenant_name} to see it." if tenant_name
+    end
+
+    def tenant_name
+      ActsAsTenant.without_tenant { Tenant.find_by(id: params[:tenant_id])&.name }
     end
   end
 end

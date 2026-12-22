@@ -67,6 +67,14 @@ class SlackDeliveryMethodTest < ActiveSupport::TestCase
     assert_not_includes button[:url], "example.com"
   end
 
+  should "write the notifier's Slack title and body, which may differ from its inbox text" do
+    fake = deliver_with_fake_slack(slack_title: "Add evidence in Acme", slack_body: "Please help there")
+    dm = fake.posted.first
+
+    assert_equal "Add evidence in Acme — Please help there", dm[:text]
+    assert_equal [ "*Add evidence in Acme*", "Please help there" ], dm[:blocks].first(2).map { it.dig(:text, :text) }
+  end
+
   should "send no button when the notifier gives no Slack link" do
     fake = nil
     Rails.application.config.action_mailer.stub(:default_url_options, { host: "espalia.example", protocol: "https" }) do
