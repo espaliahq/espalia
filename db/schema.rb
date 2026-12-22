@@ -703,11 +703,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_041732) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.boolean "confirmed_as_platform_admin", default: false, null: false
+    t.string "void_reason"
     t.index ["tenant_id"], name: "index_hris_leavings_confirmations_on_tenant_id"
     t.index ["tenant_id"], name: "index_hris_leavings_confirmations_one_pending_per_tenant", unique: true, where: "((outcome)::text = 'pending'::text)"
     t.check_constraint "(outcome::text = 'pending'::text) = (settled_at IS NULL)", name: "hris_leavings_confirmations_settled_unless_pending"
     t.check_constraint "outcome::text <> 'applied'::text OR settled_correlation_id IS NOT NULL AND settled_counts IS NOT NULL", name: "hris_leavings_confirmations_applied_names_its_run"
     t.check_constraint "outcome::text = ANY (ARRAY['pending'::character varying, 'applied'::character varying, 'attempted'::character varying, 'voided'::character varying]::text[])", name: "hris_leavings_confirmations_outcome"
+    t.check_constraint "void_reason IS NULL OR outcome::text = 'voided'::text AND (void_reason::text = ANY (ARRAY['hold_changed'::character varying, 'operator'::character varying]::text[]))", name: "hris_leavings_confirmations_void_reason"
   end
 
   create_table "hris_sync_issues", id: :uuid, default: nil, force: :cascade do |t|
