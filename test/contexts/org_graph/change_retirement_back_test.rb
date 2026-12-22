@@ -1952,6 +1952,42 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal written, structure_events.to_a.size
     end
 
+    should "refuse a retirement's request whose structure retyped a unit that has since moved out from beneath it" do
+      crew, team = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+      as_tenant { @system.add_level(team, "Team", parent_ids: [ @tribe ], top: false, effective_on: @start) }
+      lab = create_unit("Lab", @tribe)
+      bench = create_unit("Bench", @squad, parent_id: lab)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.declare_structure(lab, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                       conversion: { @squad => crew }, effective_on: @retired_on)
+        planned.retire_unit(@checkout, effective_on: @retired_on)
+        @admin.move_unit(bench, @payments, effective_on: @retired_on + 1, conversion: { crew => team })
+      end
+
+      assert_refused_whole("plan-apply", "Bench no longer sits beneath Lab")
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert structure.unit(@checkout).retired
+      assert_equal [ @payments, team ], [ structure.unit(bench).parent_id, structure.unit(bench).level_id ]
+    end
+
+    should "refuse a retirement's request whose structure retyped a unit whose type has changed since" do
+      crew, mate = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+      lab = create_unit("Lab", @tribe)
+      bench = create_unit("Bench", @squad, parent_id: lab)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.declare_structure(lab, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true },
+                                                 { level_id: mate, name: "Mate", parent_level_ids: [], top: true } ],
+                                       conversion: { @squad => crew }, effective_on: @retired_on)
+        planned.retire_unit(@checkout, effective_on: @retired_on)
+        @admin.change_unit_kind(bench, mate, effective_on: @retired_on + 1)
+      end
+
+      assert_refused_whole("plan-apply", "A later change has replaced this one; change that back first")
+      assert_equal mate, as_tenant { OrgUnit.find(bench).level_id }
+    end
+
     should "give a retired unit's own reason when a nearer structure changed later in another request" do
       crew, other = Array.new(2) { SecureRandom.uuid_v7 }
       as_tenant { @system.set_kind_parents(@tribe, parent_ids: [ @department ], top: true, effective_on: @start) }
