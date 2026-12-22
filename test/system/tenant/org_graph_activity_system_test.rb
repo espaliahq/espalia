@@ -61,7 +61,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       within(SIDEBAR) do
         assert_text "Moved 2 people in"
         assert_text "This changes it back in all 3 units it touched."
-        assert_text "Can't change back: Unit Created can't be changed back"
+        assert_text "Can't change back: Creating Platform can't be changed back"
         find("summary", text: "Show 2 parts").click
         assert_text "Moved Cyril Moss in from Checkout"
       end
