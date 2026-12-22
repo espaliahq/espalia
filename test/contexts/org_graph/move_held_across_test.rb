@@ -281,6 +281,19 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     assert_equal written, event_store.read.count
   end
 
+  should "refuse to change the move back once a unit in a structure of its own moved, on a day the move retyped the unit above it" do
+    bench = create_unit("Bench", @pod, parent_id: @ledger)
+    bit = SecureRandom.uuid_v7
+    bits = [ { level_id: bit, name: "Bit", parent_level_ids: [ bit ], top: true } ]
+    as_tenant { @admin.declare_structure(bench, levels: bits, conversion: {}, effective_on: @today) }
+    bolt, nut = create_unit("Bolt", bit, parent_id: bench), create_unit("Nut", bit, parent_id: bench)
+    move(conversion: { @squad => @group, @pod => @stream })
+    as_tenant { @admin.move_unit(bolt, nut, effective_on: @today + 3) }
+
+    refused = "Bolt changed on #{@today + 3}, so change that back first"
+    assert_equal refused, as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin_context).group_refusal(move_cause) }
+  end
+
   should "refuse to change back a withdrawal a move held across, naming the units, until the move comes back" do
     move(conversion: { @squad => @group, @pod => @stream })
     withdrawal = as_tenant { OrgUnitActivity.where(unit_id: @payments, subject: "structure").order(:position).last.cause_id }

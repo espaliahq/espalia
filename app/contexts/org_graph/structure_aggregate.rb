@@ -1795,9 +1795,11 @@ class OrgGraph::StructureAggregate
       own = kinds.fetch(child.unit_id, []).map { it[:effective_on] }
       [ child.created_on, *@parents.fetch(child.unit_id, {}).keys, *(@unit_kinds.fetch(child.unit_id, {}).keys - own) ].map { [ it, child ] }
     end
-    undone = kinds.values.flatten.map { it[:effective_on] }
-    changes += placements_ended_after(on).select { moved.map(&:unit_id).include?(it.parent_id) && undone.exclude?(it.until_on) }
-                                         .map { [ it.until_on, it.unit ] }
+    undone = ->(id) { kinds.fetch(id, []).map { it[:effective_on] } }
+    changes += placements_ended_after(on).select { moved.map(&:unit_id).include?(it.parent_id) }.reject do |placement|
+      [ placement.parent_id, placement.unit.unit_id ].any? { undone.(it).include?(placement.until_on) } &&
+        !@parents.fetch(placement.unit.unit_id, {}).key?(placement.until_on)
+    end.map { [ it.until_on, it.unit ] }
     day, changed = changes.select { |changed_on, _| changed_on > on }.max_by { |changed_on, child| [ changed_on, child.name ] }
     raise "#{changed.name} changed on #{day}, so change that back first" if changed
   end
