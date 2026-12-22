@@ -360,15 +360,17 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_equal [ @admin.user ], sole_admin_events.sole.notifications.map(&:recipient)
     end
 
-    should "queue the notice's delivery once, after marking it sent" do
+    should "queue the notice's delivery once, after the transaction that marks it sent has ended" do
       enqueued = []
-      mark = -> { HrisSyncIssue.find_by!(kind: "one_admin").notified_at }
-      Noticed::EventJob.stub(:perform_later, ->(event) { enqueued << [ event, mark.call.present? ] }) do
+      outside = HrisSyncIssue.connection.open_transactions
+      mark = -> { HrisSyncIssue.find_by!(kind: "one_admin").notified_at.present? }
+      depth = -> { HrisSyncIssue.connection.open_transactions }
+      Noticed::EventJob.stub(:perform_later, ->(event) { enqueued << [ event, mark.call, depth.call ] }) do
         HrisSyncIssue.check_one_admin
         HrisSyncIssue.check_one_admin
       end
 
-      assert_equal [ [ sole_admin_events.sole, true ] ], enqueued
+      assert_equal [ [ sole_admin_events.sole, true, outside ] ], enqueued
     end
 
     should "wait on an erasure before locking the row, as an erasure takes its lock before writing the row" do
