@@ -312,7 +312,7 @@ class Person < ApplicationRecord
   # tenant is current.
   def reached_logins
     memberships = TenantUser.unscoped.where(tenant_id:, forgotten_at: nil).where.not(user_id: nil)
-    reached = memberships.where(person_id: id)
+    reached = memberships.where(person_id: id).or(memberships.where(person_id: nil, tied_person_id: id))
     return reached.select(:user_id) if email.blank?
 
     reached.or(memberships.where(person_id: nil, user_id: User.where("LOWER(email) = ?", email.downcase).select(:id)))

@@ -40,14 +40,25 @@ class TenantUser < ApplicationRecord
               AND leaver.status = 'inactive' AND leaver.forgotten_at IS NULL)
   SQL
 
+  # A membership with no person tied to one the tenant no longer admits, or
+  # to one whose row is gone. The tie names who the membership stood for
+  # before it lost its person, so their leaving reaches it whatever address
+  # its login has now.
+  TIED_TO_UNADMITTED = <<~SQL.squish.freeze
+    tenant_users.tied_person_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM people tied WHERE tied.id = tenant_users.tied_person_id
+        AND tied.status = 'active' AND tied.forgotten_at IS NULL)
+  SQL
+
   # Memberships whose person the tenant still admits (see Person::ADMITTED),
-  # or that have no person yet and no leaver's address. Subqueries, never a
+  # or that have no person yet, no leaver's address and no tie to anyone the
+  # tenant no longer admits. Subqueries, never a
   # join: the association's join would carry the current tenant and drop
   # other tenants' people, and through an eager_load or joins Rails moves a
   # joined table's conditions into its ON clause, which would let every
   # membership through.
   scope :admitted, lambda {
-    where(person_id: nil).where.not(Arel.sql(LEAVER_ADDRESS))
+    where(person_id: nil).where.not(Arel.sql(LEAVER_ADDRESS)).where.not(Arel.sql(TIED_TO_UNADMITTED))
       .or(where(person_id: Person.unscoped.where(Person::ADMITTED).select(:id)))
   }
 
