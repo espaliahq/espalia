@@ -353,6 +353,20 @@ class OrgGraph::PersonAggregate
       .merge(unit_id: unit_id, was_on: ended_on, capped_by_id: capped_by_id, uncapped_on: ended_on)))
   end
 
+  # Whether {#lift_membership_cap} would move the end, read without writing,
+  # so a change back can say beforehand how many ends stay where they are.
+  #
+  # @param unit_id [String]
+  # @param capped_by_id [String] the retirement's event id
+  # @return [Boolean]
+  def cap_lifts?(unit_id, capped_by_id:)
+    unit_id = unit_id.to_s.downcase
+    cap = @caps[unit_id]
+    return false unless cap && cap[:capped_by_id] == capped_by_id
+
+    lift_target(unit_id, cap) > cap[:on]
+  end
+
   # Moves an end a retirement capped to where it would have stood without it:
   # the day the cap names, no later than the leaving date now held, the day
   # before the person's return, or two days before they joined the unit again.
@@ -364,12 +378,10 @@ class OrgGraph::PersonAggregate
   def lift_membership_cap(unit_id, capped_by_id:)
     ensure_recorded!
     unit_id = validated_unit(unit_id)
+    return false unless cap_lifts?(unit_id, capped_by_id:)
+
     cap = @caps[unit_id]
-    return false unless cap && cap[:capped_by_id] == capped_by_id
-
     lifted_on = lift_target(unit_id, cap)
-    return false unless lifted_on > cap[:on]
-
     apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(cap[:provider], lifted_on)
       .merge(unit_id: unit_id, was_on: cap[:on], changed_back_id: cap[:cap_id])))
     true

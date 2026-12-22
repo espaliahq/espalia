@@ -71,7 +71,7 @@ class OrgGraph::Projections::UnitActivity
     when OrgGraph::Events::UnitRetired
       [ [ data[:unit_id], { after: data.slice(:succession_id, :successor_ids) } ] ]
     when OrgGraph::Events::UnitReinstated
-      [ [ data[:unit_id], { after: { reinstated: true } } ] ]
+      [ [ data[:unit_id], { after: { reinstated: true, **data.slice(:ends_kept) } } ] ]
     when OrgGraph::Events::TaxonomyDefined then structure_entries(data)
     when OrgGraph::Events::UnitSucceeded then succession_entries(data)
     when OrgGraph::Events::UnitHandedOver

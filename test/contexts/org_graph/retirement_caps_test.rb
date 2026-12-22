@@ -79,11 +79,44 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
       assert_equal "2026-07-05", billing_end
     end
 
+    should "count no end kept, before and after, when every end lifts" do
+      assert_equal 0, as_tenant { handler.ends_kept(retirement_cause) }
+      assert_equal 0, change_back_retirement
+      assert_not reinstated.data.key?(:ends_kept)
+      assert_equal({ "reinstated" => true }, reinstated_row.after)
+    end
+
+    should "count an end kept the same before and after, on the event and the unit's activity" do
+      as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-05") }
+      previewed = as_tenant { handler.ends_kept(retirement_cause) }
+
+      assert_equal 1, previewed
+      assert_equal previewed, change_back_retirement
+      assert_equal 1, reinstated.data[:ends_kept]
+      assert_equal({ "reinstated" => true, "ends_kept" => 1 }, reinstated_row.after)
+      parts = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@billing), actor: @admin).items.flat_map(&:parts) }
+      description = parts.find { it.entry.event_type == "UnitReinstated" }.description
+      assert_equal "Brought the unit back, leaving 1 person's last day where it was", description
+    end
+
+    should "carry the count into no later row" do
+      as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-05") }
+      change_back_retirement
+      as_tenant do
+        @people.set_membership(@grace.id, @billing, allocation: 0.5, provider: "espalia", effective_on: "2026-07-20")
+        @structure.rename_unit(@billing, "Invoicing", effective_on: "2026-07-21")
+        @structure.retire_unit(@billing, effective_on: "2026-08-01")
+      end
+
+      rows = as_tenant { OrgUnitActivity.where(unit_id: @billing).where("position > ?", reinstated_row.position).to_a }
+      assert_operator rows.size, :>=, 3
+      rows.each { assert_not_includes it.before.to_h.keys, "ends_kept", it.event_type }
+      rows.each { assert_not_includes it.after.to_h.keys, "ends_kept", it.event_type }
+    end
+
     should "refuse to change back the change back, by name, leaving the lifted end" do
       change_back_retirement
-      reinstated = structure_events.grep(OrgGraph::Events::UnitReinstated).last
-      cause_id = as_tenant { OrgUnitActivity.find_by!(event_id: reinstated.event_id).cause_id }
-      handler = OrgGraph::ChangeBackHandler.new(actor: @admin)
+      cause_id = reinstated_row.cause_id
 
       assert_equal "Bringing Billing back can't be changed back", as_tenant { handler.group_refusal(cause_id) }
       assert_raises(RuntimeError, match: /Bringing Billing back can't be changed back/) do
@@ -109,7 +142,10 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
       assert_equal retirement.event_id, cap.metadata[:causation_id]
     end
 
-    should "leave a membership that ended before the retirement alone" do
+    should "end a membership still open at the retirement without a cap" do
+      ended = person_events(@grace).grep(OrgGraph::Events::MembershipEnded).sole
+
+      assert_equal [ @billing, "2026-07-10" ], ended.data.values_at(:unit_id, :effective_on)
       assert_empty person_events(@grace).grep(OrgGraph::Events::MembershipEndMoved)
     end
 
@@ -133,10 +169,15 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
 
   def retirement = structure_events.grep(OrgGraph::Events::UnitRetired).last
 
-  def change_back_retirement
-    cause_id = as_tenant { OrgUnitActivity.find_by!(event_id: retirement.event_id, unit_id: @billing).cause_id }
-    as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin).change_back_group(cause_id) }
-  end
+  def retirement_cause = as_tenant { OrgUnitActivity.find_by!(event_id: retirement.event_id, unit_id: @billing).cause_id }
+
+  def change_back_retirement = as_tenant { handler.change_back_group(retirement_cause) }
+
+  def handler = OrgGraph::ChangeBackHandler.new(actor: @admin)
+
+  def reinstated = structure_events.grep(OrgGraph::Events::UnitReinstated).last
+
+  def reinstated_row = as_tenant { OrgUnitActivity.find_by!(event_id: reinstated.event_id) }
 
   def ada_moves = person_events(@ada).grep(OrgGraph::Events::MembershipEndMoved)
 

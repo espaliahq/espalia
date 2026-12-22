@@ -53,6 +53,7 @@ class OrgGraph::ChangeBackHandler
   #
   # @param cause_id [String] as {OrgUnitActivity::Group#cause_id}
   # @param effective_on [Date, String, nil] as for {#change_back}
+  # @return [Integer] how many ends a retirement held back stayed where they were
   # @raise [RuntimeError] if any part can't be changed back
   # @raise [OrgGraph::Authorization::Refused] if the actor can't make every inverse change
   def change_back_group(cause_id, effective_on: nil)
@@ -79,6 +80,20 @@ class OrgGraph::ChangeBackHandler
   # @return [String, nil]
   def group_refusal(cause_id)
     previewing { reading_causes { cause_refusal(cause_id) } }
+  end
+
+  # How many ends a retirement held back would stay where they are if
+  # {#change_back_group} ran now, read as the write would lift them.
+  #
+  # @param cause_id [String]
+  # @return [Integer]
+  def ends_kept(cause_id)
+    retirements = OrgUnitActivity.caused_by(cause_id).where(event_type: "UnitRetired").to_a
+    retirements.sum do |retirement|
+      caps_of([ retirement ]).map(&:person_id).uniq.count do |person_id|
+        !@repository.load_person(person_id).cap_lifts?(retirement.unit_id, capped_by_id: retirement.event_id)
+      end
+    end
   end
 
   private
@@ -153,15 +168,17 @@ class OrgGraph::ChangeBackHandler
         raise "This change is still being written; try again in a moment" unless streams(entries) | capped_people(entries) <= held
         ensure_reversible!(entries, apart_from:)
         build_handlers(cause_id: inverse_cause)
+        ends_kept = 0
         inverted(entries).each do |entry|
           options = { effective_on: (effective_on || entry.effective_on).to_s, changed_back_id: entry.event_id }
-          next undo_retirement(entry, options, entries) if entry.event_type == "UnitRetired"
+          next ends_kept += undo_retirement(entry, options, entries) if entry.event_type == "UnitRetired"
           next undo_structure(entry, options, structure_kinds(entry, entries)) if entry.subject == "structure"
           next undo_move_across(entry, options, entries) if across?(entry)
 
           send(:"undo_#{entry.event_type.underscore}", entry, options)
         end
         entries.uniq(&:event_id).reject { cap?(it, entries) }.each { ensure_inverted!(it) }
+        ends_kept
       end
     end
   end
@@ -654,13 +671,13 @@ class OrgGraph::ChangeBackHandler
   end
 
   # The unit comes back, with any structure it withdrew, before its members
-  # do. Each end it held back lifts first, so the unit's return can say how
-  # many stayed where they were.
+  # do. Each end it held back lifts first, so the unit's return says how many
+  # stayed where they were.
   def undo_retirement(entry, options, entries)
     kept = caps_of([ entry ]).map(&:person_id).uniq.count do |person_id|
       !@people.lift_membership_cap(person_id, entry.unit_id, capped_by_id: entry.event_id)
     end
-    @structure.change_retirement_back(entry.unit_id, **structure_back(entry, entries), **options)
+    @structure.change_retirement_back(entry.unit_id, **structure_back(entry, entries), **options, ends_kept: kept)
     kept
   end
 

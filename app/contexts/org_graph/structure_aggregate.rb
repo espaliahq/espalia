@@ -718,9 +718,10 @@ class OrgGraph::StructureAggregate
   # @param reinstated_by_id [String, nil]
   # @param returning [Array<String>] units whose retirements come back in the same write,
   #   so their placements don't date the structure
+  # @param ends_kept [Integer] how many ends the retirement held back stayed where they were
   # @raise [RuntimeError] naming what stands in the way
   def change_retirement_back(unit_id, changed_back_id:, effective_on:, levels: nil, withdrawal_id: nil, reinstated_by_id: nil,
-                             returning: [])
+                             returning: [], ends_kept: 0)
     unit = reinstatable_unit!(unit_id, changed_back_id)
     on = iso_date(effective_on)
     raise "A retirement changes back on its own date, #{unit.retired_on}" unless on == unit.retired_on
@@ -735,7 +736,7 @@ class OrgGraph::StructureAggregate
     ensure_placeable!(unit.provider, unit.level_id, unit.parent_id, on:, unit_id: unit.unit_id)
     apply(OrgGraph::Events::UnitReinstated.new(data: {
       unit_id: unit.unit_id, provider: unit.provider, effective_on: on, reinstated_by_id:, changed_back_id:
-    }))
+    }.merge(ends_kept.positive? ? { ends_kept: } : {})))
     return unless withdrawal_id
 
     declare_withdrawn_again(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,

@@ -50,7 +50,8 @@ class OrgGraph::ActivityFeed
   # @!attribute parts [Array<Part>] newest first
   # @!attribute refusal [String, nil] why the whole group can't be changed back
   # @!attribute unit_count [Integer] the units its cause touched, this one among them
-  Item = Data.define(:group, :parts, :refusal, :unit_count) do
+  # @!attribute ends_kept [Integer] the ends its retirement held back that changing it back would leave
+  Item = Data.define(:group, :parts, :refusal, :unit_count, :ends_kept) do
     # @return [Boolean]
     def changeable? = refusal.nil?
 
@@ -110,6 +111,12 @@ class OrgGraph::ActivityFeed
     # @return [String]
     def summary = "a reporting line changed"
   end
+
+  # Whose last day a retirement's change back leaves, as a count.
+  #
+  # @param count [Integer]
+  # @return [String] such as "2 people's last day"
+  def self.last_days(count) = count == 1 ? "1 person's last day" : "#{count} people's last day"
 
   # Why a reporting-line change can't be changed back.
   #
@@ -261,8 +268,15 @@ class OrgGraph::ActivityFeed
       Part.new(entry:, description: describe(entry), by: self.class.by(entry), refusal: refusal(entry))
     end
     unit_count = unit_counts.fetch(group.cause_id, 1)
-    refusal = Item.whole_cause?(parts, unit_count) ? group_refusal(group.cause_id) : parts.first.refusal
-    Item.new(group:, parts:, refusal:, unit_count:)
+    whole = Item.whole_cause?(parts, unit_count)
+    refusal = whole ? group_refusal(group.cause_id) : parts.first.refusal
+    Item.new(group:, parts:, refusal:, unit_count:, ends_kept: ends_kept(group, whole && refusal.nil?))
+  end
+
+  def ends_kept(group, changeable)
+    return 0 unless changeable && !group.changed_back? && group.parts.any? { it.event_type == "UnitRetired" }
+
+    @change_back.ends_kept(group.cause_id)
   end
 
   def refusal(entry) = change_back? ? @change_back.refusal(entry) : READER_REFUSAL
@@ -283,7 +297,7 @@ class OrgGraph::ActivityFeed
     when "UnitOwnerAdded" then "Made #{person} an owner"
     when "UnitOwnerRemoved" then "Removed #{person} as an owner"
     when "UnitRetired" then "Retired the unit"
-    when "UnitReinstated" then "Brought the unit back"
+    when "UnitReinstated" then reinstated(entry)
     when "TaxonomyDefined" then structure_change(entry)
     when "OrgGraphEditorAdded" then editor_added(entry, person)
     when "OrgGraphEditorRemoved" then "#{person} is no longer an Org Graph editor".upcase_first
@@ -305,6 +319,11 @@ class OrgGraph::ActivityFeed
     return "Withdrew its structure of #{before}" unless after
 
     "Changed its structure's unit types from #{before} to #{after}"
+  end
+
+  def reinstated(entry)
+    kept = entry.after&.fetch("ends_kept", nil)
+    kept ? "Brought the unit back, leaving #{self.class.last_days(kept)} where it was" : "Brought the unit back"
   end
 
   def moved(entry, person)
@@ -416,7 +435,7 @@ class OrgGraph::ActivityFeed
     change.person_id == owner_id ? "former-own" : "former"
   end
 
-  def line_item(parts, refusal) = Item.new(group: LineGroup.new(parts.map(&:entry)), parts:, refusal:, unit_count: 1)
+  def line_item(parts, refusal) = Item.new(group: LineGroup.new(parts.map(&:entry)), parts:, refusal:, unit_count: 1, ends_kept: 0)
 
   def kind_name(level_id) = (@kind_names ||= OrgFactPeriod.kind_names).fetch(level_id, "a type since removed")
 
