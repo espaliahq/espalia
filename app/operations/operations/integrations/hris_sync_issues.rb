@@ -39,7 +39,9 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "attempted gives the runs that began, and says some or all of the leavings may have been " \
               "written; a run that stopped because the confirmation was withdrawn can also give written, " \
               "the counts it recorded. When a run finished but could not write every leaving, it gives that run and the " \
-              "counts it wrote instead. voided says nothing was let through. sync_refused is null unless the sync is off " \
+              "counts it wrote instead. voided says nothing was let through, and void_reason why: hold_changed when the " \
+              "hold changed or cleared first, operator when an operator voided it, or null when the reason wasn't " \
+              "recorded; leavings_held says whether the hold can be confirmed again and whether it has been. sync_refused is null unless the sync is off " \
               "for this organisation; then it holds why, and the runbooks that turn it back on, in order. " \
               "Admins only."
   category :read
@@ -49,7 +51,13 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "so some or all of them may have been written."
   FELL_SHORT = "A sync let these leavings through and could not write all of them. counts gives the ones it wrote; " \
                "the next sync weighs the rest again."
-  VOIDED = "The hold changed or cleared before a sync used this confirmation, so nothing was let through."
+  VOIDED = {
+    "hold_changed" => "The hold changed or cleared before a sync used this confirmation, so nothing was let through.",
+    "operator" => "An operator voided this confirmation before a sync used it, so nothing was let through. " \
+                  "If the hold still shows, leavings_held says whether it can be confirmed again and whether it has been.",
+    nil => "This confirmation was voided before a sync used it, so nothing was let through. " \
+           "If the hold still shows, leavings_held says whether it can be confirmed again and whether it has been."
+  }.freeze
 
   def policy_check
     authorize :integrations, :show?
@@ -115,7 +123,7 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
 
       { runs: confirmation.attempts.map { attempt_payload(it) }, message: ATTEMPTED }
     else
-      { message: VOIDED }
+      { void_reason: confirmation.void_reason, message: VOIDED.fetch(confirmation.void_reason) }
     end
   end
 
