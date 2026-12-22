@@ -215,6 +215,32 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
       assert_no_match(/#{Regexp.escape(name)}|#{@ada.id}/, count)
     end
 
+    should "read as changed back when a correction replaced its cap and the end lifts" do
+      cause_id = retirement_cause
+      replaced = ada_moves.sole
+      as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-20") }
+      assert_equal 0, change_back_retirement
+
+      assert_equal "2026-07-20", billing_end
+      assert_equal [ replaced.event_id ], reinstated.data[:superseded_cap_ids]
+      assert_nil reinstated.data[:kept_cap_ids]
+      assert_superseded_settled(cause_id, replaced)
+    end
+
+    should "read as changed back when a correction replaced its cap and the end stays" do
+      cause_id = retirement_cause
+      replaced = ada_moves.sole
+      as_tenant do
+        @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-20")
+        @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-05")
+      end
+      assert_equal 1, change_back_retirement
+
+      assert_equal [ replaced.event_id ], reinstated.data[:superseded_cap_ids]
+      assert_nil reinstated.data[:kept_cap_ids]
+      assert_superseded_settled(cause_id, replaced)
+    end
+
     should "mark nothing kept when the end it held back lifts" do
       change_back_retirement
 
@@ -261,6 +287,14 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
   end
 
   private
+
+  def assert_superseded_settled(cause_id, replaced)
+    item = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@billing), actor: @admin).items.find { it.group.cause_id == cause_id } }
+    assert item.group.changed_back?
+    part = item.parts.find { it.entry.event_id == replaced.event_id }
+    assert part.entry.changed_back?
+    assert_not part.end_kept, "a replaced cap doesn't say its last day stayed"
+  end
 
   def as_tenant(&block)
     ActsAsTenant.with_tenant(@tenant, &block)

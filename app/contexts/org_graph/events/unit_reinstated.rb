@@ -15,6 +15,9 @@
 #     stayed where they were; absent when none did
 #   @option data [Array<String>] :kept_cap_ids the {MembershipEndMoved} caps in
 #     the retirement's own cause whose ends stayed; absent when none did
+#   @option data [Array<String>] :superseded_cap_ids the {MembershipEndMoved}
+#     caps in the retirement's own cause that a leaving correction replaced
+#     with a cap of its own; absent when none was
 #
 class OrgGraph::Events::UnitReinstated < RubyEventStore::Event
 end

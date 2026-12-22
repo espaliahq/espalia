@@ -476,6 +476,9 @@ many stayed, as a count with no names. `org_graph_change_back_group` returns tha
 return lists the retirement's own moves of those ends (`kept_cap_ids`), and the activity marks
 them changed back too, so the whole retirement reads as changed back. Each such move says its
 last day stayed, its MCP part carries `end_kept: true`, and none offers a change back of its own.
+A leaving correction can replace a retirement's move with one of its own. The return then also
+lists the retirement's replaced move (`superseded_cap_ids`), and the activity marks it changed
+back, lifted or not, without saying its last day stayed.
 
 `UnitRetired` names the withdrawal it made (`withdrawal_id`), and only that structure comes
 back. A structure withdrawn by a change of its own stays withdrawn. A retirement written

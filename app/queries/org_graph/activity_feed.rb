@@ -290,8 +290,9 @@ class OrgGraph::ActivityFeed
     moved = group.parts.select { it.event_type == "MembershipEndMoved" && it.changed_back? }
     return Set.new if moved.empty?
 
-    reinstated = OrgUnitActivity.where(event_id: moved.map(&:changed_back_by_id), event_type: "UnitReinstated").pluck(:event_id)
-    moved.select { reinstated.include?(it.changed_back_by_id) }.to_set(&:event_id)
+    kept = OrgUnitActivity.where(event_id: moved.map(&:changed_back_by_id), event_type: "UnitReinstated")
+                          .flat_map { it.after&.fetch("kept_cap_ids", nil) || [] }
+    moved.map(&:event_id).to_set & kept
   end
 
   def refusal(entry) = change_back? ? @change_back.refusal(entry) : READER_REFUSAL
