@@ -173,10 +173,11 @@ class TeamPlanning::Drift
       before = store.read.stream(stream).backward.from(event.event_id).each.take_while(&same_cause).reverse
       after = store.read.stream(stream).from(event.event_id).each.take_while(&same_cause)
       head = nil
+      claimed = Set.new
       [ *before, event, *after ].each do |written|
         walked << written.event_id
-        if head?(written) then head = written
-        elsif written.is_a?(OrgGraph::Events::UnitKindChanged) then head_of[written.event_id] = head if head && carries?(head, written)
+        if head?(written) then head, claimed = written, Set.new
+        elsif written.is_a?(OrgGraph::Events::UnitKindChanged) then head_of[written.event_id] = head if head && claims?(head, written, claimed)
         else head = nil
         end
       end
@@ -202,6 +203,15 @@ class TeamPlanning::Drift
     converts?(head, retyped) || held_across?(head, retyped)
   end
 
+  # A move changes each unit's type at most once a day, so a second change
+  # of one unit on one day was written apart from it.
+  def claims?(head, retyped, claimed)
+    return carries?(head, retyped) unless head.is_a?(OrgGraph::Events::UnitMoved) && head.data[:changed_back_id].nil?
+
+    key = retyped.data.values_at(:unit_id, :effective_on).map(&:to_s)
+    !claimed.include?(key) && carries?(head, retyped) && claimed.add?(key)
+  end
+
   def converts?(write, retyped)
     write.data[:conversion].to_h.transform_keys(&:to_s)[retyped.data[:previous_level_id].to_s] == retyped.data[:level_id]
   end
@@ -218,10 +228,11 @@ class TeamPlanning::Drift
     day = retyped.data[:effective_on].to_s
     return false unless day > move.data[:effective_on].to_s
 
+    return false unless above_on?(move.data[:unit_id], retyped.data[:unit_id], day)
+
     boundaries.any? do |boundary|
       boundary.data[:effective_on].to_s == day &&
-        (converts?(boundary, retyped) || (above_on?(boundary.data[:structure_unit_id], move.data[:parent_id], day) &&
-                                          above_on?(move.data[:unit_id], retyped.data[:unit_id], day)))
+        (converts?(boundary, retyped) || above_on?(boundary.data[:structure_unit_id], move.data[:parent_id], day))
     end
   end
 

@@ -70,13 +70,13 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
   def event_store = Rails.configuration.event_store
 
   def add_hub
-    as_tenant { @admin.create_unit(SecureRandom.uuid_v7, "Hub", level_id: @pod, parent_id: @platform, effective_on: "2026-02-01") }
+    SecureRandom.uuid_v7.tap { |hub| as_tenant { @admin.create_unit(hub, "Hub", level_id: @pod, parent_id: @platform, effective_on: "2026-02-01") } }
   end
 
   # No command writes a move held across a withdrawal yet, so its write goes
   # straight into the stream: the move, each unit's type change on its own
   # day, and each one's type change again on each boundary day it held across.
-  def publish_move_held_across(unit_id, on:, boundaries:, into: nil, out_of: nil)
+  def publish_move_held_across(unit_id, on:, boundaries:, into: nil, out_of: nil, also: [])
     moved_by_id = @planner.person.id
     from, to = out_of ? [ @pod, @squads ] : [ @squads, @pod ]
     retype = lambda do |id, from, to, day|
@@ -87,7 +87,8 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
       OrgGraph::Events::UnitMoved.new(data: { unit_id:, parent_id: into, previous_parent_id: out_of, provider: "espalia", effective_on: on,
                                               moved_by_id:, conversion: { from => to }, structure_left_id: out_of, structure_joined_id: into }),
       *[ unit_id, @cards ].map { retype.(it, from, to, on) },
-      *boundaries.flat_map { |day, (from, to)| [ unit_id, @cards ].map { retype.(it, from, to, day) } }
+      *boundaries.flat_map { |day, (from, to)| [ unit_id, @cards ].map { retype.(it, from, to, day) } },
+      *also.map { |id, from, to, day| retype.(id, from, to, day) }
     ]
     event_store.with_metadata(tenant_id: @tenant.id, correlation_id: SecureRandom.uuid_v7, timestamp: Time.now.utc) do
       event_store.publish(events, stream_name: EventStreamNaming.org_structure_stream)
@@ -405,6 +406,34 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
 
       moved = drift.changes.select { [ @payments, @cards, @tab ].include?(it.change.unit_id) }
       assert_equal [ [ :moved_between_structures, @payments, [ @cards, @payments ].sort ], [ :unit_kind_changed, @tab, nil ] ],
+                   moved.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids&.sort ] }
+    end
+
+    should "leave a second type change of a carried unit on a boundary day, written with the move, as its own (#745)" do
+      add_hub
+      on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => @tribe }, effective_on: "2026-03-09") }
+      on(Time.utc(2026, 3, 10, 9)) do
+        event_store.with_metadata(correlation_id: "one-request") do
+          @admin.move_unit(@payments, @platform, effective_on: "2026-03-05", conversion: { @squads => @pod }, withdrawn_conversion: { @squads => @squads })
+          @admin.change_unit_kind(@cards, @tribe, effective_on: "2026-03-09")
+        end
+      end
+
+      moved = drift.changes.select { [ @payments, @cards ].include?(it.change.unit_id) }
+      assert_equal [ [ :moved_between_structures, @payments, [ @cards, @payments ].sort ], [ :unit_kind_changed, @cards, nil ] ],
+                   moved.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids&.sort ] }
+    end
+
+    should "leave a type change written with a held move as its own when it changes a unit the move didn't carry, as the boundary would (#745)" do
+      hub = add_hub
+      on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => @squads }, effective_on: "2026-03-09") }
+      on(Time.utc(2026, 3, 10, 9)) do
+        publish_move_held_across(@payments, into: @platform, on: "2026-03-05", boundaries: { "2026-03-09" => [ @pod, @squads ] },
+                                            also: [ [ hub, @pod, @squads, "2026-03-09" ] ])
+      end
+
+      moved = drift.changes.select { [ @payments, @cards, hub ].include?(it.change.unit_id) }
+      assert_equal [ [ :moved_between_structures, @payments, [ @cards, @payments ].sort ], [ :unit_kind_changed, hub, nil ] ],
                    moved.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids&.sort ] }
     end
 
