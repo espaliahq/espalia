@@ -113,6 +113,28 @@ class HrisLeavingsHeldNotifierTest < ActiveSupport::TestCase
     end
   end
 
+  should "name the organisation in the Slack message, with no switch hint, wherever it is read" do
+    record_held
+    notice = notices_for(@admin).first
+    body = "7 of 40 employed people would have left at once (4 missing from HiBob, 3 marked inactive), more than " \
+           "the sync lets go in one run. An admin can let these leavings through once from the HRIS page."
+
+    [ @tenant, create(:tenant), nil ].each do |current|
+      ActsAsTenant.with_tenant(current) do
+        assert_equal [ "The HRIS sync held back leavers in Acme Robotics", body ], [ notice.slack_title, notice.slack_body ]
+      end
+    end
+    assert_equal "The HRIS sync held back leavers", notice.inbox_title
+  end
+
+  should "give the Slack message no link, inside the held organisation or out of it" do
+    record_held
+    notice = notices_for(@admin).first
+
+    assert_nil notice.slack_url
+    ActsAsTenant.with_tenant(create(:tenant)) { assert_nil notice.slack_url }
+  end
+
   should "report a failed delivery and still record the hold" do
     failure = RuntimeError.new("inbox down")
     HrisLeavingsHeldNotifier.stub(:with, ->(*) { raise failure }) do

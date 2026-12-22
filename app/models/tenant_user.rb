@@ -61,11 +61,23 @@ class TenantUser < ApplicationRecord
     leaving ? admins.where.not(user_id: leaving).or(admins.where(user_id: nil)) : admins
   end
 
+  # The tenant's one admitted admin, while at least one other admitted member
+  # has a person: who {HrisSyncIssue.check_one_admin} tells and the members
+  # page addresses.
+  #
+  # @return [TenantUser, nil]
+  def self.sole_admin
+    admins = admitted_admins.limit(2).to_a
+    sole = admins.first if admins.one?
+    sole if sole && admitted.where.not(person_id: nil).where.not(id: sole.id).exists?
+  end
+
   validates_uniqueness_to_tenant :user_id
   validates :role, presence: true
   validates :user, presence: true, unless: -> { forgotten_at.present? }
 
   after_destroy_commit { ApplicationCable::Connection.disconnect_nonmembers([ user_id ]) if user_id }
+  after_destroy_commit { ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.check_no_admin } }
 
   # Ensures this TenantUser has a linked Person — the invariant that lets
   # domain-authored columns (e.g. framework_suggested_edits.author_id) be

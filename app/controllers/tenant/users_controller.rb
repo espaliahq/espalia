@@ -21,7 +21,8 @@ class Tenant::UsersController < ApplicationController
       impersonatable_ids: impersonatable_ids(@tenant_users),
       user: current_user,
       current_tenant: ActsAsTenant.current_tenant,
-      tenants: tenants_for_user
+      tenants: tenants_for_user,
+      sole_admin: sole_admin_viewing?
     )
   end
 
@@ -81,6 +82,12 @@ class Tenant::UsersController < ApplicationController
   end
 
   private
+
+  # Read from the admins now, not the one_admin row, which a tenant gets
+  # only once a check has run there and which can lag a role change.
+  def sole_admin_viewing?
+    TenantUser.sole_admin&.user_id == current_user.id
+  end
 
   def set_tenant_user
     @tenant_user = TenantUser.find(params.expect(:id))

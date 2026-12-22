@@ -507,6 +507,25 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
         assert_equal @org[:team], level_of(:platform)
       end
 
+      should "check a withdrawn conversion as it checks a conversion, and pass it to the command" do
+        build = lambda do |withdrawn_conversion|
+          ActsAsTenant.with_tenant(@tenant) do
+            context = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)
+            Operations::OrgGraph::MoveUnit.new(context:, params: { unit_id: @org[:platform], parent_id: @org[:checkout],
+                                                                   conversion: { @org[:team] => @stream }, withdrawn_conversion: })
+          end
+        end
+        error = assert_raises(Operations::Base::ParameterError) { build.call({ @org[:team] => true }) }
+        assert_equal "withdrawn_conversion maps level ids to level ids, got #{@org[:team].inspect} => true", error.message
+
+        error = assert_raises(Operations::Base::ParameterError) do
+          call(Operations::OrgGraph::MoveUnit, unit_id: @org[:platform], parent_id: @org[:checkout],
+                                               conversion: { @org[:team] => @stream }, withdrawn_conversion: { @org[:team] => @org[:team] })
+        end
+        assert_equal "A withdrawn conversion is only for a move held across a withdrawal", error.message
+        assert_equal @org[:team], level_of(:platform)
+      end
+
       should "move a team back out under a parent, or to the top with no parent_id, converting it" do
         move_in
         result = call(Operations::OrgGraph::MoveUnit, unit_id: @org[:platform], parent_id: @org[:engineering],

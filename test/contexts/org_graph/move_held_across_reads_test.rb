@@ -27,7 +27,14 @@ class OrgGraph::MoveHeldAcrossReadsTest < ActiveSupport::TestCase
     as_tenant { @admin.declare_structure(@payments, levels: groups_and_streams, conversion: {}, effective_on: @today + 1) }
     @hub = create_unit("Hub", @group, parent_id: @payments, on: @today + 1)
     as_tenant { @admin.withdraw_structure(@payments, conversion: { @group => @squad, @stream => @pod }, effective_on: @today + 3) }
-    publish_move_held_across
+    as_tenant { @admin.move_unit(@ledger, @payments, effective_on: @today + 2, conversion: { @squad => @group, @pod => @stream },
+                                              withdrawn_conversion: {}) }
+  end
+
+  should "write the events the readers were proven against" do
+    written = event_store.read.stream(as_tenant { EventStreamNaming.org_structure_stream }).backward.limit(5).to_a.reverse
+
+    assert_equal hand_published(move_id: written.first.event_id).map { [ it.class, it.data.as_json ] }, written.map { [ it.class, it.data.as_json ] }
   end
 
   should "leave each unit with the type the boundary gave it, beneath the unit it moved to" do
@@ -90,25 +97,22 @@ class OrgGraph::MoveHeldAcrossReadsTest < ActiveSupport::TestCase
 
   private
 
-  # No command writes a move held across a withdrawal yet, so its write goes
-  # straight into the stream: the move and each unit's type change on its own
-  # day, then each one's type change again on the day the structure was withdrawn.
-  def publish_move_held_across
+  # The move and each unit's type change on its own day, then each one's type
+  # change again on the day the structure was withdrawn, as first published
+  # by hand to prove the readers before the command wrote them.
+  def hand_published(move_id:)
     moved_by_id = nil
     retype = lambda do |id, from, to, day|
       OrgGraph::Events::UnitKindChanged.new(data: { unit_id: id, level_id: to, previous_level_id: from, provider: "espalia",
-                                                    effective_on: day.iso8601, kind_changed_by_id: moved_by_id })
+                                                    effective_on: day.iso8601, kind_changed_by_id: moved_by_id, move_id: })
     end
-    events = [
+    [
       OrgGraph::Events::UnitMoved.new(data: { unit_id: @ledger, parent_id: @payments, previous_parent_id: @core, provider: "espalia",
                                               effective_on: (@today + 2).iso8601, moved_by_id:, conversion: { @squad => @group, @pod => @stream },
                                               structure_left_id: nil, structure_joined_id: @payments }),
       retype.(@ledger, @squad, @group, @today + 2), retype.(@till, @pod, @stream, @today + 2),
       retype.(@ledger, @group, @squad, @today + 3), retype.(@till, @stream, @pod, @today + 3)
     ]
-    event_store.with_metadata(tenant_id: @tenant.id, correlation_id: SecureRandom.uuid_v7, timestamp: Time.now.utc) do
-      event_store.publish(events, stream_name: as_tenant { EventStreamNaming.org_structure_stream })
-    end
   end
 
   def stood(day)

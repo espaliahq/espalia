@@ -338,31 +338,22 @@ class OrgGraph::CommandHandler
   end
 
   # Ends every open membership a person has, as the system does when they
-  # leave. See {OrgGraph::PersonAggregate#end_memberships}.
+  # leave, and moves the ends an earlier leaving made to this date, never past
+  # a unit's retirement. A first leaving has no earlier ends, and a corrected
+  # one finds nothing open, so one load of the stream serves both. See
+  # {OrgGraph::PersonAggregate#end_memberships} and
+  # {OrgGraph::PersonAggregate#move_leaving_ends}.
   #
   # @param person_id [String]
-  # @param effective_on [Date, String]
+  # @param effective_on [Date, String] the leaving date
+  # @raise [ProjectionVersion::Rebuilding] while the structure is rebuilt, if
+  #   an end would move later
+  # @raise [RuntimeError] if the structure doesn't hold a unit whose end would move later
   def end_memberships(person_id, effective_on:, **plan)
     authorize_structure!
     with_person(person_id, OrgGraph::PlanReference.new(**plan)) do |person|
       with_actor_reread { authorize_structure! }
       person.end_memberships(effective_on:)
-    end
-  end
-
-  # Moves the ends a person's leaving made to a corrected leaving date, as the
-  # system does when the date changes, never past a unit's retirement. See
-  # {OrgGraph::PersonAggregate#move_leaving_ends}.
-  #
-  # @param person_id [String]
-  # @param effective_on [Date, String] the corrected leaving date
-  # @raise [ProjectionVersion::Rebuilding] while the structure is rebuilt, if
-  #   an end would move later
-  # @raise [RuntimeError] if the structure doesn't hold a unit whose end would move later
-  def move_leaving_ends(person_id, effective_on:, **plan)
-    authorize_structure!
-    with_person(person_id, OrgGraph::PlanReference.new(**plan)) do |person|
-      with_actor_reread { authorize_structure! }
       later = person.leaving_ends_moving_later(effective_on:)
       person.move_leaving_ends(effective_on:, retirements: later.empty? ? {} : retirements_under_lock(later))
     end

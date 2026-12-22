@@ -33,6 +33,25 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
     should validate_presence_of(:confirmed_by_user_id)
   end
 
+  should "refuse in the database a void reason on any outcome but voided, or an unknown one" do
+    @confirmation.update_columns(outcome: "voided", void_reason: "operator", settled_at: Time.current)
+
+    %w[pending applied attempted].each do |outcome|
+      settled = outcome == "pending" ? nil : Time.current
+      error = assert_raises(ActiveRecord::CheckViolation, outcome) do
+        @confirmation.class.transaction(requires_new: true) do
+          @confirmation.update_columns(outcome:, settled_at: settled, settled_correlation_id: "run-1", settled_counts: COUNTS)
+        end
+      end
+      assert_match "hris_leavings_confirmations_void_reason", error.message
+    end
+    error = assert_raises(ActiveRecord::CheckViolation) do
+      @confirmation.class.transaction(requires_new: true) { @confirmation.update_columns(void_reason: "admin") }
+    end
+    assert_match "hris_leavings_confirmations_void_reason", error.message
+    assert_equal %w[voided operator], @confirmation.reload.values_at(:outcome, :void_reason)
+  end
+
   should "allow one pending confirmation per tenant" do
     assert_raises(ActiveRecord::RecordNotUnique) { create(:hris_leavings_confirmation) }
 
@@ -95,7 +114,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
         counts: COUNTS.merge("missing" => 6, "inactive" => 1),
         people_digest: "e" * 64
       }.each do |key, value|
-        @confirmation.update_columns(outcome: "pending", settled_at: nil, settled_counts: nil)
+        @confirmation.update_columns(outcome: "pending", void_reason: nil, settled_at: nil, settled_counts: nil)
 
         assert_nil take(key => value), key
         @confirmation.reload
@@ -286,7 +305,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       HrisLeavingsConfirmation.void_pending!(counts: COUNTS)
 
       assert @confirmation.reload.voided?
-      assert_equal COUNTS, @confirmation.settled_counts
+      assert_equal [ COUNTS, "hold_changed" ], [ @confirmation.settled_counts, @confirmation.void_reason ]
     end
 
     should "settle it attempted once a run set out to apply it" do
@@ -297,6 +316,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       @confirmation.reload
       assert @confirmation.attempted?
       assert_equal [ COUNTS, [ "run-1" ] ], [ @confirmation.settled_counts, @confirmation.attempts.pluck("correlation_id") ]
+      assert_nil @confirmation.void_reason
       assert @confirmation.settled_at
     end
   end
