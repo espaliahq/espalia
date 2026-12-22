@@ -135,4 +135,47 @@ class OrgUnitActivity < ApplicationRecord
 
   # @return [Boolean]
   def changed_back? = changed_back_by_id.present?
+
+  # Its change back was itself changed back, an even number of times over, so it is in force again.
+  #
+  # @return [Boolean]
+  def redone? = change_backs.then { it.any? && it.size.even? }
+
+  # Each change back in turn: this entry's latest, then that one's, and so on.
+  #
+  # @return [Array<OrgUnitActivity>]
+  def change_backs
+    @change_backs ||= [].tap do |chain|
+      while (id = (chain.last || self).changed_back_by_id) && (step = self.class.find_by(event_id: id))
+        chain << step
+      end
+    end
+  end
+
+  # Every change that put this entry back in force after a change back, on any branch.
+  #
+  # @return [Array<OrgUnitActivity>]
+  def restorations
+    @restorations ||= [].tap do |found|
+      frontier, depth = [ event_id ], 0
+      while frontier.any?
+        rows = self.class.where(changes_back_id: frontier).to_a
+        found.concat(rows) if (depth += 1).even?
+        frontier = rows.map(&:event_id).uniq
+      end
+    end
+  end
+
+  # The event ids of every change back traced to these events, however many steps on.
+  #
+  # @param event_ids [Array<String>]
+  # @return [Array<String>]
+  def self.change_backs_of(event_ids)
+    found = []
+    frontier = event_ids
+    while (frontier = where(changes_back_id: frontier).distinct.pluck(:event_id) - found).any?
+      found.concat(frontier)
+    end
+    found
+  end
 end

@@ -400,6 +400,37 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_equal "Core", unit_name(@platform)
     end
 
+    should "change a request back again once changing it back whole was itself changed back" do
+      rename = renames_in_request
+      change_back(rename)
+      change_back(inverse_of(rename))
+      change_back_group("request-1")
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group(latest(@platform).cause_id) }
+      assert_equal "Billing", unit_name(@payments)
+
+      assert_nil group_refusal("request-1")
+      change_back_group("request-1")
+      assert_equal [ "Payments", "Platform" ], [ unit_name(@payments), unit_name(@platform) ]
+    end
+
+    should "date every change back on a fact on the day its redone part was restored" do
+      as_tenant do
+        request = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+        request.rename_unit(@payments, "Billing", effective_on: "2026-02-01")
+        request.rename_unit(@payments, "Ledger", effective_on: "2026-02-01")
+      end
+      rename = as_tenant { OrgUnitActivity.caused_by("request-1").reorder(:position).last }
+      change_back(rename)
+      change_back(inverse_of(rename), effective_on: "2026-03-01")
+
+      change_back_group("request-1")
+
+      parts = as_tenant { OrgUnitActivity.caused_by("request-1").pluck(:event_id) }
+      dates = as_tenant { OrgUnitActivity.where(changes_back_id: parts).order(:position).last(2).map(&:effective_on) }
+      assert_equal [ Date.new(2026, 3, 1) ] * 2, dates
+      travel_to(Time.zone.parse("2026-03-02 09:00")) { assert_equal "Payments", unit_name(@payments) }
+    end
+
     should "refuse an approved split as a whole, naming the part that can't be changed back" do
       billing = SecureRandom.uuid_v7
       as_tenant do

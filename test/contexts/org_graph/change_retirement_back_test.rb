@@ -1581,6 +1581,19 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
     end
 
+    should "pass over the later rename of a chain made with a retirement once it went back and forth three times" do
+      platform = rename_chain_with_retirement
+      3.times.inject(as_tenant { later_rename }) do |step, _|
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(step) }
+        as_tenant { OrgUnitActivity.find_by!(changes_back_id: step.event_id) }
+      end
+      assert_equal "Core", as_tenant { OrgUnit.find(platform).name }
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply") }
+      assert_equal "Platform", as_tenant { OrgUnit.find(platform).name }
+      assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
+    end
+
     should "pass over a rename made with a retirement that was changed back, redone and changed back again" do
       platform = rename_with_retirement
       rename = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitRenamed") }
