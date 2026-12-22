@@ -444,20 +444,19 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal Date.current - 5, person.left_on
     end
 
-    should "let a leaving move to any day from their start once a marking withdraws their only return, each marking in activity" do
+    should "let a leaving move back to the leaving before a return a marking withdrew, and no further, each marking in activity" do
       start_ada_on(Date.current - 60)
       mark_left(:ada, on: Date.current - 10)
       mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 4)
       mark_left(:ada, on: Date.current - 5)
 
-      assert_raises(RuntimeError, match: "They started on #{(Date.current - 60).iso8601}, the earliest leaving date") do
-        mark_left(:ada, on: Date.current - 61)
-      end
-      mark_left(:ada, on: Date.current - 20)
+      refusal = "They left on #{(Date.current - 10).iso8601} before the return this leaving replaced, the earliest leaving date"
+      assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 11) }
+      mark_left(:ada, on: Date.current - 8)
 
       person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
       assert_nil person.returned_on
-      assert_equal Date.current - 20, person.left_on
+      assert_equal Date.current - 8, person.left_on
       markings = status_events(:ada)
       assert_equal 4, markings.size
       in_tenant do
@@ -467,7 +466,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       end
     end
 
-    should "keep an earlier standing return as the floor once a marking withdraws the latest one" do
+    should "hold the leaving before a withdrawn return as the floor, over an earlier standing return" do
       start_ada_on(Date.current - 60)
       mark_left(:ada, on: Date.current - 30)
       mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 20)
@@ -475,8 +474,8 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 4)
       mark_left(:ada, on: Date.current - 5)
 
-      refusal = "They returned on #{(Date.current - 20).iso8601}, so the earliest leaving date is #{(Date.current - 21).iso8601}"
-      assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 25) }
+      refusal = "They left on #{(Date.current - 15).iso8601} before the return this leaving replaced, the earliest leaving date"
+      assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 16) }
       mark_left(:ada, on: Date.current - 12)
 
       person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
