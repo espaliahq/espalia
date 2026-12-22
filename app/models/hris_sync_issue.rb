@@ -212,7 +212,7 @@ class HrisSyncIssue < ApplicationRecord
   end
   private_class_method :send_notice
 
-  # @return [Noticed::Event, nil] the notice, saved without its delivery job; nil when no one is left to tell
+  # @return [Noticed::Event, nil] the notice, saved without its delivery job, even when it reaches no one; nil only when a one_admin row's login is gone
   def deliver_notice
     case kind
     when "leavings_held" then HrisLeavingsHeldNotifier.notify(self, enqueue_job: false)
