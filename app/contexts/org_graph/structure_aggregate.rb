@@ -1556,8 +1556,8 @@ class OrgGraph::StructureAggregate
         return if path.any? { @parents.fetch(it, {}).keys.any?(&within) }
         return if runs.any? { beneath_on?(unit.unit_id, id, it.first) }
 
-        return HeldAcross.new(structure_unit_id: id, above: structure_above_on(id, on), above_changed_on: changed_above_on(id, on, within),
-                              runs:, ending:)
+        above = structure_above_on(id, on)
+        return HeldAcross.new(structure_unit_id: id, above:, above_changed_on: changed_above_on(id, above, on, within), runs:, ending:)
       end
       return if declared_on?(id, on)
 
@@ -1596,15 +1596,19 @@ class OrgGraph::StructureAggregate
     nil
   end
 
-  # The first day within the span that a unit above the declaring unit moved,
-  # or a structure above it was declared or withdrawn: the rules the
-  # withdrawn days answer to may change then.
-  def changed_above_on(structure_unit_id, on, within)
+  # The first day within the span that a unit between the declaring unit and
+  # the structure above moved, or one of them or that structure was declared,
+  # withdrawn or redefined: the rules the withdrawn days answer to may change
+  # then. Changes above that structure leave its rules as they are.
+  def changed_above_on(structure_unit_id, above, on, within)
     seen = [ structure_unit_id ]
     id = structure_unit_id
     days = []
     while (id = parent_on(id, on)) && !seen.include?(id)
-      days.concat(@parents.fetch(id, {}).keys, @structure_timelines.fetch(id, []).map(&:first))
+      days.concat(@structure_timelines.fetch(id, []).map(&:first))
+      break if id == above
+
+      days.concat(@parents.fetch(id, {}).keys)
       seen << id
     end
     days.select(&within).min
