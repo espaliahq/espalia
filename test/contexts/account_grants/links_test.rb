@@ -21,6 +21,7 @@ class AccountGrants::LinksTest < ActiveSupport::TestCase
 
   def handler = AccountGrants::CommandHandler.new
 
+  # @return [Array<String>] the users sent a SoleAdminNotifier notice for this tenant
   def sole_admin_recipient_ids
     events = Noticed::Event.where(type: "SoleAdminNotifier").where("params->>'tenant_id' = ?", @tenant.id)
     Noticed::Notification.where(event_id: events.select(:id)).pluck(:recipient_id)
