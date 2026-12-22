@@ -363,6 +363,8 @@ class OrgGraph::PersonAggregate
   # @param capped_by_id [String] the retirement's event id
   # @return [Boolean]
   def cap_lifts?(unit_id, capped_by_id:)
+    return false if forgotten?
+
     unit_id = unit_id.to_s.downcase
     cap = @caps[unit_id]
     return false unless cap && cap[:capped_by_id] == capped_by_id
@@ -373,12 +375,15 @@ class OrgGraph::PersonAggregate
   # Moves an end a retirement capped to where it would have stood without it:
   # the day the cap names, no later than the leaving date now held, the day
   # before the person's return, or two days before they joined the unit again.
-  # An end that changed since the cap, or that would not move later, stays.
+  # An end that changed since the cap, or that would not move later, stays,
+  # as does a forgotten person's.
   #
   # @param unit_id [String]
   # @param capped_by_id [String] the retirement's event id
   # @return [Boolean] whether the end moved
   def lift_membership_cap(unit_id, capped_by_id:)
+    return false if forgotten?
+
     ensure_recorded!
     unit_id = validated_unit(unit_id)
     return false unless cap_lifts?(unit_id, capped_by_id:)

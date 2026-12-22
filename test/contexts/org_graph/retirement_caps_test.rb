@@ -195,6 +195,26 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
       assert_equal [ true, true ], group[:parts].find { it[:id] == kept.entry.id }.values_at(:changed_back, :end_kept)
     end
 
+    should "change back with a forgotten person's held-back end kept, naming no one in the count" do
+      cause_id = retirement_cause
+      cap = ada_moves.sole
+      name = @ada.name
+      as_tenant { @people.forget_person(@ada.id, effective_on: "2033-11-01", reason: "retention", retention_years: 7) }
+      forgotten = person_events(@ada).map(&:event_id)
+
+      assert_nil as_tenant { handler.group_refusal(cause_id) }
+      assert_equal 1, as_tenant { handler.ends_kept(cause_id) }
+      assert_equal 1, change_back_retirement
+
+      assert_equal forgotten, person_events(@ada).map(&:event_id)
+      assert_equal [ 1, [ cap.event_id ] ], reinstated.data.values_at(:ends_kept, :kept_cap_ids)
+      items = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@billing), actor: @admin).items }
+      assert items.find { it.group.cause_id == cause_id }.group.changed_back?
+      count = items.flat_map(&:parts).find { it.entry.event_type == "UnitReinstated" }.description
+      assert_equal "Brought the unit back, leaving 1 person's last day where it was", count
+      assert_no_match(/#{Regexp.escape(name)}|#{@ada.id}/, count)
+    end
+
     should "mark nothing kept when the end it held back lifts" do
       change_back_retirement
 
