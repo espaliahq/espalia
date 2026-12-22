@@ -435,6 +435,83 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal (Date.current - 5).iso8601, last_status_event(:brook).data[:effective_on]
     end
 
+    should "let a marking replace their latest return with a leaving the day before it" do
+      mark_returned_as(@admin, @org[:brook].id, effective_on: Date.current - 4)
+      mark_left(:brook, on: Date.current - 5)
+      person = in_tenant { OrgGraph::Repository.new.load_person(@org[:brook].id) }
+
+      assert_nil person.returned_on
+      assert_equal Date.current - 5, person.left_on
+    end
+
+    should "let a leaving move back to the leaving before a return a marking withdrew, that day included, and no further, each marking in activity" do
+      start_ada_on(Date.current - 60)
+      mark_left(:ada, on: Date.current - 10)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 4)
+      mark_left(:ada, on: Date.current - 5)
+
+      refusal = "They left on #{(Date.current - 10).iso8601} before the return this leaving replaced, the earliest leaving date"
+      assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 11) }
+      mark_left(:ada, on: Date.current - 8)
+
+      person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
+      assert_nil person.returned_on
+      assert_equal Date.current - 8, person.left_on
+      mark_left(:ada, on: Date.current - 10)
+      assert_equal Date.current - 10, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on, "the floor day itself is accepted"
+      markings = status_events(:ada)
+      assert_equal 5, markings.size
+      in_tenant do
+        markings.each do |event|
+          assert_equal @admin.person.id, OrgUnitActivity.find_by!(event_id: event.event_id, unit_id: nil).actor_id
+        end
+      end
+    end
+
+    should "hold the leaving before a withdrawn return as the floor, over an earlier standing return" do
+      start_ada_on(Date.current - 60)
+      mark_left(:ada, on: Date.current - 30)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 20)
+      mark_left(:ada, on: Date.current - 15)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 4)
+      mark_left(:ada, on: Date.current - 5)
+
+      refusal = "They left on #{(Date.current - 15).iso8601} before the return this leaving replaced, the earliest leaving date"
+      assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 25) }
+      mark_left(:ada, on: Date.current - 15)
+
+      person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
+      assert_equal [ Date.current - 20, Date.current - 15 ], [ person.returned_on, person.left_on ], "the date the refusal named is accepted"
+    end
+
+    should "name the day before a return as the earliest date, after a return days after its leaving" do
+      start_ada_on(Date.current - 60)
+      mark_left(:ada, on: Date.current - 10)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 4)
+
+      assert_raises(RuntimeError, match: "They returned on #{(Date.current - 4).iso8601}, so the earliest leaving date is #{(Date.current - 5).iso8601}") do
+        mark_left(:ada, on: Date.current - 12)
+      end
+      mark_left(:ada, on: Date.current - 5)
+
+      assert_equal Date.current - 5, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on, "the date the refusal named is accepted"
+    end
+
+    should "keep a marking from going before the leaving a sync's same-day return followed, that day accepted and repeatable" do
+      start_ada_on(Date.current - 60)
+      sync_ada(Date.current - 10, employment_status: "left", left_on: (Date.current - 10).iso8601)
+      sync_ada(Date.current - 10, employment_status: "employed")
+      assert_equal Date.current - 10, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.returned_on
+
+      refusal = "They left on #{(Date.current - 10).iso8601} before returning on #{(Date.current - 10).iso8601}, the earliest leaving date"
+      assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 11) }
+      assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 15) }
+      mark_left(:ada, on: Date.current - 10)
+      mark_left(:ada, on: Date.current - 10)
+
+      assert_equal Date.current - 10, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on
+    end
+
     should "refuse to return a hire who left before starting" do
       hire = in_tenant { create(:person, tenant: @tenant) }
       in_tenant do
@@ -514,6 +591,21 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
     in_tenant do
       Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(row.id))
            .of_type([ OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned ]).to_a
+    end
+  end
+
+  def start_ada_on(day)
+    in_tenant do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .sync_person(@org[:ada].id, provider: "espalia", effective_on: day.iso8601,
+                                                          employment_status: "employed", started_on: day.iso8601)
+    end
+  end
+
+  def sync_ada(day, **facts)
+    in_tenant do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .sync_person(@org[:ada].id, provider: "espalia", effective_on: day.iso8601, **facts)
     end
   end
 
