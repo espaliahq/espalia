@@ -458,7 +458,10 @@ the unit again. Two, because the history ends a period the day after its last da
 take the first day of a period starting then. A last day that moved since, or that would not move
 later, stays. The change back still runs, and both its preview and the unit's activity say how
 many stayed, as a count with no names. `org_graph_change_back_group` returns that count as
-`ends_kept`, and `org_graph_activity` previews it as `ends_kept_on_change_back`.
+`ends_kept`, and `org_graph_activity` previews it as `ends_kept_on_change_back`. The unit's
+return lists the retirement's own moves of those ends (`kept_cap_ids`), and the activity marks
+them changed back too, so the whole retirement reads as changed back. Each such move says its
+last day stayed, its MCP part carries `end_kept: true`, and none offers a change back of its own.
 
 `UnitRetired` names the withdrawal it made (`withdrawal_id`), and only that structure comes
 back. A structure withdrawn by a change of its own stays withdrawn. A retirement written

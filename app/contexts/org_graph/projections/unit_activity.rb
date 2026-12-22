@@ -163,9 +163,11 @@ class OrgGraph::Projections::UnitActivity
     )
   end
 
+  # A retirement's change back also settles each end it held back that stayed, so nothing offers to change it back.
   def mark_changed_back(event)
-    return if event.data[:changed_back_id].blank?
+    ids = [ event.data[:changed_back_id], *event.data[:kept_cap_ids] ].compact_blank
+    return if ids.empty?
 
-    OrgUnitActivity.where(event_id: event.data[:changed_back_id]).update_all(changed_back_by_id: event.event_id)
+    OrgUnitActivity.where(event_id: ids).update_all(changed_back_by_id: event.event_id)
   end
 end

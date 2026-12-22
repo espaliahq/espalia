@@ -13,6 +13,8 @@
 #   @option data [String] :changed_back_id the {UnitRetired} it changes back
 #   @option data [Integer] :ends_kept how many ends the retirement held back
 #     stayed where they were; absent when none did
+#   @option data [Array<String>] :kept_cap_ids the {MembershipEndMoved} caps in
+#     the retirement's own cause whose ends stayed; absent when none did
 #
 class OrgGraph::Events::UnitReinstated < RubyEventStore::Event
 end

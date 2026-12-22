@@ -174,6 +174,34 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
 
       assert_equal "2026-07-15", billing_end
     end
+
+    should "read as changed back when the end it held back stays, saying the last day stayed" do
+      cause_id = retirement_cause
+      cap = ada_moves.sole
+      as_tenant { @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-05") }
+      assert_equal 1, change_back_retirement
+
+      assert_equal [ cap.event_id ], reinstated.data[:kept_cap_ids]
+      item = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@billing), actor: @admin).items.find { it.group.cause_id == cause_id } }
+      assert item.group.changed_back?
+      kept = item.parts.find { it.entry.event_id == cap.event_id }
+      assert kept.end_kept
+      assert_equal "Moved #{@ada.name}'s last day to 10 Jul 2026, where it stayed when the unit came back", kept.description
+      assert_not_nil as_tenant { handler.refusal(kept.entry) }, "a kept end offers no change back of its own"
+
+      group = as_tenant { Operations::OrgGraph::Activity.call(context: @admin, params: { unit_id: @billing }) }[:groups]
+                .find { it[:cause_id] == cause_id }
+      assert group[:changed_back]
+      assert_equal [ true, true ], group[:parts].find { it[:id] == kept.entry.id }.values_at(:changed_back, :end_kept)
+    end
+
+    should "mark nothing kept when the end it held back lifts" do
+      change_back_retirement
+
+      assert_not reinstated.data.key?(:kept_cap_ids)
+      assert_equal ada_moves.last.event_id, as_tenant { OrgUnitActivity.find_by!(event_id: ada_moves.first.event_id).changed_back_by_id },
+                   "the lift marks its own cap"
+    end
   end
 
   context "a forgotten former member whose end falls after a retirement backdated before it" do

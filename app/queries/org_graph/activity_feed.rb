@@ -79,7 +79,11 @@ class OrgGraph::ActivityFeed
   #   supplied it; nil on a reporting-line change for a reader shown only that
   #   who may change the structure changed
   # @!attribute refusal [String, nil]
-  Part = Data.define(:entry, :description, :by, :refusal) do
+  # @!attribute end_kept [Boolean] whether it is an end a retirement held back
+  #   that stayed when the retirement was changed back
+  Part = Data.define(:entry, :description, :by, :refusal, :end_kept) do
+    def initialize(end_kept: false, **) = super
+
     # @return [Boolean]
     def changeable? = refusal.nil?
   end
@@ -264,8 +268,10 @@ class OrgGraph::ActivityFeed
   end
 
   def item(group, unit_counts)
+    kept = kept_ends(group)
     parts = group.parts.map do |entry|
-      Part.new(entry:, description: describe(entry), by: self.class.by(entry), refusal: refusal(entry))
+      end_kept = kept.include?(entry.event_id)
+      Part.new(entry:, description: describe(entry, end_kept:), by: self.class.by(entry), refusal: refusal(entry), end_kept:)
     end
     unit_count = unit_counts.fetch(group.cause_id, 1)
     whole = Item.whole_cause?(parts, unit_count)
@@ -279,16 +285,25 @@ class OrgGraph::ActivityFeed
     @change_back.ends_kept(group.cause_id)
   end
 
+  # The ends in the group a retirement held back that stayed when it was changed back, which that marks.
+  def kept_ends(group)
+    moved = group.parts.select { it.event_type == "MembershipEndMoved" && it.changed_back? }
+    return Set.new if moved.empty?
+
+    reinstated = OrgUnitActivity.where(event_id: moved.map(&:changed_back_by_id), event_type: "UnitReinstated").pluck(:event_id)
+    moved.select { reinstated.include?(it.changed_back_by_id) }.to_set(&:event_id)
+  end
+
   def refusal(entry) = change_back? ? @change_back.refusal(entry) : READER_REFUSAL
 
   def group_refusal(cause_id) = change_back? ? @change_back.group_refusal(cause_id) : READER_REFUSAL
 
-  def describe(entry)
+  def describe(entry, end_kept: false)
     person = entry.person&.name || (entry.person_id || !entry.grant? ? Person::FORMER_MEMBER : NO_PERSON)
     case entry.event_type
     when "MembershipSet" then entry.before ? "Changed #{person}'s terms" : "Added #{person}"
     when "MembershipEnded" then "Removed #{person}"
-    when "MembershipEndMoved" then "Moved #{person}'s last day to #{entry.effective_on.strftime('%-d %b %Y')}"
+    when "MembershipEndMoved" then end_moved(entry, person, end_kept)
     when "MembershipMoved" then moved(entry, person)
     when "UnitCreated" then "Created the unit"
     when "UnitRenamed" then "Renamed it from #{entry.before['name']} to #{entry.after['name']}"
@@ -319,6 +334,11 @@ class OrgGraph::ActivityFeed
     return "Withdrew its structure of #{before}" unless after
 
     "Changed its structure's unit types from #{before} to #{after}"
+  end
+
+  def end_moved(entry, person, kept)
+    moved = "Moved #{person}'s last day to #{entry.effective_on.strftime('%-d %b %Y')}"
+    kept ? "#{moved}, where it stayed when the unit came back" : moved
   end
 
   def reinstated(entry)

@@ -684,13 +684,16 @@ class OrgGraph::ChangeBackHandler
 
   # The unit comes back, with any structure it withdrew, before its members
   # do. Each end it held back lifts first, so the unit's return says how many
-  # stayed where they were.
+  # stayed where they were, and settles the caps of its own that did.
   def undo_retirement(entry, options, entries)
-    kept = caps_of([ entry ]).map(&:person_id).uniq.count do |person_id|
-      !@people.lift_membership_cap(person_id, entry.unit_id, capped_by_id: entry.event_id)
+    caps = caps_of([ entry ])
+    kept = caps.map(&:person_id).uniq.reject do |person_id|
+      @people.lift_membership_cap(person_id, entry.unit_id, capped_by_id: entry.event_id)
     end
-    @structure.change_retirement_back(entry.unit_id, **structure_back(entry, entries), **options, ends_kept: kept)
-    kept
+    kept_cap_ids = caps.select { it.cause_id == entry.cause_id && kept.include?(it.person_id) }.map(&:event_id)
+    @structure.change_retirement_back(entry.unit_id, **structure_back(entry, entries), **options,
+                                      ends_kept: kept.size, kept_cap_ids:)
+    kept.size
   end
 
   # A structure the retirement withdrew comes back over the units retired with it, as they come back too.
