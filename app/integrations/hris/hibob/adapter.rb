@@ -648,7 +648,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
           handler.sync_person(person.id, provider: provider_name, effective_on: today,
             employment_status: org_graph_status(row[:status], row[:started_on], today),
             started_on: row[:started_on], left_on: row[:terminated_on], withheld: withheld_facts, **facts) do |held_left_on|
-            note_leaving_date_held(person, row[:terminated_on], held_left_on)
+            note_leaving_date_held(person, row, held_left_on)
           end
         end
       rescue => e
@@ -660,11 +660,16 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   end
 
   # A row the Org Graph now agrees with clears the person's issue; one whose
-  # leaving a return held raises it.
-  def note_leaving_date_held(person, sent, held_left_on)
-    return HrisSyncIssue.clear_leaving_date_held(person.id) unless held_left_on
+  # leaving a return held raises it. An inactive row whose termination date
+  # HiBob didn't return says nothing about the dates, so it keeps the issue.
+  def note_leaving_date_held(person, row, held_left_on)
+    unless held_left_on
+      return if row[:status] == "inactive" && !row.key?(:terminated_on)
 
-    HrisSyncIssue.record_leaving_date_held(person_id: person.id, provider: provider_name, hris_left_on: sent.to_date,
+      return HrisSyncIssue.clear_leaving_date_held(person.id)
+    end
+
+    HrisSyncIssue.record_leaving_date_held(person_id: person.id, provider: provider_name, hris_left_on: row[:terminated_on].to_date,
                                            held_left_on:, today: tenant.today)
   end
 

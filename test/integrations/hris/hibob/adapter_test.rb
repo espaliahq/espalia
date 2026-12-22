@@ -1390,11 +1390,11 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
           new_events.map { |e| [ e.class, e.data[:effective_on] ] }
       end
 
-      should "raise a held leaving while HiBob dates it before the return, and clear it once the two agree" do
+      should "raise a held leaving while HiBob dates it before the return, keep it while the date goes unread, and clear it once the two agree" do
         on = ->(days) { (Date.current + days).iso8601 }
-        sync = lambda do |days, terminated: nil|
+        sync = lambda do |days, terminated: nil, inactive: false|
           employees = with_employee("bob-001") do |e|
-            e["isActive"] = terminated.nil?
+            e["isActive"] = !(inactive || terminated)
             e["internal"] = { "terminationDate" => on.(terminated) } if terminated
           end
           travel_to((Date.current + days).noon) { build_adapter(employees).sync_people }
@@ -1407,6 +1407,9 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         assert_equal [ [ @people["bob-001"].id, *[ 40, 100, 100, 100 ].map { Date.current + it } ] ], held.()
 
         sync.(107, terminated: 45)
+        assert_equal [ [ @people["bob-001"].id, *[ 45, 100, 100, 107 ].map { Date.current + it } ] ], held.()
+
+        sync.(108, inactive: true)
         assert_equal [ [ @people["bob-001"].id, *[ 45, 100, 100, 107 ].map { Date.current + it } ] ], held.()
 
         sync.(110, terminated: 100)
