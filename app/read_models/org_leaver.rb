@@ -28,4 +28,28 @@ class OrgLeaver < ApplicationRecord
 
     where(tenant:, left_on: ..(on - retention_years.years)).order(:left_on, :person_id).pluck(:person_id)
   end
+
+  # The leavers among these whose leaving date was last moved earlier in
+  # Espalia, by hand or from a plan, with the date it was moved from. Read
+  # from History: the change that wrote the current leaving also ended a
+  # leaving that began later. A left period begins the day after the leaving.
+  #
+  # @param person_ids [Array<String>]
+  # @return [Hash{String => Date}] person_id => the leaving date before the move
+  def self.moved_earlier(person_ids)
+    return {} if person_ids.empty?
+
+    OrgFactPeriod.current.left.where(subject_id: person_ids, provider: OrgGraph::StructureAggregate::ESPALIA)
+                 .joins(<<~SQL.squish)
+                   JOIN org_fact_periods replaced ON replaced.tenant_id = org_fact_periods.tenant_id
+                     AND replaced.subject_type = org_fact_periods.subject_type
+                     AND replaced.subject_id = org_fact_periods.subject_id
+                     AND replaced.fact = org_fact_periods.fact
+                     AND replaced.superseded_by_event_id = org_fact_periods.event_id
+                     AND replaced.value ->> 'employment_status' = 'left'
+                     AND replaced.effective_from > org_fact_periods.effective_from
+                 SQL
+                 .group(:subject_id).pluck(:subject_id, Arel.sql("MAX(replaced.effective_from)"))
+                 .to_h { |person_id, from| [ person_id, from - 1 ] }
+  end
 end
