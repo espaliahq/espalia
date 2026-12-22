@@ -25,9 +25,12 @@ namespace :accounts do
 
           found = true
           admins = admitted.where(role: :admin).pluck(:id)
-          last_admin = admins.any? && (admins - refused.map(&:first)).empty?
+          outcome = if admins.empty? then "it already has no admitted admin"
+          elsif (admins - refused.map(&:first)).empty? then "that leaves no admitted admin"
+          else "an admitted admin remains"
+          end
           puts "[#{tenant.id}] #{refused.size} stop being admitted, #{refused.count { _2 == 'admin' }} of them admins; " \
-               "#{last_admin ? 'that leaves no admitted admin' : 'an admitted admin remains'}: #{refused.map(&:first).sort.join(', ')}"
+               "#{outcome}: #{refused.map(&:first).sort.join(', ')}"
         end
       end
       raise ActiveRecord::Rollback

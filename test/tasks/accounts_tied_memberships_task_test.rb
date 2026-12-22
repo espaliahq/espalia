@@ -36,6 +36,20 @@ class AccountsTiedMembershipsTaskTest < ActiveSupport::TestCase
     assert_nil TenantUser.unscoped.find(@account.id).tied_person_id
   end
 
+  should "say when an admitted admin remains" do
+    ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant)) }
+    @ada.update_columns(status: "inactive")
+
+    assert_equal "[#{@tenant.id}] 1 stop being admitted, 1 of them admins; an admitted admin remains: #{@account.id}\n", run_task
+  end
+
+  should "say when the tenant has no admitted admin already" do
+    @account.update_columns(role: "member")
+    @ada.update_columns(status: "inactive")
+
+    assert_equal "[#{@tenant.id}] 1 stop being admitted, 0 of them admins; it already has no admitted admin: #{@account.id}\n", run_task
+  end
+
   should "run before the migration adds the column" do
     @ada.update_columns(status: "inactive")
     ActiveRecord::Base.connection.remove_column :tenant_users, :tied_person_id
