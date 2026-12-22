@@ -155,6 +155,7 @@ class OrgGraph::ChangeBackHandler
         entries = still_due(rows.call.to_a, apart_from:)
         raise "This change is still being written; try again in a moment" unless streams(entries) <= held
         ensure_reversible!(entries, apart_from:)
+        ensure_on_or_after_restorations!(entries, effective_on) if apart_from && effective_on
         build_handlers(cause_id: inverse_cause)
         earlier = OrgUnitActivity.where(changes_back_id: entries.map(&:event_id)).distinct.pluck(:event_id)
         inverted(entries).each do |entry|
@@ -522,21 +523,29 @@ class OrgGraph::ChangeBackHandler
 
   def changed_back_still?(entry) = entry.changed_back? && !entry.redone?
 
-  # A redone part's inverse takes effect once its restoration has, so the restoration doesn't outlast it.
+  # A redone part's inverse takes effect from the first day its value is in force again, so no step outlasts it.
   def inverse_on(entry, apart_from:)
     return entry.effective_on unless apart_from && entry.redone?
 
-    [ entry.effective_on, entry.change_backs.last.effective_on ].max
+    entry.in_force_from
   end
 
-  # Restored from a day before the part, the fact would read the part's value up to the part's own day.
-  def redone_earlier?(entry) = entry.redone? && entry.change_backs.last.effective_on < entry.effective_on
+  # In force from before its own day, the inverse would overrule what the fact read before the part.
+  def redone_earlier?(entry) = entry.redone? && entry.in_force_from < entry.effective_on
 
-  # Restored from a later day, its inverse moves to that day, which would leave another part's value
+  # In force only from a later day, its inverse moves to that day, which would leave another part's value
   # on the same fact in force between the two.
   def redone_later_beside?(entry, entries)
-    entry.redone? && entry.change_backs.last.effective_on > entry.effective_on &&
+    entry.redone? && entry.in_force_from > entry.effective_on &&
       entries.any? { it.event_id != entry.event_id && same_fact?(it, entry) }
+  end
+
+  def ensure_on_or_after_restorations!(entries, effective_on)
+    restored = entries.select(&:redone?).max_by(&:in_force_from)
+    return unless restored && effective_on.to_date < restored.in_force_from
+
+    raise "A change to #{unit_name(unit_for(restored.unit_id))} is in force again from " \
+          "#{restored.in_force_from.iso8601}, so change this back on that day or later"
   end
 
   def same_fact?(entry, other)

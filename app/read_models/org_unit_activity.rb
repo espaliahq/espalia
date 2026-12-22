@@ -141,6 +141,19 @@ class OrgUnitActivity < ApplicationRecord
   # @return [Boolean]
   def redone? = change_backs.then { it.any? && it.size.even? }
 
+  # Every change back traced to this entry on its own fact, each with whether it restored the entry's value.
+  def traced_steps
+    found, frontier, restores = [], [ event_id ], true
+    while frontier.any?
+      rows = self.class.where(changes_back_id: frontier).to_a
+      restores = !restores
+      found.concat(rows.select { it.unit_id == unit_id && it.subject == subject }.map { [ it, restores ] })
+      frontier = rows.map(&:event_id).uniq
+    end
+    found
+  end
+  private :traced_steps
+
   # Each change back in turn: this entry's latest, then that one's, and so on.
   #
   # @return [Array<OrgUnitActivity>]
@@ -149,6 +162,17 @@ class OrgUnitActivity < ApplicationRecord
       while (id = (chain.last || self).changed_back_by_id) && (step = self.class.find_by(event_id: id))
         chain << step
       end
+    end
+  end
+
+  # The first day this entry's value is in force, as its change backs and their own leave it: on each day
+  # the latest learned of them dated by then decides. Nil once nothing leaves it in force.
+  #
+  # @return [Date, nil]
+  def in_force_from
+    steps = [ [ self, true ], *traced_steps ]
+    steps.map { it.first.effective_on }.uniq.sort.find do |day|
+      steps.select { it.first.effective_on <= day }.max_by { it.first.position }.last
     end
   end
 

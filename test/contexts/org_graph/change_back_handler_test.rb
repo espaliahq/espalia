@@ -450,6 +450,27 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_equal Date.new(2026, 3, 1), as_tenant { OrgUnitActivity.find_by!(event_id: rename.reload.changed_back_by_id).effective_on }
     end
 
+    should "date a redone part's change back on its own day when its first change back took effect later" do
+      rename = renames_in_request
+      change_back(rename, effective_on: "2026-03-01")
+      change_back(inverse_of(rename))
+
+      change_back_group("request-1")
+
+      assert_equal Date.new(2026, 2, 1), as_tenant { OrgUnitActivity.find_by!(event_id: rename.reload.changed_back_by_id).effective_on }
+      assert_equal "Payments", unit_name(@payments)
+    end
+
+    should "refuse a named day before a redone part's restoration" do
+      rename = renames_in_request
+      change_back(rename)
+      change_back(inverse_of(rename), effective_on: "2026-03-01")
+
+      assert_raises(RuntimeError, match: "in force again from 2026-03-01, so change this back on that day or later") do
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: "2026-02-15") }
+      end
+    end
+
     should "change back a change alone in its request once its change back was itself changed back" do
       rename = as_tenant do
         OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1").rename_unit(@payments, "Billing", effective_on: "2026-02-01")

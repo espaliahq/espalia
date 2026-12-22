@@ -451,9 +451,10 @@ against a part only when it came from outside the group. One refused part refuse
 and writes nothing. Once one part has been changed back alone, the rest go back one entry
 at a time. A part whose change back was itself changed back is in force again, so it goes back
 with the rest, unless anything else has changed the same fact since. Its change back takes
-effect on the later of its own day and its restoring change's. It is refused, named, when that
-restoring change took effect before the part did, or after it while another part of the request
-changed the same fact, since no single day for its change back leaves that fact right in between
+effect from the first day its value is in force again, as its change backs and restorations leave
+it. It is refused, named, when that day is before the part's own, or after it while another part
+of the request changed the same fact, since no single day for its change back leaves that fact
+right in between
 ([#891](https://github.com/espaliahq/espalia/issues/891)). A change alone in its request that was
 restored this way goes back through its request too.
 A unit's feed shows only that unit's parts of a cause, but changing the group
