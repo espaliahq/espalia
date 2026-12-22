@@ -263,7 +263,9 @@ class OrgGraph::ChangeBackHandler
       raise GRANT if entry.grant?
       raise STATUS if entry.status? || status_causes.include?(entry.cause_id)
       raise "#{part_name(entry)} can't be changed back" unless withdrawn.include?(entry) || entry.reversible?
-      raise "This change has already been changed back" if entry.changed_back? && !(apart_from && entry.redone?)
+      if entry.changed_back? && !(apart_from && entry.redone?)
+        raise entry.redone? ? "This was restored after its change back; change that restoration back instead" : "This change has already been changed back"
+      end
       raise redone_earlier_refusal(entry) if apart_from && redone_earlier?(entry)
       raise redone_later_refusal(entry) if apart_from && redone_later_beside?(entry, entries)
       raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA

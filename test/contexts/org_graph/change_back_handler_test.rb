@@ -355,7 +355,16 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       change_back_group("request-1")
 
       assert_equal [ "Payments", "Platform" ], [ unit_name(@payments), unit_name(@platform) ]
-      assert_raises(RuntimeError, match: "already been changed back") { change_back(rename) }
+    end
+
+    should "point a redone part changed back alone to its restoration" do
+      rename = renames_in_request
+      change_back(rename)
+      change_back(inverse_of(rename))
+
+      assert_raises(RuntimeError, match: "This was restored after its change back; change that restoration back instead") do
+        change_back(rename)
+      end
     end
 
     should "still refuse a redone part once another change follows its redo" do

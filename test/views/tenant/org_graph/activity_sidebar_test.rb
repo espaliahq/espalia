@@ -127,6 +127,25 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     assert_equal [ "request-3", "Change it back" ], [ form.at_css("input[name='cause_id']")["value"], form.text.strip ]
   end
 
+  should "point a restored part to its restoration while another part stays changed back" do
+    restored = as_tenant do
+      handler(cause_id: "request-4").tap do |request|
+        request.move_membership(@org[:cyril].id, @org[:checkout], @org[:platform], effective_on: "2026-02-01")
+        request.move_membership(@org[:dot].id, @org[:payments], @org[:platform], effective_on: "2026-02-01")
+      end
+      cyril, dot = [ @org[:cyril], @org[:dot] ].map { OrgUnitActivity.find_by!(cause_id: "request-4", unit_id: @org[:platform], person_id: it.id) }
+      change_back = -> { OrgGraph::ChangeBackHandler.new(actor: OrgGraph::Authorization::SYSTEM).change_back(it) }
+      change_back.call(cyril)
+      change_back.call(OrgUnitActivity.find_by!(changes_back_id: cyril.event_id, unit_id: @org[:platform]))
+      change_back.call(dot)
+      cyril
+    end
+
+    part = render_sidebar(@org[:platform]).at_css("li#activity-entry-#{restored.id}")
+
+    assert_includes part.text, "Can't change back: This was restored after its change back; change that restoration back instead"
+  end
+
   should "show a plan reference, and mark a change already changed back" do
     entry = as_tenant do
       handler.set_membership(@org[:ezra].id, @org[:platform], provider: "espalia", effective_on: "2026-02-01",
