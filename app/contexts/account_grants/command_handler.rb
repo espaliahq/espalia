@@ -85,16 +85,20 @@ class AccountGrants::CommandHandler
   end
 
   # Records the role of an account just inserted, in the transaction that
-  # inserted it.
+  # inserted it. A new member may leave an admin the only one, so the admin
+  # checks run after it. In the caller's transaction they re-enter the grants
+  # lock it already holds.
   #
   # @param account [TenantUser]
   # @param set_by_id [String, nil] person_id of the actor
   # @return [AccountGrants::Aggregate]
   def record_new_account(account, set_by_id: nil)
-    @repository.with_grants do |grants|
+    grants = @repository.with_grants do |grants|
       grants.set_role(tenant_user_id: account.id, person_id: account.person_id, role: account.role,
                       effective_on: today, set_by_id:)
     end
+    HrisSyncIssue.check_no_admin
+    grants
   end
 
   # Links an account to its person. Links the stream records to a destroyed
@@ -111,7 +115,7 @@ class AccountGrants::CommandHandler
   # @raise [AccountGrants::Aggregate::PersonLeft] when the person has left
   # @raise [AccountGrants::Aggregate::AccountGone] when the account has ended, or another login now holds it
   def link_account(account, person, match:, linked_by_id: nil)
-    ActiveRecord::Base.transaction do
+    grants = ActiveRecord::Base.transaction do
       hold_person(person.id)
       @repository.with_grants do |grants|
         raise AccountGrants::Aggregate::AccountGone, "an ended account can't be linked" unless live?(account)
@@ -124,6 +128,8 @@ class AccountGrants::CommandHandler
                             linked_by_id:, match: match.to_s)
       end
     end
+    HrisSyncIssue.check_no_admin
+    grants
   end
 
   # Unlinks every account linked to a person about to be forgotten, in the
@@ -164,7 +170,7 @@ class AccountGrants::CommandHandler
   # @return [AccountGrants::Aggregate]
   def unlink_account(account)
     person_id = account.person_id
-    ActiveRecord::Base.transaction do
+    grants = ActiveRecord::Base.transaction do
       hold_person(person_id)
       @repository.with_grants do |grants|
         release_destroyed_links(grants, account.id, person_id)
@@ -175,6 +181,8 @@ class AccountGrants::CommandHandler
         grants.unlink_account(tenant_user_id: account.id, effective_on: today, reason: :admin)
       end
     end
+    HrisSyncIssue.check_no_admin
+    grants
   end
 
   private

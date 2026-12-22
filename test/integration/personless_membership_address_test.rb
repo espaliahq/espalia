@@ -84,6 +84,34 @@ class PersonlessMembershipAddressTest < ActionDispatch::IntegrationTest
       assert in_tenant { HrisSyncIssue.exists?(kind: "no_admin") }
     end
 
+    should "record that the tenant's one remaining admin is its only one when the login was the other" do
+      in_tenant { @person.update_columns(status: "active") }
+      @membership.update_columns(role: "admin")
+      member(create(:user), person: in_tenant { create(:person, tenant: @tenant) })
+      ada = member(create(:user), person: in_tenant { create(:person, tenant: @tenant) })
+      ada.update_columns(role: "admin")
+      in_tenant { HrisSyncIssue.check_no_admin }
+      assert_not in_tenant { HrisSyncIssue.exists?(kind: "one_admin") }
+
+      in_tenant { @person.update!(email: NEW) }
+
+      assert_stray_ended
+      assert in_tenant { HrisSyncIssue.exists?(kind: "one_admin") }
+    end
+
+    should "clear the one-admin row when the login was that admin" do
+      in_tenant { @person.update_columns(status: "active") }
+      @membership.update_columns(role: "admin")
+      member(create(:user), person: in_tenant { create(:person, tenant: @tenant) })
+      in_tenant { HrisSyncIssue.check_no_admin }
+      assert in_tenant { HrisSyncIssue.exists?(kind: "one_admin") }
+
+      in_tenant { @person.update!(email: NEW) }
+
+      assert_stray_ended
+      assert_not in_tenant { HrisSyncIssue.exists?(kind: "one_admin") }
+    end
+
     should "roll the save back when such a login appears after the locks were taken" do
       @person.define_singleton_method(:locked_logins) { |ids| User.where(id: ids).where.not(email: OLD).lock.order(:id).to_a }
 

@@ -2,11 +2,11 @@
 
 A tenant needs an admin it still admits: one whose person hasn't left and hasn't been forgotten. When every admin has left, the tenant still has members but no one who can manage it.
 
-Espalia notices this from the tenant's own state at the end of every HRIS sync, every scheduled forgetting run and every role change. The first time it finds the tenant this way, it records an `HrisSyncIssue` of kind `no_admin` and reports `HrisSyncIssue::NoAdmin` to the error tracker, handled, with the tenant id and nothing else. It doesn't report again while the state lasts. The issue clears itself at the next check after an admitted admin exists again. If the state comes back later, it reports again.
+Espalia notices this from the tenant's own state after every HRIS sync, role change, new account, link or unlink, destroyed membership, admin's personless membership ending and marked leaving or return, and daily for every tenant. The first time it finds at least one admitted member and no admitted admin, it records an `HrisSyncIssue` of kind `no_admin` and reports `HrisSyncIssue::NoAdmin` to the error tracker, handled, with the tenant id and nothing else. It doesn't report again while the state lasts. The issue clears itself at the next check after an admitted admin exists again, or once no admitted member is left. If the state comes back later, it reports again.
 
 ## What the report means
 
-The tenant named by `tenant_id` has members and no admitted admin. Nobody in it can change roles, settings or permissions until an operator makes someone an admin.
+The tenant named by `tenant_id` has at least one admitted member and no admitted admin. Nobody in it can change roles, settings or permissions until an operator makes someone an admin.
 
 A global admin doesn't count as the tenant's admin, so a tenant run only by a global admin raises this report too, by design.
 

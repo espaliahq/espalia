@@ -21,6 +21,10 @@
 # - +no_admin+: the tenant has members and none is an admitted admin, so no
 #   one can manage it. It names nothing, one row per tenant, and stands until
 #   an admitted admin exists again ({.check_no_admin}).
+# - +one_admin+: the tenant has one admitted admin and other admitted members,
+#   so no one else can manage it while that admin is away. It names that
+#   admin's login and no unit, one row per tenant, and stands while that holds
+#   ({.check_one_admin}).
 # - +unrecorded_person+: a first sign-in created a person while a rebuild
 #   kept the Org Graph from recording them, and an hour of tries failed
 #   ({OrgGraph::RecordSignedInPersonJob}). It names the person by id. It marks
@@ -39,7 +43,7 @@ class HrisSyncIssue < ApplicationRecord
 
   belongs_to :tenant
 
-  KINDS = %w[in_structure leavings_held login_address no_admin unrecorded_person refused_field].freeze
+  KINDS = %w[in_structure leavings_held login_address no_admin one_admin unrecorded_person refused_field].freeze
 
   # What a leavings_held issue counts. Of the people held, it keeps only these
   # and a digest no reader returns ({#held_people_digest}).
@@ -77,27 +81,41 @@ class HrisSyncIssue < ApplicationRecord
   # Reported to the error tracker, handled, when a tenant is first found with
   # no admitted admin. It carries no one's name; the report adds the tenant id.
   class NoAdmin < StandardError
-    def initialize(message = "the tenant has members and no admitted admin") = super
+    def initialize(message = "the tenant has admitted members and no admitted admin") = super
   end
 
-  # Records the day the tenant came to have members and no admitted admin, or
-  # clears that once an admitted admin exists again. It reports only when it
-  # first records, so a state that lasts across syncs is reported once.
-  #
-  # It reads state alone, never what the caller just changed: a role change
-  # and a leaver that cross, each under its own lock, are caught by
-  # whichever checks last.
-  #
-  # It never fails its caller, whose change has already committed: an error is
-  # reported, handled, and the next check records what this one missed. Its own
-  # savepoint means a failure inside a caller's transaction rolls back only the check.
+  # Checks for a tenant with no admitted admin ({.record_no_admin}), then for
+  # one with a sole admin ({.check_one_admin}). Each runs in its own savepoint
+  # and reports its own error, so one failing never stops the other or fails
+  # the caller, whose change has already committed. Outside a tenant it
+  # raises instead, as the caller is wrong.
   #
   # @param today [Date, nil] the tenant's today when nil
   # @return [void]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant, before reading or writing a row
   def self.check_no_admin(today: nil)
+    record_no_admin(today:)
+    check_one_admin(today:)
+  end
+
+  # Records the day the tenant came to have admitted members and no admitted admin,
+  # or clears that once an admitted admin exists again or no admitted member is
+  # left. It reports only when it first records, so a state that lasts across
+  # syncs is reported once.
+  #
+  # It reads state alone, never what the caller just changed, under the grants
+  # lock a role change writes under ({.hold_grants}), so the last of the two to
+  # take it reads what the other committed.
+  #
+  # @param today [Date, nil] the tenant's today when nil
+  # @return [void]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant, before reading or writing a row
+  def self.record_no_admin(today: nil)
+    tenant = Tenant.current!
     transaction(requires_new: true) do
-      today ||= ActsAsTenant.current_tenant.today
-      if TenantUser.exists? && !TenantUser.admitted_admins.exists?
+      hold_grants
+      today ||= tenant.today
+      if TenantUser.admitted.exists? && !TenantUser.admitted_admins.exists?
         issue = create_or_find_by!(kind: "no_admin") do
           it.assign_attributes(provider: "espalia", first_seen_on: today, last_seen_on: today)
         end
@@ -112,10 +130,73 @@ class HrisSyncIssue < ApplicationRecord
         where(kind: "no_admin").delete_all
       end
     end
+  rescue ActsAsTenant::Errors::NoTenantSet
+    raise
   rescue => e
-    Rails.error.report(e, handled: true, context: { tenant_id: ActsAsTenant.current_tenant&.id })
+    Rails.error.report(e, handled: true, context: { tenant_id: tenant.id })
     nil
   end
+
+  # Records the day the tenant came to have a sole admin with others present
+  # ({TenantUser.sole_admin}), naming their login, or clears that once it no
+  # longer stands. Only the check whose insert wins the tenant's one_admin
+  # index, or that finds the row naming another login, tells that admin,
+  # after its transaction commits. The row clears when a second admin appears
+  # or no other member is left, so the admin is sent one notice each time it
+  # becomes true. A failed send is reported and not retried.
+  #
+  # Like {.record_no_admin}, it reads state under the grants lock and never
+  # fails a caller inside a tenant.
+  #
+  # @param today [Date, nil] the tenant's today when nil
+  # @return [void]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant, before reading or writing a row
+  def self.check_one_admin(today: nil)
+    tenant = Tenant.current!
+    transaction(requires_new: true) do
+      hold_grants
+      today ||= tenant.today
+      if (sole = TenantUser.sole_admin)
+        issue = create_or_find_by!(kind: "one_admin") do
+          it.assign_attributes(provider: "espalia", user_id: sole.user_id, first_seen_on: today, last_seen_on: today)
+        end
+        if issue.previously_new_record? || issue.user_id != sole.user_id
+          issue.update!(user_id: sole.user_id, first_seen_on: today, last_seen_on: today) unless issue.previously_new_record?
+          ActiveRecord.after_all_transactions_commit { tell_sole_admin(sole.user_id, issue.tenant_id) }
+        else
+          issue.update!(last_seen_on: today)
+        end
+      else
+        where(kind: "one_admin").delete_all
+      end
+    end
+  rescue ActsAsTenant::Errors::NoTenantSet
+    raise
+  rescue => e
+    Rails.error.report(e, handled: true, context: { tenant_id: tenant.id })
+    nil
+  end
+
+  # Keep this the first statement of each check's transaction. A role change
+  # writes under the grants lock, so a check holding it reads admins no role
+  # change is midway through changing; any read before it could act on admins
+  # already gone. Taken inside the check's savepoint, a lock error rolls back
+  # only the check. Re-entrant: a caller already holding it is not blocked.
+  def self.hold_grants = AccountGrants::Repository.new.hold
+  private_class_method :hold_grants
+
+  # @param user_id [String, nil] the sole admin's login
+  # @param tenant_id [String]
+  # @return [void]
+  def self.tell_sole_admin(user_id, tenant_id)
+    user = User.find_by(id: user_id) if user_id
+    return unless user
+
+    SoleAdminNotifier.with(tenant_id:, tenant_name: Tenant.find(tenant_id).name).deliver(user)
+  rescue => e
+    Rails.error.report(e, handled: true, context: { tenant_id: })
+  end
+  private_class_method :tell_sole_admin
 
   # The login_address issues still standing: the login is still linked here to
   # the person the issue names, and its address isn't that person's.

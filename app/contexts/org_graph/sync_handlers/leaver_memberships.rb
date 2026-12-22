@@ -32,7 +32,6 @@ class OrgGraph::SyncHandlers::LeaverMemberships
       people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
       leaving = { effective_on: data[:effective_on], **data.slice(:plan_id, :plan_change_id) }
       people.end_memberships(data[:person_id], **leaving)
-      people.move_leaving_ends(data[:person_id], **leaving)
     end
   end
 end
