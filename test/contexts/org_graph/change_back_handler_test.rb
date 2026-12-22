@@ -345,6 +345,61 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_raises(RuntimeError, match: "one entry at a time") { change_back_group("request-1") }
     end
 
+    should "change back a part changed back alone and then redone, with the rest of the request" do
+      rename = renames_in_request
+      change_back(rename)
+      change_back(inverse_of(rename))
+      assert_equal "Billing", unit_name(@payments)
+
+      assert_nil group_refusal("request-1")
+      change_back_group("request-1")
+
+      assert_equal [ "Payments", "Platform" ], [ unit_name(@payments), unit_name(@platform) ]
+      assert_raises(RuntimeError, match: "already been changed back") { change_back(rename) }
+    end
+
+    should "still refuse a redone part once another change follows its redo" do
+      rename = renames_in_request
+      change_back(rename)
+      change_back(inverse_of(rename))
+      as_tenant { @structure.rename_unit(@payments, "Ledger", effective_on: "2026-02-01") }
+
+      assert_raises(RuntimeError, match: "later change") { change_back_group("request-1") }
+      assert_equal "Ledger", unit_name(@payments)
+    end
+
+    should "refuse a part changed back again after its redo, as one still changed back" do
+      rename = renames_in_request
+      change_back(rename)
+      change_back(inverse_of(rename))
+      change_back(inverse_of(inverse_of(rename)))
+
+      assert_raises(RuntimeError, match: "one entry at a time") { change_back_group("request-1") }
+      assert_equal "Core", unit_name(@platform)
+    end
+
+    should "date a redone part's change back on its redo's day, so the redo doesn't outlast it" do
+      rename = renames_in_request
+      change_back(rename)
+      change_back(inverse_of(rename), effective_on: "2026-03-01")
+
+      change_back_group("request-1")
+
+      assert_equal Date.new(2026, 3, 1), as_tenant { OrgUnitActivity.where(changes_back_id: rename.event_id).order(:position).last.effective_on }
+      assert_equal "2026-02-01", rename.effective_on.to_s
+    end
+
+    should "refuse a part redone from a day before its own, naming it" do
+      rename = renames_in_request
+      change_back(rename)
+      change_back(inverse_of(rename), effective_on: "2026-01-15")
+
+      reason = "A change to Billing was changed back, then restored from a day before it; change that back first"
+      assert_equal reason, group_refusal("request-1")
+      assert_raises(RuntimeError, match: "restored from a day before it") { change_back_group("request-1") }
+      assert_equal "Core", unit_name(@platform)
+    end
+
     should "refuse an approved split as a whole, naming the part that can't be changed back" do
       billing = SecureRandom.uuid_v7
       as_tenant do
@@ -413,5 +468,21 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
 
   def change_back_group(cause_id, actor: SYSTEM)
     as_tenant { OrgGraph::ChangeBackHandler.new(actor:).change_back_group(cause_id) }
+  end
+
+  def group_refusal(cause_id) = as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).group_refusal(cause_id) }
+
+  def inverse_of(entry) = as_tenant { OrgUnitActivity.find_by!(changes_back_id: entry.event_id) }
+
+  def unit_name(unit_id) = as_tenant { OrgUnit.find(unit_id).name }
+
+  # Renames Payments to Billing and Platform to Core in one request, and returns the first.
+  def renames_in_request
+    as_tenant do
+      request = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+      request.rename_unit(@payments, "Billing", effective_on: "2026-02-01")
+      request.rename_unit(@platform, "Core", effective_on: "2026-02-01")
+      OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments)
+    end
   end
 end
