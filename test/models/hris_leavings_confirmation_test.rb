@@ -33,6 +33,25 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
     should validate_presence_of(:confirmed_by_user_id)
   end
 
+  should "refuse in the database a void reason on any outcome but voided, or an unknown one" do
+    @confirmation.update_columns(outcome: "voided", void_reason: "operator", settled_at: Time.current)
+
+    %w[pending applied attempted].each do |outcome|
+      settled = outcome == "pending" ? nil : Time.current
+      error = assert_raises(ActiveRecord::CheckViolation, outcome) do
+        @confirmation.class.transaction(requires_new: true) do
+          @confirmation.update_columns(outcome:, settled_at: settled, settled_correlation_id: "run-1", settled_counts: COUNTS)
+        end
+      end
+      assert_match "hris_leavings_confirmations_void_reason", error.message
+    end
+    error = assert_raises(ActiveRecord::CheckViolation) do
+      @confirmation.class.transaction(requires_new: true) { @confirmation.update_columns(void_reason: "admin") }
+    end
+    assert_match "hris_leavings_confirmations_void_reason", error.message
+    assert_equal %w[voided operator], @confirmation.reload.values_at(:outcome, :void_reason)
+  end
+
   should "allow one pending confirmation per tenant" do
     assert_raises(ActiveRecord::RecordNotUnique) { create(:hris_leavings_confirmation) }
 
