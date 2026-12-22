@@ -573,7 +573,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
     end
   end
 
-  def employment(person) =in_tenant { OrgGraph::Repository.new.load_person(@org[person].id) }.left? ? "left" : "employed"
+  def employment(person) = in_tenant { OrgGraph::Repository.new.load_person(@org[person].id) }.left? ? "left" : "employed"
 
   def hold_status_in_hibob(person)
     in_tenant do
