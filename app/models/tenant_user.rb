@@ -116,7 +116,7 @@ class TenantUser < ApplicationRecord
   #
   # A membership tied to someone the tenant no longer admits gets no person:
   # linking one would admit it again. Only {Person#ensure_user!} or an
-  # admin's link brings it back.
+  # admin's link brings it back, and only while its tied person has left.
   #
   # @return [Person, nil] nil for a membership refused for its tie
   def ensure_person!
