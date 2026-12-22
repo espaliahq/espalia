@@ -44,16 +44,79 @@ class OrgGraph::MembershipCapAggregateTest < ActiveSupport::TestCase
     @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-15", ended_by_id: SecureRandom.uuid_v7)
     cap
 
-    assert_not @aggregate.lift_membership_cap(@unit, capped_by_id: SecureRandom.uuid_v7)
+    assert_empty @aggregate.lift_membership_caps(@unit, capped_by_id: SecureRandom.uuid_v7)
+    assert_not moves.any? { it.data[:changed_back_id] }
   end
 
-  should "leave an end that moved after the cap where it is" do
+  should "leave the end where it is when the person was in the unit again from the day after it" do
     @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-15", ended_by_id: SecureRandom.uuid_v7)
     cap
     @aggregate.set_membership(@unit, **ESPALIA, effective_on: "2026-07-12")
     @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-13", ended_by_id: SecureRandom.uuid_v7)
 
     assert_not lift
+  end
+
+  should "keep the cap when the person joins and leaves the unit again, and lift short of the later period" do
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-15", ended_by_id: SecureRandom.uuid_v7)
+    cap
+    @aggregate.set_membership(@unit, **ESPALIA, effective_on: "2026-07-14")
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-20", ended_by_id: SecureRandom.uuid_v7)
+
+    assert lift
+    assert_equal %w[2026-07-12 2026-07-10], moves.last.data.values_at(:effective_on, :was_on)
+  end
+
+  should "leave an end that moved after the cap where it is" do
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-15", ended_by_id: SecureRandom.uuid_v7)
+    cap
+    move_end(from: "2026-07-10", to: "2026-07-09")
+
+    assert_not lift
+  end
+
+  should "cap and lift every period that ends after the retirement" do
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-15", ended_by_id: SecureRandom.uuid_v7)
+    @aggregate.set_membership(@unit, **ESPALIA, effective_on: "2026-08-01")
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-08-20", ended_by_id: SecureRandom.uuid_v7)
+    @aggregate.cap_membership_end(@unit, on: "2026-07-10", capped_by_id: @retirement)
+
+    assert_equal [ %w[2026-07-10 2026-07-15], %w[2026-08-01 2026-08-20] ], moves.map { it.data.values_at(:effective_on, :was_on) }
+    assert_equal moves.map(&:event_id), @aggregate.latest_caps(@unit, capped_by_id: @retirement)
+
+    assert_empty @aggregate.lift_membership_caps(@unit, capped_by_id: @retirement)
+    assert_equal [ %w[2026-07-15 2026-07-10], %w[2026-08-20 2026-08-01] ], moves.last(2).map { it.data.values_at(:effective_on, :was_on) }
+  end
+
+  should "cap only the periods that end after the retirement" do
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-03-31", ended_by_id: SecureRandom.uuid_v7)
+    @aggregate.set_membership(@unit, **ESPALIA, effective_on: "2026-06-01")
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-15", ended_by_id: SecureRandom.uuid_v7)
+    cap
+
+    assert_equal %w[2026-07-10 2026-07-15], moves.sole.data.values_at(:effective_on, :was_on)
+  end
+
+  should "keep the unit's latest end when an earlier period's end moves" do
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-15", ended_by_id: SecureRandom.uuid_v7)
+    @aggregate.set_membership(@unit, **ESPALIA, effective_on: "2026-08-01")
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-08-20", ended_by_id: SecureRandom.uuid_v7)
+    move_end(from: "2026-07-15", to: "2026-07-12")
+
+    error = assert_raises(RuntimeError) { @aggregate.set_membership(@unit, **ESPALIA, effective_on: "2026-08-10") }
+    assert_match "2026-08-20", error.message
+  end
+
+  should "count an end that would not move as kept, beside one that lifts" do
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-11", ended_by_id: SecureRandom.uuid_v7)
+    @aggregate.set_membership(@unit, **ESPALIA, effective_on: "2026-07-12")
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-08-20", ended_by_id: SecureRandom.uuid_v7)
+    @aggregate.cap_membership_end(@unit, on: "2026-07-10", capped_by_id: @retirement)
+    first, second = moves.map(&:event_id)
+
+    assert_equal [ first ], @aggregate.caps_kept(@unit, capped_by_id: @retirement)
+    assert_equal [ first ], @aggregate.lift_membership_caps(@unit, capped_by_id: @retirement)
+    assert_equal [ second ], moves.last(1).map { it.data[:changed_back_id] }
   end
 
   should "cap no end that falls on or before the retirement" do
@@ -75,7 +138,16 @@ class OrgGraph::MembershipCapAggregateTest < ActiveSupport::TestCase
 
   def cap = @aggregate.cap_membership_end(@unit, on: "2026-07-10", capped_by_id: @retirement)
 
-  def lift = @aggregate.lift_membership_cap(@unit, capped_by_id: @retirement)
+  def lift
+    before = moves.size
+    @aggregate.lift_membership_caps(@unit, capped_by_id: @retirement)
+    moves.size > before
+  end
+
+  def move_end(from:, to:)
+    @aggregate.apply(OrgGraph::Events::MembershipEndMoved.new(data: { person_id: @aggregate.instance_variable_get(:@person_id),
+                                                                      provider: "espalia", effective_on: to, unit_id: @unit, was_on: from }))
+  end
 
   def moves = @aggregate.unpublished_events.grep(OrgGraph::Events::MembershipEndMoved)
 end

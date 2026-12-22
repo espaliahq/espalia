@@ -22,6 +22,10 @@ class OrgGraph::MembershipFold
   # @return [Hash{String => String}] unit_id => the last day of its last ended membership
   attr_reader :ends
 
+  # @return [Hash{String => Array<Hash>}] unit_id => its ended memberships in order, each with since,
+  #   changed_on and last (ISO dates) and provider
+  attr_reader :periods
+
   # Whether the event withdraws the change it reverses, by History's rule.
   #
   # @param event [RubyEventStore::Event]
@@ -47,6 +51,7 @@ class OrgGraph::MembershipFold
   def initialize(memberships = {})
     @memberships = memberships
     @ends = {}
+    @periods = {}
     @log = []
   end
 
@@ -58,6 +63,7 @@ class OrgGraph::MembershipFold
       @log.delete(withdrawn)
       @memberships.clear
       @ends.clear
+      @periods.clear
       @log.each { step(it) }
       return if holds?(event)
     end
@@ -95,7 +101,7 @@ class OrgGraph::MembershipFold
     when OrgGraph::Events::MembershipSet then set(data)
     when OrgGraph::Events::MembershipEnded then finish(data[:unit_id], data[:effective_on])
     when OrgGraph::Events::MembershipMoved then move(data)
-    when OrgGraph::Events::MembershipEndMoved then @ends[data[:unit_id]] = data[:effective_on].to_s unless @memberships.key?(data[:unit_id])
+    when OrgGraph::Events::MembershipEndMoved then move_end(data)
     end
   end
 
@@ -109,8 +115,23 @@ class OrgGraph::MembershipFold
   end
 
   def finish(unit_id, on)
-    @memberships.delete(unit_id)
+    held = @memberships.delete(unit_id)
     @ends[unit_id] = on.to_s
+    return unless held
+
+    (@periods[unit_id] ||= []) << { since: held[:since].to_s, changed_on: held[:changed_on].to_s, last: on.to_s,
+                                    provider: held[:provider] }
+  end
+
+  # A retirement can move the end of any period, so the latest end follows
+  # only a move of the latest.
+  def move_end(data)
+    unit_id = data[:unit_id]
+    was_on = data[:was_on].to_s
+    @periods[unit_id]&.find { it[:last] == was_on }&.store(:last, data[:effective_on].to_s)
+    return if @memberships.key?(unit_id) || (was_on.present? && @ends[unit_id] != was_on)
+
+    @ends[unit_id] = data[:effective_on].to_s
   end
 
   def move(data)

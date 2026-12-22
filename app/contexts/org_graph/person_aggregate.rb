@@ -47,10 +47,11 @@ class OrgGraph::PersonAggregate
     @membership_fold = OrgGraph::MembershipFold.new
     @memberships = @membership_fold.memberships
     @membership_ends = @membership_fold.ends
+    @periods = @membership_fold.periods
     @leaving_ends = {}
     @leaving_ids = Set.new
-    @closed_ends = {}
     @caps = {}
+    @capped = {}
     @forgotten = false
   end
 
@@ -332,11 +333,11 @@ class OrgGraph::PersonAggregate
     end
   end
 
-  # Brings the end of a membership that closed after a unit's retirement
-  # back to the retirement, or to the day the membership last changed if
-  # later, as {OrgGraph::SyncHandlers::RetiredUnitMemberships.leaving_on}
-  # dates the end of an open one. Only the unit's latest period is capped,
-  # and a forgotten person's stream takes nothing.
+  # Brings the end of each membership of the unit that closed after its
+  # retirement back to the retirement, or to the day that membership last
+  # changed if later, as
+  # {OrgGraph::SyncHandlers::RetiredUnitMemberships.leaving_on} dates the end
+  # of an open one. A forgotten person's stream takes nothing.
   #
   # @param unit_id [String]
   # @param on [Date, String] the retirement date
@@ -346,54 +347,58 @@ class OrgGraph::PersonAggregate
 
     ensure_recorded!
     unit_id = validated_unit(unit_id)
-    closed = @closed_ends[unit_id]
-    ended_on = @membership_ends[unit_id]
-    return if closed.nil? || ended_on.nil? || @memberships.key?(unit_id)
+    return if @memberships.key?(unit_id)
 
-    capped_on = [ normalize_date(on, :effective_on), closed[:changed_on] ].max
-    return unless capped_on < ended_on
+    on = normalize_date(on, :effective_on)
+    @periods.fetch(unit_id, []).map(&:dup).each do |period|
+      capped_on = [ on, period[:changed_on] ].max
+      next unless capped_on < period[:last]
 
-    apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(closed[:provider], capped_on)
-      .merge(unit_id: unit_id, was_on: ended_on, capped_by_id: capped_by_id, uncapped_on: ended_on)))
+      apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(period[:provider], capped_on)
+        .merge(unit_id: unit_id, was_on: period[:last], capped_by_id: capped_by_id, uncapped_on: period[:last])))
+    end
   end
 
-  # Whether {#lift_membership_cap} would move the end, read without writing,
-  # so a change back can say beforehand how many ends stay where they are.
+  # The ends the retirement capped that {#lift_membership_caps} would leave,
+  # read without writing, so a change back can say beforehand how many stay
+  # where they are. An end that moved since its cap is one of them.
   #
   # @param unit_id [String]
   # @param capped_by_id [String] the retirement's event id
-  # @return [Boolean]
-  def cap_lifts?(unit_id, capped_by_id:)
-    return false if forgotten?
-
+  # @return [Array<String>] the latest cap event the retirement wrote for each of those ends
+  def caps_kept(unit_id, capped_by_id:)
     unit_id = unit_id.to_s.downcase
-    cap = @caps[unit_id]
-    return false unless cap && cap[:capped_by_id] == capped_by_id
-
-    lift_target(unit_id, cap) > cap[:on]
+    live = held_caps(unit_id, capped_by_id).to_h
+    capped_by(unit_id, capped_by_id).reject { |since, _cap_id| live[since] && lifts?(unit_id, since, live[since]) }.values
   end
 
-  # Moves an end a retirement capped to where it would have stood without it:
-  # the day the cap names, no later than the leaving date now held, the day
-  # before the person's return, or two days before they joined the unit again.
-  # An end that changed since the cap, or that would not move later, stays,
-  # as does a forgotten person's.
+  # @param unit_id [String]
+  # @param capped_by_id [String] the retirement's event id
+  # @return [Array<String>] the latest cap event the retirement wrote for each end it capped
+  def latest_caps(unit_id, capped_by_id:) = capped_by(unit_id.to_s.downcase, capped_by_id).values
+
+  # Moves each end the retirement capped to where it would have stood without
+  # it: the day its cap names, no later than the day before the person's
+  # return, two days before they joined the unit again, or, for their latest
+  # membership, the leaving date now held. An end that changed since the cap,
+  # or that would not move later, stays, as do a forgotten person's.
   #
   # @param unit_id [String]
   # @param capped_by_id [String] the retirement's event id
-  # @return [Boolean] whether the end moved
-  def lift_membership_cap(unit_id, capped_by_id:)
-    return false if forgotten?
+  # @return [Array<String>] as {#caps_kept}, for the ends that stayed
+  def lift_membership_caps(unit_id, capped_by_id:)
+    kept = caps_kept(unit_id, capped_by_id:)
+    return kept if forgotten?
 
     ensure_recorded!
     unit_id = validated_unit(unit_id)
-    return false unless cap_lifts?(unit_id, capped_by_id:)
+    held_caps(unit_id, capped_by_id).each do |since, cap|
+      next unless lifts?(unit_id, since, cap)
 
-    cap = @caps[unit_id]
-    lifted_on = lift_target(unit_id, cap)
-    apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(cap[:provider], lifted_on)
-      .merge(unit_id: unit_id, was_on: cap[:on], changed_back_id: cap[:cap_id])))
-    true
+      apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(cap[:provider], lift_target(unit_id, since, cap))
+        .merge(unit_id: unit_id, was_on: cap[:on], changed_back_id: cap[:cap_id])))
+    end
+    kept
   end
 
   # Moves the person's membership of one unit to another, keeping its terms
@@ -657,15 +662,41 @@ class OrgGraph::PersonAggregate
 
   private
 
-  def cap_pair(unit_id) = @caps[unit_id]&.slice(:capped_by_id, :uncapped_on) || {}
+  def cap_pair(unit_id) = latest_cap(unit_id)&.slice(:capped_by_id, :uncapped_on) || {}
+
+  def latest_cap(unit_id)
+    since = @periods[unit_id]&.last&.fetch(:since)
+    @caps.dig(unit_id, since) if since
+  end
+
+  # Ordered as the periods are, so ends are lifted oldest first.
+  def held_caps(unit_id, capped_by_id)
+    caps = @caps.fetch(unit_id, {})
+    @periods.fetch(unit_id, []).filter_map do |period|
+      cap = caps[period[:since]]
+      [ period[:since], cap ] if cap && cap[:capped_by_id] == capped_by_id && cap[:on] == period[:last]
+    end
+  end
+
+  # Each period's start => the latest cap the retirement wrote for its end,
+  # whether or not the end moved since.
+  def capped_by(unit_id, capped_by_id)
+    @capped.fetch(unit_id, {}).filter_map { |since, caps| [ since, caps[capped_by_id] ] if caps.key?(capped_by_id) }
+           .sort_by(&:first).to_h
+  end
+
+  def lifts?(unit_id, since, cap) = !forgotten? && lift_target(unit_id, since, cap) > cap[:on]
 
   # History marks a membership's end on the day after it, so an end lifted
   # onto the day before a rejoin would overwrite the rejoin's first day.
-  def lift_target(unit_id, cap)
+  def lift_target(unit_id, since, cap)
+    periods = @periods.fetch(unit_id, [])
+    later = periods.drop_while { it[:since] != since }.drop(1)
+    next_since = later.first&.fetch(:since) || @memberships.dig(unit_id, :since)
     bounds = [ cap[:uncapped_on] ]
-    bounds << [ @left_on.to_s, @leaving_ends.dig(unit_id, :last_change) ].max if own_leaving_ends.key?(unit_id)
+    bounds << [ @left_on.to_s, @leaving_ends.dig(unit_id, :last_change) ].max if later.empty? && own_leaving_ends.key?(unit_id)
     bounds << day_before(returned_on) if returned_on && returned_on.iso8601 > cap[:on]
-    bounds << day_before(day_before(@memberships.dig(unit_id, :since))) if @memberships.key?(unit_id)
+    bounds << day_before(day_before(next_since)) if next_since
     bounds.min
   end
 
@@ -883,9 +914,7 @@ class OrgGraph::PersonAggregate
   OrgGraph::MembershipFold::EVENTS.each do |type|
     on(type) do |event|
       held = @memberships[event.data[:unit_id]]
-      from = @memberships[event.data[:from_unit_id]]
       @membership_fold.apply(event)
-      note_closed_end(event, held, from)
       note_leaving_end(event, held)
     end
   end
@@ -905,30 +934,23 @@ class OrgGraph::PersonAggregate
                                             caused_by: event.metadata[:causation_id] }
   end
 
-  # The end a retirement holds back, which the retirement's change back may
-  # lift. Any other change to the end of that unit drops it.
+  # The ends a retirement holds back, one per membership of the unit, which
+  # the retirement's change back may lift. Any other move of that end drops
+  # its cap; a later membership of the unit leaves it, and bounds its lift.
   def note_cap(event)
+    return unless event.is_a?(OrgGraph::Events::MembershipEndMoved)
+
     data = event.data
-    case event
-    when OrgGraph::Events::MembershipMoved then @caps.delete(data[:from_unit_id])
-    when OrgGraph::Events::MembershipEnded then @caps.delete(data[:unit_id])
-    when OrgGraph::Events::MembershipEndMoved
-      @caps.delete(data[:unit_id])
-      return unless data[:capped_by_id]
+    since = @periods.fetch(data[:unit_id], []).find { it[:last] == data[:effective_on].to_s }&.fetch(:since)
+    return unless since
 
-      @caps[data[:unit_id]] = { capped_by_id: data[:capped_by_id], uncapped_on: data[:uncapped_on].to_s,
-                                on: data[:effective_on].to_s, provider: data[:provider], cap_id: event.event_id }
-    end
-  end
+    caps = (@caps[data[:unit_id]] ||= {})
+    caps.delete(since)
+    return unless data[:capped_by_id]
 
-  # When and from whom each unit's latest closed membership last changed, the
-  # day before which its end can't be capped.
-  def note_closed_end(event, held, from)
-    if event.is_a?(OrgGraph::Events::MembershipEnded) && held
-      @closed_ends[event.data[:unit_id]] = { changed_on: held[:changed_on].to_s, provider: held[:provider] }
-    elsif event.is_a?(OrgGraph::Events::MembershipMoved) && from
-      @closed_ends[event.data[:from_unit_id]] = { changed_on: from[:changed_on].to_s, provider: from[:provider] }
-    end
+    caps[since] = { capped_by_id: data[:capped_by_id], uncapped_on: data[:uncapped_on].to_s,
+                    on: data[:effective_on].to_s, provider: data[:provider], cap_id: event.event_id }
+    ((@capped[data[:unit_id]] ||= {})[since] ||= {})[data[:capped_by_id]] = event.event_id
   end
 
   def leaving_end?(event, held)

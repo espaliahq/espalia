@@ -254,10 +254,10 @@ class OrgGraph::ChangeBackHandler
 
   def capped_people(entries) = caps_of(entries).to_set(&:person_id)
 
-  # The people whose end a retirement held back that a change back would leave.
+  # The cap events of the ends a retirement held back that a change back would leave.
   def kept_caps(retirement)
-    caps_of([ retirement ]).map(&:person_id).uniq.reject do |person_id|
-      @repository.load_person(person_id).cap_lifts?(retirement.unit_id, capped_by_id: retirement.event_id)
+    caps_of([ retirement ]).map(&:person_id).uniq.flat_map do |person_id|
+      @repository.load_person(person_id).caps_kept(retirement.unit_id, capped_by_id: retirement.event_id)
     end
   end
 
@@ -750,12 +750,11 @@ class OrgGraph::ChangeBackHandler
   # those a later leaving correction replaced.
   def undo_retirement(entry, options, entries)
     caps = caps_of([ entry ])
-    kept = caps.map(&:person_id).uniq.reject do |person_id|
-      @people.lift_membership_cap(person_id, entry.unit_id, capped_by_id: entry.event_id)
-    end
-    latest = caps.group_by(&:person_id).transform_values(&:last)
-    own, superseded = caps.select { it.cause_id == entry.cause_id }.partition { latest[it.person_id] == it }
-    kept_cap_ids = own.select { kept.include?(it.person_id) }.map(&:event_id)
+    people = caps.map(&:person_id).uniq
+    latest = people.flat_map { @repository.load_person(it).latest_caps(entry.unit_id, capped_by_id: entry.event_id) }
+    kept = people.flat_map { @people.lift_membership_caps(it, entry.unit_id, capped_by_id: entry.event_id) }
+    own, superseded = caps.select { it.cause_id == entry.cause_id }.partition { latest.include?(it.event_id) }
+    kept_cap_ids = own.map(&:event_id) & kept
     @structure.change_retirement_back(entry.unit_id, **structure_back(entry, entries), **options,
                                       ends_kept: kept.size, kept_cap_ids:, superseded_cap_ids: superseded.map(&:event_id))
     kept.size

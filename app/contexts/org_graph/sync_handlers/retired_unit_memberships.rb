@@ -14,10 +14,9 @@
 # RES stamps every event published here with the retirement as its
 # causation_id, so each change carries the retirement as its cause.
 #
-# A membership already closed that ended after the retirement date ends on
-# the retirement date instead, or on its last change if later, and names the
-# retirement, so changing the retirement back can lift it. Only each person's
-# latest period in the unit is capped.
+# Each membership already closed that ended after the retirement date ends
+# on the retirement date instead, or on its last change if later, and names
+# the retirement, so changing the retirement back can lift it.
 #
 # A membership that began or changed after the retirement date closes on the
 # day of that change, since none can close before its last change. The date
