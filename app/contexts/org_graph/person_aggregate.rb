@@ -651,7 +651,7 @@ class OrgGraph::PersonAggregate
   def lift_target(unit_id, cap)
     bounds = [ cap[:uncapped_on] ]
     bounds << [ @left_on.to_s, @leaving_ends.dig(unit_id, :last_change) ].max if own_leaving_ends.key?(unit_id)
-    bounds << day_before(@returned_on) if @returned_on && @returned_on.to_s > cap[:on]
+    bounds << day_before(returned_on) if returned_on && returned_on.iso8601 > cap[:on]
     bounds << day_before(day_before(@memberships.dig(unit_id, :since))) if @memberships.key?(unit_id)
     bounds.min
   end
