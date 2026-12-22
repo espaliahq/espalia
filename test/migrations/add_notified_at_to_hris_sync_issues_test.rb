@@ -9,6 +9,8 @@ class AddNotifiedAtToHrisSyncIssuesTest < ActiveSupport::TestCase
   teardown do
     migrate(:up) unless HrisSyncIssue.connection.column_exists?(:hris_sync_issues, :notified_at)
     HrisSyncIssue.reset_column_information
+    # Moving a column breaks the plans other pooled connections prepared before.
+    HrisSyncIssue.connection_pool.connections.each(&:clear_cache!)
     if @tenant
       Noticed::Notification.where(event: Noticed::Event.where("params->>'tenant_id' = ?", @tenant.id)).delete_all
       Noticed::Event.where("params->>'tenant_id' = ?", @tenant.id).delete_all
