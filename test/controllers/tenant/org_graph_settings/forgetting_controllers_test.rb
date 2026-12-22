@@ -94,7 +94,7 @@ class Tenant::OrgGraphSettings::ForgettingControllersTest < ActionDispatch::Inte
       assert_equal "1", frame.at_css("input[name='confirm_count']")["value"]
     end
 
-    should "say when the one leaver due had their leaving date moved earlier by hand" do
+    should "say when the one leaver due had their leaving date moved earlier in Espalia" do
       ActsAsTenant.with_tenant(@tenant) do
         OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
           .sync_person(@leaver.id, **PROVENANCE, effective_on: "2020-02-01", employment_status: "left", left_on: "2009-01-01")
@@ -103,7 +103,7 @@ class Tenant::OrgGraphSettings::ForgettingControllersTest < ActionDispatch::Inte
       get tenant_org_graph_settings_forgetting_due_path, headers: { "Turbo-Frame" => "org-graph-forgetting-due" }
 
       frame = Nokogiri::HTML5(response.body).at_css("turbo-frame#org-graph-forgetting-due")
-      assert_equal "Their leaving date was moved earlier by hand. Check it before turning this on.",
+      assert_equal "Their leaving date was moved earlier in Espalia. Check it before turning this on.",
                    frame.at_css("#org-graph-forgetting-moved-earlier").text
     end
 

@@ -115,7 +115,7 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
         assert_selector "turbo-frame#org-graph-forgetting-due[complete]", visible: :all
       end
 
-      should "say how many of those due had their leaving date moved earlier by hand" do
+      should "say how many of those due had their leaving date moved earlier in Espalia" do
         ActsAsTenant.with_tenant(@tenant) do
           handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
           { "Lee Leaver" => 2.years.ago.to_date, "Moe Moved" => 6.months.ago.to_date }.each do |name, left_on|
@@ -136,7 +136,7 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
         assert_selector "turbo-frame#org-graph-forgetting-due[complete]", visible: :all
         within("#org-graph-forgetting") do
           assert_text "2 people reach their date today"
-          assert_text "1 of them had their leaving date moved earlier by hand. Check those dates before turning this on."
+          assert_text "1 of them had their leaving date moved earlier in Espalia. Check those dates before turning this on."
           assert_no_text "Moe Moved"
         end
         assert_no_sideways_overflow

@@ -12,7 +12,7 @@ namespace :org_graph do
       puts "[#{tenant.id}] #{report.held_back} held back: they hold the only admin account" if report.held_back.positive?
       puts "[#{tenant.id}] moved leaving dates can't be checked while History is rebuilt" if report.moved_earlier.nil?
       Array(report.moved_earlier).each do |moved|
-        puts "[#{tenant.id}] #{moved[:person_id]} left #{moved[:left_on]}, moved earlier by hand from #{moved[:moved_from]}"
+        puts "[#{tenant.id}] #{moved[:person_id]} left #{moved[:left_on]}, moved earlier in Espalia from #{moved[:moved_from]}"
       end
     end
 

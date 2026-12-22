@@ -9,7 +9,7 @@ class Views::Tenant::OrgGraph::Settings::ForgettingDueFrame < Views::Base
   FRAME_ID = "org-graph-forgetting-due"
 
   # @param count [Integer, nil] leavers due today
-  # @param moved_earlier [Integer, nil] how many of them had their leaving date moved earlier by hand,
+  # @param moved_earlier [Integer, nil] how many of them had their leaving date moved earlier in Espalia,
   #   or nil when that couldn't be checked
   # @param problem [String, nil] why they couldn't be counted
   # @param src [String, nil] the frame's own path, for the placeholder
@@ -54,12 +54,12 @@ class Views::Tenant::OrgGraph::Settings::ForgettingDueFrame < Views::Base
   def moved_earlier
     p(class: "mt-2 text-default", id: "org-graph-forgetting-moved-earlier") do
       if @moved_earlier.nil?
-        "Leaving dates moved earlier by hand can't be checked while the Org Graph's history is rebuilt. " \
+        "Leaving dates moved earlier in Espalia can't be checked while the Org Graph's history is rebuilt. " \
           "Try again in a few minutes before turning this on."
       elsif @count == 1
-        "Their leaving date was moved earlier by hand. Check it before turning this on."
+        "Their leaving date was moved earlier in Espalia. Check it before turning this on."
       else
-        "#{@moved_earlier} of them had their leaving date moved earlier by hand. Check those dates before turning this on."
+        "#{@moved_earlier} of them had their leaving date moved earlier in Espalia. Check those dates before turning this on."
       end
     end
   end
