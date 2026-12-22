@@ -98,16 +98,16 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
     should "refuse a row naming no person, a unit or login, a held date no later than the HRIS's, or another kind" do
       row = { tenant_id: @tenant.id, provider: "hibob", kind: "leaving_date_held", first_seen_on: Date.current, last_seen_on: Date.current,
               person_id: @person.id, hris_left_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1) }
-      [ { person_id: nil }, { unit_id: SecureRandom.uuid_v7 }, { user_id: create(:user).id }, { hris_left_on: nil },
-        { held_left_on: Date.new(2026, 8, 15) } ].each do |change|
-        assert_raises(ActiveRecord::StatementInvalid, change.inspect) do
-          HrisSyncIssue.transaction(requires_new: true) { HrisSyncIssue.insert_all!([ row.merge(change) ]) }
-        end
+      insert = ->(change) { HrisSyncIssue.transaction(requires_new: true) { HrisSyncIssue.insert!(row.merge(id: SecureRandom.uuid_v7, **change)) } }
+      changes = [ { person_id: nil }, { unit_id: SecureRandom.uuid_v7 }, { user_id: create(:user).id }, { hris_left_on: nil },
+                  { held_left_on: Date.new(2026, 8, 15) } ] + %w[unrecorded_person no_admin one_admin].map { { kind: it } }
+
+      changes.each do |change|
+        error = assert_raises(ActiveRecord::CheckViolation, change.inspect) { insert.(change) }
+        assert_match "hris_sync_issues_names_what_its_kind_needs", error.message
       end
-      %w[unrecorded_person no_admin one_admin].each do |kind|
-        assert_raises(ActiveRecord::StatementInvalid, kind) do
-          HrisSyncIssue.transaction(requires_new: true) { HrisSyncIssue.insert_all!([ row.merge(kind:) ]) }
-        end
+      assert_difference -> { HrisSyncIssue.count } do
+        insert.({})
       end
     end
   end
