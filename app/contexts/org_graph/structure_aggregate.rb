@@ -716,6 +716,8 @@ class OrgGraph::StructureAggregate
   # @param withdrawal_id [String, nil] that withdrawal, which the retirement
   #   must name when it names one
   # @param reinstated_by_id [String, nil]
+  # @param returning [Array<String>] units whose retirements come back in the same write,
+  #   so their placements don't date the structure
   # @raise [RuntimeError] naming what stands in the way
   def change_retirement_back(unit_id, changed_back_id:, effective_on:, levels: nil, withdrawal_id: nil, reinstated_by_id: nil,
                              returning: [])
