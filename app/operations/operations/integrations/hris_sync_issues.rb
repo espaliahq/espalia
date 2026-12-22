@@ -37,7 +37,8 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "and who, by id and name, until a sync settles it. last_leavings_confirmation is the latest one a " \
               "sync settled, with its outcome. applied gives the run and the counts it let through. " \
               "attempted gives the runs that began, and says some or all of the leavings may have been " \
-              "written; when a run finished but could not write every leaving, it gives that run and the " \
+              "written; a run that stopped because the confirmation was withdrawn can also give written, " \
+              "the counts it recorded. When a run finished but could not write every leaving, it gives that run and the " \
               "counts it wrote instead. voided says nothing was let through. sync_refused is null unless the sync is off " \
               "for this organisation; then it holds why, and the runbooks that turn it back on, in order. " \
               "Admins only."
@@ -112,11 +113,15 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
     when "attempted"
       return settled_run(confirmation).merge(message: FELL_SHORT) if confirmation.fell_short?
 
-      { runs: confirmation.attempts.map { { run: it["correlation_id"], began_at: Time.zone.parse(it["at"]).utc.iso8601 } },
-        message: ATTEMPTED }
+      { runs: confirmation.attempts.map { attempt_payload(it) }, message: ATTEMPTED }
     else
       { message: VOIDED }
     end
+  end
+
+  def attempt_payload(attempt)
+    run = { run: attempt["correlation_id"], began_at: Time.zone.parse(attempt["at"]).utc.iso8601 }
+    attempt["written"] ? run.merge(written: attempt["written"].symbolize_keys) : run
   end
 
   def settled_run(confirmation)
