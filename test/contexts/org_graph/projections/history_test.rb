@@ -434,7 +434,7 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
                      [ "2026-06-01", "2026-06-10", "employed" ], [ "2026-06-10", nil, "employed" ] ], statuses(@ada)
     end
 
-    should "let a start date recorded under a replaced return leave the return that replaced it in place" do
+    should "move the return that replaced a return by the start date recorded under the one it replaced" do
       record(@ada, started_on: "2025-06-01")
       as_tenant do
         @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
@@ -445,8 +445,39 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
 
       as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-10") }
 
-      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-06-10", "left" ],
-                     [ "2026-06-10", nil, "employed" ] ], statuses(@ada)
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-05-25", "left" ],
+                     [ "2026-05-25", nil, "employed" ] ], statuses(@ada)
+      assert_equal Date.new(2026, 5, 25), as_tenant { OrgGraph::Repository.new.load_person(@ada.id).started_on }
+      assert_folds_as_projected(@ada)
+    end
+
+    should "keep a start date recorded under a return that cancelled a leaving once that return is replaced" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-04-15")
+        OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date("2025-05-01", **ESPALIA, today: "2026-04-15") }
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-04-20")
+      end
+
+      assert_equal "2025-05-01", statuses(@ada).first.first
+      assert_equal [ "employed" ], statuses(@ada).map(&:last).uniq
+      assert_equal Date.new(2025, 5, 1), as_tenant { OrgGraph::Repository.new.load_person(@ada.id).started_on }
+      assert_folds_as_projected(@ada)
+    end
+
+    should "follow the start date recorded under a replaced return over a return that replaced it with an earlier date" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+        OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date("2026-05-25", **ESPALIA, today: "2026-06-01") }
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-05-20")
+      end
+
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-05-25", "left" ],
+                     [ "2026-05-25", nil, "employed" ] ], statuses(@ada)
+      assert_equal Date.new(2026, 5, 25), as_tenant { OrgGraph::Repository.new.load_person(@ada.id).started_on }
       assert_folds_as_projected(@ada)
     end
 
