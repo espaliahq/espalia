@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_21_231217) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_22_041732) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -727,6 +727,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_231217) do
     t.string "field_id"
     t.string "field_label"
     t.jsonb "counts"
+    t.datetime "notified_at"
     t.index ["tenant_id", "kind", "unit_id"], name: "index_hris_sync_issues_on_tenant_id_and_kind_and_unit_id", unique: true
     t.index ["tenant_id", "kind", "user_id"], name: "index_hris_sync_issues_on_tenant_id_and_kind_and_user_id", unique: true, where: "(user_id IS NOT NULL)"
     t.index ["tenant_id", "setting"], name: "index_hris_sync_issues_one_refused_field_per_setting", unique: true, where: "((kind)::text = 'refused_field'::text)"

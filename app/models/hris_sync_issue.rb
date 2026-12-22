@@ -139,11 +139,9 @@ class HrisSyncIssue < ApplicationRecord
 
   # Records the day the tenant came to have a sole admin with others present
   # ({TenantUser.sole_admin}), naming their login, or clears that once it no
-  # longer stands. Only the check whose insert wins the tenant's one_admin
-  # index, or that finds the row naming another login, tells that admin,
-  # after its transaction commits. The row clears when a second admin appears
-  # or no other member is left, so the admin is sent one notice each time it
-  # becomes true. A failed send is reported and not retried.
+  # longer stands. The row clears when a second admin appears or no other
+  # member is left, so the admin is sent one notice each time it becomes true
+  # ({.send_notice}). A send that fails is sent again by the next check.
   #
   # Like {.record_no_admin}, it reads state under the grants lock and never
   # fails a caller inside a tenant.
@@ -160,12 +158,12 @@ class HrisSyncIssue < ApplicationRecord
         issue = create_or_find_by!(kind: "one_admin") do
           it.assign_attributes(provider: "espalia", user_id: sole.user_id, first_seen_on: today, last_seen_on: today)
         end
-        if issue.previously_new_record? || issue.user_id != sole.user_id
-          issue.update!(user_id: sole.user_id, first_seen_on: today, last_seen_on: today) unless issue.previously_new_record?
-          ActiveRecord.after_all_transactions_commit { tell_sole_admin(sole.user_id, issue.tenant_id) }
+        if issue.user_id == sole.user_id
+          issue.update!(last_seen_on: today) unless issue.previously_new_record?
         else
-          issue.update!(last_seen_on: today)
+          issue.update!(user_id: sole.user_id, first_seen_on: today, last_seen_on: today, notified_at: nil)
         end
+        send_notice(issue)
       else
         where(kind: "one_admin").delete_all
       end
@@ -185,18 +183,42 @@ class HrisSyncIssue < ApplicationRecord
   def self.hold_grants = AccountGrants::Repository.new.hold
   private_class_method :hold_grants
 
-  # @param user_id [String, nil] the sole admin's login
-  # @param tenant_id [String]
+  # Sends an issue's notice once, after the caller commits: in its own
+  # transaction, under the row's lock, unless the row is gone, names another
+  # login or has sent it already. The notice and its mark commit together, so
+  # a raise leaves the notice for the next sighting to send. Its delivery job
+  # is queued only after that commits.
+  #
+  # @param issue [HrisSyncIssue] a leavings_held or one_admin issue
   # @return [void]
-  def self.tell_sole_admin(user_id, tenant_id)
-    user = User.find_by(id: user_id) if user_id
-    return unless user
+  def self.send_notice(issue)
+    return if issue.notified_at
 
-    SoleAdminNotifier.with(tenant_id:, tenant_name: Tenant.find(tenant_id).name).deliver(user)
-  rescue => e
-    Rails.error.report(e, handled: true, context: { tenant_id: })
+    id, user_id, tenant_id = issue.id, issue.user_id, issue.tenant_id
+    ActiveRecord.after_all_transactions_commit do
+      ActsAsTenant.without_tenant do
+        transaction do
+          held = lock.find_by(id:, user_id:, notified_at: nil)
+          event = held&.deliver_notice
+          held&.update!(notified_at: Time.current)
+          ActiveRecord.after_all_transactions_commit { Noticed::EventJob.perform_later(event) } if event
+        end
+      end
+    rescue => e
+      Rails.error.report(e, handled: true, context: { tenant_id: })
+    end
   end
-  private_class_method :tell_sole_admin
+  private_class_method :send_notice
+
+  # @return [Noticed::Event, nil] the notice, saved without its delivery job; nil when no one is left to tell
+  def deliver_notice
+    case kind
+    when "leavings_held" then HrisLeavingsHeldNotifier.notify(self, enqueue_job: false)
+    when "one_admin"
+      user = User.find_by(id: user_id) if user_id
+      SoleAdminNotifier.with(tenant_id:, tenant_name: tenant.name).deliver(user, enqueue_job: false) if user
+    end
+  end
 
   # The login_address issues still standing: the login is still linked here to
   # the person the issue names, and its address isn't that person's.
@@ -253,11 +275,8 @@ class HrisSyncIssue < ApplicationRecord
       issue = create_or_find_by!(kind: "leavings_held") do
         it.assign_attributes(provider:, counts:, first_seen_on: today, last_seen_on: today)
       end
-      if issue.previously_new_record?
-        notify_leavings_held(issue)
-      else
-        issue.lock!.update!(provider:, counts:, last_seen_on: today)
-      end
+      issue.lock!.update!(provider:, counts:, last_seen_on: today) unless issue.previously_new_record?
+      send_notice(issue)
       void_unanswering_confirmation(issue)
       issue
     end
@@ -272,20 +291,6 @@ class HrisSyncIssue < ApplicationRecord
     HrisLeavingsConfirmation.void_pending!(counts: HrisLeavingsConfirmation.held_counts(issue.counts))
   end
   private_class_method :void_unanswering_confirmation
-
-  # Tells the admins once the sync has committed. A failed delivery is
-  # reported and never fails the sync that recorded the hold.
-  #
-  # @param issue [HrisSyncIssue]
-  # @return [void]
-  def self.notify_leavings_held(issue)
-    ActiveRecord.after_all_transactions_commit do
-      HrisLeavingsHeldNotifier.notify(issue)
-    rescue => e
-      Rails.error.report(e, handled: true, context: { tenant_id: issue.tenant_id })
-    end
-  end
-  private_class_method :notify_leavings_held
 
   # Clears the current tenant's leavings_held issue, once nothing is held: a
   # sync that writes its leavings, or the HRIS disconnected. A confirmation
