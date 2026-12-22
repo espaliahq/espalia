@@ -90,16 +90,31 @@ class OrgGraph::Projections::History
 
   # A return that follows a return replaces it, as the person aggregate holds,
   # so the latest return of a run is folded where the run's first return
-  # stood. A start date recorded between them applies as it did then.
+  # stood. A start date recorded under a return dates a spell, and applies
+  # while that spell exists: a return that cancels the leaving drops it.
   #
   # @param events [Array<RubyEventStore::Event>] a person's status events, oldest first
   # @return [Array<RubyEventStore::Event>] the events with each run of returns folded as its latest, at its first's place
   def self.standing(events)
-    in_place = events.select { STATUS_CHANGES.include?(it.class) }
-                     .chunk_while { |earlier, later| [ earlier, later ].all?(OrgGraph::Events::PersonReturned) }
-                     .flat_map { |run| run.map.with_index { |event, at| [ event.event_id, (run.last if at.zero?) ] } }.to_h
-    events.filter_map { in_place.fetch(it.event_id, it) }
+    runs = events.select { STATUS_CHANGES.include?(it.class) }
+                 .chunk_while { |earlier, later| [ earlier, later ].all?(OrgGraph::Events::PersonReturned) }
+    in_place = runs.flat_map { |run| run.map.with_index { |event, at| [ event.event_id, (run.last if at.zero?) ] } }.to_h
+    gone = runs.select { it.size > 1 }.flat_map { cancelled_spell_starts(events, it) }
+    events.filter_map { in_place.fetch(it.event_id, it) unless gone.include?(it.event_id) }
   end
+
+  # @return [Array<String>] ids of the start dates recorded within a run of
+  #   returns that dated the spell after a leaving the run's latest return cancels
+  def self.cancelled_spell_starts(events, run)
+    from, to = run.values_at(0, -1).map { |event| events.index(event) }
+    leaving = events.take(from).reverse.find { it.is_a?(OrgGraph::Events::PersonLeft) }
+    left_on = leaving && Date.iso8601(leaving.data[:effective_on].to_s)
+    return [] unless left_on && Date.iso8601(run.last.data[:effective_on].to_s) <= left_on
+
+    events[from..to].select { it.is_a?(OrgGraph::Events::StartDateChanged) && Date.iso8601(it.data[:started_on].to_s) > left_on }
+                    .map(&:event_id)
+  end
+  private_class_method :cancelled_spell_starts
 
   # @param event [RubyEventStore::Event]
   def call(event)
