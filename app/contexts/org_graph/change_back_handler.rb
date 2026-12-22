@@ -174,7 +174,7 @@ class OrgGraph::ChangeBackHandler
         held = lock(rows.call)
         entries = still_due(rows.call.to_a, apart_from:)
         raise "This change is still being written; try again in a moment" unless streams(entries) | capped_people(entries) <= held
-        ensure_reversible!(entries, apart_from:)
+        ensure_reversible!(entries, apart_from:, named_day: effective_on)
         ensure_on_or_after_restorations!(entries, effective_on) if apart_from && effective_on
         build_handlers(cause_id: inverse_cause)
         earlier = OrgUnitActivity.where(changes_back_id: entries.map(&:event_id)).distinct.pluck(:event_id)
@@ -287,7 +287,7 @@ class OrgGraph::ChangeBackHandler
     raise "This person can't move back: they have left, or are already in that unit"
   end
 
-  def ensure_reversible!(entries, apart_from:)
+  def ensure_reversible!(entries, apart_from:, named_day: nil)
     raise "Nothing to change back" if entries.empty?
     if apart_from && entries.any? { changed_back_still?(it) }
       raise "Part of this change has already been changed back; change the rest back one entry at a time"
@@ -327,7 +327,7 @@ class OrgGraph::ChangeBackHandler
       end
       raise redone_earlier_refusal(entry) if apart_from && redone_earlier?(entry)
       raise redone_later_refusal(entry) if apart_from && redone_later_beside?(entry, entries)
-      raise out_of_force_refusal(entry) if apart_from && entry.redone? && entry.out_of_force_again?
+      raise out_of_force_refusal(entry) if apart_from && out_of_force_for?(entry, named_day)
       raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
     end
     passing_over = passed_over(entries, apart_from:)
@@ -599,12 +599,17 @@ class OrgGraph::ChangeBackHandler
       entries.any? { it.event_id != entry.event_id && same_fact?(it, entry) }
   end
 
+  # A named day on or after its last stretch in force undoes that stretch, so only an undated change back is refused.
+  def out_of_force_for?(entry, named_day)
+    entry.redone? && entry.out_of_force_again? && (named_day.nil? || entry.in_force_again_from.nil?)
+  end
+
   def ensure_on_or_after_restorations!(entries, effective_on)
-    restored = entries.select(&:redone?).max_by(&:in_force_from)
-    return unless restored && effective_on.to_date < restored.in_force_from
+    restored = entries.select { it.redone? && it.in_force_again_from }.max_by(&:in_force_again_from)
+    return unless restored && effective_on.to_date < restored.in_force_again_from
 
     raise "A change to #{unit_name(unit_for(restored.unit_id))} is in force again from " \
-          "#{restored.in_force_from.iso8601}, so change this back on that day or later"
+          "#{restored.in_force_again_from.iso8601}, so change this back on that day or later"
   end
 
   def same_fact?(entry, other)

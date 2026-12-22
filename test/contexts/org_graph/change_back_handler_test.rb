@@ -481,6 +481,42 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_raises(RuntimeError, match: "so one change back can't undo it") { change_back_group("request-1") }
     end
 
+    should "change a redone part back on a named day after its last restoration, though it left force between" do
+      rename = renames_in_request
+      change_back(rename, effective_on: "2026-03-01")
+      change_back(inverse_of(rename), effective_on: "2026-04-01")
+
+      assert_raises(RuntimeError, match: "in force again from 2026-04-01, so change this back on that day or later") do
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: "2026-03-15") }
+      end
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: "2026-05-01") }
+      assert_equal "Payments", unit_name(@payments)
+    end
+
+    should "refuse a named day for a redone part whose restoration ended at a later-dated change back" do
+      rename = renames_in_request
+      change_back(rename, effective_on: "2026-03-01")
+      change_back(inverse_of(rename), effective_on: "2026-02-15")
+
+      assert_raises(RuntimeError, match: "so one change back can't undo it") do
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: "2026-02-10") }
+      end
+    end
+
+    should "refuse a named day for a redone part whose second stretch in force has ended" do
+      rename = renames_in_request
+      change_back(rename, effective_on: "2026-03-01")
+      restoration = inverse_of(rename)
+      change_back(restoration, effective_on: "2026-04-01")
+      second = inverse_of(restoration)
+      change_back(second, effective_on: "2026-06-01")
+      change_back(inverse_of(second), effective_on: "2026-05-01")
+
+      assert_raises(RuntimeError, match: "so one change back can't undo it") do
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: "2026-07-01") }
+      end
+    end
+
     should "refuse a named day before a redone part's restoration" do
       rename = renames_in_request
       change_back(rename)

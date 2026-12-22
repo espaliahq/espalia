@@ -146,6 +146,7 @@ class OrgUnitActivity < ApplicationRecord
     found, frontier, restores = [], [ event_id ], true
     while frontier.any?
       rows = self.class.where(changes_back_id: frontier).to_a
+      traced_dates.merge!(rows.to_h { [ it.event_id, it.effective_on ] })
       restores = !restores
       found.concat(rows.select { it.unit_id == unit_id && it.subject == subject }.map { [ it, restores ] })
       frontier = rows.map(&:event_id).uniq
@@ -154,14 +155,17 @@ class OrgUnitActivity < ApplicationRecord
   end
   private :traced_steps
 
+  # History reads a step's target's day from the target itself, whichever unit or fact its row sits on.
+  def traced_dates = @traced_dates ||= { event_id => effective_on }
+  private :traced_dates
+
   # The days its value starts or stops being in force, replaying each step as dated history writes it: a
   # change back on its target's own day withdraws the target, and any other step puts its value on its day.
   def in_force_days
     @in_force_days ||= [ [ self, true ], *traced_steps ].sort_by { it.first.position }.then do |steps|
-      dates = steps.to_h { [ it.first.event_id, it.first.effective_on ] }
       steps.each_with_object([]) do |(step, value), points|
         on = step.effective_on
-        withdrawing = !step.equal?(self) && dates[step.changes_back_id] == on
+        withdrawing = !step.equal?(self) && traced_dates[step.changes_back_id] == on
         points.reject! { it[:id] == step.changes_back_id } if withdrawing
         next if withdrawing && (points.select { it[:on] <= on }.max_by { it[:on] }&.fetch(:value) || false) == value
 
@@ -188,6 +192,15 @@ class OrgUnitActivity < ApplicationRecord
   #
   # @return [Date, nil]
   def in_force_from = in_force_days.find { |_day, in_force| in_force }&.first
+
+  # The first day of the stretch it is still in force for. Nil once that stretch has ended.
+  #
+  # @return [Date, nil]
+  def in_force_again_from
+    return unless in_force_days.last&.last
+
+    in_force_days.each_cons(2).reverse_each.find { |(_, was), (_, now)| now && !was }&.last&.first || in_force_from
+  end
 
   # Out of force again on a day after it first came into force, so one change back can't undo it on every day.
   #
