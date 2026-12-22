@@ -72,12 +72,12 @@ class OrgGraph::Forgetting
   # @!attribute person_ids [Array<String>]
   # @!attribute held_back [Integer] how many are due but hold the only admin account
   # @!attribute skipped [Integer] how many were due but refused while a table rebuilt
-  Report = Data.define(:count, :person_ids, :retention_years, :held_back, :skipped) do
-    def self.of(person_ids, retention_years: nil, held_back: 0, skipped: 0)
-      new(count: person_ids.size, person_ids:, retention_years:, held_back:, skipped:)
+  Report = Data.define(:count, :person_ids, :retention_years, :held_back, :skipped, :moved_earlier) do
+    def self.of(person_ids, retention_years: nil, held_back: 0, skipped: 0, moved_earlier: [])
+      new(count: person_ids.size, person_ids:, retention_years:, held_back:, skipped:, moved_earlier:)
     end
 
-    def initialize(count:, person_ids:, retention_years: nil, held_back: 0, skipped: 0) = super
+    def initialize(count:, person_ids:, retention_years: nil, held_back: 0, skipped: 0, moved_earlier: []) = super
   end
 
   # Notification params that copy a person's name by value, each beside the
@@ -188,16 +188,23 @@ class OrgGraph::Forgetting
 
   # Who {#forget_due} would forget today, after the same HRIS check. The
   # period is read once, before the HRIS is asked, and reported with them.
-  # It takes them in the same order, so it holds back the same admins.
+  # It takes them in the same order, so it holds back the same admins. With
+  # `moved_earlier: true`, those whose leaving date was last moved earlier in
+  # Espalia are listed with the date it was moved from, since the move may be
+  # what made them due.
   #
   # @param on [Date]
-  # @return [Report] with the retention_years that chose them
+  # @param moved_earlier [Boolean] whether to read History for moved leaving dates
+  # @return [Report] with the retention_years that chose them, and moved_earlier
+  #   as `{ person_id:, left_on:, moved_from: }`, in the order they would go, or
+  #   nil while History is rebuilt
   # @raise [Hris::Hibob::Errors::Error] and the like, when the HRIS can't be reached
-  def dry_run(on: self.class.run_on(@tenant))
+  def dry_run(on: self.class.run_on(@tenant), moved_earlier: false)
     years = TenantRetentionSetting.period(@tenant)
     due = within_tenant { OrgLeaver.due_to_be_forgotten(@tenant, on:, retention_years: years) }
     forgotten, held_back = without_the_last_admin(candidate_ids(due))
-    Report.of(forgotten, retention_years: years, held_back:)
+    Report.of(forgotten, retention_years: years, held_back:,
+                         moved_earlier: moved_earlier ? moved_earlier_among(forgotten) : [])
   end
 
   # Forgets every leaver whose retention period has ended and whom the HRIS
@@ -267,6 +274,20 @@ class OrgGraph::Forgetting
 
   def candidates(on)
     candidate_ids(within_tenant { OrgLeaver.due_to_be_forgotten(@tenant, on:) })
+  end
+
+  # A History rebuild leaves the count standing, so nil says the moved dates
+  # couldn't be checked rather than that none was moved.
+  def moved_earlier_among(person_ids)
+    within_tenant do
+      moved = OrgLeaver.moved_earlier(person_ids)
+      left_on = OrgLeaver.where(person_id: moved.keys).pluck(:person_id, :left_on).to_h
+      person_ids.filter_map do |person_id|
+        { person_id:, left_on: left_on[person_id], moved_from: moved[person_id] } if moved.key?(person_id)
+      end
+    end
+  rescue ProjectionVersion::Rebuilding
+    nil
   end
 
   # A rehire whose start is still ahead has no `PersonReturned` yet, so they
