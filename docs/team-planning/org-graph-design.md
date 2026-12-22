@@ -464,7 +464,8 @@ It is refused:
 - for a unit whose type an HRIS has supplied on any day since its retirement, even one handed
   back since, or whose type was removed on any day since, or whose parent's structure no longer
   holds its type;
-- for a parent that gave up its structure with a unit retired beneath it in the same change;
+- for a parent that gave up its structure over a unit another request retired the same day, or over
+  one retired with it that has changed since;
 - while the parent is still retired. The refusal says how it went: through a succession,
   or by an HRIS, either of which means it can't come back; or directly;
 - while a unit the request moved would go back beneath a parent retired apart from it since, named;
@@ -488,10 +489,11 @@ with the whole change, as does a unit moved out from under it.
 A change the request made to another unit, such as a rename in the same plan, can be changed
 back alone, unless the request also declared or withdrew another unit's structure, or moved a
 unit between structures. With the whole change, each of those goes back as it would alone,
-newest first after the retirement, and needs the same rights. A request that also declared or
-withdrew another structure, or moved a unit between structures, is refused whole. One already
-changed back alone is passed over, unless that change back was itself changed back since. One
-that can't be changed back refuses the whole change, named.
+newest first after the retirement, and needs the same rights. The whole change is refused when
+the request changed another structure's types, or when a type change a structure made can't
+come back: one a later change has replaced, or one on a unit that has since left the structure,
+named. One already changed back alone is passed over, unless that change back was itself
+changed back since. One that can't be changed back refuses the whole change, named.
 
 The change back runs through `org_graph_change_back_group` with the retirement's cause. On
 the web, the whole-change button on another unit's activity brings it back when the same
