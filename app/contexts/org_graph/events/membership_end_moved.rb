@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 # The last day of a membership that already ended moves to another day, as
-# when the leaving that ended it is corrected. The membership stays ended.
+# when the leaving that ended it is corrected or its unit retires before it.
+# The membership stays ended.
 #
 # Like every Org Graph event, it holds identity by reference only: no name,
 # email or external id.
@@ -15,6 +16,9 @@
 #   @option data [String] :was_on ISO date of the last day it moves from
 #   @option data [String, nil] :plan_id the plan it was applied from
 #   @option data [String, nil] :plan_change_id the plan change it was applied from
+#   @option data [String, nil] :capped_by_id the UnitRetired event that holds the end back, when it does
+#   @option data [String, nil] :uncapped_on ISO date the end would stand on without that retirement
+#   @option data [String, nil] :changed_back_id the capped end this lifts, when changing the retirement back
 #
 class OrgGraph::Events::MembershipEndMoved < RubyEventStore::Event
 end

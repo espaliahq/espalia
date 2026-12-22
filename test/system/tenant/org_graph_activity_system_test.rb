@@ -122,6 +122,18 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       within("#unit-#{@org[:payments]}") { assert_text "Ada Quill" }
     end
 
+    should "say how many last days a retirement's change back will leave, then that it left them" do
+      ada_kept_back
+      sign_in_as(@admin_user)
+      visit tenant_org_retired_unit_path(@org[:payments])
+
+      within(SIDEBAR) { assert_text "1 person's last day will stay where it is." }
+      screenshot("ends_kept_preview")
+
+      click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"), expect_text: "Changed back.")
+      within(SIDEBAR) { assert_text "Brought the unit back, leaving 1 person's last day where it was" }
+    end
+
     should "open a retired top-level unit's activity from under the tree (#874)" do
       retire_legacy_ops
       sign_in_as(@admin_user)
@@ -318,6 +330,17 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_selector "#org-graph-unit", text: "Payments"
     end
 
+    should "say how many last days a retirement's change back will leave, with no sideways scroll" do
+      ada_kept_back
+      sign_in_as(@admin_user)
+      visit tenant_org_retired_unit_path(@org[:payments])
+      toggle_activity_panel
+
+      assert_selector SIDEBAR, visible: true, text: "1 person's last day will stay where it is."
+      screenshot("ends_kept_preview_phone")
+      assert_no_sideways_overflow
+    end
+
     should "show a unit brought back, and say so in the panel, with no sideways scroll" do
       retire_payments
       change_payments_back
@@ -422,6 +445,20 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
   end
 
   # Brought back through the handler MCP uses, so a test can start with the unit already back.
+  # Ada leaves Payments before it retires; her leaving moves past the
+  # retirement, which holds her last day back, then before it again.
+  def ada_kept_back
+    ActsAsTenant.with_tenant(@tenant) do
+      people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      people.set_membership(@org[:ada].id, @org[:payments], provider: "espalia", effective_on: "2026-02-01", allocation: 0.5)
+      people.leave(@org[:ada].id, provider: "espalia", effective_on: "2026-02-15")
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: "retire-payments")
+                                       .retire_unit(@org[:payments], effective_on: "2026-03-01")
+      people.leave(@org[:ada].id, provider: "espalia", effective_on: "2026-03-20")
+      people.leave(@org[:ada].id, provider: "espalia", effective_on: "2026-02-20")
+    end
+  end
+
   def change_payments_back
     ActsAsTenant.with_tenant(@tenant) do
       admin = TenantUser.find_by!(user: @admin_user)

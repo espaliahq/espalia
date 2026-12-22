@@ -84,11 +84,14 @@ class OrgGraph::CommandHandler
   #   the person's row came from; kept only when they are first recorded
   # @param withheld [Array<String>] fact kinds, such as "site", the provider read only part of
   # @param facts [Hash] keywords accepted by {OrgGraph::PersonAggregate#apply_facts}
+  # @yieldparam held_left_on [Date, nil] once the events are stored, the later
+  #   leaving date the stream holds in place of `left_on`, if a return held it
   # @return [Integer] how many events were written
   def sync_person(person_id, provider:, effective_on:, employment_status:, started_on: nil, left_on: nil, left_on_source: nil, withheld: [], **facts)
     plan, facts = OrgGraph::PlanReference.extract(facts)
     authorize_structure!
     written = 0
+    held_left_on = nil
     with_facts(person_id, plan, provider, :employment_status) do |person|
       person.check_facts!(facts)
       if person.recorded?
@@ -96,6 +99,7 @@ class OrgGraph::CommandHandler
         person.change_start_date(started_on, provider:, today: effective_on, reported_status: employment_status) unless was_left
         left_on = nil if !person.left_before_held_start? && leaves_before_start?(left_on, person.started_on)
         person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:)
+        held_left_on = person.leaving_held_from(left_on, today: effective_on)
         unless person.left?
           facts = facts.reject { |key, _| withheld.include?(OrgGraph::PersonAggregate::FACT_KINDS[key]) }
           ensure_provides!(person_id, provider, *facts.keys)
@@ -114,6 +118,7 @@ class OrgGraph::CommandHandler
       end
       written = person.unpublished_events.count
     end
+    yield held_left_on if block_given?
     written
   end
 
@@ -355,8 +360,42 @@ class OrgGraph::CommandHandler
       with_actor_reread { authorize_structure! }
       person.end_memberships(effective_on:)
       later = person.leaving_ends_moving_later(effective_on:)
-      person.move_leaving_ends(effective_on:, retired_on: later.empty? ? {} : retirements_under_lock(later))
+      person.move_leaving_ends(effective_on:, retirements: later.empty? ? {} : retirements_under_lock(later))
     end
+  end
+
+  # Brings a closed membership's end back to its unit's retirement, as the
+  # system does when the unit retires. See
+  # {OrgGraph::PersonAggregate#cap_membership_end}.
+  #
+  # @param person_id [String]
+  # @param unit_id [String]
+  # @param on [Date, String] the retirement date
+  # @param capped_by_id [String] the retirement's event id
+  def cap_membership_end(person_id, unit_id, on:, capped_by_id:, **plan)
+    authorize_structure!
+    with_person(person_id, OrgGraph::PlanReference.new(**plan)) do |person|
+      with_actor_reread { authorize_structure! }
+      person.cap_membership_end(unit_id, on:, capped_by_id:)
+    end
+  end
+
+  # Lifts an end a retirement capped, as changing the retirement back does.
+  # Whoever may change the membership may lift it. See
+  # {OrgGraph::PersonAggregate#lift_membership_cap}.
+  #
+  # @param person_id [String]
+  # @param unit_id [String]
+  # @param capped_by_id [String] the retirement's event id
+  # @return [Boolean] whether the end moved
+  def lift_membership_cap(person_id, unit_id, capped_by_id:)
+    authorize_membership!(person_id, unit_id)
+    lifted = false
+    with_person(person_id, nil) do |person|
+      with_actor_reread { authorize_membership!(person_id, unit_id) }
+      lifted = person.lift_membership_cap(unit_id, capped_by_id:)
+    end
+    lifted
   end
 
   # Moves a person's membership to a live unit, keeping its terms.
@@ -577,7 +616,11 @@ class OrgGraph::CommandHandler
   def retirements_under_lock(unit_ids)
     ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME) do
       ActiveRecord::Base.uncached do
-        unit_ids.to_h { |unit_id| [ unit_id, (find_unit(unit_id) or raise "Unit not found").retired_on ] }
+        structure = @repository.load_structure
+        unit_ids.to_h do |unit_id|
+          retired_on = (find_unit(unit_id) or raise "Unit not found").retired_on
+          [ unit_id, retired_on && { on: retired_on, event_id: structure.retirement_id(unit_id) } ]
+        end
       end
     end
   end
