@@ -152,20 +152,6 @@ class OrgUnitActivity < ApplicationRecord
     end
   end
 
-  # Every change that put this entry back in force after a change back, on any branch.
-  #
-  # @return [Array<OrgUnitActivity>]
-  def restorations
-    @restorations ||= [].tap do |found|
-      frontier, depth = [ event_id ], 0
-      while frontier.any?
-        rows = self.class.where(changes_back_id: frontier).to_a
-        found.concat(rows) if (depth += 1).even?
-        frontier = rows.map(&:event_id).uniq
-      end
-    end
-  end
-
   # The event ids of every change back traced to these events, however many steps on.
   #
   # @param event_ids [Array<String>]

@@ -158,7 +158,7 @@ class OrgGraph::ChangeBackHandler
         build_handlers(cause_id: inverse_cause)
         earlier = OrgUnitActivity.where(changes_back_id: entries.map(&:event_id)).distinct.pluck(:event_id)
         inverted(entries).each do |entry|
-          options = { effective_on: (effective_on || inverse_on(entry, entries, apart_from:)).to_s, changed_back_id: entry.event_id }
+          options = { effective_on: (effective_on || inverse_on(entry, apart_from:)).to_s, changed_back_id: entry.event_id }
           next undo_retirement(entry, options, entries) if entry.event_type == "UnitRetired"
           next undo_structure(entry, options, structure_kinds(entry, entries)) if entry.subject == "structure"
           next undo_move_across(entry, options, entries) if across?(entry)
@@ -265,6 +265,7 @@ class OrgGraph::ChangeBackHandler
       raise "#{part_name(entry)} can't be changed back" unless withdrawn.include?(entry) || entry.reversible?
       raise "This change has already been changed back" if entry.changed_back? && !(apart_from && entry.redone?)
       raise redone_earlier_refusal(entry) if apart_from && redone_earlier?(entry)
+      raise redone_later_refusal(entry) if apart_from && redone_later_beside?(entry, entries)
       raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
     end
     passing_over = passed_over(entries, apart_from:)
@@ -340,7 +341,7 @@ class OrgGraph::ChangeBackHandler
     structures = reshaped.select { it.subject == "structure" }
     reshaped.uniq(&:event_id).each do |entry|
       failing = structures.find { reshaped_by?(entry, it, trial, entries) }
-      options = { effective_on: inverse_on(entry, entries, apart_from:).to_s, changed_back_id: entry.event_id }
+      options = { effective_on: inverse_on(entry, apart_from:).to_s, changed_back_id: entry.event_id }
       next trial_structure_back(trial, entry, options, structure_kinds(entry, entries)) if entry.subject == "structure"
       next trial.move_unit(entry.unit_id, entry.before["parent_id"], **options) if entry.event_type == "UnitMoved"
 
@@ -519,20 +520,35 @@ class OrgGraph::ChangeBackHandler
 
   def changed_back_still?(entry) = entry.changed_back? && !entry.redone?
 
-  # Every inverse on one fact takes effect once the fact's latest restoring change has, so none outlasts them.
-  def inverse_on(entry, entries, apart_from:)
-    return entry.effective_on unless apart_from
+  # A redone part's inverse takes effect once its restoration has, so the restoration doesn't outlast it.
+  def inverse_on(entry, apart_from:)
+    return entry.effective_on unless apart_from && entry.redone?
 
-    same_fact = entries.select { it.unit_id == entry.unit_id && it.subject == entry.subject }
-    [ entry.effective_on, *same_fact.flat_map(&:restorations).map(&:effective_on) ].max
+    [ entry.effective_on, entry.change_backs.last.effective_on ].max
   end
 
-  # A restoring change dated before the part would leave the fact reading the part's value up to the part's own day.
-  def redone_earlier?(entry) = entry.redone? && entry.restorations.any? { it.effective_on < entry.effective_on }
+  # Restored from a day before the part, the fact would read the part's value up to the part's own day.
+  def redone_earlier?(entry) = entry.redone? && entry.change_backs.last.effective_on < entry.effective_on
+
+  # Restored from a later day, its inverse moves to that day, which would leave another part's value
+  # on the same fact in force between the two.
+  def redone_later_beside?(entry, entries)
+    entry.redone? && entry.change_backs.last.effective_on > entry.effective_on &&
+      entries.any? { it.event_id != entry.event_id && same_fact?(it, entry) }
+  end
+
+  def same_fact?(entry, other)
+    entry.subject == other.subject && [ entry.unit_id, entry.other_unit_id ].compact.intersect?([ other.unit_id, other.other_unit_id ].compact)
+  end
 
   def redone_earlier_refusal(entry)
     "A change to #{unit_name(unit_for(entry.unit_id))} was changed back, then restored from a day before it; " \
       "change that back first"
+  end
+
+  def redone_later_refusal(entry)
+    "A change to #{unit_name(unit_for(entry.unit_id))} was changed back, then restored from a later day, and " \
+      "another part of this change made the same change; change that back first"
   end
 
   def trial_structure_back(trial, entry, options, kinds)
