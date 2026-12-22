@@ -259,6 +259,9 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
                    [ @ledger, @squad, @squad, @today + 3 ], [ @till, @pod, @pod, @today + 3 ] ],
                  written.drop(1).map { [ it.data[:unit_id], it.data[:previous_level_id], it.data[:level_id], Date.iso8601(it.data[:effective_on]) ] }
     assert_empty as_tenant { OrgUnitActivity.where(cause_id: cause, changed_back_by_id: nil) }
+    described = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@ledger), actor: admin_context).items.flat_map(&:parts).map(&:description) }
+    assert_includes described, "Changed its type from Group to Squad"
+    assert_includes described, "Kept its type, Squad"
   end
 
   should "refuse to change the move back once a unit it moved has left, naming it, writing nothing" do

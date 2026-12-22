@@ -279,7 +279,7 @@ class OrgGraph::ActivityFeed
     when "UnitCreated" then "Created the unit"
     when "UnitRenamed" then "Renamed it from #{entry.before['name']} to #{entry.after['name']}"
     when "UnitMoved" then "Moved the unit #{parent_phrase(entry.after['parent_id'])}"
-    when "UnitKindChanged" then "Changed its type from #{kind_name(entry.before['level_id'])} to #{kind_name(entry.after['level_id'])}"
+    when "UnitKindChanged" then kind_change(entry.before["level_id"], entry.after["level_id"])
     when "UnitOwnerAdded" then "Made #{person} an owner"
     when "UnitOwnerRemoved" then "Removed #{person} as an owner"
     when "UnitRetired" then "Retired the unit"
@@ -417,6 +417,11 @@ class OrgGraph::ActivityFeed
   end
 
   def line_item(parts, refusal) = Item.new(group: LineGroup.new(parts.map(&:entry)), parts:, refusal:, unit_count: 1)
+
+  # Changing back a move held across a withdrawal can write a unit's type again on a day it already held it.
+  def kind_change(before, after)
+    before == after ? "Kept its type, #{kind_name(after)}" : "Changed its type from #{kind_name(before)} to #{kind_name(after)}"
+  end
 
   def kind_name(level_id) = (@kind_names ||= OrgFactPeriod.kind_names).fetch(level_id, "a type since removed")
 
