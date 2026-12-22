@@ -113,7 +113,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       within("#unit-#{@org[:checkout]}") { assert_text "Cyril Moss" }
     end
 
-    should "refuse to change a group back while a restored part was in force twice" do
+    should "refuse to change a group back once a restored part went out of force again" do
       restore_cyrils_move(change_back_on: "2026-03-01", restore_on: "2026-04-01")
       sign_in_as(@admin_user)
       visit tenant_org_graph_path(unit: @org[:platform])

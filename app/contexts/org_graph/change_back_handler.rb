@@ -325,9 +325,9 @@ class OrgGraph::ChangeBackHandler
       if entry.changed_back? && !(apart_from && entry.redone?)
         raise entry.redone? ? "This was restored after its change back; change that restoration back instead" : "This change has already been changed back"
       end
-      raise in_force_twice_refusal(entry) if apart_from && entry.redone? && entry.in_force_twice?
       raise redone_earlier_refusal(entry) if apart_from && redone_earlier?(entry)
       raise redone_later_refusal(entry) if apart_from && redone_later_beside?(entry, entries)
+      raise out_of_force_refusal(entry) if apart_from && entry.redone? && entry.out_of_force_again?
       raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
     end
     passing_over = passed_over(entries, apart_from:)
@@ -611,9 +611,9 @@ class OrgGraph::ChangeBackHandler
     entry.subject == other.subject && [ entry.unit_id, entry.other_unit_id ].compact.intersect?([ other.unit_id, other.other_unit_id ].compact)
   end
 
-  def in_force_twice_refusal(entry)
-    "A change to #{unit_name(unit_for(entry.unit_id))} was changed back and restored on other days, so it has been " \
-      "in force twice; change its restoration back first"
+  def out_of_force_refusal(entry)
+    "A change to #{unit_name(unit_for(entry.unit_id))} was changed back and restored on other days, so one change " \
+      "back can't undo it; change its restoration back first"
   end
 
   def redone_earlier_refusal(entry)

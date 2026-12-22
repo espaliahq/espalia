@@ -466,11 +466,19 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       change_back(rename, effective_on: "2026-03-01")
       change_back(inverse_of(rename), effective_on: "2026-04-01")
 
-      assert_raises(RuntimeError, match: "A change to Billing was changed back and restored on other days, so it has " \
-                                         "been in force twice; change its restoration back first") do
+      assert_raises(RuntimeError, match: "A change to Billing was changed back and restored on other days, so one " \
+                                         "change back can't undo it; change its restoration back first") do
         change_back_group("request-1")
       end
       assert_equal "Billing", unit_name(@payments)
+    end
+
+    should "refuse a redone part whose restoration ends at a later-dated change back" do
+      rename = renames_in_request
+      change_back(rename, effective_on: "2026-03-01")
+      change_back(inverse_of(rename), effective_on: "2026-02-15")
+
+      assert_raises(RuntimeError, match: "so one change back can't undo it") { change_back_group("request-1") }
     end
 
     should "refuse a named day before a redone part's restoration" do

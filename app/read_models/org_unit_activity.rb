@@ -154,11 +154,20 @@ class OrgUnitActivity < ApplicationRecord
   end
   private :traced_steps
 
+  # The days its value starts or stops being in force, replaying each step as dated history writes it: a
+  # change back on its target's own day withdraws the target, and any other step puts its value on its day.
   def in_force_days
-    @in_force_days ||= [ [ self, true ], *traced_steps ].then do |steps|
-      steps.map { it.first.effective_on }.uniq.sort.map do |day|
-        [ day, steps.select { it.first.effective_on <= day }.max_by { it.first.position }.last ]
-      end
+    @in_force_days ||= [ [ self, true ], *traced_steps ].sort_by { it.first.position }.then do |steps|
+      dates = steps.to_h { [ it.first.event_id, it.first.effective_on ] }
+      steps.each_with_object([]) do |(step, value), points|
+        on = step.effective_on
+        withdrawing = !step.equal?(self) && dates[step.changes_back_id] == on
+        points.reject! { it[:id] == step.changes_back_id } if withdrawing
+        next if withdrawing && (points.select { it[:on] <= on }.max_by { it[:on] }&.fetch(:value) || false) == value
+
+        points.reject! { it[:on] == on }
+        points << { on:, value:, id: step.event_id }
+      end.sort_by { it[:on] }.map { [ it[:on], it[:value] ] }
     end
   end
   private :in_force_days
@@ -174,16 +183,16 @@ class OrgUnitActivity < ApplicationRecord
     end
   end
 
-  # The first day this entry's value is in force, as its change backs and their own leave it: on each day
-  # the latest learned of them dated by then decides. Nil once nothing leaves it in force.
+  # The first day this entry's value is in force, as its change backs and their own leave it. Nil once
+  # nothing leaves it in force.
   #
   # @return [Date, nil]
   def in_force_from = in_force_days.find { |_day, in_force| in_force }&.first
 
-  # Out of force again on some day after it first came back, so one change back can't remove it from every day.
+  # Out of force again on a day after it first came into force, so one change back can't undo it on every day.
   #
   # @return [Boolean]
-  def in_force_twice? = in_force_days.map(&:last).drop_while(&:!).include?(false)
+  def out_of_force_again? = in_force_days.map(&:last).drop_while(&:!).include?(false)
 
   # The event ids of every change back traced to these events, however many steps on.
   #
