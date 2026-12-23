@@ -50,19 +50,21 @@ class OrgGraph::ActivityFeed
   # @!attribute parts [Array<Part>] newest first
   # @!attribute refusal [String, nil] why the whole group can't be changed back
   # @!attribute unit_count [Integer] the units its cause touched, this one among them
-  Item = Data.define(:group, :parts, :refusal, :unit_count) do
+  # @!attribute ends_kept [Integer] the ends its retirement held back that changing it back would leave
+  Item = Data.define(:group, :parts, :refusal, :unit_count, :ends_kept) do
     # @return [Boolean]
     def changeable? = refusal.nil?
 
     # A unit's own structure changes back whole, even when it retyped no unit,
     # and so does a retirement, with the structure it withdrew and the
-    # memberships it ended.
+    # memberships it ended, and a change restored after its change back.
     #
     # @param parts [Array<Part>] the group's parts on this unit's page
     # @param unit_count [Integer] the units its cause touched
     # @return [Boolean]
     def self.whole_cause?(parts, unit_count)
-      parts.many? || unit_count > 1 || parts.first.entry.subject == "structure" || parts.first.entry.event_type == "UnitRetired"
+      entry = parts.first.entry
+      parts.many? || unit_count > 1 || entry.subject == "structure" || entry.event_type == "UnitRetired" || entry.redone?
     end
 
     # @return [Boolean] whether changing it back goes through its whole cause
@@ -78,7 +80,11 @@ class OrgGraph::ActivityFeed
   #   supplied it; nil on a reporting-line change for a reader shown only that
   #   who may change the structure changed
   # @!attribute refusal [String, nil]
-  Part = Data.define(:entry, :description, :by, :refusal) do
+  # @!attribute end_kept [Boolean] whether it is an end a retirement held back
+  #   that stayed when the retirement was changed back
+  Part = Data.define(:entry, :description, :by, :refusal, :end_kept) do
+    def initialize(end_kept: false, **) = super
+
     # @return [Boolean]
     def changeable? = refusal.nil?
   end
@@ -110,6 +116,12 @@ class OrgGraph::ActivityFeed
     # @return [String]
     def summary = "a reporting line changed"
   end
+
+  # Whose last day a retirement's change back leaves, as a count.
+  #
+  # @param count [Integer]
+  # @return [String] such as "2 people's last day"
+  def self.last_days(count) = count == 1 ? "1 person's last day" : "#{count} people's last day"
 
   # Why a reporting-line change can't be changed back.
   #
@@ -257,33 +269,52 @@ class OrgGraph::ActivityFeed
   end
 
   def item(group, unit_counts)
+    kept = kept_ends(group)
     parts = group.parts.map do |entry|
-      Part.new(entry:, description: describe(entry), by: self.class.by(entry), refusal: refusal(entry))
+      end_kept = kept.include?(entry.event_id)
+      Part.new(entry:, description: describe(entry, end_kept:), by: self.class.by(entry), refusal: refusal(entry), end_kept:)
     end
     unit_count = unit_counts.fetch(group.cause_id, 1)
-    refusal = Item.whole_cause?(parts, unit_count) ? group_refusal(group.cause_id) : parts.first.refusal
-    Item.new(group:, parts:, refusal:, unit_count:)
+    whole = Item.whole_cause?(parts, unit_count)
+    refusal = whole ? group_refusal(group.cause_id) : parts.first.refusal
+    Item.new(group:, parts:, refusal:, unit_count:, ends_kept: ends_kept(group, whole && refusal.nil?))
+  end
+
+  def ends_kept(group, changeable)
+    return 0 unless changeable && !group.changed_back?
+
+    @change_back.ends_kept(group.cause_id)
+  end
+
+  # The ends in the group a retirement held back that stayed when it was changed back, which that marks.
+  def kept_ends(group)
+    moved = group.parts.select { it.event_type == "MembershipEndMoved" && it.changed_back? }
+    return Set.new if moved.empty?
+
+    kept = OrgUnitActivity.where(event_id: moved.map(&:changed_back_by_id), event_type: "UnitReinstated")
+                          .flat_map { it.after&.fetch("kept_cap_ids", nil) || [] }
+    moved.map(&:event_id).to_set & kept
   end
 
   def refusal(entry) = change_back? ? @change_back.refusal(entry) : READER_REFUSAL
 
   def group_refusal(cause_id) = change_back? ? @change_back.group_refusal(cause_id) : READER_REFUSAL
 
-  def describe(entry)
+  def describe(entry, end_kept: false)
     person = entry.person&.name || (entry.person_id || !entry.grant? ? Person::FORMER_MEMBER : NO_PERSON)
     case entry.event_type
     when "MembershipSet" then entry.before ? "Changed #{person}'s terms" : "Added #{person}"
     when "MembershipEnded" then "Removed #{person}"
-    when "MembershipEndMoved" then "Moved #{person}'s last day to #{entry.effective_on.strftime('%-d %b %Y')}"
+    when "MembershipEndMoved" then end_moved(entry, person, end_kept)
     when "MembershipMoved" then moved(entry, person)
     when "UnitCreated" then "Created the unit"
     when "UnitRenamed" then "Renamed it from #{entry.before['name']} to #{entry.after['name']}"
     when "UnitMoved" then "Moved the unit #{parent_phrase(entry.after['parent_id'])}"
-    when "UnitKindChanged" then "Changed its type from #{kind_name(entry.before['level_id'])} to #{kind_name(entry.after['level_id'])}"
+    when "UnitKindChanged" then kind_change(entry.before["level_id"], entry.after["level_id"])
     when "UnitOwnerAdded" then "Made #{person} an owner"
     when "UnitOwnerRemoved" then "Removed #{person} as an owner"
     when "UnitRetired" then "Retired the unit"
-    when "UnitReinstated" then "Brought the unit back"
+    when "UnitReinstated" then reinstated(entry)
     when "TaxonomyDefined" then structure_change(entry)
     when "OrgGraphEditorAdded" then editor_added(entry, person)
     when "OrgGraphEditorRemoved" then "#{person} is no longer an Org Graph editor".upcase_first
@@ -305,6 +336,16 @@ class OrgGraph::ActivityFeed
     return "Withdrew its structure of #{before}" unless after
 
     "Changed its structure's unit types from #{before} to #{after}"
+  end
+
+  def end_moved(entry, person, kept)
+    moved = "Moved #{person}'s last day to #{entry.effective_on.strftime('%-d %b %Y')}"
+    kept ? "#{moved}, where it stayed when the unit came back" : moved
+  end
+
+  def reinstated(entry)
+    kept = entry.after&.fetch("ends_kept", nil)
+    kept ? "Brought the unit back, leaving #{self.class.last_days(kept)} where it was" : "Brought the unit back"
   end
 
   def moved(entry, person)
@@ -416,7 +457,12 @@ class OrgGraph::ActivityFeed
     change.person_id == owner_id ? "former-own" : "former"
   end
 
-  def line_item(parts, refusal) = Item.new(group: LineGroup.new(parts.map(&:entry)), parts:, refusal:, unit_count: 1)
+  def line_item(parts, refusal) = Item.new(group: LineGroup.new(parts.map(&:entry)), parts:, refusal:, unit_count: 1, ends_kept: 0)
+
+  # Changing back a move held across a withdrawal can write a unit's type again on a day it already held it.
+  def kind_change(before, after)
+    before == after ? "Kept its type, #{kind_name(after)}" : "Changed its type from #{kind_name(before)} to #{kind_name(after)}"
+  end
 
   def kind_name(level_id) = (@kind_names ||= OrgFactPeriod.kind_names).fetch(level_id, "a type since removed")
 

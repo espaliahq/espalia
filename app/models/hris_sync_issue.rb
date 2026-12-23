@@ -36,6 +36,13 @@
 #   leaves it out of what it asks the HRIS for ({Hris::StoredFieldCheck}). It
 #   names the setting, the field's id and its label, never a value, and stands
 #   until a sync that reads the field list no longer refuses it.
+# - +leaving_date_held+: the HRIS dates a person's leaving before their
+#   latest return, so the sync holds a later one
+#   ({OrgGraph::PersonAggregate#leaving_held_from}). It names the person by
+#   id, the date the HRIS sent and the date the Org Graph holds, one row per
+#   person. It stands until a sync that returns the person finds the two
+#   agree, through syncs that stop returning them, and goes when they are
+#   forgotten or the HRIS is disconnected.
 # Nothing projects these rows.
 #
 class HrisSyncIssue < ApplicationRecord
@@ -43,7 +50,7 @@ class HrisSyncIssue < ApplicationRecord
 
   belongs_to :tenant
 
-  KINDS = %w[in_structure leavings_held login_address no_admin one_admin unrecorded_person refused_field].freeze
+  KINDS = %w[in_structure leavings_held login_address no_admin one_admin unrecorded_person refused_field leaving_date_held].freeze
 
   # What a leavings_held issue counts. Of the people held, it keeps only these
   # and a digest no reader returns ({#held_people_digest}).
@@ -61,6 +68,9 @@ class HrisSyncIssue < ApplicationRecord
   # A refused_field issue with what its setting is called.
   RefusedRow = Data.define(:issue, :setting_name)
 
+  # A leaving_date_held issue with the person it names.
+  HeldLeavingRow = Data.define(:issue, :person)
+
   # @param scope [ActiveRecord::Relation] the in_structure issues to show
   # @return [Array<Row>] oldest first, each with its units, any of which may
   #   be nil once the unit is gone
@@ -77,6 +87,7 @@ class HrisSyncIssue < ApplicationRecord
   validates :person_id, presence: true, if: -> { kind == "unrecorded_person" }
   validates :counts, presence: true, if: -> { kind == "leavings_held" }
   validates :setting, :field_id, presence: true, if: -> { kind == "refused_field" }
+  validates :person_id, :hris_left_on, :held_left_on, presence: true, if: -> { kind == "leaving_date_held" }
 
   # Reported to the error tracker, handled, when a tenant is first found with
   # no admitted admin. It carries no one's name; the report adds the tenant id.
@@ -400,6 +411,51 @@ class HrisSyncIssue < ApplicationRecord
     raise ArgumentError, "name a person or a login, not both or neither" unless named.one?
 
     unscoped.where(kind: "login_address", **named).delete_all
+  end
+
+  # The leaving_date_held issues naming someone not forgotten.
+  #
+  # @return [Array<HeldLeavingRow>] oldest first
+  def self.held_leaving_rows
+    issues = where(kind: "leaving_date_held")
+      .joins("JOIN people ON people.id = hris_sync_issues.person_id AND people.forgotten_at IS NULL")
+      .order(:first_seen_on, :person_id).to_a
+    people = Person.where(id: issues.map(&:person_id)).index_by(&:id)
+    issues.map { HeldLeavingRow.new(issue: it, person: people[it.person_id]) }
+  end
+
+  # Records, or sees again, a person whose leaving a sync held to their latest
+  # return. A new date from the HRIS keeps the day it was first seen.
+  #
+  # @param person_id [String]
+  # @param provider [String]
+  # @param hris_left_on [Date] the leaving date the HRIS sent
+  # @param held_left_on [Date] the later leaving date the Org Graph holds
+  # @param today [Date]
+  # @return [void]
+  def self.record_leaving_date_held(person_id:, provider:, hris_left_on:, held_left_on:, today: ActsAsTenant.current_tenant.today)
+    issue = find_or_initialize_by(kind: "leaving_date_held", person_id:)
+    issue.first_seen_on ||= today
+    issue.update!(provider:, hris_left_on:, held_left_on:, last_seen_on: today)
+  end
+
+  # @param person_id [String] a person whose leaving the HRIS and the Org
+  #   Graph now agree on, or who is being forgotten
+  # @return [void]
+  def self.clear_leaving_date_held(person_id)
+    where(kind: "leaving_date_held", person_id:).delete_all
+  end
+
+  # Clears the issues that speak for the HRIS connected until now: the hold
+  # on its leavings, and each leaving date it sent.
+  #
+  # @return [void]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.clear_held_by_hris
+    transaction do
+      clear_leavings_held
+      where(tenant: Tenant.current!, kind: "leaving_date_held").delete_all
+    end
   end
 
   # The refused_field issues, each with its setting's name.

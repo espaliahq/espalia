@@ -300,11 +300,40 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
                  call[:sign_ins]
   end
 
+  context "with leaving dates held" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        @pat = create(:person, tenant: @tenant, name: "Pat Example", email: "pat@example.com")
+        forgotten = create(:person, tenant: @tenant)
+        [ @pat, forgotten ].each do |person|
+          HrisSyncIssue.record_leaving_date_held(person_id: person.id, provider: "hibob", hris_left_on: Date.new(2026, 8, 15),
+                                                 held_left_on: Date.new(2026, 11, 1), today: Date.new(2026, 11, 1))
+        end
+        forgotten.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      end
+    end
+
+    should "name each person by id and name, with both dates and the days a sync saw it, leaving out the forgotten" do
+      assert_equal [ { person_id: @pat.id, person_name: "Pat Example", hris_left_on: "2026-08-15", held_left_on: "2026-11-01",
+                       first_seen_on: "2026-11-01", last_seen_on: "2026-11-01" } ], call[:held_leavings]
+    end
+
+    should "give a member who is not an admin nothing" do
+      assert_raises(Pundit::NotAuthorizedError) { call(tenant_user: @member) }
+    end
+  end
+
   should "refuse a member who is not an admin" do
     assert_raises(Pundit::NotAuthorizedError) { call(tenant_user: @member) }
   end
 
   should "show nothing of another tenant's issues" do
+    ActsAsTenant.with_tenant(@tenant) do
+      HrisSyncIssue.record_leaving_date_held(person_id: create(:person, tenant: @tenant).id, provider: "hibob",
+                                             hris_left_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1), today: Date.new(2026, 11, 1))
+    end
+    assert_equal 1, call[:held_leavings].size
+
     other = create(:tenant)
     admin = ActsAsTenant.with_tenant(other) { create(:tenant_user, tenant: other, role: :admin) }
 
@@ -316,5 +345,6 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
 
     assert_empty result[:issues]
     assert_empty result[:sign_ins]
+    assert_empty result[:held_leavings]
   end
 end

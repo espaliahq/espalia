@@ -230,6 +230,25 @@ class OrgGraph::StructureCommandHandler
     end
   end
 
+  # Needs the rights the held move needed: the structures it recorded leaving
+  # and joining, the one above that it held across, and those either end sits
+  # in today.
+  #
+  # @param held [Array<String, nil>] the structures the move recorded leaving and joining
+  # @see OrgGraph::StructureAggregate#change_held_move_back
+  def change_held_move_back(unit_id, parent_id, held:, **options)
+    authorize_move_unit!(unit_id, parent_id)
+    with_structure(OrgGraph::PlanReference.new, grouped: true) do |structure|
+      with_actor_reread do
+        authorize_move_unit!(unit_id, parent_id)
+        joined = held.last
+        above = options[:kinds].to_h.values.flatten.map { structure.structure_declared_above(joined, it[:effective_on]) } if joined
+        authorize_move_across!(structure.structure_left_by(unit_id), structure.structure_joined_beneath(parent_id), *held, *above)
+      end
+      unless_kinds_rebuilding { structure.change_held_move_back(unit_id, parent_id, **attributed(options, :moved_by_id)) }
+    end
+  end
+
   # @see OrgGraph::StructureAggregate#change_unit_kind
   def change_unit_kind(unit_id, level_id, **options)
     plan, options = OrgGraph::PlanReference.extract(options)

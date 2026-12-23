@@ -276,22 +276,154 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     assert_equal "A withdrawn conversion is only for a move held across a withdrawal", error.message
   end
 
-  should "offer no change back for the move, naming why, writing nothing, and let a new move take the unit back" do
+  should "change the move back on its own date, undoing each type change it wrote, and offer it before writing" do
     move(conversion: { @squad => @group, @pod => @stream })
-    cause = as_tenant { OrgUnitActivity.where(unit_id: @ledger, event_type: "UnitMoved").order(:position).last.cause_id }
     handler = OrgGraph::ChangeBackHandler.new(actor: admin_context)
-    refused = "This came with a move between structures, which can't be changed back yet"
+    cause = move_cause
 
-    assert_equal refused, as_tenant { handler.group_refusal(cause) }
+    assert_nil as_tenant { handler.group_refusal(cause) }
+    as_tenant { handler.change_back_group(cause) }
+
+    [ 1, 2, 3, 9 ].each { assert_equal [ [ @core, @squad ], [ @ledger, @pod ] ], stood(@today + it) }
+    assert_empty structure.misplaced_units
+    written = event_store.read.stream(as_tenant { EventStreamNaming.org_structure_stream }).backward.limit(5).to_a.reverse
+    assert_equal [ @ledger, @core, @payments, (@today + 2).iso8601, @payments, nil ],
+                 written.first.data.values_at(:unit_id, :parent_id, :previous_parent_id, :effective_on, :structure_left_id, :structure_joined_id)
+    assert_equal [ [ @ledger, @group, @squad, @today + 2 ], [ @till, @stream, @pod, @today + 2 ],
+                   [ @ledger, @squad, @squad, @today + 3 ], [ @till, @pod, @pod, @today + 3 ] ],
+                 written.drop(1).map { [ it.data[:unit_id], it.data[:previous_level_id], it.data[:level_id], Date.iso8601(it.data[:effective_on]) ] }
+    assert_empty as_tenant { OrgUnitActivity.where(cause_id: cause, changed_back_by_id: nil) }
+    described = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@ledger), actor: admin_context).items.flat_map(&:parts).map(&:description) }
+    assert_includes described, "Changed its type from Group to Squad"
+    assert_includes described, "Kept its type, Squad"
+
+    inverse = as_tenant { OrgUnitActivity.where(unit_id: @ledger, event_type: "UnitMoved").order(:position).last.cause_id }
+    refused = "This changed back a move held across a withdrawal, so move the unit again instead"
+    assert_equal refused, as_tenant { handler.group_refusal(inverse) }
+    assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(inverse) } }.message
+  end
+
+  should "refuse to change the move back once a unit it moved has left, naming it, writing nothing" do
+    move(conversion: { @squad => @group, @pod => @stream })
+    as_tenant { @admin.move_unit(@till, @core, effective_on: @today + 5) }
+    handler = OrgGraph::ChangeBackHandler.new(actor: admin_context)
+    refused = "Till no longer sits beneath Ledger"
+
+    assert_equal refused, as_tenant { handler.group_refusal(move_cause) }
     written = event_store.read.count
-    assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(cause) } }.message
+    assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(move_cause) } }.message
+    assert_equal written, event_store.read.count
+  end
+
+  should "refuse to change the move back once a unit in a structure of its own moved, on a day the move retyped the unit above it" do
+    bench = create_unit("Bench", @pod, parent_id: @ledger)
+    bit = SecureRandom.uuid_v7
+    bits = [ { level_id: bit, name: "Bit", parent_level_ids: [ bit ], top: true } ]
+    as_tenant { @admin.declare_structure(bench, levels: bits, conversion: {}, effective_on: @today) }
+    bolt, nut = create_unit("Bolt", bit, parent_id: bench), create_unit("Nut", bit, parent_id: bench)
+    move(conversion: { @squad => @group, @pod => @stream })
+    as_tenant { @admin.move_unit(bolt, nut, effective_on: @today + 3) }
+
+    refused = "Bolt changed on #{@today + 3}, so change that back first"
+    assert_equal refused, as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin_context).group_refusal(move_cause) }
+  end
+
+  should "refuse to change back a withdrawal a move held across, naming the units, until the move comes back" do
+    move(conversion: { @squad => @group, @pod => @stream })
+    withdrawal = as_tenant { OrgUnitActivity.where(unit_id: @payments, subject: "structure").order(:position).last.cause_id }
+    handler = OrgGraph::ChangeBackHandler.new(actor: admin_context)
+    refused = "Ledger and Till moved into Payments's structure across this change, so change that move back first"
+
+    assert_equal refused, as_tenant { handler.group_refusal(withdrawal) }
+    written = event_store.read.count
+    assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(withdrawal) } }.message
     assert_equal written, event_store.read.count
 
-    as_tenant { @admin.move_unit(@ledger, @core, effective_on: Date.current) }
-    assert_equal [ @core, @squad ], [ parent_on(@ledger, Date.current), kind_on(@ledger, Date.current) ]
+    as_tenant { handler.change_back_group(move_cause) }
+    assert_nil as_tenant { handler.group_refusal(withdrawal) }
+  end
+
+  should "need the right to change the structure the move held across to change it back, though the tree today doesn't show it" do
+    cell, aisle, bit = Array.new(3) { SecureRandom.uuid_v7 }
+    area = create_unit("Area", @tribe)
+    as_tenant { @admin.declare_structure(area, levels: [ { level_id: cell, name: "Cell", parent_level_ids: [ cell ], top: true } ], conversion: {}, effective_on: @today) }
+    shop, bench = create_unit("Shop", cell, parent_id: area), create_unit("Bench", cell, parent_id: area)
+    as_tenant { @admin.declare_structure(bench, levels: [ { level_id: bit, name: "Bit", parent_level_ids: [], top: true } ], conversion: {}, effective_on: @today) }
+    bolt = create_unit("Bolt", bit, parent_id: bench)
+    aisles = [ { level_id: aisle, name: "Aisle", parent_level_ids: [], top: true } ]
+    as_tenant do
+      @admin.declare_structure(shop, levels: aisles, conversion: {}, effective_on: @today + 1)
+      @admin.withdraw_structure(shop, conversion: {}, effective_on: @today + 3)
+      @admin.declare_structure(shop, levels: aisles, conversion: {}, effective_on: @today + 5)
+      @admin.move_unit(bolt, shop, effective_on: @today + 2, conversion: { bit => aisle }, withdrawn_conversion: { bit => cell })
+    end
+    cause = as_tenant { OrgUnitActivity.where(unit_id: bolt, event_type: "UnitMoved").order(:position).last.cause_id }
+    as_tenant { assert_equal [ shop, bench ], [ structure.structure_left_by(bolt), structure.structure_joined_beneath(bench) ] }
+
+    handler = OrgGraph::ChangeBackHandler.new(actor: owner_of(shop, bench).instance_variable_get(:@actor))
+    refused = "You need the right to change both structures to move a unit between them"
+    assert_equal refused, as_tenant { handler.group_refusal(cause) }
+    written = event_store.read.count
+    assert_equal refused, assert_raises(OrgGraph::Authorization::Refused) { as_tenant { handler.change_back_group(cause) } }.message
+    assert_equal written, event_store.read.count
+
+    declared_again = as_tenant { OrgUnitActivity.where(unit_id: shop, subject: "structure").order(:position).last.cause_id }
+    assert_equal "Bolt moved into Shop's structure across this change, so change that move back first",
+                 as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin_context).group_refusal(declared_again) }
+
+    as_tenant { OrgGraph::ChangeBackHandler.new(actor: owner_of(area).instance_variable_get(:@actor)).change_back_group(cause) }
+    assert_equal [ [ bench, bit ] ] * 3, [ 2, 3, 5 ].map { [ parent_on(bolt, @today + it), kind_on(bolt, @today + it) ] }
+  end
+
+  should "change the move back once a later move of the unit it left is changed back" do
+    as_tenant { @admin.move_unit(@till, @hub, effective_on: @today + 2, conversion: { @pod => @stream }, withdrawn_conversion: {}) }
+    held = as_tenant { OrgUnitActivity.where(unit_id: @till, event_type: "UnitMoved").order(:position).last.cause_id }
+    area = create_unit("Area", @tribe)
+    as_tenant { @admin.move_unit(@ledger, area, effective_on: @today + 5) }
+    handler = OrgGraph::ChangeBackHandler.new(actor: admin_context)
+    assert_equal "Ledger changed on #{@today + 5}, so change that back first", as_tenant { handler.group_refusal(held) }
+
+    as_tenant { handler.change_back_group(move_cause) }
+    assert_nil as_tenant { handler.group_refusal(held) }
+    as_tenant { handler.change_back_group(held) }
+    [ 2, 3, 9 ].each { assert_equal [ [ @core, @squad ], [ @ledger, @pod ] ], stood(@today + it) }
+  end
+
+  should "name the move held across a withdrawal once the units it moved have left the structure" do
+    move(conversion: { @squad => @group, @pod => @stream })
+    as_tenant { @admin.move_unit(@ledger, @core, effective_on: @today + 5) }
+    withdrawal = as_tenant { OrgUnitActivity.where(unit_id: @payments, subject: "structure").order(:position).last.cause_id }
+    handler = OrgGraph::ChangeBackHandler.new(actor: admin_context)
+    refused = "Ledger and Till moved into Payments's structure across this change, so change that move back first"
+
+    assert_equal refused, as_tenant { handler.group_refusal(withdrawal) }
+    assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(withdrawal) } }.message
+  end
+
+  should "refuse to change the move back once a unit in a structure of its own retired, ending on a day the move retyped the unit above it" do
+    bench = create_unit("Bench", @pod, parent_id: @ledger)
+    bit = SecureRandom.uuid_v7
+    as_tenant { @admin.declare_structure(bench, levels: [ { level_id: bit, name: "Bit", parent_level_ids: [ bit ], top: true } ], conversion: {}, effective_on: @today) }
+    bolt = create_unit("Bolt", bit, parent_id: bench)
+    move(conversion: { @squad => @group, @pod => @stream })
+    as_tenant { @admin.retire_unit(bolt, effective_on: @today + 2) }
+
+    refused = "Bolt changed on #{@today + 3}, so change that back first"
+    assert_equal refused, as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin_context).group_refusal(move_cause) }
+  end
+
+  should "refuse to change the move back once the unit it moved moved again, on a day the move retyped it" do
+    as_tenant { @admin.move_unit(@till, @hub, effective_on: @today + 2, conversion: { @pod => @stream }, withdrawn_conversion: {}) }
+    held = as_tenant { OrgUnitActivity.where(unit_id: @till, event_type: "UnitMoved").order(:position).last.cause_id }
+    as_tenant { @admin.move_unit(@till, @core, effective_on: @today + 3) }
+
+    refused = "Till changed on #{@today + 3}, so change that back first"
+    assert_equal refused, as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin_context).group_refusal(held) }
   end
 
   private
+
+  def move_cause = as_tenant { OrgUnitActivity.where(unit_id: @ledger, event_type: "UnitMoved").order(:position).last.cause_id }
 
   def move(unit: @ledger, on: @today + 2, **conversions)
     conversions[:withdrawn_conversion] ||= {} if conversions.key?(:conversion)

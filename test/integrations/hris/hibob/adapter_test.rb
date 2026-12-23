@@ -1390,6 +1390,32 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
           new_events.map { |e| [ e.class, e.data[:effective_on] ] }
       end
 
+      should "raise a held leaving while HiBob dates it before the return, keep it while the date goes unread, and clear it once the two agree" do
+        on = ->(days) { (Date.current + days).iso8601 }
+        sync = lambda do |days, terminated: nil, inactive: false|
+          employees = with_employee("bob-001") do |e|
+            e["isActive"] = !(inactive || terminated)
+            e["internal"] = { "terminationDate" => on.(terminated) } if terminated
+          end
+          travel_to((Date.current + days).noon) { build_adapter(employees).sync_people }
+        end
+        held = -> { HrisSyncIssue.where(kind: "leaving_date_held").pluck(:person_id, :hris_left_on, :held_left_on, :first_seen_on, :last_seen_on) }
+        sync.(10, terminated: 10)
+        sync.(60)
+
+        sync.(100, terminated: 40)
+        assert_equal [ [ @people["bob-001"].id, *[ 40, 100, 100, 100 ].map { Date.current + it } ] ], held.()
+
+        sync.(107, terminated: 45)
+        assert_equal [ [ @people["bob-001"].id, *[ 45, 100, 100, 107 ].map { Date.current + it } ] ], held.()
+
+        sync.(108, inactive: true)
+        assert_equal [ [ @people["bob-001"].id, *[ 45, 100, 100, 107 ].map { Date.current + it } ] ], held.()
+
+        sync.(110, terminated: 100)
+        assert_empty held.()
+      end
+
       should "leave someone once, on their termination date, when it is the tenant's today but still yesterday in UTC" do
         local_today = Date.current + 3
         @tenant.update!(time_zone: "Pacific/Auckland")

@@ -708,6 +708,59 @@ class OrgGraph::StructureAggregate
     restore_kinds(moved, kinds, on, moved_by_id)
   end
 
+  # Changes back a move held across a structure's withdrawal, or its
+  # declaration again: the unit goes back beneath its old parent from the
+  # move's date, and each type change the move wrote is undone on its own
+  # day, to the type the unit held before the move. Where that type already
+  # stood on a later day, the undo writes it again, so each type change has
+  # its own inverse.
+  #
+  # @param unit_id [String] the unit that moved
+  # @param parent_id [String, nil] the parent it moved from
+  # @param kinds [Hash{String => Array<Hash>}] per unit that moved, each type
+  #   change the move wrote, oldest first, as `{ effective_on:, level_id:, changed_back_id: }`:
+  #   its date, the type the unit held before the move, and the type change
+  # @param changed_back_id [String] the move
+  # @param effective_on [Date, String] the move's own date
+  # @param moved_by_id [String, nil]
+  # @raise [RuntimeError] naming what doesn't fit
+  def change_held_move_back(unit_id, parent_id, kinds:, changed_back_id:, effective_on:, moved_by_id: nil)
+    unit = editable_unit!(unit_id, ESPALIA)
+    parent_id = require_id(parent_id, "Parent id") if parent_id
+    live_unit!(parent_id, role: :parent) if parent_id
+    on = iso_date(effective_on)
+    raise "A unit can't move beneath itself or a unit below it" if parent_id && loops?(unit.unit_id, parent_id, from: on)
+
+    moved = @structures.key?(unit.unit_id) ? [ unit ] : [ unit, *governed_by(unit.unit_id) ]
+    if (supplied = moved.find { it.provider != ESPALIA })
+      raise "#{HrisConfig.provider_label(supplied.provider)} supplies #{supplied.name}; change it there"
+    end
+    kinds = held_kinds!(moved, kinds, unit)
+    kind_of = ->(child) { kinds.dig(child.unit_id, 0, :level_id) || child.level_id }
+    into = structure_beneath(parent_id)
+    held_back_dated!(moved, parent_id, into, on, kinds)
+    seated = parent_id == into ? nil : parent_id
+    seat = ->(above_id) { above_id == unit.parent_id ? seated : above_id }
+    ensure_restorable!(moved, kind_of, into: kinds_at(into), label: structure_label(into), &seat)
+    ensure_not_withdrawn_since!(parent_id, on)
+    ensure_fits_since!(moved.map(&kind_of).uniq, on, structure_unit_id: into) do |rules, label|
+      ensure_fits!(moved, into: rules, label:, kind_of:, &seat)
+    end
+
+    apply(OrgGraph::Events::UnitMoved.new(data: {
+      unit_id: unit.unit_id, parent_id:, previous_parent_id: unit.parent_id, provider: unit.provider, effective_on: on, moved_by_id:,
+      conversion: moved.group_by { kind_on(it.unit_id, on) }.filter_map { |held, units| [ held, kind_of.(units.first) ] if units.map(&kind_of).uniq.one? }.to_h,
+      changed_back_id:, structure_left_id: structure_above_on(unit.unit_id, on), structure_joined_id: into
+    }))
+    moved.flat_map { |child| kinds.fetch(child.unit_id, []).map { [ child, it ] } }.sort_by.with_index { |(_, change), index| [ change[:effective_on], index ] }
+         .each do |child, change|
+      apply(OrgGraph::Events::UnitKindChanged.new(data: {
+        unit_id: child.unit_id, level_id: change[:level_id], previous_level_id: kind_on(child.unit_id, change[:effective_on]),
+        provider: child.provider, effective_on: change[:effective_on], kind_changed_by_id: moved_by_id, changed_back_id: change[:changed_back_id]
+      }))
+    end
+  end
+
   # Retires a unit. Its live sub-units must be moved or retired first. A unit
   # with a structure of its own gives it up in the same change, whoever
   # supplies the retirement, so changing the retirement back can restore both.
@@ -739,9 +792,12 @@ class OrgGraph::StructureAggregate
   # @param reinstated_by_id [String, nil]
   # @param returning [Array<String>] units whose retirements come back in the same write,
   #   so their placements don't date the structure
+  # @param ends_kept [Integer] how many ends the retirement held back stayed where they were
+  # @param kept_cap_ids [Array<String>] the caps in the retirement's own cause whose ends stayed
+  # @param superseded_cap_ids [Array<String>] the caps in the retirement's own cause a later cap replaced
   # @raise [RuntimeError] naming what stands in the way
   def change_retirement_back(unit_id, changed_back_id:, effective_on:, levels: nil, withdrawal_id: nil, reinstated_by_id: nil,
-                             returning: [])
+                             returning: [], ends_kept: 0, kept_cap_ids: [], superseded_cap_ids: [])
     unit = reinstatable_unit!(unit_id, changed_back_id)
     on = iso_date(effective_on)
     raise "A retirement changes back on its own date, #{unit.retired_on}" unless on == unit.retired_on
@@ -756,7 +812,8 @@ class OrgGraph::StructureAggregate
     ensure_placeable!(unit.provider, unit.level_id, unit.parent_id, on:, unit_id: unit.unit_id)
     apply(OrgGraph::Events::UnitReinstated.new(data: {
       unit_id: unit.unit_id, provider: unit.provider, effective_on: on, reinstated_by_id:, changed_back_id:
-    }))
+    }.merge(ends_kept.positive? ? { ends_kept: } : {}, kept_cap_ids.any? ? { kept_cap_ids: } : {},
+            superseded_cap_ids.any? ? { superseded_cap_ids: } : {})))
     return unless withdrawal_id
 
     declare_withdrawn_again(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,
@@ -1030,6 +1087,11 @@ class OrgGraph::StructureAggregate
                        fitting_kind_ids: kind_ids.select { fits_every_withdrawn_day?(it, parent_id, held) })
   end
 
+  # @param structure_unit_id [String] a structure's declaring unit
+  # @param effective_on [Date, String]
+  # @return [String, nil] the structure declared above it that day; nil for the organisation's
+  def structure_declared_above(structure_unit_id, effective_on) = structure_above_on(structure_unit_id.to_s.downcase, iso_date(effective_on))
+
   # @param unit_id [String]
   # @return [OrgGraph::Taxonomy] the types of the structure in force at a unit
   def taxonomy_for(unit_id) = structure_taxonomy(structure_in_force(unit_id), taxonomy)
@@ -1109,6 +1171,10 @@ class OrgGraph::StructureAggregate
     super
   end
 
+
+  # @param unit_id [String]
+  # @return [String, nil] the event id of the unit's latest retirement, nil while live
+  def retirement_id(unit_id) = @retirements.dig(unit_id.to_s.downcase, :event_id)
   private
 
   def structure_taxonomy(structure_unit_id, top) = structure_unit_id ? @structures.fetch(structure_unit_id) : top
@@ -1736,6 +1802,57 @@ class OrgGraph::StructureAggregate
         previous[child.unit_id] = level_id
       end
     end
+  end
+
+  # Each unit's type changes, oldest first. A unit the move didn't retype keeps its type.
+  def held_kinds!(moved, kinds, unit)
+    kinds = kinds.to_h.transform_keys(&:to_s).transform_values do |changes|
+      changes.map { it.to_h.symbolize_keys.merge(effective_on: iso_date(it.to_h.symbolize_keys[:effective_on])) }.sort_by { it[:effective_on] }
+    end
+    left = kinds.keys - moved.map(&:unit_id)
+    raise "#{left.map { @units[it]&.name || it }.sort.to_sentence} no longer sits beneath #{unit.name}" if left.any?
+
+    kinds
+  end
+
+  # As {#moved_across_dated!}, less the type changes being undone: the parent
+  # hasn't changed since, and nothing that moved has, but for those.
+  def held_back_dated!(moved, parent_id, into, on, kinds)
+    if (parent = parent_id && @units[parent_id])
+      raise "The parent unit was created on #{parent.created_on}" if on < parent.created_on
+
+      entered = parent_id == into ? [] : [ *standing_moves(parent_id), *standing_retypes(parent_id) ]
+      raise "#{parent.name} changed on #{entered.max}, so change that back first" if entered.any? { it > on }
+    end
+    ensure_joined!(parent_id, into, on)
+    ensure_declared_by!(into, on)
+    undone = ->(id) { kinds.fetch(id, []).map { it[:effective_on] } }
+    changes = moved.flat_map do |child|
+      [ child.created_on, *standing_moves(child.unit_id), *(standing_retypes(child.unit_id) - undone.(child.unit_id)) ].map { [ it, child ] }
+    end
+    moved_ids = moved.to_set(&:unit_id)
+    changes += placements_ended_after(on).select { moved_ids.include?(it.parent_id) }.select do |placement|
+      day = placement.until_on
+      retired_through?(placement) || moved_on?(placement.unit.unit_id, day) ||
+        [ placement.parent_id, placement.unit.unit_id ].any? { retyped_on?(it, day) && undone.(it).exclude?(day) }
+    end.map { [ it.until_on, it.unit ] }
+    day, changed = changes.select { |changed_on, _| changed_on > on }.max_by { |changed_on, child| [ changed_on, child.name ] }
+    raise "#{changed.name} changed on #{day}, so change that back first" if changed
+  end
+
+  # The days a unit's parent, or its type, took a new value. A change changed
+  # back keeps its day in the timeline with the value it replaced, so it no longer counts.
+  def standing_moves(unit_id) = @parents.fetch(unit_id, {}).keys.select { moved_on?(unit_id, it) }
+
+  def standing_retypes(unit_id) = @unit_kinds.fetch(unit_id, {}).keys.select { retyped_on?(unit_id, it) }
+
+  def moved_on?(unit_id, day) = parent_on(unit_id, day) != parent_on(unit_id, (Date.iso8601(day) - 1).iso8601)
+
+  def retyped_on?(unit_id, day) = kind_on(unit_id, day) != kind_on(unit_id, (Date.iso8601(day) - 1).iso8601)
+
+  def retired_through?(placement)
+    retired_on = placement.unit.retired_on
+    retired_on.present? && placement.until_on == (Date.iso8601(retired_on) + 1).iso8601
   end
 
   # Each run as its first day, the day after its last, and its rules.

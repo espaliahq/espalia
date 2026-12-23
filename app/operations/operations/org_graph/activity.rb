@@ -14,7 +14,10 @@ class Operations::OrgGraph::Activity < Operations::Base
               "when it took effect, when the Org Graph learned it, any plan reference, its parts and " \
               "whether the caller can change it back, with the reason when not. Each part has its own " \
               "id, description and change-back answer. Changing a group back reverses it in every unit " \
-              "it touched, and units_touched counts them. Only an admin or an Org Graph editor can change " \
+              "it touched, and units_touched counts them. For a retirement, ends_kept_on_change_back counts the " \
+              "people whose last day, held back by it, would stay where it is. Once it is changed back, a part with " \
+              "end_kept true is such a last day: it reads as changed back, but the day it moved to stayed. " \
+              "Only an admin or an Org Graph editor can change " \
               "anything back. A unit's activity is for anyone org_graph_units admits, whichever unit it is; " \
               "the organisation's is for admins and Org Graph editors. A unit's feed also shows when a " \
               "reporting line changed who may change its structure (event_type ReportingLineChanged), " \
@@ -76,6 +79,7 @@ class Operations::OrgGraph::Activity < Operations::Base
       units_touched: item.unit_count,
       can_change_back: item.changeable?,
       cannot_change_back_because: item.refusal,
+      ends_kept_on_change_back: item.ends_kept,
       parts: item.parts.map { part_payload(it) }
     }
   end
@@ -91,7 +95,8 @@ class Operations::OrgGraph::Activity < Operations::Base
       person_name: entry.person_id && (entry.person&.name || Person::FORMER_MEMBER),
       effective_on: entry.effective_on&.iso8601,
       learned_at: entry.learned_at.iso8601,
-      changed_back: entry.changed_back?,
+      changed_back: entry.changed_back? && !entry.redone?,
+      end_kept: part.end_kept,
       can_change_back: part.changeable?,
       cannot_change_back_because: part.refusal
     }

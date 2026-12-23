@@ -144,8 +144,11 @@ placement outside the successors, or for someone in no predecessor, applies noth
 member's own stream. Every `MembershipEnded` or `MembershipMoved` it writes has the
 retirement as its cause. A plain retirement ends every open membership in the unit on
 the retirement date, each as its own provider holds it. A membership that began after
-a backdated retirement closes on the day it began. A unit with live sub-units still
-can't be retired, so its members stay where they are.
+a backdated retirement closes on the day it began. A last day after the retirement,
+from a backdated retirement or a leaving corrected past one, is held back to the
+retirement date. Its `MembershipEndMoved` names the retirement (`capped_by_id`) and the
+day it asked for (`uncapped_on`). Only each person's latest period in the unit is held
+back. A unit with live sub-units still can't be retired, so its members stay where they are.
 
 Units carry their provider too: a unit mirrored from an HRIS team is read-only in
 Espalia, and units Espalia holds can hang beneath it. A mirrored unit also carries the
@@ -331,8 +334,16 @@ above. A type that structure holds may stay as it is. The move writes its `UnitM
 structure above too. It is refused, naming the day, when the declared days carry different
 rules, or when the rules above change within the span: "Payments's structure had other rules
 from that day" or "The rules above Payments's structure changed on that day", each asking for
-the move to be dated then or later. Such a move can't be changed back yet, and the change back
-says so; a new move can take the unit back.
+the move to be dated then or later.
+
+Such a move changes back as one group, on its own date
+([#982](https://github.com/espaliahq/espalia/issues/982)). The unit goes back beneath its old
+parent, and each type change the move wrote is undone on its own day, to the type the unit
+held before the move. Where that type already stood on a later day, the undo writes it again,
+and the activity reads "Kept its type". The change back needs the rights the move needed: the
+structures the move recorded leaving and joining, and the one above that it held across. A
+withdrawal or declaration again that such a move crossed changes back only once the move has:
+the refusal names the units that moved into the structure across it.
 
 A move across structures changes back as one group, needing the same rights. The unit goes
 back beneath its old parent, and it and each unit that moved with it go back to the type its
@@ -449,7 +460,17 @@ entry of one cause, across every unit it touched, newest first, so a later part 
 blocks an earlier one. Every part must pass the checks above, and a later change counts
 against a part only when it came from outside the group. One refused part refuses the lot
 and writes nothing. Once one part has been changed back alone, the rest go back one entry
-at a time. A unit's feed shows only that unit's parts of a cause, but changing the group
+at a time. A part whose change back was itself changed back is in force again, so it goes back
+with the rest, unless anything else has changed the same fact since. Its change back takes
+effect from the first day its value is in force again, as its change backs and restorations leave
+it. It is refused, named, when that day is before the part's own, or after it while another part
+of the request changed the same fact, since no single day for its change back leaves that fact
+right in between. It is refused too when it went out of force again on a later day, since one
+change back can't undo it on every day, and when any step of its chain is an ending or a removal,
+which dated history records from the next day
+([#891](https://github.com/espaliahq/espalia/issues/891)). A change alone in its request that was
+restored this way goes back through its request too.
+A unit's feed shows only that unit's parts of a cause, but changing the group
 back reverses the cause in every unit it touched, so the sidebar (5.4) must say so. An approved succession is always refused, since it retires a unit. The
 inverses share one new cause, so the change-back reads as one entry too.
 
@@ -461,6 +482,21 @@ Changing the group back writes `UnitReinstated` for each unit, parents first. Ea
 beneath the same parent, with the same type and owners, from the retirement's date, so it
 reads as never retired. The withdrawn structure is declared again with the same type ids.
 Then the members come back on their earlier terms.
+
+Each last day the retirement held back moves first to the day it asked for. It goes no later
+than the day before a return, or two days before the person joined the unit again. A last day
+a leaving set also goes no later than the leaving date now held. A last day set by hand goes
+back to where it stood, as a later leaving never moves it. Two, because the history ends a period the day after its last day, which would
+take the first day of a period starting then. A last day that moved since, or that would not move
+later, stays. The change back still runs, and both its preview and the unit's activity say how
+many stayed, as a count with no names. `org_graph_change_back_group` returns that count as
+`ends_kept`, and `org_graph_activity` previews it as `ends_kept_on_change_back`. The unit's
+return lists the retirement's own moves of those ends (`kept_cap_ids`), and the activity marks
+them changed back too, so the whole retirement reads as changed back. Each such move says its
+last day stayed, its MCP part carries `end_kept: true`, and none offers a change back of its own.
+A leaving correction can replace a retirement's move with one of its own. The return then also
+lists the retirement's replaced move (`superseded_cap_ids`), and the activity marks it changed
+back, lifted or not, without saying its last day stayed.
 
 `UnitRetired` names the withdrawal it made (`withdrawal_id`), and only that structure comes
 back. A structure withdrawn by a change of its own stays withdrawn. A retirement written
@@ -505,8 +541,9 @@ unit between structures. With the whole change, each of those goes back as it wo
 newest first after the retirement, and needs the same rights. The whole change is refused when
 the request changed another structure's types, or when a type change a structure made can't
 come back: one a later change has replaced, or one on a unit that has since left the structure,
-named. One already changed back alone is passed over, unless that change back was itself
-changed back since. One that can't be changed back refuses the whole change, named.
+named. One already changed back alone is passed over. One whose change back was itself
+changed back since goes back with the rest, as any group's part does, however many times it
+has gone back and forth. One that can't be changed back refuses the whole change, named.
 
 The change back runs through `org_graph_change_back_group` with the retirement's cause. On
 the web, the whole-change button on another unit's activity brings it back when the same
