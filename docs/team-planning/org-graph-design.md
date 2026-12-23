@@ -1,11 +1,11 @@
 # Org Graph — design
 
-> Status: proposal, being built in `app/contexts/org_graph/`. Built so far: the person stream,
+> Status: built, in `app/contexts/org_graph/`; [the plan](org-graph-plan.md) records the epics. It began with the person stream,
 > which the HiBob sync records and updates ([#46](https://github.com/espaliahq/espalia/issues/46) to
 > [#48](https://github.com/espaliahq/espalia/issues/48); rollout in
 > [the first-sync runbook](../runbooks/org-graph-first-sync.md)), the structure stream
 > ([#52](https://github.com/espaliahq/espalia/issues/52)) and membership
-> ([#54](https://github.com/espaliahq/espalia/issues/54)), which nothing writes to yet. The
+> ([#54](https://github.com/espaliahq/espalia/issues/54)). The
 > units view ([#80](https://github.com/espaliahq/espalia/issues/80)) shows them at
 > `/tenant/org_graph` to admins, Org Graph editors, unit owners and the people above them
 > ([#537](https://github.com/espaliahq/espalia/issues/537)), and to managers, who may place their own reports
@@ -115,6 +115,7 @@ Dates for the status events and the start date:
 | `UnitCreated`, `UnitRenamed`, `UnitMoved`, `UnitKindChanged`, `UnitRetired`, `UnitReinstated` | A unit's life. Retiring a unit ends each membership in it on that date, unless a succession moves its members to the unit that carries on. `UnitReinstated` changes a retirement back. |
 | `UnitSucceeded` | That one or more units carry on from one or more others: a split, a merge, a replacement. |
 | `UnitOwnerAdded`, `UnitOwnerRemoved` | Who may edit the unit. |
+| `UnitHandedOver` | That another provider supplies the unit from now on, when its level is handed over. Its id, name, parent and members carry on. |
 | `LevelProviderSet`, `FactProviderSet` | Who supplies a taxonomy level, or a kind of person fact. See [Providers and provenance](#providers-and-provenance-r5). |
 
 A succession can retire its predecessors in the same step. Each such `UnitRetired`
@@ -189,8 +190,8 @@ lists the people with no membership of a live unit, for the "in no team" tray.
   never the unit itself or a unit beneath it; a move checks the new parent's chain to
   the root, since kinds may list each other. It checks the chain on every day the move
   covers, so a back-dated move can't loop on a day between other moves. A unit with live sub-units can't be
-  retired, and a succession retires the deepest units first. A back-dated move is
-  checked against today's rules, not those in force on its date.
+  retired, and a succession retires the deepest units first. A back-dated move must
+  fit its kind's rules on every day it holds, not only today's.
 - **A unit's type can change in place** ([#401](https://github.com/espaliahq/espalia/issues/401)).
   `change_unit_kind` (MCP: `org_graph_change_unit_kind`, and the unit drawer's type
   select) writes `UnitKindChanged` with the new and old type. Only a tenant admin or an Org
