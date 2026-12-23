@@ -884,8 +884,14 @@ class OrgGraph::PersonAggregate
 
   # A leaving with no date has no first spell, so every start since it counts.
   def spell_start
-    leaving = @status_events.rindex { leaving_event?(it) }
-    recorded_starts(@status_events.drop(leaving.to_i + 1)).select { |on, _| return_followed.nil? || on > return_followed.iso8601 }.last
+    recorded_starts(@status_events.drop(absence_began.to_i + 1)).select { |on, _| return_followed.nil? || on > return_followed.iso8601 }.last
+  end
+
+  # A leaving corrected while the person is away keeps the starts recorded since the first one.
+  def absence_began
+    latest = @status_events.rindex { leaving_event?(it) } or return
+    returned = @status_events.first(latest).rindex { it.is_a?(OrgGraph::Events::PersonReturned) }
+    (returned.to_i..latest).find { leaving_event?(@status_events[it]) }
   end
 
   def leaving_event?(event)
