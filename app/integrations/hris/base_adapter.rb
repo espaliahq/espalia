@@ -186,14 +186,17 @@ class Hris::BaseAdapter
     return HrisSyncIssue.clear_leavings_held if employed.zero? || !writes_leavings?
 
     counts = { would_leave: employed, missing: employed, inactive: 0, employed: }
-    void_pending_confirmation(counts) { HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, returned_nobody: true) }
+    void_pending_confirmation(counts) do
+      HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, returned_nobody: true, syncing_as: tenant)
+    end
   end
 
   # Voids a pending confirmation with what the run read, then runs the
-  # block in the same transaction. The hold is locked first, as a
-  # confirming admin takes them.
+  # block in the same transaction. The tenant is taken first, as saving the
+  # HRIS settings takes it, then the hold, as a confirming admin takes it.
   def void_pending_confirmation(counts)
     HrisSyncIssue.transaction do
+      Tenant.where(id: tenant.id).lock("FOR KEY SHARE").pick(:id)
       HrisSyncIssue.where(tenant:, kind: "leavings_held").lock.load
       HrisLeavingsConfirmation.void_pending!(counts: HrisLeavingsConfirmation.held_counts(counts))
       yield if block_given?
@@ -222,7 +225,7 @@ class Hris::BaseAdapter
     people_digest = HrisLeavingsConfirmation.people_digest(tenant, provider_name, vanished_ids + turning_inactive.map(&:id))
     return false if let_confirmed_leavings_through?(counts, people_digest, missing: vanished_ids, inactive: turning_inactive.map(&:id))
 
-    HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, people_digest:)
+    HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, people_digest:, syncing_as: tenant)
     result[:leavings_held_while_rebuilding] = vanished + inactive unless org_graph_writable?
     message = "#{vanished + inactive} of #{of} employed people would leave at once (#{vanished} missing from " \
       "#{provider_label}, #{inactive} marked inactive), more than #{(ABSENCE_BRAKE[:share] * 100).round}% and " \

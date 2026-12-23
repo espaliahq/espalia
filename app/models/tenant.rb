@@ -577,13 +577,21 @@ class Tenant < ApplicationRecord
     hosts.compact.map(&:downcase).uniq
   end
 
-  private
+  # Whether the HRIS sync is still on, for the account +began+ read.
+  #
+  # @param began [Tenant] this tenant as a sync read it when it began
+  # @return [Boolean]
+  def hris_syncs_as?(began) = hris_config.sync_enabled? && hris_account == began.hris_account
+
+  protected
 
   # @return [Array<String, nil>] what names the account the HRIS sync reads
   def hris_account
     credentials = hris_credentials.is_a?(Hash) ? hris_credentials : {}
     [ hris_config.provider, *credentials.values_at("service_user_id", "api_token") ]
   end
+
+  private
 
   # The settings are saved by now, so a failed claim is reported rather than
   # raised; predeploy and the next save claim again.

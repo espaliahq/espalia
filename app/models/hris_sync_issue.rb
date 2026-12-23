@@ -277,15 +277,22 @@ class HrisSyncIssue < ApplicationRecord
   # @param people_digest [String, nil] {HrisLeavingsConfirmation.people_digest} of the people counted; nil for an empty response
   # @param returned_nobody [Boolean] whether the response held nobody, which no confirmation lets through
   # @param today [Date, nil] the tenant's today when nil
-  # @return [HrisSyncIssue]
+  # @param syncing_as [Tenant, nil] the tenant as the sync read it when it began;
+  #   when given, nothing is recorded once the sync was turned off or another
+  #   account saved since
+  # @return [HrisSyncIssue, nil] nil when nothing was recorded
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.record_leavings_held(provider:, would_leave:, missing:, inactive:, employed:, people_digest: nil, returned_nobody: false,
-                                today: nil)
+                                today: nil, syncing_as: nil)
     tenant = Tenant.current!
     today ||= tenant.today
     counts = { "would_leave" => would_leave, "missing" => missing, "inactive" => inactive, "employed" => employed,
                "people_digest" => people_digest, "returned_nobody" => (true if returned_nobody) }.compact
     transaction do
+      # Saving the HRIS settings takes the tenant before the hold, so this waits for one in flight.
+      current = Tenant.where(id: tenant.id).lock("FOR KEY SHARE").first
+      next if syncing_as && !current.hris_syncs_as?(syncing_as)
+
       issue = create_or_find_by!(kind: "leavings_held") do
         it.assign_attributes(provider:, counts:, first_seen_on: today, last_seen_on: today)
       end
