@@ -553,6 +553,27 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
 
       assert_not_includes flash[:drawer_alert].to_s, "withdrawn"
     end
+
+    should "already read the withdrawal a blocked move step names, and every unit it can name (#983)" do
+      owner_user = @owner_user
+      sign_out owner_user
+      sign_in @admin_user
+      withdrawn_between
+      ActsAsTenant.with_tenant(@tenant) do
+        handler = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        handler.remove_unit_owner(@org[:checkout], @org[:ada].id, effective_on: Date.current)
+        handler.add_unit_owner(@org[:platform], @org[:ada].id, effective_on: Date.current)
+      end
+      sign_out @admin_user
+      sign_in owner_user
+
+      get tenant_org_graph_path(unit: @org[:checkout])
+
+      assert_response :success
+      assert_select "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}", text: /Withdrew its structure/
+      tree = Nokogiri::HTML5(response.body).css("nav[aria-labelledby='org-graph-tree-label'] a[href*='unit=']")
+      assert_equal %w[Engineering Checkout Payments Platform], tree.map { it.at_css("span span").text }
+    end
   end
 
   context "as a tenant member" do
