@@ -81,12 +81,14 @@ class PersonlessMemberships
     holder = Person.unscoped.where(tenant_id: @tenant.id).where(Person::ADMITTED).find_by("LOWER(email) = ?", from.to_s.downcase)
     return [] if untied.empty? || holder.nil?
 
+    tied = []
     ActsAsTenant.with_tenant(@tenant) do
       AccountGrants::Repository.new.with_grants do |grants|
         tied = untied.select { grants.ties[it].nil? && grants.person_of(it).nil? }
         tied.each { grants.tie_account(tenant_user_id: it, person_id: holder.id, effective_on: @tenant.today) }
       end
     end
+    tied
   end
 
   # Ends the login's membership here that is tied to someone forgotten or

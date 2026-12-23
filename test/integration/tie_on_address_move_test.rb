@@ -47,6 +47,13 @@ class TieOnAddressMoveTest < ActionDispatch::IntegrationTest
     assert admitted?(@membership)
   end
 
+  should "return the memberships it ties, and none once they are tied" do
+    tie = -> { User.transaction { PersonlessMemberships.new(@invited).tie_moved!(@login.id, OLD) } }
+
+    assert_equal [ @membership.id ], tie.call
+    assert_empty tie.call
+  end
+
   should "tie none of its memberships linked to a person" do
     move
 
