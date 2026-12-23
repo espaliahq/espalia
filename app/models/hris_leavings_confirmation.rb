@@ -209,10 +209,12 @@ class HrisLeavingsConfirmation < ApplicationRecord
   end
 
   # Writes onto a run's own attempt entry the counts it wrote, when the row was
-  # voided while the run was writing. A retried job keeps its correlation id, so
-  # a run can hold several entries; the counts cover all of them and go on its
-  # latest. It changes neither the outcome nor any settled field, and writes
-  # nothing once that entry holds counts, or when the row or the attempt is gone.
+  # voided while the run was writing. Every leaving a run writes already counts
+  # itself ({#record_leaving_written!}), so this writes only for a run voided
+  # before it wrote any, recording zero. A retried job keeps its correlation id,
+  # so a run can hold several entries; the counts go on its latest. It changes
+  # neither the outcome nor any settled field, and writes nothing once that
+  # entry holds counts, or when the row or the attempt is gone.
   #
   # @param correlation_id [String] the run's
   # @param counts [Hash{String => Integer}] what the run wrote

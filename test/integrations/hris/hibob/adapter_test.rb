@@ -2094,6 +2094,24 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
     end
 
+    should "record zero on its attempt when the confirmation is voided after the attempt and before any leaving" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      adapter = build_adapter(@staff.first(4))
+      tenant = @tenant
+      adapter.define_singleton_method(:hold_leavings?) do |*args, **kwargs|
+        super(*args, **kwargs).tap { ActsAsTenant.with_tenant(tenant) { HrisLeavingsConfirmation.void_pending! } }
+      end
+
+      result = adapter.sync_people
+
+      assert_empty new_events.grep(OrgGraph::Events::PersonLeft)
+      assert_match(/so 0 of 6 confirmed leavings were written/, result[:errors].sole[:error])
+      confirmation.reload
+      assert_equal "attempted", confirmation.outcome
+      assert_equal({ "would_leave" => 0, "missing" => 0, "inactive" => 0, "employed" => 10 }, confirmation.attempts.sole["written"])
+    end
+
     should "keep the count of the leavings it wrote on its attempt when it stops before settling" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings
