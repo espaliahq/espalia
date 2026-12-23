@@ -38,17 +38,19 @@ module OrgUnitDrawer
 
   # What a structure step's form sent, carried back to it when the write is
   # refused, so every choice stays made ([#526](https://github.com/espaliahq/espalia/issues/526)).
-  def carried_choices = params.to_unsafe_h.slice("conversion", "names")
+  def carried_choices = params.to_unsafe_h.slice("conversion", "withdrawn_conversion", "names")
 
-  # The type each held type becomes, keyed by the held type. Anything but a
-  # set of choices (`conversion=x`, `conversion[a][b]=c`) is refused rather
-  # than read as none, which would let the write go through.
-  def conversion
-    choices = params[:conversion].presence or return {}
+  # The type each held type becomes, keyed by the held type.
+  def conversion = choices_param(:conversion)
+
+  # Anything but a set of choices (`conversion=x`, `conversion[a][b]=c`) is
+  # refused rather than read as none, which would let the write go through.
+  def choices_param(name)
+    choices = params[name].presence or return {}
     choices = choices.to_unsafe_h if choices.is_a?(ActionController::Parameters)
     return choices if choices.is_a?(Hash) && choices.values.all?(String)
 
-    raise Operations::Base::ParameterError, "Conversion must be a set of choices"
+    raise Operations::Base::ParameterError, "#{name.to_s.humanize} must be a set of choices"
   end
 
   def drawer_path = edit_tenant_org_unit_path(@unit, on: drawer_on, **comparison_params)
