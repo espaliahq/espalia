@@ -702,7 +702,7 @@ rollback undoes the schema change too.
 **To rebuild a database you suspect is stale**, withdraw its hash and run again:
 
 ```bash
-for db in $(psql -h localhost -U postgres -Atc "SELECT datname FROM pg_database WHERE datname LIKE 'growth_os_test%'"); do psql -h localhost -U postgres -d "$db" -c "UPDATE ar_internal_metadata SET value = 'stale' WHERE key = 'schema_sha1'"; done
+export PGPASSWORD=postgres; for db in $(psql -h "${DB_HOST:-localhost}" -U postgres -Atc "SELECT datname FROM pg_database WHERE datname ~ '_test([-_][0-9]+)?$'" </dev/null); do psql -h "${DB_HOST:-localhost}" -U postgres -d "$db" -c "UPDATE ar_internal_metadata SET value = 'stale' WHERE key = 'schema_sha1'" </dev/null; done
 ```
 
 ## Read Database State Twice Outside the Query Cache
