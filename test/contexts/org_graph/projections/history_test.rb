@@ -760,6 +760,31 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
                    error.message
     end
 
+    should "start the new spell on a start date recorded after a leaving with no date" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-02-10", employment_status: "left")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-04-09")
+      end
+      change_start(@ada, "2026-02-28", today: "2026-04-09")
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-22") }
+
+      assert_equal [ "2026-02-28", nil, "employed" ], statuses(@ada).last
+      assert_equal "2026-02-28", started_on(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
+    should "start no later than a corrected return after a leaving with no date" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-02-10", employment_status: "left", started_on: "2026-01-11")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-04-05")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-01-08")
+      end
+
+      assert_equal [ "2026-01-08", nil, "employed" ], statuses(@ada).last
+      assert_equal "2026-01-08", started_on(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
     should "go back to the start History reads when a return cancels a leaving that no start preceded" do
       record(@ada)
       as_tenant do

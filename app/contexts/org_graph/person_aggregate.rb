@@ -779,10 +779,14 @@ class OrgGraph::PersonAggregate
   def employed_on?(points, on) = points.select { |from, _| from.nil? || from <= on.to_date }.last&.last == "employed"
 
   # A return that cancels the leaving goes back to the start held before it,
-  # or to the one History reads if none was. Otherwise the spell starts on its
-  # own recorded start. Neither starts after the return.
+  # or to the one History reads if none was. A leaving with no date has no
+  # first spell to go back to, so the spell starts on the start held.
+  # Otherwise it starts on its own recorded start. None starts after the return.
   def settled_start
-    start = cancels_leaving? ? @start_before_leaving || ([ history_start, nil ] if @started_on) : @spell_start
+    start = if cancels_leaving? then @start_before_leaving || ([ history_start, nil ] if @started_on)
+    elsif return_followed.nil? then held_start
+    else @spell_start
+    end
     return unless start
 
     start.first.to_s <= @returns.last.first.to_s ? start : [ @returns.last.first, nil ]
