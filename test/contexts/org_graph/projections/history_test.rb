@@ -685,6 +685,35 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_folds_as_projected(@ada)
     end
 
+    should "accept a later return when the new spell's start keeps a fact under the return it replaces in employment" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+      end
+      change_start(@ada, "2026-05-25", today: "2026-06-01")
+      as_tenant do
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-06-02", allocation: 0.5)
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-10")
+      end
+
+      assert_equal [ "2026-05-25", nil, "employed" ], statuses(@ada).last
+      assert_folds_as_projected(@ada)
+    end
+
+    should "accept a later return that still cancels the leaving over a fact under the return it replaces" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-04-20")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-04-25", allocation: 0.5)
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-05-01")
+      end
+
+      assert_employed_throughout(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
     should "refuse a third return that would leave a membership set under the first in an absence" do
       as_tenant do
         @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-02-01", employment_status: "left")

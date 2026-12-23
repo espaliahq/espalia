@@ -745,11 +745,14 @@ class OrgGraph::PersonAggregate
   def since_return? = @employment_status == "employed" && @last_status_change&.first == OrgGraph::Events::PersonReturned
 
   # A later return turns the days since the one it replaces back into an
-  # absence, which a fact recorded under that return can't sit in.
+  # absence, which a fact recorded under that return can't sit in. The
+  # absence ends where the new spell starts, if that is before the return.
   def refuse_stranding_facts!(returned_on)
     return unless returned_on && returned_on > @returns.last.first
+    return if return_followed && returned_on.to_date <= return_followed + 1
 
-    on, fact = @facts_under_return.select { |on, _| on >= @returns.last.first && on < returned_on }.min_by(&:first)
+    employed_from = [ returned_on, @spell_start&.first&.to_s ].compact.min
+    on, fact = @facts_under_return.select { |on, _| on >= @returns.last.first && on < employed_from }.min_by(&:first)
     raise "Can't move the return to #{returned_on}: #{fact} on #{on} was recorded under the return it replaces" if fact
   end
 
