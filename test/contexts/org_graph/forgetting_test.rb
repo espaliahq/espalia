@@ -284,6 +284,19 @@ class OrgGraph::ForgettingTest < ActiveSupport::TestCase
       assert_nil ledger.reload.record
     end
 
+    should "empty this tenant's inbox of a login the grants stream alone links to them" do
+      membership = create(:tenant_user, tenant: @tenant, person: nil, user: create(:user, email: "moved@example.com"))
+      AccountGrants::Repository.new.with_grants do |grants|
+        grants.link_account(tenant_user_id: membership.id, person_id: @leaver.id, effective_on: @tenant.today, match: "admin")
+      end
+      membership.update_columns(person_id: nil)
+      theirs = notify(author_name: "Someone Else").notifications.create!(recipient: membership.user)
+
+      forgetting.forget_due(on: TODAY)
+
+      assert_not Noticed::Notification.exists?(theirs.id)
+    end
+
     should "empty this tenant's inbox of each login with no person that carries their address" do
       stray = create(:tenant_user, tenant: @tenant, person: nil, user: create(:user, email: @leaver.email)).user
       bystander = create(:tenant_user, tenant: @tenant, person: nil).user

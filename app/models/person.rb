@@ -176,6 +176,7 @@ class Person < ApplicationRecord
 
         account = found&.tap { it.replace_credentials! if it.unvouched? } ||
                   User.create!(email: address, password: SecureRandom.hex(24))
+        PersonlessMemberships.new(tenant).end_tied_for_good!(account) if found
         membership = TenantUser.find_or_initialize_by(tenant: tenant, user: account)
         next if membership.person_id.present? && membership.person_id != id
 
@@ -312,7 +313,7 @@ class Person < ApplicationRecord
   # tenant is current.
   def reached_logins
     memberships = TenantUser.unscoped.where(tenant_id:, forgotten_at: nil).where.not(user_id: nil)
-    reached = memberships.where(person_id: id)
+    reached = memberships.where(person_id: id).or(memberships.where(person_id: nil, tied_person_id: id))
     return reached.select(:user_id) if email.blank?
 
     reached.or(memberships.where(person_id: nil, user_id: User.where("LOWER(email) = ?", email.downcase).select(:id)))
