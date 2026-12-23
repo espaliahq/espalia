@@ -1747,6 +1747,79 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
     end
 
+    should "keep the held leavings when a sync under the brake has a leaving refused, and clear them once it is written" do
+      build_adapter(@staff.first(4)).sync_people
+      refused = ActsAsTenant.with_tenant(@tenant) { Person.find_by(external_id: "syn-9").id }
+
+      result = refusing_absence_of(refused) { build_adapter(@staff.first(9)).sync_people }
+
+      assert_equal [ refused ], result[:errors].pluck(:person_id)
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 6, HrisSyncIssue.leavings_held.counts["would_leave"] }
+
+      build_adapter(@staff.first(9)).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
+    should "clear the held leavings when a sync under the brake leaves someone the Org Graph has no record of" do
+      build_adapter(@staff.first(4)).sync_people
+      unrecorded = ActsAsTenant.with_tenant(@tenant) do
+        create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-unrecorded", status: "active")
+      end
+
+      build_adapter(@staff).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_nil HrisSyncIssue.leavings_held
+        assert_equal "inactive", unrecorded.reload.status
+      end
+    end
+
+    should "keep the held leavings when a sync under the brake cannot record someone the Org Graph has no record of" do
+      build_adapter(@staff.first(4)).sync_people
+      unrecorded = ActsAsTenant.with_tenant(@tenant) do
+        create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-unrecorded", status: "active")
+      end
+      adapter = build_adapter(@staff)
+      adapter.define_singleton_method(:record_as_left) { |*| raise "refused" }
+
+      result = adapter.sync_people
+
+      assert_equal [ unrecorded.id ], result[:errors].pluck(:person_id)
+      ActsAsTenant.with_tenant(@tenant) do
+        assert HrisSyncIssue.leavings_held, "the leaving it couldn't write stays held"
+        assert_equal "active", unrecorded.reload.status
+      end
+    end
+
+    should "clear the held leavings when a sync under the brake misses someone who had already left" do
+      build_adapter(@staff.first(9)).sync_people
+      build_adapter(@staff.first(3)).sync_people
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 6, HrisSyncIssue.leavings_held.counts["would_leave"] }
+
+      build_adapter(@staff.first(9)).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
+    should "keep the held leavings when a rebuild starts after the brake let a sync through, and clear them on the next" do
+      build_adapter(@staff.first(4)).sync_people
+      adapter = build_adapter(@staff.first(9))
+      reads = 0
+      adapter.define_singleton_method(:org_graph_writable?) { (reads += 1) == 1 }
+
+      adapter.sync_people
+
+      ActsAsTenant.with_tenant(@tenant) do
+        assert HrisSyncIssue.leavings_held
+        assert_equal 10, Person.where(status: "active").count, "the rebuild held back the leaving"
+      end
+
+      build_adapter(@staff.first(9)).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
     should "mark nobody as left when more than 10% and more than 5 people vanish at once" do
       result = build_adapter(@staff.first(4)).sync_people
 
@@ -1768,6 +1841,23 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
                      "If this is a real change, an admin can let these leavings through once from the HRIS page." ],
         result[:errors].map { it[:error] }
       ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
+    end
+
+    should "count the people it holds during a rebuild apart from the people it skips" do
+      staff = @staff.first(7).each_with_index.map { |e, i| i < 3 ? e.merge("isActive" => false) : e }
+
+      result = while_rebuilding(@tenant, OrgGraph::Projections::Structure) { build_adapter(staff).sync_people }
+
+      assert_equal 6, result[:leavings_held_while_rebuilding], "3 missing and 3 marked inactive"
+      assert_equal 4, result[:people_skipped_while_rebuilding], "the rows Pass 2b would write, less those held"
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 6, HrisSyncIssue.leavings_held.counts["would_leave"] }
+    end
+
+    should "count no held people for a sync during a rebuild the brake lets through" do
+      result = while_rebuilding(@tenant, OrgGraph::Projections::Structure) { build_adapter(@staff.first(9)).sync_people }
+
+      assert_equal 0, result[:leavings_held_while_rebuilding]
+      assert_equal 10, result[:people_skipped_while_rebuilding], "nine rows and one absent"
     end
 
     should "keep the held leavings, and the day they were first held, through a sync during a rebuild" do
@@ -1950,6 +2040,29 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       end
     end
 
+    should "leave a leaving out of the count when its count fails and rolls it back" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      refused = ActsAsTenant.with_tenant(@tenant) { Person.find_by(external_id: "syn-9").id }
+      adapter = build_adapter(@staff.first(4))
+      adapter.define_singleton_method(:written_leavings) do |counts, people, written = leavings_written|
+        raise "refused" if written.include?(refused)
+
+        super(counts, people, written)
+      end
+
+      result = adapter.sync_people
+
+      assert_equal [ refused ], result[:errors].pluck(:person_id)
+      confirmation.reload
+      assert_equal "attempted", confirmation.outcome
+      assert_equal({ "would_leave" => 5, "missing" => 5, "inactive" => 0, "employed" => 10 }, confirmation.settled_counts)
+      ActsAsTenant.with_tenant(@tenant) do
+        assert HrisSyncIssue.leavings_held, "the leaving it couldn't write stays held"
+        assert_equal 5, Person.where(status: "active").count
+      end
+    end
+
     should "count only the leavings this run's own events wrote, so one another writer made reads short" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings
@@ -2019,6 +2132,37 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_match(/so 1 of 6 confirmed leavings were written/, result[:errors].sole[:error])
       assert_equal "attempted", confirmation.reload.outcome
       ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
+    should "record zero on its attempt when the confirmation is voided after the attempt and before any leaving" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      adapter = build_adapter(@staff.first(4))
+      tenant = @tenant
+      adapter.define_singleton_method(:hold_leavings?) do |*args, **kwargs|
+        super(*args, **kwargs).tap { ActsAsTenant.with_tenant(tenant) { HrisLeavingsConfirmation.void_pending! } }
+      end
+
+      result = adapter.sync_people
+
+      assert_empty new_events.grep(OrgGraph::Events::PersonLeft)
+      assert_match(/so 0 of 6 confirmed leavings were written/, result[:errors].sole[:error])
+      confirmation.reload
+      assert_equal "attempted", confirmation.outcome
+      assert_equal({ "would_leave" => 0, "missing" => 0, "inactive" => 0, "employed" => 10 }, confirmation.attempts.sole["written"])
+    end
+
+    should "keep the count of the leavings it wrote on its attempt when it stops before settling" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      adapter = build_adapter(@staff.first(4))
+      adapter.define_singleton_method(:apply_confirmed_leavings) { |_result| raise "the worker stopped" }
+
+      assert_raises(RuntimeError) { adapter.sync_people }
+
+      confirmation.reload
+      assert confirmation.pending?
+      assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 }, confirmation.attempts.sole["written"])
     end
 
     should "record what it wrote, and say the confirmation was withdrawn, after a disconnect between the last leaving and settling" do

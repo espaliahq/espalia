@@ -66,11 +66,21 @@ class Operations::Integrations::ConfirmHrisLeavings < Operations::Base
     return payload.merge(sync: "already_confirmed", message: ALREADY_CONFIRMED) unless created
 
     # Through MCP this runs inside the approval's transaction, and the queue has its own database.
-    ActiveRecord.after_all_transactions_commit { HrisSyncJob.perform_later(tenant) }
+    ActiveRecord.after_all_transactions_commit { queue_sync(tenant) }
     payload.merge(sync: "queued")
   end
 
   private
+
+  # The confirmation stands either way, so a refused enqueue only waits for
+  # the next scheduled sync, or Sync now; the log says so.
+  def queue_sync(tenant)
+    job = HrisSyncJob.perform_later(tenant)
+    return if job
+
+    Rails.logger.error("[Hris] Leavings confirmed for tenant #{tenant.id}, but the sync job was not queued; " \
+                       "the next scheduled sync, or Sync now, applies the confirmation")
+  end
 
   def confirm
     HrisLeavingsConfirmation.transaction do

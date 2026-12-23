@@ -70,6 +70,19 @@ class Operations::Integrations::ConfirmHrisLeavingsTest < ActiveSupport::TestCas
     end
   end
 
+  should "keep the confirmation, and log an error naming the tenant, when the queue refuses the sync" do
+    logged = []
+    result = HrisSyncJob.stub(:perform_later, false) do
+      Rails.logger.stub(:error, ->(message) { logged << message }) { call }
+    end
+
+    assert_equal [ "pending" ], confirmations.pluck(:outcome)
+    assert_equal "queued", result[:sync]
+    assert_equal 1, logged.size
+    assert_includes logged.sole, @tenant.id
+    assert_includes logged.sole, "was not queued"
+  end
+
   should "answer a repeat on the same hold with the confirmation it already holds, writing nothing twice" do
     first = call
     clear_enqueued_jobs
