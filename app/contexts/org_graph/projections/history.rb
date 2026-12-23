@@ -15,8 +15,9 @@
 # it begins the next day. A move leaves one unit and joins the other on the
 # same date. Employment begins on the start date when one is held. A
 # change-back dated on the day of the change it reverses withdraws that
-# change, as though it never took effect. `PersonForgotten` needs nothing here: the rows hold ids, and the
-# history stays.
+# change and the change backs traced to it, as though none took effect.
+# `PersonForgotten` needs nothing here: the rows hold ids, and the history
+# stays.
 #
 # Each kind of unit (a taxonomy level) has one timeline: its name, place in
 # the list, provider and, once stated, its rules, which {OrgGraph::Taxonomy}
@@ -28,9 +29,9 @@ class OrgGraph::Projections::History
   PROJECTION_NAME = "org_graph/history"
 
   # Bump when `reset!` or any handler would write different state from the
-  # same event payload than before. Version 4 lets a return replace the one
-  # before it and erase every status point dated after it.
-  CODE_VERSION = 4
+  # same event payload than before. Version 5 withdraws a change's own change
+  # backs with it.
+  CODE_VERSION = 5
 
   # The events a person's employment status folds from.
   STATUS_EVENTS = [ OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonLeft,
@@ -391,8 +392,26 @@ class OrgGraph::Projections::History
     yield @timeline
   end
 
+  # Withdrawing a change takes its own change backs and their restorations with it.
   def withdraw(points)
-    points.reject! { |point| point.event_id == @data[:changed_back_id] } if @withdrawing
+    points.reject! { |point| traced_to_withdrawn?(point.event_id) } if @withdrawing
+  end
+
+  def traced_to_withdrawn?(event_id)
+    seen = []
+    while event_id && seen.exclude?(event_id)
+      return true if event_id == @data[:changed_back_id]
+
+      seen << event_id
+      event_id = changed_back_of(event_id)
+    end
+    false
+  end
+
+  def changed_back_of(event_id)
+    Rails.configuration.event_store.read.event(event_id)&.data&.dig(:changed_back_id)
+  rescue RubyEventStore::EventNotFound
+    nil
   end
 
   # A point on a date replaces any other there, as the later knowledge. A

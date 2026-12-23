@@ -6,7 +6,8 @@
 #
 # A set dated earlier than the terms held moves the start back and keeps the
 # later terms. A change-back dated on the day of the change it reverses
-# withdraws that change, as History does: the change drops out, the rest is
+# withdraws that change, as History does: the change and the change backs
+# traced to it drop out, the rest is
 # folded again, and the change-back counts only where it differs from the
 # terms left in effect on its own date.
 #
@@ -55,14 +56,16 @@ class OrgGraph::MembershipFold
     @ends = {}
     @periods = {}
     @log = []
+    @applied = {}
   end
 
   # @param event [RubyEventStore::Event] a membership event
   # @return [void]
   def apply(event)
+    @applied[event.event_id] = event.data.slice(:effective_on, :changed_back_id)
     withdrawn = withdrawn_by(event)
     if withdrawn
-      @log.delete(withdrawn)
+      @log.reject! { traced_to?(it, withdrawn) }
       @memberships.clear
       @ends.clear
       @periods.clear
@@ -76,10 +79,23 @@ class OrgGraph::MembershipFold
 
   private
 
+  # The id of the change the event withdraws, from every event applied, since one that changed nothing was never logged.
   def withdrawn_by(event)
     id = event.data[:changed_back_id]
-    original = id.present? && @log.find { it.event_id == id }
-    original if original && original.data[:effective_on].to_s == event.data[:effective_on].to_s
+    original = id.present? && @applied[id]
+    id if original && original[:effective_on].to_s == event.data[:effective_on].to_s
+  end
+
+  # The withdrawn change, or a change back traced to it, which History withdraws with it.
+  def traced_to?(event, withdrawn_id)
+    id, seen = event.event_id, []
+    while id && seen.exclude?(id)
+      return true if id == withdrawn_id
+
+      seen << id
+      id = @applied.dig(id, :changed_back_id)
+    end
+    false
   end
 
   def holds?(event)
