@@ -640,10 +640,10 @@ class OrgGraph::ChangeBackHandler
     end
   end
 
-  # A unit's parent keeps every move on its own day, so a move back dated before a later step in the move's
-  # chain leaves that step's parent standing.
+  # A unit's parent and type keep every change on its own day, so an inverse dated before a later step in the
+  # part's chain leaves that step's value standing, or, for a type, is refused when written.
   def restored_after_inverse(entry, named_day)
-    return unless entry.event_type == "UnitMoved"
+    return unless %w[UnitMoved UnitKindChanged].include?(entry.event_type)
 
     latest = entry.change_backs.map(&:effective_on).max
     latest if latest > (named_day&.to_date || entry.in_force_from)
@@ -682,6 +682,8 @@ class OrgGraph::ChangeBackHandler
   end
 
   def restored_after_refusal(entry, restored_on)
+    return "The unit's type last changed on #{restored_on.iso8601}, so date this then or later" if entry.event_type == "UnitKindChanged"
+
     "A change to #{unit_name(unit_for(entry.unit_id))} was changed back and restored on #{restored_on.iso8601}, " \
       "after the day this would change it back on; change that restoration back first"
   end

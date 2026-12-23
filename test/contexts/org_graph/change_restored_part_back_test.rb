@@ -53,4 +53,17 @@ class OrgGraph::ChangeRestoredPartBackTest < ActiveSupport::TestCase
       assert_equal [ @core, before ], [ unit(@checkout).parent_id, written ]
     end
   end
+
+  should "refuse a request whose type change was restored on a day after its own, in the write's own words" do
+    as_tenant do
+      request.change_unit_kind(@core, @group, effective_on: "2026-03-02")
+      restore_on("2026-03-08")
+      before = written
+      reason = "The unit's type last changed on 2026-03-08, so date this then or later"
+
+      assert_equal reason, handler.group_refusal("plan-apply")
+      assert_raises(RuntimeError, match: reason) { handler.change_back_group("plan-apply") }
+      assert_equal [ @group, before ], [ unit(@core).level_id, written ]
+    end
+  end
 end
