@@ -28,9 +28,16 @@ class OrgGraph::Projections::History
   PROJECTION_NAME = "org_graph/history"
 
   # Bump when `reset!` or any handler would write different state from the
-  # same event payload than before. Version 3 takes a return dated before a
-  # leaving takes effect as cancelling it.
-  CODE_VERSION = 3
+  # same event payload than before. Version 4 lets a return replace the one
+  # before it and erase every status point dated after it.
+  CODE_VERSION = 4
+
+  # The events a person's employment status folds from.
+  STATUS_EVENTS = [ OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonLeft,
+                    OrgGraph::Events::PersonReturned, OrgGraph::Events::StartDateChanged ].freeze
+  # The status events that change the status, which {OrgGraph::PersonAggregate} also counts from.
+  STATUS_CHANGES = [ OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned ].freeze
+  private_constant :STATUS_CHANGES
 
   PERSON = "person"
   UNIT = "unit"
@@ -81,6 +88,19 @@ class OrgGraph::Projections::History
   # @return [Array<Array((Date, nil), (String, nil))>] [first day, employment_status] pairs in date order
   def self.employment_status(events) = new.employment_status(events)
 
+  # A return that follows a return replaces it, as the person aggregate holds,
+  # so the earlier one is folded as though it was never written.
+  #
+  # @param events [Array<RubyEventStore::Event>] a person's status events, oldest first
+  # @return [Array<RubyEventStore::Event>] the events without the returns a later return replaced
+  def self.standing(events)
+    changes = events.select { STATUS_CHANGES.include?(it.class) }
+    replaced = changes.each_cons(2).filter_map do |earlier, later|
+      earlier.event_id if earlier.is_a?(OrgGraph::Events::PersonReturned) && later.is_a?(OrgGraph::Events::PersonReturned)
+    end
+    events.reject { replaced.include?(it.event_id) }
+  end
+
   # @param event [RubyEventStore::Event]
   def call(event)
     ActsAsTenant.with_tenant(Tenant.find(event.metadata[:tenant_id])) do
@@ -90,12 +110,16 @@ class OrgGraph::Projections::History
 
   # @see .employment_status
   def employment_status(events)
-    timeline = []
-    events.each { |event| dup.fold_status(event, timeline) }
-    timeline.map { |point| [ point.from, point.value&.fetch("employment_status", nil) ] }
+    status_points(events).map { |point| [ point.from, status_of(point) ] }
   end
 
   protected
+
+  def status_points(events)
+    timeline = []
+    self.class.standing(events).each { |event| dup.fold_status(event, timeline) }
+    timeline
+  end
 
   def fold_status(event, timeline)
     @timeline = timeline
@@ -197,15 +221,39 @@ class OrgGraph::Projections::History
     end
   end
 
-  # A return dated before the leaving it follows takes effect cancels that
-  # leaving, as the person aggregate holds the person employed from then on.
-  # A leaving recorded with no date is cancelled the same way, so a return
-  # dated before that record leaves no absence in History.
+  # A return holds the person employed from its date, as the person
+  # aggregate does, so it erases every point after that date: a leaving dated
+  # ahead, one recorded with no date, and any absence a later leaving began.
+  # A return that follows a return replaces it, so the status is folded again
+  # from the stream without the earlier one.
   def person_returned
+    return refold_status if @timeline.nil? && follows_return?
+
     status do |points|
-      points.pop if status_of(points.last) == "left" && points.last.on > effective_on
+      points.reject! { |point| point.on > effective_on }
       put_status(points, effective_on, "employed")
     end
+  end
+
+  def refold_status
+    folded = self.class.new.status_points(status_events)
+    status { |points| points.replace(folded) }
+  end
+
+  def follows_return?
+    return false unless status_events
+
+    status_events[...-1].reverse.find { STATUS_CHANGES.include?(it.class) }.is_a?(OrgGraph::Events::PersonReturned)
+  end
+
+  # The person's status events up to this one, as rebuilding reads them too; nil when the stream doesn't hold it.
+  def status_events
+    return @status_events if defined?(@status_events)
+
+    events = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@data[:person_id]))
+                  .of_type(STATUS_EVENTS).to_a
+    at = events.index { it.event_id == @event.event_id }
+    @status_events = (events.take(at) + [ @event ] if at)
   end
 
   def status(&) = revise(PERSON, @data[:person_id], "employment_status", &)
