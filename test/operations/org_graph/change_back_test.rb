@@ -54,7 +54,7 @@ class Operations::OrgGraph::ChangeBackTest < ActiveSupport::TestCase
     error = assert_raises(Operations::Base::ParameterError) do
       run_op(Operations::OrgGraph::ChangeBack, { entry_id: created.id })
     end
-    assert_equal "Creating Platform can't be changed back", error.message
+    assert_equal "Platform has changed since it was created, so its creation can't be changed back", error.message
     assert_raises(Operations::Base::ParameterError) { run_op(Operations::OrgGraph::ChangeBack, { entry_id: SecureRandom.uuid_v7 }) }
   end
 

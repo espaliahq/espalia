@@ -19,6 +19,7 @@ class OrgGraph::ChangeBackHandler
   WHOLE_STRUCTURE = "This came with a change to a unit's own structure, so change the whole change back"
   WHOLE_MOVE = "This came with a move between structures, so change the whole change back"
   WHOLE_RETIREMENT = "This came with a unit's retirement, so change the whole change back"
+  WHOLE_CREATION = "This created the unit along with other changes, so change the whole change back"
   GRANT = "Who may edit the Org Graph changes in its settings, not here"
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
@@ -182,6 +183,7 @@ class OrgGraph::ChangeBackHandler
         inverted(entries).each do |entry|
           options = { effective_on: (effective_on || inverse_on(entry, apart_from:)).to_s, changed_back_id: entry.event_id }
           next ends_kept += undo_retirement(entry, options, entries) if entry.event_type == "UnitRetired"
+          next undo_unit_created(entry, options, entries, named: !effective_on.nil?, apart_from:) if entry.event_type == "UnitCreated"
           next undo_structure(entry, options, structure_kinds(entry, entries)) if entry.subject == "structure"
           next undo_move_across(entry, options, entries) if across?(entry)
 
@@ -195,17 +197,23 @@ class OrgGraph::ChangeBackHandler
 
   # A retirement's units go first, each parent before its children, since each brings back its structure;
   # a structure's own change or a move between structures sends back the units it retyped as well.
+  # Units the change created retire last, each child before its parent, once nothing else sits in them.
   def inverted(entries)
     retirements = entries.select { it.event_type == "UnitRetired" }
     if retirements.any?
       retyped = alongside_structures(entries, retirements).flat_map { structure_kinds(it, entries) }
       return retirements.sort_by { depth(unit_for(it.unit_id)) } +
-             entries.reject { |entry| entry.event_type != "MembershipEnded" && retirements.any? { retired_with?(entry, it) } }
-                    .reject { |entry| retyped.include?(entry) }.uniq(&:event_id)
+             creations_last(entries.reject { |entry| entry.event_type != "MembershipEnded" && retirements.any? { retired_with?(entry, it) } }
+                                   .reject { |entry| retyped.include?(entry) }.uniq(&:event_id))
     end
 
     structure = entries.select { it.subject == "structure" }
-    structure.presence || entries.select { across?(it) }.uniq(&:event_id).presence || entries.uniq(&:event_id)
+    structure.presence || entries.select { across?(it) }.uniq(&:event_id).presence || creations_last(entries.uniq(&:event_id))
+  end
+
+  def creations_last(entries)
+    created, rest = entries.partition { it.event_type == "UnitCreated" }
+    rest + created.sort_by { -depth(unit_for(it.unit_id)) }
   end
 
   def depth(unit) = unit&.parent ? 1 + depth(unit.parent) : 0
@@ -329,6 +337,7 @@ class OrgGraph::ChangeBackHandler
     withdrawn = retirements.any? ? entries.select { it.subject == "structure" } : [ structure ]
     move = entries.find { across?(it) }
     ensure_redone_reversible!(entries.reject { cap?(it, retirements) }, named_day:) if apart_from
+    entries.select { it.event_type == "UnitCreated" }.each { ensure_creation_reversible!(it, retirements, entries, apart_from:) }
     if retirements.any?
       ensure_retirement_reversible!(retirements, entries, apart_from:)
     elsif structure
@@ -360,6 +369,39 @@ class OrgGraph::ChangeBackHandler
     return unless entries.any? { |entry| moved_start_earlier?(entry) }
 
     raise "This moved the day they joined earlier, which can't be undone yet"
+  end
+
+  # A creation changes back with the rest of its request, and only while nothing else has changed the unit.
+  def ensure_creation_reversible!(creation, retirements, entries, apart_from:)
+    if !apart_from && OrgUnitActivity.caused_by(creation.cause_id).where.not(event_id: creation.event_id).exists?
+      raise whole_refusal(creation.cause_id, WHOLE_CREATION)
+    end
+    name = unit_name(unit_for(creation.unit_id))
+    if retirements.any? { it.unit_id == creation.unit_id }
+      raise "#{name} was created and retired in the same change, which can't be changed back yet"
+    end
+    return unless changed_since_created?(creation, entries)
+
+    raise "#{name} has changed since it was created, so its creation can't be changed back"
+  end
+
+  # A row on the unit from outside the request and its change backs, or a sub-unit the request didn't place there.
+  def changed_since_created?(creation, entries)
+    request = OrgUnitActivity.caused_by(creation.cause_id).unscope(:order).distinct.pluck(:event_id)
+    chain = request + OrgUnitActivity.change_backs_of(request)
+    outside = OrgUnitActivity.where(unit_id: creation.unit_id).where.not(cause_id: creation.cause_id)
+    return true if outside.where(changes_back_id: nil).or(outside.where.not(changes_back_id: chain)).exists?
+
+    placed = entries.select { %w[UnitCreated UnitMoved].include?(it.event_type) && it.after&.dig("parent_id") == creation.unit_id }
+    OrgUnit.where(parent_id: creation.unit_id, retired_on: nil).where.not(id: placed.map(&:unit_id)).exists?
+  end
+
+  # No earlier than the last inverse that touches the unit, or than the retirement of a sub-unit the request created.
+  def creation_retired_on(creation, entries, apart_from:)
+    unit_id = creation.unit_id
+    touching = entries.select { [ it.unit_id, it.other_unit_id, it.before&.dig("parent_id"), it.after&.dig("parent_id") ].include?(unit_id) }
+    children = entries.select { it.event_type == "UnitCreated" && it.after&.dig("parent_id") == unit_id }
+    [ *touching.map { inverse_on(it, apart_from:) }, *children.map { creation_retired_on(it, entries, apart_from:) } ].max
   end
 
   # A unit retired through a succession stays retired, as its successors carry on from it.
@@ -431,6 +473,10 @@ class OrgGraph::ChangeBackHandler
       next trial.move_unit(entry.unit_id, entry.before["parent_id"], **options) if entry.event_type == "UnitMoved"
 
       trial.change_unit_kind(entry.unit_id, entry.before["level_id"], **options)
+    end
+    failing = nil
+    creations_last(alongside(entries, retirements).select { it.event_type == "UnitCreated" }).each do |creation|
+      trial.retire_unit(creation.unit_id, effective_on: creation_retired_on(creation, entries, apart_from:).to_s, changed_back_id: creation.event_id)
     end
   rescue StandardError => e
     if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
@@ -921,6 +967,11 @@ class OrgGraph::ChangeBackHandler
 
     @structure.change_held_move_back(entry.unit_id, entry.before["parent_id"], held: held_structures(entry),
                                                                                kinds: held_move_kinds(entry), **options)
+  end
+
+  def undo_unit_created(entry, options, entries, named:, apart_from:)
+    on = named ? options[:effective_on] : creation_retired_on(entry, entries, apart_from:).to_s
+    @structure.retire_unit(entry.unit_id, **options, effective_on: on)
   end
 
   def undo_membership_set(entry, options)

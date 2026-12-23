@@ -195,10 +195,10 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     assert_equal @departments, as_tenant { OrgUnit.find(@payments).level_id }
   end
 
-  should "refuse a creation, a change already changed back, and one a later change overtook" do
+  should "refuse a creation the unit has changed since, a change already changed back, and one a later change overtook" do
     as_tenant { @handler.set_membership(@ada.id, @payments, **ESPALIA) }
     created = as_tenant { OrgUnitActivity.for_unit(@payments).find_by(event_type: "UnitCreated") }
-    assert_raises(RuntimeError, match: "Creating Payments can't be changed back") { change_back(created) }
+    assert_raises(RuntimeError, match: "Payments has changed since it was created, so its creation can't be changed back") { change_back(created) }
 
     set = latest(@payments)
     as_tenant { @handler.set_membership(@ada.id, @payments, **ESPALIA, allocation: 0.5) }
