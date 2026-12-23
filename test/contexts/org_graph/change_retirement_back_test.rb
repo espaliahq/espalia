@@ -738,7 +738,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement isn't known to have been employed on every day since, so the retirement can't be changed back")
     end
 
-    should "bring back a member first recorded as left with no date, whose return was recorded again after the retirement" do
+    should "refuse a retirement whose member, first recorded as left with no date, had their return replaced by one after it" do
       lin = as_tenant { create(:person, tenant: @tenant) }
       as_tenant do
         @people.record_person(lin.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "left")
@@ -748,10 +748,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       cause_id = retirement_cause(@checkout)
       as_tenant { @people.return_to_work(lin.id, provider: "espalia", effective_on: @today.iso8601) }
 
-      assert_equal [ [ @start, "left" ], [ @start + 1, "employed" ], [ @today, "employed" ] ],
-                   as_tenant { OrgGraph::Repository.new.employment_timeline(lin.id) }
-      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
-      assert_equal [ @ada.id, @grace.id, lin.id ].sort, as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id).sort }
+      assert_equal [ [ @start, "left" ], [ @today, "employed" ] ], as_tenant { OrgGraph::Repository.new.employment_timeline(lin.id) }
+      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement isn't known to have been employed on every day since, so the retirement can't be changed back")
     end
 
     should "bring back a member who was away only within their membership, returning the day after the retirement" do
@@ -1172,7 +1170,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_nil as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal(cause_id) }
     end
 
-    should "refuse a retirement whose member is still away on a day a corrected return left behind a later leaving" do
+    should "bring back a member whose corrected return cancelled their leaving, and whose next return lands as the next leaving takes effect" do
       cause_id = retirement_cause(@checkout)
       as_tenant do
         @people.leave(@ada.id, provider: "espalia", effective_on: (@retired_on + 5).iso8601)
@@ -1182,7 +1180,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         @people.return_to_work(@ada.id, provider: "espalia", effective_on: (@retired_on + 10).iso8601)
       end
 
-      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement isn't known to have been employed on every day since, so the retirement can't be changed back")
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+      assert_includes as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id) }, @ada.id
     end
 
     should "refuse a retirement whose member was placed before starting, then left and came back later than the day after it" do

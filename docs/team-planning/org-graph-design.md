@@ -801,6 +801,8 @@ it is ignored; only a marking may be dated the day before it. A hire who left be
 Once an HRIS adopts their row and holds the fact, its sync overrules the marked status. It
 doesn't date that leaving before a standing return: the leaving takes the sync's day.
 
+A return recorded while the person is already back replaces the one before it. History then reads as if the earlier return was never recorded, so a start date that arrived under it doesn't move the new return. A return holds the person employed on every day from its date, so it also erases any leaving, or pending record, dated after it.
+
 The first sync after this ships writes `PersonRecorded` for everyone. Nothing earlier can
 be reconstructed.
 

@@ -842,6 +842,7 @@ class OrgGraph::PersonAggregate
     OrgGraph::Events::PersonReturned => "employed"
   }.each do |event_class, status|
     on event_class do |event|
+      replaces_return = event_class == OrgGraph::Events::PersonReturned && @last_status_change&.first == event_class
       @left_from = @employment_status if event_class == OrgGraph::Events::PersonLeft && @employment_status != "left"
       @left_on_before = (@left_on if @employment_status == "left") if event_class == OrgGraph::Events::PersonLeft
       @employment_status = status
@@ -856,6 +857,7 @@ class OrgGraph::PersonAggregate
         @returns -= withdrawn
       end
       if event_class == OrgGraph::Events::PersonReturned
+        @returns.pop if replaces_return
         @returns << [ event.data[:effective_on], @left_on ]
         @withdrawn_from = nil
       end
