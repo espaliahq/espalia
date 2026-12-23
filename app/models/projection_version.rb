@@ -351,6 +351,9 @@ class ProjectionVersion < ApplicationRecord
   # @param adapter [ActiveRecord::ConnectionAdapters::AbstractAdapter]
   # @return [Boolean]
   def self.keep_for_hold?(adapter)
+    # A pinned connection's checkin does nothing, so there is nothing to wait for.
+    return false if adapter.pinned
+
     session_locks(adapter).change { it.running.positive? && (it.release_waiting = true) }
   end
 

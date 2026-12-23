@@ -27,6 +27,12 @@ class ProjectionVersionTest < ActiveSupport::TestCase
                  ".release_session_locks, so a failed unlock never throws away a connection an outer lock still needs"
   end
 
+  should "hold back no release of the test's pinned connection, as its checkin does nothing" do
+    ProjectionVersion.with_operation_lock("some/projection") do
+      assert_not ProjectionVersion.keep_for_hold?(ActiveRecord::Base.connection)
+    end
+  end
+
   should "let go of a hold's locks on another thread that shares the test's connection, as a system test's server does" do
     connection = ActiveRecord::Base.connection
     key = ProjectionVersion.lock_key("some/projection")
