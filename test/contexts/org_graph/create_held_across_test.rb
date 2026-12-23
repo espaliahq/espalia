@@ -154,6 +154,16 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     assert_equal written, event_store.read.count
   end
 
+  should "read a creation stored without a crossed structure as today: no withdrawn type, and its own change back unrefused" do
+    plain = create_fold(level_id: @squad, on: @today + 4)
+    created = event_store.read.stream(as_tenant { EventStreamNaming.org_structure_stream }).backward.limit(1).to_a.sole
+    cause = as_tenant { OrgUnitActivity.where(unit_id: plain).sole.cause_id }
+
+    assert_not created.data.key?(:structure_held_across_id)
+    assert_equal @squad, kind_on(plain, @today + 4)
+    assert_nil as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin_context).group_refusal(cause) }
+  end
+
   private
 
   def owner_of(*unit_ids)
