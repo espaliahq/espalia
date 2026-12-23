@@ -53,7 +53,9 @@ where a leaver holds the address it moves off, as any address change does.
 Its line counts the grants those held: "Would end the memberships a leaver
 holding its old address refuses, which held: admin 1". The ending doesn't
 restore those grants. If the person still needs them, grant them again to the
-login they now use. Both counts are read before the login changes, by the rule
+login they now use. Where a person the tenant admits holds the old address
+instead, each such membership is tied to them, so it ends when they leave.
+Both counts are read before the login changes, by the rule
 the ending itself applies. The counts are read just before the change; a
 leaving or a role change recorded at that same moment can make the count one
 off.
