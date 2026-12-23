@@ -211,9 +211,15 @@ class OrgGraph::ChangeBackHandler
     structure.presence || entries.select { across?(it) }.uniq(&:event_id).presence || creations_last(entries.uniq(&:event_id))
   end
 
+  # Ordered by where each was created, which the inverses before them restore, not by where it sits today.
   def creations_last(entries)
     created, rest = entries.partition { it.event_type == "UnitCreated" }
-    rest + created.sort_by { -depth(unit_for(it.unit_id)) }
+    rest + created.sort_by { -creation_depth(it, created) }
+  end
+
+  def creation_depth(creation, created)
+    parent = created.find { it.unit_id == creation.after&.dig("parent_id") }
+    parent ? 1 + creation_depth(parent, created) : 0
   end
 
   def depth(unit) = unit&.parent ? 1 + depth(unit.parent) : 0
@@ -337,7 +343,7 @@ class OrgGraph::ChangeBackHandler
     withdrawn = retirements.any? ? entries.select { it.subject == "structure" } : [ structure ]
     move = entries.find { across?(it) }
     ensure_redone_reversible!(entries.reject { cap?(it, retirements) }, named_day:) if apart_from
-    entries.select { it.event_type == "UnitCreated" }.each { ensure_creation_reversible!(it, retirements, entries, apart_from:) }
+    entries.select { it.event_type == "UnitCreated" }.each { ensure_creation_reversible!(it, retirements, entries, apart_from:, named_day:) }
     if retirements.any?
       ensure_retirement_reversible!(retirements, entries, apart_from:)
     elsif structure
@@ -374,28 +380,34 @@ class OrgGraph::ChangeBackHandler
   end
 
   # A creation changes back with the rest of its request, and only while nothing else has changed the unit.
-  def ensure_creation_reversible!(creation, retirements, entries, apart_from:)
-    if !apart_from && OrgUnitActivity.caused_by(creation.cause_id).where.not(event_id: creation.event_id).exists?
+  def ensure_creation_reversible!(creation, retirements, entries, apart_from:, named_day:)
+    if !apart_from && OrgUnitActivity.caused_by(creation.cause_id).where.not(event_id: creation.event_id).reject { changed_back_still?(it) }.any?
       raise whole_refusal(creation.cause_id, WHOLE_CREATION)
     end
     name = unit_name(unit_for(creation.unit_id))
     if retirements.any? { it.unit_id == creation.unit_id }
       raise "#{name} was created and retired in the same change, which can't be changed back yet"
     end
-    return unless changed_since_created?(creation, entries)
+    raise "#{name} has changed since it was created, so its creation can't be changed back" if changed_since_created?(creation, entries)
 
-    raise "#{name} has changed since it was created, so its creation can't be changed back"
+    earliest = creation_retired_on(creation, entries, apart_from:)
+    return unless named_day && named_day.to_date < earliest
+
+    raise "#{name} can't retire before #{earliest.iso8601}, the last change this undoes"
   end
 
-  # A row on the unit from outside the request and its change backs, or a sub-unit the request didn't place there.
+  # A row on the unit, or on a unit placed in or out of it, from outside the request and its change backs;
+  # or a sub-unit, live or retired, the request didn't place there.
   def changed_since_created?(creation, entries)
     request = OrgUnitActivity.caused_by(creation.cause_id).unscope(:order).distinct.pluck(:event_id)
     chain = request + OrgUnitActivity.change_backs_of(request)
-    outside = OrgUnitActivity.where(unit_id: creation.unit_id).where.not(cause_id: creation.cause_id)
+    outside = OrgUnitActivity.where(unit_id: creation.unit_id)
+                             .or(OrgUnitActivity.where("before->>'parent_id' = :id OR after->>'parent_id' = :id", id: creation.unit_id))
+                             .where.not(cause_id: creation.cause_id)
     return true if outside.where(changes_back_id: nil).or(outside.where.not(changes_back_id: chain)).exists?
 
     placed = entries.select { %w[UnitCreated UnitMoved].include?(it.event_type) && it.after&.dig("parent_id") == creation.unit_id }
-    OrgUnit.where(parent_id: creation.unit_id, retired_on: nil).where.not(id: placed.map(&:unit_id)).exists?
+    OrgUnit.where(parent_id: creation.unit_id).where.not(id: placed.map(&:unit_id)).exists?
   end
 
   # No earlier than the last inverse that touches the unit, or than the retirement of a sub-unit the request created.

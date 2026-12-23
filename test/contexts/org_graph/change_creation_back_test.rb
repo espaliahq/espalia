@@ -99,6 +99,46 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert unit(@basket).retired_on
   end
 
+  should "change back a creation alone once the rest of its change was changed back on its own" do
+    request do |structure|
+      structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+      structure.rename_unit(@checkout, "Till", effective_on: @start)
+    end
+    renamed, created = as_tenant { %w[UnitRenamed UnitCreated].map { OrgUnitActivity.find_by(cause_id: "plan-apply", event_type: it) } }
+    as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(renamed) }
+
+    as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(created) }
+
+    assert unit(@basket).retired_on
+    assert_equal "Checkout", unit(@checkout).name
+  end
+
+  should "retire a sub-unit the request created and moved out before the parent it moves back into" do
+    crew = SecureRandom.uuid_v7
+    as_tenant { @system.add_level(crew, "Crew", parent_ids: [ @pod, @tribe ], top: false, effective_on: @start) }
+    request do |structure|
+      structure.create_unit(@basket, "Basket", level_id: @pod, parent_id: @checkout, effective_on: @start)
+      structure.create_unit(@aisle, "Aisle", level_id: crew, parent_id: @basket, effective_on: @start)
+      structure.move_unit(@aisle, @payments, effective_on: @start)
+    end
+
+    change_back_whole
+
+    assert unit(@basket).retired_on
+    assert unit(@aisle).retired_on
+    assert_equal @basket, unit(@aisle).parent_id
+  end
+
+  should "show the unit live from its first day again once its creation's change back is changed back" do
+    create_basket
+    change_back_whole
+    change_back_whole(as_tenant { OrgUnitActivity.find_by(unit_id: @basket, event_type: "UnitRetired").cause_id })
+
+    snapshot = as_tenant { OrgGraph::AsOf.new(context: @admin_context, date: @start).call }
+
+    assert_includes snapshot.units.map(&:id), @basket
+  end
+
   context "refusing" do
     should "refuse a creation changed back alone when its change did more" do
       request do |structure|
@@ -141,6 +181,31 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       as_tenant { @system.create_unit(@aisle, "Aisle", level_id: @pod, parent_id: @basket, effective_on: @today) }
 
       assert_refused_whole("Basket has changed since it was created, so its creation can't be changed back")
+    end
+
+    should "refuse once a unit from outside the request was created beneath it, even one retired since" do
+      create_basket
+      as_tenant do
+        @system.create_unit(@aisle, "Aisle", level_id: @pod, parent_id: @basket, effective_on: @today - 2)
+        @system.retire_unit(@aisle, effective_on: @today - 1)
+      end
+
+      assert_refused_whole("Basket has changed since it was created, so its creation can't be changed back")
+    end
+
+    should "refuse a named day earlier than the last part the change back undoes" do
+      owner = as_tenant { create(:person, tenant: @tenant) }
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+        structure.add_unit_owner(@basket, owner.id, effective_on: @today - 2)
+      end
+      written = structure_events.to_a.size
+
+      error = assert_raises(RuntimeError) do
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply", effective_on: @today - 5) }
+      end
+      assert_equal "Basket can't retire before #{(@today - 2).iso8601}, the last change this undoes", error.message
+      assert_equal written, structure_events.to_a.size
     end
 
     should "refuse a unit created and retired in the same change" do
