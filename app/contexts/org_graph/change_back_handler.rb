@@ -418,7 +418,7 @@ class OrgGraph::ChangeBackHandler
     children = entries.select { it.event_type == "UnitCreated" && it.after&.dig("parent_id") == unit_id }
     done = OrgUnitActivity.caused_by(creation.cause_id).select(&touches).map(&:event_id) - entries.map(&:event_id)
     [ *entries.select(&touches).map { inverse_on(it, apart_from:) },
-      *OrgUnitActivity.where(changes_back_id: done).map(&:effective_on),
+      *OrgUnitActivity.where(event_id: OrgUnitActivity.change_backs_of(done)).map(&:effective_on),
       *children.map { creation_retired_on(it, entries, apart_from:) } ].max
   end
 

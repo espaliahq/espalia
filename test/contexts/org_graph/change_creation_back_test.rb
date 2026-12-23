@@ -127,6 +127,24 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert_equal owned_on, unit(@basket).retired_on
   end
 
+  should "retire a creation changed back alone after the last change back of a part changed back more than once" do
+    request do |structure|
+      structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+      structure.add_unit_owner(@basket, @ada.id, effective_on: @start + 2)
+    end
+    handler = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+    as_tenant do
+      step = OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitOwnerAdded")
+      [ @start + 5, @start + 5, @start + 7 ].each do |day|
+        handler.change_back(step, effective_on: day)
+        step = OrgUnitActivity.find_by!(changes_back_id: step.event_id)
+      end
+      handler.change_back(OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitCreated"))
+    end
+
+    assert_equal @start + 7, unit(@basket).retired_on
+  end
+
   should "move a unit back on the named day, past a rule that held it out of its old place before then" do
     as_tenant do
       @system.add_level(@group, "Group", effective_on: @start)
