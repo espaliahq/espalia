@@ -410,6 +410,20 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
                    created.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids ] }.sort_by { it[1] == fold ? 0 : 1 }
     end
 
+    should "leave a held creation's type change apart once the created unit has moved out of the plan (#745)" do
+      fold = SecureRandom.uuid_v7
+      scoped = SecureRandom.uuid_v7
+      as_tenant { handler.create_plan(scoped, name: "Platform next year", base_on: BASE_ON, unit_ids: [ @platform ]) }
+      on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => @tribe }, effective_on: "2026-03-09") }
+      on(Time.utc(2026, 3, 10, 9)) do
+        @admin.create_unit(fold, "Fold", level_id: @pod, parent_id: @platform, effective_on: "2026-03-05", withdrawn_level_id: @squads)
+        @admin.move_unit(fold, @payments, effective_on: "2026-03-10")
+      end
+
+      report = as_tenant { TeamPlanning::Drift.new(context: context_for(@planner), plan: TeamPlanningPlan.find(scoped), today: Date.new(2026, 4, 1)).call }
+      assert_nil report.changes.select { it.change.unit_id == fold }.filter_map(&:group).first
+    end
+
     should "leave a type change written with such a move as its own when it changes a unit the move didn't carry (#745)" do
       add_hub
       on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => @tribe }, effective_on: "2026-03-09") }

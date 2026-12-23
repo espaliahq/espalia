@@ -143,7 +143,8 @@ class TeamPlanning::Drift
   def grouped(drifted, events)
     retyped = drifted.select { it.change.kind == :unit_kind_changed }.filter_map { events[it.change.event_id] }
     head_of = heads_of(retyped).transform_values { events[it.event_id] || it }
-    head_of.reject! { |_, head| head.is_a?(OrgGraph::Events::UnitCreated) && !events.key?(head.event_id) }
+    staying = drifted.reject { left?(it.change) }.map { it.change.event_id }.to_set
+    head_of.reject! { |_, head| head.is_a?(OrgGraph::Events::UnitCreated) && !staying.include?(head.event_id) }
     drifted.each do |item|
       next unless (event = events[item.change.event_id]) && head?(event) && !left?(item.change)
       next if event.is_a?(OrgGraph::Events::UnitCreated) && head_of.each_value.none? { it.event_id == event.event_id }
