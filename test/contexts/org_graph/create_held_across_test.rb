@@ -90,7 +90,25 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     assert_equal "Payments's structure had other rules from #{@today + 5}, so date the creation then or later", error.message
   end
 
+  should "need the right to change the structure above, as well as the withdrawn one" do
+    owner = owner_of(@payments)
+
+    error = assert_raises(OrgGraph::Authorization::Refused) { create_fold(withdrawn_level_id: @squad, handler: owner) }
+    assert_equal "You need the right to change both structures to create a unit across a withdrawal", error.message
+  end
+
   private
+
+  def owner_of(*unit_ids)
+    as_tenant do
+      person = create(:person, tenant: @tenant)
+      OrgGraph::CommandHandler.new(actor: SYSTEM).record_person(person.id, provider: "espalia", effective_on: @today.iso8601,
+                                                                           employment_status: "employed")
+      unit_ids.each { @system.add_unit_owner(it, person.id, effective_on: @today) }
+      tenant_user = create(:tenant_user, tenant: @tenant, role: :member, person:)
+      OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: tenant_user.user, tenant_user:, person:))
+    end
+  end
 
   def create_fold(level_id: @group, on: @today + 2, handler: @admin, **options)
     unit_id = SecureRandom.uuid_v7

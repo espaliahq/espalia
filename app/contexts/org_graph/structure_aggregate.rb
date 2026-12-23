@@ -1072,6 +1072,18 @@ class OrgGraph::StructureAggregate
     [ held.structure_unit_id, held.above ]
   end
 
+  # @param parent_id [String, nil] where a unit would be created
+  # @param effective_on [Date, String]
+  # @return [Array<String, nil>] as {#structures_held_across}, for a unit created there then
+  def structures_held_beneath(parent_id, effective_on)
+    parent_id = parent_id&.to_s&.downcase
+    return [] unless parent_id && effective_on && @units.key?(parent_id)
+
+    created = Unit.new(unit_id: SecureRandom.uuid_v7, parent_id:)
+    held = held_across(created, parent_id, iso_date(effective_on), nil) or return []
+    [ held.structure_unit_id, held.above ]
+  end
+
   # @param structure_unit_id [String] a structure's declaring unit
   # @param effective_on [Date, String]
   # @return [String, nil] the structure declared above it that day; nil for the organisation's
