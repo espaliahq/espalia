@@ -3,6 +3,8 @@
 require "test_helper"
 
 class HrisLeavingsHeldNotifierTest < ActiveSupport::TestCase
+  include ActiveJob::TestHelper
+
   setup do
     @tenant = create(:tenant, name: "Acme Robotics")
     @admin = create(:user)
@@ -23,6 +25,8 @@ class HrisLeavingsHeldNotifierTest < ActiveSupport::TestCase
   end
 
   def routes = Rails.application.routes.url_helpers
+
+  def deliver_slack = Slack::Client.stub(:new, @slack) { 2.times { perform_enqueued_jobs } }
 
   def notices_for(user) = user.notifications.reload.where(type: "HrisLeavingsHeldNotifier::Notification").to_a
 
@@ -133,6 +137,41 @@ class HrisLeavingsHeldNotifierTest < ActiveSupport::TestCase
 
     assert_nil notice.slack_url
     ActsAsTenant.with_tenant(create(:tenant)) { assert_nil notice.slack_url }
+  end
+
+  context "over Slack" do
+    setup do
+      @slack = Class.new do
+        attr_reader :posted
+
+        def initialize = @posted = []
+        def lookup_user_id_by_email(_email) = "U123"
+
+        def post_dm(**kwargs)
+          @posted << kwargs
+          { "ok" => true }
+        end
+      end.new
+      @tenant.connect_slack!(bot_token: "xoxb-1", team_id: "T1", team_name: "Acme")
+      @admin.update_notification_preference(:hris_leavings_held, in_app: false, slack: true)
+      @second_admin.update_notification_preference(:hris_leavings_held, in_app: false, slack: false)
+    end
+
+    should "send the Slack message to a reader still an admin when it goes out" do
+      record_held
+      deliver_slack
+
+      assert_match "The HRIS sync held back leavers in Acme Robotics", @slack.posted.sole[:blocks].first.dig(:text, :text)
+    end
+
+    should "send no Slack message to a reader demoted before it goes out" do
+      record_held
+      TenantUser.find_by!(user: @admin).update!(role: :member)
+      deliver_slack
+
+      assert_performed_jobs 2, only: SlackDeliveryMethod
+      assert_empty @slack.posted
+    end
   end
 
   should "report a failed delivery and still record the hold" do
