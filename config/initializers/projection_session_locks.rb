@@ -5,14 +5,16 @@
 # refuse a checkin. docs/guidelines/event-sourcing.md names it for a Rails
 # upgrade, and test/initializers/projection_session_locks_test.rb fails if
 # the method it wraps changes its name or arguments.
-module ProjectionSessionLocks
-  module KeepsHeldConnection
-    def release_connection(existing_lease = nil)
-      held = active_connection
-      return false if held && ProjectionVersion.keep_for_hold?(held)
+module ProjectionSessionLocks; end
 
-      super
-    end
+module ProjectionSessionLocks::KeepsHeldConnection
+  # @param existing_lease [ActiveRecord::ConnectionAdapters::ConnectionPool::Lease, nil]
+  # @return [Object] false while a hold runs on the connection; otherwise Rails' own result
+  def release_connection(existing_lease = nil)
+    held = active_connection
+    return false if held && ProjectionVersion.keep_for_hold?(held)
+
+    super
   end
 end
 
