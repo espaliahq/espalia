@@ -309,18 +309,28 @@ class HrisSyncIssue < ApplicationRecord
   # sync that writes its leavings, or the HRIS disconnected. A confirmation
   # still pending answered a hold that is gone, so it is settled with it.
   #
+  # @param as_seen [Array<Array(String, Time)>, nil] a {.leavings_held_seen}
+  #   read; when given, the hold clears only if it still reads so, and a hold
+  #   recorded or changed since is kept
   # @return [void]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
-  def self.clear_leavings_held
+  def self.clear_leavings_held(as_seen: nil)
     tenant = Tenant.current!
     transaction do
       # The hold before the confirmation, as a confirming admin takes them.
       held = where(tenant:, kind: "leavings_held").lock
       held.load
+      next if as_seen && held.map { [ it.id, it.updated_at ] } != as_seen
+
       HrisLeavingsConfirmation.void_pending!
       held.delete_all
     end
   end
+
+  # The current tenant's hold as it reads now, for {.clear_leavings_held}'s as_seen.
+  #
+  # @return [Array<Array(String, Time)>]
+  def self.leavings_held_seen = where(tenant: Tenant.current!, kind: "leavings_held").order(:id).pluck(:id, :updated_at)
 
   # The digest of the people a leavings_held issue counted. Read it only
   # here: it never leaves the server, so no reader of the counts returns it.

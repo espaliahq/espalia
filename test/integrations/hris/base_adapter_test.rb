@@ -291,7 +291,7 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
         next_sync
 
         absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
-        assert_empty @adapter.instance_variable_get(:@leavings_to_write).last, "nobody employed is left to leave"
+        assert_empty @adapter.instance_variable_get(:@leavings_to_write)[1], "nobody employed is left to leave"
         settle
 
         ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
@@ -305,6 +305,21 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
         settle
 
         ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+      end
+
+      should "keep a hold another run recorded after the brake let this one through" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        provider = held_issue.provider
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        travel 1.second do
+          ActsAsTenant.with_tenant(@tenant) do
+            HrisSyncIssue.record_leavings_held(provider:, would_leave: 7, missing: 7, inactive: 0, employed: 10)
+          end
+        end
+        settle
+
+        assert_equal 7, held_counts["would_leave"]
       end
 
       should "record a response that holds nobody as every employed person missing" do

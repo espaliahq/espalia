@@ -237,8 +237,9 @@ class Hris::BaseAdapter
   # hold at its end once {#clear_hold_once_leavings_written} finds every
   # leaving written.
   def let_leavings_through(counts, result, person_ids)
-    void_pending_confirmation(counts)
-    @leavings_to_write = [ result, person_ids.to_set ]
+    held = nil
+    void_pending_confirmation(counts) { held = HrisSyncIssue.leavings_held_seen }
+    @leavings_to_write = [ result, person_ids.to_set, held ]
   end
 
   # Whether an admin confirmed this hold: the same people, leaving counts and
@@ -314,9 +315,9 @@ class Hris::BaseAdapter
   # once the Org Graph holds them as left. A pass that writes nothing for them,
   # as Pass 2c does for someone it never recorded, leaves them on.
   def leaving_written(person_id)
-    return unless @leavings_to_write&.last&.include?(person_id)
+    return unless @leavings_to_write&.dig(1)&.include?(person_id)
 
-    @leavings_to_write.last.delete(person_id) if left_in_org_graph?(person_id)
+    @leavings_to_write[1].delete(person_id) if left_in_org_graph?(person_id)
   end
 
   def left_in_org_graph?(person_id) = OrgGraph::Repository.new.load_person(person_id).left?
@@ -368,10 +369,11 @@ class Hris::BaseAdapter
 
   # A run the brake let through clears the hold only once every leaving it
   # decided on was written. One that stops before this, or whose writes were
-  # refused, leaves the hold for the next sync to weigh afresh.
+  # refused, leaves the hold for the next sync to weigh afresh. It clears the
+  # hold only as it read it when it decided, so one a later run recorded stays.
   def clear_hold_once_leavings_written(result)
-    run, unwritten = @leavings_to_write
-    HrisSyncIssue.clear_leavings_held if run.equal?(result) && unwritten.empty?
+    run, unwritten, held = @leavings_to_write
+    HrisSyncIssue.clear_leavings_held(as_seen: held) if run.equal?(result) && unwritten.empty?
   end
 
   # @return [Boolean] false when the confirmation was settled meanwhile
