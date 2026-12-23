@@ -127,6 +127,22 @@ class OrgGraph::ChangeRestoredRequestBackTest < ActiveSupport::TestCase
     assert_not_equal before, restored
   end
 
+  STRUCTURE_PARTS.each_key do |part|
+    should "change back a #{part} withdrawn on its own day and restored later, naming its own day" do
+      before = [ dated_reads, structure_reads, places ]
+      as_tenant do
+        structure = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: "2026-02-01")
+        instance_exec(structure, &STRUCTURE_PARTS[part])
+      end
+      restore(checkout_part, "2026-02-08")
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: "2026-02-01") }
+      assert as_tenant { OrgUnit.find(@basket).retired_on }
+      assert_equal before, [ dated_reads, structure_reads, places ]
+      assert_equal rows, as_tenant { rebuilt_rows }
+    end
+  end
+
   private
 
   # The move, or the type change when the request made no move.

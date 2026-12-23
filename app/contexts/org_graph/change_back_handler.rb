@@ -786,14 +786,19 @@ class OrgGraph::ChangeBackHandler
   # Any other named day withdraws nothing, so a step in the part's chain dated after that day would stay standing.
   def restored_after_inverse(entry, named_day)
     return unless named_day && %w[UnitMoved UnitKindChanged].include?(entry.event_type)
-    return if named_day.to_date == entry.effective_on
+    return if withdrawn_on_own_day?(entry, named_day)
 
     latest = entry.change_backs.map(&:effective_on).max
     latest if latest > named_day.to_date
   end
 
+  def withdrawn_on_own_day?(entry, named_day)
+    %w[UnitMoved UnitKindChanged].include?(entry.event_type) && named_day.to_date == entry.effective_on
+  end
+
   def ensure_on_or_after_restorations!(entries, effective_on)
-    restored = entries.select { it.redone? && it.in_force_again_from }.max_by { counted_again_from(it) }
+    restored = entries.select { it.redone? && it.in_force_again_from && !withdrawn_on_own_day?(it, effective_on) }
+                      .max_by { counted_again_from(it) }
     return unless restored && effective_on.to_date < counted_again_from(restored)
 
     raise "A change to #{unit_name(unit_for(restored.unit_id))} is in force again from " \
