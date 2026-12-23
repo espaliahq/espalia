@@ -592,11 +592,21 @@ class OrgGraph::ChangeBackHandler
 
   # Structures the request changed after a retirement, nearest above a unit it retired, which would keep that unit
   # from coming back; they go back first, latest first.
-  # A unit whose structure the request changed more than once keeps the order it was changed in, so none goes first.
+  # A structure the request changed again, or changed a unit at or beneath after, keeps the order it was written in.
   def holding_back(entries, retirements)
     structures = alongside_structures(entries, retirements).uniq(&:event_id)
     structures.select do |structure|
-      structures.one? { it.unit_id == structure.unit_id } && retirements.any? { holds_back?(loaded_structure, it, structure) }
+      structures.one? { it.unit_id == structure.unit_id } && entries.none? { reshaped_after?(it, structure, entries) } &&
+        retirements.any? { holds_back?(loaded_structure, it, structure) }
+    end
+  end
+
+  def reshaped_after?(entry, structure, entries)
+    return false unless entry.position > structure.position && %w[UnitMoved UnitRetired UnitKindChanged].include?(entry.event_type)
+    return false if structure_kinds(structure, entries).include?(entry)
+
+    [ entry.unit_id, entry.before&.dig("parent_id") ].compact.any? do |unit_id|
+      unit_id == structure.unit_id || beneath?(unit_for(unit_id), structure.unit_id)
     end
   end
 
