@@ -38,6 +38,49 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
     assert_nothing_held
   end
 
+  should "record no hold once the HRIS is disconnected while a run records one" do
+    outcomes = race(first: -> { Tenant.find(@tenant.id).disconnect_hris! },
+                    second: -> { Adapter.new(@began).send(:record_empty_response) })
+
+    assert_equal %i[committed committed], outcomes
+    assert_nothing_held
+  end
+
+  should "record no leaving date once the HRIS is disconnected or another account saved while a run records one" do
+    person_id = ActsAsTenant.with_tenant(@tenant) { Person.first.id }
+    record = lambda do
+      HrisSyncIssue.record_leaving_date_held(person_id:, provider: "hibob", hris_left_on: Date.current - 30,
+                                             held_left_on: Date.current, syncing_as: @began)
+    end
+    saves = [ -> { Tenant.find(@tenant.id).disconnect_hris! },
+              -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") } ]
+
+    saves.each do |save|
+      @tenant.update_columns(hris_config: @began.hris_config, hris_credentials: @began.hris_credentials)
+      assert_equal %i[committed committed], race(first: save, second: record)
+      ActsAsTenant.with_tenant(@tenant) { assert_not HrisSyncIssue.exists?(kind: "leaving_date_held") }
+    end
+  end
+
+  should "clear no leaving date another account recorded once it is saved while a run clears" do
+    person_id = ActsAsTenant.with_tenant(@tenant) { Person.first.id }
+    save_and_record = lambda do
+      Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+      HrisSyncIssue.record_leaving_date_held(person_id:, provider: "hibob", hris_left_on: Date.current - 30, held_left_on: Date.current)
+    end
+
+    outcomes = race(first: save_and_record, second: -> { HrisSyncIssue.clear_leaving_date_held(person_id, syncing_as: @began) })
+
+    assert_equal %i[committed committed], outcomes
+    ActsAsTenant.with_tenant(@tenant) { assert HrisSyncIssue.exists?(kind: "leaving_date_held", person_id:) }
+  end
+
+  should "record the hold for a run whose account still stands" do
+    ActsAsTenant.with_tenant(@tenant) { Adapter.new(@began).send(:record_empty_response) }
+
+    ActsAsTenant.with_tenant(@tenant) { assert HrisSyncIssue.exists?(kind: "leavings_held") }
+  end
+
   should "let a run that holds the hold finish before a settings save clears it" do
     ActsAsTenant.with_tenant(@tenant) do
       HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 3, missing: 3, inactive: 0, employed: 3, returned_nobody: true)
