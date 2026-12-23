@@ -365,7 +365,9 @@ class ProjectionVersion < ApplicationRecord
   end
   private_class_method :release_held_back
 
-  def self.owned_here?(adapter) = adapter.owner == ActiveSupport::IsolatedExecutionState.context
+  # A test's pinned connection serves every thread, such as a system test's
+  # server, while its owner stays the test's thread.
+  def self.owned_here?(adapter) = adapter.pinned || adapter.owner == ActiveSupport::IsolatedExecutionState.context
   private_class_method :owned_here?
 
   # A hold whose connection another thread now owns runs nothing on it, as

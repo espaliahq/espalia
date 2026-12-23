@@ -27,6 +27,20 @@ class ProjectionVersionTest < ActiveSupport::TestCase
                  ".release_session_locks, so a failed unlock never throws away a connection an outer lock still needs"
   end
 
+  should "let go of a hold's locks on another thread that shares the test's connection, as a system test's server does" do
+    connection = ActiveRecord::Base.connection
+    key = ProjectionVersion.lock_key("some/projection")
+    advisory = -> { connection.uncached { connection.select_value("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()") } }
+
+    Thread.new do
+      assert_same connection, ActiveRecord::Base.connection
+      ProjectionVersion.with_operation_lock("some/projection") { }
+    end.join
+
+    assert_equal 0, advisory.call, "the hold left lock #{key} on the shared connection"
+    assert_not ProjectionVersion.send(:session_locks, connection).doomed
+  end
+
   context ".stamp!" do
     setup do
       stub_const("FakeProjection", Module.new do
