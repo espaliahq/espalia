@@ -152,7 +152,9 @@ class AccountGrants::CommandHandler
       AccountGrants::RoleReconciliation.new(ActsAsTenant.current_tenant, repository: @repository).reconcile(grants)
       linked = TenantUser.where(person_id:).order(:id).pluck(:id)
       tied = TenantUser.where(person_id: nil, tied_person_id: person_id).pluck(:id)
-      grants.ensure_an_admin_outlives!(linked | tied, admitted: admitted_before_forgetting(person_id, linked, tied))
+      streamed = TenantUser.where(id: grants.accounts_of(person_id), person_id: nil).pluck(:id)
+      grants.ensure_an_admin_outlives!(linked | tied | streamed,
+        admitted: admitted_before_forgetting(person_id, linked | streamed, tied))
       ids = (linked | grants.accounts_of(person_id)).sort
       linked.each do |id|
         next if grants.person_of(id) == person_id

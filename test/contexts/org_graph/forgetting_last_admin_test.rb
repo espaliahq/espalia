@@ -169,6 +169,22 @@ class OrgGraph::ForgettingLastAdminTest < ActiveSupport::TestCase
     assert TenantUser.admitted.exists?(tied.id)
   end
 
+  should "refuse forgetting a person when the only admin's membership is linked to them in the grants stream alone" do
+    @account.update!(role: :member)
+    stray = create(:tenant_user, tenant: @tenant, role: :admin, person: nil, user: create(:user, email: "stray@example.com"))
+    AccountGrants::Repository.new.with_grants do |grants|
+      grants.link_account(tenant_user_id: stray.id, person_id: @leaver.id, effective_on: @tenant.today, match: "admin")
+    end
+    stray.update_columns(person_id: nil)
+
+    assert_raises(OrgGraph::Forgetting::LastAdmin) do
+      forgetting.forget(@leaver.id, requested_by: AuthorizationContext.new(user: stray.user, tenant_user: stray.reload, person: nil), on: TODAY)
+    end
+
+    assert_not @leaver.reload.forgotten?
+    assert_nil TenantUser.unscoped.find(stray.id).forgotten_at
+  end
+
   should "forget everyone due when the tenant has no admin at all" do
     @account.update!(role: :member)
 
