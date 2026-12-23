@@ -18,12 +18,11 @@ class PersonlessMemberships
   end
 
   # @param address [String, nil]
+  # @param tied_to [String, nil] a person whose tied memberships count too
   # @return [ActiveRecord::Relation<TenantUser>]
-  def carrying(address)
-    return TenantUser.none if address.blank?
-
-    TenantUser.unscoped.where(tenant_id: @tenant.id, forgotten_at: nil, person_id: nil).where.not(user_id: nil)
-      .where(user_id: User.where("LOWER(email) = ?", address.downcase).select(:id))
+  def carrying(address, tied_to: nil)
+    by_address = address.blank? ? live.none : live.where(user_id: User.where("LOWER(email) = ?", address.downcase).select(:id))
+    tied_to ? by_address.or(tied(tied_to)) : by_address
   end
 
   # Takes the grants lock, then reads them again and ends them, so no link
@@ -35,12 +34,13 @@ class PersonlessMemberships
   #
   # @param address [String, nil]
   # @param locked [Array<User>] the logins the caller locked
+  # @param tied_to [String, nil] a person whose tied memberships end too
   # @param now [Time]
   # @return [Array<String>] the logins whose membership ended
   # @raise [LoginAppeared] when one of them has a login the caller didn't lock
   # @raise [User::NoTransaction] outside a transaction
-  def end!(address, locked, now: Time.current)
-    memberships = held { carrying(address) }
+  def end!(address, locked, tied_to: nil, now: Time.current)
+    memberships = held { carrying(address, tied_to:) }
     logins = memberships.map(&:second)
     raise LoginAppeared unless (logins - locked.map(&:id)).empty?
 
@@ -60,6 +60,26 @@ class PersonlessMemberships
   # @raise [User::NoTransaction] outside a transaction
   def end_refused!(login_id, from, now: Time.current)
     retire(held { self.class.refused(login_id, from).where(tenant_id: @tenant.id) }, now)
+  end
+
+  # Ends the login's membership here that is tied to someone forgotten or
+  # gone, and this tenant's MCP access and notifications with it, so a fresh membership can
+  # take its place in the same transaction. The caller must already hold
+  # the login's {User::CREDENTIALS_LOCK}.
+  #
+  # @param account [User] locked by the caller
+  # @param now [Time]
+  # @return [Array<String>] the logins whose membership ended
+  # @raise [User::NoTransaction] outside a transaction
+  def end_tied_for_good!(account, now: Time.current)
+    ended = held do
+      mine = live.where(user_id: account.id)
+      mine.where(Arel.sql(TenantUser::TIED_FOR_GOOD)).or(mine.where(id: gone_in_stream(mine)))
+    end
+    retire(ended, now) do
+      account.end_mcp_access!(tenant: @tenant)
+      drop_notifications_to(account)
+    end
   end
 
   # The login's memberships, in every tenant, with no person that a leaver
@@ -96,6 +116,25 @@ class PersonlessMemberships
               AND LOWER(leaver.email) = LOWER(?) AND leaver.status = 'inactive' AND leaver.forgotten_at IS NULL)
   SQL
 
+  def live = TenantUser.unscoped.where(tenant_id: @tenant.id, forgotten_at: nil, person_id: nil).where.not(user_id: nil)
+
+  def tied(person_id) = live.where(tied_person_id: person_id)
+
+  # Destroying a person writes no event, so until the next reconcile only the
+  # stream still names them, by a link or a tie.
+  def gone_in_stream(memberships)
+    grants = ActsAsTenant.with_tenant(@tenant) { AccountGrants::Repository.new.load_grants }
+    named = memberships.pluck(:id).to_h { [ it, grants.person_of(it) || grants.ties[it] ] }.compact
+    kept = Person.unscoped.where(id: named.values, forgotten_at: nil).pluck(:id)
+    named.reject { |_, person_id| kept.include?(person_id) }.keys
+  end
+
+  # The fresh membership the caller links next would otherwise inherit them.
+  def drop_notifications_to(account)
+    Noticed::Notification.where(recipient: account)
+      .where(event_id: Noticed::Event.where("params->>'tenant_id' = ?", @tenant.id).select(:id)).delete_all
+  end
+
   def held
     raise User::NoTransaction, "memberships must end inside a transaction" unless TenantUser.connection.current_transaction.joinable?
 
@@ -116,8 +155,11 @@ class PersonlessMemberships
   end
 
   # Does the login still belong anywhere else, left or not? A login that left
-  # another tenant keeps its password, so it can sign in there on return.
+  # another tenant keeps its password, so it can sign in there on return. A
+  # membership tied to someone forgotten or gone can never return.
   def member_elsewhere?(account)
-    ActsAsTenant.without_tenant { account.tenants_including_left.where.not(id: @tenant.id).exists? }
+    ActsAsTenant.without_tenant do
+      account.tenant_users.where.not(tenant_id: @tenant.id).where.not(Arel.sql(TenantUser::TIED_FOR_GOOD)).exists?
+    end
   end
 end

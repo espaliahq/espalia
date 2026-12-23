@@ -769,11 +769,12 @@ class OrgGraph::StructureAggregate
   # @param effective_on [Date, String]
   # @param provider [String] who supplies the change; must be the unit's own
   # @param retired_by_id [String, nil]
-  def retire_unit(unit_id, effective_on:, provider: ESPALIA, retired_by_id: nil)
+  # @param changed_back_id [String, nil] the creation this changes back
+  def retire_unit(unit_id, effective_on:, provider: ESPALIA, retired_by_id: nil, changed_back_id: nil)
     effective_on = iso_date(effective_on)
     unit = retirable_unit!(unit_id, provider, on: effective_on)
 
-    retire(unit, effective_on:, retired_by_id:, provider:)
+    retire(unit, effective_on:, retired_by_id:, provider:, changed_back_id:)
   end
 
   # Changes a retirement back: the unit exists again from its retirement
@@ -2131,7 +2132,7 @@ class OrgGraph::StructureAggregate
     apply(retirement(unit, effective_on:, retired_by_id:, withdrawal_id: withdrawn&.event_id, **succession))
   end
 
-  def retirement(unit, effective_on:, retired_by_id:, withdrawal_id:, succession_id: nil, successor_ids: nil)
+  def retirement(unit, effective_on:, retired_by_id:, withdrawal_id:, succession_id: nil, successor_ids: nil, changed_back_id: nil)
     OrgGraph::Events::UnitRetired.new(data: {
       unit_id: unit.unit_id,
       provider: unit.provider,
@@ -2140,7 +2141,7 @@ class OrgGraph::StructureAggregate
       succession_id: succession_id,
       successor_ids: successor_ids,
       withdrawal_id: withdrawal_id
-    })
+    }.merge(changed_back_id ? { changed_back_id: } : {}))
   end
 
   # Every unit the given ones carry on from, however far back.

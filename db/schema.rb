@@ -1354,9 +1354,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_075258) do
     t.boolean "org_graph_editor", default: false, null: false
     t.datetime "forgotten_at"
     t.boolean "team_planner", default: false, null: false
+    t.uuid "tied_person_id"
     t.index ["person_id"], name: "index_tenant_users_on_person_id"
     t.index ["tenant_id", "user_id"], name: "index_tenant_users_on_tenant_id_and_user_id", unique: true
     t.index ["tenant_id"], name: "index_tenant_users_on_tenant_id"
+    t.index ["tied_person_id"], name: "index_tenant_users_on_tied_person_id", where: "(tied_person_id IS NOT NULL)"
     t.index ["user_id"], name: "index_tenant_users_on_user_id"
     t.check_constraint "forgotten_at IS NOT NULL OR user_id IS NOT NULL", name: "tenant_users_linked_unless_forgotten"
   end

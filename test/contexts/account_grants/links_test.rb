@@ -144,16 +144,17 @@ class AccountGrants::LinksTest < ActiveSupport::TestCase
       assert_equal %w[sign_in sign_in], link_events.map { it.data[:match] }
     end
 
-    should "unlink an account from a person since destroyed, then link it" do
+    should "refuse to link an account whose person was since destroyed, as it is tied for good" do
       as_tenant do
         @account.link_to!(@ada, match: :sign_in)
         Person.find(@ada.id).destroy!
-        TenantUser.find(@account.id).link_to!(@bo, match: :sign_in)
+        assert_raises(AccountGrants::Aggregate::MembershipEnded) do
+          TenantUser.find(@account.id).link_to!(@bo, match: :sign_in)
+        end
       end
 
-      assert_equal({ @account.id => @bo.id }, links)
-      assert_equal %w[sign_in cleared sign_in], link_events.map { it.data[:match] || it.data[:reason] }
-      assert_equal @bo.id, column(@account)
+      assert_equal %w[sign_in], link_events.map { it.data[:match] || it.data[:reason] }
+      assert_nil column(@account)
     end
 
     should "unlink a person from an account since destroyed, then link another" do
