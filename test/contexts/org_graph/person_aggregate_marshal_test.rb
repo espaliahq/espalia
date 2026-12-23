@@ -46,4 +46,25 @@ class OrgGraph::PersonAggregateMarshalTest < ActiveSupport::TestCase
 
     assert_empty handled - person.unpublished_events.map { it.class.name }.uniq
   end
+
+  should "leave the aggregate as it was after trying a start on its copy, and hold the start once" do
+    person = OrgGraph::PersonAggregate.new
+    person.record(SecureRandom.uuid_v7, **ESPALIA, effective_on: "2026-01-01", employment_status: "left", started_on: "2026-01-01",
+                                        left_on: "2026-02-01")
+    person.return_to_work(**ESPALIA, effective_on: "2026-03-01")
+    person.set_membership(SecureRandom.uuid_v7, **ESPALIA, effective_on: "2026-01-15")
+    person.return_to_work(**ESPALIA, effective_on: "2026-02-01")
+    before, events = Marshal.dump(state(person)), person.unpublished_events.to_a
+
+    error = assert_raises(RuntimeError) { person.change_start_date("2026-01-20", **ESPALIA, today: "2026-04-01") }
+    assert_match "a membership on 2026-01-15 was recorded under the return", error.message
+    assert_equal before, Marshal.dump(state(person))
+    assert_equal events, person.unpublished_events.to_a
+
+    person.change_start_date("2026-01-10", **ESPALIA, today: "2026-04-01")
+    starts = person.unpublished_events.to_a.drop(events.size)
+    assert_equal [ OrgGraph::Events::StartDateChanged ], starts.map(&:class)
+    assert_equal 1, person.unpublished_events.count { it.event_id == starts.first.event_id }
+    assert_equal "2026-01-10", person.started_on.iso8601
+  end
 end
