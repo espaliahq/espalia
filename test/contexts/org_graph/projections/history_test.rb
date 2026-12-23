@@ -38,10 +38,11 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
 
   def later(days = 1) = travel(days.days)
 
-  def move_end(person, unit_id, from:, to:)
+  def move_end(person, unit_id, from:, to:, **named)
     as_tenant do
       Rails.configuration.event_store.publish(
-        OrgGraph::Events::MembershipEndMoved.new(data: { person_id: person.id, unit_id:, provider: "espalia", effective_on: to, was_on: from },
+        OrgGraph::Events::MembershipEndMoved.new(data: { person_id: person.id, unit_id:, provider: "espalia", effective_on: to, was_on: from,
+                                                         **named },
                                                  metadata: { tenant_id: @tenant.id }),
         stream_name: EventStreamNaming.person_stream(person.id)
       )
@@ -1115,6 +1116,61 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
         timeline(@ada.id, "membership", key: @payments)
     end
 
+    should "show a period that begins on the day the one before it ended for its whole length" do
+      as_tenant do
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", allocation: 0.5)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-20")
+      end
+
+      assert_equal [ [ "2026-02-01", "2026-07-10", { "allocation" => 1.0, "role" => nil } ],
+                     [ "2026-07-10", "2026-07-21", { "allocation" => 0.5, "role" => nil } ],
+                     [ "2026-07-21", nil, nil ] ],
+        timeline(@ada.id, "membership", key: @payments)
+    end
+
+    should "show a period moved back onto the day the one before it ended for its whole length" do
+      as_tenant do
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-20", allocation: 0.5)
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", allocation: 0.5)
+      end
+
+      assert_equal [ [ "2026-02-01", "2026-07-10", { "allocation" => 1.0, "role" => nil } ],
+                     [ "2026-07-10", "2026-07-20", { "allocation" => 0.5, "role" => nil } ],
+                     [ "2026-07-20", nil, { "allocation" => 0.5, "role" => nil } ] ],
+        timeline(@ada.id, "membership", key: @payments)
+    end
+
+    should "show a period that a move begins on the day the one before it ended for its whole length" do
+      as_tenant do
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
+        @handler.set_membership(@ada.id, @platform, **ESPALIA, effective_on: "2026-02-01", allocation: 0.5)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+        @handler.move_membership(@ada.id, @platform, @payments, effective_on: "2026-07-10")
+      end
+
+      assert_equal [ [ "2026-02-01", "2026-07-10", { "allocation" => 1.0, "role" => nil } ],
+                     [ "2026-07-10", nil, { "allocation" => 0.5, "role" => nil } ] ],
+        timeline(@ada.id, "membership", key: @payments)
+    end
+
+    should "end a period changed back on the day it began on the day the one before it ended" do
+      as_tenant do
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", allocation: 0.5)
+        rejoin = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id))
+                      .of_type(OrgGraph::Events::MembershipSet).to_a.last
+        OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back(OrgUnitActivity.find_by!(event_id: rejoin.event_id))
+      end
+
+      assert_equal [ [ "2026-02-01", "2026-07-11", { "allocation" => 1.0, "role" => nil } ], [ "2026-07-11", nil, nil ] ],
+        timeline(@ada.id, "membership", key: @payments)
+    end
+
     should "withdraw a membership changed back on its own date, as a change learned at the change-back" do
       as_tenant { @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0) }
       learned_set = Time.current
@@ -1281,6 +1337,63 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_equal [ [ "2026-02-01", "2026-05-01", { "allocation" => 1.0, "role" => nil } ], [ "2026-05-01", nil, nil ] ],
                    timeline(@grace.id, "membership", key: @payments, known_at: before)
     end
+  end
+
+  context "two periods of a unit that end on one day" do
+    setup do
+      record(@ada)
+      as_tenant do
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", allocation: 0.5)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+      end
+      @first, @second = as_tenant do
+        Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id))
+             .of_type(OrgGraph::Events::MembershipSet).to_a.map(&:event_id)
+      end
+    end
+
+    should "move the earlier period's end alone when the end move names it" do
+      move_end(@ada, @payments, from: "2026-07-10", to: "2026-07-05", period_entered_by: @first)
+
+      assert_equal [ [ "2026-02-01", "2026-07-06", { "allocation" => 1.0, "role" => nil } ], [ "2026-07-06", "2026-07-10", nil ],
+                     [ "2026-07-10", "2026-07-11", { "allocation" => 0.5, "role" => nil } ], [ "2026-07-11", nil, nil ] ],
+        timeline(@ada.id, "membership", key: @payments)
+    end
+
+    should "move the later period's end alone when the end move names it" do
+      move_end(@ada, @payments, from: "2026-07-10", to: "2026-07-15", period_entered_by: @second)
+
+      assert_equal [ [ "2026-02-01", "2026-07-10", { "allocation" => 1.0, "role" => nil } ],
+                     [ "2026-07-10", "2026-07-16", { "allocation" => 0.5, "role" => nil } ], [ "2026-07-16", nil, nil ] ],
+        timeline(@ada.id, "membership", key: @payments)
+    end
+
+    should "give an earlier period's new end way to a later period that begins the day after it" do
+      move_end(@ada, @payments, from: "2026-07-10", to: "2026-07-09", period_entered_by: @first)
+
+      assert_equal [ [ "2026-02-01", "2026-07-10", { "allocation" => 1.0, "role" => nil } ],
+                     [ "2026-07-10", "2026-07-11", { "allocation" => 0.5, "role" => nil } ], [ "2026-07-11", nil, nil ] ],
+        timeline(@ada.id, "membership", key: @payments)
+    end
+  end
+
+  should "end a capped period that began on the day a one-day period began and ended" do
+    record(@ada)
+    as_tenant do
+      @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", allocation: 1.0)
+      @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+      @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", allocation: 0.5)
+      @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-20")
+    end
+    later = as_tenant do
+      Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id)).of_type(OrgGraph::Events::MembershipSet).to_a.last
+    end
+    move_end(@ada, @payments, from: "2026-07-20", to: "2026-07-10", period_entered_by: later.event_id)
+
+    assert_equal [ [ "2026-07-10", "2026-07-11", { "allocation" => 0.5, "role" => nil } ], [ "2026-07-11", nil, nil ] ],
+                 timeline(@ada.id, "membership", key: @payments)
   end
 
   context "rebuild contract" do
