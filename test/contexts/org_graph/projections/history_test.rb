@@ -540,6 +540,45 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_folds_as_projected(@ada)
     end
 
+    should "hold the employment the person aggregate settles a start from" do
+      folded = lambda do |*events|
+        OrgGraph::Projections::History.employment_status(events.map { |type, data| type.new(data: { person_id: @ada.id, provider: "espalia", **data }) })
+          .map { |from, status| [ from&.iso8601, status ] }
+      end
+      recorded = [ OrgGraph::Events::PersonRecorded, { effective_on: "2026-02-01", employment_status: "employed", started_on: "2025-06-01" } ]
+      left = [ OrgGraph::Events::PersonLeft, { effective_on: "2026-04-30" } ]
+      start = [ OrgGraph::Events::StartDateChanged, { effective_on: "2026-06-01", started_on: "2026-05-15" } ]
+      returned = ->(on) { [ OrgGraph::Events::PersonReturned, { effective_on: on } ] }
+
+      assert_equal [ [ "2025-06-01", "employed" ], [ "2026-05-01", "left" ], [ "2026-05-15", "employed" ] ],
+                   folded.call(recorded, left, returned.call("2026-06-01"), start)
+      assert_equal [ [ "2025-06-01", "employed" ], [ "2026-05-01", "left" ], [ "2026-06-10", "employed" ] ],
+                   folded.call(recorded, left, start, returned.call("2026-06-10"))
+      assert_equal [ [ "2025-06-01", "employed" ], [ "2026-05-01", "left" ], [ "2026-06-10", "employed" ] ],
+                   folded.call(recorded, left, returned.call("2026-06-01"), start, returned.call("2026-06-10"))
+      assert_equal [ [ "2025-06-01", "employed" ], [ "2026-05-01", "employed" ] ], folded.call(recorded, left, returned.call("2026-05-01"))
+    end
+
+    should "settle a start from the person's own events, with no other read" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+      end
+      change_start(@ada, "2026-05-25", today: "2026-06-01")
+      person = as_tenant { OrgGraph::Repository.new.load_person(@ada.id) }
+
+      Rails.configuration.event_store.stub(:read, -> { raise "read the event store" }) do
+        OrgFactPeriod.stub(:current, -> { raise "read org_fact_periods" }) do
+          person.return_to_work(**ESPALIA, effective_on: "2026-06-10")
+        end
+      end
+
+      settle = person.unpublished_events.to_a.last
+      assert_equal "2026-05-25", settle.data[:started_on]
+      assert settle.data[:settles_return]
+    end
+
     should "name in plain words every fact that can stop a return from moving" do
       counted = OrgGraph::PersonAggregate::FACT_CHANGES + OrgGraph::MembershipFold::EVENTS
 

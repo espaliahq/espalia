@@ -83,6 +83,7 @@ class OrgGraph::Projections::History
 
   # A person's employment status as this projection would fold their events,
   # held in memory: nothing is read from or written to `org_fact_periods`.
+  # The person aggregate decides when to settle a start date from it.
   #
   # @param events [Array<RubyEventStore::Event>] the person's status events, oldest first
   # @return [Array<Array((Date, nil), (String, nil))>] [first day, employment_status] pairs in date order
