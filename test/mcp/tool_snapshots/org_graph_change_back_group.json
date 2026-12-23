@@ -1,6 +1,6 @@
 {
   "name": "org_graph_change_back_group",
-  "description": "Change back every change made under one cause, by the cause_id of a group from org_graph_activity. Reverses it in every unit it touched, not just the one read, as new changes; history keeps both. Refused as a whole, with the reason, unless every part can be changed back. A unit's retirement changes back only this way, with the structure it gave up and the members it ended; one made through a succession can't. ends_kept counts the last days, held back by the retirement, that stayed where they were; one person can have several. Admins and Org Graph editors only.",
+  "description": "Change back every change made under one cause, by the cause_id of a group from org_graph_activity. Reverses it in every unit it touched, not just the one read, as new changes; history keeps both. Refused as a whole, with the reason, unless every part can be changed back, so never for a change back that withdrew a part restored on a later day. A unit's retirement changes back only this way, with the structure it gave up and the members it ended; one made through a succession can't. ends_kept counts the last days, held back by the retirement, that stayed where they were; one person can have several. Admins and Org Graph editors only.",
   "inputSchema": {
     "type": "object",
     "properties": {
