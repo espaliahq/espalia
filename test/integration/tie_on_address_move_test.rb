@@ -123,18 +123,31 @@ class TieOnAddressMoveTest < ActionDispatch::IntegrationTest
     end
   end
 
-  %i[move sign_in leave].permutation.each do |steps|
+  # As notification delivery does it, for someone here who holds the new address.
+  def provision
+    newcomer = ActsAsTenant.with_tenant(@invited) { create(:person, tenant: @invited, email: NEW) }
+    newcomer.ensure_user!
+    newcomer
+  end
+
+  %i[move sign_in provision leave].permutation.select { it.index(:move) < it.index(:provision) }.each do |steps|
     should "refuse the membership once the holder has left, after #{steps.join(', ')}" do
+      newcomer = nil
       steps.each do |step|
         case step
         when :move then move
         when :sign_in then open_tenant
+        when :provision then newcomer = provision
         when :leave then leave(@holder)
         end
       end
 
-      assert_not @login.reload.admitted_to?(@invited)
-      assert(@membership.reload.forgotten_at || !admitted?(@membership))
+      # Once the holder has gone, the login can come back only as the newcomer.
+      if @login.reload.admitted_to?(@invited)
+        assert_operator steps.index(:leave), :<, steps.index(:provision)
+        assert_equal newcomer.id, TenantUser.unscoped.where(tenant: @invited, user: @login, forgotten_at: nil).sole.person_id
+      end
+      assert_not_equal newcomer.id, @membership.reload.person_id if steps.index(:provision) < steps.index(:leave)
     end
   end
 
