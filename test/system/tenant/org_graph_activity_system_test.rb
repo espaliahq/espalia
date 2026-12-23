@@ -194,11 +194,11 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       sign_in_as(@admin_user)
       visit tenant_org_retired_unit_path(@org[:payments])
 
-      within(SIDEBAR) { assert_text "1 person's last day will stay where it is." }
+      within(SIDEBAR) { assert_text "1 last day will stay where it is." }
       screenshot("ends_kept_preview")
 
       click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"), expect_text: "Changed back.")
-      within(SIDEBAR) { assert_text "Brought the unit back, leaving 1 person's last day where it was" }
+      within(SIDEBAR) { assert_text "Brought the unit back, leaving 1 last day where it was" }
     end
 
     should "open a retired top-level unit's activity from under the tree (#874)" do
@@ -416,7 +416,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       visit tenant_org_retired_unit_path(@org[:payments])
       toggle_activity_panel
 
-      assert_selector SIDEBAR, visible: true, text: "1 person's last day will stay where it is."
+      assert_selector SIDEBAR, visible: true, text: "1 last day will stay where it is."
       screenshot("ends_kept_preview_phone")
       assert_no_sideways_overflow
     end

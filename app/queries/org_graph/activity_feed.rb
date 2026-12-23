@@ -120,8 +120,8 @@ class OrgGraph::ActivityFeed
   # Whose last day a retirement's change back leaves, as a count.
   #
   # @param count [Integer]
-  # @return [String] such as "2 people's last day"
-  def self.last_days(count) = count == 1 ? "1 person's last day" : "#{count} people's last day"
+  # @return [String] such as "2 last days"
+  def self.last_days(count) = count == 1 ? "1 last day" : "#{count} last days"
 
   # Why a reporting-line change can't be changed back.
   #
@@ -345,7 +345,7 @@ class OrgGraph::ActivityFeed
 
   def reinstated(entry)
     kept = entry.after&.fetch("ends_kept", nil)
-    kept ? "Brought the unit back, leaving #{self.class.last_days(kept)} where it was" : "Brought the unit back"
+    kept ? "Brought the unit back, leaving #{self.class.last_days(kept)} where #{kept == 1 ? 'it was' : 'they were'}" : "Brought the unit back"
   end
 
   def moved(entry, person)

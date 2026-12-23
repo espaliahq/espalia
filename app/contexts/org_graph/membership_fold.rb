@@ -17,11 +17,17 @@ class OrgGraph::MembershipFold
     OrgGraph::Events::MembershipEndMoved
   ].freeze
 
-  # @return [Hash{String => Hash}] unit_id => allocation, role, provider, since and changed_on (ISO dates)
+  # @return [Hash{String => Hash}] unit_id => allocation, role, provider, since, changed_on and
+  #   entered_on (ISO dates), and entered_by, the id of the event that brought the person in:
+  #   entered_on is the day they came into the unit, where since is carried from the unit they moved from
   attr_reader :memberships
 
   # @return [Hash{String => String}] unit_id => the last day of its last ended membership
   attr_reader :ends
+
+  # @return [Hash{String => Array<Hash>}] unit_id => its ended memberships in order, each with since,
+  #   changed_on, entered_on and last (ISO dates), entered_by and provider
+  attr_reader :periods
 
   # Whether the event withdraws the change it reverses, by History's rule.
   #
@@ -48,6 +54,7 @@ class OrgGraph::MembershipFold
   def initialize(memberships = {})
     @memberships = memberships
     @ends = {}
+    @periods = {}
     @log = []
     @applied = {}
   end
@@ -61,6 +68,7 @@ class OrgGraph::MembershipFold
       @log.reject! { traced_to?(it, withdrawn) }
       @memberships.clear
       @ends.clear
+      @periods.clear
       @log.each { step(it) }
       return if holds?(event)
     end
@@ -108,31 +116,50 @@ class OrgGraph::MembershipFold
   def step(event)
     data = event.data
     case event
-    when OrgGraph::Events::MembershipSet then set(data)
+    when OrgGraph::Events::MembershipSet then set(data, event.event_id)
     when OrgGraph::Events::MembershipEnded then finish(data[:unit_id], data[:effective_on])
-    when OrgGraph::Events::MembershipMoved then move(data)
-    when OrgGraph::Events::MembershipEndMoved then @ends[data[:unit_id]] = data[:effective_on].to_s unless @memberships.key?(data[:unit_id])
+    when OrgGraph::Events::MembershipMoved then move(data, event.event_id)
+    when OrgGraph::Events::MembershipEndMoved then move_end(data)
     end
   end
 
-  def set(data)
+  def set(data, event_id)
     current = @memberships[data[:unit_id]] || {}
     on = data[:effective_on].to_s
     terms = current[:changed_on].to_s > on ? current : data
     @memberships[data[:unit_id]] = terms.slice(:allocation, :role, :provider).merge(
-      since: [ current[:since], on ].compact.min, changed_on: [ current[:changed_on], on ].compact.max
+      since: [ current[:since], on ].compact.min, changed_on: [ current[:changed_on], on ].compact.max,
+      entered_on: [ current[:entered_on] || current[:since], on ].compact.min,
+      entered_by: current.empty? ? event_id : current[:entered_by]
     )
   end
 
   def finish(unit_id, on)
-    @memberships.delete(unit_id)
+    held = @memberships.delete(unit_id)
     @ends[unit_id] = on.to_s
+    return unless held
+
+    (@periods[unit_id] ||= []) << { since: held[:since].to_s, changed_on: held[:changed_on].to_s,
+                                    entered_on: (held[:entered_on] || held[:since]).to_s, entered_by: held[:entered_by], last: on.to_s,
+                                    provider: held[:provider] }
   end
 
-  def move(data)
+  # A retirement can move the end of any period, so the latest end follows
+  # only a move of the latest.
+  def move_end(data)
+    unit_id = data[:unit_id]
+    was_on = data[:was_on].to_s
+    @periods[unit_id]&.find { it[:last] == was_on }&.store(:last, data[:effective_on].to_s)
+    return if @memberships.key?(unit_id) || (was_on.present? && @ends[unit_id] != was_on)
+
+    @ends[unit_id] = data[:effective_on].to_s
+  end
+
+  def move(data, event_id)
     on = data[:effective_on].to_s
     since = @memberships[data[:from_unit_id]]&.fetch(:since) || on
     finish(data[:from_unit_id], on)
-    @memberships[data[:unit_id]] = data.slice(:allocation, :role, :provider).merge(since: since, changed_on: on)
+    @memberships[data[:unit_id]] = data.slice(:allocation, :role, :provider).merge(since: since, changed_on: on, entered_on: on,
+                                                                                         entered_by: event_id)
   end
 end
