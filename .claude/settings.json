@@ -35,7 +35,11 @@
       "Bash(coderabbit --version)",
       "Bash(coderabbit auth *)",
       "Bash(coderabbit review *)",
-      "Bash(bin/pr-screenshots *)"
+      "Bash(bin/pr-screenshots *)",
+      "Bash(gh pr comment * --body \"@coderabbitai resolve\")",
+      "Bash(gh pr comment * --body '@coderabbitai resolve')",
+      "Bash(gh pr comment * --body \"@coderabbitai approve\")",
+      "Bash(gh pr comment * --body '@coderabbitai approve')"
     ]
   },
   "hooks": {

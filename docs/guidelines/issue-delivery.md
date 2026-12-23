@@ -176,6 +176,12 @@ Two of them close review threads, and they are not the same thing.
   CI must also be green, and CodeRabbit's check must not still be pending on
   the head: a review still running can post new threads after the resolve.
   Say on the PR that all three conditions hold before you post it.
+- **Post the two comments in one exact form.** `.claude/settings.json` allows
+  `gh pr comment <n> --body "@coderabbitai resolve"` and the same with
+  `approve`, so a session posts them without a permission prompt. Any other
+  form (`-b`, a body file, extra text, `gh api`) is not allowed there and
+  prompts. The allowance covers the command only: the conditions here and in
+  the `approve` rule below still decide when to post.
 - **One review request per push, skipped while CodeRabbit is rate limited.**
   After each push, post one plain `@coderabbitai review` (`@coderabbitai full
   review` after a base retarget). While CodeRabbit is rate limited, post
