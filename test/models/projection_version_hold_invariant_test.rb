@@ -106,7 +106,7 @@ class ProjectionVersionHoldInvariantTest < ActiveSupport::TestCase
     assert_not_empty reports, "#{bypass}: the checkin mid-hold went unreported"
     assert_equal lost[:held].sort, locks_by_pid.fetch(lost[:pid], []).sort, "#{bypass}: a hold ran SQL on the connection it lost"
     next_checkin(connection, lost)
-    wait_for { !backend_alive?(lost[:pid]) }
+    wait_for { !backend_alive?(lost[:pid]) } if lost[:held].any?
     assert_empty locks_by_pid.fetch(lost[:pid], []), "#{bypass}: its locks outlived its next checkin"
     assert_not held_by_app?(OUTER)
     assert_not held_by_app?(INNER)

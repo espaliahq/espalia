@@ -65,15 +65,17 @@ class ProjectionSessionLocksTest < ActiveSupport::TestCase
       connection.transaction(requires_new: true) do
         inner = connection.current_transaction
         inner.after_commit { calls << :committed }
+        inner.after_rollback { calls << :rolled_back }
       end
       calls << :inner_ended
     end
 
     assert_equal %i[inner_ended committed], calls
     assert_raises(ActiveRecord::ActiveRecordError) { inner.after_commit { calls << :late } }
+    assert_raises(ActiveRecord::ActiveRecordError) { inner.after_rollback { calls << :late } }
   end
 
-  should "find the executor's release, which keeps a connection a joinable transaction is open on" do
+  should "find the executor's release hook with the argument Rails passes" do
     hooks = ActiveRecord::ConnectionAdapters::ConnectionPool::ExecutorHooks
 
     assert_equal [ [ :req, :_ ] ], hooks.method(:complete).parameters
