@@ -19,7 +19,8 @@ class Operations::Tenants::SetAccountRoleTest < ActiveSupport::TestCase
   end
 
   should "make a member an admin, naming the admin who did" do
-    assert_equal({ person_id: @member.person_id, role: "admin" }, call({ person_id: @member.person_id, role: "admin" }))
+    assert_equal({ account_id: @member.id, person_id: @member.person_id, role: "admin" },
+                 call({ person_id: @member.person_id, role: "admin" }))
 
     assert_equal "admin", @member.reload.role
     set = Rails.configuration.event_store.read.of_type(AccountGrants::Events::AccountRoleSet).to_a.last
@@ -46,6 +47,49 @@ class Operations::Tenants::SetAccountRoleTest < ActiveSupport::TestCase
 
     assert_match "more than one account", error.message
     assert_equal [ "member", "member" ], [ @member, second ].map { it.reload.role }
+  end
+
+  context "for an account with no person, named by account_id" do
+    setup do
+      @personless = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, person: nil, role: :member) }
+    end
+
+    should "promote it, and demote it again while another admin remains" do
+      assert_equal({ account_id: @personless.id, person_id: nil, role: "admin" }, call({ account_id: @personless.id, role: "admin" }))
+      assert_equal "member", call({ account_id: @personless.id, role: "member" })[:role]
+      assert @personless.reload.member?
+    end
+
+    should "refuse to demote it when it is the last admin" do
+      ActsAsTenant.with_tenant(@tenant) do
+        call({ account_id: @personless.id, role: "admin" })
+        AccountGrants::CommandHandler.new.set_role(@admin, "member")
+      end
+
+      error = assert_raises(Operations::Base::ParameterError) { call({ account_id: @personless.id, role: "member" }) }
+
+      assert_match "last tenant administrator", error.message
+      assert @personless.reload.admin?
+    end
+
+    should "refuse both ids, neither, an account that has a person, and an unknown id" do
+      [
+        { account_id: @personless.id, person_id: @member.person_id },
+        {},
+        { account_id: @member.id },
+        { account_id: SecureRandom.uuid_v7 }
+      ].each do |named|
+        assert_raises(Operations::Base::ParameterError, named.inspect) { call({ **named, role: "admin" }) }
+      end
+      assert [ @personless, @member ].all? { it.reload.member? }
+    end
+
+    should "refuse a member, as for a person" do
+      context = AuthorizationContext.new(user: @member.user, tenant_user: @member, person: @member.person)
+
+      assert_raises(Pundit::NotAuthorizedError) { call({ account_id: @personless.id, role: "admin" }, context:) }
+      assert @personless.reload.member?
+    end
   end
 
   should "refuse a member" do

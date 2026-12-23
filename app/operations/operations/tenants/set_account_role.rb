@@ -7,13 +7,16 @@
 class Operations::Tenants::SetAccountRole < Operations::Base
   include Operations::PersonAccounts
 
-  description "Set the role of a person's account in the active tenant: member, or admin. An admin manages " \
-              "the tenant's people, settings and permissions. Refused unless the caller is a tenant admin, " \
-              "and refused when it would leave the tenant with no admin. Returns the person and their role."
+  description "Set the role of an account in the active tenant: member, or admin. Name the account by its " \
+              "person (person_id) or, for an account with no person yet, by its own id (account_id); give one. " \
+              "An admin manages the tenant's people, settings and permissions. Refused unless the caller is a " \
+              "tenant admin, and refused when it would leave the tenant with no admin. Returns the account, its " \
+              "person and their role."
   category :write
   approval :in_app
 
-  parameter :person_id, String, required: true, allow_blank: false
+  parameter :person_id, String, allow_blank: false
+  parameter :account_id, String, allow_blank: false
   parameter :role, String, required: true, allow_blank: false
 
   # @raise [Pundit::NotAuthorizedError] unless the caller is a tenant admin
@@ -21,17 +24,31 @@ class Operations::Tenants::SetAccountRole < Operations::Base
     authorize TenantUser, :update?
   end
 
-  # @return [Hash] `{ person_id, role }`
-  # @raise [ParameterError] for a person with no account or more than one, an unknown role, or demoting the last admin
+  # @return [Hash] `{ account_id, person_id, role }`
+  # @raise [ParameterError] for neither or both of person_id and account_id, a person with no account or more than
+  #   one, an account that isn't here or has a person, an unknown role, or demoting the last admin
   def perform
     role = params[:role].to_s
     raise ParameterError, "role: must be one of #{AccountGrants::Aggregate::ROLES.join(', ')}" unless AccountGrants::Aggregate::ROLES.include?(role)
 
-    account = sole_account!("the role can't be changed")
+    account = named_account
 
     AccountGrants::CommandHandler.new.set_role(account, role, set_by_id: context.person&.id)
-    { person_id: account.person_id, role: account.reload.role }
+    { account_id: account.id, person_id: account.person_id, role: account.reload.role }
   rescue AccountGrants::Aggregate::LastAdmin
     raise ParameterError, "role: that is the last tenant administrator, so promote another member first"
+  end
+
+  private
+
+  def named_account
+    person_id, account_id = params.values_at(:person_id, :account_id).map(&:presence)
+    raise ParameterError, "person_id: give a person_id or an account_id, not both" if person_id && account_id
+    return sole_account!("the role can't be changed") if person_id
+    raise ParameterError, "person_id: give a person_id, or an account_id for an account with no person" unless account_id
+
+    # An account with a person is named by its person, so the two can't disagree.
+    TenantUser.find_by(id: account_id.to_s.downcase, person_id: nil) or
+      raise ParameterError, "account_id: no account with no person has that id here"
   end
 end
