@@ -40,17 +40,15 @@ class OrgGraph::ChangeRestoredPartBackTest < ActiveSupport::TestCase
 
   def written = Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream).to_a.size
 
-  should "refuse a request whose move was restored on a day after its own, and write nothing" do
+  should "change back a request whose move was restored on a day after its own, withdrawing the restoration" do
     as_tenant do
       request.move_unit(@checkout, @core, effective_on: "2026-03-02")
       restore_on("2026-03-08")
-      before = written
-      reason = "A change to Checkout was changed back and restored on 2026-03-08, after the day this would " \
-               "change it back on, so this change can't be changed back as a whole"
 
-      assert_equal reason, handler.group_refusal("plan-apply")
-      assert_raises(RuntimeError, match: reason) { handler.change_back_group("plan-apply") }
-      assert_equal [ @core, before ], [ unit(@checkout).parent_id, written ]
+      assert_nil handler.group_refusal("plan-apply")
+      handler.change_back_group("plan-apply")
+      structure = OrgGraph::Repository.new.load_structure
+      assert_equal [ @payments, @payments ], %w[2026-03-02 2026-03-09].map { structure.send(:parent_on, @checkout, it) }
     end
   end
 
@@ -60,7 +58,7 @@ class OrgGraph::ChangeRestoredPartBackTest < ActiveSupport::TestCase
       restore_on("2026-03-08")
       before = written
       reason = "A change to Checkout was changed back and restored on 2026-03-08, after the day this would " \
-               "change it back on, so change this back on that day or later"
+               "change it back on, so change this back on that day or later, or with no day named"
 
       assert_raises(RuntimeError, match: reason) { handler.change_back_group("plan-apply", effective_on: "2026-03-05") }
       assert_equal before, written
@@ -70,17 +68,15 @@ class OrgGraph::ChangeRestoredPartBackTest < ActiveSupport::TestCase
     end
   end
 
-  should "refuse a request whose type change was restored on a day after its own, naming the unit" do
+  should "change back a request whose type change was restored on a day after its own" do
     as_tenant do
+      was = unit(@core).level_id
       request.change_unit_kind(@core, @group, effective_on: "2026-03-02")
       restore_on("2026-03-08")
-      before = written
-      reason = "A change to Core was changed back and restored on 2026-03-08, after the day this would " \
-               "change it back on, so this change can't be changed back as a whole"
 
-      assert_equal reason, handler.group_refusal("plan-apply")
-      assert_raises(RuntimeError, match: reason) { handler.change_back_group("plan-apply") }
-      assert_equal [ @group, before ], [ unit(@core).level_id, written ]
+      assert_nil handler.group_refusal("plan-apply")
+      handler.change_back_group("plan-apply")
+      assert_equal was, OrgGraph::Repository.new.load_structure.send(:kind_on, @core, "2026-03-09")
     end
   end
 end

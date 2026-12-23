@@ -411,7 +411,8 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       assert_equal "Till", unit(@checkout).name
     end
 
-    should "refuse in the preview, writing nothing, when a move the request made was restored on a later day" do
+    should "change back a request whose move was restored on a later day, withdrawing the restoration" do
+      parent = unit(@checkout).parent_id
       request do |structure|
         structure.create_unit(@basket, "Basket", level_id: @tribe, effective_on: @start)
         structure.move_unit(@checkout, @basket, effective_on: @start)
@@ -421,9 +422,10 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       moved_back = as_tenant { OrgUnitActivity.find_by(changes_back_id: moved.event_id, unit_id: @checkout) }
       as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(moved_back, effective_on: @today - 2) }
 
-      assert_refused_whole("A change to Checkout was changed back and restored on #{@today - 2}, after the day this would " \
-                           "change it back on, so this change can't be changed back as a whole")
-      assert_equal @basket, unit(@checkout).parent_id
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply") }
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert_equal [ parent, parent ], [ @start, @today ].map { structure.send(:parent_on, @checkout, it.to_s) }
+      assert unit(@basket).retired_on
     end
   end
 
