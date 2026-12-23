@@ -1,0 +1,127 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A sync and a settings save at once, so each must see the other's committed rows.
+class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
+  include TwoConnectionRace
+
+  self.use_transactional_tests = false
+
+  class Adapter < Hris::BaseAdapter
+    def provider_name = "hibob"
+  end
+
+  setup do
+    @tenant = create(:tenant, :with_hibob_config)
+    ActsAsTenant.with_tenant(@tenant) do
+      3.times { |i| create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-#{i}", status: "active") }
+    end
+    @began = Tenant.find(@tenant.id)
+  end
+
+  teardown { purge(@tenant) unless @writers_unconfirmed }
+
+  should "record no hold, and send no notice, once the sync is turned off while a run records one" do
+    outcomes = race(first: -> { Tenant.find(@tenant.id).update_hris!(settings: { sync_enabled: false }) },
+                    second: -> { Adapter.new(@began).send(:record_empty_response) })
+
+    assert_equal %i[committed committed], outcomes
+    assert_nothing_held
+  end
+
+  should "record no hold once another account is saved while a run records one" do
+    outcomes = race(first: -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") },
+                    second: -> { Adapter.new(@began).send(:record_empty_response) })
+
+    assert_equal %i[committed committed], outcomes
+    assert_nothing_held
+  end
+
+  should "let a run that holds the hold finish before a settings save clears it" do
+    ActsAsTenant.with_tenant(@tenant) do
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 3, missing: 3, inactive: 0, employed: 3, returned_nobody: true)
+    end
+    HrisLeavingsConfirmation.singleton_class.prepend(PauseOnVoid)
+
+    outcomes = race_midway(first: -> { Adapter.new(@began).send(:record_empty_response) },
+                           second: -> { Tenant.find(@tenant.id).update_hris!(settings: { sync_enabled: false }) },
+                           at: :hold_locked)
+
+    assert_equal %i[committed committed], outcomes
+    ActsAsTenant.with_tenant(@tenant) { assert_not HrisSyncIssue.exists?(kind: "leavings_held") }
+  end
+
+  should "record no hold for an account saved before the passes reload the tenant" do
+    adapter = Adapter.new(Tenant.find(@tenant.id))
+    Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+    adapter.send(:tenant).reload
+    ActsAsTenant.with_tenant(@tenant) { adapter.send(:record_empty_response) }
+
+    assert_nothing_held
+  end
+
+  should "keep a hold, and its confirmation, another run records while a run that saw none clears" do
+    confirmation = confirm_a_hold_while_clearing(as_seen: [])
+
+    ActsAsTenant.with_tenant(@tenant) { assert HrisSyncIssue.exists?(kind: "leavings_held") }
+    assert_equal "pending", confirmation.reload.outcome
+  end
+
+  should "keep a hold another run records while a clear for every hold runs" do
+    confirm_a_hold_while_clearing(as_seen: nil)
+
+    ActsAsTenant.with_tenant(@tenant) { assert HrisSyncIssue.exists?(kind: "leavings_held") }
+  end
+
+  # Stops the run once it holds the hold, where a save that took the tenant
+  # first would wait for it while it waits for the tenant.
+  module PauseOnVoid
+    def void_pending!(...)
+      TwoConnectionRace::Midway.reached!(:hold_locked)
+      super
+    end
+  end
+
+  # Stops a clear once it has read the hold, before it decides what to settle.
+  module PauseOnLoad
+    def load(...)
+      super.tap { TwoConnectionRace::Midway.reached!(:hold_read) }
+    end
+  end
+
+  private
+
+  # Pauses a clear once it has read the hold, records and confirms a hold on
+  # this connection, then lets the clear finish.
+  def confirm_a_hold_while_clearing(as_seen:)
+    HrisSyncIssue.const_get(:ActiveRecord_Relation).prepend(PauseOnLoad)
+    @writers_unconfirmed = true
+    reached, resume = Queue.new, Queue.new
+    clearing = in_thread do
+      Thread.current.thread_variable_set(:midway, [ :hold_read, reached, resume ])
+      HrisSyncIssue.clear_leavings_held(as_seen:)
+    end
+    reached.pop(timeout: 15) or flunk("the clear never read the hold: #{clearing.join(1)&.value.inspect}")
+    confirmation = ActsAsTenant.with_tenant(@tenant) do
+      hold = HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 2, missing: 2, inactive: 0, employed: 3,
+                                                people_digest: "d" * 64)
+      HrisLeavingsConfirmation.confirm!(hold, user_id: SecureRandom.uuid).first
+    end
+    resume << true
+    assert_equal :committed, clearing.join(15)&.value
+    confirmation
+  ensure
+    resume&.push(true)
+    if clearing.nil? || stopped?(clearing)
+      @writers_unconfirmed = false
+    else
+      flunk "a writer could not be confirmed stopped" unless $!
+    end
+  end
+
+  def assert_nothing_held
+    ActsAsTenant.with_tenant(@tenant) { assert_not HrisSyncIssue.exists?(kind: "leavings_held") }
+    assert_not Noticed::Event.where(type: "HrisLeavingsHeldNotifier").exists?([ "params->>'tenant_id' = ?", @tenant.id ])
+  end
+end
