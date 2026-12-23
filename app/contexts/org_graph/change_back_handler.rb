@@ -24,6 +24,8 @@ class OrgGraph::ChangeBackHandler
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
   LATER = "A later change has replaced this one; change that back first"
+  WITHDREW_RESTORED = "This change withdrew a part that was restored on a later day, so it can't be changed back; " \
+                      "make the change again instead"
   RESHAPES = %w[UnitMoved UnitKindChanged].freeze
   LATER_SHAPES = %w[UnitMoved UnitKindChanged UnitRetired UnitCreated].freeze
   # A trial's reasons that name a rule or a date, not the change that stands in the way.
@@ -333,6 +335,7 @@ class OrgGraph::ChangeBackHandler
     if apart_from && entries.any? { changed_back_still?(it) }
       raise "Part of this change has already been changed back; change the rest back one entry at a time"
     end
+    raise WITHDREW_RESTORED if entries.any? { withdrew_later_restoration?(it) }
 
     causes = OrgUnitActivity.where(cause_id: entries.map(&:cause_id))
     move_causes = causes.where(event_type: "UnitMoved").where("after ? 'conversion'").distinct.pluck(:cause_id)
@@ -729,6 +732,15 @@ class OrgGraph::ChangeBackHandler
   end
 
   def changed_back_still?(entry) = entry.changed_back? && !entry.redone?
+
+  # Dated history drops a withdrawn part's steps, and nothing yet brings back the later-day restoration among them (#1045).
+  def withdrew_later_restoration?(entry)
+    target = entry.changes_back_id && OrgUnitActivity.find_by(event_id: entry.changes_back_id)
+    return false unless target&.effective_on == entry.effective_on
+
+    earlier = OrgUnitActivity.where(changes_back_id: target.event_id).where.not(event_id: entry.event_id)
+    OrgUnitActivity.where(changes_back_id: earlier.select(:event_id)).where.not(effective_on: target.effective_on).exists?
+  end
 
   # A redone part's inverse takes effect from the first day its value is in force again, so no step outlasts it.
   # One dated apart from its change back can't be matched on any later day, so its inverse withdraws it, and the
