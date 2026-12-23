@@ -62,10 +62,12 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     refused = people(*external_ids).map(&:id)
     ActsAsTenant.with_tenant(@tenant) do
       _, decided = @adapter.instance_variable_get(:@leavings_to_write)
-      decided.to_a.each do |id|
-        @adapter.send(:write_confirmed_leaving, id) { refused.include?(id) ? raise(OrgGraph::ProviderRefused, "refused") : 1 }
-      rescue OrgGraph::ProviderRefused
-        next
+      @adapter.stub(:left_in_org_graph?, true) do
+        decided.to_a.each do |id|
+          @adapter.send(:write_confirmed_leaving, id) { refused.include?(id) ? raise(OrgGraph::ProviderRefused, "refused") : 1 }
+        rescue OrgGraph::ProviderRefused
+          next
+        end
       end
       @adapter.send(:apply_confirmed_leavings, @result)
     end
