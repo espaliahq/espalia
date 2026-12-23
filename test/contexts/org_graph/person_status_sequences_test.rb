@@ -7,7 +7,8 @@ require "test_helper"
 # to the projection rather than to cases found one at a time. The dates sit a
 # day apart around each leaving, where a return turns from cancelling to not.
 # Two seeds open with a return and with a start dated in the absence, so their
-# walks reach a fourth command. About 27,600 steps in five seconds;
+# walks reach a fourth command. An HRIS resends the start it last sent, as
+# every sync does. About 27,600 steps in five seconds;
 # ORG_GRAPH_SEQUENCE_LENGTH=4 walks about 560,000 in two minutes.
 class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
   Events = OrgGraph::Events
@@ -17,7 +18,7 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
   LENGTH = Integer(ENV.fetch("ORG_GRAPH_SEQUENCE_LENGTH", 3))
   SEEDS = [ [ "employed", nil, nil ], [ "left", DATES[1], nil ], [ "left", nil, nil ],
             [ "left", DATES[1], [ :return, DATES[3] ] ], [ "left", DATES[1], [ :start, DATES[1] ] ] ].freeze
-  COMMANDS = DATES.flat_map { |on| %i[leave return start fact].map { [ it, on ] } }.freeze
+  COMMANDS = (DATES.flat_map { |on| %i[leave return start fact].map { [ it, on ] } } + [ [ :resend, nil ] ]).freeze
 
   def command(person, (name, on))
     case name
@@ -25,7 +26,17 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
     when :return then person.return_to_work(provider: "espalia", effective_on: on)
     when :start then person.change_start_date(on, provider: "espalia", today: "2027-01-01")
     when :fact then person.change_title("Title #{on}", provider: "espalia", effective_on: on)
+    when :resend then person.change_start_date(sent_start(person), provider: "hibob", today: "2027-01-01")
     end
+  end
+
+  def sent_start(person)
+    person.unpublished_events.to_a.reverse.filter_map do |event|
+      case event
+      when Events::PersonRecorded then event.data[:started_on]
+      when Events::StartDateChanged then event.data[:started_on] unless event.data[:settles_return]
+      end
+    end.first
   end
 
   # AggregateRoot's own marshalling leaves out the events not yet stored.
@@ -64,7 +75,7 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
       next if after.unpublished_events.size == count
 
       corrected = replacing && after.unpublished_events.to_a[count].is_a?(Events::PersonReturned)
-      now_settled = corrected || (settled && step.first == :fact)
+      now_settled = corrected || (settled && %i[fact start resend].include?(step.first))
       yield after, sequence + [ step ], before, (count if corrected), now_settled
       walk(after, sequence + [ step ], now_settled, depth + 1, &)
     end

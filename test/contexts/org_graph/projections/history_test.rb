@@ -830,6 +830,31 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_employed_throughout(@ada)
     end
 
+    should "write nothing when an HRIS resends a start from before a time away a corrected return settled" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-01-01", employment_status: "left",
+                                        started_on: "2026-01-01", left_on: "2026-02-01")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-01-01")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-01")
+        OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date("2026-01-15", provider: "hibob", today: "2026-04-01") }
+      end
+
+      assert_equal "2026-01-01", started_on(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
+    should "refuse a start from before a time away once a corrected return settled the start" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-01-01", employment_status: "left",
+                                        started_on: "2026-01-01", left_on: "2026-02-01")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-01-01")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-01")
+      end
+
+      error = assert_raises(RuntimeError) { change_start(@ada, "2026-01-15", today: "2026-04-01") }
+      assert_equal "Can't change the start date to 2026-01-15: it comes before their time away from 2026-02-02", error.message
+    end
+
     should "accept a later return over a membership changed back on its own date" do
       as_tenant do
         @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-01-01", employment_status: "left",

@@ -663,17 +663,21 @@ class OrgGraph::PersonAggregate
   # Supplies or corrects the start date of someone already recorded. Blank or
   # unchanged writes nothing, nor does a start after `today` for someone
   # employed or reported employed: a hire yet to start may have one, but not
-  # someone already at work.
+  # someone already at work. Once a corrected return has settled the start,
+  # a start before a time away History still reads would undo it: an HRIS
+  # resending its start writes nothing, and Espalia refuses one.
   #
   # @param started_on [Date, String, nil]
   # @param provider [String] one of {PROVIDERS}
   # @param today [Date, String] the sync's date
   # @param reported_status [String, nil] the status the same sync reports
+  # @raise [RuntimeError] for a start Espalia supplies before a time away, once a return has settled the start
   def change_start_date(started_on, provider:, today:, reported_status: nil)
     ensure_recorded!
     started_on = normalize_date(started_on, :started_on)
     return if started_on.nil? || started_on == @started_on
     return if [ @employment_status, reported_status ].include?("employed") && started_on > normalize_date(today, :today)
+    return refuse_start_before_absence!(started_on, provider) if settled_return? && !in_spell?(started_on.to_s)
 
     apply(OrgGraph::Events::StartDateChanged.new(data: provenance(provider, started_on).merge(started_on:)))
   end
@@ -829,6 +833,19 @@ class OrgGraph::PersonAggregate
     return if @started_on.nil? || history_shows?(@started_on.to_s)
 
     [ @returns.last.first, nil ]
+  end
+
+  # A return that replaced another has been through the settle, whether or not it wrote a start.
+  def settled_return?
+    since_return? && @status_events.drop(@status_events.rindex { leaving_event?(it) }.to_i).grep(OrgGraph::Events::PersonReturned).many?
+  end
+
+  def refuse_start_before_absence!(started_on, provider)
+    return unless provider == OrgGraph::StructureAggregate::ESPALIA
+
+    away = OrgGraph::Projections::History.employment_status(@status_events)
+                                         .find { |from, status| status == "left" && from && from.iso8601 > started_on.to_s }.first
+    raise "Can't change the start date to #{started_on}: it comes before their time away from #{away}"
   end
 
   def history_shows?(on)
