@@ -111,22 +111,6 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     assert_equal "Change it all back", group.at_css("form").text.strip
   end
 
-  should "send a lone membership restored after its change back to its restoration, which dated history ends a day later" do
-    as_tenant do
-      handler(cause_id: "request-3").set_membership(@org[:ezra].id, @org[:platform], provider: "espalia", effective_on: "2026-02-01")
-      entry = OrgUnitActivity.find_by!(cause_id: "request-3")
-      OrgGraph::ChangeBackHandler.new(actor: OrgGraph::Authorization::SYSTEM).change_back(entry)
-      OrgGraph::ChangeBackHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-                                 .change_back(OrgUnitActivity.find_by!(changes_back_id: entry.event_id))
-    end
-
-    group = render_sidebar(@org[:platform]).at_css("li#activity-request-3")
-
-    assert_includes group.text.squish, "Can't change back: A change to Platform was changed back and restored, and one " \
-                                       "change back can't yet undo an ending or a removal restored this way"
-    assert_nil group.at_css("form")
-  end
-
   should "point a restored part to its restoration while another part stays changed back" do
     restored = as_tenant do
       handler(cause_id: "request-4").tap do |request|

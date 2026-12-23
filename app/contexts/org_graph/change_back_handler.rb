@@ -203,9 +203,10 @@ class OrgGraph::ChangeBackHandler
     retirements = entries.select { it.event_type == "UnitRetired" }
     if retirements.any?
       retyped = alongside_structures(entries, retirements).flat_map { structure_kinds(it, entries) }
-      return retirements.sort_by { depth(unit_for(it.unit_id)) } +
+      first = holding_back(entries, retirements)
+      return first + retirements.sort_by { depth(unit_for(it.unit_id)) } +
              creations_last(entries.reject { |entry| entry.event_type != "MembershipEnded" && retirements.any? { retired_with?(entry, it) } }
-                                   .reject { |entry| retyped.include?(entry) }.uniq(&:event_id))
+                                   .reject { |entry| retyped.include?(entry) || first.include?(entry) }.uniq(&:event_id))
     end
 
     structure = entries.select { it.subject == "structure" }
@@ -497,6 +498,12 @@ class OrgGraph::ChangeBackHandler
   def ensure_retirements_return!(retirements, reshaped, entries, apart_from:)
     failing = nil
     trial = @repository.load_structure
+    first = holding_back(entries, retirements) & reshaped
+    first.each do |entry|
+      trial_structure_back(trial, entry, { effective_on: inverse_on(entry, apart_from:).to_s, changed_back_id: entry.event_id },
+                           structure_kinds(entry, entries))
+    end
+    reshaped -= first
     retirements.sort_by { depth(unit_for(it.unit_id)) }.each do |retirement|
       next unless unit_for(retirement.unit_id)&.held_by_espalia?
 
@@ -586,14 +593,43 @@ class OrgGraph::ChangeBackHandler
     same_change_refusal(retyped) if retyped
   end
 
-  # Whether the structure's change keeps the retired unit from coming back on its date: the nearest structure above it,
-  # changed later. One dated by then came before the retirement, which a change above can't follow on the same day.
-  def holds_back?(trial, retirement, structure)
-    structure.effective_on > retirement.effective_on && nearest_structure?(trial, retirement.unit_id, structure.unit_id)
+  # Structures the request changed after a retirement, nearest above a unit it retired, which would keep that unit
+  # from coming back; they go back first, latest first. Undoing one can leave the next structure out the nearest.
+  # A structure the request changed again, or changed a unit at or beneath after, keeps the order it was written in.
+  def holding_back(entries, retirements)
+    structures = alongside_structures(entries, retirements).uniq(&:event_id)
+    movable = structures.select do |structure|
+      structures.one? { it.unit_id == structure.unit_id } && entries.none? { reshaped_after?(it, structure, entries) }
+    end
+    held = []
+    loop do
+      found = movable.select { |structure| retirements.any? { holds_back?(loaded_structure, it, structure, passing: held) } } - held
+      break held if found.empty?
+
+      held.concat(found)
+    end
+    structures & held
   end
 
-  def nearest_structure?(trial, unit_id, structure_unit_id)
-    declared = trial.declared_structures
+  def reshaped_after?(entry, structure, entries)
+    return false unless entry.position > structure.position && %w[UnitMoved UnitRetired UnitKindChanged].include?(entry.event_type)
+    return false if structure_kinds(structure, entries).include?(entry)
+
+    [ entry.unit_id, entry.before&.dig("parent_id") ].compact.any? do |unit_id|
+      unit_id == structure.unit_id || beneath?(unit_for(unit_id), structure.unit_id)
+    end
+  end
+
+  # Whether the structure's change keeps the retired unit from coming back on its date: the nearest structure above it,
+  # changed later. One dated by then came before the retirement, which a change above can't follow on the same day.
+  # Structures `passing` go back before it, so the walk passes over them.
+  def holds_back?(trial, retirement, structure, passing: [])
+    structure.effective_on > retirement.effective_on &&
+      nearest_structure?(trial, retirement.unit_id, structure.unit_id, passing: passing.map(&:unit_id))
+  end
+
+  def nearest_structure?(trial, unit_id, structure_unit_id, passing: [])
+    declared = trial.declared_structures.except(*passing)
     above = trial.unit(unit_id)&.parent_id
     above = trial.unit(above)&.parent_id until above.nil? || above == structure_unit_id || declared.key?(above)
     above == structure_unit_id
@@ -613,12 +649,15 @@ class OrgGraph::ChangeBackHandler
   # The reason a type change the structure made gives for not coming back, which would otherwise read as the structure's.
   def kinds_refusal(structure, entries, apart_from:)
     return unless structure.subject == "structure"
-    return LATER unless structure_kinds(structure, entries).all? { entry_latest?(it, entries, apart_from:) }
 
+    moved_out_refusal(structure, entries) || (LATER unless structure_kinds(structure, entries).all? { entry_latest?(it, entries, apart_from:) })
+  end
+
+  # A unit the structure retyped that a later move took out from beneath it, which its type change can't follow back.
+  def moved_out_refusal(structure, entries)
     moved = entries.select { it.event_type == "UnitMoved" }.map(&:unit_id)
-    stray = entries.find do |kind|
-      kind.event_type == "UnitKindChanged" && moved.exclude?(kind.unit_id) && published_with?(kind, structure, entries) &&
-        converted_by?(kind, structure) && !beneath?(unit_for(kind.unit_id), structure.unit_id)
+    stray = structure_kinds(structure, entries).find do |kind|
+      moved.exclude?(kind.unit_id) && !beneath?(unit_for(kind.unit_id), structure.unit_id)
     end
     "#{unit_name(unit_for(stray.unit_id))} no longer sits beneath #{unit_name(unit_for(structure.unit_id))}" if stray
   end
@@ -715,8 +754,8 @@ class OrgGraph::ChangeBackHandler
   # Before any trial reads a restored part's days, which a part these refuse doesn't have.
   def ensure_redone_reversible!(entries, named_day:)
     entries.select(&:redone?).each do |entry|
-      raise dated_apart_refusal(entry) if entry.dated_apart?
       raise out_of_force_refusal(entry) if out_of_force_for?(entry, named_day)
+      raise dated_apart_refusal(entry) if entry.dated_apart?
       raise redone_earlier_refusal(entry) if redone_earlier?(entry)
       raise redone_later_refusal(entry) if redone_later_beside?(entry, entries)
 
@@ -748,8 +787,8 @@ class OrgGraph::ChangeBackHandler
   end
 
   def dated_apart_refusal(entry)
-    "A change to #{unit_name(unit_for(entry.unit_id))} was changed back and restored, and one change back can't " \
-      "yet undo an ending or a removal restored this way; change its restoration back first"
+    "A change to #{unit_name(unit_for(entry.unit_id))} was changed back and restored on a later day, which dated " \
+      "history counts from the day after, so one change back can't undo it; change its restoration back first"
   end
 
   def out_of_force_refusal(entry)
@@ -784,8 +823,7 @@ class OrgGraph::ChangeBackHandler
   # The type changes a structure's own change made to the units beneath it, as {#ensure_move_reversible!} reads a move's.
   def structure_kinds(structure, entries)
     entries.select do |kind|
-      kind.event_type == "UnitKindChanged" && beneath?(unit_for(kind.unit_id), structure.unit_id) &&
-        converted_by?(kind, structure) && published_with?(kind, structure, entries)
+      kind.event_type == "UnitKindChanged" && converted_by?(kind, structure) && published_with?(kind, structure, entries)
     end.uniq(&:event_id)
   end
 
@@ -878,6 +916,8 @@ class OrgGraph::ChangeBackHandler
     carried = structure_kinds(structure, entries)
     stray = entries.find { it != structure && carried.exclude?(it) }
     ensure_kind_carried!(stray, structure) if stray
+    moved_out = moved_out_refusal(structure, entries)
+    raise moved_out if moved_out
     crossed = crossed_by_held_move(structure)
     raise crossed if crossed
     return unless structure.before && structure.after
