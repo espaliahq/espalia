@@ -816,6 +816,25 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_equal "2025-06-01", started_on(@ada)
       assert_employed_throughout(@ada)
     end
+
+    should "accept moving a return off the leaving date over a fact on that date" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.change_title(@ada.id, "Engineer", **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-05-01")
+      end
+
+      assert_equal "2026-05-01", returned_on(@ada).iso8601
+      assert_employed_throughout(@ada)
+    end
+
+    should "start the new spell on a start dated after a return that followed a leaving with no date" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-03-01", employment_status: "left", started_on: "2026-01-01")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+      end
       change_start(@ada, "2026-06-05", today: "2026-06-05")
       as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-07-01") }
 
