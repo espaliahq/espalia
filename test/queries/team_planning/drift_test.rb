@@ -396,6 +396,20 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
                    moved.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids&.sort ] }
     end
 
+    should "fold the type change a creation held across a withdrawal writes into the creation, and leave a plain creation alone (#745)" do
+      add_hub
+      fold, plain = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+      on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => @tribe }, effective_on: "2026-03-09") }
+      on(Time.utc(2026, 3, 10, 9)) do
+        @admin.create_unit(fold, "Fold", level_id: @pod, parent_id: @platform, effective_on: "2026-03-05", withdrawn_level_id: @squads)
+        @admin.create_unit(plain, "Plain", level_id: @squads, parent_id: @platform, effective_on: "2026-03-10")
+      end
+
+      created = drift.changes.select { [ fold, plain ].include?(it.change.unit_id) }
+      assert_equal [ [ :unit_created, fold, [ fold ] ], [ :unit_created, plain, nil ] ],
+                   created.map { [ it.change.kind, it.change.unit_id, it.group&.unit_ids ] }.sort_by { it[1] == fold ? 0 : 1 }
+    end
+
     should "leave a type change written with such a move as its own when it changes a unit the move didn't carry (#745)" do
       add_hub
       on(Time.utc(2026, 3, 9, 9)) { @admin.withdraw_structure(@platform, conversion: { @pod => @tribe }, effective_on: "2026-03-09") }
