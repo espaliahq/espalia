@@ -196,6 +196,16 @@ lists the people with no membership of a live unit, for the "in no team" tray.
   covers, so a back-dated move can't loop on a day between other moves. A unit with live sub-units can't be
   retired, and a succession retires the deepest units first. A back-dated move must
   fit its kind's rules on every day it holds, not only today's.
+- **A unit Espalia holds can be created from the web and over MCP**
+  ([#1015](https://github.com/espaliahq/espalia/issues/1015)). `Operations::OrgGraph::CreateUnit`
+  (MCP: `org_graph_create_unit`) creates one beneath a parent, or at the top when the parent is
+  left out. "New unit" on the Units view opens the step for the top, and "Add a unit beneath"
+  in a unit's drawer opens it for that unit. The step asks for a name, a type and a date, and
+  offers only the types that may sit there. A date across a withdrawal of the parent's
+  structure also asks for the type on the withdrawn days, which needs the right to change the
+  structure above. Creating beneath a unit needs the right to change it; at the top, the
+  right to change the structure. A parent the viewer may not create beneath is refused as one
+  that isn't there.
 - **A unit's type can change in place** ([#401](https://github.com/espaliahq/espalia/issues/401)).
   `change_unit_kind` (MCP: `org_graph_change_unit_kind`, and the unit drawer's type
   select) writes `UnitKindChanged` with the new and old type. Only a tenant admin or an Org
