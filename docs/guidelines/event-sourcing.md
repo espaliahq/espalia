@@ -94,6 +94,23 @@ Rebuild ordering:
 - **`rebuild_all`** uses `Projections::GlobalReplayer.replay_all` — truncate everything up front, replay all events in global insertion order. Order in `Projections::Registry::REPLAYABLE` is conventional only; correctness comes from the live event order.
 - **Sequential selective rebuilds** (running `rebuild[name]` back-to-back, or `REBUILD_ON_DEPLOY=a,b`): no semantic ordering requirement today because each projection owns its tables. The registry order is preserved as a defensive convention.
 
+**A projection lock's hold keeps its connection.** `ProjectionSessionLocks::KeepsHeldConnection` (`config/initializers/projection_session_locks.rb`) wraps Rails' `ConnectionPool#release_connection`: while a hold runs on a thread's connection, a release waits, and the last hold to end makes it, so no other thread can take the connection and share its locks. If a transaction is still open on the connection then, the thread keeps it until its next release ([#934](https://github.com/espaliahq/espalia/issues/934)). On every path through the pool's release, every hold keeps four rules. They are written where `ProjectionVersion.holding` is defined, and `test/models/projection_version_hold_invariant_test.rb` walks them over shapes of two nested holds, asking Postgres which locks each connection holds:
+
+1. While any hold runs on a connection, only the thread that started it leases the connection and runs SQL for the holds; a test's pinned connection counts as that thread's.
+2. A release of that connection waits until no hold on it runs, and the last hold to end makes it, unless a transaction is still open on it.
+3. Each hold's session locks go on its connection as the hold ends, or, for a hold that waits for its transaction, as the outermost transaction a write can join ends. An interrupt that cuts a release short leaves its locks to the connection's next checkin.
+4. A connection the pool counts idle carries no session lock unless its checkin was reported, and no outer hold's lock goes while its block runs. A checkin is reported when a hold still runs on the connection, or when a transaction is open on it while it carries a lock.
+
+A checkin that skips the release breaks rules 1 and 2, and is reported: a release by the connection's next owner can wait on the holds and go unmade. Only tests do that: no caller in the app, or in Rails' request, job or reload cycle, checks a connection in directly while a hold runs. The holds then run no more SQL on that connection, and its locks go no later than its first checkin after the last of them ends.
+
+The holds rely on these Rails internals besides `release_connection`. On a Rails upgrade, read each; `test/initializers/projection_session_locks_test.rb` fails if one is renamed or takes other arguments, so read what each does as well:
+
+- the pool's `active_connection` and `discarded?`, and `checkin` doing nothing for a test's pinned connection;
+- the adapter's `pinned` (only a test's fixtures set it), `owner`, `transaction_manager`, `current_transaction` and `throw_away!`, and `ActiveSupport::IsolatedExecutionState.context`, which `owner` is compared with;
+- the transaction manager's `@stack`, and each transaction's `joinable?`, `after_commit` and `after_rollback`: a transaction under a joinable one hands its `after_commit` callbacks to it but runs its `after_rollback` ones at its own rollback, and a finished one refuses both;
+- the adapter's `:checkin` callback, which runs under the pool's lock before the pool counts the connection idle, including when the pool's own maintenance hands it back;
+- the executor's release at the end of a request or job, which leaves a connection a joinable transaction is open on.
+
 ## Moving a plain table onto a tenant stream
 
 A table a release writes directly becomes a projection's read model in three pieces, all under `app/contexts/tenant_streams/` and `lib/projections/`.

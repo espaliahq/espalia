@@ -41,6 +41,7 @@ class AccountGrants::Aggregate
   # Why an account was unlinked: its person was forgotten, an admin unlinked
   # it, its row was destroyed, or reconcile found the link cleared.
   UNLINK_REASONS = %w[forgotten admin account_removed cleared].freeze
+  TIE_REASONS = %w[address_moved].freeze
 
   # The unlinks that tie the account to its person. An admin's unlink frees it.
   TIED_BY_UNLINK = %w[forgotten cleared].freeze
@@ -77,6 +78,14 @@ class AccountGrants::Aggregate
   # Raised when a membership was tied after its link checked its tokens.
   # Retrying ends them, as the login's lock must come before the grants'.
   class TieChanged < LinkRefused; end
+
+  # Raised when a link other than an admin's names someone other than the
+  # person the membership is tied to, while that person is still here.
+  class TiedElsewhere < LinkRefused; end
+
+  # Raised when a role change names a membership tied to someone the tenant
+  # no longer admits, found under the grants lock.
+  class RoleRefused < StandardError; end
 
   def initialize
     @holdings = GRANTS.index_with { {} }
@@ -241,10 +250,13 @@ class AccountGrants::Aggregate
   # @param linked_by_id [String, nil] person_id of the actor
   # @param match [String, nil] one of {MATCHES}, nil when recorded as held
   # @param already_held [Boolean] true when recording a link made before links were events
+  # @param tie_released [Boolean] true when the person the account is tied to is no longer admitted
   # @raise [ArgumentError] for an unknown match
   # @raise [LinkTaken] when the account or the person is linked elsewhere
   # @raise [PersonForgotten] when the person was forgotten
-  def link_account(tenant_user_id:, person_id:, effective_on:, linked_by_id: nil, match: nil, already_held: false)
+  # @raise [TiedElsewhere] when a link other than an admin's names someone the account isn't tied to
+  def link_account(tenant_user_id:, person_id:, effective_on:, linked_by_id: nil, match: nil, already_held: false,
+                   tie_released: false)
     raise ArgumentError, "unknown match: #{match}" unless match.nil? || MATCHES.include?(match.to_s)
 
     id = tenant_user_id.to_s
@@ -255,6 +267,8 @@ class AccountGrants::Aggregate
       raise PersonForgotten, "a forgotten person can't be linked" if @forgotten.include?(person_id)
       raise LinkTaken, "the account is linked to another person" if person_of(id)
       raise LinkTaken, "the person is linked to another account" if accounts_of(person_id).any?
+      raise TiedElsewhere, "the account is tied to another person" if
+        !tie_released && match.to_s != "admin" && @ties.key?(id) && @ties[id] != person_id
     end
 
     apply(AccountGrants::Events::AccountLinkedToPerson.new(data: {
@@ -279,6 +293,26 @@ class AccountGrants::Aggregate
     apply(AccountGrants::Events::AccountUnlinkedFromPerson.new(data: {
       tenant_user_id: id, person_id: person_id, effective_on: effective_on.to_date.iso8601,
       unlinked_by_id: unlinked_by_id, reason: reason
+    }))
+  end
+
+  # Ties an account with no person to the person who held its login's
+  # address. A tie already held stays: replacing one could admit again a
+  # membership refused for it.
+  #
+  # @param tenant_user_id [String]
+  # @param person_id [String]
+  # @param effective_on [Date, String]
+  # @param reason [String] one of {TIE_REASONS}
+  # @raise [ArgumentError] for an unknown reason
+  def tie_account(tenant_user_id:, person_id:, effective_on:, reason: "address_moved")
+    raise ArgumentError, "unknown reason: #{reason}" unless TIE_REASONS.include?(reason.to_s)
+
+    id = tenant_user_id.to_s
+    return if person_of(id) || @ties.key?(id)
+
+    apply(AccountGrants::Events::AccountTiedToPerson.new(data: {
+      tenant_user_id: id, person_id: person_id.to_s, effective_on: effective_on.to_date.iso8601, reason: reason.to_s
     }))
   end
 
