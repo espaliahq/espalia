@@ -358,6 +358,20 @@ structures the move recorded leaving and joining, and the one above that it held
 withdrawal or declaration again that such a move crossed changes back only once the move has:
 the refusal names the units that moved into the structure across it.
 
+A unit created beneath a structure can be dated across its withdrawal, or a declaration again,
+in the same way, given a `withdrawn_level_id`; one without keeps the refusal it has today.
+`level_id` is then its type while the structure stood declared, and `withdrawn_level_id` its
+type while it stood withdrawn, each of which that side's rules must hold and the parent must
+take on every day. The creation writes its `UnitCreated` at the first day's type, then a
+`UnitKindChanged` naming the creation (`created_id`) for each day its type changes, all as one
+change. It needs the right to change both structures, as the held move does. The activity shows
+it as one change, and so does a plan's drift: the drift result names the units it changed but
+leaves out the type changes' dates and types, which the Org Graph's history keeps. Its type change can't be
+changed back alone. The creation itself can't be
+changed back yet. A change of type needs no
+such date: a withdrawal gives every unit it governs a new type, so one dated before it is
+refused at the withdrawal day.
+
 A move across structures changes back as one group, needing the same rights. The unit goes
 back beneath its old parent, and it and each unit that moved with it go back to the type its
 own entry says it held, even where the conversion made two types one. A change back is

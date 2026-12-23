@@ -9,7 +9,7 @@
 #
 class Views::Tenant::Users::ShowView < Views::Base
   # @param tenant_user [TenantUser]
-  # @param person [Person]
+  # @param person [Person, nil] nil for an account with no person yet, whose page shows only its role
   # @param collaborator_rows [Array<TenantUserCollaboratorRow>]
   # @param frameworks [Array<FrameworkState::Framework>]
   # @param last_admin [Boolean] true when this tenant_user is the only admin
@@ -37,7 +37,7 @@ class Views::Tenant::Users::ShowView < Views::Base
       page_header
       div(class: "space-y-6") do
         identity_card
-        collaborators_card
+        @person ? collaborators_card : no_person_card
       end
     end
   end
@@ -109,6 +109,12 @@ class Views::Tenant::Users::ShowView < Views::Base
         end
         assignment_form_section if @frameworks.any?
       end
+    end
+  end
+
+  def no_person_card
+    render Components::Kit::Card.new(title: "Framework involvement") do |card|
+      card.body { p(class: "text-sm text-muted") { TenantUser::NO_PERSON_YET } }
     end
   end
 
@@ -189,7 +195,7 @@ class Views::Tenant::Users::ShowView < Views::Base
   end
 
   def display_name
-    @person.name.presence || TenantUser.derive_person_name(@tenant_user.user.email)
+    @person&.name.presence || TenantUser.derive_person_name(@tenant_user.user.email)
   end
 
   # Phlex-friendly form_with that includes the CSRF token + method spoof.
