@@ -346,7 +346,8 @@ An account's role, `member` or `admin`, is recorded in the same stream:
 it, and `AccountRoleRemoved` marks an account destroyed or forgotten. The
 projection writes `TenantUser#role` from them. Change a role through
 `Operations::Tenants::SetAccountRole` (MCP `tenants_set_account_role`), which
-the users screen calls. A new account is inserted with its first role and
+the users screen calls. It names the account by its person, or by `account_id`
+for an account with no person yet, so an admin role there can still be taken back. A new account is inserted with its first role and
 recorded at once with `AccountGrants::CommandHandler#record_new_account`.
 
 The aggregate refuses to demote the last admin, counting only live accounts.

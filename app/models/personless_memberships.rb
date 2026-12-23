@@ -3,7 +3,9 @@
 # A tenant's memberships with no person whose login carries a given address.
 # The address is all that ties such a login to anyone, so when it is erased
 # (OrgGraph::Forgetting) or moves off its person (LoginFollowsAddress), the
-# memberships end the way a forgotten person's own do.
+# memberships end the way a forgotten person's own do. When the login itself
+# moves off an address someone here holds, its memberships are tied to that
+# person instead ({#tie_moved!}).
 #
 # @example
 #   PersonlessMemberships.new(tenant).end!("pat@example.com", locked_logins)
@@ -60,6 +62,33 @@ class PersonlessMemberships
   # @raise [User::NoTransaction] outside a transaction
   def end_refused!(login_id, from, now: Time.current)
     retire(held { self.class.refused(login_id, from).where(tenant_id: @tenant.id) }, now)
+  end
+
+  # Ties the login's memberships here with no person to the person here the
+  # tenant admits who holds the address it moved off, so that person's
+  # leaving refuses them, as it would have while the login carried the
+  # address. A membership the grants stream links or ties already is left as
+  # it is, and with no admitted holder nothing is tied, so a tie only ever
+  # narrows who is admitted. Run from {PersonlessMemberships::Endings#run!}
+  # once the address is written.
+  #
+  # @param login_id [String]
+  # @param from [String] the old address
+  # @return [Array<String>] the memberships the stream now ties
+  # @raise [User::NoTransaction] outside a transaction
+  def tie_moved!(login_id, from)
+    untied = held { live.where(user_id: login_id, tied_person_id: nil) }.map(&:first)
+    holder = Person.unscoped.where(tenant_id: @tenant.id).where(Person::ADMITTED).find_by("LOWER(email) = ?", from.to_s.downcase)
+    return [] if untied.empty? || holder.nil?
+
+    tied = []
+    ActsAsTenant.with_tenant(@tenant) do
+      AccountGrants::Repository.new.with_grants do |grants|
+        tied = untied.select { grants.ties[it].nil? && grants.person_of(it).nil? }
+        tied.each { grants.tie_account(tenant_user_id: it, person_id: holder.id, effective_on: @tenant.today) }
+      end
+    end
+    tied
   end
 
   # Ends the login's membership here that is tied to someone forgotten or

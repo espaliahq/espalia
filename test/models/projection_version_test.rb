@@ -27,6 +27,26 @@ class ProjectionVersionTest < ActiveSupport::TestCase
                  ".release_session_locks, so a failed unlock never throws away a connection an outer lock still needs"
   end
 
+  should "hold back no release of the test's pinned connection, as its checkin does nothing" do
+    ProjectionVersion.with_operation_lock("some/projection") do
+      assert_not ProjectionVersion.keep_for_hold?(ActiveRecord::Base.connection)
+    end
+  end
+
+  should "let go of a hold's locks on another thread that shares the test's connection, as a system test's server does" do
+    connection = ActiveRecord::Base.connection
+    key = ProjectionVersion.lock_key("some/projection")
+    advisory = -> { connection.uncached { connection.select_value("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()") } }
+
+    Thread.new do
+      assert_same connection, ActiveRecord::Base.connection
+      ProjectionVersion.with_operation_lock("some/projection") { }
+    end.join
+
+    assert_equal 0, advisory.call, "the hold left lock #{key} on the shared connection"
+    assert_not ProjectionVersion.send(:session_locks, connection).doomed
+  end
+
   context ".stamp!" do
     setup do
       stub_const("FakeProjection", Module.new do
@@ -518,7 +538,7 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       end
     end
 
-    should "let go as the connection goes back to the pool when the retry fails and an earlier commit callback skips the settle" do
+    should "leave the retry to the transaction around the savepoints, and let go at checkin when an earlier commit callback skips it" do
       reports = capture_error_reports(ActiveRecord::StatementInvalid) do
         failing_unlocks(Float::INFINITY) do
           assert_raises(RuntimeError) do
@@ -533,36 +553,36 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
               end
 
               locks = ProjectionVersion.send(:session_locks, @connection)
-              assert_equal [ true, 0 ], [ locks.doomed, locks.held ], "the retry did not fail through to giving up"
+              assert_equal [ false, 1 ], [ locks.doomed, locks.held ], "the retry ran as a savepoint rolled back, inside the transaction around it"
             end
           end
         end
       end
 
-      assert_equal 1, reports.size
-      assert held?(@key), "the settle ran despite the earlier callback"
+      assert_empty reports, "a failed unlock gave up before the transaction around the savepoints ended"
+      assert held?(@key), "the retry ran despite the earlier callback"
       ActiveRecord::Base.connection_pool.release_connection
 
       assert free?, "the lock outlived its connection's checkin"
       assert_equal 1, ActiveRecord::Base.connection.select_value("SELECT 1")
     end
 
-    should "report a connection that goes back to the pool while a hold runs inside a transaction, and keep it open" do
+    should "keep a connection released inside a transaction around a hold with its thread until a release outside it" do
       stream = "tenant-t/PersonDev-#{SecureRandom.uuid}"
+      pool = ActiveRecord::Base.connection_pool
 
-      reports = capture_error_reports(ProjectionVersion::CheckedInMidHold) do
-        ActiveRecord::Base.transaction do
-          ProjectionVersion.writing_stream(stream, what: "Someone's facts") do
-            ActiveRecord::Base.connection_pool.release_connection
+      ActiveRecord::Base.transaction do
+        ProjectionVersion.writing_stream(stream, what: "Someone's facts") { pool.release_connection }
 
-            assert ActiveRecord::Base.connection.transaction_open?, "closing the connection rolled the transaction back"
-          end
-        end
+        assert_same @connection, pool.active_connection, "the hold's end checked the connection in mid-transaction"
+        assert_not_same @connection, Thread.new { pool.with_connection { it } }.value
+        assert @connection.transaction_open?
       end
 
-      assert_equal 1, reports.size
       assert @connection.active?
       assert free?(ProjectionVersion.stream_lock_key(stream))
+      pool.release_connection
+      assert_not pool.active_connection?
     end
 
     should "keep a connection that holds no lock open as it goes back to the pool" do
@@ -631,6 +651,50 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
     other&.close
   end
 
+  context "when a savepoint around a hold rolls back" do
+    setup do
+      config = ActiveRecord::Base.connection_db_config.configuration_hash
+      @other = PG.connect({ dbname: config[:database], user: config[:username], password: config[:password],
+                            host: config[:host], port: config[:port] }.compact)
+      @key = ProjectionVersion.lock_key("some/projection")
+    end
+
+    teardown { @other&.close }
+
+    should "keep the rebuild guard until the transaction around the savepoint ends" do
+      ActiveRecord::Base.transaction(joinable: false) do
+        ActiveRecord::Base.transaction do
+          ActiveRecord::Base.transaction(requires_new: true) do
+            ProjectionVersion.unless_rebuilding("some/projection") { }
+            raise ActiveRecord::Rollback
+          end
+
+          assert_equal "f", @other.exec("SELECT pg_try_advisory_lock(#{@key})").getvalue(0, 0),
+                       "the guard went as the savepoint rolled back, while the transaction around it could still write"
+        end
+      end
+
+      assert_equal "t", @other.exec("SELECT pg_try_advisory_lock(#{@key})").getvalue(0, 0)
+      @other.exec("SELECT pg_advisory_unlock(#{@key})")
+    end
+
+    # Why the guard inside a real transaction needs no release of its own.
+    should "free a transaction-level lock taken inside it" do
+      connection = ActiveRecord::Base.connection
+      held = -> { connection.select_value("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = #{@key & 0xffffffff} AND pid = pg_backend_pid()") }
+
+      ActiveRecord::Base.transaction do
+        ActiveRecord::Base.transaction(requires_new: true) do
+          connection.execute("SELECT pg_advisory_xact_lock_shared(#{@key})")
+          assert_equal 1, connection.uncached { held.call }
+          raise ActiveRecord::Rollback
+        end
+
+        assert_equal 0, connection.uncached { held.call }
+      end
+    end
+  end
+
   context "when a hold's connection goes back to the pool" do
     setup do
       config = ActiveRecord::Base.connection_db_config.configuration_hash
@@ -640,6 +704,53 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
     end
 
     teardown { @other&.close }
+
+    should "make the held-back release even when an interrupt lands as the last hold ends" do
+      pool = ActiveRecord::Base.connection_pool
+      armed = Queue.new
+      connection = nil
+      thread = Thread.new do
+        ProjectionVersion.holding do
+          connection = ActiveRecord::Base.connection
+          pool.release_connection
+          locks = ProjectionVersion.send(:session_locks, connection)
+          gate = locks.mutex
+          locks.mutex = Object.new.tap do |slow|
+            slow.define_singleton_method(:synchronize) do |&block|
+              armed << true
+              sleep 0.2
+              gate.synchronize(&block)
+            end
+          end
+        end
+      rescue Interrupt
+        connection
+      end
+      armed.pop
+      thread.raise(Interrupt)
+      thread.join
+
+      assert_not connection.in_use?, "the release the hold held back was lost"
+    ensure
+      ProjectionVersion.send(:session_locks, connection).mutex = Mutex.new if connection
+    end
+
+    should "hold back no release for the next owner after a checkin mid-hold" do
+      pool = ActiveRecord::Base.connection_pool
+      connection = nil
+      capture_error_reports(ProjectionVersion::CheckedInMidHold) do
+        ProjectionVersion.holding do
+          connection = ActiveRecord::Base.connection
+          pool.release_connection
+          pool.checkin(connection)
+        end
+      end
+
+      ProjectionVersion.holding { assert_same connection, ActiveRecord::Base.connection }
+
+      assert connection.in_use?, "a release asked for by the last owner took this thread's connection"
+      assert_same connection, pool.active_connection
+    end
 
     should "keep its lock and connection through nested with_connection blocks" do
       ProjectionVersion.with_operation_lock("some/projection") do
@@ -659,19 +770,142 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       assert free?
     end
 
-    should "keep its lock when an executor around part of it checks the connection in, and report it once" do
+    should "keep its connection from another thread when an executor around part of it releases it" do
       assert_not Rails.application.executor.active?, "a rake task runs outside the executor"
+      pool = ActiveRecord::Base.connection_pool
 
       reports = capture_error_reports(ProjectionVersion::CheckedInMidHold) do
         ProjectionVersion.with_operation_lock("some/projection") do
+          connection = ActiveRecord::Base.connection
           Rails.application.executor.wrap { ActiveRecord::Base.connection.select_value("SELECT 1") }
+          taken = Thread.new { pool.with_connection { it } }.value
 
-          assert held?(@key), "the hold lost its lock as its connection went back to the pool"
+          assert_not_same connection, taken, "another thread checked out the hold's connection"
+          assert_same connection, ActiveRecord::Base.connection
+          assert held?(@key), "the hold lost its lock"
+        end
+      end
+
+      assert_empty reports
+      assert_not pool.active_connection?, "the release the executor asked for never ran"
+      assert free?
+    end
+
+    should "make a held-back release once the outermost hold ends, not before" do
+      pool = ActiveRecord::Base.connection_pool
+      connection = ActiveRecord::Base.connection
+
+      ProjectionVersion.with_operation_lock("some/projection") do
+        ProjectionVersion.unless_rebuilding("other/projection") { pool.release_connection }
+
+        assert pool.active_connection?, "the inner hold made the release while the outer still ran"
+        assert_not_same connection, Thread.new { pool.with_connection { it } }.value
+      end
+
+      assert_not pool.active_connection?
+      assert_same connection, Thread.new { pool.with_connection { it } }.value, "the release left the connection out of the pool"
+      assert free?
+    end
+
+    should "take every lock of a hold on the hold's own connection" do
+      pool = ActiveRecord::Base.connection_pool
+      first = ActiveRecord::Base.connection
+      second = pool.checkout
+      stream = "tenant-t/PersonDev-#{SecureRandom.uuid}"
+      keys = [ ProjectionVersion.tenant_streams_lock_key("tenant-t"), ProjectionVersion.stream_lock_key(stream) ]
+      calls = 0
+      advisory = lambda do |adapter|
+        adapter.uncached { adapter.select_value("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()") }
+      end
+
+      ProjectionVersion.stub(:connection, -> { (calls += 1) == 1 ? first : second }) do
+        ProjectionVersion.writing_stream(stream, what: "Someone's facts") do
+          assert_equal [ 2, 0 ], [ advisory.call(first), advisory.call(second) ]
+        end
+      end
+
+      assert keys.all? { free?(it) }
+    ensure
+      pool.checkin(second) if second
+    end
+
+    should "keep its locks until the connection's next checkin when the hold ends after a checkin left it idle" do
+      pool = ActiveRecord::Base.connection_pool
+      connection = nil
+
+      reports = capture_error_reports(ProjectionVersion::CheckedInMidHold) do
+        ProjectionVersion.with_operation_lock("some/projection") do
+          connection = ActiveRecord::Base.connection
+          pool.checkin(connection)
         end
       end
 
       assert_equal 1, reports.size
+      assert_not free?, "the hold ran SQL on a connection it no longer owned"
+      pool.checkin(pool.checkout.tap { assert_same connection, it })
+
       assert free?
+    end
+
+    should "keep an outer hold's lock when an inner hold ends after a checkin, both going at the next checkin" do
+      pool = ActiveRecord::Base.connection_pool
+      connection = nil
+      inner_key = ProjectionVersion.lock_key("other/projection")
+      outer_kept = nil
+
+      capture_error_reports(ProjectionVersion::CheckedInMidHold) do
+        ProjectionVersion.with_operation_lock("some/projection") do
+          ProjectionVersion.with_operation_lock("other/projection") do
+            connection = ActiveRecord::Base.connection
+            pool.checkin(connection)
+          end
+          outer_kept = !free?
+        end
+      end
+      pool.checkin(pool.checkout.tap { assert_same connection, it })
+
+      assert outer_kept, "the outer hold lost its lock while its block ran"
+      assert free?
+      assert free?(inner_key)
+    end
+
+    should "run nothing on its connection once another thread owns it, and close it at that thread's checkin" do
+      pool = ActiveRecord::Base.connection_pool
+      taken = Queue.new
+      done = Queue.new
+      thief = nil
+      locks = nil
+
+      reports = capture_error_reports(ProjectionVersion::CheckedInMidHold) do
+        ProjectionVersion.with_operation_lock("some/projection") do
+          connection = ActiveRecord::Base.connection
+          locks = ProjectionVersion.send(:session_locks, connection)
+          pool.checkin(connection)
+          thief = Thread.new do
+            pool.with_connection do |other|
+              other.transaction do
+                taken << other
+                done.pop
+                other.select_value("SELECT 1")
+              end
+            end
+          end
+
+          assert_same connection, taken.pop, "the other thread got another connection"
+        end
+      end
+
+      assert_equal 1, reports.size
+      assert_equal 1, locks.held, "the hold ran its release on the other thread's connection"
+      assert held?(@key)
+
+      done << true
+      thief.join
+
+      assert free?, "the other thread's checkin left the lock held"
+    ensure
+      done << true
+      thief&.join
     end
 
     should "let go on the connection it started on when the thread's connection changes mid-hold" do
