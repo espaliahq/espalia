@@ -10,7 +10,8 @@
 # - +leavings_held+: the absence brake held a sync, so nobody was marked as
 #   left ({Hris::BaseAdapter::ABSENCE_BRAKE}). It names no one: one row per
 #   tenant, with the brake's counts, cleared by the next sync the brake lets
-#   through, an empty response when nobody is employed, or disconnecting. An
+#   through (unless a sync recorded it again meanwhile), an empty response
+#   when nobody is employed, or disconnecting. An
 #   admin's confirmation binds to the row's id ({HrisLeavingsConfirmation}).
 #   A confirmed sync that writes only some leavings leaves the row, marked
 #   with that confirmation's id (+shortfall_of+), and it can't be confirmed
@@ -276,19 +277,27 @@ class HrisSyncIssue < ApplicationRecord
   # @param people_digest [String, nil] {HrisLeavingsConfirmation.people_digest} of the people counted; nil for an empty response
   # @param returned_nobody [Boolean] whether the response held nobody, which no confirmation lets through
   # @param today [Date, nil] the tenant's today when nil
-  # @return [HrisSyncIssue]
+  # @param syncing_as [Tenant, nil] the tenant as the sync read it when it began;
+  #   when given, nothing is recorded once the sync was turned off or another
+  #   account saved since
+  # @return [HrisSyncIssue, nil] nil when nothing was recorded
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.record_leavings_held(provider:, would_leave:, missing:, inactive:, employed:, people_digest: nil, returned_nobody: false,
-                                today: nil)
+                                today: nil, syncing_as: nil)
     tenant = Tenant.current!
     today ||= tenant.today
     counts = { "would_leave" => would_leave, "missing" => missing, "inactive" => inactive, "employed" => employed,
                "people_digest" => people_digest, "returned_nobody" => (true if returned_nobody) }.compact
     transaction do
+      # Saving the HRIS settings takes the tenant before the hold, so this waits for one in flight.
+      current = Tenant.where(id: tenant.id).lock("FOR KEY SHARE").first
+      next if syncing_as && !current.hris_syncs_as?(syncing_as)
+
       issue = create_or_find_by!(kind: "leavings_held") do
         it.assign_attributes(provider:, counts:, first_seen_on: today, last_seen_on: today)
       end
-      issue.lock!.update!(provider:, counts:, last_seen_on: today) unless issue.previously_new_record?
+      # Touched even when nothing changed, so a run that read the hold before can tell it was recorded since.
+      issue.lock!.update!(provider:, counts:, last_seen_on: today, updated_at: Time.current) unless issue.previously_new_record?
       send_notice(issue)
       void_unanswering_confirmation(issue)
       issue
@@ -309,18 +318,31 @@ class HrisSyncIssue < ApplicationRecord
   # sync that writes its leavings, or the HRIS disconnected. A confirmation
   # still pending answered a hold that is gone, so it is settled with it.
   #
+  # @param as_seen [Array<Array(String, Time)>, nil] a {.leavings_held_seen}
+  #   read; when given, the hold clears only if it still reads so, and a hold
+  #   recorded or changed since is kept; one that read no hold settles nothing
   # @return [void]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
-  def self.clear_leavings_held
+  def self.clear_leavings_held(as_seen: nil)
     tenant = Tenant.current!
     transaction do
       # The hold before the confirmation, as a confirming admin takes them.
       held = where(tenant:, kind: "leavings_held").lock
       held.load
+      next if as_seen && held.map { [ it.id, it.updated_at ] } != as_seen
+      # A pending confirmation then answers a hold another sync recorded since.
+      next if as_seen && held.empty?
+
       HrisLeavingsConfirmation.void_pending!
-      held.delete_all
+      # By id, as a hold another sync recorded after the read above is one this clear never saw.
+      where(id: held.map(&:id)).delete_all
     end
   end
+
+  # The current tenant's hold as it reads now, for {.clear_leavings_held}'s as_seen.
+  #
+  # @return [Array<Array(String, Time)>]
+  def self.leavings_held_seen = where(tenant: Tenant.current!, kind: "leavings_held").order(:id).pluck(:id, :updated_at)
 
   # The digest of the people a leavings_held issue counted. Read it only
   # here: it never leaves the server, so no reader of the counts returns it.
