@@ -847,6 +847,21 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_equal "2026-03-01", returned_on(@ada).iso8601
     end
 
+    should "start a cancelling return's spell where History reads it when an earlier absence still stands" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-01-01", employment_status: "left",
+                                        started_on: "2026-01-01", left_on: "2026-02-01")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-01")
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-03-01")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-01-01")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-01")
+      end
+
+      assert_equal [ "2026-03-01", nil, "employed" ], statuses(@ada).last
+      assert_equal "2026-03-01", started_on(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
     should "start the new spell on a start dated after a return that followed a leaving with no date" do
       as_tenant do
         @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-03-01", employment_status: "left", started_on: "2026-01-01")

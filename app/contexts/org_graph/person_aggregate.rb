@@ -781,16 +781,24 @@ class OrgGraph::PersonAggregate
   # start dated by it, or to the one History reads if none was. Otherwise the
   # spell starts on the latest start recorded since the leaving and dated
   # after it. With none, the start held stays if History shows it, and the
-  # spell starts on its return if not. None starts after the return.
+  # spell starts on its return if not. None starts after the return, nor
+  # before an absence History still reads, since History would not move it.
   def settled_start
-    start = cancels_leaving? ? first_spell_start || ([ history_start, nil ] if @started_on) : spell_start
-    return if start.nil? && (@started_on.nil? || history_shows?(@started_on.to_s))
+    start = cancels_leaving? ? first_spell_start : spell_start
+    start = [ @returns.last.first, nil ] if start && start.first > @returns.last.first
+    return start if start && in_spell?(start.first)
+    return [ history_start, nil ] if cancels_leaving? && @started_on
+    return if @started_on.nil? || history_shows?(@started_on.to_s)
 
-    start && start.first <= @returns.last.first ? start : [ @returns.last.first, nil ]
+    [ @returns.last.first, nil ]
   end
 
   def history_shows?(on)
     OrgGraph::Projections::History.employment_status(@status_events).any? { |from, status| status == "employed" && from&.iso8601 == on }
+  end
+
+  def in_spell?(on)
+    OrgGraph::Projections::History.employment_status(@status_events).none? { |from, status| status == "left" && from.iso8601 > on }
   end
 
   def first_spell_start = recorded_starts.select { |on, _| on <= return_followed.iso8601 }.last
