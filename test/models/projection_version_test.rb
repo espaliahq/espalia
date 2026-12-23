@@ -705,6 +705,36 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
 
     teardown { @other&.close }
 
+    should "make the held-back release even when an interrupt lands as the last hold ends" do
+      pool = ActiveRecord::Base.connection_pool
+      armed = Queue.new
+      connection = nil
+      thread = Thread.new do
+        ProjectionVersion.holding do
+          connection = ActiveRecord::Base.connection
+          pool.release_connection
+          locks = ProjectionVersion.send(:session_locks, connection)
+          gate = locks.mutex
+          locks.mutex = Object.new.tap do |slow|
+            slow.define_singleton_method(:synchronize) do |&block|
+              armed << true
+              sleep 0.2
+              gate.synchronize(&block)
+            end
+          end
+        end
+      rescue Interrupt
+        connection
+      end
+      armed.pop
+      thread.raise(Interrupt)
+      thread.join
+
+      assert_not connection.in_use?, "the release the hold held back was lost"
+    ensure
+      ProjectionVersion.send(:session_locks, connection).mutex = Mutex.new if connection
+    end
+
     should "keep its lock and connection through nested with_connection blocks" do
       ProjectionVersion.with_operation_lock("some/projection") do
         connection = ActiveRecord::Base.connection

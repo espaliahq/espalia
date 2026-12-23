@@ -340,9 +340,13 @@ class ProjectionVersion < ApplicationRecord
         end
       end
     ensure
-      # Lowered only after the release, so a checkin between the two finds a hold, not a leak.
-      waiting = Thread.handle_interrupt(Object => :never) { locks.change { it.running -= 1 } if counted }
-      release_held_back(adapter) if waiting&.zero? && owned_here?(adapter)
+      # Lowered only after the release, so a checkin between the two finds a
+      # hold, not a leak. An interrupt waits until the last hold has made the
+      # release it held back.
+      Thread.handle_interrupt(Object => :never) do
+        waiting = locks.change { it.running -= 1 } if counted
+        release_held_back(adapter) if waiting&.zero? && owned_here?(adapter)
+      end
     end
   end
 
