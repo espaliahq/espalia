@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# The rule History, the membership fold, the structure aggregate and the Structure projection share: a change back dated on its
-# change's own day withdraws that change, and every change back traced to it, as if none had been made.
+# The rule History, the membership fold, the structure aggregate, the Structure projection and the change back handler share:
+# a change back dated on its change's own day withdraws that change, and every change back traced to it, as if none had been made.
 module OrgGraph::Withdrawal
   # @param on [Date, String, nil] the change back's day
   # @param original_on [Date, String, nil] the day of the change it reverses
