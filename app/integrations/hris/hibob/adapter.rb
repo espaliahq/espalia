@@ -668,11 +668,11 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     unless held_left_on
       return if row[:status] == "inactive" && !row.key?(:terminated_on)
 
-      return HrisSyncIssue.clear_leaving_date_held(person.id)
+      return HrisSyncIssue.clear_leaving_date_held(person.id, syncing_as: @began_as)
     end
 
     HrisSyncIssue.record_leaving_date_held(person_id: person.id, provider: provider_name, hris_left_on: row[:terminated_on].to_date,
-                                           held_left_on:, today: tenant.today)
+                                           held_left_on:, today: tenant.today, syncing_as: @began_as)
   end
 
   # The manager fact a row supplies: an explicit null clears it, and a field

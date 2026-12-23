@@ -275,7 +275,7 @@ class OrgGraph::PersonAggregate
     return if current && current.slice(:allocation, :role, :provider) == terms.merge(provider: provider) &&
               data[:effective_on] >= current[:changed_on]
 
-    ended_on = @membership_ends[unit_id]
+    ended_on = @membership_fold.after_change_back(changed_back_id, data[:effective_on]).ends[unit_id]
     if ended_on && data[:effective_on] < ended_on
       raise "A membership can't restart before the last one ended on #{ended_on}"
     end
@@ -300,8 +300,9 @@ class OrgGraph::PersonAggregate
     raise "Not a member of this unit" unless membership
 
     data = provenance(provider, effective_on)
-    if data[:effective_on] < membership[:changed_on]
-      raise "A membership can't end before its last change on #{membership[:changed_on]}"
+    left = @membership_fold.after_change_back(changed_back_id, data[:effective_on]).memberships[unit_id]
+    if left && data[:effective_on] < left[:changed_on]
+      raise "A membership can't end before its last change on #{left[:changed_on]}"
     end
 
     apply(OrgGraph::Events::MembershipEnded.new(data: data.merge(unit_id: unit_id,
@@ -352,7 +353,7 @@ class OrgGraph::PersonAggregate
       next if moved_on == ends[:ended_on].iso8601 && held == cap_pair(unit_id)
 
       apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(@leaving_ends.dig(unit_id, :provider), moved_on)
-        .merge(unit_id: unit_id, was_on: ends[:ended_on].iso8601, **held)))
+        .merge(unit_id: unit_id, was_on: ends[:ended_on].iso8601, period_entered_by: entered_by(unit_id, ends[:ended_on]), **held)))
     end
   end
 
@@ -360,9 +361,7 @@ class OrgGraph::PersonAggregate
   # retirement back to the retirement, or to the day that membership last
   # changed if later, as
   # {OrgGraph::SyncHandlers::RetiredUnitMemberships.leaving_on} dates the end
-  # of an open one. An end that would land on the last day of another of the
-  # person's periods in the unit stays, as History finds a moved end by its
-  # last day. A forgotten person's stream takes nothing.
+  # of an open one. A forgotten person's stream takes nothing.
   #
   # @param unit_id [String]
   # @param on [Date, String] the retirement date
@@ -378,10 +377,10 @@ class OrgGraph::PersonAggregate
     @periods.fetch(unit_id, []).map(&:dup).each do |period|
       capped_on = [ on, period[:changed_on] ].max
       next unless capped_on < period[:last]
-      next if @periods[unit_id].any? { it[:last] == capped_on && period_key(it) != period_key(period) }
 
       apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(period[:provider], capped_on)
-        .merge(unit_id: unit_id, was_on: period[:last], capped_by_id: capped_by_id, uncapped_on: period[:last])))
+        .merge(unit_id: unit_id, was_on: period[:last], period_entered_by: entered_by(unit_id, period[:last], period[:entered_by]),
+               capped_by_id: capped_by_id, uncapped_on: period[:last])))
     end
   end
 
@@ -405,7 +404,7 @@ class OrgGraph::PersonAggregate
 
   # Moves each end the retirement capped to where it would have stood without
   # it: the day its cap names, no later than the day before the person's
-  # return, two days before they joined the unit again, or, for their latest
+  # return, the day they joined the unit again, or, for their latest
   # membership, the leaving date now held. An end that changed since the cap,
   # or that would not move later, stays, as do a forgotten person's.
   #
@@ -422,7 +421,8 @@ class OrgGraph::PersonAggregate
       next unless lifts?(unit_id, period, cap)
 
       apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(cap[:provider], lift_target(unit_id, period, cap))
-        .merge(unit_id: unit_id, was_on: cap[:on], changed_back_id: cap[:cap_id])))
+        .merge(unit_id: unit_id, was_on: cap[:on], period_entered_by: entered_by(unit_id, cap[:on], period.last),
+               changed_back_id: cap[:cap_id])))
     end
     kept
   end
@@ -712,6 +712,14 @@ class OrgGraph::PersonAggregate
   # one unit can share a start; the event that brought the person in can't.
   def period_key(period) = period.values_at(:entered_on, :entered_by)
 
+  # The event that began the ended period an end move names, which it must
+  # name rather than leave to its last day: two periods of a unit can end on one day.
+  def entered_by(unit_id, last, named = nil)
+    last = last.to_s
+    period = @periods.fetch(unit_id, []).reverse.find { it[:last] == last && (named.nil? || it[:entered_by] == named) }
+    period&.fetch(:entered_by, nil) || raise("Can't name the period of #{unit_id} whose end moves from #{last}")
+  end
+
   # Ordered as the periods are, so ends are lifted oldest first.
   def held_caps(unit_id, capped_by_id)
     caps = @caps.fetch(unit_id, {})
@@ -730,8 +738,6 @@ class OrgGraph::PersonAggregate
 
   def lifts?(unit_id, period, cap) = !forgotten? && lift_target(unit_id, period, cap) > cap[:on]
 
-  # History marks a membership's end on the day after it, so an end lifted
-  # onto the day before a rejoin would overwrite the rejoin's first day.
   def lift_target(unit_id, period, cap)
     periods = @periods.fetch(unit_id, [])
     later = periods.drop_while { period_key(it) != period }.drop(1)
@@ -739,7 +745,7 @@ class OrgGraph::PersonAggregate
     bounds = [ cap[:uncapped_on] ]
     bounds << [ @left_on.to_s, @leaving_ends.dig(unit_id, :last_change) ].max if later.empty? && own_leaving_ends.key?(unit_id)
     bounds << day_before(returned_on) if returned_on && returned_on.iso8601 > cap[:on]
-    bounds << day_before(day_before(next_entry)) if next_entry
+    bounds << next_entry.to_s if next_entry
     bounds.min
   end
 
@@ -1162,13 +1168,9 @@ class OrgGraph::PersonAggregate
     ((@capped[data[:unit_id]] ||= {})[period] ||= {})[data[:capped_by_id]] = event.event_id
   end
 
-  # The period an end move names by its last day, found before the fold moves
-  # that day onto one another period may already end on.
-  def moved_period(event)
-    return unless event.is_a?(OrgGraph::Events::MembershipEndMoved) && event.data[:was_on].present?
-
-    @periods.fetch(event.data[:unit_id], []).find { it[:last] == event.data[:was_on].to_s }
-  end
+  # The period an end move names, found before the fold moves its last day
+  # onto one another period may already end on.
+  def moved_period(event) = @membership_fold.named_period(event)
 
   def leaving_end?(event, held)
     data = event.data

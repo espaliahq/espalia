@@ -150,10 +150,11 @@ from a backdated retirement or a leaving corrected past one, is held back to the
 retirement date. Its `MembershipEndMoved` names the retirement (`capped_by_id`) and the
 day it asked for (`uncapped_on`). Each of a person's periods in the unit that ends after
 the retirement is held back, each by its own `MembershipEndMoved`, and changing the
-retirement back lifts each one no later than two days before the person's next period in
-the unit began. A cap never gives two periods the same last day: when a person rejoins on
-the day their earlier period ended, and the retirement falls on or before that day, the
-later period keeps its end ([#1009](https://github.com/espaliahq/espalia/issues/1009)). A unit with live sub-units still can't be retired, so its members stay where they are.
+retirement back lifts each one no later than the day the person's next period in the unit
+began. Every end move names its period (`period_entered_by`, the event that began it), so
+two periods that end on one day stay apart. An end move written before it carried that
+names the period its cap moved, when it changes a cap back, and otherwise the period
+ending on the day it moves from. A unit with live sub-units still can't be retired, so its members stay where they are.
 
 Units carry their provider too: a unit mirrored from an HRIS team is read-only in
 Espalia, and units Espalia holds can hang beneath it. A mirrored unit also carries the
@@ -506,9 +507,11 @@ change back can't undo it on every day. An ending or a removal in its chain coun
 day after its own, as dated history records it, and a change back on the part's own day
 withdraws the part with its whole chain
 ([#1005](https://github.com/espaliahq/espalia/issues/1005)). Where the part and its change back
-are dated a day apart, as a membership's start and its ending are, it goes back only when it is in
-force again from its own day; restored on a later day, no single day for its change back fits, so
-it is refused. A change alone in its request that was
+are dated a day apart, as a membership's start and its ending are, no later day for its change back
+fits, so its change back withdraws it on its own day, restoration and all
+([#1026](https://github.com/espaliahq/espalia/issues/1026)). That change back can't itself be
+changed back, alone or with its group, since dated history doesn't yet bring the withdrawn
+restoration back ([#1045](https://github.com/espaliahq/espalia/issues/1045)). A change alone in its request that was
 restored this way goes back through its request too.
 A unit's feed shows only that unit's parts of a cause, but changing the group
 back reverses the cause in every unit it touched, so the sidebar (5.4) must say so. An approved succession is always refused, since it retires a unit. The
@@ -524,10 +527,9 @@ reads as never retired. The withdrawn structure is declared again with the same 
 Then the members come back on their earlier terms.
 
 Each last day the retirement held back moves first to the day it asked for. It goes no later
-than the day before a return, or two days before the person joined the unit again. A last day
+than the day before a return, or the day the person joined the unit again. A last day
 a leaving set also goes no later than the leaving date now held. A last day set by hand goes
-back to where it stood, as a later leaving never moves it. Two, because the history ends a period the day after its last day, which would
-take the first day of a period starting then. A last day that moved since, or that would not move
+back to where it stood, as a later leaving never moves it. A last day that moved since, or that would not move
 later, stays. The change back still runs, and both its preview and the unit's activity say how
 many stayed, as a count with no names. `org_graph_change_back_group` returns that count as
 `ends_kept`, and `org_graph_activity` previews it as `ends_kept_on_change_back`. The unit's

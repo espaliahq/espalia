@@ -29,9 +29,10 @@ class OrgGraph::Projections::History
   PROJECTION_NAME = "org_graph/history"
 
   # Bump when `reset!` or any handler would write different state from the
-  # same event payload than before. Version 5 withdraws a change's own change
-  # backs with it.
-  CODE_VERSION = 5
+  # same event payload than before. Version 6 shows a membership that begins
+  # on the day the one before it ended for its whole length, and names the
+  # period an end move moves by the cap it changes back.
+  CODE_VERSION = 6
 
   # The events a person's employment status folds from.
   STATUS_EVENTS = [ OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonLeft,
@@ -158,7 +159,7 @@ class OrgGraph::Projections::History
     when OrgGraph::Events::PersonLeft then person_left
     when OrgGraph::Events::PersonReturned then person_returned
     when OrgGraph::Events::StartDateChanged then start_date_changed
-    when OrgGraph::Events::MembershipSet then membership(@data[:unit_id], effective_on, terms)
+    when OrgGraph::Events::MembershipSet then membership(@data[:unit_id], effective_on, terms, enters: -> { enters_unit? })
     when OrgGraph::Events::MembershipEnded then membership(@data[:unit_id], effective_on + 1, nil)
     when OrgGraph::Events::MembershipMoved then membership_moved
     when OrgGraph::Events::MembershipEndMoved then membership_end_moved
@@ -279,20 +280,54 @@ class OrgGraph::Projections::History
 
   def terms = @data.slice(:allocation, :role)
 
-  def membership(unit_id, from, value)
-    revise(PERSON, @data[:person_id], "membership", key: unit_id) { |points| put(points, from, value) }
+  # A period that begins on the day the one before it ended holds that day,
+  # so the earlier period's end, marked on the day after, gives way to it.
+  def membership(unit_id, from, value, enters: nil)
+    revise(PERSON, @data[:person_id], "membership", key: unit_id) do |points|
+      earlier_end = ->(point) { point.from == from + 1 && point.value.nil? }
+      points.reject!(&earlier_end) if enters && points.any?(&earlier_end) && enters.call
+      put(points, from, value)
+    end
+  end
+
+  def enters_unit?
+    OrgGraph::MembershipFold.through(@event).memberships.dig(@data[:unit_id], :entered_on).to_s == @data[:effective_on].to_s
   end
 
   def membership_moved
     membership(@data[:from_unit_id], effective_on, nil)
-    membership(@data[:unit_id], effective_on, terms)
+    membership(@data[:unit_id], effective_on, terms, enters: -> { true })
   end
 
   def membership_end_moved
+    return if @data.values_at(:period_entered_by, :changed_back_id).any?(&:present?) && named_end_moved
+
     revise(PERSON, @data[:person_id], "membership", key: @data[:unit_id]) do |points|
       points.reject! { |point| point.from == date(@data[:was_on]) + 1 && point.value.nil? }
       put(points, effective_on + 1, nil)
     end
+  end
+
+  # An end move that names its period moves that period's end alone. Its
+  # end was marked unless a later period began on its last day, and the new
+  # end gives way to a later period that begins on or the day after it.
+  # Returns false when it names none, so the end moves by its day.
+  def named_end_moved
+    fold = OrgGraph::MembershipFold.before(@event)
+    return false unless fold.period_name(@event)
+
+    unit_id = @data[:unit_id]
+    periods = fold.periods.fetch(unit_id, [])
+    period = fold.named_period(@event)
+    return true unless period
+
+    later = (periods.drop_while { !it.equal?(period) }.drop(1) + [ fold.memberships[unit_id] ].compact).map { date(it[:entered_on]) }
+    was_on = date(period[:last])
+    revise(PERSON, @data[:person_id], "membership", key: unit_id) do |points|
+      points.reject! { |point| point.from == was_on + 1 && point.value.nil? } unless later.include?(was_on)
+      put(points, effective_on + 1, nil) unless later.intersect?([ effective_on, effective_on + 1 ])
+    end
+    true
   end
 
   # ── Structure ──

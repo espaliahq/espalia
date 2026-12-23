@@ -24,6 +24,8 @@ class OrgGraph::ChangeBackHandler
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
   LATER = "A later change has replaced this one; change that back first"
+  WITHDREW_RESTORED = "This change withdrew a part that was restored on a later day, so it can't be changed back; " \
+                      "make the change again instead"
   RESHAPES = %w[UnitMoved UnitKindChanged].freeze
   LATER_SHAPES = %w[UnitMoved UnitKindChanged UnitRetired UnitCreated].freeze
   # A trial's reasons that name a rule or a date, not the change that stands in the way.
@@ -333,6 +335,7 @@ class OrgGraph::ChangeBackHandler
     if apart_from && entries.any? { changed_back_still?(it) }
       raise "Part of this change has already been changed back; change the rest back one entry at a time"
     end
+    raise WITHDREW_RESTORED if entries.any? { withdrew_later_restoration?(it) }
 
     causes = OrgUnitActivity.where(cause_id: entries.map(&:cause_id))
     move_causes = causes.where(event_type: "UnitMoved").where("after ? 'conversion'").distinct.pluck(:cause_id)
@@ -416,12 +419,15 @@ class OrgGraph::ChangeBackHandler
 
   # No earlier than the last inverse that touches the unit, the retirement of a sub-unit the request created,
   # or a part of the request already changed back on its own, whose change back the unit keeps as its last change.
+  # A dated-apart owner part's inverse withdraws its restoration, which the unit still keeps as its last change.
   def creation_retired_on(creation, entries, apart_from:)
     unit_id = creation.unit_id
     touches = ->(row) { [ row.unit_id, row.other_unit_id, row.before&.dig("parent_id"), row.after&.dig("parent_id") ].include?(unit_id) }
     children = entries.select { it.event_type == "UnitCreated" && it.after&.dig("parent_id") == unit_id }
     done = OrgUnitActivity.caused_by(creation.cause_id).select(&touches).map(&:event_id) - entries.map(&:event_id)
+    restorations = entries.select(&touches).select { apart_from && it.subject.to_s.start_with?("owner:") && it.dated_apart? }
     [ *entries.select(&touches).map { inverse_on(it, apart_from:) },
+      *restorations.flat_map { it.change_backs.map(&:effective_on) },
       *OrgUnitActivity.where(event_id: OrgUnitActivity.change_backs_of(done)).map(&:effective_on),
       *children.map { creation_retired_on(it, entries, apart_from:) } ].max
   end
@@ -729,9 +735,35 @@ class OrgGraph::ChangeBackHandler
 
   def changed_back_still?(entry) = entry.changed_back? && !entry.redone?
 
+  # Dated history drops a withdrawn part's steps, and nothing yet brings back one that stood among them (#1045).
+  def withdrew_later_restoration?(entry)
+    target = entry.changes_back_id && OrgUnitActivity.find_by(event_id: entry.changes_back_id)
+    return false unless target&.effective_on == entry.effective_on
+
+    ids = [ target.event_id, *OrgUnitActivity.change_backs_of([ target.event_id ]) ] -
+          [ entry.event_id, *OrgUnitActivity.change_backs_of([ entry.event_id ]) ]
+    log = OrgUnitActivity.where(event_id: ids).order(:position).map { [ it.event_id, it.effective_on, it.changes_back_id ] }.uniq
+    (ids - [ target.event_id ] - withdrawn_steps(log).to_a).any?
+  end
+
+  # Newest first, a step on its target's own day withdraws the steps traced to that target so far, unless a later
+  # withdrawal that counts took it.
+  def withdrawn_steps(log)
+    reverses = log.to_h { |id, on, target_id| [ id, [ on, target_id ] ] }
+    traced = ->(id, to) { id == to || (reverses.dig(id, 1) && traced.call(reverses.dig(id, 1), to)) }
+    withdrawals = log.each_with_index.filter_map do |(id, on, target_id), index|
+      next unless reverses.dig(target_id, 0) == on
+
+      [ id, log.first(index + 1).map(&:first).select { traced.call(it, target_id) } ]
+    end
+    withdrawals.reverse.each_with_object(Set.new) { |(id, steps), withdrawn| withdrawn.merge(steps) unless withdrawn.include?(id) }
+  end
+
   # A redone part's inverse takes effect from the first day its value is in force again, so no step outlasts it.
+  # One dated apart from its change back can't be matched on any later day, so its inverse withdraws it, and the
+  # change backs traced to it, on its own day.
   def inverse_on(entry, apart_from:)
-    return entry.effective_on unless apart_from && entry.redone?
+    return entry.effective_on unless apart_from && entry.redone? && !entry.dated_apart?
 
     entry.in_force_from
   end
@@ -755,7 +787,6 @@ class OrgGraph::ChangeBackHandler
   def ensure_redone_reversible!(entries, named_day:)
     entries.select(&:redone?).each do |entry|
       raise out_of_force_refusal(entry) if out_of_force_for?(entry, named_day)
-      raise dated_apart_refusal(entry) if entry.dated_apart?
       raise redone_earlier_refusal(entry) if redone_earlier?(entry)
       raise redone_later_refusal(entry) if redone_later_beside?(entry, entries)
 
@@ -775,20 +806,21 @@ class OrgGraph::ChangeBackHandler
   end
 
   def ensure_on_or_after_restorations!(entries, effective_on)
-    restored = entries.select { it.redone? && it.in_force_again_from }.max_by(&:in_force_again_from)
-    return unless restored && effective_on.to_date < restored.in_force_again_from
+    restored = entries.select { it.redone? && it.in_force_again_from }.max_by { counted_again_from(it) }
+    return unless restored && effective_on.to_date < counted_again_from(restored)
 
     raise "A change to #{unit_name(unit_for(restored.unit_id))} is in force again from " \
-          "#{restored.in_force_again_from.iso8601}, so change this back on that day or later"
+          "#{counted_again_from(restored).iso8601}, so change this back on that day or later"
+  end
+
+  # Dated history counts an ending or a removal restored on a later day from the day after its restoration.
+  def counted_again_from(entry)
+    next_day = entry.dated_apart? && OrgUnitActivity::DATED_NEXT_DAY.include?(entry.event_type)
+    next_day ? entry.in_force_again_from + 1 : entry.in_force_again_from
   end
 
   def same_fact?(entry, other)
     entry.subject == other.subject && [ entry.unit_id, entry.other_unit_id ].compact.intersect?([ other.unit_id, other.other_unit_id ].compact)
-  end
-
-  def dated_apart_refusal(entry)
-    "A change to #{unit_name(unit_for(entry.unit_id))} was changed back and restored on a later day, which dated " \
-      "history counts from the day after, so one change back can't undo it; change its restoration back first"
   end
 
   def out_of_force_refusal(entry)
