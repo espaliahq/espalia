@@ -154,6 +154,9 @@ Rails.application.routes.draw do
       resource :structure_move, only: [ :new, :create ], controller: "org_unit_structure_moves"
     end
 
+    # Create a unit beneath a parent or at the top ([#1015](https://github.com/espaliahq/espalia/issues/1015)).
+    resource :org_unit_creation, only: [ :new, :create ], path: "org_graph/unit_creation", controller: "org_unit_creations"
+
     # A retired unit's activity beside its parent in the tree (#790).
     resources :org_retired_units, only: :show, path: "org_graph/retired_units"
 
