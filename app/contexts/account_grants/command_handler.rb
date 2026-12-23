@@ -128,7 +128,7 @@ class AccountGrants::CommandHandler
         raise AccountGrants::Aggregate::MembershipRefused, "a refused membership can't sign in to a person" if
           match.to_s == "sign_in" && tied_to_unadmitted?(grants, account)
         raise AccountGrants::Aggregate::TieChanged, "the membership was tied during the link; try again" if
-          !checked && tied?(grants, account)
+          !checked && tied?(account)
         raise AccountGrants::Aggregate::PersonForgotten, "a forgotten person can't be linked" if forgotten?(person.id)
         raise AccountGrants::Aggregate::PersonLeft, "a person who has left can't be linked" if left?(person.id)
 
@@ -257,9 +257,10 @@ class AccountGrants::CommandHandler
     login.present?
   end
 
-  def tied?(grants, account)
-    grants.ties.key?(account.id) ||
-      TenantUser.uncached { TenantUser.unscoped.where(id: account.id).where.not(tied_person_id: nil).exists? }
+  # The row, as {#end_tied_mcp_access} reads it: a tie writer's projection
+  # fills it in the writer's own transaction, and a retry then sees it.
+  def tied?(account)
+    TenantUser.uncached { TenantUser.unscoped.where(id: account.id).where.not(tied_person_id: nil).exists? }
   end
 
   # A release before this stream, still serving during a deploy, writes only

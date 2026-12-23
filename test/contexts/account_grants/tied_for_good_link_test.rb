@@ -88,6 +88,19 @@ class AccountGrants::TiedForGoodLinkTest < ActiveSupport::TestCase
     assert_not Person.exists?(email: @login.email)
   end
 
+  should "link, at an admin's hand, a membership whose tie only the stream holds until the rebuild" do
+    leaver = create(:person, tenant: @tenant, status: "inactive")
+    AccountGrants::Repository.new.with_grants do |grants|
+      grants.link_account(tenant_user_id: @membership.id, person_id: leaver.id, effective_on: @tenant.today, match: "admin")
+      grants.unlink_account(tenant_user_id: @membership.id, effective_on: @tenant.today, reason: :cleared)
+    end
+    @membership.update_columns(person_id: nil, tied_person_id: nil)
+
+    @membership.link_to!(@chosen, match: :admin)
+
+    assert_equal @chosen.id, @membership.reload.person_id
+  end
+
   should "leave a membership tied for good unlinked when the HRIS matches its address" do
     @membership.update_columns(tied_person_id: SecureRandom.uuid)
     create(:person, tenant: @tenant, email: @login.email)
