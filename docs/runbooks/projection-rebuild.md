@@ -192,7 +192,17 @@ Path A: `REBUILD_ON_DEPLOY=org_graph/history`, removed once the deploy is live. 
 
 #### Recorded: `org_graph/history` v5 (a period that begins on the day the one before it ended shows in full, [#1009](https://github.com/espaliahq/espalia/issues/1009))
 
-Path A: `REBUILD_ON_DEPLOY=org_graph/history`, removed once the deploy is live. History writes different rows for one shape: a person set in a unit, or moved into it, on the day their earlier period there ended. The later period now runs its whole length, where before it ended after its first day. Every stream without that shape rebuilds to the rows it holds now. An end move that names its period (`period_entered_by`) is new with this release, so no stored event carries it, and stored end moves read by the day they move from, as before. While it runs, History's readers see the old rows until the new ones commit, and the writes listed under [Writes that refuse during a rebuild](#writes-that-refuse-during-a-rebuild) refuse.
+Path A: `REBUILD_ON_DEPLOY=org_graph/history`, removed once the deploy is live. History writes different rows for one shape: a person set in a unit, or moved into it, on the day their earlier period there ended. The later period now runs its whole length, where before it ended after its first day. Every stream without that shape rebuilds to the rows it holds now. An end move that names its period (`period_entered_by`) is new with this release, so no stored event carries it. A stored end move that changes back a cap reads as moving the period that cap moved, and any other reads by the day it moves from, as before. So a change back the previous release records while both serve replays to the right period here. While it runs, History's readers see the old rows until the new ones commit, and the writes listed under [Writes that refuse during a rebuild](#writes-that-refuse-during-a-rebuild) refuse.
+
+**A retirement the previous release records while both serve misses a cap.** That release doesn't cap a period that began the day after an earlier one in the unit ended, and no rebuild adds the missing event. Once the previous release has stopped, count the retirements recorded since the rebuild started. It reads and writes nothing else:
+
+```
+bin/rails runner 'puts Rails.configuration.event_store.read
+  .of_type(OrgGraph::Events::UnitRetired)
+  .newer_than(<when the rebuild started, in UTC>).count'
+```
+
+Zero means nothing to do. For each one found, change the retirement back from its unit's activity, then retire the unit again on the same day; this release caps every period through the normal commands. If the change back is refused, the refusal names what stands in the way, such as a later change to the unit. Change that back first, newest first, then the retirement, retire the unit again and redo the later changes. If any of them is refused too, leave the retirement as it is and take it to the maintainers. Never edit the stored events.
 
 #### Recorded: suggestions stop the catch-up ([#539](https://github.com/espaliahq/espalia/issues/539) c5), with no bump
 
