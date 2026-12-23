@@ -460,7 +460,17 @@ entry of one cause, across every unit it touched, newest first, so a later part 
 blocks an earlier one. Every part must pass the checks above, and a later change counts
 against a part only when it came from outside the group. One refused part refuses the lot
 and writes nothing. Once one part has been changed back alone, the rest go back one entry
-at a time. A unit's feed shows only that unit's parts of a cause, but changing the group
+at a time. A part whose change back was itself changed back is in force again, so it goes back
+with the rest, unless anything else has changed the same fact since. Its change back takes
+effect from the first day its value is in force again, as its change backs and restorations leave
+it. It is refused, named, when that day is before the part's own, or after it while another part
+of the request changed the same fact, since no single day for its change back leaves that fact
+right in between. It is refused too when it went out of force again on a later day, since one
+change back can't undo it on every day, and when any step of its chain is an ending or a removal,
+which dated history records from the next day
+([#891](https://github.com/espaliahq/espalia/issues/891)). A change alone in its request that was
+restored this way goes back through its request too.
+A unit's feed shows only that unit's parts of a cause, but changing the group
 back reverses the cause in every unit it touched, so the sidebar (5.4) must say so. An approved succession is always refused, since it retires a unit. The
 inverses share one new cause, so the change-back reads as one entry too.
 
@@ -531,8 +541,9 @@ unit between structures. With the whole change, each of those goes back as it wo
 newest first after the retirement, and needs the same rights. The whole change is refused when
 the request changed another structure's types, or when a type change a structure made can't
 come back: one a later change has replaced, or one on a unit that has since left the structure,
-named. One already changed back alone is passed over, unless that change back was itself
-changed back since. One that can't be changed back refuses the whole change, named.
+named. One already changed back alone is passed over. One whose change back was itself
+changed back since goes back with the rest, as any group's part does, however many times it
+has gone back and forth. One that can't be changed back refuses the whole change, named.
 
 The change back runs through `org_graph_change_back_group` with the retirement's cause. On
 the web, the whole-change button on another unit's activity brings it back when the same
