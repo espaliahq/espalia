@@ -33,6 +33,21 @@ class TiedForGoodFreshMembershipTest < ActiveSupport::TestCase
     assert_predicate @token.reload, :revoked?
   end
 
+  should "end a membership whose person row was destroyed before the next reconcile, and link a fresh member" do
+    gone = create(:person, tenant: @tenant)
+    @ended.update_columns(tied_person_id: nil)
+    @ended.link_to!(gone, match: :admin)
+    gone.destroy!
+
+    assert_equal @login.id, @person.ensure_user!&.id
+
+    assert_not_nil @ended.reload.forgotten_at
+    fresh = TenantUser.find_by!(tenant: @tenant, user: @login)
+    assert_not_equal @ended.id, fresh.id
+    assert_equal @person.id, fresh.person_id
+    assert_predicate fresh, :member?
+  end
+
   should "keep a membership tied to someone who has only left, and link it" do
     leaver = create(:person, tenant: @tenant, status: "inactive")
     @ended.update_columns(tied_person_id: leaver.id)

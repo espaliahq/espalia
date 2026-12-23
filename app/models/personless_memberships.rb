@@ -72,7 +72,10 @@ class PersonlessMemberships
   # @return [Array<String>] the logins whose membership ended
   # @raise [User::NoTransaction] outside a transaction
   def end_tied_for_good!(account, now: Time.current)
-    ended = held { live.where(user_id: account.id).where(Arel.sql(TenantUser::TIED_FOR_GOOD)) }
+    ended = held do
+      mine = live.where(user_id: account.id)
+      mine.where(Arel.sql(TenantUser::TIED_FOR_GOOD)).or(mine.where(id: gone_in_stream(mine)))
+    end
     retire(ended, now) { account.end_mcp_access!(tenant: @tenant) }
   end
 
@@ -113,6 +116,15 @@ class PersonlessMemberships
   def live = TenantUser.unscoped.where(tenant_id: @tenant.id, forgotten_at: nil, person_id: nil).where.not(user_id: nil)
 
   def tied(person_id) = live.where(tied_person_id: person_id)
+
+  # Destroying a person writes no event, so until the next reconcile only the
+  # stream still names them, by a link or a tie.
+  def gone_in_stream(memberships)
+    grants = ActsAsTenant.with_tenant(@tenant) { AccountGrants::Repository.new.load_grants }
+    named = memberships.pluck(:id).to_h { [ it, grants.person_of(it) || grants.ties[it] ] }.compact
+    kept = Person.unscoped.where(id: named.values, forgotten_at: nil).pluck(:id)
+    named.reject { |_, person_id| kept.include?(person_id) }.keys
+  end
 
   def held
     raise User::NoTransaction, "memberships must end inside a transaction" unless TenantUser.connection.current_transaction.joinable?
