@@ -478,9 +478,13 @@ effect from the first day its value is in force again, as its change backs and r
 it. It is refused, named, when that day is before the part's own, or after it while another part
 of the request changed the same fact, since no single day for its change back leaves that fact
 right in between. It is refused too when it went out of force again on a later day, since one
-change back can't undo it on every day, and when any step of its chain is an ending or a removal,
-which dated history records from the next day
-([#891](https://github.com/espaliahq/espalia/issues/891)). A change alone in its request that was
+change back can't undo it on every day. An ending or a removal in its chain counts from the
+day after its own, as dated history records it, and a change back on the part's own day
+withdraws the part with its whole chain
+([#1005](https://github.com/espaliahq/espalia/issues/1005)). Where the part and its change back
+are dated a day apart, as a membership's start and its ending are, it goes back only when it is in
+force again from its own day; restored on a later day, no single day for its change back fits, so
+it is refused. A change alone in its request that was
 restored this way goes back through its request too.
 A unit's feed shows only that unit's parts of a cause, but changing the group
 back reverses the cause in every unit it touched, so the sidebar (5.4) must say so. An approved succession is always refused, since it retires a unit. The

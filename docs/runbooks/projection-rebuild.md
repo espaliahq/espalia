@@ -190,6 +190,29 @@ Every count should be 0. If one isn't, run `bin/rails events:reconcile`: it reco
 
 Path A: `REBUILD_ON_DEPLOY=org_graph/history`, removed once the deploy is live. History writes different rows for three shapes: two returns in a row, where the later one replaces the earlier; a return dated before the person's pending record, which holds them employed from the return; and a return dated before an earlier absence, which now erases that absence along with the leaving it follows. Each shape needs a `PersonReturned`, and every stream without one rebuilds to the rows it holds now. While it runs, History's readers see the old rows until the new ones commit. Every write that stores an event History reads refuses: people's status and facts, memberships, units, and an HRIS sync's Org Graph writes, as well as the unit type and structure changes in [Writes that refuse during a rebuild](#writes-that-refuse-during-a-rebuild).
 
+#### Recorded: `org_graph/history` v5 and `org_graph/members` v4 (withdrawing a change withdraws its change backs, [#1005](https://github.com/espaliahq/espalia/issues/1005))
+
+Path A: `REBUILD_ON_DEPLOY=org_graph/history,org_graph/members`, removed once the deploy is live. Both write different rows for one shape: a change back dated on its target's day, where the target had been changed back and restored before. The restoration is now withdrawn with the target, so the fact reads as it did before the target: History's rows carry the event that put that value, and a membership keeps the start it had. A withdrawn change that changed nothing now withdraws its own change backs in Members too, as it already did in History. Every stream without such a chain rebuilds to the rows it holds now.
+
+The two rebuild one after the other, and each refuses only while it runs:
+
+- While History rebuilds, every write that stores an event History reads refuses, as for History v4, along with the writers [Writes that refuse during a rebuild](#writes-that-refuse-during-a-rebuild) lists for it.
+- While Members rebuilds, a write refuses only if it stores a membership event (a membership set, ended, moved or end moved), or it is a writer that table lists for `org_graph/members`: retiring a unit, applying a succession, and the HRIS level mirror or a level handover. Other Org Graph writes, such as a title or status change, go through.
+
+**Deploy when nobody is changing Org Graph facts back.** The rule that [an event the old release projects after the rebuild escapes it](#path-a--single-deploy-with-rebuild_on_deploy-default) applies, with one narrowing: count only change backs. History v5 and Members v4 change only how a change back is projected and add no column, so every other event projects the same on both releases. The previous release still accepts change backs one at a time, and for whole requests of other shapes. Once the previous release has stopped, count those recorded since the History rebuild started. The command only reads:
+
+```
+bin/rails runner 'names = %w[org_graph/history org_graph/members]
+  types = names.flat_map { Projections::Registry.fetch(it).handled_events }.uniq
+  puts Rails.configuration.event_store.read.of_type(types)
+    .newer_than(<when the History rebuild started, in UTC>)
+    .count { it.data[:changed_back_id].present? }'
+```
+
+Zero means nothing to do. Otherwise rebuild both on the new release, in a quiet window: `bin/rails "events:projections:rebuild[org_graph/history]"`, then `bin/rails "events:projections:rebuild[org_graph/members]"`. `rebuild_if_stale` won't do it, since both stamps are current. Do the same if the Members rebuild fails and a retry skips the History rebuild already stamped: count from that first History rebuild's start.
+
+**Once a request's change back over a restored part has been accepted, roll forward, not back.** v3's Members fold reads such a change back's last inverse as a fresh membership, so the membership would start on the change back's date. It isn't only a rebuild that does this: Members refolds a person from their stream at every change back that withdraws something, so the previous release rewrites the start at that person's next one. `verify` passes, since the code is behind the stamp, not ahead of it. If a rollback can't be avoided, restore the snapshot, and once this release serves again, run `bin/rails "events:projections:rebuild[org_graph/members]"` by hand.
+
 #### Recorded: suggestions stop the catch-up ([#539](https://github.com/espaliahq/espalia/issues/539) c5), with no bump
 
 No rebuild and no `CODE_VERSION` bump. c5 removes the catch-up a suggestion command and a framework migration ran before they decided, and the `evidence_suggestions` reconciler leaves `events:reconcile`. Deploy it only onto a release that holds c3's writes, where nothing writes `evidence_placement_suggestions` outside its projection.

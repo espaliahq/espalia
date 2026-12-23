@@ -1782,7 +1782,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal [ crew, guild ], [ structure.unit(bench).level_id, structure.unit(@checkout).level_id ]
     end
 
-    should "refuse a retirement whose request then declared a structure on the retired unit's parent, naming the structure" do
+    should "change back a retirement whose request then declared a structure on the retired unit's parent" do
       crew = SecureRandom.uuid_v7
       as_tenant do
         planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
@@ -1791,14 +1791,17 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
                                              conversion: { @squad => crew }, effective_on: @retired_on + 1)
       end
 
-      assert_refused_whole "plan-apply",
-                           "A change to Payments's structure came in the same change and can't be changed back, so neither can the retirement"
+      change_back_whole("plan-apply")
+
       structure = as_tenant { OrgGraph::Repository.new.load_structure }
-      assert structure.unit(@checkout).retired
-      assert structure.declared_structures.key?(@payments)
+      assert_not structure.unit(@checkout).retired
+      assert_not structure.declared_structures.key?(@payments)
+      assert_equal [ @payments, @squad ], [ structure.unit(@checkout).parent_id, structure.unit(@checkout).level_id ]
+      assert_dated_as_now @checkout, from: @retired_on
+      (@retired_on..@today).each { assert_not dated_on(it).structures.key?(@payments), "on #{it}" }
     end
 
-    should "refuse a retirement whose request withdrew its structure and moved a unit out first, naming the withdrawal" do
+    should "change back a retirement whose request withdrew its structure and moved a unit out first" do
       lab = create_unit("Lab", @tribe)
       declare_group(lab)
       bench = create_unit("Bench", @group, parent_id: lab)
@@ -1809,12 +1812,14 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         planned.retire_unit(lab, effective_on: @retired_on)
       end
 
-      assert_refused_whole "plan-apply",
-                           "A change to Lab's structure came in the same change and can't be changed back, so neither can the retirement"
+      change_back_whole("plan-apply")
+
       structure = as_tenant { OrgGraph::Repository.new.load_structure }
-      assert structure.unit(lab).retired
-      assert_not structure.declared_structures.key?(lab)
-      assert_equal [ @payments, @squad ], [ structure.unit(bench).parent_id, structure.unit(bench).level_id ]
+      assert_not structure.unit(lab).retired
+      assert structure.declared_structures.key?(lab)
+      assert_equal [ lab, @group ], [ structure.unit(bench).parent_id, structure.unit(bench).level_id ]
+      [ lab, bench ].each { assert_dated_as_now it, from: @retired_on }
+      (@retired_on..@today).each { assert dated_on(it).structures.key?(lab), "on #{it}" }
     end
 
     should "change back a membership ended and set again in the same request, in the order it would alone" do
@@ -2128,7 +2133,142 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_refused_whole "plan-apply", "Reef's unit type has been removed, so Reef can't come back"
     end
 
-    should "refuse a retirement whose request then withdrew the structure above it, naming the withdrawal" do
+    should "refuse a retirement whose request withdrew the structure above it, then moved a unit out, naming the withdrawal" do
+      lab = create_unit("Lab", @tribe)
+      declare_group(lab)
+      bench = create_unit("Bench", @group, parent_id: lab)
+      bench2 = create_unit("Bench2", @group, parent_id: lab)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(bench2, effective_on: @retired_on)
+        planned.withdraw_structure(lab, conversion: { @group => @squad }, effective_on: @retired_on + 1)
+        planned.move_unit(bench, @payments, effective_on: @retired_on + 2)
+      end
+
+      assert_refused_whole "plan-apply",
+                           "A change to Lab's structure came in the same change and can't be changed back, so neither can the retirement"
+    end
+
+    should "refuse a retirement whose request then declared a structure above it, once a unit it retyped moved out" do
+      crew = SecureRandom.uuid_v7
+      lab = create_unit("Lab", @tribe)
+      till = create_unit("Till", @squad, parent_id: @payments)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(@checkout, effective_on: @retired_on - 1)
+        planned.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => crew }, effective_on: @retired_on)
+        @admin.move_unit(till, lab, effective_on: @retired_on + 1, conversion: { crew => @squad })
+      end
+
+      assert_refused_whole "plan-apply", "Till no longer sits beneath Payments"
+    end
+
+    should "refuse a retirement whose request then declared a structure above it, once another unit took its type" do
+      crew = SecureRandom.uuid_v7
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(@checkout, effective_on: @retired_on - 1)
+        planned.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: {}, effective_on: @retired_on)
+        @admin.create_unit(SecureRandom.uuid_v7, "Kiosk", level_id: crew, parent_id: @payments, effective_on: @retired_on + 1)
+      end
+
+      assert_refused_whole "plan-apply", "Kiosk joined Payments's units since, so it has no type to go back to"
+    end
+
+    should "refuse a retirement whose request declared a structure above it, then retired a unit it retyped, naming the structure" do
+      crew = SecureRandom.uuid_v7
+      basket = create_unit("Basket", @squad, parent_id: @payments)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(@checkout, effective_on: @retired_on - 1)
+        planned.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => crew }, effective_on: @retired_on)
+        planned.retire_unit(basket, effective_on: @retired_on + 1)
+      end
+
+      assert_refused_whole "plan-apply",
+                           "A change to Payments's structure came in the same change and can't be changed back, so neither can the retirement"
+    end
+
+    should "refuse a retirement whose request declared a structure above it, then retired the structure's unit, naming the structure" do
+      crew = SecureRandom.uuid_v7
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(@checkout, effective_on: @retired_on - 1)
+        planned.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => crew }, effective_on: @retired_on)
+        planned.retire_unit(@payments, effective_on: @retired_on + 1)
+      end
+
+      assert_refused_whole "plan-apply",
+                           "A change to Payments's structure came in the same change and can't be changed back, so neither can the retirement"
+    end
+
+    should "undo the latest of two structures above retired units first, the inner one declared after the outer" do
+      ward, crew = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+      till = create_unit("Till", @squad, parent_id: @payments)
+      pod = create_unit("Pod", @pod, parent_id: @checkout)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(pod, effective_on: @retired_on - 1)
+        planned.retire_unit(till, effective_on: @retired_on - 1)
+        planned.declare_structure(@payments, levels: [ { level_id: ward, name: "Ward", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => ward }, effective_on: @retired_on)
+        planned.declare_structure(@checkout, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: {}, effective_on: @retired_on + 1)
+      end
+      written = structure_events.to_a.size
+
+      change_back_whole("plan-apply")
+
+      undone = structure_events.to_a.drop(written).select { it.is_a?(OrgGraph::Events::TaxonomyDefined) }
+      assert_equal [ @checkout, @payments ], undone.map { it.data[:structure_unit_id] }
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert_empty structure.declared_structures.slice(@payments, @checkout)
+      assert_equal [ false, false, @squad ], [ structure.unit(till).retired, structure.unit(pod).retired, structure.unit(@checkout).level_id ]
+      [ till, pod, @checkout ].each { assert_dated_as_now it, from: @retired_on - 1 }
+    end
+
+    should "undo both structures above one retired unit, the outer one exposed once the inner one goes back" do
+      ward, crew = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+      pod = create_unit("Pod", @pod, parent_id: @checkout)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(pod, effective_on: @retired_on - 1)
+        planned.declare_structure(@payments, levels: [ { level_id: ward, name: "Ward", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => ward }, effective_on: @retired_on)
+        planned.declare_structure(@checkout, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: {}, effective_on: @retired_on + 1)
+      end
+      written = structure_events.to_a.size
+
+      change_back_whole("plan-apply")
+
+      undone = structure_events.to_a.drop(written).select { it.is_a?(OrgGraph::Events::TaxonomyDefined) }
+      assert_equal [ @checkout, @payments ], undone.map { it.data[:structure_unit_id] }
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert_empty structure.declared_structures.slice(@payments, @checkout)
+      assert_equal [ false, @squad ], [ structure.unit(pod).retired, structure.unit(@checkout).level_id ]
+      [ pod, @checkout ].each { assert_dated_as_now it, from: @retired_on - 1 }
+    end
+
+    should "refuse, in the preview as in the write, a retirement whose structure above it a later change replaced" do
+      crew = SecureRandom.uuid_v7
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(@checkout, effective_on: @retired_on - 1)
+        planned.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => crew }, effective_on: @retired_on)
+        @admin.withdraw_structure(@payments, conversion: { crew => @squad }, effective_on: @retired_on + 1)
+      end
+
+      assert_refused_whole "plan-apply", "Payments's structure was withdrawn on #{@retired_on + 1}, so date the change then or later"
+      assert as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
+    end
+
+    should "change back a retirement whose request then withdrew the structure above it" do
       lab = create_unit("Lab", @tribe)
       declare_group(lab)
       bench = create_unit("Bench", @group, parent_id: lab)
@@ -2138,8 +2278,13 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         planned.withdraw_structure(lab, conversion: { @group => @squad }, effective_on: @retired_on + 1)
       end
 
-      assert_refused_whole "plan-apply",
-                           "A change to Lab's structure came in the same change and can't be changed back, so neither can the retirement"
+      change_back_whole("plan-apply")
+
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert structure.declared_structures.key?(lab)
+      assert_equal [ lab, @group, false ], [ structure.unit(bench).parent_id, structure.unit(bench).level_id, structure.unit(bench).retired ]
+      assert_dated_as_now bench, from: @retired_on
+      (@retired_on..@today).each { assert dated_on(it).structures.key?(lab), "on #{it}" }
     end
 
     should "give a moved unit's own reason when a structure changed elsewhere in the same request" do
@@ -2613,6 +2758,17 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
       assert_nil change_back.group_refusal(cause_id)
       change_back.change_back_group(cause_id)
+    end
+  end
+
+  def dated_on(date) = as_tenant { OrgGraph::AsOf.new(context: @admin_context, date:).call }
+
+  # Dated history holds the unit where the structure has it, live, on each day from the given one.
+  def assert_dated_as_now(unit_id, from:)
+    now = as_tenant { OrgGraph::Repository.new.load_structure }.unit(unit_id)
+    (from..@today).each do |date|
+      unit = dated_on(date).units.find { it.id == unit_id }
+      assert_equal [ now.parent_id, now.level_id ], [ unit&.parent_id, unit&.level_id ], "on #{date}"
     end
   end
 
