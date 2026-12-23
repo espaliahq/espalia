@@ -47,8 +47,23 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
   def settle
     ActsAsTenant.with_tenant(@tenant) do
       _, _, let_through = @adapter.instance_variable_get(:@confirmed_leavings)
+      _, under_brake = @adapter.instance_variable_get(:@leavings_to_write)
       @adapter.stub(:left_in_this_run?, true) do
-        let_through&.values&.flatten&.each { |id| @adapter.send(:write_confirmed_leaving, id) { 1 } }
+        [ *let_through&.values&.flatten, *under_brake ].each { |id| @adapter.send(:write_confirmed_leaving, id) { 1 } }
+      end
+      @adapter.send(:apply_confirmed_leavings, @result)
+    end
+  end
+
+  # Ends a run the brake let through with these people's leavings refused and the rest written.
+  def settle_refusing(*external_ids)
+    refused = people(*external_ids).map(&:id)
+    ActsAsTenant.with_tenant(@tenant) do
+      _, decided = @adapter.instance_variable_get(:@leavings_to_write)
+      decided.to_a.each do |id|
+        @adapter.send(:write_confirmed_leaving, id) { refused.include?(id) ? raise(OrgGraph::ProviderRefused, "refused") : 1 }
+      rescue OrgGraph::ProviderRefused
+        next
       end
       @adapter.send(:apply_confirmed_leavings, @result)
     end
@@ -247,10 +262,45 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
         assert_equal 7, issue.counts["would_leave"]
       end
 
-      should "clear it on the next sync the brake lets through" do
+      should "keep it when the sync the brake lets through has every leaving refused" do
         absent(%w[syn-0 syn-1 syn-2 syn-3])
         next_sync
         absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle_refusing("syn-5", "syn-6", "syn-7", "syn-8", "syn-9")
+
+        assert_equal 6, held_counts["would_leave"]
+      end
+
+      should "keep it when the sync the brake lets through has one leaving refused" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle_refusing("syn-9")
+
+        assert held_issue
+      end
+
+      should "clear one a run left standing when the next sync finds those people already left" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        ActsAsTenant.with_tenant(@tenant) { Person.where(external_id: %w[syn-5 syn-6 syn-7 syn-8 syn-9]).update_all(status: "inactive") }
+        assert held_issue, "the run stopped after its writes, before the clear"
+        next_sync
+
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        assert_empty @adapter.instance_variable_get(:@leavings_to_write).last, "nobody employed is left to leave"
+        settle
+
+        ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+      end
+
+      should "clear it once the next sync the brake lets through has written its leavings" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        assert held_issue, "the hold stands until the run's leavings are written"
+        settle
 
         ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
       end
@@ -268,6 +318,7 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
         assert held_issue
         next_sync
         absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle
 
         ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
       end
@@ -416,6 +467,7 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       next_sync
 
       assert_empty absent(Array.new(10) { "syn-#{it}" })
+      settle
 
       @confirmation.reload
       assert_equal [ "attempted", 1 ], [ @confirmation.outcome, @confirmation.attempts.size ]
