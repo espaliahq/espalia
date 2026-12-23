@@ -393,7 +393,8 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       moved_back = as_tenant { OrgUnitActivity.find_by(changes_back_id: moved.event_id, unit_id: @checkout) }
       as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(moved_back, effective_on: @today - 2) }
 
-      assert_refused_whole("A unit can't retire before its last change on #{@today - 2}")
+      assert_refused_whole("A change to Checkout was changed back and restored on #{@today - 2}, after the day this would " \
+                           "change it back on, so this change can't be changed back as a whole")
       assert_equal @basket, unit(@checkout).parent_id
     end
 
