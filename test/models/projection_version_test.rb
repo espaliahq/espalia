@@ -776,6 +776,23 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       pool.checkin(second) if second
     end
 
+    should "take its connection out of the pool and close it when the hold ends after a checkin left it idle there" do
+      pool = ActiveRecord::Base.connection_pool
+      connection = nil
+
+      reports = capture_error_reports(ProjectionVersion::CheckedInMidHold) do
+        ProjectionVersion.with_operation_lock("some/projection") do
+          connection = ActiveRecord::Base.connection
+          pool.checkin(connection)
+        end
+      end
+
+      assert_equal 1, reports.size
+      assert_not_includes pool.connections, connection, "the next thread to check out would take the hold's locks"
+      assert_not connection.active?
+      assert free?
+    end
+
     should "run nothing on its connection once another thread owns it, and close it at that thread's checkin" do
       pool = ActiveRecord::Base.connection_pool
       taken = Queue.new

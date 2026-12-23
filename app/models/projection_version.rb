@@ -370,11 +370,26 @@ class ProjectionVersion < ApplicationRecord
   def self.owned_here?(adapter) = adapter.pinned || adapter.owner == ActiveSupport::IsolatedExecutionState.context
   private_class_method :owned_here?
 
-  # A hold whose connection another thread now owns runs nothing on it, as
-  # that would act inside the other thread's work. The count stays, so the
-  # connection's next checkin closes it, and its locks go with it.
+  # A hold whose connection went back to the pool mid-hold runs nothing on
+  # it, as another thread may be using it. Still idle in the pool, it comes
+  # out and closes, so no thread takes it with the hold's locks. Taken, it
+  # keeps its count, so that thread's checkin closes it.
   def self.leave_to_next_checkin(adapter)
     session_locks(adapter).change { it.doomed = true }
+    pool = adapter.pool
+    idle = pool.synchronize do
+      next false if adapter.in_use? || !pool.connections.include?(adapter)
+
+      pool.remove(adapter)
+      true
+    end
+    return unless idle
+
+    adapter.disconnect!
+    session_locks(adapter).change do
+      it.held = 0
+      it.doomed = false
+    end
   end
   private_class_method :leave_to_next_checkin
 
