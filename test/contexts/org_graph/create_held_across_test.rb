@@ -57,6 +57,20 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     assert_empty structure.misplaced_units
   end
 
+  should "read, for a creation beneath the parent, the rules above as they stood on its first withdrawn day" do
+    as_tenant do
+      loaded = structure
+      withdrawn = loaded.withdrawn_rules_held_beneath(@payments, @today + 2)
+      assert_equal %w[Tribe Squad Pod], withdrawn.rules.kinds.map(&:name)
+      assert_equal [ @tribe, @squad, @pod ], withdrawn.changeable_kind_ids
+      assert_equal [ @squad, @pod ], withdrawn.fitting_kind_ids
+      assert_equal [ @pod ], loaded.withdrawn_rules_held_beneath(@hub, @today + 2).fitting_kind_ids
+      assert_nil loaded.withdrawn_rules_held_beneath(@payments, @today + 3)
+      assert_nil loaded.withdrawn_rules_held_beneath(nil, @today + 2)
+      assert_nil loaded.withdrawn_rules_held_beneath(SecureRandom.uuid_v7, @today + 2)
+    end
+  end
+
   should "refuse a type the side's rules don't hold" do
     error = assert_raises(RuntimeError) { create_fold(level_id: @squad, withdrawn_level_id: @squad) }
     assert_equal "Squad isn't a unit type of Payments's structure", error.message
