@@ -445,10 +445,12 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       event = sole_admin_events.sole
 
       travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second)
+      updated_at = HrisSyncIssue.find_by!(kind: "one_admin").updated_at
       Noticed::EventJob.stub(:perform_later, ->(*) { raise "queue unreachable" }) do
         Rails.error.stub(:report, ->(*, **) { }) { HrisSyncIssue.check_one_admin }
       end
       assert_equal event.id, HrisSyncIssue.find_by!(kind: "one_admin").notice_event_id
+      assert_equal updated_at, HrisSyncIssue.find_by!(kind: "one_admin").updated_at, "a sync reads updated_at to tell a changed hold"
 
       enqueued = []
       Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) do

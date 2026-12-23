@@ -210,9 +210,10 @@ class HrisSyncIssue < ApplicationRecord
   # A sighting that finds the row told with +notice_event_id+ still set, a
   # {HAND_OVER_GRACE} after the send, queues that job instead, so a process
   # that stopped in between loses no Slack message. It moves +notified_at+ on
-  # under the lock, so the next sighting gives this hand-over its own grace. A stop after the queue
-  # took the job but before the clear queues it twice: the hand-over is at
-  # least once.
+  # under the lock, so the next sighting gives this hand-over its own grace,
+  # and leaves +updated_at+ alone, as a sync reads it to tell a changed hold.
+  # A stop after the queue took the job but before the clear queues it twice:
+  # the hand-over is at least once.
   #
   # @param issue [HrisSyncIssue] a leavings_held or one_admin issue
   # @return [void]
@@ -231,7 +232,7 @@ class HrisSyncIssue < ApplicationRecord
             next unless held.notified_at.before?(HAND_OVER_GRACE.ago)
 
             event = held.notice_event
-            held.update!(notified_at: Time.current) if event
+            held.update_columns(notified_at: Time.current) if event
           else
             event = held.deliver_notice
             held.update!(notified_at: Time.current, notified_user_id: user_id, notice_event: event)
