@@ -157,9 +157,9 @@ worktree — or commit it, before the next rebuild or worktree removal.
 
 ## Politburo session hooks
 
-`.claude/settings.json` runs two hooks from the [Politburo](https://www.npmjs.com/package/@politburo/cli) CLI, which gives agent sessions durable mailboxes. They act only in a session whose home has joined a Politburo workspace. `SessionStart` prints the position's charter, its standing instructions and how to arm the listener. `PostToolUse` sends a heartbeat at most once a minute, and tells the agent to stop if the server says another session replaced it.
+`.claude/settings.json` runs three hooks from the [Politburo](https://www.npmjs.com/package/@politburo/cli) CLI, which gives agent sessions durable mailboxes. They act only in a session whose home has joined a Politburo workspace. `SessionStart` prints the position's charter, its standing instructions and how to arm the listener. `PostToolUse` sends a heartbeat at most once a minute, and tells the agent to stop if the server says another session replaced it. `UserPromptSubmit` tells a session at its next prompt that its listener has stopped, at most once a minute; it never reads the prompt's text and never refuses a prompt.
 
-Without a `~/.politburo/sessions` folder (or `$POLITBURO_HOME/sessions`), both hooks exit before `npx` runs: no output, no network call. Contributors who do not use Politburo are unaffected. A home that joined some other Politburo deployment makes the hooks act for that deployment, not this project's.
+Without a `~/.politburo/sessions` folder (or `$POLITBURO_HOME/sessions`), all three hooks exit before `npx` runs: no output, no network call. Contributors who do not use Politburo are unaffected. A home that joined some other Politburo deployment makes the hooks act for that deployment, not this project's.
 
 The hooks hold no invite, token, workspace or server address. A joined session keeps those under its home, never in the repository. Never commit an invite or enrolment code.
 
