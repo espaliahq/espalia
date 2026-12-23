@@ -299,14 +299,15 @@ class OrgGraph::Projections::History
   def named_end_moved
     fold = OrgGraph::MembershipFold.before(@event)
     unit_id = @data[:unit_id]
-    period = fold.periods.fetch(unit_id, []).find { it[:entered_by] == @data[:period_entered_by] }
+    periods = fold.periods.fetch(unit_id, [])
+    period = periods.find { it[:entered_by] == @data[:period_entered_by] }
     return unless period
 
-    others = (fold.periods.fetch(unit_id, []) - [ period ] + [ fold.memberships[unit_id] ].compact).map { date(it[:entered_on] || it[:since]) }
+    later = (periods.drop_while { !it.equal?(period) }.drop(1) + [ fold.memberships[unit_id] ].compact).map { date(it[:entered_on]) }
     was_on = date(period[:last])
     revise(PERSON, @data[:person_id], "membership", key: unit_id) do |points|
-      points.reject! { |point| point.from == was_on + 1 && point.value.nil? } unless others.include?(was_on)
-      put(points, effective_on + 1, nil) unless others.intersect?([ effective_on, effective_on + 1 ])
+      points.reject! { |point| point.from == was_on + 1 && point.value.nil? } unless later.include?(was_on)
+      put(points, effective_on + 1, nil) unless later.intersect?([ effective_on, effective_on + 1 ])
     end
   end
 

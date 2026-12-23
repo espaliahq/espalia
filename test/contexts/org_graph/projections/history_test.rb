@@ -750,6 +750,22 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
     end
   end
 
+  should "end a capped period that began on the day a one-day period began and ended" do
+    record(@ada)
+    as_tenant do
+      @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", allocation: 1.0)
+      @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+      @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", allocation: 0.5)
+      @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-20")
+    end
+    later = as_tenant do
+      Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id)).of_type(OrgGraph::Events::MembershipSet).to_a.last
+    end
+    move_end(@ada, @payments, from: "2026-07-20", to: "2026-07-10", period_entered_by: later.event_id)
+
+    assert_equal [ "2026-07-11", nil, nil ], timeline(@ada.id, "membership", key: @payments).last
+  end
+
   context "rebuild contract" do
     should "reset! + replay produce identical read-model state" do
       record(@ada, title: "Engineer", started_on: "2025-06-01")
