@@ -261,14 +261,14 @@ class AccountGrants::CommandHandler
     login.present?
   end
 
-  # The row, as {#end_tied_mcp_access} reads it: a tie writer's projection
-  # fills it in the writer's own transaction, and a retry then sees it.
   # Read again under the lock. A release before the stream writes a link only
   # to the column, so the stream can still show an older tie and no link.
   def personless?(account)
     TenantUser.uncached { TenantUser.unscoped.where(id: account.id, person_id: nil).exists? }
   end
 
+  # The row, as {#end_tied_mcp_access} reads it: a tie writer's projection
+  # fills it in the writer's own transaction, and a retry then sees it.
   def tied?(account)
     TenantUser.uncached { TenantUser.unscoped.where(id: account.id).where.not(tied_person_id: nil).exists? }
   end
