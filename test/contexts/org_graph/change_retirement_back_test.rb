@@ -2295,15 +2295,18 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert as_tenant { OrgUnit.find(@checkout).retired_on }
     end
 
-    should "refuse the whole change, naming it, when a change in the same request can't be changed back" do
+    should "bring the unit back and retire the unit the same request created" do
+      basket = SecureRandom.uuid_v7
       as_tenant do
         planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
-        planned.create_unit(SecureRandom.uuid_v7, "Basket", level_id: @squad, parent_id: @payments, effective_on: @retired_on)
+        planned.create_unit(basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @retired_on)
         planned.retire_unit(@checkout, effective_on: @retired_on)
       end
 
-      assert_change_back_refused("plan-apply", "Creating Basket came in the same change and can't be changed back, " \
-                                               "so neither can the retirement")
+      change_back_whole("plan-apply")
+
+      assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
+      assert_equal @retired_on, as_tenant { OrgUnit.find(basket).retired_on }
     end
 
     should "refuse the whole change, readably, when a change in the same request belongs to no unit" do
