@@ -106,6 +106,23 @@ class Operations::Tenants::SetAccountRoleTest < ActiveSupport::TestCase
       assert_raises(Operations::Tenants::SetAccountRole::AccountRefused) { call({ account_id: @personless.id, role: "admin" }) }
     end
 
+    should "refuse it when its tied person leaves between the check and the grants lock" do
+      here = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) }
+      @personless.update_columns(tied_person_id: here.id)
+      handler = AccountGrants::CommandHandler.new
+      handler.define_singleton_method(:hold_live_accounts) do
+        Person.unscoped.where(id: here.id).update_all(status: "inactive")
+        super()
+      end
+
+      error = AccountGrants::CommandHandler.stub(:new, handler) do
+        assert_raises(Operations::Tenants::SetAccountRole::AccountRefused) { call({ account_id: @personless.id, role: "admin" }) }
+      end
+
+      assert_match TenantUser::NO_ONE_HERE, error.message
+      assert @personless.reload.member?
+    end
+
     context "tied to someone no longer here" do
       setup do
         @gone = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, status: "inactive") }
@@ -116,6 +133,15 @@ class Operations::Tenants::SetAccountRoleTest < ActiveSupport::TestCase
         error = assert_raises(Operations::Tenants::SetAccountRole::AccountRefused) { call({ account_id: @personless.id, role: "admin" }) }
 
         assert_match TenantUser::NO_ONE_HERE, error.message
+        assert @personless.reload.member?
+      end
+
+      should "be refused by the handler too, under the grants lock" do
+        handler = AccountGrants::CommandHandler.new
+
+        assert_raises(AccountGrants::Aggregate::RoleRefused) do
+          ActsAsTenant.with_tenant(@tenant) { handler.set_role(@personless, "admin") }
+        end
         assert @personless.reload.member?
       end
 

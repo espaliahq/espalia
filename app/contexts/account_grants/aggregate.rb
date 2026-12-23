@@ -83,6 +83,10 @@ class AccountGrants::Aggregate
   # person the membership is tied to, while that person is still here.
   class TiedElsewhere < LinkRefused; end
 
+  # Raised when a role change names a membership tied to someone the tenant
+  # no longer admits, found under the grants lock.
+  class RoleRefused < StandardError; end
+
   def initialize
     @holdings = GRANTS.index_with { {} }
     @roles = {}

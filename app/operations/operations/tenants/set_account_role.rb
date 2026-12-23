@@ -41,6 +41,8 @@ class Operations::Tenants::SetAccountRole < Operations::Base
     { account_id: account.id, person_id: account.person_id, role: account.reload.role }
   rescue AccountGrants::Aggregate::LastAdmin
     raise ParameterError, "role: that is the last tenant administrator, so promote another member first"
+  rescue AccountGrants::Aggregate::RoleRefused
+    raise AccountRefused, "account_id: #{TenantUser::NO_ONE_HERE}"
   end
 
   private

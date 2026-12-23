@@ -69,9 +69,12 @@ class AccountGrants::CommandHandler
   # @param effective_on [Date, nil]
   # @return [AccountGrants::Aggregate]
   # @raise [AccountGrants::Aggregate::LastAdmin] when it would demote the last admin
+  # @raise [AccountGrants::Aggregate::RoleRefused] for a membership tied to someone no longer admitted
   def set_role(account, role, set_by_id: nil, effective_on: nil)
     grants = @repository.with_grants do |grants|
       hold_live_accounts
+      raise AccountGrants::Aggregate::RoleRefused, "a refused membership's role can't change" if tied_to_unadmitted?(grants, account)
+
       AccountGrants::RoleReconciliation.new(ActsAsTenant.current_tenant, repository: @repository).reconcile(grants)
       # A leaving marked in the Org Graph counts admins under this same lock,
       # so the two see each other. A sync's leaving takes no lock here, and
