@@ -199,6 +199,22 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert_empty basket_changes_around_start
   end
 
+  should "show a returned unit's same-day move and rename once the request's change back is changed back" do
+    core = create_unit("Core", @tribe)
+    request do |structure|
+      structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+      structure.move_unit(@basket, core, effective_on: @start)
+      structure.rename_unit(@basket, "Trolley", effective_on: @start)
+    end
+    change_back_whole
+    change_back_whole(cause_of("UnitRetired"))
+
+    snapshot = as_tenant { OrgGraph::AsOf.new(context: @admin_context, date: @start).call }
+    basket = snapshot.units.find { it.id == @basket }
+    assert_equal [ "Trolley", core ], [ unit(@basket).name, unit(@basket).parent_id ]
+    assert_equal [ "Trolley", core ], [ basket.name, basket.parent_id ]
+  end
+
   should "show the unit created again once its creation's change back is itself changed back" do
     create_basket
     change_back_whole
@@ -239,6 +255,18 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       request do |structure|
         structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
         structure.rename_unit(@checkout, "Till", effective_on: @start)
+      end
+      created = as_tenant { OrgUnitActivity.find_by(cause_id: "plan-apply", event_type: "UnitCreated") }
+
+      error = assert_raises(RuntimeError) { as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(created) } }
+      assert_match(/change the whole change back/, error.message)
+      assert_nil unit(@basket).retired_on
+    end
+
+    should "refuse a creation changed back alone while its same-day rename of the unit stands" do
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+        structure.rename_unit(@basket, "Trolley", effective_on: @start)
       end
       created = as_tenant { OrgUnitActivity.find_by(cause_id: "plan-apply", event_type: "UnitCreated") }
 
