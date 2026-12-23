@@ -342,6 +342,8 @@ class OrgGraph::ChangeBackHandler
       ensure_retirement_reversible!(retirements, entries, apart_from:)
     elsif structure
       ensure_structure_reversible!(structure, entries, apart_from:)
+    elsif !move && entries.any? { it.event_type == "UnitCreated" }
+      ensure_creations_retire!(entries, apart_from:)
     end
     ensure_move_reversible!(move, entries, apart_from:) if move && !structure
 
@@ -402,6 +404,23 @@ class OrgGraph::ChangeBackHandler
     touching = entries.select { [ it.unit_id, it.other_unit_id, it.before&.dig("parent_id"), it.after&.dig("parent_id") ].include?(unit_id) }
     children = entries.select { it.event_type == "UnitCreated" && it.after&.dig("parent_id") == unit_id }
     [ *touching.map { inverse_on(it, apart_from:) }, *children.map { creation_retired_on(it, entries, apart_from:) } ].max
+  end
+
+  # Moves the request's units back on a structure loaded for this alone, then retires the units it created,
+  # so the preview meets the write's own refusals; the trial is never stored.
+  def ensure_creations_retire!(entries, apart_from:)
+    trial = @repository.load_structure
+    inverted(entries).each do |entry|
+      options = { effective_on: inverse_on(entry, apart_from:).to_s, changed_back_id: entry.event_id }
+      case entry.event_type
+      when "UnitMoved" then trial.move_unit(entry.unit_id, entry.before["parent_id"], **options)
+      when "UnitKindChanged" then trial.change_unit_kind(entry.unit_id, entry.before["level_id"], **options)
+      when "UnitCreated"
+        trial.retire_unit(entry.unit_id, effective_on: creation_retired_on(entry, entries, apart_from:).to_s, changed_back_id: entry.event_id)
+      end
+    end
+  rescue *OrgGraph::StructureAggregate::REFUSALS => e
+    raise e.message
   end
 
   # A unit retired through a succession stays retired, as its successors carry on from it.
