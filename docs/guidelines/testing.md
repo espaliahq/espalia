@@ -679,6 +679,32 @@ finished. To reproduce the bad plan, run `VACUUM` from a second connection
 part-way through the test: a vacuum or analyse run by hand does the same
 damage whatever the setting.
 
+## A Migration Test Withdraws the Schema Hash (`SchemaStepBack`)
+
+**A run reuses a test database while its stored schema hash matches
+`db/schema.rb`.** Rails compares `ar_internal_metadata.schema_sha1` with the
+file and never reads the tables, for each parallel worker's database and for
+the base one. A migration test that rolls the schema back outside a transaction
+can stop before its teardown migrates forward: an interrupt, a failed teardown,
+or an older branch whose teardown restores less. The database then keeps an old
+column, index or check constraint, and every later run trusts it. The symptom is
+a test that fails only in some workers and passes on a rerun, such as a
+constraint that no longer refuses a row or an index that "does not exist"
+([#1004](https://github.com/espaliahq/espalia/issues/1004)).
+
+**Include `SchemaStepBack` in any test that sets
+`use_transactional_tests = false` and migrates down**, before its own
+`setup` and `teardown`. It withdraws the hash in setup and gives it back as the last
+teardown step, so a run that stops in between makes the next one rebuild the
+database. A test that migrates inside its transaction needs nothing: the
+rollback undoes the schema change too.
+
+**To rebuild a database you suspect is stale**, withdraw its hash and run again:
+
+```bash
+export PGPASSWORD=postgres; for db in $(psql -h "${DB_HOST:-localhost}" -U postgres -Atc "SELECT datname FROM pg_database WHERE datname ~ '_test([-_][0-9]+)?$'" </dev/null); do psql -h "${DB_HOST:-localhost}" -U postgres -d "$db" -c "UPDATE ar_internal_metadata SET value = 'stale' WHERE key = 'schema_sha1'" </dev/null; done
+```
+
 ## Read Database State Twice Outside the Query Cache
 
 **A test that reads database state twice with the same SQL can get the first
