@@ -111,6 +111,26 @@ class OrgGraph::StructureWithdrawalTest < ActiveSupport::TestCase
     end
   end
 
+  should "give a move's change back its own outcome when a type change it names is not in the log" do
+    lane = SecureRandom.uuid_v7
+    as_tenant do
+      lanes = [ { level_id: lane, name: "Lane", parent_level_ids: [], top: true } ]
+      directly { it.declare_structure(@core, levels: lanes, conversion: {}, effective_on: "2026-03-01") }
+      directly { it.move_unit(@checkout, @core, effective_on: "2026-03-02", conversion: { @squad => lane }) }
+      moved, retyped = last_ids(2).reverse
+      directly { it.change_move_back(@checkout, @payments, kinds: kinds(@squad, retyped), changed_back_id: moved, effective_on: "2026-03-08") }
+      back, retyped_back = last_ids(2).reverse
+      directly { it.change_move_back(@checkout, @core, kinds: kinds(lane, retyped_back), changed_back_id: back, effective_on: "2026-03-10") }
+      before = reads(aggregate)
+
+      unknown = kinds(@squad, SecureRandom.uuid)
+      assert_raises(RuntimeError, match: "Checkout changed on 2026-03-10, so date the move then or later") do
+        directly { it.change_move_back(@checkout, @payments, kinds: unknown, changed_back_id: moved, effective_on: "2026-03-02") }
+      end
+      assert_equal before, reads(aggregate)
+    end
+  end
+
   should "fill the withdrawal log the same live, from the stream and through the cache" do
     cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 8, max_entry_bytes: 16.megabytes)
     event_store = Rails.configuration.event_store

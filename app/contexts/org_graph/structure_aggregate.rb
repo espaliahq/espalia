@@ -2357,7 +2357,7 @@ class OrgGraph::StructureAggregate
   # their chains, so its own day is the last one and it still has a value to change back. The chains are then worked
   # out again from the log, so a refused change back, or one that writes nothing, leaves them as they were.
   def as_withdrawn(changed_back_ids, on)
-    changed_back_ids = changed_back_ids.compact
+    changed_back_ids = changed_back_ids.select { @changes.key?(it) }
     extra = changed_back_ids.flat_map { withdrawn_by(it, on).to_a }.uniq - changed_back_ids
     extra.reject! { @changes.dig(it, 2) }
     return yield if extra.empty?
