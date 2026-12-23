@@ -186,6 +186,10 @@ Every count should be 0. If one isn't, run `bin/rails events:reconcile`: it reco
 
 **The release after a4b** ([#583](https://github.com/espaliahq/espalia/issues/583)) stops the models ignoring `updated_by_id`. Deploy a4b first and confirm its migration ran; do not skip to this release. A deployment that jumps from before a4b straight to it can have the migration refuse while its worker goes live without the ignore, which is the hazard the ignore was kept for.
 
+#### Recorded: `org_graph/history` v4 (a corrected return replaces the one before it, [#856](https://github.com/espaliahq/espalia/issues/856))
+
+Path A: `REBUILD_ON_DEPLOY=org_graph/history`, removed once the deploy is live. History writes different rows for three shapes: two returns in a row, where the later one replaces the earlier; a return dated before the person's pending record, which holds them employed from the return; and a return dated before an earlier absence, which now erases that absence along with the leaving it follows. Each shape needs a `PersonReturned`, and every stream without one rebuilds to the rows it holds now. While it runs, History's readers see the old rows until the new ones commit. Every write that stores an event History reads refuses: people's status and facts, memberships, units, and an HRIS sync's Org Graph writes, as well as the unit type and structure changes in [Writes that refuse during a rebuild](#writes-that-refuse-during-a-rebuild).
+
 #### Recorded: suggestions stop the catch-up ([#539](https://github.com/espaliahq/espalia/issues/539) c5), with no bump
 
 No rebuild and no `CODE_VERSION` bump. c5 removes the catch-up a suggestion command and a framework migration ran before they decided, and the `evidence_suggestions` reconciler leaves `events:reconcile`. Deploy it only onto a release that holds c3's writes, where nothing writes `evidence_placement_suggestions` outside its projection.

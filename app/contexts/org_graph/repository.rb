@@ -9,8 +9,7 @@
 class OrgGraph::Repository
   STREAM_LOCK_KEY = "hashtextextended(?, 0)"
   private_constant :STREAM_LOCK_KEY
-  STATUS_EVENTS = [ OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonJoined,
-                    OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned, OrgGraph::Events::StartDateChanged ].freeze
+  STATUS_EVENTS = OrgGraph::Projections::History::STATUS_EVENTS
   private_constant :STATUS_EVENTS
 
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
