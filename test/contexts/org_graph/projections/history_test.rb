@@ -763,7 +763,8 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
     end
     move_end(@ada, @payments, from: "2026-07-20", to: "2026-07-10", period_entered_by: later.event_id)
 
-    assert_equal [ "2026-07-11", nil, nil ], timeline(@ada.id, "membership", key: @payments).last
+    assert_equal [ [ "2026-07-10", "2026-07-11", { "allocation" => 0.5, "role" => nil } ], [ "2026-07-11", nil, nil ] ],
+                 timeline(@ada.id, "membership", key: @payments)
   end
 
   context "rebuild contract" do
