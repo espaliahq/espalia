@@ -289,9 +289,7 @@ class HrisSyncIssue < ApplicationRecord
     counts = { "would_leave" => would_leave, "missing" => missing, "inactive" => inactive, "employed" => employed,
                "people_digest" => people_digest, "returned_nobody" => (true if returned_nobody) }.compact
     transaction do
-      # Saving the HRIS settings takes the tenant before the hold, so this waits for one in flight.
-      current = Tenant.where(id: tenant.id).lock("FOR KEY SHARE").first
-      next if syncing_as && !current.hris_syncs_as?(syncing_as)
+      next unless still_syncing_as?(syncing_as)
 
       issue = create_or_find_by!(kind: "leavings_held") do
         it.assign_attributes(provider:, counts:, first_seen_on: today, last_seen_on: today)
