@@ -29,12 +29,11 @@ class Tenant::UsersController < ApplicationController
   # GET /tenant/users/:id
   def show
     authorize @tenant_user
-    person = @tenant_user.ensure_person! or return refuse_tied
-    collaborators = FrameworkState::Collaborator
-      .for_person(person.id)
-      .order(:framework_id, :role)
-      .to_a
-    frameworks = FrameworkState::Framework.all.to_a
+    person = @tenant_user.ensure_person!
+    return refuse_tied if person.nil? && @tenant_user.refused_for_tie?
+
+    collaborators = person ? FrameworkState::Collaborator.for_person(person.id).order(:framework_id, :role).to_a : []
+    frameworks = person ? FrameworkState::Framework.all.to_a : []
     render Views::Tenant::Users::ShowView.new(
       tenant_user: @tenant_user,
       person: person,
@@ -73,8 +72,11 @@ class Tenant::UsersController < ApplicationController
                          status: :see_other
     end
 
-    person = @tenant_user.ensure_person! or return refuse_tied
-    Operations::Tenants::SetAccountRole.call(context: pundit_user, params: { person_id: person.id, role: new_role })
+    person = @tenant_user.ensure_person!
+    return refuse_tied if person.nil? && @tenant_user.refused_for_tie?
+
+    named = person ? { person_id: person.id } : { account_id: @tenant_user.id }
+    Operations::Tenants::SetAccountRole.call(context: pundit_user, params: { **named, role: new_role })
     redirect_to tenant_user_path(@tenant_user), notice: "Tenant role updated.", status: :see_other
   rescue Operations::Base::ParameterError => e
     redirect_to tenant_user_path(@tenant_user), alert: "The role could not be changed: #{e.message.sub(/\A\w+: /, '')}.",

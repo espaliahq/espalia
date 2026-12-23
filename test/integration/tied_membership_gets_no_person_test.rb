@@ -107,18 +107,26 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
     context "for a membership tied to someone still here" do
       setup { ActsAsTenant.with_tenant(@tenant) { @leaver.update_columns(status: "active") } }
 
-      should "say it has no person yet on its page" do
+      should "show its page with its role and no framework data, linking nothing" do
         get tenant_user_path(@tied)
 
-        assert_redirected_to tenant_users_path
-        assert_equal TenantUser::NO_PERSON_YET, flash[:alert]
+        assert_response :success
+        assert_select "h1, h2", text: TenantUser.derive_person_name(@moved.email)
+        assert_includes response.body, @moved.email
+        assert_includes response.body, "Promote to admin"
+        assert_includes response.body, ERB::Util.html_escape(TenantUser::NO_PERSON_YET)
+        assert_not_includes response.body, "Add a framework collaborator role"
+        assert_nil @tied.reload.person_id
       end
 
-      should "refuse a role change, saying the same" do
+      should "change its role, and take an admin role back" do
         patch tenant_user_path(@tied), params: { tenant_user: { role: "admin" } }
+        assert_redirected_to tenant_user_path(@tied)
+        assert @tied.reload.admin?
 
-        assert_equal TenantUser::NO_PERSON_YET, flash[:alert]
+        patch tenant_user_path(@tied), params: { tenant_user: { role: "member" } }
         assert @tied.reload.member?
+        assert_nil @tied.person_id
       end
 
       should "refuse adding or removing a collaborator role, saying the same" do

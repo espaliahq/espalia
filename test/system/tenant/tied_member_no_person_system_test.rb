@@ -15,23 +15,25 @@ class TiedMemberNoPersonSystemTest < ApplicationSystemTestCase
     @member.update_columns(tied_person_id: @holder.id)
   end
 
-  should "tell an admin a tied member has no person yet at desktop width" do
-    sign_in_as(@admin_user)
-    visit tenant_user_path(@member)
-    screenshot("tied_member_no_person_desktop")
+  [ [ "desktop", nil ], [ "mobile", MOBILE_SIZE ] ].each do |width, size|
+    should "let an admin take an admin role back from a member with no person at #{width} width" do
+      @member.update_columns(role: "admin")
+      resize_page_to(*size) if size
+      sign_in_as(@admin_user)
+      visit tenant_user_path(@member)
+      screenshot("tied_member_no_person_#{width}")
 
-    assert_current_path tenant_users_path
-    assert_text "This account has no person here yet, so it can't be changed."
-    assert_text "It links to its person once their email matches the one it signs in with."
-    assert_no_text "no longer here"
-  end
+      assert_current_path tenant_user_path(@member)
+      assert_text "new.address@example.com"
+      assert_text "This account has no person here yet, so it can't hold framework roles."
+      assert_no_text "Add a framework collaborator role"
 
-  should "tell an admin a tied member has no person yet at mobile width" do
-    resize_page_to(*MOBILE_SIZE)
-    sign_in_as(@admin_user)
-    visit tenant_user_path(@member)
-    screenshot("tied_member_no_person_mobile")
+      click_on "Demote to member"
 
-    assert_text "This account has no person here yet, so it can't be changed."
+      assert_text "Tenant role updated."
+      assert_button "Promote to admin"
+      assert @member.reload.member?
+      assert_nil @member.person_id
+    end
   end
 end
