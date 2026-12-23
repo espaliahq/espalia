@@ -57,7 +57,7 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     assert_equal OrgUnitActivity.find_by(id: form.at_css("input[name='entry_id']")["value"]).person_id, @org[:brook].id
     assert_equal "Change it back", form.at_css("button").text
     assert_nil rows.last.at_css("form")
-    assert_includes rows.last.text, "Can't change back: Creating Platform can't be changed back"
+    assert_includes rows.last.text, "Can't change back: Platform has changed since it was created, so its creation can't be changed back"
   end
 
   should "open a group's parts, change it back by its cause, and say it reaches every unit it touched" do
