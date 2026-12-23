@@ -106,7 +106,6 @@ class OrgGraph::StructureAggregate
     @withdrawals = {}
     @changes = {}
     @changed_back = {}
-    @withdrawals = {}
     @written = {}
     @parent_writes = {}
     @kind_writes = {}
@@ -2340,42 +2339,31 @@ class OrgGraph::StructureAggregate
 
   def wrote(unit_id) = (@written[@applying] ||= Set.new) << unit_id
 
-  # A change back dated on its change's own day withdraws the change and every change back traced to it so far,
-  # itself included, as History does. One withdrawn in turn no longer withdraws, so what it withdrew stands again.
   # Each change keeps its writes, and each unit they touched reads from the rest.
   def withdraw_traced(id)
     on, changed_back_id = @changes[id]
-    traced = withdrawn_by(changed_back_id, on)
-    return if traced.empty?
-
-    @withdrawals[id] = traced
-    settle(chain_root(id))
+    settle(chain_root(id)) if withdraws?(changed_back_id, on)
   end
 
   # Checks a change back that withdraws its changes against the structure as it reads with only those changes left of
   # their chains, so its own day is the last one and it still has a value to change back. A refused change back, or one
   # that writes nothing, leaves the marks as they were.
   def as_withdrawn(changed_back_ids, on)
-    changed_back_ids = changed_back_ids.select { @changes.key?(it) }
-    pending = changed_back_ids.map { withdrawn_by(it, on) - changed_back_ids }.reject(&:empty?)
-    return yield if pending.empty?
+    changed_back_ids = changed_back_ids.select { withdraws?(it, on) }
+    return yield if changed_back_ids.empty?
 
-    roots = pending.map { chain_root(it.first) }.uniq
+    roots = changed_back_ids.map { chain_root(it) }.uniq
     begin
-      roots.each { settle(it, pending) }
+      roots.each { settle(it, pending: changed_back_ids.map { [ Object.new, on, it ] }, keep: changed_back_ids) }
       yield
     ensure
       roots.each { settle(it) }
     end
   end
 
-  # Newest first, a withdrawal counts unless a later one that counts withdrew it.
-  def settle(root, pending = [])
-    ids = chain(root)
-    withdrawn = pending.reduce(Set.new, :|)
-    ids.select { @withdrawals.key?(it) }.sort_by { @changes.dig(it, 3) }.reverse_each do |id|
-      withdrawn |= @withdrawals[id] unless withdrawn.include?(id)
-    end
+  def settle(root, pending: [], keep: [])
+    ids = chain(root).sort_by { @changes.dig(it, 3) }
+    withdrawn = OrgGraph::Withdrawal.withdrawn(ids.map { [ it, *@changes[it].first(2) ] } + pending, keep:)
     mark_withdrawn(ids.select { withdrawn.include?(it) != @changes.dig(it, 2) })
   end
 
@@ -2400,12 +2388,9 @@ class OrgGraph::StructureAggregate
 
   def chain(id) = [ id, *@changed_back.fetch(id, []).flat_map { chain(it) } ]
 
-  # The moves and type changes a change back of `changed_back_id` dated `on` withdraws; none for one on another day.
-  def withdrawn_by(changed_back_id, on)
+  def withdraws?(changed_back_id, on)
     original = changed_back_id && @changes[changed_back_id]
-    return Set.new unless original && OrgGraph::Withdrawal.withdraws?(on, original.first)
-
-    chain(chain_root(changed_back_id)).select { |id| OrgGraph::Withdrawal.traced?(id, to: changed_back_id) { @changes.dig(it, 1) } }.to_set
+    original && OrgGraph::Withdrawal.withdraws?(on, original.first)
   end
 
   def rewrite_unit(unit_id)

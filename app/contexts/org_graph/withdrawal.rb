@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# The rule History, the membership fold and the structure aggregate share: a change back dated on its
+# The rule History, the membership fold, the structure aggregate and the Structure projection share: a change back dated on its
 # change's own day withdraws that change, and every change back traced to it, as if none had been made.
 module OrgGraph::Withdrawal
   # @param on [Date, String, nil] the change back's day
@@ -15,6 +15,22 @@ module OrgGraph::Withdrawal
   # @yieldparam id [String] an event id
   # @yieldreturn [String, nil] the id of the change that event reverses
   # @return [Boolean]
+  # Which changes stand withdrawn. Each change back on its change's own day withdraws the changes traced to that
+  # change so far, itself included; newest first, a withdrawal counts unless a later one that counts withdrew it.
+  #
+  # @param log [Array<Array(String, String, String)>] each change's id, day and changed-back id, oldest first
+  # @param keep [Array<String>] ids no withdrawal takes, so a change back still to be written finds them standing
+  # @return [Set<String>]
+  def self.withdrawn(log, keep: [])
+    reverses = log.to_h { |id, on, changed_back_id| [ id, [ on, changed_back_id ] ] }
+    withdrawals = log.each_with_index.filter_map do |(id, on, changed_back_id), index|
+      next unless reverses.key?(changed_back_id) && withdraws?(on, reverses.dig(changed_back_id, 0))
+
+      [ id, log.first(index + 1).map(&:first).select { |other| traced?(other, to: changed_back_id) { reverses.dig(it, 1) } } - keep ]
+    end
+    withdrawals.reverse.each_with_object(Set.new) { |(id, traced), withdrawn| withdrawn.merge(traced) unless withdrawn.include?(id) }
+  end
+
   def self.traced?(event_id, to:)
     seen = []
     while event_id && seen.exclude?(event_id)
