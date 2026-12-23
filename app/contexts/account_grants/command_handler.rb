@@ -121,9 +121,8 @@ class AccountGrants::CommandHandler
       end_tied_mcp_access(account)
       @repository.with_grants do |grants|
         raise AccountGrants::Aggregate::AccountGone, "an ended account can't be linked" unless live?(account)
-        raise AccountGrants::Aggregate::MembershipEnded, "a membership tied for good can't be linked" if tied_for_good?(account)
-
         release_destroyed_links(grants, account.id, person.id)
+        raise AccountGrants::Aggregate::MembershipEnded, "a membership tied for good can't be linked" if tied_for_good?(grants, account)
         raise AccountGrants::Aggregate::PersonForgotten, "a forgotten person can't be linked" if forgotten?(person.id)
         raise AccountGrants::Aggregate::PersonLeft, "a person who has left can't be linked" if left?(person.id)
 
@@ -221,13 +220,18 @@ class AccountGrants::CommandHandler
     Person.unscoped.where(id: person_id).lock("FOR KEY SHARE").pick(:id)
   end
 
+  # Read after {#release_destroyed_links}, whose unlink from a destroyed
+  # person ties the account in the stream before the table hears of it.
+  def tied_for_good?(grants, account)
+    return true if TenantUser.uncached { TenantUser.unscoped.where(id: account.id).where(Arel.sql(TenantUser::TIED_FOR_GOOD)).exists? }
+
+    tie = grants.ties[account.id]
+    tie.present? && grants.person_of(account.id).nil? && !Person.unscoped.exists?(id: tie, forgotten_at: nil)
+  end
+
   # A tied membership's tokens predate its refusal, so a link that admits it
   # again ends them and its login consents afresh. The login's lock comes
   # after the person's and before the grants', as an address change takes them.
-  def tied_for_good?(account)
-    TenantUser.uncached { TenantUser.unscoped.where(id: account.id).where(Arel.sql(TenantUser::TIED_FOR_GOOD)).exists? }
-  end
-
   def end_tied_mcp_access(account)
     tied = TenantUser.unscoped.where(id: account.id).where.not(tied_person_id: nil)
     User.find_by(id: tied.select(:user_id))&.end_mcp_access!(tenant: account.tenant)

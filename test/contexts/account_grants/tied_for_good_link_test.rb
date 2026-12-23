@@ -33,6 +33,16 @@ class AccountGrants::TiedForGoodLinkTest < ActiveSupport::TestCase
     assert_nil @membership.reload.person_id
   end
 
+  should "refuse a membership whose person row was destroyed before the next reconcile" do
+    gone = create(:person, tenant: @tenant)
+    @membership.link_to!(gone, match: :admin)
+    gone.destroy!
+    assert_nil @membership.reload.person_id
+
+    assert_raises(AccountGrants::Aggregate::MembershipEnded) { @membership.link_to!(@chosen, match: :admin) }
+    assert_nil @membership.reload.person_id
+  end
+
   should "link a membership tied to someone who has only left" do
     leaver = create(:person, tenant: @tenant, status: "inactive")
     @membership.update_columns(tied_person_id: leaver.id)
