@@ -71,7 +71,7 @@ Domain-facing code (commands, events, projections) references `person_id`, never
 - **Person Development** unifies Assessment + Evidence + GrowthPlan as one continuous stream per person. Evidence, ratings, conversations, and growth plans are events in the same narrative. An "assessment" is a projection.
 - **Person and Tenant** are CRUD entities. Event sourcing would add complexity without benefit.
 
-**Update (Org Graph):** A person's operational facts (title, level, manager, employment, memberships) are now event-sourced in the Org Graph (ADR-25). The `people` row keeps identifiers and the columns the Org Graph projects. Tenant stays CRUD.
+**Update (Org Graph):** A person's operational facts (title, level, manager, employment, memberships) are now event-sourced in the Org Graph (ADR-25). The `people` row keeps identifiers, `department`, and the columns the Org Graph projects. Tenant stays CRUD.
 
 ---
 
@@ -139,7 +139,7 @@ Domain-facing code (commands, events, projections) references `person_id`, never
 
 **Decision:** Pluggable adapters. HRIS creates/updates Person records. Notifications via RES async handlers → Solid Queue → adapter. SSO via Devise + OmniAuth with tenant-level config.
 
-**Update (Org Graph):** The HRIS sync keeps identifiers on the Person row and writes every other fact to the Org Graph, one command per difference it finds. It sets title and status directly only on a row it inserts. It issues no Person Development commands; a fed tenant's Person Development streams follow the Org Graph (ADR-25, ADR-26).
+**Update (Org Graph):** The HRIS sync keeps identifiers on the Person row and writes every other fact to the Org Graph, one command per difference it finds. It sets title and status directly only on a row it inserts, and writes `department` to the row on every sync. It issues no Person Development commands; a fed tenant's Person Development streams follow the Org Graph (ADR-25, ADR-26).
 
 ---
 

@@ -168,7 +168,7 @@ One RES stream per person (`tenant-{id}/Person-{person_id}`). Holds that person'
 One RES stream per tenant (`tenant-{id}/OrgStructure`). Holds the taxonomy of unit kinds and every unit's life: created, renamed, moved, retired, succeeded.
 
 ### Unit
-A team, squad, department or any other group in the taxonomy. A unit has a kind, a parent, owners and members. A retired unit keeps its history.
+A team, squad, department or any other group in the taxonomy. A unit has a kind, a parent, owners and members. A retired unit keeps its history, unless its creation was changed back on its first day.
 
 ### Membership
 A person's place in a unit, with an allocation between 0 and 1. It lives in the person's stream, since it is a fact about the person; a unit's members are a projection.
@@ -203,7 +203,7 @@ How a scenario stands to its parent. `then` is the next step, starting the day a
 ## Integration Concepts
 
 ### HRIS Adapter
-Pluggable interface for syncing Person data from HiBob, BambooHR, etc. Keeps identifiers on Person records and writes every other fact to the Org Graph, issuing a command only for each difference it finds; it sets title and status directly only on a row it inserts. The title mapping in `Tenant.hris_config` is applied when Person Development follows the Org Graph. Does NOT create User records.
+Pluggable interface for syncing Person data from HiBob, BambooHR, etc. Keeps identifiers on Person records and writes every other fact to the Org Graph, issuing a command only for each difference it finds; it sets title and status directly only on a row it inserts, and writes `department` to the row on every sync. The title mapping in `Tenant.hris_config` is applied when Person Development follows the Org Graph. Does NOT create User records.
 
 ### Notification Handler
 RES async handler (ActiveJob) dispatched via Solid Queue. Sets tenant context from event metadata, then sends via configured adapter (Slack, Teams, email).
