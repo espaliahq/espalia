@@ -179,14 +179,19 @@ class Hris::BaseAdapter
     @confirmed_leavings ? absent.where(id: @confirmed_leavings.last[:missing]) : absent
   end
 
-  # An empty response never applies a confirmation, so it voids any pending one.
+  # An empty response never applies a confirmation, so it voids any pending
+  # one with what the run read, in the transaction that records the hold.
+  # The hold is locked first, as a confirming admin takes them.
   def record_empty_response
     employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil).count
     return HrisSyncIssue.clear_leavings_held if employed.zero? || !writes_leavings?
 
-    HrisLeavingsConfirmation.void_pending!
-    HrisSyncIssue.record_leavings_held(provider: provider_name, would_leave: employed, missing: employed, inactive: 0, employed:,
-                                       returned_nobody: true)
+    counts = { would_leave: employed, missing: employed, inactive: 0, employed: }
+    HrisSyncIssue.transaction do
+      HrisSyncIssue.where(tenant:, kind: "leavings_held").lock.load
+      HrisLeavingsConfirmation.void_pending!(counts: HrisLeavingsConfirmation.held_counts(counts))
+      HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, returned_nobody: true)
+    end
   end
 
   def brake_trips?(current_external_ids, turning_inactive, result)

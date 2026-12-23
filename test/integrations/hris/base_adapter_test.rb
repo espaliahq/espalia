@@ -431,11 +431,24 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       assert held_issue
     end
 
-    should "hold, and void it, on a response that holds nobody" do
+    should "hold, and void it with what the run read, on a response that holds nobody" do
       assert_empty absent([])
 
-      assert_equal "voided", @confirmation.reload.outcome
+      @confirmation.reload
+      assert_equal [ "voided", "hold_changed" ], [ @confirmation.outcome, @confirmation.void_reason ]
+      assert_equal({ "would_leave" => 10, "missing" => 10, "inactive" => 0, "employed" => 10 }, @confirmation.settled_counts)
       assert held_issue.returned_nobody?
+    end
+
+    should "keep it pending, and the hold it answers, when recording a response that holds nobody fails" do
+      hold_before = held_issue.counts
+      HrisSyncIssue.stub(:record_leavings_held, ->(**) { raise ActiveRecord::StatementInvalid, "lost" }) do
+        assert_raises(ActiveRecord::StatementInvalid) { absent([]) }
+      end
+
+      @confirmation.reload
+      assert_equal [ "pending", nil ], [ @confirmation.outcome, @confirmation.settled_counts ]
+      assert_equal hold_before, held_issue.counts
     end
 
     should "leave it pending, and hold, during a sync that can't write the Org Graph" do
