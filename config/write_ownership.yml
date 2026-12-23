@@ -337,7 +337,10 @@ hris_sync_issues:
     address can't follow its person adds one, and settling the login removes it. A sign-in whose
     person a rebuild kept out of the Org Graph for an hour adds one, and recording them, or the next try
     in a tenant not cut over, removes it. A stored field the sync leaves out adds one, and the next
-    sync that reads the field list and no longer refuses it removes it.
+    sync that reads the field list and no longer refuses it removes it. A sync the absence brake holds
+    adds a leavings_held one with its counts; the next sync that writes every leaving it lets through,
+    or finds none to write, removes it, as do disconnecting, saving another HRIS account and turning
+    the sync off or on.
   writers:
     - app/integrations/hris/level_handover.rb
     - app/models/concerns/login_follows_address.rb
