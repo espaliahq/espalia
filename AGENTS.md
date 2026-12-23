@@ -201,7 +201,7 @@ Architecture docs are split into focused files — read on demand, not all at on
 | [integrations.md](docs/architecture/integrations.md) | HRIS sync, notification adapters, SSO/SAML |
 | [event-store.md](docs/architecture/event-store.md) | Event subscriptions, new projections, snapshots, async handlers |
 | [direct-writes.md](docs/architecture/direct-writes.md) | Writing a table outside a projection; deciding whether plain state should move to events |
-| [team-planning/](docs/team-planning/README.md) | Working on the Org Graph or Team Planning. Proposals with mockups and a plan; nothing is built yet |
+| [team-planning/](docs/team-planning/README.md) | Working on the Org Graph or Team Planning. The Org Graph is built; Team Planning is in build |
 
 Other reference docs:
 - `docs/01-architecture-and-design.md` — Index with product capabilities and module boundary diagram

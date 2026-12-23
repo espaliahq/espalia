@@ -71,6 +71,8 @@ Domain-facing code (commands, events, projections) references `person_id`, never
 - **Person Development** unifies Assessment + Evidence + GrowthPlan as one continuous stream per person. Evidence, ratings, conversations, and growth plans are events in the same narrative. An "assessment" is a projection.
 - **Person and Tenant** are CRUD entities. Event sourcing would add complexity without benefit.
 
+**Update (Org Graph):** A person's operational facts (title, level, manager, employment, memberships) are now event-sourced in the Org Graph (ADR-25). The `people` row keeps identifiers, `department`, and the columns the Org Graph projects. Tenant stays CRUD.
+
 ---
 
 ## ADR-4: Open-source core including SaaS control plane
@@ -136,6 +138,8 @@ Domain-facing code (commands, events, projections) references `person_id`, never
 ## ADR-12: V1 integrations — HRIS, Slack/Teams, SSO/SAML
 
 **Decision:** Pluggable adapters. HRIS creates/updates Person records. Notifications via RES async handlers → Solid Queue → adapter. SSO via Devise + OmniAuth with tenant-level config.
+
+**Update (Org Graph):** The HRIS sync keeps identifiers on the Person row and writes every other fact to the Org Graph, one command per difference it finds. It sets title and status directly only on a row it inserts, and writes `department` to the row on every sync. It issues no Person Development commands; a fed tenant's Person Development streams follow the Org Graph (ADR-25, ADR-26).
 
 ---
 
@@ -315,3 +319,55 @@ The gate exists because without one, next-level credit masks current-level gaps 
 - The Required step gate is still needed: under a multiplicative gate, a Required capability at "most of the time" with "consistently" above now nets to a surplus (−⅓ + ⅔), and still never blocks.
 - Trend lines across cycles show a step at the deploy that is not growth. Ship between cycles, not while a calibration session is open.
 - Calibration's rater statistics keep their own 0–3 ordinal scale (`CalibrationSessions::OverviewStats`), so they don't change.
+
+## ADR-25: The Org Graph is event-sourced, with identity by reference
+
+**Decision:** People's operational facts and the shape of the organisation are event-sourced in the Org Graph. Each person has one stream (`tenant-{id}/Person-{person_id}`), and their memberships of units live in it. Each tenant has one structure stream (`tenant-{id}/OrgStructure`) for its unit kinds and every unit's life. Events carry a person only by id: name, email and external id stay on the `people` row.
+
+**Why:** Membership is a fact about a person, so a unit's members are a projection of person streams. Keeping identifiers out of events means erasing them from one row leaves every stream pseudonymous, and each still replays whole. The name describes a shape and claims no authority: most of what it holds is another system's fact, mirrored.
+
+**Consequences:**
+- The Org Graph captures nothing sensitive (reasons, pay). A sensitive field it adds must be shreddable from its first event, since an event written in clear stays in clear.
+- `PersonReturned` is only for the same person, shown by the same external id. A returner comes back with no memberships. The sync never merges a row by email into a person holding another external id.
+- `job_title`, `manager_id` and `status` on `people` become a projection once a tenant is cut over, so there is one write path whichever provider supplies a fact.
+
+## ADR-26: One provider per kind of fact, and only it changes the fact
+
+**Decision:** Each kind of fact, and each level of the unit taxonomy, has one provider: an HRIS or Espalia, with Espalia as last resort. A fact another provider holds can't be changed in Espalia; it changes when the sync says so. HRIS levels sit above every Espalia level, and a mirrored unit never hangs beneath one Espalia holds.
+
+**Why:** Espalia accepts being a small HRIS, inside rules that stop it competing with the real one: facts, never processes; nothing legal or financial depends on it; a fact is added only when a feature needs it; every fact shows its age.
+
+**Consequences:**
+- A polyfilled fact yields when an integration starts providing it.
+- The level mirror never picks a majority: a mirrored unit's parent needs every voice and two syncs in a row, or the unit is listed as split.
+
+## ADR-27: Succession is stated, never inferred
+
+**Decision:** A retired unit's successors are named by a person or a plan. When a unit splits, anyone not named lands in the "in no team" tray. Ownership is stated the same way, never derived from reporting lines or a role in the unit, and a leaving writes no ownership event.
+
+**Why:** A reader can then follow a team through a reorganisation even when no name survived, and trust that every link was meant. A guess would read the same as a decision.
+
+## ADR-28: The absence brake
+
+**Decision:** When a sync would mark more than 10% of people, and more than 5, as left, it marks nobody and holds those leavings (`Hris::BaseAdapter::ABSENCE_BRAKE`). The thresholds have no per-tenant setting.
+
+**Why:** A partial response from the HRIS looks exactly like a mass leaving, and a leaving stays in history.
+
+**Consequences:**
+- A real mass leaving waits for an admin to confirm the held leavings.
+- The level mirror reuses the brake, except for a confirmed handover.
+
+## ADR-29: Org Graph history keeps both times
+
+**Decision:** Every fact in the history has an effective time and a learned time. A correction adds a row with a later learned time and closes the learned window of the row it supersedes; it never overwrites a value. Reading as of a date reads by effective time; with `known_on` it also cuts by learned time, so a correction learned since is left out. A fact's age runs from when the Org Graph learned or confirmed it, and it goes stale after the tenant's threshold, 90 days by default.
+
+**Why:** Without the learned time the Org Graph could no longer say what it knew before a correction. Age runs from learning so a backdated membership doesn't arrive already stale.
+
+## ADR-30: Forgetting erases identifiers and keeps operational history
+
+**Decision:** Only a leaver can be forgotten. Forgetting erases their identifiers and writes `PersonForgotten`; their operational facts stay under an id that names no one. Retention defaults to 7 years, "never" is allowed, and only a tenant admin changes it. Scheduled forgetting ships off.
+
+**Why:** Retention is the organisation's data-protection decision. Operational history keeps reports and plans whole. The remaining risk of re-identifying someone from that history is accepted.
+
+**Consequences:**
+- Forgetting one person on request is an operator task, with no screen or tool ([runbook](../runbooks/org-graph-forgetting.md)).

@@ -5,6 +5,7 @@ require Rails.root.join("db/migrate/20261222041732_add_notified_at_to_hris_sync_
 
 class AddNotifiedAtToHrisSyncIssuesTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
+  include SchemaStepBack
 
   teardown do
     migrate(:up) unless HrisSyncIssue.connection.column_exists?(:hris_sync_issues, :notified_at)

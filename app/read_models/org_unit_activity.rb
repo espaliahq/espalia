@@ -14,12 +14,13 @@ class OrgUnitActivity < ApplicationRecord
   include DeterministicId
   deterministic_id_from :event_id, :unit_id
 
-  # The changes "change it back" can undo. Creating and succeeding units
-  # reorganise the structure, so they aren't among them. A retirement changes
-  # back whole, with the structure it withdrew and the memberships it ended.
+  # The changes "change it back" can undo. Succeeding units reorganise the
+  # structure, so it isn't among them. A retirement changes back whole, with the
+  # structure it withdrew and the memberships it ended; a creation, by retiring
+  # the unit again.
   REVERSIBLE = %w[
     MembershipSet MembershipEnded MembershipMoved UnitRenamed UnitMoved UnitKindChanged UnitOwnerAdded UnitOwnerRemoved
-    UnitRetired
+    UnitRetired UnitCreated
   ].freeze
 
   # Who may edit changes in the Org Graph's settings, so the feed only reports it.

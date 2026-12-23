@@ -17,6 +17,9 @@
 # here, so the command handler checks their row as well. Links held before they were events are recorded as they stand,
 # even two accounts sharing a person, so an admin can decide.
 #
+# An account unlinked as cleared or forgotten stays tied to the person it
+# stood for, so that person's leaving ends it while it has no person.
+#
 class AccountGrants::Aggregate
   include Shreddable::AggregateRoot
 
@@ -39,6 +42,9 @@ class AccountGrants::Aggregate
   # it, its row was destroyed, or reconcile found the link cleared.
   UNLINK_REASONS = %w[forgotten admin account_removed cleared].freeze
 
+  # The unlinks that tie the account to its person. An admin's unlink frees it.
+  TIED_BY_UNLINK = %w[forgotten cleared].freeze
+
   # How a link's person was found.
   MATCHES = %w[sign_in hris_email provisioned admin].freeze
 
@@ -60,10 +66,23 @@ class AccountGrants::Aggregate
   # Raised when a link names an account that has ended, or that another login now holds.
   class AccountGone < LinkRefused; end
 
+  # Raised when a link names a membership tied to someone forgotten or gone,
+  # which never returns: giving the person a login starts a fresh one.
+  class MembershipEnded < LinkRefused; end
+
+  # Raised when a sign-in would link a membership tied to someone the tenant
+  # no longer admits. Only an admin link or {Person#ensure_user!} restores it.
+  class MembershipRefused < LinkRefused; end
+
+  # Raised when a membership was tied after its link checked its tokens.
+  # Retrying ends them, as the login's lock must come before the grants'.
+  class TieChanged < LinkRefused; end
+
   def initialize
     @holdings = GRANTS.index_with { {} }
     @roles = {}
     @links = {}
+    @ties = {}
     @forgotten = Set.new
   end
 
@@ -92,6 +111,11 @@ class AccountGrants::Aggregate
   # @return [String, nil] the person the account is linked to
   def person_of(tenant_user_id)
     @links[tenant_user_id.to_s]
+  end
+
+  # @return [Hash{String => String}] each account tied to a person, to that person's id
+  def ties
+    @ties.dup
   end
 
   # @param person_id [String]
@@ -278,8 +302,17 @@ class AccountGrants::Aggregate
     @links[event.data[:tenant_user_id]] = event.data[:person_id]
   end
   on(AccountGrants::Events::AccountUnlinkedFromPerson) do |event|
-    @links.delete(event.data[:tenant_user_id])
-    @forgotten << event.data[:person_id] if event.data[:reason] == "forgotten"
+    id, person_id, reason = event.data.values_at(:tenant_user_id, :person_id, :reason)
+    @links.delete(id)
+    @forgotten << person_id if reason == "forgotten"
+    if TIED_BY_UNLINK.include?(reason)
+      @ties[id] = person_id
+    else
+      @ties.delete(id)
+    end
+  end
+  on(AccountGrants::Events::AccountTiedToPerson) do |event|
+    @ties[event.data[:tenant_user_id]] = event.data[:person_id]
   end
 
   private
