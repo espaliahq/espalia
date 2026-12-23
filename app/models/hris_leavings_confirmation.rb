@@ -209,30 +209,32 @@ class HrisLeavingsConfirmation < ApplicationRecord
   end
 
   # Writes onto a run's own attempt entry the counts it wrote, when the row was
-  # voided while the run was writing. A retried job keeps its correlation id, so
-  # a run can hold several entries; the counts cover all of them and go on its
-  # latest. It changes neither the outcome nor any settled field, and writes
-  # nothing once that entry holds counts, or when the row or the attempt is gone.
+  # voided while the run was writing. Every leaving a run writes already counts
+  # itself ({#record_leaving_written!}), so this writes only for a run voided
+  # before it wrote any, recording zero. A retried job keeps its correlation id,
+  # so a run can hold several entries; the counts go on its latest. It changes
+  # neither the outcome nor any settled field, and writes nothing once that
+  # entry holds counts, or when the row or the attempt is gone.
   #
   # @param correlation_id [String] the run's
   # @param counts [Hash{String => Integer}] what the run wrote
   # @return [Boolean] whether it wrote them
   # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
   def record_written!(correlation_id:, counts:)
-    ensure_current_tenant!
-    latest = <<~SQL.squish
-      (SELECT max(i) FROM jsonb_array_elements(attempts) WITH ORDINALITY AS entries(a, i)
-        WHERE a->>'correlation_id' = :correlation_id)
-    SQL
-    entry = <<~SQL.squish
-      attempts = (SELECT jsonb_agg(CASE WHEN i = #{latest}
-                                        THEN a || jsonb_build_object('written', CAST(:counts AS jsonb)) ELSE a END ORDER BY i)
-                    FROM jsonb_array_elements(attempts) WITH ORDINALITY AS entries(a, i)),
-      updated_at = :now
-    SQL
-    unwritten = "#{latest} IS NOT NULL AND attempts -> (#{latest} - 1)::int -> 'written' IS NULL"
-    self.class.where(id:).where(unwritten, correlation_id:)
-        .update_all([ entry, { correlation_id:, counts: counts.to_json, now: Time.current } ]) == 1
+    write_attempt_counts(self.class.all, correlation_id:, counts:, unwritten_only: true)
+  end
+
+  # Writes onto a run's latest attempt entry the leavings it has written so
+  # far, in the transaction that wrote the latest of them, so a run that stops
+  # before it settles still leaves its count. Call it holding this row
+  # FOR NO KEY UPDATE, as Hris::BaseAdapter#write_confirmed_leaving does.
+  #
+  # @param correlation_id [String] the run's
+  # @param counts [Hash{String => Integer}] what the run has written
+  # @return [Boolean] whether it wrote them; false once the row is settled
+  # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
+  def record_leaving_written!(correlation_id:, counts:)
+    write_attempt_counts(self.class.pending, correlation_id:, counts:, unwritten_only: false)
   end
 
   # Marks it applied once its run has written every leaving, and clears the
@@ -285,6 +287,24 @@ class HrisLeavingsConfirmation < ApplicationRecord
     return AN_ADMIN unless person
 
     person.forgotten? ? Person::FORMER_MEMBER : person.name
+  end
+
+  def write_attempt_counts(scope, correlation_id:, counts:, unwritten_only:)
+    ensure_current_tenant!
+    latest = <<~SQL.squish
+      (SELECT max(i) FROM jsonb_array_elements(attempts) WITH ORDINALITY AS entries(a, i)
+        WHERE a->>'correlation_id' = :correlation_id)
+    SQL
+    entry = <<~SQL.squish
+      attempts = (SELECT jsonb_agg(CASE WHEN i = #{latest}
+                                        THEN a || jsonb_build_object('written', CAST(:counts AS jsonb)) ELSE a END ORDER BY i)
+                    FROM jsonb_array_elements(attempts) WITH ORDINALITY AS entries(a, i)),
+      updated_at = :now
+    SQL
+    condition = "#{latest} IS NOT NULL"
+    condition += " AND attempts -> (#{latest} - 1)::int -> 'written' IS NULL" if unwritten_only
+    scope.where(id:).where(condition, correlation_id:)
+         .update_all([ entry, { correlation_id:, counts: counts.to_json, now: Time.current } ]) == 1
   end
 
   # The hold first, then this row: the order a confirming admin takes them in,
