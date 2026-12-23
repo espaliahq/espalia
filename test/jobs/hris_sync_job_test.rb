@@ -22,10 +22,10 @@ class HrisSyncJobTest < ActiveSupport::TestCase
       adapter.define_singleton_method(:sync_people) { raise Hris::SyncRefused.for(tenant) }
 
       Hris::Hibob::Adapter.stub(:new, adapter) do
-        with_logger(Logger.new(log)) { HrisSyncJob.perform_now(tenant) }
+        with_log_error_messages(false) { with_logger(Logger.new(log)) { HrisSyncJob.perform_now(tenant) } }
       end
 
-      assert_match(/ERROR -- : \[HrisSyncJob\] Sync refused for tenant #{tenant.id}: follow #{Regexp.escape(Hris::SyncRefused::PERSON_DEVELOPMENT_RUNBOOK)}$/,
+      assert_match(/ERROR -- : \[HrisSyncJob\] Sync refused for tenant #{tenant.id}: follow #{Regexp.escape(Hris::SyncRefused::PERSON_DEVELOPMENT_RUNBOOK)}; Hris::SyncRefused$/,
                    log.string)
       assert_nil tenant.reload.hris_first_sync_stopped
       assert_no_enqueued_jobs only: OrgGraph::PersonDevelopmentSweepJob
@@ -44,7 +44,7 @@ class HrisSyncJobTest < ActiveSupport::TestCase
       assert mock_adapter.verify
     end
 
-    should "log the titles and levels the sync could not assign, naming no one" do
+    should "log how many titles and levels the sync could not assign, naming none of them" do
       tenant = create(:tenant, :with_hibob_config)
       tenant.claim_hris_facts!
       ActsAsTenant.with_tenant(tenant) do
@@ -62,8 +62,8 @@ class HrisSyncJobTest < ActiveSupport::TestCase
         with_logger(Logger.new(log)) { HrisSyncJob.new.perform(tenant) }
       end
 
-      assert_match(/Titles that cannot be assigned for tenant #{tenant.id}: unmapped_titles=\["Analytics Lead"\] missing_levels=\[\{code: "EM", ordinal: 9\}\]$/, log.string)
-      assert_no_match(/Grace|Alan|@example\.com/, log.string)
+      assert_match(/Titles that cannot be assigned for tenant #{tenant.id}, counted: unmapped_titles=1 missing_levels=1$/, log.string)
+      assert_no_match(/Analytics Lead|"EM"|Grace|Alan|@example\.com/, log.string)
     end
 
     should "sweep Person Development after the sync only once the tenant is fed" do
@@ -79,10 +79,11 @@ class HrisSyncJobTest < ActiveSupport::TestCase
       end
     end
 
-    should "report a tenant left with no admitted admin once, by tenant id, and not again on the next sync" do
+    should "report a tenant left with a member and no admitted admin once, by tenant id, and not again on the next sync" do
       tenant = create(:tenant, :with_hibob_config)
       ActsAsTenant.with_tenant(tenant) do
         create(:tenant_user, tenant:, role: :admin, person: create(:person, tenant:, status: "inactive"))
+        create(:tenant_user, tenant:, person: create(:person, tenant:))
       end
       adapter = Struct.new(:sync_people).new({ created: 0, updated: 0, deactivated: 0, errors: [] })
       reported = []
@@ -133,11 +134,24 @@ class HrisSyncJobTest < ActiveSupport::TestCase
       log = StringIO.new
 
       Hris::Hibob::Adapter.stub(:new, refusing) do
-        with_logger(Logger.new(log)) { assert_nothing_raised { HrisSyncJob.perform_now(tenant) } }
+        with_log_error_messages(false) { with_logger(Logger.new(log)) { assert_nothing_raised { HrisSyncJob.perform_now(tenant) } } }
       end
 
-      assert_match(/Sync refused for tenant #{tenant.id}: The first HRIS sync wrote nothing.*manager_id for 1 person.*#{Regexp.escape(Hris::SyncRefused::FIRST_SYNC_RUNBOOK)}/, log.string)
+      assert_match(/Sync refused for tenant #{tenant.id}: follow #{Regexp.escape(Hris::SyncRefused::FIRST_SYNC_RUNBOOK)}; Hris::SyncRefused$/, log.string)
+      assert_no_match(/manager_id/, log.string)
       assert_equal "refused", tenant.reload.hris_first_sync_stopped
+    end
+
+    should "add the refusal's reason to the line while config.x.log_error_messages is on" do
+      tenant = create(:tenant, :with_hibob_config)
+      refusing = Object.new.tap { it.define_singleton_method(:sync_people) { raise Hris::SyncRefused.first_sync("the Org Graph would change manager_id for 1 person") } }
+      log = StringIO.new
+
+      Hris::Hibob::Adapter.stub(:new, refusing) do
+        with_log_error_messages(true) { with_logger(Logger.new(log)) { HrisSyncJob.perform_now(tenant) } }
+      end
+
+      assert_match(/Sync refused for tenant #{tenant.id}: follow #{Regexp.escape(Hris::SyncRefused::FIRST_SYNC_RUNBOOK)}; Hris::SyncRefused: .*manager_id for 1 person/, log.string)
     end
 
     should "try a first sync that must wait again later" do

@@ -26,12 +26,13 @@ class Tenant::OrgPeopleController < ApplicationController
         rights: OrgGraphPolicy::PersonRights.new(policy(:org_graph), @person, overview, profile.memberships),
         confirmations: OrgGraphPolicy::Confirmations.new(policy(:org_graph), overview, stale),
         facts:,
-        effective_on: chosen_day || Date.current.iso8601,
+        effective_on: chosen_day || Tenant.today.iso8601,
         unit_id: unit_param,
         back: back_param,
         close_href: close_path,
         alert: flash[:drawer_alert]
       ),
+      retired_roots:,
       **comparison_slots(unit_id: unit_param)
     )
   end

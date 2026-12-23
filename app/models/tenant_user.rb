@@ -61,11 +61,23 @@ class TenantUser < ApplicationRecord
     leaving ? admins.where.not(user_id: leaving).or(admins.where(user_id: nil)) : admins
   end
 
+  # The tenant's one admitted admin, while at least one other admitted member
+  # has a person: who {HrisSyncIssue.check_one_admin} tells and the members
+  # page addresses.
+  #
+  # @return [TenantUser, nil]
+  def self.sole_admin
+    admins = admitted_admins.limit(2).to_a
+    sole = admins.first if admins.one?
+    sole if sole && admitted.where.not(person_id: nil).where.not(id: sole.id).exists?
+  end
+
   validates_uniqueness_to_tenant :user_id
   validates :role, presence: true
   validates :user, presence: true, unless: -> { forgotten_at.present? }
 
   after_destroy_commit { ApplicationCable::Connection.disconnect_nonmembers([ user_id ]) if user_id }
+  after_destroy_commit { ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.check_no_admin } }
 
   # Ensures this TenantUser has a linked Person — the invariant that lets
   # domain-authored columns (e.g. framework_suggested_edits.author_id) be
@@ -104,6 +116,7 @@ class TenantUser < ApplicationRecord
   # @raise [AccountGrants::Aggregate::LinkTaken] when the account or the person is linked elsewhere
   # @raise [AccountGrants::Aggregate::PersonForgotten] when the person was forgotten
   # @raise [AccountGrants::Aggregate::PersonLeft] when the person has left
+  # @raise [AccountGrants::Aggregate::AccountGone] when this account has ended, or another login now holds it
   def link_to!(person, match:, linked_by_id: nil)
     AccountGrants::CommandHandler.new.link_account(self, person, match:, linked_by_id:)
     self.person = person
@@ -149,7 +162,7 @@ class TenantUser < ApplicationRecord
       next if Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person.id, tenant: tenant)).first
 
       OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-        .record_person(person.id, **OrgGraph::PeopleCutover.row_facts(person))
+        .record_person(person.id, **OrgGraph::PeopleCutover.row_facts(person, on: tenant.today))
     end
   rescue ProjectionVersion::Rebuilding
     ActiveRecord.after_all_transactions_commit do

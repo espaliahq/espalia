@@ -78,7 +78,7 @@ class AssessmentCycles::EvidenceReportSystemTest < ApplicationSystemTestCase
   end
 
   should "render feedback and request coverage on desktop" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit evidence_assessment_cycle_path(@cycle)
 
     assert_text "feedback & evidence"
@@ -98,7 +98,7 @@ class AssessmentCycles::EvidenceReportSystemTest < ApplicationSystemTestCase
   end
 
   should "render the report on mobile" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     visit evidence_assessment_cycle_path(@cycle)
 
     assert_text "Feedback provided"
@@ -115,14 +115,14 @@ class AssessmentCycles::EvidenceReportSystemTest < ApplicationSystemTestCase
       "Emulation.setEmulatedMedia",
       features: [ { name: "prefers-color-scheme", value: "dark" } ]
     )
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit evidence_assessment_cycle_path(@cycle)
 
     assert_text "Feedback provided"
     screenshot("dark_desktop")
 
     assert_text "Feedback direction"
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     assert_text "Participant coverage"
     scroll_direction_card_into_view
     screenshot("dark_mobile_direction")
@@ -137,7 +137,7 @@ class AssessmentCycles::EvidenceReportSystemTest < ApplicationSystemTestCase
       record_feedback_from("chip", 2)
       record_feedback_from("kudos", 1)
       record_feedback_from("github", 1)
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       visit evidence_assessment_cycle_path(@cycle)
 
       assert_text "Feedback provided"
@@ -152,7 +152,7 @@ class AssessmentCycles::EvidenceReportSystemTest < ApplicationSystemTestCase
   end
 
   should "reach feedback coverage from the cycle page" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit assessment_cycle_path(@cycle)
     assert_text "Feedback & evidence"
 
@@ -162,7 +162,7 @@ class AssessmentCycles::EvidenceReportSystemTest < ApplicationSystemTestCase
   end
 
   should "narrow the report to one month of the cycle on desktop" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit evidence_assessment_cycle_path(@cycle)
     assert_text "2 of 2 participants have feedback"
 
@@ -180,7 +180,7 @@ class AssessmentCycles::EvidenceReportSystemTest < ApplicationSystemTestCase
   end
 
   should "narrow the report to one month of the cycle on mobile" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     visit evidence_assessment_cycle_path(@cycle)
     assert_text "2 of 2 participants have feedback"
 
@@ -194,7 +194,7 @@ class AssessmentCycles::EvidenceReportSystemTest < ApplicationSystemTestCase
   end
 
   should "offer an admin the whole cycle's CSV and not a manager" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit evidence_assessment_cycle_path(@cycle)
     assert_text "Feedback provided"
     assert_csv_link_for(nil)
@@ -206,7 +206,7 @@ class AssessmentCycles::EvidenceReportSystemTest < ApplicationSystemTestCase
   end
 
   should "switch the grouped breakdown to role" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit evidence_assessment_cycle_path(@cycle)
     assert_text "Team Manager"
 

@@ -39,6 +39,15 @@ class Operations::OrgGraph::ConfirmFactTest < ActiveSupport::TestCase
     assert_equal [ Time.current.to_i, @admin.person.id ], [ confirmed.checked_at.to_i, confirmed.checked_by_id ]
   end
 
+  should "date a confirmation on the tenant's day once UTC is a day behind" do
+    @tenant.update!(time_zone: "Pacific/Auckland")
+    travel_to((Date.current + 100).to_time(:utc) + 20.hours) do
+      result = call(person_id: @org[:ada].id, fact: "title")
+
+      assert_equal (Date.current + 1).iso8601, result[:confirmed_on]
+    end
+  end
+
   should "confirm one of the person's own facts" do
     travel 100.days
     call(person_id: @org[:ada].id, fact: "title")

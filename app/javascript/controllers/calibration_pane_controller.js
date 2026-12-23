@@ -19,17 +19,42 @@
 
 import BaseController from "controllers/base_controller"
 
+// The session log panel's open/closed key. Opening or closing it moves
+// history without changing what the pane shows.
+const LOG_PANEL_KEY = "activity"
+// Keys a popstate can change without the pane needing a reload: the log
+// panel's, and the grid's rater filter, which it sets in place.
+const NOT_THE_PANES = [ LOG_PANEL_KEY, "rater" ]
+const LOAD_FAILURES = [ "turbo:fetch-request-error", "turbo:before-fetch-response", "turbo:frame-missing" ]
+
 export default class extends BaseController {
   static targets = ["frame"]
 
   connect() {
     super.connect()
-    this.onPopState = () => this.#load(new URL(window.location.href), { push: false })
+    this.shown = this.#paneKey(new URL(window.location.href))
+    this.onPopState = () => {
+      const url = new URL(window.location.href)
+      if (this.#paneKey(url) !== this.shown) this.#load(url, { push: false })
+    }
+    // A pane that failed to load is reloaded by the next popstate.
+    this.onLoadFailed = (event) => {
+      if (!this.hasFrameTarget || event.target !== this.frameTarget) return
+      const { request, fetchResponse } = event.detail
+      if (fetchResponse && fetchResponse.succeeded && fetchResponse.isHTML) return
+      const response = event.detail.response ?? fetchResponse?.response
+      // A redirect hides the URL the pane asked for, so assume it was this one.
+      const failed = request?.url ?? (response?.redirected ? null : response?.url)
+      if (failed && this.#paneKey(new URL(failed, location.href)) !== this.shown) return
+      this.shown = null
+    }
     window.addEventListener("popstate", this.onPopState)
+    LOAD_FAILURES.forEach(name => this.element.addEventListener(name, this.onLoadFailed))
   }
 
   disconnect() {
     window.removeEventListener("popstate", this.onPopState)
+    LOAD_FAILURES.forEach(name => this.element.removeEventListener(name, this.onLoadFailed))
   }
 
   // Delegated: any click inside the drill-in. Only links to THIS page
@@ -114,7 +139,7 @@ export default class extends BaseController {
     // `activity` (the log panel's open/closed state) is the pane
     // controller's, not the link's — carry it so a shared drill-in URL
     // keeps the panel as the room left it.
-    for (const key of [ "view", "wall_level", "wall_valence", "wall_rater", "activity" ]) {
+    for (const key of [ "view", "wall_level", "wall_valence", "wall_rater", LOG_PANEL_KEY ]) {
       url.searchParams.delete(key)
       if (live.get(key)) url.searchParams.set(key, live.get(key))
     }
@@ -129,7 +154,14 @@ export default class extends BaseController {
     if (rater) url.searchParams.set("rater", rater)
   }
 
+  #paneKey(url) {
+    const params = new URLSearchParams(url.search)
+    NOT_THE_PANES.forEach(key => params.delete(key))
+    return `${url.pathname}?${params}`
+  }
+
   #load(url, { push = true } = {}) {
+    this.shown = this.#paneKey(url)
     this.frameTarget.src = `${url.pathname}${url.search}`
     if (push) history.pushState({}, "", url)
   }

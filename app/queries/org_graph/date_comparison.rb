@@ -5,7 +5,7 @@
 #
 # By effective date, the window holds what took effect after `from`, up to
 # and including `to`. By learned date, what the Org Graph learned after the
-# end of `from` up to the end of `to`, in UTC; a change it stopped believing
+# end of `from` up to the end of `to`, in the tenant's time zone; a change it stopped believing
 # shows as withdrawn.
 #
 # Names come from {Person}, so a forgotten person reads "Former member".
@@ -19,7 +19,7 @@ class OrgGraph::DateComparison < OrgGraph::Comparison
     # A window up to today leaves out its end, so a shared link keeps reaching today.
     #
     # @return [Hash] the query parameters that ask for this window again
-    def params = { from: from.iso8601, to: (to.iso8601 unless to == Date.current), by: by.to_s }.compact
+    def params = { from: from.iso8601, to: (to.iso8601 unless to == Tenant.current!.today), by: by.to_s }.compact
   end
 
   # A request's dates and mode could not make a window.
@@ -31,7 +31,7 @@ class OrgGraph::DateComparison < OrgGraph::Comparison
   # @param today [Date]
   # @return [Window, nil] nil when no date was picked
   # @raise [InvalidWindow] with a message to show
-  def self.window(from:, to:, by:, today: Date.current)
+  def self.window(from:, to:, by:, today: Tenant.current!.today)
     return nil if from.blank?
 
     from_date = parse(from, "Pick a date to compare with.")
@@ -56,10 +56,11 @@ class OrgGraph::DateComparison < OrgGraph::Comparison
   # @param context [AuthorizationContext]
   # @param window [Window]
   # @param today [Date]
-  def initialize(context:, window:, today: Date.current)
+  def initialize(context:, window:, today: Tenant.current!.today)
     super()
     @window = window
     @today = today
+    @tenant = Tenant.current!
     @changes = OrgGraph::ChangesBetween.new(context:, from: window.from, to: window.to, by: window.by).call.changes
   end
 
@@ -100,14 +101,14 @@ class OrgGraph::DateComparison < OrgGraph::Comparison
   def day(date) = I18n.l(date, format: date.year == @today.year ? "%-d %b" : "%-d %b %Y")
 
   # A unit retired in the window, which today's tree no longer shows.
-  Retirement = Data.define(:name, :last_day, :successors, :withdrawn)
+  Retirement = Data.define(:name, :last_day, :successors, :withdrawn, :unit_id)
 
   # @return [Array<Retirement>]
   def retirements
     @changes.select { it.kind == :unit_retired }.map do |change|
       Retirement.new(name: unit_name(change.unit_id), last_day: change.effective_on - 1,
                      successors: Array(change.after&.fetch("successor_ids", nil)).map { unit_name(it) },
-                     withdrawn: change.withdrawn)
+                     withdrawn: change.withdrawn, unit_id: change.unit_id)
     end
   end
 
@@ -212,7 +213,7 @@ class OrgGraph::DateComparison < OrgGraph::Comparison
     took_effect = day(last_day ? change.effective_on - 1 : change.effective_on)
     return took_effect unless learned?
 
-    "#{took_effect}, learned #{day(change.learned_at.to_date)}"
+    "#{took_effect}, learned #{day(@tenant.day_then(change.learned_at))}"
   end
 
   def withdrawn(text, change) = change.withdrawn ? "#{text} (withdrawn)" : text

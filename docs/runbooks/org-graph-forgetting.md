@@ -69,11 +69,13 @@ The schedule ships off for every tenant. `OrgGraph::ForgetDueLeaversJob` runs da
    bin/rails "org_graph:forgetting:dry_run[<tenant id>]"
    ```
 
-   A tenant admin can run it through the `tenants_forgetting_dry_run` MCP tool too. It prints the count and the person ids due today, and how many are held back as the only admin (below). Look up a few ids in a console if the number surprises you.
+   A tenant admin can run it through the `tenants_forgetting_dry_run` MCP tool too. It prints the count and the person ids due today, and how many are held back as the only admin (below). It also lists those due whose leaving date was last moved earlier in Espalia, by hand or from a plan, with the date it was moved from: check those dates first, since the move may be what made them due. The settings panel gives only how many. Look up a few ids in a console if the number surprises you.
 3. Turn it on with that count. A tenant admin calls `tenants_enable_scheduled_forgetting` with `confirm_count` set to the dry run's number. If the number has moved since, the call is refused: run the dry run again. The tenant records when it was turned on and by whom.
 4. The next run logs `[OrgGraph::Forgetting] scheduled tenant=<id> reason=retention count=<n> held_back=<n> person_ids=…`.
 
 `tenants_disable_scheduled_forgetting` turns it off. A run already going stops before the next person, and anyone already forgotten stays forgotten. A run also reads the retention period afresh for each person, so lengthening it spares anyone it no longer covers. Shortening it, or moving it from never to a number of years, turns the schedule off, since the count it was turned on with no longer holds. Run the dry run again and turn it back on.
+
+A deploy that changes which day forgetting counts from should finish on every worker before a scheduled forgetting run, and such a release is not rolled back with scheduled forgetting on.
 
 ### Where the settings live
 

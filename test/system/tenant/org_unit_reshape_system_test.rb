@@ -31,7 +31,7 @@ class Tenant::OrgUnitReshapeSystemTest < ApplicationSystemTestCase
   end
 
   context "at desktop width" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "split a unit, showing who will be in no team before it applies" do
       add_to_platform_only("Gil Harrow")
@@ -77,7 +77,7 @@ class Tenant::OrgUnitReshapeSystemTest < ApplicationSystemTestCase
   end
 
   context "at phone width" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "keep the date chosen in the split review when going back to change who goes where" do
       sign_in_as(@admin_user)

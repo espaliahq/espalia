@@ -14,6 +14,11 @@
 # RES stamps every event published here with the retirement as its
 # causation_id, so each change carries the retirement as its cause.
 #
+# A membership already closed that ended after the retirement date ends on
+# the retirement date instead, or on its last change if later, and names the
+# retirement, so changing the retirement back can lift it. Only each person's
+# latest period in the unit is capped.
+#
 # A membership that began or changed after the retirement date closes on the
 # day of that change, since none can close before its last change. The date
 # comes from the member's stream: the projection keeps the latest event's
@@ -40,18 +45,39 @@ class OrgGraph::SyncHandlers::RetiredUnitMemberships
     [ Date.iso8601(on.to_s), membership.member_since, changed_on ].compact.max
   end
 
-  # Refuses, and so rolls the retirement back, while the member list is
-  # rebuilt: it reads the members from that list.
+  # Refuses, and so rolls the retirement back, while the member list or the
+  # history is rebuilt: it reads the members from the one and who left after
+  # the retirement from the other.
   #
   # @param event [OrgGraph::Events::UnitRetired]
   # @raise [ProjectionVersion::Rebuilding]
   def call(event)
     ActsAsTenant.with_tenant(Tenant.find(event.metadata[:tenant_id])) do
-      ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Members::PROJECTION_NAME) { handle(event.data) }
+      ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Members::PROJECTION_NAME) do
+        ProjectionVersion.unless_rebuilding(OrgGraph::Projections::History::PROJECTION_NAME) do
+          ended_later = ended_after(event.data)
+          handle(event.data)
+          cap(ended_later, event)
+        end
+      end
     end
   end
 
   private
+
+  def ended_after(data)
+    after = (Date.iso8601(data[:effective_on].to_s) + 1).iso8601
+    OrgFactPeriod.current.where(subject_type: OrgGraph::Projections::History::PERSON, fact: "membership", key: data[:unit_id])
+                 .where("effective_to > ?", after).distinct.order(:subject_id).pluck(:subject_id)
+  end
+
+  def cap(person_ids, event)
+    commands = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+    person_ids.each do |person_id|
+      commands.cap_membership_end(person_id, event.data[:unit_id], on: event.data[:effective_on], capped_by_id: event.event_id,
+                                                                    **event.data.slice(:plan_id, :plan_change_id))
+    end
+  end
 
   def handle(data)
     successor_ids = Array(data[:successor_ids])

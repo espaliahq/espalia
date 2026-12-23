@@ -9,7 +9,10 @@ class Operations::OrgGraph::ChangeBackGroup < Operations::Base
   description "Change back every change made under one cause, by the cause_id of a group from " \
               "org_graph_activity. Reverses it in every unit it touched, not just the one read, as new " \
               "changes; history keeps both. Refused as a whole, with the reason, unless every part can " \
-              "be changed back. Admins and Org Graph editors only."
+              "be changed back. A unit's retirement changes back only this way, with the structure it gave " \
+              "up and the members it ended; one made through a succession can't. ends_kept counts the people " \
+              "whose last day, held back by the retirement, stayed where it was. Admins and Org Graph " \
+              "editors only."
   category :write
   approval :mcp_client
 
@@ -19,12 +22,13 @@ class Operations::OrgGraph::ChangeBackGroup < Operations::Base
     authorize :org_graph, :edit_structure?
   end
 
-  # @return [Hash] `:cause_id`, `:unit_ids` every unit it touched
+  # @return [Hash] `:cause_id`, `:unit_ids` every unit it touched, `:ends_kept`
+  #   how many ends a retirement held back stayed where they were
   # @raise [Operations::Base::ParameterError] when the group can't be changed back
   def perform
     unit_ids = OrgUnitActivity.caused_by(params[:cause_id]).pluck(:unit_id).uniq
-    ::OrgGraph::ChangeBackHandler.new(actor: context).change_back_group(params[:cause_id])
-    { cause_id: params[:cause_id], unit_ids: }
+    ends_kept = ::OrgGraph::ChangeBackHandler.new(actor: context).change_back_group(params[:cause_id])
+    { cause_id: params[:cause_id], unit_ids:, ends_kept: }
   rescue RuntimeError => e
     raise ParameterError, e.message
   end

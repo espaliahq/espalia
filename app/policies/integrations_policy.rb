@@ -27,6 +27,24 @@ class IntegrationsPolicy < ApplicationPolicy
   # @return [Boolean]
   def update_hris_connection? = tenant_admin?
 
+  # Let one held HRIS sync's leavings through the absence brake. The same
+  # predicate as changing the connection, as both decide whether the sync
+  # may take away who can sign in.
+  # @return [Boolean]
+  def confirm_hris_leavings? = update_hris_connection?
+
+  # The caller as the database holds it now, if it may confirm a held sync's
+  # leavings: an admin of this organisation, or a platform admin. The page, the
+  # Operation's policy check and its check under the hold's lock all ask this,
+  # so a role lost or an account removed meanwhile refuses the write.
+  #
+  # @param context [AuthorizationContext]
+  # @return [AuthorizationContext, nil]
+  def self.hris_leavings_confirmer(context)
+    fresh = ActiveRecord::Base.uncached { context.reread }
+    fresh if new(fresh, :integrations).confirm_hris_leavings?
+  end
+
   # Sever the HRIS connection (credentials gone, sync off).
   # @return [Boolean]
   def disconnect_hris? = tenant_admin?

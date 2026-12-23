@@ -44,6 +44,12 @@ class Views::Integrations::HrisView < Views::Base
   # @param sync_issues [Array<HrisSyncIssue::Row>]
   # @param first_sync_stopped [String, nil] {Tenant#hris_first_sync_stopped}
   # @param login_issues [Array<HrisSyncIssue::LoginRow>]
+  # @param held_leavings [Array<HrisSyncIssue::HeldLeavingRow>]
+  # @param leavings_held [HrisSyncIssue, nil] the absence brake's hold, while it stands
+  # @param leavings_confirmation [HrisLeavingsConfirmation, nil] the pending confirmation of that hold
+  # @param leavings_shortfall [HrisLeavingsConfirmation, nil] the latest confirmation a sync couldn't write in full
+  # @param can_confirm_leavings [Boolean] whether the viewer may confirm it
+  # @param refused_fields [Array<HrisSyncIssue::RefusedRow>]
   # @param can_edit_mappings [Boolean]
   # @param hris_connected [Boolean] whether the level field picker can read the HRIS
   # @param user [User, nil]
@@ -51,8 +57,9 @@ class Views::Integrations::HrisView < Views::Base
   # @param tenants [Array<Tenant>]
   def initialize(hris_config:, hris_secrets_stored:, person_rows:, person_units:, role_mapping_rows:,
                  form_config: nil, can_edit_connection: false, errors: [],
-                 unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, login_issues: [], mapping_options: {}, can_edit_mappings: false,
-                 hris_connected: false, people_rebuilding: false, user: nil, current_tenant: nil, tenants: [])
+                 unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, login_issues: [], held_leavings: [], leavings_held: nil,
+                 leavings_confirmation: nil, leavings_shortfall: nil, can_confirm_leavings: false, mapping_options: {},
+                 can_edit_mappings: false, refused_fields: [], hris_connected: false, people_rebuilding: false, user: nil, current_tenant: nil, tenants: [])
     @hris_config = hris_config
     @hris_secrets_stored = hris_secrets_stored
     @form_config = form_config || hris_config
@@ -65,6 +72,12 @@ class Views::Integrations::HrisView < Views::Base
     @sync_issues = sync_issues
     @first_sync_stopped = first_sync_stopped
     @login_issues = login_issues
+    @held_leavings = held_leavings
+    @leavings_held = leavings_held
+    @leavings_confirmation = leavings_confirmation
+    @leavings_shortfall = leavings_shortfall
+    @can_confirm_leavings = can_confirm_leavings
+    @refused_fields = refused_fields
     @mapping_options = mapping_options
     @can_edit_mappings = can_edit_mappings
     @hris_connected = hris_connected
@@ -83,10 +96,13 @@ class Views::Integrations::HrisView < Views::Base
           data: { controller: "modal", action: "keydown.esc@window->modal#escape" }) do
         page_header
         first_sync_stopped_alert
+        leavings_held_alert
         configuration_section
         connection_settings_section if @can_edit_connection
         sync_issues_section
+        refused_fields_section
         login_issues_section
+        held_leavings_section
         unmapped_titles_section
         role_mappings_section
         people_section
@@ -134,6 +150,81 @@ class Views::Integrations::HrisView < Views::Base
       end
       plain refused ? first_sync_refused_text : first_sync_waited_text
     end
+  end
+
+  def leavings_held_alert
+    return unless @leavings_held
+
+    title = @leavings_held.shortfall_of ? "Some leavings are still held" : "Leavings are being held back"
+    render(Components::Kit::Alert.new(tone: :warning, id: "leavings-held", title:)) do |alert|
+      plain @leavings_held.leavings_held_message
+      p(class: "mt-2") { leavings_shortfall_text } if @leavings_shortfall
+      if @leavings_confirmation
+        p(class: "mt-2") { leavings_confirmed_text }
+      elsif @can_confirm_leavings && @leavings_held.confirmable? && !sync_refusal
+        alert.action { confirm_leavings_dialog }
+      end
+    end
+  end
+
+  def held_would_leave = @leavings_held.counts["would_leave"]
+
+  def people_count(count) = "#{count} #{count == 1 ? 'person' : 'people'}"
+
+  def leavings_confirmed_text
+    on = @current_tenant.today(at: @leavings_confirmation.confirmed_at).strftime("%-d %b %Y")
+    "#{@leavings_confirmation.confirmed_by[:name]} confirmed these leavings on #{on}. " \
+      "The next sync marks the #{people_count(held_would_leave)} as left " \
+      "if #{HrisConfig.provider_label(@leavings_confirmation.provider)} still shows the same people."
+  end
+
+  def leavings_shortfall_text
+    on = @current_tenant.today(at: @leavings_shortfall.settled_at).strftime("%-d %b %Y")
+    confirmed = @leavings_shortfall.counts["would_leave"]
+    "The sync on #{on} marked #{@leavings_shortfall.settled_counts['would_leave']} of the #{confirmed} confirmed " \
+      "#{confirmed == 1 ? 'person' : 'people'} as left."
+  end
+
+  def confirm_leavings_dialog
+    render Components::Kit::Modal.new(id: "confirm-leavings", title: "Let these leavings through?") do |modal|
+      render Components::Kit::Button.new(variant: :outline, tone: :danger, size: :sm, touch: true,
+                                         data: { action: "modal#open" }) { "Let these leavings through" }
+      modal.body do
+        div(class: "space-y-4 text-sm text-default") do
+          p do
+            plain "#{people_count(held_would_leave)} will be marked as left. They lose sign-in and MCP access, are " \
+                  "withdrawn from cycles and unassigned from frameworks, and their team memberships end."
+          end
+          p do
+            plain "If the HRIS later shows them employed, they come back without their teams. They rejoin an " \
+                  "open cycle only in the framework their job title maps to."
+          end
+          p(class: "text-muted") { "A sync starts as soon as you confirm." }
+          confirm_leavings_buttons
+        end
+      end
+    end
+  end
+
+  def confirm_leavings_buttons
+    div(class: "flex flex-wrap justify-end gap-3") do
+      render Components::Kit::Button.new(variant: :outline, data: { action: "modal#close" }) { "Cancel" }
+      form(action: tenant_hris_leavings_confirmation_path, method: "post", class: "contents") do
+        input(type: "hidden", name: "authenticity_token", value: form_authenticity_token)
+        confirm_leavings_values.each do |key, value|
+          input(type: "hidden", name: "hris_leavings_confirmation[#{key}]", value:)
+        end
+        render Components::Kit::Button.new(variant: :solid, tone: :danger, type: :submit) do
+          "Mark #{people_count(held_would_leave)} as left"
+        end
+      end
+    end
+  end
+
+  # What binds the confirmation to the hold the admin read.
+  def confirm_leavings_values
+    { hold_id: @leavings_held.id, first_seen_on: @leavings_held.first_seen_on.iso8601, held_version: @leavings_held.held_version,
+      **@leavings_held.counts.slice(*HrisSyncIssue::HELD_COUNTS) }
   end
 
   def first_sync_refused_text
@@ -233,6 +324,7 @@ class Views::Integrations::HrisView < Views::Base
             level_field
             switch_field(:sync_enabled, "Sync enabled", @form_config.sync_enabled?,
                          hint: "While on, the recurring sync imports people, roles and levels from the HRIS.")
+            confirmation_voided_note if @leavings_confirmation
 
             div(class: "flex justify-end") do
               render Components::Kit::Button.new(tone: :brand, type: :submit, touch: true) { "Save connection" }
@@ -241,6 +333,13 @@ class Views::Integrations::HrisView < Views::Base
           disconnect_action if @hris_secrets_stored.values.any?
         end
       end
+    end
+  end
+
+  def confirmation_voided_note
+    render Components::Kit::Alert.new(tone: :warning, id: "connection-voids-confirmation") do
+      "The held leavings are confirmed for the next sync. Saving another provider, service user id or API token " \
+        "voids that confirmation, and you confirm again after the next sync."
     end
   end
 
@@ -331,6 +430,52 @@ class Views::Integrations::HrisView < Views::Base
 
   def unit_name(unit) = unit ? unit.name : "A unit no longer held"
 
+  def refused_fields_section
+    return if @refused_fields.empty?
+
+    div(id: "refused-fields") do
+      render Components::Kit::SectionHeading.new(
+        "Fields the sync leaves out",
+        subtitle: "Fields chosen for a level or a fact that aren't a work field of a list or text type, or that the HRIS " \
+                  "no longer lists. The sync doesn't ask the HRIS for them, so each level or fact stays as it " \
+                  "was until the HRIS lists its field as a work field of a list or text type, or someone chooses one that is."
+      )
+
+      render Components::Kit::Card.new(variant: :flush) do |card|
+        card.body do
+          div(class: "overflow-x-auto") do
+            table(class: "min-w-full text-sm") do
+              thead(class: "bg-subtle") do
+                tr do
+                  th_cell("Setting")
+                  th_cell("HRIS field")
+                  th_cell("First seen", hide_below_sm: true)
+                  th_cell("Last seen")
+                end
+              end
+              tbody(class: "divide-y divide-default") do
+                @refused_fields.each { |row| refused_field_row(row) }
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  def refused_field_row(row)
+    issue = row.issue
+    tr(data: { refused_field: issue.setting }) do
+      td_cell { span(class: "font-medium") { row.setting_name } }
+      td_cell do
+        plain(issue.field_label || "No longer listed")
+        span(class: "block font-mono text-xs text-muted break-all") { issue.field_id }
+      end
+      td_cell(hide_below_sm: true) { issue.first_seen_on.strftime("%-d %b %Y") }
+      td_cell { issue.last_seen_on.strftime("%-d %b %Y") }
+    end
+  end
+
   def login_issues_section
     return if @login_issues.empty?
 
@@ -367,6 +512,51 @@ class Views::Integrations::HrisView < Views::Base
       td_cell { span(class: "font-medium") { row.person.name } }
       td_cell(hide_below_sm: true) { row.issue.first_seen_on.strftime("%-d %b %Y") }
       td_cell { row.issue.last_seen_on.strftime("%-d %b %Y") }
+    end
+  end
+
+  def held_leavings_section
+    return if @held_leavings.empty?
+
+    div(id: "held-leavings") do
+      render Components::Kit::SectionHeading.new(
+        "Leaving dates held",
+        subtitle: "The HRIS gives these people a leaving date before their latest return, so the Org Graph keeps " \
+                  "a later one. Their retention period counts from the Org Graph's date. Each row clears once the " \
+                  "HRIS's date no longer falls before the return."
+      )
+
+      render Components::Kit::Card.new(variant: :flush) do |card|
+        card.body do
+          div(class: "overflow-x-auto") do
+            table(class: "min-w-full text-sm") do
+              thead(class: "bg-subtle") do
+                tr do
+                  th_cell("Person")
+                  th_cell("HRIS date")
+                  th_cell("Org Graph date")
+                  th_cell("First seen", hide_below_sm: true)
+                  th_cell("Last seen", hide_below_sm: true)
+                end
+              end
+              tbody(class: "divide-y divide-default") do
+                @held_leavings.each { |row| held_leaving_row(row) }
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  def held_leaving_row(row)
+    issue = row.issue
+    tr(data: { held_leaving: issue.person_id }) do
+      td_cell { span(class: "font-medium") { row.person.name } }
+      td_cell { issue.hris_left_on.strftime("%-d %b %Y") }
+      td_cell { issue.held_left_on.strftime("%-d %b %Y") }
+      td_cell(hide_below_sm: true) { issue.first_seen_on.strftime("%-d %b %Y") }
+      td_cell(hide_below_sm: true) { issue.last_seen_on.strftime("%-d %b %Y") }
     end
   end
 

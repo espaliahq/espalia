@@ -31,6 +31,12 @@ class OrgFactPeriod < ApplicationRecord
   # The rows the Org Graph believes now.
   scope :current, -> { where(superseded_at: nil) }
 
+  # A person's periods away after leaving.
+  scope :left, lambda {
+    where(subject_type: OrgGraph::Projections::History::PERSON, fact: "employment_status")
+      .where("org_fact_periods.value ->> 'employment_status' = 'left'")
+  }
+
   # The rows the Org Graph believed at the end of a day in the tenant's time zone then, or now.
   #
   # @param date [Date, nil] nil for what the Org Graph believes now

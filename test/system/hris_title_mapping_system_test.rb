@@ -15,7 +15,7 @@ class HrisTitleMappingSystemTest < ApplicationSystemTestCase
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
     context "at #{viewport}" do
       setup do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(@admin_user)
         visit tenant_integration_path("hris")
         assert_text "Unmapped titles"
@@ -50,7 +50,7 @@ class HrisTitleMappingSystemTest < ApplicationSystemTestCase
 
   context "at desktop" do
     setup do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit tenant_integration_path("hris")
       assert_text "Role Mappings"

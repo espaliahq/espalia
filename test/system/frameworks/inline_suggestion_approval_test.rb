@@ -55,7 +55,7 @@ class Frameworks::InlineSuggestionApprovalTest < ApplicationSystemTestCase
         "A sharper capability description", @collaborator.id.to_s, mode: :suggesting)
     end
 
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
   end
 
   def suggestion(id = @sugg_id)
@@ -234,7 +234,7 @@ class Frameworks::InlineSuggestionApprovalTest < ApplicationSystemTestCase
     end
 
     should "approve an expectation edit from the cell kebab at the mobile viewport" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       exp_sugg_id = suggest_expectation_edit
       visit edit_framework_path(@framework_id)
       wait_for_stimulus "matrix"
@@ -309,7 +309,7 @@ class Frameworks::InlineSuggestionApprovalTest < ApplicationSystemTestCase
     end
 
     should "approve an illustration edit from its kebab at the mobile viewport" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       ill_sugg_id = suggest_illustration_edit
       visit edit_framework_path(@framework_id)
       wait_for_stimulus "matrix"

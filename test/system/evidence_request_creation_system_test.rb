@@ -7,7 +7,7 @@ require "application_system_test_case"
 # see the request land on the evidence hub.
 class EvidenceRequestCreationSystemTest < ApplicationSystemTestCase
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
 
     @tenant = FactoryBot.create(:tenant)
     @manager_user = FactoryBot.create(:user, password: "password123")
@@ -259,7 +259,7 @@ class EvidenceRequestCreationSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "mobile", MOBILE_SIZE ] ].each do |label, size|
     should "show Request beside Add without a hover on #{label}" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       visit assessment_path(@report_assignment, capability: @cap_stable, level_ordinal: 2)
       assert_selector "button[data-request-evidence-assignment-id-param]", text: "Request", visible: true
       assert_selector "button[data-evidence-modal-mode-param='new']", text: "Add", visible: true

@@ -47,7 +47,7 @@ class Frameworks::LazyExpandedRowSystemTest < ApplicationSystemTestCase
   end
 
   context "edit mode on desktop" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "ship the expanded row as a placeholder with no illustration content" do
       visit edit_framework_path(@framework_id)
@@ -126,7 +126,7 @@ class Frameworks::LazyExpandedRowSystemTest < ApplicationSystemTestCase
   # it is the mode a narrow viewport can actually operate: edit mode's side
   # panes leave no room for the matrix there (issue #384).
   context "view mode on mobile" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "ship a placeholder and load the illustrations on expand" do
       visit framework_path(@framework_id)

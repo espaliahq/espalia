@@ -28,6 +28,7 @@ class Tenant::OrgGraphsController < ApplicationController
         cookie: cookies[Views::Tenant::OrgGraph::ShowView.sidebar_cookie(current_user)], default: true
       ),
       confirmations: OrgGraphPolicy::Confirmations.for_cards(policy(:org_graph), overview),
+      retired_roots:,
       **comparison_slots(unit_id:)
     )
   end
@@ -47,8 +48,14 @@ class Tenant::OrgGraphsController < ApplicationController
 
   private
 
+  # A unit still retired after a change back reopens its own activity.
   def activity_path
     page = activity_page_param
+    unit_id = plain_param(:unit)
+    if unit_id && OrgUnit.find_by(id: unit_id)&.retired?
+      return tenant_org_retired_unit_path(unit_id, activity_page: (page if page.to_i <= OrgGraph::ActivityFeed::MAX_PAGE), **comparison_params)
+    end
+
     tenant_org_graph_path(unit: plain_param(:unit), activity: plain_param(:activity),
                           activity_page: (page if page.to_i <= OrgGraph::ActivityFeed::MAX_PAGE), **comparison_params)
   end
@@ -66,7 +73,8 @@ class Tenant::OrgGraphsController < ApplicationController
     raise ActionController::BadRequest, "activity_page must be at most #{OrgGraph::ActivityFeed::MAX_PAGE}" if page > OrgGraph::ActivityFeed::MAX_PAGE
 
     feed = OrgGraph::ActivityFeed.new(unit: (overview.selected unless organisation), actor: pundit_user, page:)
-    Views::Tenant::OrgGraph::ActivitySidebar.new(feed:, open_unit: overview.selected, organisation: allowed)
+    retired_units = organisation ? [] : OrgGraph::RetiredUnits.new(policy(:org_graph)).beneath(overview.selected)
+    Views::Tenant::OrgGraph::ActivitySidebar.new(feed:, open_unit: overview.selected, organisation: allowed, retired_units:)
   end
 
   # @return [Array<Tenant>]

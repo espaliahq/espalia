@@ -23,7 +23,8 @@ class OrgGraph::UnitsOverview
 
   # @param selected_unit_id [String, nil] the unit to open; the first root
   #   unit when nil or not a live unit
-  def initialize(selected_unit_id: nil)
+  # @param fallback [Boolean] false to open no unit rather than the first root
+  def initialize(selected_unit_id: nil, fallback: true)
     one_snapshot do
       @levels = OrgTaxonomyLevel.top_structure.to_a
       @structures = OrgTaxonomyLevel.where.not(structure_unit_id: nil).order(:position).group_by(&:structure_unit_id)
@@ -35,6 +36,7 @@ class OrgGraph::UnitsOverview
     @children = @units.values.group_by { |unit| @units.key?(unit.parent_id) ? unit.parent_id : nil }
                       .transform_values { |units| units.sort_by(&:name) }
     @selected_unit_id = selected_unit_id
+    @fallback = fallback
   end
 
   # @return [Boolean]
@@ -61,7 +63,7 @@ class OrgGraph::UnitsOverview
 
   # @return [OrgUnit, nil]
   def selected
-    @units[@selected_unit_id] || roots.first
+    @units[@selected_unit_id] || (roots.first if @fallback)
   end
 
   # @param unit [OrgUnit]

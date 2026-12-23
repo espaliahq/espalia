@@ -23,7 +23,7 @@ class Tenant::FeedbackExportSystemTest < ApplicationSystemTestCase
   end
 
   should "reach the export from the sidebar and pick a cycle on desktop" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit tenant_root_path
     assert_text "Tenant administration"
 
@@ -44,7 +44,7 @@ class Tenant::FeedbackExportSystemTest < ApplicationSystemTestCase
   end
 
   should "show the picker in the tenant admin layout on mobile" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     visit new_tenant_feedback_export_path
 
     assert_text "Download Q3 2026"

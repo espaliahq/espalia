@@ -2,7 +2,7 @@
 
 Use this to hand a tenant's `people.job_title`, `manager_id` and `status` to the Org Graph person streams (story 1.4). Afterwards `OrgGraph::Projections::PeopleColumns` is the only writer of those three columns, so the row always agrees with the stream. The HRIS sync refuses to run for a tenant until it is cut over, as it writes those columns only through the streams. Readers of `people` see no change.
 
-The other columns stay with the sync. Name, email and external id are identifiers and never go in an event. `department` waits for a level mirrored from an HRIS field (6.7). `level_id` and `role_id` are the framework mapping, which E9 moves. Nothing reads or writes `hris_level_ordinal` any more: a person's level is their Org Graph level fact.
+The other columns stay with the sync. Name, email and external id are identifiers and never go in an event. `department` waits for a level mirrored from an HRIS field (6.7). `level_id` and `role_id` are the framework mapping, which E9 moves. The `hris_level_ordinal` column is dropped: a person's level is their Org Graph level fact.
 
 ## Before you start
 
@@ -27,10 +27,16 @@ The deploy that ships this projection needs `REBUILD_ON_DEPLOY=org_graph/people_
    It prints counts and person ids, never names or emails:
    - **recorded from their row**: people with no stream yet, such as someone added by hand or on first sign-in. A person with an HRIS external id is recorded as that provider's, and anyone else as Espalia's.
    - **leavers dated by**: how many inactive people took their leaving date from each source, best first. *hris termination date* is the termination date in the HiBob record the row last stored. *row updated* is the day the row last changed, used when that was before the cut-over day; any later write to the row moves it, so it can fall after the person truly left. *first recorded* is the cut-over date, for a leaver with no other evidence. Retention counts from this date, so a large *first recorded* count means those leavers are kept longer than the tenant's period says.
-   - **could not be recorded**: each id with its reason. Any entry here stops the cut-over.
+   - **could not be recorded**: each id with the class of the error that stopped it. Any entry here stops the cut-over.
    - **differs from the stream**: for each column, the people whose row disagrees with what their stream rebuilds. Any entry here stops the cut-over too.
 
-2. If there are differences, look up the ids in a console. The usual one is `manager_id`: a row the old sync wrote can keep a manager HiBob dropped, while the stream records the loss. If the stream is right, accept it in step 3. If the row is right, record the correction in the stream first (see *If it goes wrong* in [org-graph-first-sync.md](org-graph-first-sync.md)), then dry-run again.
+2. To read the full error for an id that could not be recorded, ask for it in a console. It records that one person as the cut-over does and rolls the record back, so it keeps nothing:
+
+   ```ruby
+   OrgGraph::PeopleCutover.new(Tenant.find("<tenant id>")).failure_for("<person id>")&.full_message
+   ```
+
+   If there are differences, look up the ids in a console. The usual one is `manager_id`: a row the old sync wrote can keep a manager HiBob dropped, while the stream records the loss. If the stream is right, accept it in step 3. If the row is right, record the correction in the stream first (see *If it goes wrong* in [org-graph-first-sync.md](org-graph-first-sync.md)), then dry-run again.
 
 3. Apply it:
 
@@ -44,7 +50,7 @@ The deploy that ships this projection needs `REBUILD_ON_DEPLOY=org_graph/people_
 
 ## When the first HRIS sync refuses
 
-A tenant's first sync runs both cut-overs, in one short transaction, before it writes anyone. Everyone added by hand or on first sign-in is recorded as Espalia's, and the sync then adopts those HiBob holds by email. When either cut-over refuses, both roll back, the sync writes nothing, and the job logs `[HrisSyncJob] Sync refused for tenant <id>`, with the reason in counts and column names. The HRIS page tells the tenant's admins the first sync wrote nothing and links here. The tenant is still never synced, so each scheduled sync refuses the same way until you act.
+A tenant's first sync runs both cut-overs, in one short transaction, before it writes anyone. Everyone added by hand or on first sign-in is recorded as Espalia's, and the sync then adopts those HiBob holds by email. When either cut-over refuses, both roll back, the sync writes nothing, and the job logs `[HrisSyncJob] Sync refused for tenant <id>` with this runbook to follow and, while error messages are logged, the reason in counts, column names, kinds of change and, when the changes are not the ones confirmed, a 12-character digest of them. It never names a person or gives their email or id. The dry-run in step 1 lists the ids behind it. The HRIS page tells the tenant's admins the first sync wrote nothing and links here. The tenant is still never synced, so each scheduled sync refuses the same way until you act.
 
 1. Dry-run the people cut-over, as in step 1 above, and read the ids it lists.
 

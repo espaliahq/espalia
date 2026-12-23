@@ -44,7 +44,7 @@ class PlanCostSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     context "on a #{label}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "show the scenario's cost in the table, and on its map with each unit's share and the seats left out" do
         sign_in_as(@planner.user)

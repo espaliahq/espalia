@@ -1,0 +1,297 @@
+# frozen_string_literal: true
+
+# An admin's word that one held HRIS sync may mark its people as left
+# ({Hris::BaseAdapter::ABSENCE_BRAKE}). It binds to the hold the admin saw:
+# its row, provider, counts and a keyed digest of the people counted, so the
+# same counts with one person swapped don't match.
+#
+# The next sync that reaches the brake settles it. If the row, provider, people
+# and leaving counts match ({#answers_run?}), the run records an attempt and
+# lets its leavings through, and the confirmation is applied only once the
+# run's last pass succeeds; a run that fails partway
+# leaves it pending, with the attempt on the row. Anything else settles it:
+# voided when no run set out to apply it, attempted when one did and didn't
+# finish, so some or all of its leavings may have been written. A voided row
+# says why ({VOID_REASONS}): the app voids one only as its hold changes or
+# clears, and an operator's console sweep marks its own. Rows are kept:
+# they answer who let leavings through, and which run wrote them.
+# Forgetting a person erases nothing here: confirmed_by_user_id stays, and a
+# reader names a confirmer with no membership left {Person::FORMER_MEMBER},
+# and a member with no person {AN_ADMIN}.
+# A platform admin with no membership here keeps their id too, and reads as
+# {PLATFORM_ADMIN}, so the tenant never sees a name or address it doesn't hold.
+#
+class HrisLeavingsConfirmation < ApplicationRecord
+  acts_as_tenant :tenant
+
+  belongs_to :tenant
+
+  OUTCOMES = %w[pending applied attempted voided].freeze
+  # Null on a row voided before reasons were recorded.
+  VOID_REASONS = %w[hold_changed operator].freeze
+  PLATFORM_ADMIN = "A platform admin"
+  AN_ADMIN = "An admin"
+
+  # Raised when a row is settled under another tenant than its own.
+  class WrongTenant < StandardError; end
+
+  validates :hold_id, :provider, :counts, :people_digest, :hold_first_seen_on,
+            :confirmed_by_user_id, :confirmed_at, presence: true
+  validates :outcome, inclusion: { in: OUTCOMES }
+  validates :void_reason, inclusion: { in: VOID_REASONS }, allow_nil: true
+
+  scope :pending, -> { where(outcome: "pending") }
+
+  OUTCOMES.each { |name| define_method(:"#{name}?") { outcome == name } }
+
+  # Whether a run finished letting it through but couldn't write every leaving.
+  #
+  # @return [Boolean]
+  def fell_short? = attempted? && settled_correlation_id.present?
+
+  # Whether this confirmation is of exactly that hold: the same row, provider,
+  # counts and people.
+  #
+  # @return [Boolean]
+  def answers?(hold_id:, provider:, counts:, people_digest:)
+    self.hold_id == hold_id && self.provider == provider &&
+      self.class.held_counts(self.counts) == self.class.held_counts(counts) && self.people_digest == people_digest
+  end
+
+  # Whether a run may apply this confirmation: the same row, provider, people
+  # and leaving counts. The employed total isn't compared, as a returner the
+  # held run wrote raises it. Leaving it out can't widen what is let through:
+  # a run lets through only the people its own lists still show leaving, among
+  # those confirmed, and the people digest pins who they are.
+  #
+  # @return [Boolean]
+  def answers_run?(hold_id:, provider:, counts:, people_digest:)
+    self.hold_id == hold_id && self.provider == provider && self.people_digest == people_digest &&
+      self.class.leaving_counts(self.counts) == self.class.leaving_counts(counts)
+  end
+
+  # @param hold [HrisSyncIssue]
+  # @return [Boolean]
+  def answers_hold?(hold)
+    answers?(hold_id: hold.id, provider: hold.provider, counts: hold.counts, people_digest: hold.held_people_digest)
+  end
+
+  # A keyed digest of the people a hold counts. It names no one, and needs no
+  # credential beyond the app's own key, so the brake never waits on one.
+  #
+  # @param tenant [Tenant]
+  # @param provider [String]
+  # @param person_ids [Array<String>]
+  # @return [String]
+  def self.people_digest(tenant, provider, person_ids)
+    key = Rails.application.key_generator.generate_key("hris-leavings-held")
+    OpenSSL::HMAC.hexdigest("SHA256", key, [ tenant.id, provider, *person_ids.map(&:to_s).sort ].join("\0"))
+  end
+
+  # The pending confirmation, if it answers the hold a run reads ({#answers_run?}).
+  # Any other pending one is settled by {.void_pending!}, keeping what the run read.
+  # It locks the row it reads, so call it inside the transaction that records
+  # the run's attempt: a confirmation can't be voided between the two.
+  #
+  # @param hold_id [String] the leavings_held row the run sees
+  # @param provider [String]
+  # @param counts [Hash{String => Integer}] the run's {HrisSyncIssue::HELD_COUNTS}
+  # @param people_digest [String]
+  # @return [HrisLeavingsConfirmation, nil]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.take_for(hold_id:, provider:, counts:, people_digest:)
+    pending = self.pending.where(tenant: Tenant.current!).lock.first or return
+    return pending if pending.answers_run?(hold_id:, provider:, counts:, people_digest:)
+
+    void_pending!(counts: held_counts(counts))
+    nil
+  end
+
+  # Records a confirmation of the hold, or returns the pending one that already
+  # answers it. Any other pending one is settled by {.void_pending!}. Call it
+  # inside the transaction that locked the hold.
+  #
+  # @param hold [HrisSyncIssue] the leavings_held row the admin read
+  # @param user_id [String] the confirmer's
+  # @param as_platform_admin [Boolean] whether they confirm with no membership here
+  # @return [Array(HrisLeavingsConfirmation, Boolean)] the confirmation, and whether it is new
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.confirm!(hold, user_id:, as_platform_admin: false)
+    pending = self.pending.where(tenant: Tenant.current!).lock.first
+    return [ pending, false ] if pending&.answers_hold?(hold)
+
+    void_pending! if pending
+    [ create!(hold_id: hold.id, provider: hold.provider, counts: held_counts(hold.counts), people_digest: hold.held_people_digest,
+              hold_first_seen_on: hold.first_seen_on, confirmed_by_user_id: user_id,
+              confirmed_as_platform_admin: as_platform_admin, confirmed_at: Time.current), true ]
+  end
+
+  # The four {HrisSyncIssue::HELD_COUNTS}, string-keyed: all a confirmation
+  # compares, so a key either side carries besides them never voids one.
+  #
+  # @param counts [Hash]
+  # @return [Hash{String => Integer}]
+  def self.held_counts(counts) = counts.to_h.stringify_keys.slice(*HrisSyncIssue::HELD_COUNTS)
+
+  # The held counts but the employed total: what a run compares ({#answers_run?}).
+  #
+  # @param counts [Hash]
+  # @return [Hash{String => Integer}]
+  def self.leaving_counts(counts) = held_counts(counts).except("employed")
+
+  # Settles the pending confirmation, if any, that no run will apply: attempted
+  # when a run set out to apply it, voided when none did, as its hold changed
+  # or cleared.
+  #
+  # @param counts [Hash, nil] what the run that settled it read
+  # @return [void]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.void_pending!(counts: nil)
+    tenant = Tenant.current!
+    now = Time.current
+    outcome = Arel.sql("CASE WHEN jsonb_array_length(attempts) > 0 THEN 'attempted' ELSE 'voided' END")
+    void_reason = Arel.sql("CASE WHEN jsonb_array_length(attempts) > 0 THEN NULL ELSE 'hold_changed' END")
+    pending.where(tenant:).update_all(outcome:, void_reason:, settled_at: now, settled_counts: counts, updated_at: now)
+  end
+
+  # The current tenant's pending confirmation.
+  #
+  # @return [HrisLeavingsConfirmation, nil]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.pending_one = pending.find_by(tenant: Tenant.current!)
+
+  # The current tenant's pending confirmation, only when it answers this hold
+  # as it reads now.
+  #
+  # @param hold [HrisSyncIssue, nil] the leavings_held row
+  # @return [HrisLeavingsConfirmation, nil]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.pending_for(hold)
+    pending_one&.then { it if hold && it.answers_hold?(hold) }
+  end
+
+  # The current tenant's latest confirmation that is no longer pending.
+  #
+  # @return [HrisLeavingsConfirmation, nil]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.last_settled
+    where(tenant: Tenant.current!).where.not(outcome: "pending").order(settled_at: :desc, id: :desc).first
+  end
+
+  # Who gave it, as a reader names them. A platform admin with no membership
+  # is {PLATFORM_ADMIN}; a current member with no person is {AN_ADMIN}; a
+  # confirmer with no membership left here, or one forgotten, is
+  # {Person::FORMER_MEMBER}. All keep their id.
+  #
+  # @return [Hash{Symbol => String}] id and name
+  # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
+  def confirmed_by
+    ensure_current_tenant!
+    return { id: confirmed_by_user_id, name: PLATFORM_ADMIN } if confirmed_as_platform_admin
+
+    membership = TenantUser.find_by(tenant_id:, user_id: confirmed_by_user_id, forgotten_at: nil)
+    { id: confirmed_by_user_id, name: confirmer_name(membership) }
+  end
+
+  # Records, before any leaving is written, the run that sets out to apply it.
+  # It commits on its own, so leavings a failing run wrote stay attributable.
+  #
+  # @param correlation_id [String]
+  # @return [Boolean] whether it recorded the attempt; false once the confirmation is settled
+  # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
+  def record_attempt!(correlation_id:)
+    ensure_current_tenant!
+    attempt = { "correlation_id" => correlation_id, "at" => Time.current.iso8601(6) }
+    recorded = self.class.pending.where(id:)
+                   .update_all([ "attempts = attempts || ?::jsonb, updated_at = ?", [ attempt ].to_json, Time.current ]) == 1
+    reload
+    recorded
+  end
+
+  # Writes onto a run's own attempt entry the counts it wrote, when the row was
+  # voided while the run was writing. A retried job keeps its correlation id, so
+  # a run can hold several entries; the counts cover all of them and go on its
+  # latest. It changes neither the outcome nor any settled field, and writes
+  # nothing once that entry holds counts, or when the row or the attempt is gone.
+  #
+  # @param correlation_id [String] the run's
+  # @param counts [Hash{String => Integer}] what the run wrote
+  # @return [Boolean] whether it wrote them
+  # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
+  def record_written!(correlation_id:, counts:)
+    ensure_current_tenant!
+    latest = <<~SQL.squish
+      (SELECT max(i) FROM jsonb_array_elements(attempts) WITH ORDINALITY AS entries(a, i)
+        WHERE a->>'correlation_id' = :correlation_id)
+    SQL
+    entry = <<~SQL.squish
+      attempts = (SELECT jsonb_agg(CASE WHEN i = #{latest}
+                                        THEN a || jsonb_build_object('written', CAST(:counts AS jsonb)) ELSE a END ORDER BY i)
+                    FROM jsonb_array_elements(attempts) WITH ORDINALITY AS entries(a, i)),
+      updated_at = :now
+    SQL
+    unwritten = "#{latest} IS NOT NULL AND attempts -> (#{latest} - 1)::int -> 'written' IS NULL"
+    self.class.where(id:).where(unwritten, correlation_id:)
+        .update_all([ entry, { correlation_id:, counts: counts.to_json, now: Time.current } ]) == 1
+  end
+
+  # Marks it applied once its run has written every leaving, and clears the
+  # hold. A confirmation settled meanwhile stays as it was settled.
+  #
+  # @param correlation_id [String] the run's
+  # @param counts [Hash{String => Integer}] what the run let through
+  # @return [Boolean] whether it was applied
+  # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
+  def apply!(correlation_id:, counts:)
+    ensure_current_tenant!
+    transaction do
+      lock_hold
+      lock!
+      next false unless pending?
+
+      update!(outcome: "applied", settled_at: Time.current, settled_counts: counts, settled_correlation_id: correlation_id)
+      HrisSyncIssue.clear_leavings_held
+      true
+    end
+  end
+
+  # Marks it attempted when its run wrote fewer leavings than it let through,
+  # with the counts it wrote. The hold stays for the next sync to weigh again,
+  # and can't be confirmed until then ({HrisSyncIssue#shortfall_of}).
+  #
+  # @param correlation_id [String] the run's
+  # @param counts [Hash{String => Integer}] what the run wrote
+  # @return [Boolean] whether it was settled
+  # @raise [ActsAsTenant::Errors::NoTenantSet, WrongTenant]
+  def fall_short!(correlation_id:, counts:)
+    ensure_current_tenant!
+    transaction do
+      hold = lock_hold
+      lock!
+      next false unless pending?
+
+      update!(outcome: "attempted", settled_at: Time.current, settled_counts: counts, settled_correlation_id: correlation_id)
+      hold&.stand_shortfall!(id)
+      true
+    end
+  end
+
+  private
+
+  def confirmer_name(membership)
+    return Person::FORMER_MEMBER unless membership
+
+    person = membership.person
+    return AN_ADMIN unless person
+
+    person.forgotten? ? Person::FORMER_MEMBER : person.name
+  end
+
+  # The hold first, then this row: the order a confirming admin takes them in,
+  # so a confirmation and the sync settling one never wait on each other.
+  def lock_hold = HrisSyncIssue.where(tenant_id:, kind: "leavings_held", id: hold_id).lock.first
+
+  def ensure_current_tenant!
+    raise WrongTenant, "confirmation #{id} belongs to another tenant" unless tenant_id == Tenant.current!.id
+  end
+end

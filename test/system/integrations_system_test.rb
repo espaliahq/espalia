@@ -32,7 +32,7 @@ class IntegrationsSystemTest < ApplicationSystemTestCase
       )
     end
 
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
   end
 
   context "as a tenant admin" do
@@ -164,7 +164,7 @@ class IntegrationsSystemTest < ApplicationSystemTestCase
   end
 
   context "mobile viewport" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "expose Admin link via the mobile sidebar for admins" do
       sign_in @admin_user

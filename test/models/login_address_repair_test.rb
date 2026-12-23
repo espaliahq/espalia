@@ -66,6 +66,30 @@ class LoginAddressRepairTest < ActiveSupport::TestCase
     end
   end
 
+  context "a cleared admin who had left, whose old address a leaver holds" do
+    setup do
+      create(:user, email: "renamed@example.com")
+      @person.update_columns(status: "inactive")
+      in_tenant do
+        create(:person, tenant: @tenant, email: "first@example.com", status: "inactive")
+        @other_admin.update!(person: create(:person, tenant: @tenant, email: @other_admin.user.email))
+        member = create(:user)
+        create(:tenant_user, tenant: @tenant, user: member, person: create(:person, tenant: @tenant, email: member.email))
+        HrisSyncIssue.check_no_admin
+      end
+    end
+
+    should "tell the admin left in charge nothing again, as their sole charge never lapsed" do
+      told = -> { Noticed::Event.where(type: "SoleAdminNotifier").flat_map { it.notifications.map(&:recipient) } }
+      assert_equal [ @other_admin.user ], told.call
+
+      assert_equal [ :cleared ], repair.map(&:outcome)
+
+      assert_equal [ @other_admin.user ], told.call
+      assert in_tenant { HrisSyncIssue.exists?(kind: "one_admin", user_id: @other_admin.user_id) }
+    end
+  end
+
   should "count, on a dry run, the grants a clear would leave on the membership it unlinks, and change nothing" do
     create(:user, email: "renamed@example.com")
     @membership.update_columns(org_graph_editor: true)
@@ -83,6 +107,21 @@ class LoginAddressRepairTest < ActiveSupport::TestCase
     create(:tenant_user, tenant: elsewhere, user: create(:user), role: :admin)
 
     assert_equal({ admin: 2 }, LoginAddressRepair.new.call.sole.stranded)
+  end
+
+  should "count alike, dry and written, the grants a clear ends where a leaver holds the old address and the ones it leaves" do
+    create(:user, email: "renamed@example.com")
+    in_tenant { create(:person, tenant: @tenant, email: "first@example.com", status: "inactive") }
+    elsewhere = create(:tenant)
+    create(:tenant_user, tenant: elsewhere, user: @account, role: :admin, person: nil)
+    create(:tenant_user, tenant: elsewhere, user: create(:user), role: :admin)
+
+    dry = LoginAddressRepair.new.call.sole
+    written = LoginAddressRepair.new(write: true).call([ @account.id ]).sole
+
+    assert_equal [ :cleared, { admin: 1 }, { admin: 1 } ], [ dry.outcome, dry.stranded, dry.ending ]
+    assert_equal [ dry.outcome, dry.stranded, dry.ending ], [ written.outcome, written.stranded, written.ending ]
+    assert_not_nil TenantUser.unscoped.find(@membership.id).forgotten_at
   end
 
   should "report a login that fails by id and its error's class, and settle the rest" do

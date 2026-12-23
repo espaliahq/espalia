@@ -13,7 +13,7 @@ class EvidencePlacementSuggestionsSystemTest < ApplicationSystemTestCase
   MOBILE_SIZE = [ 375, 812 ].freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     build_placement_fixture
     @item = record_peer_feedback
     proposals = [
@@ -70,7 +70,7 @@ class EvidencePlacementSuggestionsSystemTest < ApplicationSystemTestCase
   end
 
   should "accept and dismiss suggestions in place, on mobile, without sideways scroll" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     open_hub
     assert page.evaluate_script("document.documentElement.scrollWidth <= window.innerWidth"),
       "the suggestion rows must fit a phone"
@@ -80,7 +80,7 @@ class EvidencePlacementSuggestionsSystemTest < ApplicationSystemTestCase
 
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |name, size|
     should "show a dismissal and its reason in the assessment's activity, on #{name}" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       open_hub
       accept_and_dismiss
 
@@ -96,7 +96,7 @@ class EvidencePlacementSuggestionsSystemTest < ApplicationSystemTestCase
 
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |name, size|
     should "show the author the suggestion they dismissed, with their reason, and no one else, on #{name}" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       open_hub(as: @jordan_user)
       accept_and_dismiss
 
@@ -121,7 +121,7 @@ class EvidencePlacementSuggestionsSystemTest < ApplicationSystemTestCase
 
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |name, size|
     should "mark a forgotten author as a former member and keep their feedback decidable, on #{name}" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       ActsAsTenant.with_tenant(@tenant) do
         @jordan.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
       end
@@ -137,7 +137,7 @@ class EvidencePlacementSuggestionsSystemTest < ApplicationSystemTestCase
 
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |name, size|
     should "show a decision model's suggestion as its confidence alone, on #{name}" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       ActsAsTenant.with_tenant(@tenant) do
         @collaboration_suggestion.update!(rationale: nil, confidence: 0.57)
       end
@@ -157,7 +157,7 @@ class EvidencePlacementSuggestionsSystemTest < ApplicationSystemTestCase
 
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |name, size|
     should "let the assessee accept a suggestion on their own note to self, on #{name}" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       self_item = record_self_feedback
       self_suggestion = ActsAsTenant.with_tenant(@tenant) do
         create(:evidence_placement_suggestion, tenant: @tenant, item: self_item,
@@ -187,7 +187,7 @@ class EvidencePlacementSuggestionsSystemTest < ApplicationSystemTestCase
 
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |name, size|
     should "show every note's suggestions in the notes to self and accept one in place, on #{name}" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       items = (1..7).map do |n|
         item = travel_to(n.hours.ago) { record_self_feedback(content: "Self example #{n}: led the rollout review.") }
         ActsAsTenant.with_tenant(@tenant) do

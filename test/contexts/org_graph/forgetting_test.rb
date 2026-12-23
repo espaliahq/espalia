@@ -31,7 +31,7 @@ class OrgGraph::ForgettingTest < ActiveSupport::TestCase
     person = create(:person, tenant: @tenant, hris_source: "hibob", external_id:, name: "Pat Example #{external_id}")
     handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
     handler.sync_person(person.id, **PROVENANCE, employment_status: "employed")
-    handler.sync_person(person.id, **PROVENANCE, employment_status: "left", left_on:)
+    handler.sync_person(person.id, provider: "hibob", effective_on: left_on, employment_status: "left", left_on:)
     person
   end
 
@@ -55,6 +55,28 @@ class OrgGraph::ForgettingTest < ActiveSupport::TestCase
     structure = EventStreamNaming.org_structure_stream
     assert_equal [ [ structure, true ], [ :tenant_row, "SHARE" ] ], taken.first(2)
     assert_operator taken.index([ EventStreamNaming.person_stream(@leaver.id), false ]), :>, taken.index([ :tenant_row, "SHARE" ])
+  end
+
+  should "keep the address of a login refused elsewhere by a leaver holding it, taking no lock there" do
+    login = create(:tenant_user, tenant: @tenant, person: @leaver, user: create(:user, email: @leaver.email)).user
+    other = create(:tenant)
+    refused = ActsAsTenant.with_tenant(other) do
+      create(:person, tenant: other, email: @leaver.email, status: "inactive")
+      create(:tenant_user, tenant: other, user: login, person: nil)
+    end
+    stream = "hashtextextended('#{EventStreamNaming.account_grants_stream(tenant: other)}'"
+    locked_there = false
+    spy = ->(*, payload) { locked_there ||= payload[:sql].include?(stream) }
+
+    ActiveSupport::Notifications.subscribed(spy, "sql.active_record") do
+      forgetting.forget(@leaver.id, requested_by: @admin, before_due: true)
+    end
+
+    assert @leaver.reload.forgotten?
+    assert_equal refused.user_id, login.id
+    assert_equal login.email, login.reload.email
+    assert_nil refused.reload.forgotten_at
+    assert_not locked_there
   end
 
   context "#forget_due" do
@@ -95,6 +117,16 @@ class OrgGraph::ForgettingTest < ActiveSupport::TestCase
       assert_equal({ reason: "retention", retention_years: 7, requested_by_id: nil },
         last_event(@leaver).data.slice(:reason, :retention_years, :requested_by_id))
       assert OrgLeaver.where(person_id: @leaver.id).none?
+    end
+
+    should "leave no held leaving date naming the person" do
+      HrisSyncIssue.record_leaving_date_held(person_id: @leaver.id, provider: "hibob", hris_left_on: Date.new(2026, 8, 15),
+                                             held_left_on: Date.new(2026, 10, 1), today: Date.new(2026, 11, 1))
+
+      forgetting.forget_due(on: TODAY)
+
+      assert HrisSyncIssue.unscoped.where(kind: "leaving_date_held").where(person_id: @leaver.id).none?
+      assert_empty HrisSyncIssue.unscoped.where(kind: "leaving_date_held").where(tenant: @tenant)
     end
 
     should "take only the leavers whose period has ended" do
@@ -462,6 +494,32 @@ class OrgGraph::ForgettingTest < ActiveSupport::TestCase
         forgetting.forget(employed.id, requested_by: @admin, before_due: true, on: TODAY)
       end
       assert_not employed.reload.forgotten?
+    end
+  end
+
+  context "on the tenant's day" do
+    should "not forget, nor list, a leaver who falls due tomorrow where the tenant works" do
+      @tenant.update!(time_zone: "America/Los_Angeles")
+      tomorrow = leaver("hb-2", left_on: "2026-12-10")
+
+      travel_to Time.utc(2033, 12, 10, 4) do
+        assert_not_includes forgetting.dry_run.person_ids, tomorrow.id
+        assert_not_includes forgetting.forget_due.person_ids, tomorrow.id
+      end
+
+      assert_not tomorrow.reload.forgotten?
+    end
+
+    should "forget a leaver who falls due today where the tenant works, though the server's day is behind" do
+      @tenant.update!(time_zone: "Pacific/Auckland")
+      today = leaver("hb-2", left_on: "2026-12-10")
+
+      travel_to Time.utc(2033, 12, 9, 11, 30) do
+        assert_includes forgetting.dry_run.person_ids, today.id
+        assert_includes forgetting.forget_due.person_ids, today.id
+      end
+
+      assert today.reload.forgotten?
     end
   end
 end

@@ -9,7 +9,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
   MOBILE_SIZE  = [ 375, 812 ].freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
 
     @tenant = FactoryBot.create(:tenant)
     @user = FactoryBot.create(:user, password: "password123")
@@ -135,7 +135,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
           @framework_id, @level2_id, title: "Distinguished Fellow of the Extraordinarily Long Level Title"
         )
       end
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessments_path
       assert_text "Distinguished Fellow"
 
@@ -207,7 +207,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
       end
 
       [ DESKTOP_SIZE, MOBILE_SIZE ].each do |size|
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         visit assessment_path(@assignment)
         assert_selector "#scoring-panel"
 
@@ -360,7 +360,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
     # fresh assessment wore Blocked beside "Not rated" on every card.
     [ [ "desktop", DESKTOP_SIZE ], [ "mobile", MOBILE_SIZE ] ].each do |label, size|
       should "show Not rated, never Blocked, until a rating says so (#{label})" do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         visit assessment_path(@assignment)
         assert_selector "#scoring-panel"
         assert_selector "turbo-frame#assessment-matrix[complete]", visible: :all
@@ -734,7 +734,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
     end
 
     should "swap the clicked card on a phone too" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessment_path(@assignment)
       assert_selector "#scoring-panel"
       # The page's inline matrix is replaced once the frame's own load lands.
@@ -926,7 +926,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
   context "scroll stability on comments" do
     [ [ "desktop", DESKTOP_SIZE ], [ "mobile", MOBILE_SIZE ] ].each do |label, size|
       should "keep the thread where it was, and Discuss open above it, when a comment is posted at #{label}" do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         prepare_comment_scroll
         page.execute_script(<<~JS)
           document.querySelector("#{comment_thread} button[aria-label='Add a comment']").click()
@@ -945,7 +945,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
       end
 
       should "keep the thread where it was, and Discuss open above it, through a reply, an edit and a delete at #{label}" do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         comment_id = seed_comment("First thoughts")
         prepare_comment_scroll
 
@@ -981,7 +981,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
       end
 
       should "focus the viewer's own new comment, not one someone else posted meanwhile, at #{label}" do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         colleague = ActsAsTenant.with_tenant(@tenant) { FactoryBot.create(:person, tenant: @tenant, name: "Sam Colleague") }
         theirs_id = seed_comment("Posted while you typed", author: colleague)
         prepare_comment_scroll
@@ -1006,7 +1006,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
       # submit, and after a stream render Turbo re-focuses whatever had focus
       # if its id survives, scrolling to it.
       should "move focus to a reply, without scrolling, while another comment row has focus at #{label}" do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         focused_id = seed_comment("Off-screen comment")
         seed_comment((1..60).map { |n| "Paragraph #{n}." }.join("\n\n"))
         answered_id = seed_comment("Answer this one")
@@ -1124,7 +1124,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
 
     [ [ "desktop", DESKTOP_SIZE ], [ "mobile", MOBILE_SIZE ] ].each do |label, size|
       should "give every control at least a 24px target on #{label}" do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         visit assessment_path(@assignment)
         assert_text "How is this calculated?"
         assert_selector "summary", text: "Discuss"
@@ -1139,7 +1139,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
 
   context "responsive layout" do
     should "hide the activity sidebar on narrow viewports" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessment_path(@assignment)
 
       # Open the sidebar — on narrow viewports it should overlay rather
@@ -1170,7 +1170,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
                        "intentional decisions that support our mission and the people we serve."
         )
       end
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessment_path(@assignment)
       assert_text "the people we serve."
 
@@ -1195,7 +1195,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
     [ [ "320px", [ 320, 812 ] ], [ "mobile", MOBILE_SIZE ] ].each do |label, size|
       should "not scroll the page sideways at #{label}" do
         rate_to_unlock_hero(frequency: "occasional")
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         visit assessment_path(@assignment)
         assert_selector "#rating-#{@cap1_stable}-2", text: "Most of the time"
 
@@ -1208,7 +1208,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
     # which needs the narrower main column the open activity pane leaves.
     [ [ "desktop", DESKTOP_SIZE ], [ "mobile", MOBILE_SIZE ] ].each do |label, size|
       should "give every tap to the control under it at #{label}" do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         visit assessment_path(@assignment)
         assert_text "Synthesises information from multiple sources"
         assert_selector "button[data-activity-pane-target='toggle']"
@@ -1249,7 +1249,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
         handler.publish_version(@framework_id, "many-levels")
       end
 
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessment_path(@assignment)
 
       viewport_width = page.evaluate_script("window.innerWidth")
@@ -1631,7 +1631,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
     # #480: the dashed outline was the only signal; people thought they were done.
     [ [ "desktop", DESKTOP_SIZE ], [ "mobile", MOBILE_SIZE ] ].each do |label, size|
       should "say To confirm on the card and pill, and confirm with Keep (#{label})" do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         visit assessment_path(@assignment, capability: @cap1_stable)
 
         assert_selector "#capability-name-#{@cap1_stable}", text: "To confirm"
@@ -1655,7 +1655,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
 
     [ [ "desktop", DESKTOP_SIZE ], [ "mobile", MOBILE_SIZE ] ].each do |label, size|
       should "confirm a category's carried ratings from its review page (#{label})" do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         visit assessment_path(@assignment, capability: @cap1_stable)
         assert_selector "#category-indicators-#{@cat_id}", text: "Confirm 1 carried"
 
@@ -1669,7 +1669,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
     end
 
     should "render the carried treatment and confirm on mobile" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessment_path(@assignment, capability: @cap1_stable)
 
       assert_selector "#rating-#{@cap1_stable}-2 [data-carried='true']"
@@ -1787,7 +1787,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
 
   context "cell focus" do
     setup do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
     end
 
     should "not reload the matrix frame when the rater clicks their own rating button" do
@@ -1881,7 +1881,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
     # differently at 375px.
     [ [ "desktop", DESKTOP_SIZE ], [ "mobile", MOBILE_SIZE ] ].each do |name, size|
       should "read Not yet on every surface (#{name})" do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         visit assessment_path(@assignment)
         assert_selector "turbo-frame#assessment-matrix[complete]", visible: :all
 
@@ -1921,7 +1921,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
           FrameworkState::CapabilityCategory.find_by!(category_id: @cat_id)
             .update!(description: LONG_DESCRIPTION)
         end
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         visit assessment_path(@assignment)
         assert_selector "turbo-frame#assessment-matrix[complete]", visible: :all
         assert_text "Strength in one technical area"
@@ -1972,7 +1972,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
     [ [ "desktop", DESKTOP_SIZE ], [ "mobile", MOBILE_SIZE ] ].each do |name, size|
       should "open the calculation drawer on the viewer's own numbers (#{name})" do
         rate_to_unlock_hero(frequency: "consistent")
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         visit assessment_path(@assignment)
         assert_selector "#scoring-panel"
 
@@ -2022,7 +2022,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
 
     should "update an open drawer, keeping its focus and scroll, when someone else's rating arrives" do
       rate_to_unlock_hero(frequency: "some")
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessment_path(@assignment)
       assert_selector "turbo-frame#assessment-scoring[complete]", visible: :all
       assert_selector "turbo-cable-stream-source[connected]", visible: :all
@@ -2083,7 +2083,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
 
   context "responsive behaviour" do
     should "show scoring panel as hero card on desktop" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit assessment_path(@assignment)
 
       # Hero summary card should be visible on desktop
@@ -2091,7 +2091,7 @@ class AssessmentsSystemTest < ApplicationSystemTestCase
     end
 
     should "show header elements on mobile with long names" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessment_path(@assignment)
 
       # Header H1 + shortcode chip + status pill must wrap without pushing content off-screen

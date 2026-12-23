@@ -26,7 +26,7 @@ class Slack::CommandsController < ActionController::Base
     Slack::Feedback.open_modal(identity, trigger_id: params[:trigger_id], initial_content: rest)
     head :ok
   rescue Slack::Errors::Error => e
-    Rails.logger.warn("[slack] command failed: #{e.class}: #{e.message}")
+    Rails.logger.warn("[slack] command failed: #{e.log_label}")
     ephemeral("#{Tenant.current_product_name} couldn't open the form just now. Please try again.")
   end
 

@@ -46,10 +46,19 @@ class ProjectionVersion < ApplicationRecord
   # after a reconnect: the guard it stood for was lost while its block ran.
   class LockLost < StandardError; end
 
+  # Reported when a connection goes back to the pool while a hold or a
+  # transaction runs on it. It keeps its locks, so the hold keeps them too.
+  class CheckedInMidHold < StandardError; end
+
   # The session-level locks a connection holds through {.take_session_locks},
-  # and whether it is to be thrown away once it holds none. It lives on the
-  # connection, so it goes with it.
-  SessionLocks = Struct.new(:held, :doomed)
+  # whether it is to be thrown away once it holds none, and how many holds
+  # run on it ({.holding}). It lives on the connection, so it goes with it.
+  # A connection can change threads mid-hold, so two threads can change it.
+  SessionLocks = Struct.new(:held, :doomed, :running, :mutex) do
+    # @yieldparam locks [SessionLocks]
+    # @return [Object] the block's value
+    def change(&) = mutex.synchronize { yield self }
+  end
 
   # How long an operation keeps trying for a projection's lock, and the
   # longest pause between tries.
@@ -75,12 +84,12 @@ class ProjectionVersion < ApplicationRecord
   # @return [Object] the block's value
   # @raise [LockUnavailable] when the lock stays held for {.rebuild_wait}
   def self.with_operation_lock(name, tenant: nil)
-    key = lock_key(name)
-    acquire_exclusive!(key, name:, tenant:)
-    acquired = true
-    yield
-  ensure
-    release_session_locks([ key ], shared: false) if acquired
+    holding(shared: false) do |held|
+      key = lock_key(name)
+      acquire_exclusive!(key, name:, tenant:)
+      held << key
+      yield
+    end
   end
 
   # {.with_operation_lock} on several projections at once, taken in name
@@ -133,15 +142,15 @@ class ProjectionVersion < ApplicationRecord
   # @return [Object] the block's value
   # @raise [Rebuilding] when a rebuild holds the stream or its tenant
   def self.writing_stream(stream, what:)
-    keys = [ tenant_streams_lock_key(stream[TENANT_PREFIX]), stream_lock_key(stream) ]
-    session = !in_real_transaction?
-    taken = session ? take_session_locks(*keys, wait: false) : take_xact_locks(keys)
-    held = keys.zip(taken).filter_map { |key, ok| key if ok && session }
-    raise Rebuilding, "#{what} is being rebuilt; try again in a minute." unless taken.all?
+    holding(until_transaction_ends: true) do |held|
+      keys = [ tenant_streams_lock_key(stream[TENANT_PREFIX]), stream_lock_key(stream) ]
+      session = !in_real_transaction?
+      taken = session ? take_session_locks(*keys, wait: false) : take_xact_locks(keys)
+      held.concat(keys.zip(taken).filter_map { |key, ok| key if ok && session })
+      raise Rebuilding, "#{what} is being rebuilt; try again in a minute." unless taken.all?
 
-    yield
-  ensure
-    release_when_transaction_ends(held) if held&.any?
+      yield
+    end
   end
 
   # Holds every stream's rebuild lock of a tenant exclusively while the block
@@ -154,14 +163,14 @@ class ProjectionVersion < ApplicationRecord
   # @return [Object] the block's value
   # @raise [LockUnavailable] when writes hold it throughout
   def self.with_tenant_streams_locked(tenant)
-    key = tenant_streams_lock_key(EventStreamNaming.org_structure_stream(tenant:)[TENANT_PREFIX])
-    try_until(rebuild_wait, REBUILD_BACKOFF_CAP) { take_session_locks(key, shared: false, wait: false).first } or
-      raise LockUnavailable, "Could not lock tenant #{tenant.id}'s streams within #{rebuild_wait.inspect}: " \
-                             "writes to them kept running. Nothing was reset or stamped. Run it again."
-    acquired = true
-    yield
-  ensure
-    release_session_locks([ key ], shared: false) if acquired
+    holding(shared: false) do |held|
+      key = tenant_streams_lock_key(EventStreamNaming.org_structure_stream(tenant:)[TENANT_PREFIX])
+      try_until(rebuild_wait, REBUILD_BACKOFF_CAP) { take_session_locks(key, shared: false, wait: false).first } or
+        raise LockUnavailable, "Could not lock tenant #{tenant.id}'s streams within #{rebuild_wait.inspect}: " \
+                               "writes to them kept running. Nothing was reset or stamped. Run it again."
+      held << key
+      yield
+    end
   end
 
   # Takes a stream's rebuild lock exclusively until the current transaction
@@ -229,16 +238,15 @@ class ProjectionVersion < ApplicationRecord
   def self.unless_rebuilding(*names, message: nil, &)
     return unless_rebuilding_until_commit(names, message, &) if in_real_transaction?
 
-    held = []
-    names.each do |name|
-      key = lock_key(name)
-      raise Rebuilding, message unless take_session_locks(key, wait: false).first
+    holding(until_transaction_ends: true) do |held|
+      names.each do |name|
+        key = lock_key(name)
+        raise Rebuilding, message unless take_session_locks(key, wait: false).first
 
-      held << key
+        held << key
+      end
+      yield
     end
-    yield
-  ensure
-    release_when_transaction_ends(held) if held
   end
 
   # Postgres frees a transaction's own locks when it ends, which no failing
@@ -261,12 +269,13 @@ class ProjectionVersion < ApplicationRecord
 
   # Under a test's own transaction, or none, the locks go when the outermost
   # transaction a write can join ends, or at once.
-  def self.release_when_transaction_ends(keys)
-    transaction = connection.current_transaction
-    return release_session_locks(keys) unless transaction.joinable?
+  def self.release_when_transaction_ends(keys, adapter: nil)
+    adapter ||= connection
+    transaction = adapter.current_transaction
+    return release_session_locks(keys, adapter:) unless transaction.joinable?
 
-    transaction.after_commit { release_session_locks(keys) }
-    transaction.after_rollback { release_session_locks(keys) }
+    transaction.after_commit { release_session_locks(keys, adapter:) }
+    transaction.after_rollback { release_session_locks(keys, adapter:) }
   rescue ActiveRecord::ConnectionNotEstablished => e
     Rails.error.report(e, handled: true, context: { projection_lock: keys })
   end
@@ -277,6 +286,45 @@ class ProjectionVersion < ApplicationRecord
     uncached { connection.select_rows(sql).first }
   end
   private_class_method :take_xact_locks
+
+  # Runs a block that holds session-level locks, counting it as running on
+  # the connection until its locks are let go, so a connection going back to
+  # the pool mid-hold keeps them (see {.let_go_at_checkin}). The block adds
+  # each key it takes to the array it is given; they are let go on the
+  # connection the hold started on, as it ends or as the transaction a write
+  # can join ends.
+  #
+  # @param shared [Boolean]
+  # @param until_transaction_ends [Boolean]
+  # @yieldparam held [Array<Integer>]
+  # @return [Object] the block's value
+  def self.holding(shared: true, until_transaction_ends: false)
+    adapter = connection
+    locks = session_locks(adapter)
+    counted = false
+    # An interrupt waits until the count and its mark agree; the block and the release stay interruptible.
+    Thread.handle_interrupt(Object => :never) do
+      locks.change do
+        it.running += 1
+        counted = true
+      end
+    end
+    held = []
+    yield held
+  ensure
+    begin
+      if held&.any?
+        if until_transaction_ends
+          release_when_transaction_ends(held, adapter:)
+        else
+          release_session_locks(held, shared:, adapter:)
+        end
+      end
+    ensure
+      # Lowered only after the release, so a checkin between the two finds a hold, not a leak.
+      Thread.handle_interrupt(Object => :never) { locks.change { it.running -= 1 } if counted }
+    end
+  end
 
   # Takes session-level advisory locks, counting each one taken on the
   # connection. Every session-level lock the app takes goes through here, so
@@ -294,7 +342,7 @@ class ProjectionVersion < ApplicationRecord
       taken = true if wait
       next false unless taken
 
-      session_locks.held += 1
+      session_locks.change { it.held += 1 }
       granted << key
       true
     end
@@ -314,9 +362,10 @@ class ProjectionVersion < ApplicationRecord
 
   # Lets go of session-level locks taken through {.take_session_locks}. Each
   # is let go, or goes with its connection, and an outer guard is never let go
-  # while its block runs. That holds for a thread that keeps its connection
-  # until the release; one that has lost it leaves the count and the mark on
-  # a connection this code no longer sees.
+  # while its block runs. A hold lets go on the connection it started on.
+  # Without one the thread's own connection is used, and a thread that has
+  # lost it leaves the count and the mark on a connection this code no
+  # longer sees.
   #
   # A failed statement aborts the transaction around it, and an aborted
   # transaction runs nothing more, an unlock included, until it ends. A
@@ -333,30 +382,34 @@ class ProjectionVersion < ApplicationRecord
   #
   # @param keys [Array<Integer>]
   # @param shared [Boolean]
+  # @param adapter [ActiveRecord::ConnectionAdapters::AbstractAdapter, nil]
+  #   the connection the locks were taken on; the thread's own when nil
   # @return [void]
-  def self.release_session_locks(keys, shared: true, again: true)
+  def self.release_session_locks(keys, shared: true, again: true, adapter: nil)
     function = "pg_advisory_unlock#{'_shared' if shared}"
     keys.each_with_index do |key, index|
-      released = advisory(function, key)
-      count_released(1)
+      adapter ||= connection
+      released = advisory(function, key, adapter:)
+      count_released(1, adapter:)
       report_lost(function, key) unless released
     rescue ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished => e
-      return unless retry_or_give_up(e, keys.drop(index), shared:, again:)
+      return unless retry_or_give_up(e, keys.drop(index), shared:, again:, adapter:)
 
       break
     end
-    settle
+    settle(adapter:)
   end
 
   # A thread with no connection left fails again at each look at one, so
   # that unlock failure is reported once and nothing more is tried.
-  def self.retry_or_give_up(error, remaining, shared:, again:)
-    if again && connection.transaction_open?
-      transaction = connection.current_transaction
-      transaction.after_commit { release_session_locks(remaining, shared:, again: false) }
-      transaction.after_rollback { release_session_locks(remaining, shared:, again: false) }
+  def self.retry_or_give_up(error, remaining, shared:, again:, adapter:)
+    adapter ||= connection
+    if again && adapter.transaction_open?
+      transaction = adapter.current_transaction
+      transaction.after_commit { release_session_locks(remaining, shared:, again: false, adapter:) }
+      transaction.after_rollback { release_session_locks(remaining, shared:, again: false, adapter:) }
     else
-      give_up(error, remaining.size)
+      give_up(error, remaining.size, adapter:)
     end
     true
   rescue ActiveRecord::ConnectionNotEstablished
@@ -365,9 +418,10 @@ class ProjectionVersion < ApplicationRecord
   end
   private_class_method :retry_or_give_up
 
-  def self.session_locks
-    connection.instance_variable_get(:@projection_session_locks) ||
-      connection.instance_variable_set(:@projection_session_locks, SessionLocks.new(0, false))
+  # The only reader and writer of a connection's lock count.
+  def self.session_locks(adapter = connection)
+    adapter.instance_variable_get(:@projection_session_locks) ||
+      adapter.instance_variable_set(:@projection_session_locks, SessionLocks.new(0, false, 0, Mutex.new))
   end
   private_class_method :session_locks
 
@@ -378,30 +432,62 @@ class ProjectionVersion < ApplicationRecord
   private_class_method :report_lost
 
   # Never below none: a reconnect loses locks the count still holds.
-  def self.count_released(count)
-    locks = session_locks
-    locks.held = [ locks.held - count, 0 ].max
+  def self.count_released(count, adapter:)
+    session_locks(adapter).change { it.held = [ it.held - count, 0 ].max }
   end
   private_class_method :count_released
 
   # Locks a connection still holds after their unlock failed go with it. Its
   # outermost transaction ending settles it, as nothing else may be let go
   # on it later.
-  def self.give_up(error, count)
+  def self.give_up(error, count, adapter:)
     Rails.error.report(error, handled: true, context: { projection_lock: "goes with its connection" })
-    count_released(count)
-    session_locks.doomed = true
-    outermost = connection.transaction_manager.instance_variable_get(:@stack).first
-    outermost&.after_commit { settle }
-    outermost&.after_rollback { settle }
+    count_released(count, adapter:)
+    session_locks(adapter).change { it.doomed = true }
+    outermost = adapter.transaction_manager.instance_variable_get(:@stack).first
+    outermost&.after_commit { settle(adapter:) }
+    outermost&.after_rollback { settle(adapter:) }
   end
   private_class_method :give_up
 
-  def self.settle
-    locks = session_locks
-    return unless locks.doomed && locks.held.zero? && !connection.transaction_open?
+  # A connection goes back to the pool holding no session lock. The retry
+  # and the disposal above wait on a transaction's commit callbacks, and a
+  # callback that raises before theirs skips both, so a connection that
+  # still counts a lock, or is marked, is closed here, and its locks with it.
+  # It reconnects at its next query. One checked in while a hold or a
+  # transaction still runs on it keeps its locks, and is reported.
+  #
+  # @param adapter [ActiveRecord::ConnectionAdapters::AbstractAdapter]
+  # @return [void]
+  def self.let_go_at_checkin(adapter)
+    locks = session_locks(adapter)
+    locked, running = locks.change { [ it.doomed || it.held.positive?, it.running.positive? ] }
+    # Another thread can take it from the pool while the hold runs: #934.
+    return report_checked_in_mid_hold(adapter, "a hold") if running
+    return unless locked
+    # Closing it would roll back work its caller will go on to commit.
+    return report_checked_in_mid_hold(adapter, "a transaction") if adapter.transaction_open?
 
-    connection.throw_away!
+    adapter.disconnect!
+    locks.change do
+      it.held = 0
+      it.doomed = false
+    end
+  rescue StandardError => e
+    Rails.error.report(e, handled: true, context: { projection_lock: "goes with its connection" })
+  end
+
+  def self.report_checked_in_mid_hold(adapter, what)
+    error = CheckedInMidHold.new("a connection went back to the pool while #{what} was running on it")
+    Rails.error.report(error, handled: true, context: { projection_lock: "checked in mid-hold", connection: adapter.object_id })
+  end
+  private_class_method :report_checked_in_mid_hold
+
+  def self.settle(adapter:)
+    adapter ||= connection
+    return unless session_locks(adapter).change { it.doomed && it.held.zero? } && !adapter.transaction_open?
+
+    adapter.throw_away!
   rescue StandardError => e
     Rails.error.report(e, handled: true, context: { projection_lock: "goes with its connection" })
   end
@@ -409,8 +495,8 @@ class ProjectionVersion < ApplicationRecord
 
   # Uncached: the query cache would answer a repeated lock or unlock without
   # running it.
-  def self.advisory(function, key)
-    uncached { connection.select_value(sanitize_sql_array([ "SELECT #{function}(?)", key ])) }
+  def self.advisory(function, key, adapter: connection)
+    adapter.uncached { adapter.select_value("SELECT #{function}(#{Integer(key)})") }
   end
   private_class_method :advisory
 

@@ -391,7 +391,8 @@ POST /mcp (Bearer)
 DCR is throttled to 30/hr/IP by `config/initializers/rack_attack.rb`
 (prod only — disabled in dev/test to avoid surprising contributors).
 Stale DCR-registered clients are auto-pruned daily by
-`Mcp::PruneStaleClientsJob` (anything 30+ days without token activity).
+`Mcp::PruneStaleClientsJob` (anything 30+ days without a token or an
+approval; an approval still waiting keeps its client).
 
 ### 8. Auth context flow
 
@@ -597,8 +598,14 @@ Every fresh CLI install creates an `oauth_applications` row via DCR.
 Without `Mcp::PruneStaleClientsJob`, the table grows unbounded over
 time. The prune job is scoped to **DCR-registered apps only**
 (`dynamically_registered_at IS NOT NULL`); admin-registered apps are
-never auto-deleted. When adding fields or behaviours to `oauth_applications`,
-think about whether they should also affect the stale-DCR query.
+never auto-deleted. It deletes the rows that reference each stale app
+before the app itself; a table that adds a foreign key to
+`oauth_applications` goes in its `DEPENDENTS`, or its test fails. It
+deletes a batch of clients per transaction, so a failed batch rolls back
+alone; the other batches still run, then the job fails. Inside each batch it locks the clients and selects them again, and
+deletes only those still stale. When adding fields or behaviours to
+`oauth_applications`, think about whether they should also affect the
+stale-DCR query.
 
 ### 13. A `Hash`/`Array` param needs a published shape AND defensive content validation
 

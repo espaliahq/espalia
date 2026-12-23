@@ -317,7 +317,7 @@ Follow standard Rails conventions - avoid unnecessary abstractions:
 
 - 2 spaces for indentation, snake_case for variables/methods
 - Use `class Module::ClassName` instead of nested module/class definitions
-- Add YARD documentation to all public methods and classes
+- Add YARD documentation to all public methods and classes. A migration is documented by its class comment; `change`, `up` and `down` need no YARD.
 - Use `frozen_string_literal: true` magic comment
 
 ```ruby

@@ -261,11 +261,11 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       end
 
       should "return to the org graph with the reason when the change can't be changed back" do
-        refuse = ->(**) { raise Operations::Base::ParameterError, "Unit Created can't be changed back" }
+        refuse = ->(**) { raise Operations::Base::ParameterError, "Creating Platform can't be changed back" }
         Operations::OrgGraph::ChangeBack.stub(:call, refuse) { post change_back_tenant_org_graph_path, params: @params }
 
         assert_redirected_to tenant_org_graph_path
-        assert_equal "Unit Created can't be changed back", flash[:alert]
+        assert_equal "Creating Platform can't be changed back", flash[:alert]
       end
 
       should "return to the org graph with the reason when the inverse change is refused" do
@@ -284,7 +284,7 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       post change_back_tenant_org_graph_path, params: { entry_id: created.id, unit: org[:platform] }
 
       assert_redirected_to tenant_org_graph_path(unit: org[:platform])
-      assert_equal "Unit Created can't be changed back", flash[:alert]
+      assert_equal "Creating Platform can't be changed back", flash[:alert]
     end
 
     should "show the organisation's activity in the sidebar of a tenant with no units yet" do

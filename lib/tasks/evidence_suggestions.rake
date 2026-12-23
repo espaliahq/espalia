@@ -13,7 +13,7 @@ namespace :evidence do
             per_minute: ENV.fetch("PER_MINUTE", Evidence::SelfFeedbackBackfill::DEFAULT_PER_MINUTE)
           )
         rescue ArgumentError => e
-          abort e.message
+          abort ErrorReportLog.describe(e)
         end
       backfill.candidates.each { |tenant, ids| puts "  #{tenant.slug}: #{ids.size}" }
       skipped = backfill.skipped_tenants.map(&:slug)
@@ -42,7 +42,7 @@ namespace :evidence do
           begin
             EvidenceSuggestionsEval.model_for(slug: args[:tenant].presence || ENV["TENANT"], model: ENV["MODEL"])
           rescue ArgumentError => e
-            abort e.message
+            abort ErrorReportLog.describe(e)
           end
         end
 

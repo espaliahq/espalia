@@ -40,7 +40,8 @@ class Slack::ClientTest < ActiveSupport::TestCase
   context "error mapping" do
     should "raise AuthenticationError on a token problem" do
       @stubs.post("/api/conversations.open") { [ 200, {}, { "ok" => false, "error" => "invalid_auth" } ] }
-      assert_raises(Slack::Errors::AuthenticationError) { @client.open_dm("U123") }
+      error = assert_raises(Slack::Errors::AuthenticationError) { @client.open_dm("U123") }
+      assert_equal "invalid_auth", error.code
     end
 
     should "raise ApiError on any other failure" do

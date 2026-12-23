@@ -35,6 +35,14 @@ class AccountsSettleAddressesTaskTest < ActiveSupport::TestCase
     assert @membership.team_planner?
   end
 
+  should "say which grants end with the memberships a leaver holding the old address refuses" do
+    ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: "first@example.com", status: "inactive") }
+
+    assert_includes run_task, "cleared #{@account.id}: Would end the memberships a leaver holding its old address refuses, which held: admin 1, team_planner 1."
+    assert_includes run_task("WRITE" => "1"), "cleared #{@account.id}: Ended the memberships a leaver holding its old address refuses, which held: admin 1, team_planner 1."
+    assert_not_nil TenantUser.unscoped.find(@membership.id).forgotten_at
+  end
+
   should "print every login's id and outcome, a followed one and one with no grants left included" do
     followed = create(:user, email: "moving@example.com")
     unlinked = create(:user, email: "kept@example.com")

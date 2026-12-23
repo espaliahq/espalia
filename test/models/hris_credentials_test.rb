@@ -85,9 +85,45 @@ class HrisCredentialsTest < ActiveSupport::TestCase
       assert_equal Time.zone.parse("2026-11-01 10:00"), config.last_synced_at
     end
 
+    should "void a pending leavings confirmation, and clear the hold, when a save changes the account" do
+      [ { api_token: "tok-new" }, { service_user_id: "svc-new" } ].each do |change|
+        tenant = create(:tenant, :with_hibob_config)
+        confirmation = hold_confirmed(tenant)
+
+        tenant.update_hris!(**change)
+
+        assert_equal "voided", confirmation.reload.outcome, change.keys.inspect
+        ActsAsTenant.with_tenant(tenant) { assert_nil HrisSyncIssue.leavings_held, change.keys.inspect }
+      end
+    end
+
+    should "keep a pending leavings confirmation, and the hold, when a save leaves the account as it was" do
+      tenant = create(:tenant, :with_hibob_config)
+      confirmation = hold_confirmed(tenant)
+      secrets = tenant.hris_secrets
+
+      tenant.update_hris!(settings: { provider: "hibob", sync_enabled: true }, service_user_id: secrets.service_user_id,
+                          api_token: secrets.api_token, webhook_secret: "hook-new")
+      tenant.update_hris!(service_user_id: "", api_token: "")
+
+      assert confirmation.reload.pending?
+      ActsAsTenant.with_tenant(tenant) { assert HrisSyncIssue.leavings_held }
+    end
+
     should "refuse an unknown provider" do
       assert_raises(ActiveRecord::RecordInvalid) { @tenant.update_hris!(settings: { provider: "workday" }) }
       assert_nil @tenant.reload.hris_config.provider
+    end
+  end
+
+  private
+
+  def hold_confirmed(tenant)
+    ActsAsTenant.with_tenant(tenant) do
+      hold = HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 7, inactive: 0, employed: 40,
+                                                today: Date.current, people_digest: "a" * 64)
+      create(:hris_leavings_confirmation, hold_id: hold.id, counts: hold.counts.slice(*HrisSyncIssue::HELD_COUNTS),
+                                          people_digest: hold.held_people_digest)
     end
   end
 end

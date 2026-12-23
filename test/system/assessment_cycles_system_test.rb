@@ -43,7 +43,7 @@ class AssessmentCyclesSystemTest < ApplicationSystemTestCase
       )
     end
 
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
   end
 
   context "end-to-end cycle lifecycle" do
@@ -202,7 +202,7 @@ class AssessmentCyclesSystemTest < ApplicationSystemTestCase
     end
 
     should "show concluded and withdrawn participants distinctly on mobile" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in @admin_user
       visit assessment_cycle_path(@cycle)
       assert_text "Participants"

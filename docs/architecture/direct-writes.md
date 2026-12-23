@@ -105,7 +105,7 @@ Each section names the writers the run saw and recommends one of two things: **k
 | `oauth_applications` | `Mcp::ClientRegistrationsController#create`; `Mcp::PruneStaleClientsJob` |
 | `oauth_access_grants` | `Oauth::AuthorizationsController#create`; `Mcp::PruneStaleClientsJob` |
 | `oauth_access_tokens` | Doorkeeper; `Settings::ConnectedClientsController#destroy`; `Mcp::PruneStaleClientsJob` |
-| `mcp_pending_approvals` | `Mcp::RequestHandler#defer_to_in_app_approval`; `Mcp::ApprovalsController#approve` and `#reject` |
+| `mcp_pending_approvals` | `Mcp::RequestHandler#defer_to_in_app_approval`; `Mcp::ApprovalsController#approve` and `#reject`; `Mcp::PruneStaleClientsJob` |
 
 **Keep all six.** Devise and Doorkeeper manage them, and their history is login telemetry, not a domain decision. An approved MCP call already runs through an Operation, whose events carry the provenance. `users.global_admin` is the one column with audit weight. It stays plain state, and each change leaves a row in `global_admin_changes` ([#551](https://github.com/espaliahq/espalia/issues/551); see [domain-models.md](domain-models.md#global-admin-audit)).
 
@@ -162,7 +162,7 @@ Each section names the writers the run saw and recommends one of two things: **k
 
 | Table | Writers |
 |---|---|
-| `hris_sync_issues` | `HrisSyncIssue.replace_in_structure`; `Hris::LevelHandover#hand_back!` |
+| `hris_sync_issues` | `HrisSyncIssue.replace_in_structure`; `HrisSyncIssue.replace_refused_fields`; `Hris::LevelHandover#hand_back!` |
 | `hris_unit_parent_proposals` | `Hris::LevelMirror#reparent`, `#forget_unread_parents`, `#forget_parent_readings`, `#forget_every_parent_reading`; one `destroy!` with no recorded write (*unreached*, line 327) |
 
 **Keep.** Each sync rebuilds them from what the HRIS reports; they are a to-do list, not a record. What an admin does about an issue already goes through Org Graph commands.

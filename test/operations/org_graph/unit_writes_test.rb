@@ -545,7 +545,7 @@ class Operations::OrgGraph::UnitWritesTest < ActiveSupport::TestCase
       error = assert_raises(RuntimeError) do
         call(Operations::OrgGraph::AddMember, unit_id: @org[:engineering], person_id: @org[:cyril].id)
       end
-      assert_match(/hibob supplies this unit/, error.message)
+      assert_match(/HiBob supplies this unit/, error.message)
     end
   end
 end

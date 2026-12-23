@@ -6,12 +6,14 @@ require_relative "../../support/hris_mapping_fixtures"
 class Operations::Integrations::HrisFieldPreviewTest < ActiveSupport::TestCase
   include HrisMappingFixtures
 
-  TEAM = Hris::Field.new(id: "work.customColumns.column_team", name: "Team", kind: :list)
+  TEAM = Hris::Field.new(id: "work.customColumns.column_team", name: "Team", kind: :list, category: "work", field_type: "list")
 
   FakeAdapter = Struct.new(:values, :fields) do
     include Hris::FieldRows
 
     def provider_name = "hibob"
+    include Hris::SelectableField
+
     def catalogue_id(field_id) = field_id
     def field_catalogue = fields
     def read_field(_field_id, kind:, alongside: nil) = values

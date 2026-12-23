@@ -110,6 +110,19 @@ class IntegrationsPolicyTest < ActiveSupport::TestCase
       assert policy.disconnect_feedback_exchange?
       assert policy.hand_over_hris_level?
     end
+
+    should "let them confirm held leavings with no membership, as the account stands now" do
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_nil IntegrationsPolicy.hris_leavings_confirmer(@ctx).tenant_user
+
+        User.where(id: @user.id).update_all(global_admin: false)
+        assert_nil IntegrationsPolicy.hris_leavings_confirmer(@ctx)
+
+        User.where(id: @user.id).update_all(global_admin: true)
+        User.find(@user.id).destroy!
+        assert_nil IntegrationsPolicy.hris_leavings_confirmer(@ctx)
+      end
+    end
   end
 
   context "with no tenant membership" do

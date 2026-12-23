@@ -39,7 +39,8 @@ class Integrations::HrisFieldPreview
   end
 
   # @return [Level, Fact]
-  # @raise [UnknownField] when the catalogue holds no such field
+  # @raise [UnknownField] when the catalogue holds no such field, or a level or
+  #   fact may not read it; raised before any value is read
   def call
     field = catalogue_field
     values = ActsAsTenant.with_tenant(tenant) { adapter.read_field_rows(field.id, kind: field.kind, alongside:) }
@@ -56,8 +57,9 @@ class Integrations::HrisFieldPreview
   end
 
   def catalogue_field
-    id = adapter.catalogue_id(field_id)
-    adapter.field_catalogue.find { it.id == id } or raise UnknownField, "The HRIS has no field #{field_id}"
+    adapter.selectable_field!(field_id)
+  rescue Hris::FieldRefused => e
+    raise UnknownField, e.message
   end
 
   def level(field, values)

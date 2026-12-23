@@ -38,7 +38,7 @@ class PlanMapMovesSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     context "on a #{label}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "move a person to another unit in the scenario shown, with Move…" do
         open_move("Ada Quill")
@@ -192,7 +192,7 @@ class PlanMapMovesSystemTest < ApplicationSystemTestCase
   end
 
   should "open the move dialog on the unit a person is dropped on" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit map_plan_path(@plan_id, scenario: @q1)
     wait_for_stimulus "map-move"
     drag("[data-map-person='#{@cy.id}']", "[data-map-unit='#{@growth}']")
@@ -207,7 +207,7 @@ class PlanMapMovesSystemTest < ApplicationSystemTestCase
   end
 
   should "open the move dialog on the position a person is dropped on" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit map_plan_path(@plan_id, scenario: @q1)
     wait_for_stimulus "map-move"
     drag("[data-map-person='#{@cy.id}']", "[data-map-position='#{@position}']")
@@ -223,7 +223,7 @@ class PlanMapMovesSystemTest < ApplicationSystemTestCase
   should "let someone in a position drop on its own unit to hold a place there instead" do
     call(Operations::TeamPlanning::SetAssignment, @planner, plan_id: @plan_id, scenario_id: @q1, person_id: @cy.id,
                                                             placements: [ { position_id: @position, allocation: 1 } ])
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit map_plan_path(@plan_id, scenario: @q1)
     within(position) { assert_text "Cy Loose · 100%" }
     wait_for_stimulus "map-move"
@@ -241,7 +241,7 @@ class PlanMapMovesSystemTest < ApplicationSystemTestCase
   should "open no dialog when someone is dropped on the position they hold" do
     call(Operations::TeamPlanning::SetAssignment, @planner, plan_id: @plan_id, scenario_id: @q1, person_id: @cy.id,
                                                             placements: [ { position_id: @position, allocation: 1 } ])
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit map_plan_path(@plan_id, scenario: @q1)
     within(position) { assert_text "Cy Loose · 100%" }
     wait_for_stimulus "map-move"
@@ -251,7 +251,7 @@ class PlanMapMovesSystemTest < ApplicationSystemTestCase
   end
 
   should "open the position dialog on the unit a position is dropped on" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit map_plan_path(@plan_id, scenario: @q1)
     wait_for_stimulus "map-move"
     drag("[data-map-position='#{@position}']", "[data-map-unit='#{@growth}']")

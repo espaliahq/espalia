@@ -142,6 +142,18 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
       assert_predicate token.reload, :revoked?
     end
 
+    should "end the token on the sync's date when the provider dates the leaving later" do
+      employ
+      token = token_for(@account)
+
+      sync_person("left", left_on: "2026-11-20")
+
+      assert_predicate token.reload, :revoked?
+      assert_equal "inactive", @person.reload.status
+      leaving = in_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id)).last }
+      assert_equal [ OrgGraph::Events::PersonLeft, PROVENANCE[:effective_on] ], [ leaving.class, leaving.data[:effective_on] ]
+    end
+
     should "end the token of a person first recorded as already gone" do
       token = token_for(@account)
 
@@ -376,7 +388,7 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
     adapter = Hris::Hibob::Adapter.new(@tenant)
     client = Minitest::Mock.new
     client.expect(:search_people, employees, show_inactive: true)
-    adapter.instance_variable_set(:@client, client)
+    hand_in(adapter, client)
     in_tenant { adapter.sync_people }
   end
 end

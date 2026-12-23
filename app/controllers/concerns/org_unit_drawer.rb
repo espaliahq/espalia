@@ -70,6 +70,7 @@ module OrgUnitDrawer
       viewer: OrgGraphPolicy::Viewer.new(policy(:org_graph)),
       tenants: ActsAsTenant.without_tenant { current_user.tenants.to_a },
       drawer: yield(overview, OrgGraphPolicy::UnitRights.new(policy(:org_graph), @unit, overview)),
+      retired_roots:,
       **comparison_slots(unit_id: @unit.id)
     )
   end

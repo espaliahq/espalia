@@ -37,7 +37,7 @@ class PlanSplitSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     context "on a #{label}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "let an editor choose the agreed changes, see what one needs, and split them off" do
         sign_in_as(@planner.user)

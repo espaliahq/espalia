@@ -3,10 +3,12 @@
 require "test_helper"
 require_relative "../../support/rebuild_lock"
 require_relative "../../support/advisory_lock_spy"
+require_relative "../../support/no_side_effects"
 
 class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
   include RebuildLock
   include AdvisoryLockSpy
+  include NoSideEffects
 
   HIBOB = { provider: "hibob", effective_on: "2026-02-01" }.freeze
 
@@ -102,6 +104,15 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
   context "with a manager the HRIS no longer names" do
     setup { as_tenant { @people.change_manager(@ada.id, nil, **HIBOB) } }
 
+    should "read one person for the console without issuing anything or keeping any write" do
+      events = Rails.configuration.event_store.read.count
+
+      assert_nil assert_no_side_effects { @cutover.failure_for(@ada.id) }
+
+      assert_equal events, Rails.configuration.event_store.read.count
+      assert_equal({ clear_manager: [ @ada.id ] }, @cutover.run(apply: false).changes)
+    end
+
     should "list the clear and keep nothing until the operator confirms it" do
       report = @cutover.run(apply: true)
 
@@ -187,6 +198,56 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
       assert_match "not the ones confirmed", report.refusal
       assert_not @tenant.reload.person_development_fed?
       as_tenant { assert PersonFrameworkAssignment.exists?(person_id: @cy.id) }
+    end
+  end
+
+  should "hand the console the error a person could not be read with, message and all" do
+    feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false)
+    def feed.reconcile(_person_id) = raise(KeyError, "missing level")
+
+    failure = OrgGraph::PersonDevelopmentFeed.stub(:new, feed) { assert_no_side_effects { @cutover.failure_for(@ada.id) } }
+
+    assert_instance_of KeyError, failure
+    assert_equal "missing level", failure.message
+  end
+
+  should "hand the console the error that stopped a leaver's stream loading after their reconcile" do
+    feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false)
+    def feed.reconcile(_person_id) = %i[withdraw]
+    repository = Object.new
+    def repository.load_person(_person_id) = raise(KeyError, "stream unreadable")
+
+    failure = OrgGraph::PersonDevelopmentFeed.stub(:new, feed) do
+      OrgGraph::Repository.stub(:new, repository) { assert_no_side_effects { @cutover.failure_for(@ada.id) } }
+    end
+
+    assert_instance_of KeyError, failure
+    assert_equal "stream unreadable", failure.message
+  end
+
+  should "read the next person after a database error loading one leaver's stream, and name that error to the console" do
+    failing_id, other_id = [ @lead.id, @ada.id ].sort
+    feed = OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false)
+    def feed.reconcile(_person_id) = %i[withdraw]
+    repository = Object.new
+    repository.define_singleton_method(:load_person) do |person_id|
+      ActiveRecord::Base.connection.execute("SELECT 1/0") if person_id == failing_id
+      Struct.new(:left?).new(true)
+    end
+
+    report, failure = OrgGraph::PersonDevelopmentFeed.stub(:new, feed) do
+      OrgGraph::Repository.stub(:new, repository) { [ @cutover.run(apply: false), @cutover.failure_for(failing_id) ] }
+    end
+
+    assert_equal({ failing_id => "ActiveRecord::StatementInvalid" }, report.failed)
+    assert_equal [ other_id ], report.changes.values.flatten.uniq
+    assert_instance_of ActiveRecord::StatementInvalid, failure
+    assert_match(/division by zero/, failure.message)
+  end
+
+  should "refuse a console lookup while a projection the feed reads is rebuilt" do
+    while_rebuilding(@tenant, AssessmentCycles::Projections::CurrentState) do
+      assert_raises(ProjectionVersion::Rebuilding) { @cutover.failure_for(@ada.id) }
     end
   end
 

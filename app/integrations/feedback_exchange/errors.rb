@@ -32,7 +32,7 @@ module FeedbackExchange::Errors
     # @return [Integer, nil] HTTP status code, nil when the peer was unreachable
     attr_reader :status
 
-    # @return [String, nil] response body, truncated
+    # @return [String, nil] response body, truncated, and kept out of the message, which reaches logs and job errors
     attr_reader :body
 
     # @param status [Integer, nil]
@@ -41,7 +41,7 @@ module FeedbackExchange::Errors
     def initialize(status:, body: nil, message: nil)
       @status = status
       @body = body.to_s.truncate(500).presence
-      super(message || "Feedback exchange peer error #{status}: #{@body}")
+      super(message || "Feedback exchange peer error #{status}")
     end
   end
 

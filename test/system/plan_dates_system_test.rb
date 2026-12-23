@@ -32,7 +32,7 @@ class PlanDatesSystemTest < ApplicationSystemTestCase
   end
 
   should "go back to the map of a split's rest after opening its agreed part's dates" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     @position.(0.5)
     call(Operations::TeamPlanning::SplitScenario, plan_id: @plan_id, scenario_id: @q1, event_ids: [ @agreed_position ], name: "Agreed hires")
     sign_in_as(@planner.user)
@@ -46,7 +46,7 @@ class PlanDatesSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     context "on a #{label}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "preview new dates from the map, save them, and show the same period on the map and the scenarios table" do
         sign_in_as(@planner.user)
@@ -76,7 +76,7 @@ class PlanDatesSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     should "take the end off the last step on a #{label}, show its cost over the horizon, and keep an end on the step before it" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       sign_in_as(@planner.user)
       visit dates_plan_path(@plan_id, scenario_id: @q2)
       assert_selector "h3", text: "Dates for Q2 settle"

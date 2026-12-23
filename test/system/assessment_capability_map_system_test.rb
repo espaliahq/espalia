@@ -21,7 +21,7 @@ class AssessmentCapabilityMapSystemTest < ApplicationSystemTestCase
   }.freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
 
     @tenant = FactoryBot.create(:tenant)
     @user = FactoryBot.create(:user, password: "password123")
@@ -85,7 +85,7 @@ class AssessmentCapabilityMapSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "mobile", MOBILE_SIZE ] ].each do |label, size|
     should "open the map from the hero and jump from a lane to its capability on #{label}" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       visit assessment_path(@assignment)
       assert_selector "#{TRIGGER} [data-radar-key] li", text: "Influence", visible: true
       open_map
@@ -190,7 +190,7 @@ class AssessmentCapabilityMapSystemTest < ApplicationSystemTestCase
 
     [ [ "desktop", DESKTOP_SIZE ], [ "mobile", MOBILE_SIZE ] ].each do |label, size|
       should "compare the person's blades with their level's medians, and a level below, on #{label}" do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         open_map
         wait_for_stimulus "capability-map"
         click_selector_with_js_fallback("#{MAP} [role='tab']:not([aria-selected='true'])", expect_selector: "#{MAP} [data-comparison-lane]")
@@ -215,7 +215,7 @@ class AssessmentCapabilityMapSystemTest < ApplicationSystemTestCase
           group = LevelComparisonGroup.find_by!(role_id: @role_id, level_ordinal: 20)
           group.update!(capability_medians: group.capability_medians.except(@stable_ids.fetch("Stakeholders")))
         end
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         open_map
         wait_for_stimulus "capability-map"
         click_selector_with_js_fallback("#{MAP} [role='tab']:not([aria-selected='true'])", expect_selector: "#{MAP} [data-comparison-lane]")
@@ -259,7 +259,7 @@ class AssessmentCapabilityMapSystemTest < ApplicationSystemTestCase
       JS
       assert_equal 0, clipped, "expected every lane's scores to fit beside the person's name"
 
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       assert_selector "#{MAP} [data-comparison-lane='3']", text: "Stakeholders"
       squeezed = page.evaluate_script(<<~JS)
         [...document.querySelectorAll("#{MAP} [data-comparison-lane]")].filter(lane => {
@@ -374,7 +374,7 @@ class AssessmentCapabilityMapSystemTest < ApplicationSystemTestCase
   end
 
   should "keep focus and scroll on the lane being read when a rating lands" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     open_map
     wait_for_stimulus "capability-map"
     scrolled = page.evaluate_script(<<~JS)
@@ -471,7 +471,7 @@ class AssessmentCapabilityMapSystemTest < ApplicationSystemTestCase
   end
 
   should "zoom out to every level from under the radar on a phone, and stay zoomed out when someone else's rating lands" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     open_map
     assert_selector "turbo-cable-stream-source[connected]", visible: :all
     wait_for_stimulus "assessment-sync"

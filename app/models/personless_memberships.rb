@@ -30,7 +30,8 @@ class PersonlessMemberships
   # can land on one meanwhile. The caller must already hold their logins'
   # {User::CREDENTIALS_LOCK}, as logins are locked before the grants. An
   # admin among them may leave the tenant none, which the no_admin issue
-  # reports; it never holds the caller off.
+  # reports; it never holds the caller off. Only an admin's ending runs the
+  # admin checks here; the daily run checks every tenant after a non-admin's.
   #
   # @param address [String, nil]
   # @param locked [Array<User>] the logins the caller locked
@@ -39,20 +40,39 @@ class PersonlessMemberships
   # @raise [LoginAppeared] when one of them has a login the caller didn't lock
   # @raise [User::NoTransaction] outside a transaction
   def end!(address, locked, now: Time.current)
-    raise User::NoTransaction, "end! must run inside a transaction" unless TenantUser.connection.current_transaction.joinable?
-
-    ActsAsTenant.with_tenant(@tenant) { AccountGrants::Repository.new.hold }
-    memberships = TenantUser.uncached { carrying(address).pluck(:id, :user_id, :role) }
+    memberships = held { carrying(address) }
     logins = memberships.map(&:second)
     raise LoginAppeared unless (logins - locked.map(&:id)).empty?
-    return [] if memberships.empty?
 
-    TenantUser.unscoped.where(id: memberships.map(&:first))
-      .update_all(user_id: nil, slack_user_id: nil, forgotten_at: now, updated_at: now)
-    locked.select { logins.include?(it.id) }.each { close_login(it) }
-    ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.check_no_admin } if memberships.any? { it.third == "admin" }
-    ActiveRecord.after_all_transactions_commit { ApplicationCable::Connection.disconnect_nonmembers(logins) }
-    logins
+    retire(memberships, now) { locked.select { logins.include?(it.id) }.each { close_login(it) } }
+  end
+
+  # Ends the login's memberships here with no person that a leaver here
+  # holding the address it moved off still refuses, read under the grants
+  # lock, so the move doesn't admit it here again. Run from
+  # {PersonlessMemberships::Endings#run!} once the address is written; the
+  # caller must already hold the login's {User::CREDENTIALS_LOCK}.
+  #
+  # @param login_id [String]
+  # @param from [String] the old address
+  # @param now [Time]
+  # @return [Array<String>] the logins whose membership ended
+  # @raise [User::NoTransaction] outside a transaction
+  def end_refused!(login_id, from, now: Time.current)
+    retire(held { self.class.refused(login_id, from).where(tenant_id: @tenant.id) }, now)
+  end
+
+  # The login's memberships, in every tenant, with no person that a leaver
+  # there holding +from+ refuses: the ones {#end_refused!} ends. +unlinking+
+  # counts memberships about to be unlinked as having no person already.
+  #
+  # @param login_id [String]
+  # @param from [String] the old address
+  # @param unlinking [Array<String>] ids of memberships about to lose their person
+  # @return [ActiveRecord::Relation<TenantUser>]
+  def self.refused(login_id, from, unlinking: [])
+    live = TenantUser.unscoped.where(user_id: login_id, forgotten_at: nil)
+    live.where(person_id: nil).or(live.where(id: unlinking)).where(LEAVER_AT, from)
   end
 
   # A login that is still a member of another tenant, or a global admin,
@@ -70,6 +90,30 @@ class PersonlessMemberships
   end
 
   private
+
+  LEAVER_AT = <<~SQL.squish.freeze
+    EXISTS (SELECT 1 FROM people leaver WHERE leaver.tenant_id = tenant_users.tenant_id
+              AND LOWER(leaver.email) = LOWER(?) AND leaver.status = 'inactive' AND leaver.forgotten_at IS NULL)
+  SQL
+
+  def held
+    raise User::NoTransaction, "memberships must end inside a transaction" unless TenantUser.connection.current_transaction.joinable?
+
+    ActsAsTenant.with_tenant(@tenant) { AccountGrants::Repository.new.hold }
+    TenantUser.uncached { yield.pluck(:id, :user_id, :role) }
+  end
+
+  def retire(memberships, now)
+    return [] if memberships.empty?
+
+    logins = memberships.map(&:second)
+    TenantUser.unscoped.where(id: memberships.map(&:first))
+      .update_all(user_id: nil, slack_user_id: nil, forgotten_at: now, updated_at: now)
+    yield if block_given?
+    ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.check_no_admin } if memberships.any? { it.third == "admin" }
+    ActiveRecord.after_all_transactions_commit { ApplicationCable::Connection.disconnect_nonmembers(logins) }
+    logins
+  end
 
   # Does the login still belong anywhere else, left or not? A login that left
   # another tenant keeps its password, so it can sign in there on return.

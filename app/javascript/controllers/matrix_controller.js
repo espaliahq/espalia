@@ -488,7 +488,8 @@ export default class extends BaseController {
     // "start"` aligns the compact row's top to the scrollport top; the
     // row's `scroll-margin-top` (computed from the MEASURED header +
     // category-band heights, see #publishStickyGeometry) leaves room for the
-    // sticky stack so the capability name lands just beneath it.
+    // sticky stack so the capability name lands just beneath it. On a short
+    // page the stack scrolls away and the margin is a flat 8 px (#849).
     requestAnimationFrame(() => {
       compactRow.scrollIntoView({ behavior: "smooth", block: "start", inline: "nearest" })
       this.#afterScrollSettles(() => this.#guardRowClearsStickyStack(compactRow))

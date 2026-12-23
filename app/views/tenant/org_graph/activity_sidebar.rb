@@ -26,10 +26,12 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
   # @param feed [OrgGraph::ActivityFeed]
   # @param open_unit [OrgUnit, nil] the unit open beside it, which the organisation's feed links back to
   # @param organisation [Boolean] whether the reader may open the organisation's activity
-  def initialize(feed:, organisation:, open_unit: feed.unit)
+  # @param retired_units [Array<OrgUnit>] the unit's retired sub-units the reader may open (#790)
+  def initialize(feed:, organisation:, open_unit: feed.unit, retired_units: [])
     @feed = feed
     @open_unit = open_unit
     @organisation = organisation
+    @retired_units = retired_units
   end
 
   # @return [String] the side panel's heading
@@ -37,12 +39,14 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
 
   def view_template
     div do
+      retired_heading
       if @feed.page_unavailable?
         page_unavailable
       else
         entries
         pages
       end
+      retired_sub_units
       switch_link
     end
   end
@@ -66,6 +70,36 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
     else
       ol(class: "divide-y divide-subtle", aria: { label: "#{list_name}, newest first" }) do
         @feed.items.each { |item| group_row(item) }
+      end
+    end
+  end
+
+  def retired? = @feed.unit&.retired?
+
+  def retired_heading
+    return unless retired?
+
+    div(class: "mb-3") do
+      h3(class: "text-sm font-semibold text-default") { @feed.unit.name }
+      p(class: "text-xs text-muted") do
+        plain "Retired "
+        time(datetime: @feed.unit.retired_on.iso8601) { day(@feed.unit.retired_on) }
+      end
+    end
+  end
+
+  def retired_sub_units
+    return if @retired_units.empty?
+
+    section(class: "mt-4 border-t border-subtle pt-3", aria: { labelledby: "retired-sub-units" }) do
+      h3(id: "retired-sub-units", class: "text-xs font-semibold text-muted") { "Retired sub-units" }
+      ul(class: "mt-1 space-y-1 text-sm") do
+        @retired_units.each do |unit|
+          li do
+            a(href: tenant_org_retired_unit_path(unit.id, **compared), class: "text-link hover:text-link-hover underline") { unit.name }
+            plain " · retired #{day(unit.retired_on)}"
+          end
+        end
       end
     end
   end
@@ -163,13 +197,16 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
       if item.unit_count > 1
         p(class: "mt-1 text-xs text-muted") { "This changes it back in all #{item.unit_count} units it touched." }
       end
+      if item.ends_kept.positive?
+        p(class: "mt-1 text-xs text-muted") { "#{OrgGraph::ActivityFeed.last_days(item.ends_kept)} will stay where it is." }
+      end
     else
       refusal(item.refusal)
     end
   end
 
   def entry_change_back(part)
-    return if part.entry.changed_back? || !@feed.change_back?
+    return if (part.entry.changed_back? && !part.entry.redone?) || !@feed.change_back?
 
     part.changeable? ? change_back_form("Change this back", entry_id: part.entry.id) : refusal(part.refusal)
   end
@@ -204,7 +241,12 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
   end
 
   def page_link(label, page, css: "")
-    a(href: tenant_org_graph_path(unit: @open_unit&.id, activity: (ORGANISATION if @feed.organisation?), activity_page: page, **compared),
+    href = if retired?
+      tenant_org_retired_unit_path(@feed.unit.id, activity_page: page, **compared)
+    else
+      tenant_org_graph_path(unit: @open_unit&.id, activity: (ORGANISATION if @feed.organisation?), activity_page: page, **compared)
+    end
+    a(href:,
       class: "#{css} text-link hover:text-link-hover underline") { label }
   end
 

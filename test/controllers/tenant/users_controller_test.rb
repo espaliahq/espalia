@@ -25,6 +25,31 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
         assert_includes response.body, @admin_user.email
         assert_includes response.body, @member_user.email
       end
+
+      should "tell the viewer they are the only admin while another member has a person" do
+        ActsAsTenant.with_tenant(@tenant) { @member_tu.update!(person: create(:person, tenant: @tenant)) }
+
+        get tenant_users_path
+
+        assert_select "[data-sole-admin]", text: /You're the only admin of this organisation/
+      end
+
+      should "not tell the viewer they are the only admin when the other member has no person" do
+        get tenant_users_path
+
+        assert_select "[data-sole-admin]", count: 0
+      end
+
+      should "not tell the viewer they are the only admin once a second admin exists" do
+        ActsAsTenant.with_tenant(@tenant) do
+          @member_tu.update!(person: create(:person, tenant: @tenant))
+          create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant))
+        end
+
+        get tenant_users_path
+
+        assert_select "[data-sole-admin]", count: 0
+      end
     end
 
     context "GET /tenant/users/:id" do

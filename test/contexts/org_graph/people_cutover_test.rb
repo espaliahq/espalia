@@ -2,9 +2,11 @@
 
 require "test_helper"
 require_relative "../../support/advisory_lock_spy"
+require_relative "../../support/no_side_effects"
 
 class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
   include AdvisoryLockSpy
+  include NoSideEffects
 
   setup do
     @tenant = create(:tenant)
@@ -141,9 +143,62 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
 
     report = OrgGraph::CommandHandler.stub(:new, failing) { @cutover.run(apply: true) }
 
-    assert_equal({ @by_hand.id => "recording failed" }, report.failed)
+    assert_equal({ @by_hand.id => "RuntimeError" }, report.failed)
     assert_not report.applied
     assert_not @tenant.reload.org_graph_people_projected?
+  end
+
+  context "looking up one person in a console" do
+    should "hand back the error that stopped them, message and all, and keep nothing" do
+      failing = Object.new
+      def failing.record_person(*, **) = raise("recording failed")
+
+      failure = OrgGraph::CommandHandler.stub(:new, failing) { assert_no_side_effects { @cutover.failure_for(@by_hand.id) } }
+
+      assert_instance_of RuntimeError, failure
+      assert_equal "recording failed", failure.message
+      assert_empty stream(@by_hand)
+    end
+
+    should "record someone who would record cleanly, then roll them back" do
+      events = Rails.configuration.event_store.read.count
+
+      assert_nil assert_no_side_effects { @cutover.failure_for(@by_hand.id) }
+
+      assert_empty stream(@by_hand)
+      assert_equal events, Rails.configuration.event_store.read.count
+      assert_not @tenant.reload.org_graph_people_projected?
+    end
+
+    should "hand back the error for an id no person has, rather than raise it" do
+      failure = assert_no_side_effects { @cutover.failure_for(SecureRandom.uuid_v7) }
+
+      assert_instance_of ActiveRecord::RecordNotFound, failure
+    end
+
+    should "say a tenant is already cut over" do
+      @cutover.run(apply: true)
+
+      assert_raises(ArgumentError, match: /already cut over/) { @cutover.failure_for(@by_hand.id) }
+    end
+
+    should "refuse while a sync runs, before it waits for the structure's lock" do
+      syncing = held_off_on_another_connection
+
+      taken = locks_taken do
+        assert_raises(RuntimeError, match: /sync is running/) { @cutover.failure_for(@by_hand.id) }
+      end
+
+      assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ] ], taken
+    ensure
+      release(syncing) if syncing
+    end
+
+    should "take the sync lock and then the structure's, as a cut-over does" do
+      taken = locks_taken { @cutover.failure_for(@by_hand.id) }
+
+      assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ], [ structure_stream, false ] ], taken.first(2)
+    end
   end
 
   should "report a database error on one person and still finish the run" do
@@ -159,8 +214,27 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     report = OrgGraph::CommandHandler.stub(:new, flaky) { @cutover.run(apply: false) }
 
     assert_equal [ failing_id ], report.failed.keys
-    assert_match(/division by zero/, report.failed[failing_id])
+    assert_equal "ActiveRecord::StatementInvalid", report.failed[failing_id]
     assert_equal [ ([ @by_hand.id, @second_by_hand.id ] - [ failing_id ]).sole ], report.recorded
+  end
+
+  should "record the next person after a database error reading one person's facts, and name that error to the console" do
+    as_tenant { @second_by_hand = create(:person, tenant: @tenant) }
+    failing_id, other_id = [ @by_hand.id, @second_by_hand.id ].sort
+    original = OrgGraph::PeopleCutover.method(:row_facts)
+    flaky = lambda do |person, **options|
+      ActiveRecord::Base.connection.execute("SELECT 1/0") if person.id == failing_id
+      original.call(person, **options)
+    end
+
+    report, failure = OrgGraph::PeopleCutover.stub(:row_facts, flaky) do
+      [ @cutover.run(apply: false), @cutover.failure_for(failing_id) ]
+    end
+
+    assert_equal({ failing_id => "ActiveRecord::StatementInvalid" }, report.failed)
+    assert_equal [ other_id ], report.recorded
+    assert_instance_of ActiveRecord::StatementInvalid, failure
+    assert_match(/division by zero/, failure.message)
   end
 
   should "wait for a running sync, then cut over once it ends" do
@@ -252,7 +326,27 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     should "take no leaving date from the last update of a row still active" do
       as_tenant { @by_hand.update_columns(status: "active", hris_raw_data: nil, updated_at: Time.zone.parse("2025-06-30 10:00")) }
 
-      assert_equal({ left_on: Date.current, left_on_source: "first_recorded" }, OrgGraph::PeopleCutover.leaving(@by_hand.reload))
+      assert_equal({ left_on: @tenant.today, left_on_source: "first_recorded" }, as_tenant { OrgGraph::PeopleCutover.leaving(@by_hand.reload) })
+    end
+
+    should "read the row's last update on the tenant's day, east of UTC" do
+      day = Date.current + 100
+      @tenant.update!(time_zone: "Pacific/Auckland")
+      as_tenant { @by_hand.update_columns(hris_raw_data: nil, updated_at: day.to_time(:utc) + 19.hours) }
+
+      travel_to(day.to_time(:utc) + 20.hours) do
+        assert_equal({ left_on: day + 1, left_on_source: "first_recorded" }, as_tenant { OrgGraph::PeopleCutover.leaving(@by_hand.reload) })
+      end
+    end
+
+    should "read the row's last update on the tenant's day, west of UTC" do
+      day = Date.current + 100
+      @tenant.update!(time_zone: "America/Los_Angeles")
+      as_tenant { @by_hand.update_columns(hris_raw_data: nil, updated_at: day.to_time(:utc) + 2.hours) }
+
+      travel_to(day.to_time(:utc) + 20.hours) do
+        assert_equal({ left_on: day - 1, left_on_source: "row_updated" }, as_tenant { OrgGraph::PeopleCutover.leaving(@by_hand.reload) })
+      end
     end
 
     should "leave on the cut-over date with no evidence, and count them" do
@@ -263,6 +357,16 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
       assert_equal [ Date.current.iso8601, "first_recorded" ], stream(@by_hand).sole.data.values_at(:left_on, :left_on_source)
       assert_equal({ "first_recorded" => 1 }, report.left_on_sources)
       as_tenant { assert_equal Date.current, OrgLeaver.find_by(person_id: @by_hand.id).left_on }
+    end
+
+    should "record an inactive row with no start as left on the cut-over day, after a start it never had" do
+      as_tenant { @by_hand.update!(hris_raw_data: nil) }
+
+      @cutover.run(apply: true)
+
+      assert_equal [ "left", nil, Date.current.iso8601 ], stream(@by_hand).sole.data.values_at(:employment_status, :started_on, :left_on)
+      held = as_tenant { OrgGraph::Repository.new.load_person(@by_hand.id) }
+      assert_equal [ true, false, true ], [ held.left?, held.left_before_starting?, held.leaves_after_start? ]
     end
 
     should "show the same counts on a dry run and write nothing" do

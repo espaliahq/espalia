@@ -64,9 +64,8 @@ class AssessmentCycles::BulkEnrollmentJob < ApplicationJob
           rebuilding << person
         rescue RuntimeError, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => e
           skipped << person
-          Rails.logger.warn(
-            "[BulkEnrollment] cycle=#{cycle.cycle_id} person=#{person.id} skipped: #{e.message}"
-          )
+          Rails.error.report(e, handled: true, severity: :warning,
+                                context: { cycle_id: cycle.cycle_id, person_id: person.id, job: self.class.name })
         end
 
         Rails.logger.info(

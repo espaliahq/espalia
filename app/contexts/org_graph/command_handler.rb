@@ -68,6 +68,11 @@ class OrgGraph::CommandHandler
   # facts are not compared, even while a rehire waits for their start date,
   # so who holds them can't refuse a leaving.
   # A leaving date before the start date contradicts it and is dropped.
+  # Nothing is dated after `effective_on`: a leaver is first recorded as
+  # leaving on it at the latest, and someone employed keeps their start
+  # date when the provider's falls after it.
+  # A withheld fact is recorded as it arrives but never compared, because
+  # part of it went unread; the person's lock decides which applies.
   #
   # @param person_id [String]
   # @param provider [String]
@@ -77,32 +82,43 @@ class OrgGraph::CommandHandler
   # @param left_on [Date, String, nil] the leaving date the provider holds
   # @param left_on_source [String, nil] where a leaving date worked out from
   #   the person's row came from; kept only when they are first recorded
+  # @param withheld [Array<String>] fact kinds, such as "site", the provider read only part of
   # @param facts [Hash] keywords accepted by {OrgGraph::PersonAggregate#apply_facts}
+  # @yieldparam held_left_on [Date, nil] once the events are stored, the later
+  #   leaving date the stream holds in place of `left_on`, if a return held it
   # @return [Integer] how many events were written
-  def sync_person(person_id, provider:, effective_on:, employment_status:, started_on: nil, left_on: nil, left_on_source: nil, **facts)
+  def sync_person(person_id, provider:, effective_on:, employment_status:, started_on: nil, left_on: nil, left_on_source: nil, withheld: [], **facts)
     plan, facts = OrgGraph::PlanReference.extract(facts)
     authorize_structure!
     written = 0
-    left_on = nil if leaves_before_start?(left_on, started_on)
+    held_left_on = nil
     with_facts(person_id, plan, provider, :employment_status) do |person|
       person.check_facts!(facts)
       if person.recorded?
         was_left = person.left?
-        person.change_start_date(started_on, provider:) unless was_left
+        person.change_start_date(started_on, provider:, today: effective_on, reported_status: employment_status) unless was_left
+        left_on = nil if !person.left_before_held_start? && leaves_before_start?(left_on, person.started_on)
         person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:)
+        held_left_on = person.leaving_held_from(left_on, today: effective_on)
         unless person.left?
+          facts = facts.reject { |key, _| withheld.include?(OrgGraph::PersonAggregate::FACT_KINDS[key]) }
           ensure_provides!(person_id, provider, *facts.keys)
-          person.change_start_date(started_on, provider:) if was_left
+          person.change_start_date(started_on, provider:, today: effective_on) if was_left
           person.apply_facts(provider:, effective_on:, **facts)
         end
       else
         ensure_provides!(person_id, provider, *facts.keys)
         left_on = nil unless employment_status == "left"
+        left_on = effective_on if left_on.present? && left_on.to_date > effective_on.to_date
+        if employment_status == "left" && (left_on.blank? || leaves_before_start?(left_on, started_on))
+          left_on, left_on_source = effective_on, "first_recorded"
+        end
         left_on_source = nil unless left_on
         person.record(person_id, provider:, effective_on:, employment_status:, started_on:, left_on:, left_on_source:, **facts)
       end
       written = person.unpublished_events.count
     end
+    yield held_left_on if block_given?
     written
   end
 
@@ -327,16 +343,59 @@ class OrgGraph::CommandHandler
   end
 
   # Ends every open membership a person has, as the system does when they
-  # leave. See {OrgGraph::PersonAggregate#end_memberships}.
+  # leave, and moves the ends an earlier leaving made to this date, never past
+  # a unit's retirement. A first leaving has no earlier ends, and a corrected
+  # one finds nothing open, so one load of the stream serves both. See
+  # {OrgGraph::PersonAggregate#end_memberships} and
+  # {OrgGraph::PersonAggregate#move_leaving_ends}.
   #
   # @param person_id [String]
-  # @param effective_on [Date, String]
+  # @param effective_on [Date, String] the leaving date
+  # @raise [ProjectionVersion::Rebuilding] while the structure is rebuilt, if
+  #   an end would move later
+  # @raise [RuntimeError] if the structure doesn't hold a unit whose end would move later
   def end_memberships(person_id, effective_on:, **plan)
     authorize_structure!
     with_person(person_id, OrgGraph::PlanReference.new(**plan)) do |person|
       with_actor_reread { authorize_structure! }
       person.end_memberships(effective_on:)
+      later = person.leaving_ends_moving_later(effective_on:)
+      person.move_leaving_ends(effective_on:, retirements: later.empty? ? {} : retirements_under_lock(later))
     end
+  end
+
+  # Brings a closed membership's end back to its unit's retirement, as the
+  # system does when the unit retires. See
+  # {OrgGraph::PersonAggregate#cap_membership_end}.
+  #
+  # @param person_id [String]
+  # @param unit_id [String]
+  # @param on [Date, String] the retirement date
+  # @param capped_by_id [String] the retirement's event id
+  def cap_membership_end(person_id, unit_id, on:, capped_by_id:, **plan)
+    authorize_structure!
+    with_person(person_id, OrgGraph::PlanReference.new(**plan)) do |person|
+      with_actor_reread { authorize_structure! }
+      person.cap_membership_end(unit_id, on:, capped_by_id:)
+    end
+  end
+
+  # Lifts an end a retirement capped, as changing the retirement back does.
+  # Whoever may change the membership may lift it. See
+  # {OrgGraph::PersonAggregate#lift_membership_cap}.
+  #
+  # @param person_id [String]
+  # @param unit_id [String]
+  # @param capped_by_id [String] the retirement's event id
+  # @return [Boolean] whether the end moved
+  def lift_membership_cap(person_id, unit_id, capped_by_id:)
+    authorize_membership!(person_id, unit_id)
+    lifted = false
+    with_person(person_id, nil) do |person|
+      with_actor_reread { authorize_membership!(person_id, unit_id) }
+      lifted = person.lift_membership_cap(unit_id, capped_by_id:)
+    end
+    lifted
   end
 
   # Moves a person's membership to a live unit, keeping its terms.
@@ -501,15 +560,30 @@ class OrgGraph::CommandHandler
     if person.leaves_after_start? && person.started_on && left_on < person.started_on
       raise "They started on #{person.started_on.iso8601}, the earliest leaving date"
     end
-    # A leaving takes effect the next day, so one dated the day before a return replaces it.
-    if person.returned_on && left_on + 1 < person.returned_on
-      raise "They returned on #{person.returned_on.iso8601}, so the earliest leaving date is #{(person.returned_on - 1).iso8601}"
+    # Checked strictest first, so the date a refusal names is one the next check accepts.
+    if person.withdrawn_from && left_on < person.withdrawn_from
+      raise "They left on #{person.withdrawn_from.iso8601} before the return this leaving replaced, the earliest leaving date"
     end
+    ensure_after_return!(person, left_on) if person.returned_on
 
-    forgotten_through = TenantRetentionSetting.forget_left_on_or_before(ActsAsTenant.current_tenant, [ today, OrgGraph::Forgetting.run_on ].max)
+    forgotten_through = TenantRetentionSetting.forget_left_on_or_before(ActsAsTenant.current_tenant, OrgGraph::Forgetting.run_on(ActsAsTenant.current_tenant))
     return unless forgotten_through && left_on <= forgotten_through
 
     raise "A leaving that early would be forgotten at once; the earliest leaving date is #{(forgotten_through + 1).iso8601}"
+  end
+
+  # A leaving takes effect the next day, so one dated the day before a return
+  # replaces it. A sync's return can fall on its own leaving's day, when that
+  # leaving is the later floor.
+  def ensure_after_return!(person, left_on)
+    if person.return_followed && person.return_followed >= person.returned_on - 1
+      return unless left_on < person.return_followed
+
+      raise "They left on #{person.return_followed.iso8601} before returning on #{person.returned_on.iso8601}, the earliest leaving date"
+    end
+    return unless left_on + 1 < person.returned_on
+
+    raise "They returned on #{person.returned_on.iso8601}, so the earliest leaving date is #{(person.returned_on - 1).iso8601}"
   end
 
   def today = ActsAsTenant.current_tenant.today
@@ -535,6 +609,22 @@ class OrgGraph::CommandHandler
   # check before the lock may have read the row.
   def live_unit_under_lock!(unit_id) = ActiveRecord::Base.uncached { ensure_live_unit!(unit_id) }
 
+  # Read as {#live_unit_under_lock!} reads a unit, so a retirement that
+  # committed before the lock was granted caps the move. The rebuild guard
+  # sits inside the person's lock, where a first leaving never reaches it; it
+  # only tries the lock, so it can't wait on a rebuild while holding the person.
+  def retirements_under_lock(unit_ids)
+    ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME) do
+      ActiveRecord::Base.uncached do
+        structure = @repository.load_structure
+        unit_ids.to_h do |unit_id|
+          retired_on = (find_unit(unit_id) or raise "Unit not found").retired_on
+          [ unit_id, retired_on && { on: retired_on, event_id: structure.retirement_id(unit_id) } ]
+        end
+      end
+    end
+  end
+
   # Reads who supplies each fact from the structure stream, whose lock
   # {#with_facts} holds. A provider holds a fact only for people who carry its
   # external id: anyone else, added by hand or with an account, is Espalia's
@@ -547,7 +637,7 @@ class OrgGraph::CommandHandler
     providers = @fact_providers || @repository.fact_providers
     kinds.each do |kind|
       holder = self.class.holder(kind, source:, providers:)
-      raise "#{holder} supplies #{kind}; change it there" unless holder == provider.to_s
+      raise "#{HrisConfig.provider_label(holder)} supplies #{kind}; change it there" unless holder == provider.to_s
     end
   end
 
@@ -569,7 +659,7 @@ class OrgGraph::CommandHandler
     return if provider.to_s == OrgGraph::StructureAggregate::ESPALIA &&
               (held == provider.to_s || !known_to?(unit.provider, person_id))
 
-    raise OrgGraph::ProviderRefused, "#{unit.provider} supplies this unit; change its members there"
+    raise OrgGraph::ProviderRefused, "#{HrisConfig.provider_label(unit.provider)} supplies this unit; change its members there"
   end
 
   def known_to?(provider, person_id)

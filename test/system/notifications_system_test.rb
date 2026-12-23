@@ -11,7 +11,7 @@ class NotificationsSystemTest < ApplicationSystemTestCase
     @tenant = create(:tenant)
     @user = create(:user, password: "password123")
     ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: @user, role: :member) }
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@user)
   end
 
@@ -44,6 +44,66 @@ class NotificationsSystemTest < ApplicationSystemTestCase
     )
     assert_selector "turbo-frame#notification-bell button[aria-label='Notifications']"
     assert_no_selector "turbo-frame#notification-bell span", text: /\d/
+  end
+
+  context "a notification with no target" do
+    setup do
+      other = create(:tenant, name: "Elsewhere")
+      ActsAsTenant.with_tenant(other) { create(:tenant_user, tenant: other, user: @user, role: :admin) }
+      SoleAdminNotifier.with(tenant_id: other.id, tenant_name: other.name).deliver(@user)
+    end
+
+    should "mark it read and stay in the inbox at desktop width" do
+      visit notifications_path
+      screenshot("no_target_desktop")
+      row = "main form[action='#{notification_path(@user.notifications.joins(:event).where(noticed_events: { type: 'SoleAdminNotifier' }).sole)}'] button"
+      assert_equal "pointer", evaluate_script("getComputedStyle(document.querySelector(#{row.to_json})).cursor")
+      click_button_with_js_fallback(
+        "You're the only admin of Elsewhere",
+        expect_selector: "main form button:not(.bg-info-subtle)"
+      )
+
+      assert_current_path notifications_path
+      assert_no_selector "turbo-frame#notification-bell span", text: /\d/
+    end
+
+    should "mark it read and stay in the inbox at mobile width" do
+      resize_page_to(*MOBILE_SIZE)
+      visit notifications_path
+      screenshot("no_target_mobile")
+      click_button_with_js_fallback(
+        "You're the only admin of Elsewhere",
+        expect_selector: "main form button:not(.bg-info-subtle)"
+      )
+
+      assert_current_path notifications_path
+      assert_no_selector "turbo-frame#notification-bell span", text: /\d/
+    end
+
+    should "mark it read from the bell and stay on the page at desktop width" do
+      visit root_path
+      open_dropdown(scope: "turbo-frame#notification-bell")
+      click_selector_with_js_fallback(
+        "turbo-frame#notification-bell form button",
+        expect_selector: "turbo-frame#notification-bell [data-action='dropdown#toggle'][aria-expanded='false']"
+      )
+
+      assert_current_path root_path
+      assert_no_selector "turbo-frame#notification-bell span", text: /\d/
+    end
+
+    should "mark it read from the bell and stay on the page at mobile width" do
+      resize_page_to(*MOBILE_SIZE)
+      visit root_path
+      open_dropdown(scope: "turbo-frame#notification-bell")
+      click_selector_with_js_fallback(
+        "turbo-frame#notification-bell form button",
+        expect_selector: "turbo-frame#notification-bell [data-action='dropdown#toggle'][aria-expanded='false']"
+      )
+
+      assert_current_path root_path
+      assert_no_selector "turbo-frame#notification-bell span", text: /\d/
+    end
   end
 
   should "mark all notifications read from the inbox" do
@@ -108,14 +168,14 @@ class NotificationsSystemTest < ApplicationSystemTestCase
   end
 
   should "show the bell on a mobile viewport" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     notify!(title: "Mobile")
     visit root_path
     assert_selector "turbo-frame#notification-bell span", text: "1"
   end
 
   should "link notification preferences from the mobile bell panel" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     notify!(title: "Mobile preferences")
     visit root_path
 
@@ -129,7 +189,7 @@ class NotificationsSystemTest < ApplicationSystemTestCase
   end
 
   should "keep the dropdown panel fully on-screen on a mobile viewport" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     notify!(title: "Mobile panel")
     visit root_path
 

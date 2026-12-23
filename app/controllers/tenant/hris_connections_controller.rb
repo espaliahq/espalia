@@ -3,9 +3,8 @@
 # Settings for the HRIS connection: provider, sync options and credentials.
 #
 # The page itself is {Tenant::IntegrationsController#show} (id "hris").
-# Writes are web-only on purpose: this is a single tenant-admin page holding an
-# API token and a webhook secret, which must never travel through an MCP
-# client. The MCP surface is the read-only `integrations_hris_titles`.
+# The save is {Operations::Integrations::UpdateHrisConnection}, which keeps
+# itself off MCP because the form holds an API token and a webhook secret.
 class Tenant::HrisConnectionsController < ApplicationController
   include HrisPage
 
@@ -13,8 +12,10 @@ class Tenant::HrisConnectionsController < ApplicationController
   def update
     authorize :integrations, :update_hris_connection?
 
-    current_tenant.update_hris!(settings: settings_params, **credential_params)
+    Operations::Integrations::UpdateHrisConnection.call(context: pundit_user, params: connection_params)
     redirect_to tenant_integration_path("hris"), notice: "HRIS connection saved.", status: :see_other
+  rescue Operations::Base::ParameterError => e
+    render_hris_page(errors: [ e.message ], status: :unprocessable_content)
   rescue ActiveRecord::RecordInvalid => e
     render_hris_page(errors: setting_errors(e.record), status: :unprocessable_content)
   end
@@ -40,18 +41,13 @@ class Tenant::HrisConnectionsController < ApplicationController
   end
 
   # A form whose level field picker failed to render posts no level field;
-  # that keeps the stored one rather than clearing it.
-  def settings_params
-    permitted = params.expect(hris_connection: [ :provider, :level_field_id, :sync_enabled ]).to_h.symbolize_keys
-    settings = { provider: permitted[:provider].to_s.strip.presence, sync_enabled: permitted[:sync_enabled] }
-    settings[:level_field_id] = permitted[:level_field_id].to_s.strip.presence if permitted.key?(:level_field_id)
-    settings
-  end
-
-  # @return [Hash] write-only credential fields; a blank keeps the stored value
-  def credential_params
-    permitted = params.expect(hris_connection: [ :service_user_id, :api_token, :webhook_secret ]).to_h.symbolize_keys
+  # that keeps the stored one rather than clearing it. A blank credential keeps
+  # the stored value.
+  def connection_params
+    keys = %i[provider level_field_id sync_enabled service_user_id api_token webhook_secret]
+    permitted = params.expect(hris_connection: keys).to_h.symbolize_keys
     permitted.transform_values { |value| value.is_a?(String) ? value : nil }
+             .reverse_merge(level_field_id: nil)
   end
 
   def current_tenant

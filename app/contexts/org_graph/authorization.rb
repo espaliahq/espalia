@@ -10,9 +10,11 @@
 # with no actor raises, so a path that forgets one fails instead of skipping
 # the check.
 module OrgGraph::Authorization
-  # A refused command. The message says who may make the change. The web and
-  # the MCP approval page show it to the caller verbatim, so it may name only
-  # what the caller's own request named.
+  # A refused command. The message says who may make the change. A caller who
+  # can't open the Units view owns no unit and manages no one, so for them
+  # {UNITS_REFUSAL} names only admins and editors. The web and the MCP
+  # approval page show it to the caller verbatim, so it may name only what the
+  # caller's own request named.
   class Refused < Pundit::NotAuthorizedError; end
 
   # {#checking_once} called without the structure's lock: a bug in the caller,
@@ -27,6 +29,7 @@ module OrgGraph::Authorization
   # them nothing about what they sent.
   UNITS_REFUSAL = "You can't make this change. A tenant admin or an Org Graph editor can."
   PEOPLE_FACTS_REFUSAL = "Only a tenant admin or an Org Graph editor can change people's facts"
+  private_constant :PEOPLE_FACTS_REFUSAL
 
   # The refusal for a change to a structure, shared with the Operations that
   # check before they read anything about it.
@@ -36,7 +39,8 @@ module OrgGraph::Authorization
   def self.structure_refusal(unit)
     return "Only a tenant admin or an Org Graph editor can change the organisation's structure" unless unit
 
-    "You can change #{unit.name}'s structure if you own #{unit.name} or a unit above it, " \
+    possessive = unit.name.end_with?("s") ? "#{unit.name}'" : "#{unit.name}'s"
+    "You can change #{possessive} structure if you own #{unit.name} or a unit above it, " \
       "have such an owner below you in your reporting line, or are an Org Graph editor"
   end
 
@@ -87,6 +91,9 @@ module OrgGraph::Authorization
 
   # @see #check_membership!
   def check_structure! = authorize_structure!
+
+  # @see #check_membership!
+  def check_new_unit!(parent_id) = authorize_new_unit!(parent_id)
 
   # The marking's own check, for an Operation to run once the caller holds
   # the right to change people's facts, so only they learn whether the id
@@ -184,12 +191,13 @@ module OrgGraph::Authorization
   #
   # @param from [String, nil] the structure the unit leaves, nil for the organisation's
   # @param into [String, nil] the structure it joins, nil for the organisation's
-  def authorize_move_across!(from, into)
+  # @param held [Array<String, nil>] any other structure it sits in on a day the move holds
+  def authorize_move_across!(from, into, *held)
     raise Refused, "The system cannot change a structure" if system?
 
     refusal = "You need the right to change both structures to move a unit between them"
 
-    [ from, into ].uniq.each do |structure_unit_id|
+    [ from, into, *held ].uniq.each do |structure_unit_id|
       next authorize!(:edit_taxonomy?) { refusal } unless structure_unit_id
 
       authorize!(:edit_structure_of?, unit_for(structure_unit_id)) { refusal }

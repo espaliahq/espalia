@@ -57,7 +57,7 @@ class Operations::OrgGraph::PersonGet < Operations::Base
   end
 
   def stale_payload(age)
-    age && { last_checked_on: age.checked_at.to_date, checked_by: age.checked_by && { id: age.checked_by.id, name: age.checked_by.name } }
+    age && { last_checked_on: ::Tenant.current!.today(at: age.checked_at), checked_by: age.checked_by && { id: age.checked_by.id, name: age.checked_by.name } }
   end
 
   def change_payload(change)

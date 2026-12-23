@@ -21,7 +21,7 @@ class HrisSyncIssuesSystemTest < ApplicationSystemTestCase
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
     context "at #{viewport}" do
       setup do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(@admin_user)
       end
 
@@ -39,11 +39,28 @@ class HrisSyncIssuesSystemTest < ApplicationSystemTestCase
         end
         assert_no_sideways_overflow
       end
+
+      should "say what the absence brake held, and that leavers keep their access" do
+        ActsAsTenant.with_tenant(@tenant) do
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                             today: Date.new(2026, 12, 1))
+        end
+
+        visit tenant_integration_path("hris")
+
+        within("#leavings-held") do
+          assert_text "7 of 40 employed people would have left at once"
+          assert_text "Anyone who has really left keeps their access"
+          assert_text "This hold was recorded before it could be confirmed."
+        end
+        assert_text(/last synced/i)
+        assert_no_sideways_overflow
+      end
     end
   end
 
   should "keep the first seen day off a phone's table" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     sign_in_as(@admin_user)
     visit tenant_integration_path("hris")
 

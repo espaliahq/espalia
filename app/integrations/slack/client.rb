@@ -152,7 +152,7 @@ class Slack::Client
     return body if body["ok"]
 
     code = body["error"]
-    raise Slack::Errors::AuthenticationError, code if AUTH_ERRORS.include?(code)
+    raise Slack::Errors::AuthenticationError.new(code:) if AUTH_ERRORS.include?(code)
 
     raise Slack::Errors::ApiError.new(code: code)
   end

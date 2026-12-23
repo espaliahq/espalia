@@ -9,7 +9,7 @@ class EvidenceHubSystemTest < ApplicationSystemTestCase
   MOBILE_SIZE = [ 375, 812 ].freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     @tenant = create(:tenant)
     @report_user = create(:user, password: "password123")
     @peer_user = create(:user, password: "password123")
@@ -315,7 +315,7 @@ class EvidenceHubSystemTest < ApplicationSystemTestCase
 
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |width, size|
     should "show the requester what they asked once the person asked is forgotten, on #{width}" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       request_id = make_request!
       ActsAsTenant.with_tenant(@tenant) do
         PersonDevelopment::CommandHandler.new.close_evidence_request_for_forgotten_requestee(@report.id, @framework_id,
@@ -417,7 +417,7 @@ class EvidenceHubSystemTest < ApplicationSystemTestCase
     end
 
     should "show the list, then the thread on its own screen, on mobile" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@report_user)
       visit evidence_hub_path
       assert_selector "[data-testid='conversation-list']", visible: true
@@ -435,7 +435,7 @@ class EvidenceHubSystemTest < ApplicationSystemTestCase
     end
 
     should "keep a long thread's header on screen as it scrolls, on mobile" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@report_user)
       visit evidence_conversation_path(@peer.id)
       assert_selector "[data-testid='conversation-header']", text: "Peer", visible: true
@@ -461,7 +461,7 @@ class EvidenceHubSystemTest < ApplicationSystemTestCase
     end
 
     should "open About me on its own screen, on mobile" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@report_user)
       visit evidence_hub_path(view: "report")
       assert_selector "[data-testid='conversation-list']", visible: true

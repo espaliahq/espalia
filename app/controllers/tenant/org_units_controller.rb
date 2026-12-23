@@ -26,6 +26,7 @@ class Tenant::OrgUnitsController < ApplicationController
         alert: flash[:drawer_alert],
         sync_issues: policy(:integrations).show? ? HrisSyncIssue.rows(HrisSyncIssue.where(unit_id: @unit.id)) : []
       ),
+      retired_roots:,
       **comparison_slots(unit_id: @unit.id)
     )
   end

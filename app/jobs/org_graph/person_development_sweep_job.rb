@@ -89,7 +89,7 @@ class OrgGraph::PersonDevelopmentSweepJob < ApplicationJob
   rescue ProjectionVersion::Rebuilding
     counts[:skipped_while_rebuilding] += 1
   rescue => e
-    Rails.logger.warn("[OrgGraph::PersonDevelopmentSweep] tenant=#{tenant.id} person=#{person_id} refused: #{e.class}: #{e.message}")
+    Rails.error.report(e, handled: true, severity: :warning, context: { tenant_id: tenant.id, person_id:, job: self.class.name })
     counts[:errors] += 1
   end
 end

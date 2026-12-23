@@ -18,7 +18,7 @@ class HrisSyncAllTenantsJobTest < ActiveSupport::TestCase
 
     assert_includes synced, fed.id
     assert_not_includes synced, refused.id
-    assert_match(/Sync refused for tenant #{refused.id}: follow #{Regexp.escape(Hris::SyncRefused::PERSON_DEVELOPMENT_RUNBOOK)}$/, log.string)
+    assert_match(/Sync refused for tenant #{refused.id}: follow #{Regexp.escape(Hris::SyncRefused::PERSON_DEVELOPMENT_RUNBOOK)}; Hris::SyncRefused\b/, log.string)
   end
 
   private

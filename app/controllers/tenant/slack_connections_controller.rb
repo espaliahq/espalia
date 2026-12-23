@@ -52,7 +52,7 @@ class Tenant::SlackConnectionsController < ApplicationController
     )
     redirect_to tenant_integrations_path, notice: "Slack connected to #{result["team_name"] || "your workspace"}."
   rescue Slack::Errors::Error => e
-    Rails.logger.warn("[slack] install failed: #{e.class}: #{e.message}")
+    Rails.logger.warn("[slack] install failed: #{e.log_label}")
     redirect_with_alert("Slack connection failed. Please try again.")
   end
 

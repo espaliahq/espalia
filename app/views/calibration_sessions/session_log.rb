@@ -93,7 +93,7 @@ class Views::CalibrationSessions::SessionLog < Views::Base
   end
 
   # Panel CONTENT — the surrounding surface is the side panel
-  # ({Views::CalibrationSessions::LogPane}), matching how the assessment
+  # ({Views::CalibrationSessions::LogPanel}), matching how the assessment
   # feed renders inside its aside.
   def view_template
     div(class: "p-4", id: "session-log", data: { controller: "framework-activity" }) do
@@ -133,10 +133,9 @@ class Views::CalibrationSessions::SessionLog < Views::Base
       h2(class: "text-sm font-semibold uppercase tracking-wide text-muted") do
         "Session log"
       end
-      render Components::Kit::Button.new(
-        variant: :ghost, icon: true, touch: true, aria_label: "Close the session log",
-        data: { action: "click->activity-pane#close" }
-      ) { span(aria: { hidden: "true" }) { "✕" } }
+      render Components::Kit::SidePanel::Close.new(label: "Close the session log", touch: true) do
+        span(aria: { hidden: "true" }) { "✕" }
+      end
     end
     div(class: "mt-2") { filter_chips } if any_outcomes?
   end

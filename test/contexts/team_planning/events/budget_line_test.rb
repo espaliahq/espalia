@@ -30,7 +30,9 @@ class TeamPlanning::Events::BudgetLineTest < ActiveSupport::TestCase
   end
 
   should "read a line back as an override row stores it, with the sealed amount left out" do
-    planned = SET.end_state(figures(amount: "9000", currency: "NZD", period: "month", location: "NZ", tenant_line: true))
+    planned = ActsAsTenant.with_tenant(create(:tenant)) do
+      SET.end_state(figures(amount: "9000", currency: "NZD", period: "month", location: "NZ", tenant_line: true))
+    end
     held = SET.apply_to(map, { subject_id: TENANT, **planned })
 
     assert_equal planned.except(:amount), SET.read_from(held, subject_id: TENANT)

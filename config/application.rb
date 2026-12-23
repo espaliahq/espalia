@@ -57,6 +57,9 @@ module Espalia
     # them in production raises NameError and crashes boot, so exclude them.
     config.autoload_lib(ignore: %w[assets tasks rubocop])
 
+    # A job's arguments can carry what a person wrote. Set on ActiveJob::Base, so gem jobs inherit it too.
+    config.active_job.log_arguments = false
+
     # Stable OAuth issuer for the MCP server's discovery doc (RFC 8414
     # requires exact-match validation by clients). Behind a proxy or LB
     # the `request.base_url` Rails sees varies with X-Forwarded-* headers,
@@ -77,6 +80,15 @@ module Espalia
     # signed-in session, so tenant switching and other tenants' sign-on
     # URLs behave exactly as without it.
     config.x.default_tenant_slug = ENV["DEFAULT_TENANT_SLUG"].presence
+
+    # Whether an error's log line carries its message after its class and ids
+    # (ErrorReportLog.describe). On unless LOG_ERROR_MESSAGES is set to
+    # anything but "true".
+    #
+    # @param env [#fetch] the process environment
+    # @return [Boolean]
+    def self.log_error_messages?(env) = env.fetch("LOG_ERROR_MESSAGES", "true") == "true"
+    config.x.log_error_messages = log_error_messages?(ENV)
 
     # Each process keeps the Org Graph structure aggregate it last loaded per
     # tenant, so a structure command replays only the events since

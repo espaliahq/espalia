@@ -9,7 +9,7 @@ class AssessmentsEvidenceLinkSystemTest < ApplicationSystemTestCase
   DESKTOP_SIZE = [ 1400, 1400 ].freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
 
     @tenant = FactoryBot.create(:tenant)
     @user = FactoryBot.create(:user, password: "password123")
@@ -82,7 +82,7 @@ class AssessmentsEvidenceLinkSystemTest < ApplicationSystemTestCase
 
   context "kebab menu + link" do
     should "keep an item's menu on screen on mobile" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessment_path(@assignment, capability: @cap1_stable, level_ordinal: 1)
       assert_selector "#evidence-#{@evidence_id} [data-controller~='dropdown'][data-connected]", visible: :all
 

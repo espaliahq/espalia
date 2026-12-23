@@ -18,6 +18,34 @@ class TenantDisconnectTest < ActiveSupport::TestCase
       assert_not tenant.hris_config.configured?(tenant)
     end
 
+    should "clear the leaving dates the HRIS sent" do
+      tenant = create(:tenant, :with_hibob_config)
+      ActsAsTenant.with_tenant(tenant) do
+        HrisSyncIssue.record_leaving_date_held(person_id: create(:person, tenant:).id, provider: "hibob",
+                                               hris_left_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1))
+      end
+
+      tenant.disconnect_hris!
+
+      assert_empty HrisSyncIssue.unscoped.where(tenant:)
+    end
+
+    should "clear the leaving dates the HRIS sent when another account takes over, and keep them for the same one" do
+      tenant = create(:tenant)
+      tenant.update_hris!(settings: { provider: "hibob", sync_enabled: true }, service_user_id: "svc-1", api_token: "tok-secret")
+      held = -> { HrisSyncIssue.unscoped.where(tenant:, kind: "leaving_date_held").count }
+      ActsAsTenant.with_tenant(tenant) do
+        HrisSyncIssue.record_leaving_date_held(person_id: create(:person, tenant:).id, provider: "hibob",
+                                               hris_left_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1))
+      end
+
+      tenant.update_hris!(settings: { sync_enabled: false })
+      assert_equal 1, held.()
+
+      tenant.update_hris!(service_user_id: "svc-2", api_token: "tok-other")
+      assert_equal 0, held.()
+    end
+
     should "sever even when the stored config no longer validates" do
       tenant = create(:tenant, :with_hibob_config)
       tenant.update_columns(hris_config: HrisConfig.new(provider: "bamboohr", sync_enabled: true))

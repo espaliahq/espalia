@@ -51,7 +51,7 @@ module Impersonatable
       begin
         auto_link_person(tu) if tu&.person_id.nil?
       rescue StandardError => e
-        Rails.logger.warn("auto_link_person failed for TenantUser #{tu&.id}: #{e.class}: #{e.message}")
+        Rails.error.report(e, handled: true, severity: :warning, context: { tenant_user_id: tu&.id })
       end
       tu
     end

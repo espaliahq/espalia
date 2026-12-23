@@ -43,6 +43,34 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
     sign_in_as(user)
   end
 
+  def restore_cyrils_move(change_back_on: nil, restore_on: nil)
+    ActsAsTenant.with_tenant(@tenant) do
+      move = OrgUnitActivity.caused_by("reorg-1").find_by!(unit_id: @org[:platform], person_id: @org[:cyril].id)
+      handler = OrgGraph::ChangeBackHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      handler.change_back(move, effective_on: change_back_on)
+      handler.change_back(OrgUnitActivity.find_by!(changes_back_id: move.event_id), effective_on: restore_on)
+    end
+  end
+
+  RESTORED = "This was restored after its change back; change that restoration back instead"
+
+  def assert_restored_part_points_to_its_restoration
+    within(SIDEBAR) do
+      find("summary", text: "Show 2 parts").click
+      assert_selector "li", text: /Moved Cyril Moss in from Checkout.*#{Regexp.escape(RESTORED)}/m
+    end
+  end
+
+  def change_restored_group_back
+    click_selector_with_js_fallback(change_back_button("cause_id", "reorg-1"), expect_text: "Changed back.")
+    within(SIDEBAR) { assert_text "Moved 2 people out" }
+    within("#unit-#{@org[:platform]}") { assert_no_text "Cyril Moss" }
+    { checkout: "Cyril Moss", payments: "Dot Fennick" }.each do |unit, person|
+      visit tenant_org_graph_path(unit: @org[unit])
+      within("#unit-#{@org[unit]}") { assert_text person }
+    end
+  end
+
   def brook_added
     ActsAsTenant.with_tenant(@tenant) do
       OrgUnitActivity.for_unit(@org[:platform]).find_by!(person_id: @org[:brook].id, event_type: "MembershipSet")
@@ -50,7 +78,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
   end
 
   context "at desktop width" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "show the opened unit's activity beside it, open a group's parts and change one back" do
       sign_in_as(@admin_user)
@@ -61,7 +89,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       within(SIDEBAR) do
         assert_text "Moved 2 people in"
         assert_text "This changes it back in all 3 units it touched."
-        assert_text "Can't change back: Unit Created can't be changed back"
+        assert_text "Can't change back: Creating Platform can't be changed back"
         find("summary", text: "Show 2 parts").click
         assert_text "Moved Cyril Moss in from Checkout"
       end
@@ -86,6 +114,96 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       within("#unit-#{@org[:platform]}") { assert_no_text "Cyril Moss" }
       visit tenant_org_graph_path(unit: @org[:payments])
       within("#unit-#{@org[:payments]}") { assert_text "Dot Fennick" }
+    end
+
+    should "change a whole group back once a part changed back alone was restored" do
+      restore_cyrils_move
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+
+      assert_restored_part_points_to_its_restoration
+      change_restored_group_back
+    end
+
+    should "refuse to change a group back once a restored part went out of force again" do
+      restore_cyrils_move(change_back_on: "2026-03-01", restore_on: "2026-04-01")
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+
+      within(SIDEBAR) { assert_text(/Can't change back: A change to .+ was changed back and restored on other days/) }
+      assert_no_selector change_back_button("cause_id", "reorg-1")
+      within("#unit-#{@org[:platform]}") { assert_text "Cyril Moss" }
+    end
+
+    should "show a unit brought back with its members, and say so in its activity" do
+      retire_payments
+      change_payments_back
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:payments])
+
+      within("#unit-#{@org[:payments]}") { assert_text "Ada Quill" }
+      within(SIDEBAR) { assert_text "brought the unit back" }
+      screenshot("unit_brought_back")
+    end
+
+    should "open a retired sub-unit's activity beside its parent and change its retirement back (#790)" do
+      retire_payments
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:checkout])
+
+      within(SIDEBAR) { click_link "Payments" }
+
+      assert_selector "#org-graph-unit", text: "Checkout"
+      sidebar = find(SIDEBAR)
+      assert_operator find("#org-graph-unit").rect.x, :<, sidebar.rect.x, "the retired unit's activity sits beside its parent"
+      within(SIDEBAR) do
+        assert_text "Payments"
+        assert_text "Retired 1 Mar"
+        assert_text "retired the unit"
+      end
+      screenshot("retired_unit_activity")
+
+      click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"), expect_text: "Changed back.")
+
+      assert_selector "#org-graph-unit", text: "Payments"
+      within("#unit-#{@org[:payments]}") { assert_text "Ada Quill" }
+    end
+
+    should "say how many last days a retirement's change back will leave, then that it left them" do
+      ada_kept_back
+      sign_in_as(@admin_user)
+      visit tenant_org_retired_unit_path(@org[:payments])
+
+      within(SIDEBAR) { assert_text "1 person's last day will stay where it is." }
+      screenshot("ends_kept_preview")
+
+      click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"), expect_text: "Changed back.")
+      within(SIDEBAR) { assert_text "Brought the unit back, leaving 1 person's last day where it was" }
+    end
+
+    should "open a retired top-level unit's activity from under the tree (#874)" do
+      retire_legacy_ops
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path
+
+      within("section[aria-labelledby='#{Views::Tenant::OrgGraph::RetiredRoots::ID}']") { click_link "Legacy Ops" }
+
+      within(SIDEBAR) { assert_text "Retired 1 Feb" }
+      assert_selector "a[aria-current='page']", text: "Legacy Ops"
+      screenshot("retired_top_level_unit")
+      assert_no_sideways_overflow
+    end
+
+    should "open a retired unit's activity from a comparison, though the viewer had closed the panel" do
+      retire_payments
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:checkout], from: "2026-02-15", to: "2026-03-15")
+      toggle_activity_panel
+      assert_no_selector SIDEBAR, visible: true
+
+      within("#org-graph-comparison") { click_link "Payments" }
+
+      assert_selector SIDEBAR, visible: true, text: "Retired 1 Mar"
     end
 
     should "show a reporting-line change in full to an admin, and only that it happened to the owner" do
@@ -162,7 +280,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
   end
 
   context "at phone width" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "show a reporting-line change in the panel with no sideways scroll" do
       change_brooks_line
@@ -173,6 +291,18 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
 
       assert_selector SIDEBAR, visible: true, text: LINE
       screenshot("reporting_line_phone")
+      assert_no_sideways_overflow
+    end
+
+    should "open a retired top-level unit's activity from under the tree, with no sideways scroll (#874)" do
+      retire_legacy_ops
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path
+
+      within("section[aria-labelledby='#{Views::Tenant::OrgGraph::RetiredRoots::ID}']") { click_link "Legacy Ops" }
+
+      assert_selector SIDEBAR, visible: true, text: "Retired 1 Feb"
+      screenshot("retired_top_level_unit_phone")
       assert_no_sideways_overflow
     end
 
@@ -205,6 +335,19 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_no_sideways_overflow
     end
 
+    should "change a whole group back from the panel once a part changed back alone was restored" do
+      restore_cyrils_move
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+      wait_for_stimulus "activity-pane"
+
+      toggle_activity_panel
+      assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
+      assert_restored_part_points_to_its_restoration
+      assert_no_sideways_overflow
+      change_restored_group_back
+    end
+
     should "start closed, open over the unit, close on Back, and change an entry back from it" do
       sign_in_as(@admin_user)
       visit tenant_org_graph_path(unit: @org[:platform])
@@ -230,6 +373,46 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
       click_selector_with_js_fallback(change_back_button("entry_id", brook_added.id), expect_text: "Changed back.")
       within(SIDEBAR) { assert_text "Removed Brook Tamsin" }
+    end
+
+    should "open a retired sub-unit's activity in the panel and change its retirement back, with no sideways scroll" do
+      retire_payments
+      sign_in_as(@admin_user)
+      visit tenant_org_retired_unit_path(@org[:payments])
+      assert_selector "#org-graph-unit", text: "Checkout"
+      toggle_activity_panel
+
+      assert_selector SIDEBAR, visible: true, text: "Retired 1 Mar"
+      screenshot("retired_unit_activity_phone")
+      assert_no_sideways_overflow
+
+      click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"), expect_text: "Changed back.")
+      assert_selector "#org-graph-unit", text: "Payments"
+    end
+
+    should "say how many last days a retirement's change back will leave, with no sideways scroll" do
+      ada_kept_back
+      sign_in_as(@admin_user)
+      visit tenant_org_retired_unit_path(@org[:payments])
+      toggle_activity_panel
+
+      assert_selector SIDEBAR, visible: true, text: "1 person's last day will stay where it is."
+      screenshot("ends_kept_preview_phone")
+      assert_no_sideways_overflow
+    end
+
+    should "show a unit brought back, and say so in the panel, with no sideways scroll" do
+      retire_payments
+      change_payments_back
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:payments])
+      assert_selector "#unit-#{@org[:payments]}", text: "Ada Quill"
+      assert_no_sideways_overflow
+
+      toggle_activity_panel
+      assert_selector SIDEBAR, visible: true, text: "brought the unit back"
+      screenshot("unit_brought_back_phone")
+      assert_no_sideways_overflow
     end
 
     should "close the panel once a unit is chosen from the page" do
@@ -295,13 +478,54 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       wait_for_stimulus "activity-pane"
       assert_no_selector SIDEBAR, visible: true
 
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
       assert_selector "#{TOGGLE}[aria-expanded='true']"
     end
   end
 
   private
+
+  def retire_payments
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .set_membership(@org[:ada].id, @org[:payments], provider: "espalia", effective_on: "2026-02-01", allocation: 0.5)
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: "retire-payments")
+                                       .retire_unit(@org[:payments], effective_on: "2026-03-01")
+    end
+  end
+
+  def retire_legacy_ops
+    ActsAsTenant.with_tenant(@tenant) do
+      legacy = SecureRandom.uuid_v7
+      structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      structure.create_unit(legacy, "Legacy Ops", level_id: @org[:department], provider: "hibob", external_ref: "dept-900", effective_on: "2026-01-01")
+      structure.retire_unit(legacy, provider: "hibob", effective_on: "2026-02-01")
+    end
+  end
+
+  # Brought back through the handler MCP uses, so a test can start with the unit already back.
+  # Ada leaves Payments before it retires; her leaving moves past the
+  # retirement, which holds her last day back, then before it again.
+  def ada_kept_back
+    ActsAsTenant.with_tenant(@tenant) do
+      people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      people.set_membership(@org[:ada].id, @org[:payments], provider: "espalia", effective_on: "2026-02-01", allocation: 0.5)
+      people.leave(@org[:ada].id, provider: "espalia", effective_on: "2026-02-15")
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: "retire-payments")
+                                       .retire_unit(@org[:payments], effective_on: "2026-03-01")
+      people.leave(@org[:ada].id, provider: "espalia", effective_on: "2026-03-20")
+      people.leave(@org[:ada].id, provider: "espalia", effective_on: "2026-02-20")
+    end
+  end
+
+  def change_payments_back
+    ActsAsTenant.with_tenant(@tenant) do
+      admin = TenantUser.find_by!(user: @admin_user)
+      OrgGraph::ChangeBackHandler.new(actor: AuthorizationContext.new(user: @admin_user, tenant_user: admin, person: nil))
+                                 .change_back_group("retire-payments")
+    end
+  end
 
   def toggle_activity_panel
     wait_for_stimulus "activity-pane"

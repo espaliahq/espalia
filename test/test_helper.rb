@@ -11,6 +11,8 @@ require_relative "support/org_graph_fixture"
 require_relative "support/two_connection_race"
 require_relative "support/feedback_exchange_producer_helpers"
 require_relative "support/offline_hibob"
+require_relative "support/hibob_hand_in"
+require_relative "support/log_error_messages"
 require_relative "support/pay_figure_assertions"
 require_relative "support/account_membership_helpers"
 require_relative "support/forgotten_membership_helpers"
@@ -39,6 +41,8 @@ module ActiveSupport
 
     include FactoryBot::Syntax::Methods
     include PlanningInputsHelpers
+    include HibobHandIn
+    include LogErrorMessages
 
     setup { OrgGraph::StructureCache.clear }
 

@@ -648,7 +648,8 @@ input[type="week"] {
    * (≤ 3 roles, edit mode, where each title carries a rename pencil), so a
    * static 5rem hid the capability name and its kebab under the header
    * whenever the titles were showing (#382). The fallbacks are the old
-   * constants, so a not-yet-connected controller is no worse than before. */
+   * constants, so a not-yet-connected controller is no worse than before.
+   * On a short page the stack scrolls away and this drops to 8 px (#849). */
   scroll-margin-top: calc(
     var(--matrix-header-h, 41px) + var(--matrix-category-h, 45px) + 8px
   );
@@ -664,9 +665,30 @@ input[type="week"] {
 /* The category band, sticking immediately beneath the matrix header. `top`
  * was `top-[41px]`, which assumed the one-line (code-badge) header and let the
  * band slide under the taller full-titles one. `position`/`z-index` stay
- * utilities on the row — only the measured offset lives here. */
+ * utilities on the row — only the measured offset lives here. A short page
+ * unsticks it (#849). */
 .mx-cat-row {
   top: var(--matrix-header-h, 41px);
+}
+
+.mx-head {
+  top: 0;
+}
+
+/* On a short page the header and band would take most of the grid
+ * (https://github.com/espaliahq/espalia/issues/849), so they scroll away with it: an upright phone with the browser's chrome
+ * taking its share, and any page 30rem tall or shorter, such as a phone on its
+ * side. A laptop window taller than that keeps them. The capability column
+ * keeps sticking to the left edge. */
+@media (max-height: 40rem) and (max-width: 48rem), (max-height: 30rem) {
+  .mx-head,
+  .mx-cat-row {
+    top: auto;
+  }
+
+  .mx-row {
+    scroll-margin-top: 8px;
+  }
 }
 
 /* ── On-grid focus indication (#382) ──────────────────────────────────────

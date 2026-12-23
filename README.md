@@ -163,6 +163,25 @@ database run `bin/rails db:seed` with those set. Or create one directly with
 rather than typing it into the command line. Configure integrations per
 tenant through the UI once signed in.
 
+The lines Espalia logs about an error name its class and the ids of the
+records involved, followed by the error's message. So do the lines Rails and
+Solid Queue write for an unhandled request error, an error a controller
+rescues, a failed mail delivery, a failed, retried or discarded job, and a
+queue error. Live updates name a failed command or channel action by its
+error's class and the account's id. They quote nothing the browser sent
+beyond an error's own message, which stops at 300 characters. The lines Puma
+writes about a failed request name an error the same way and never quote
+the request: a malformed request's line names the kind of fault, whatever
+`LOG_ERROR_MESSAGES` says. A failed job
+keeps its cleaned backtrace, which holds file paths, line numbers and method
+names. A message can include values from the record
+that failed, such as an email address in a database uniqueness error. Set
+`LOG_ERROR_MESSAGES` to any value other than `true` to leave the message out
+of all those lines; it is read at boot, and the log says at boot whether
+messages are on. While they are off, a recurring task's enqueue line leaves
+out its error entirely, class included. At the debug level, Rails also logs
+each mail it sends in full, recipients included.
+
 ## Theming
 
 An organisation's admin picks a theme under **Tenant admin → Theme**:

@@ -20,7 +20,7 @@ class Slack::InteractionsController < ActionController::Base
     else head :ok
     end
   rescue Slack::Errors::Error => e
-    Rails.logger.warn("[slack] interaction failed: #{e.class}: #{e.message}")
+    Rails.logger.warn("[slack] interaction failed: #{e.log_label}")
     head :ok
   end
 

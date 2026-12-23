@@ -24,6 +24,213 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     ActsAsTenant.current_tenant = nil
   end
 
+  context "a stored field a level or fact may not read" do
+    setup do
+      @searches = []
+      @fields = [
+        { "id" => "column_test_id", "categoryId" => "work", "name" => "Level", "jsonPath" => "work.customColumns.column_test_id", "type" => "text" },
+        { "id" => "column_cc", "categoryId" => "work", "name" => "Cost centre", "jsonPath" => "work.customColumns.column_cc", "type" => "text" },
+        { "id" => "salary", "categoryId" => "payroll", "name" => "Salary", "jsonPath" => "payroll.salary.base", "type" => "currency" }
+      ]
+      @handler = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+    end
+
+    should "be left out of the people search, while the fields that pass are asked for" do
+      @handler.set_fact_provider("cost_centre", "hibob", fields: { cost_centre: "work.customColumns.column_cc" }, effective_on: Date.current)
+      @handler.set_fact_provider("site", "hibob", fields: { country: "payroll.salary.base" }, effective_on: Date.current)
+
+      result = sync_on_stubbed_http(@fields, @searches)
+
+      assert_equal 1, @searches.size
+      assert_not_includes searched_fields, "payroll.salary.base"
+      assert_includes searched_fields, "work.customColumns.column_cc"
+      assert_includes searched_fields, "work.customColumns.column_test_id"
+      assert_equal 3, result[:created]
+      assert_equal [ [ "fact:country", "payroll.salary.base", "Salary" ] ],
+        HrisSyncIssue.where(kind: "refused_field").pluck(:setting, :field_id, :field_label)
+    end
+
+    should "leave a refused level field out of the people search" do
+      @tenant.update_hris!(settings: { level_field_id: "payroll.salary.base" })
+
+      sync_on_stubbed_http(@fields, @searches)
+
+      assert_not_includes searched_fields, "payroll.salary.base"
+      assert_equal [ "Level" ], HrisSyncIssue.refused_rows.map(&:setting_name)
+    end
+
+    should "clear the issue once the stored field passes, keeping no value" do
+      @tenant.update_hris!(settings: { level_field_id: "payroll.salary.base" })
+      sync_on_stubbed_http(@fields, @searches)
+      @tenant.update_hris!(settings: { level_field_id: "work.customColumns.column_test_id" })
+
+      sync_on_stubbed_http(@fields, @searches)
+
+      assert_not HrisSyncIssue.exists?(kind: "refused_field")
+    end
+
+    should "name a mirrored structure level whose field is refused, and leave it unmirrored" do
+      team = SecureRandom.uuid_v7
+      @handler.define_taxonomy([ { level_id: team, name: "Team" } ], effective_on: Date.current)
+      @handler.set_level_provider(team, "hibob", field: "payroll.salary.base", effective_on: Date.current)
+
+      sync_on_stubbed_http(@fields, @searches)
+
+      assert_not_includes searched_fields, "payroll.salary.base"
+      assert_equal [ "Structure level: Team" ], HrisSyncIssue.refused_rows.map(&:setting_name)
+      assert_not OrgUnit.exists?(level_id: team)
+    end
+
+    should "leave a field the HRIS no longer lists out of the people search" do
+      @tenant.update_hris!(settings: { level_field_id: "work.customColumns.column_gone" })
+
+      sync_on_stubbed_http(@fields, @searches)
+
+      assert_not_includes searched_fields, "work.customColumns.column_gone"
+      assert_equal [ [ "level_field", "work.customColumns.column_gone", nil ] ],
+        HrisSyncIssue.where(kind: "refused_field").pluck(:setting, :field_id, :field_label)
+    end
+
+    should "leave every stored field out, and still sync, when the field list can't be read" do
+      @handler.set_fact_provider("cost_centre", "hibob", fields: { cost_centre: "work.customColumns.column_cc" }, effective_on: Date.current)
+
+      result = sync_on_stubbed_http({ "error" => "down" }, @searches)
+
+      assert_not_includes searched_fields, "work.customColumns.column_cc"
+      assert_not_includes searched_fields, "work.customColumns.column_test_id"
+      assert_equal 3, result[:created]
+      assert(result[:errors].any? { it[:error].include?("no level or fact field was asked for") })
+    end
+
+    should "never put the HRIS's answer into the errors when the field list can't be read" do
+      @handler.set_fact_provider("cost_centre", "hibob", fields: { cost_centre: "work.customColumns.column_cc" }, effective_on: Date.current)
+      error = Hris::Hibob::Errors::ApiError.new(status: 503, body: "secret-body")
+
+      result = sync_on_stubbed_http(@fields, @searches, catalogue_error: error)
+
+      assert(result[:errors].any? { it[:error] == "HiBob's field lists could not be read (Hris::Hibob::Errors::ApiError), so no level or fact field was asked for." })
+      assert(result[:errors].none? { it[:error].include?("secret-body") })
+    end
+
+    should "record its refused fields for its own tenant when the job sets none" do
+      other = create(:tenant)
+      ActsAsTenant.with_tenant(other) do
+        HrisSyncIssue.create!(kind: "refused_field", provider: "hibob", setting: "level_field", field_id: "payroll.salary.base",
+                              first_seen_on: Date.current, last_seen_on: Date.current)
+      end
+      @tenant.update_hris!(settings: { level_field_id: "payroll.salary.base" })
+      ActsAsTenant.current_tenant = nil
+
+      sync_on_stubbed_http(@fields, @searches)
+
+      assert_equal [ [ @tenant.id, "level_field" ], [ other.id, "level_field" ] ].sort,
+        ActsAsTenant.without_tenant { HrisSyncIssue.where(kind: "refused_field").pluck(:tenant_id, :setting).sort }
+    end
+
+    should "write no level or fact from a refused field the base request returns anyway" do
+      @fields << { "id" => "type", "categoryId" => "payroll", "name" => "Employment type", "jsonPath" => "payroll.employment.type", "type" => "list" }
+      @tenant.update_hris!(settings: { level_field_id: "payroll.employment.type" })
+      @handler.set_fact_provider("cost_centre", "hibob", fields: { cost_centre: "payroll.employment.type" }, effective_on: Date.current)
+      @recorded = org_graph_events.size
+
+      sync_on_stubbed_http(@fields, @searches)
+
+      recorded = new_events.grep(OrgGraph::Events::PersonRecorded)
+      assert_not_empty recorded
+      assert_equal [ nil ], recorded.map { it.data.values_at(:level, :cost_centre).uniq }.flatten.uniq
+    end
+
+    should "map no level or fact from a refused field the base request returns, in the sync, the preview or the handover" do
+      @fields << { "id" => "type", "categoryId" => "payroll", "name" => "Employment type", "jsonPath" => "payroll.employment.type", "type" => "list" }
+      @fields << { "id" => "department", "categoryId" => "work", "name" => "Department", "jsonPath" => "work.department", "type" => "text" }
+      @tenant.update_hris!(settings: { level_field_id: "payroll.employment.type" })
+      @handler.set_fact_provider("cost_centre", "hibob", fields: { cost_centre: "payroll.employment.type" }, effective_on: Date.current)
+      mapped = Hash.new { |all, path| all[path] = [] }
+      path = nil
+      build = Hris::Hibob::ResponseMapper.method(:new)
+      Hris::Hibob::ResponseMapper.stub(:new, ->(raw, **asked) { mapped[path] << asked if asked.any?; build.call(raw, **asked) }) do
+        path = :sync
+        sync_on_stubbed_http(@fields, @searches)
+        written = org_graph_events.size
+        path = :preview
+        preview = on_stubbed_http(@fields, @searches, handed_in: true) { it.read_field("work.department", kind: :text) }
+        path = :handover
+        handover = on_stubbed_http(@fields, @searches, handed_in: true) { it.read_field_rows("work.department", kind: :text) }
+
+        assert_equal written, org_graph_events.size, "the preview and the handover write nothing"
+        assert_equal %w[Engineering], [ *preview.values, *handover.map(&:last) ].map(&:label).uniq, "each returns the department and nothing else"
+      end
+
+      assert_equal %i[sync preview handover], mapped.keys
+      mapped.each do |read, asked|
+        assert_equal [ [ nil, {} ] ], asked.map { [ it[:level_field_id], it[:mapped_fields].slice("cost_centre") ] }.uniq, "#{read} mapped a refused field"
+      end
+    end
+
+    should "leave a site alone, rather than blank its country, when the country field goes unchecked" do
+      @fields << { "id" => "column_country", "categoryId" => "work", "name" => "Country", "jsonPath" => "work.customColumns.column_country", "type" => "text" }
+      @handler.set_fact_provider("site", "hibob", fields: { country: "work.customColumns.column_country" }, effective_on: Date.current)
+      employees = @fixture["employees"].deep_dup.each do |employee|
+        employee["work"]["customColumns"] = { "column_country" => "AU" }
+        (employee["humanReadable"] ||= {})["work"] = (employee.dig("humanReadable", "work") || {}).merge("customColumns" => { "column_country" => "Australia" })
+      end
+      sync_on_stubbed_http(@fields, @searches, employees:)
+      assert_equal [ "Australia" ], org_graph_events.grep(OrgGraph::Events::PersonRecorded).map { it.data[:country] }.uniq
+      @recorded = org_graph_events.size
+
+      sync_on_stubbed_http(@fields, @searches, employees:, catalogue_error: Hris::Hibob::Errors::ApiError.new(status: 503, body: "down"))
+      @fields.last["categoryId"] = "payroll"
+      sync_on_stubbed_http(@fields, @searches, employees:)
+
+      assert_empty new_events.grep(OrgGraph::Events::SiteChanged)
+    end
+
+    should "record a newcomer's site, with no country, while the country field is refused" do
+      @fields << { "id" => "column_country", "categoryId" => "payroll", "name" => "Country", "jsonPath" => "work.customColumns.column_country", "type" => "text" }
+      @handler.set_fact_provider("site", "hibob", fields: { country: "work.customColumns.column_country" }, effective_on: Date.current)
+      @recorded = org_graph_events.size
+
+      sync_on_stubbed_http(@fields, @searches)
+
+      recorded = new_events.grep(OrgGraph::Events::PersonRecorded)
+      assert_not_empty recorded
+      assert recorded.all? { it.data[:site].present? && it.data[:country].nil? }
+    end
+
+    should "tell the Org Graph a mappable fact is withheld whenever any part's field is refused" do
+      withheld = []
+      sync_person = OrgGraph::CommandHandler.instance_method(:sync_person)
+      OrgGraph::CommandHandler.define_method(:sync_person) do |person_id, **options|
+        withheld << options[:withheld]
+        sync_person.bind_call(self, person_id, **options)
+      end
+
+      OrgGraph::StructureAggregate::MAPPABLE_FIELDS.each do |fact, parts|
+        parts.each do |part|
+          @fields << { "id" => "refused_#{part}", "categoryId" => "payroll", "name" => part, "jsonPath" => "payroll.refused.#{part}", "type" => "text" }
+          @handler.set_fact_provider(fact, "hibob", fields: { part.to_sym => "payroll.refused.#{part}" }, effective_on: Date.current)
+          withheld.clear
+
+          sync_on_stubbed_http(@fields, @searches)
+
+          assert_not_empty withheld
+          assert(withheld.all? { it.to_a.include?(fact) }, "#{fact} wasn't withheld when its #{part} field was refused")
+        end
+      end
+    ensure
+      OrgGraph::CommandHandler.define_method(:sync_person, sync_person)
+    end
+
+    should "keep the issues it found when a later field list can't be read" do
+      @tenant.update_hris!(settings: { level_field_id: "payroll.salary.base" })
+      sync_on_stubbed_http(@fields, @searches)
+
+      sync_on_stubbed_http({ "error" => "down" }, @searches)
+
+      assert HrisSyncIssue.exists?(kind: "refused_field", setting: "level_field")
+    end
+  end
+
   context "a person already forgotten" do
     setup do
       @employees = @fixture["employees"]
@@ -392,6 +599,25 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_nil TenantUser.unscoped.find(account.id).person_id
     end
 
+    should "skip an account that ends before its link, and link the next" do
+      build_adapter(@fixture["employees"]).sync_people
+      alice_account, bob_account = ActsAsTenant.with_tenant(@tenant) do
+        %w[alice bob].map { create(:tenant_user, tenant: @tenant, user: create(:user, email: "#{it}@example.com"), person: nil) }
+      end
+      alice = ActsAsTenant.with_tenant(@tenant) { Person.find_by!(email: "alice@example.com") }
+      held = TenantUser.method(:exists?)
+      ending = lambda do |*args, **opts|
+        TenantUser.unscoped.where(id: alice_account.id).update_all(user_id: nil, forgotten_at: Time.current) if opts[:person_id] == alice.id
+        held.call(*args, **opts)
+      end
+
+      TenantUser.stub(:exists?, ending) { build_adapter(@fixture["employees"]).sync_people }
+
+      assert_nil TenantUser.unscoped.find(alice_account.id).person_id
+      assert_equal "bob@example.com", TenantUser.unscoped.find(bob_account.id).person.email
+      assert_not ActsAsTenant.with_tenant(@tenant) { AccountGrants::Repository.new.reading_locked(&:links) }.key?(alice_account.id)
+    end
+
     should "update last_synced_at on the config" do
       adapter = build_adapter(@fixture["employees"])
 
@@ -429,7 +655,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         { "work" => { "customColumns" => { "column_team" => "9" } } }
       ]
       client.expect(:search_people, employees, fields: %w[root.id root.isActive root.email root.firstName root.surname root.displayName work.startDate work.customColumns.column_team], show_inactive: true)
-      adapter.instance_variable_set(:@client, client)
+      hand_in(adapter, client)
 
       values = adapter.read_field("column_team", kind: :list)
 
@@ -448,7 +674,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       ]
       client.expect(:search_people, employees, fields: %w[root.id root.isActive root.email root.firstName root.surname root.displayName work.startDate work.customColumns.column_country work.site],
         show_inactive: true)
-      adapter.instance_variable_set(:@client, client)
+      hand_in(adapter, client)
 
       values = adapter.read_field("column_country", kind: :text, alongside: "site")
 
@@ -609,7 +835,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       client.expect(:search_people, [ { "id" => "1618", "email" => "held@example.com", "work" => { "department" => "Sales" } } ],
         fields: %w[root.id root.isActive root.email root.firstName root.surname root.displayName work.startDate work.department],
         show_inactive: true)
-      adapter.instance_variable_set(:@client, client)
+      hand_in(adapter, client)
 
       assert_equal [ "1618" ], adapter.read_field("work.department", kind: :text).keys
     end
@@ -629,7 +855,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
           client.expect(:search_people, employees.map { it.merge("displayName" => "Person #{it['id']}") },
             fields: %w[root.id root.isActive root.email root.firstName root.surname root.displayName work.startDate work.department],
             show_inactive: true)
-          adapter.instance_variable_set(:@client, client)
+          hand_in(adapter, client)
           adapter.read_field("work.department", kind: :text)
         end
         queries
@@ -648,7 +874,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
                                       { "id" => "2718", "email" => "new@example.com", "displayName" => "E" } ],
         fields: %w[root.id root.isActive root.email root.firstName root.surname root.displayName work.startDate work.department],
         show_inactive: true)
-      adapter.instance_variable_set(:@client, client)
+      hand_in(adapter, client)
 
       rows = adapter.read_field_rows("work.department", kind: :text)
 
@@ -681,6 +907,29 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_predicate catalogue["work.department"], :list?
       assert_predicate catalogue["work.customColumns.column_1700000000002"], :text?
       assert_equal "Squad", catalogue["work.customColumns.column_1700000000001"].name
+    end
+
+    should "keep each field's category and HiBob type" do
+      catalogue = catalogue_adapter.fetch_field_catalogue.index_by(&:id)
+
+      assert_equal [ "root", "text" ], catalogue["root.id"].then { [ it.category, it.field_type ] }
+      assert_equal [ "work", "hierarchy-list" ],
+                   catalogue["work.customColumns.column_1700000000001"].then { [ it.category, it.field_type ] }
+      assert_equal [ "work", "employee-reference" ], catalogue["work.reportsTo"].then { [ it.category, it.field_type ] }
+    end
+
+    should "leave the category and type empty when HiBob sends none" do
+      bare = [ { "id" => "work.site", "jsonPath" => "work.site", "name" => "Site", "type" => "" } ]
+      client = Minitest::Mock.new
+      client.expect(:get_fields, bare)
+      adapter = Hris::Hibob::Adapter.new(@tenant)
+      adapter.instance_variable_set(:@client, client)
+
+      site = adapter.fetch_field_catalogue.sole
+
+      assert_nil site.category
+      assert_nil site.field_type
+      assert_not_predicate site, :selectable?
     end
 
     should "read a field that is neither list nor text as text, since its values have no ids" do
@@ -819,11 +1068,30 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
     should "report each refused person and finish the rest of the run" do
       people = ActsAsTenant.with_tenant(@tenant) { Person.all.to_a }
-      refused = @result[:errors].select { it[:error] == "espalia supplies title; change it there" }
+      refused = @result[:errors].select { it[:error] == "Espalia supplies title; change it there" }
 
       assert_equal people.map(&:id).sort, refused.pluck(:person_id).sort
       assert_equal @fixture["employees"].size, @result[:created]
       assert_empty org_graph_events
+    end
+
+    should "report each refused person by id alone" do
+      people = ActsAsTenant.with_tenant(@tenant) { Person.all.to_a }
+
+      reports = capture_error_reports(RuntimeError) { build_adapter(@fixture["employees"]).sync_people }
+
+      assert_equal people.map { { tenant_id: @tenant.id, person_id: it.id } }.to_set, reports.to_set(&:context)
+    end
+
+    should "log a refused person's error by class, location and id, without the values it quotes" do
+      people = ActsAsTenant.with_tenant(@tenant) { Person.all.to_a }
+      handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      handler.define_singleton_method(:sync_person) { |*, **| raise "Invalid started_on: 2031-02-30" }
+
+      lines = error_report_lines { OrgGraph::CommandHandler.stub(:new, handler) { build_adapter(@fixture["employees"]).sync_people } }
+
+      assert_equal people.map(&:id).sort, lines.map { it[/person_id=(\S+)/, 1] }.sort
+      assert(lines.all? { it.include?("class=RuntimeError location=") && !it.include?("message=") && !it.include?("2031") })
     end
   end
 
@@ -1069,7 +1337,12 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).set_fact_provider("cost_centre", "hibob",
           fields: { cost_centre: "work.customColumns.column_cc" }, effective_on: Date.current)
 
-        assert_includes Hris::Hibob::Adapter.new(@tenant).send(:client).default_fields, "work.customColumns.column_cc"
+        adapter = Hris::Hibob::Adapter.new(@tenant)
+        adapter.define_singleton_method(:fetch_field_catalogue) do
+          [ Hris::Field.new(id: "work.customColumns.column_cc", name: "Cost centre", kind: :text, category: "work", field_type: "text") ]
+        end
+
+        assert_includes adapter.send(:client).default_fields, "work.customColumns.column_cc"
       end
 
       should "write an EmploymentChanged for a new FTE, keeping HiBob's own type label" do
@@ -1117,6 +1390,63 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
           new_events.map { |e| [ e.class, e.data[:effective_on] ] }
       end
 
+      should "raise a held leaving while HiBob dates it before the return, keep it while the date goes unread, and clear it once the two agree" do
+        on = ->(days) { (Date.current + days).iso8601 }
+        sync = lambda do |days, terminated: nil, inactive: false|
+          employees = with_employee("bob-001") do |e|
+            e["isActive"] = !(inactive || terminated)
+            e["internal"] = { "terminationDate" => on.(terminated) } if terminated
+          end
+          travel_to((Date.current + days).noon) { build_adapter(employees).sync_people }
+        end
+        held = -> { HrisSyncIssue.where(kind: "leaving_date_held").pluck(:person_id, :hris_left_on, :held_left_on, :first_seen_on, :last_seen_on) }
+        sync.(10, terminated: 10)
+        sync.(60)
+
+        sync.(100, terminated: 40)
+        assert_equal [ [ @people["bob-001"].id, *[ 40, 100, 100, 100 ].map { Date.current + it } ] ], held.()
+
+        sync.(107, terminated: 45)
+        assert_equal [ [ @people["bob-001"].id, *[ 45, 100, 100, 107 ].map { Date.current + it } ] ], held.()
+
+        sync.(108, inactive: true)
+        assert_equal [ [ @people["bob-001"].id, *[ 45, 100, 100, 107 ].map { Date.current + it } ] ], held.()
+
+        sync.(110, terminated: 100)
+        assert_empty held.()
+      end
+
+      should "leave someone once, on their termination date, when it is the tenant's today but still yesterday in UTC" do
+        local_today = Date.current + 3
+        @tenant.update!(time_zone: "Pacific/Auckland")
+        employees = with_employee("bob-001") do |e|
+          e["isActive"] = false
+          e["internal"] = { "terminationDate" => local_today.iso8601 }
+        end
+
+        early = Time.utc(local_today.year, local_today.month, local_today.day) - 11.hours
+        travel_to(early) { build_adapter(employees).sync_people }
+        travel_to(early + 1.day) { build_adapter(employees).sync_people }
+
+        assert_equal [ [ OrgGraph::Events::PersonLeft, local_today.iso8601 ] ],
+          new_events.map { |e| [ e.class, e.data[:effective_on] ] }
+      end
+
+      should "date nothing after the tenant's today when UTC has already moved to the next day" do
+        local_today = Date.current + 3
+        @tenant.update!(time_zone: "Pacific/Honolulu")
+        employees = with_employee("bob-001") do |e|
+          e["isActive"] = false
+          e["internal"] = { "terminationDate" => (local_today + 1).iso8601 }
+        end
+        employees = employees.each { it["work"]["title"] = it["humanReadable"]["work"]["title"] = "Staff Engineer" if it["id"] == "bob-002" }
+
+        travel_to(Time.utc(local_today.year, local_today.month, local_today.day) + 32.hours) { build_adapter(employees).sync_people }
+
+        assert_equal [ OrgGraph::Events::PersonLeft, OrgGraph::Events::TitleChanged ].to_set, new_events.to_set(&:class)
+        assert_equal [ local_today.iso8601 ], new_events.map { it.data[:effective_on] }.uniq
+      end
+
       context "when HiBob no longer returns someone" do
         setup do
           @without_bob = @fixture["employees"].reject { it["id"] == "bob-001" }
@@ -1143,14 +1473,28 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         should "deactivate at once and write the PersonLeft on the next sync when the first write fails" do
           handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
           handler.define_singleton_method(:record_absence) { |*, **| raise "event store down" }
-          failed = OrgGraph::CommandHandler.stub(:new, handler) { build_adapter(@without_bob).sync_people }
+          failed = nil
+          reports = capture_error_reports(RuntimeError) do
+            failed = OrgGraph::CommandHandler.stub(:new, handler) { build_adapter(@without_bob).sync_people }
+          end
           retried = travel(1.day) { build_adapter(@without_bob).sync_people }
 
           assert_equal [ "event store down" ], failed[:errors].map { it[:error] }
+          assert_equal [ { tenant_id: @tenant.id, person_id: @people["bob-001"].id } ], reports.map(&:context)
           assert_equal "inactive", @people["bob-001"].reload.status
           assert_empty retried[:errors]
           assert_equal [ [ OrgGraph::Events::PersonLeft, Date.tomorrow.iso8601 ] ],
             new_events.map { |e| [ e.class, e.data[:effective_on] ] }
+        end
+
+        should "log a failed leaving by class, location and id, without the values it quotes" do
+          handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          handler.define_singleton_method(:record_absence) { |*, **| raise "Invalid left_on: 2031-02-30" }
+
+          lines = error_report_lines { OrgGraph::CommandHandler.stub(:new, handler) { build_adapter(@without_bob).sync_people } }
+
+          assert_match(/class=RuntimeError location=\S+ severity=warning handled=true tenant_id=#{@tenant.id} person_id=#{@people["bob-001"].id}$/, lines.sole)
+          assert_no_match(/message=|2031/, lines.sole)
         end
 
         should "write nothing for a leaver HiBob already showed as inactive" do
@@ -1172,7 +1516,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
           adapter = Hris::Hibob::Adapter.new(@tenant)
           failing = Object.new
           failing.define_singleton_method(:search_people) { |**| raise Hris::Hibob::Errors::ApiError.new(status: 503, body: "down") }
-          adapter.instance_variable_set(:@client, failing)
+          hand_in(adapter, failing)
           adapter.singleton_class.prepend(PastTheRefusal)
 
           assert_raises(Hris::Hibob::Errors::ApiError) { adapter.sync_people }
@@ -1270,6 +1614,17 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
         assert_includes result[:errors].map { it[:error] }, "recording failed"
         assert_equal "inactive", Person.find_by!(external_id: "bob-004").status
+      end
+
+      should "log a failed recording of someone with no stream by class, location and id, without the values it quotes" do
+        stray = create(:person, tenant: @tenant, external_id: "bob-009", hris_source: "hibob", job_title: "Analyst")
+        handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        handler.define_singleton_method(:sync_person) { |*, **| raise "FTE must be greater than 0 and at most 1: 1.75" }
+
+        lines = error_report_lines { OrgGraph::CommandHandler.stub(:new, handler) { build_adapter(@fixture["employees"]).sync_people } }
+
+        assert_includes lines.map { it[/person_id=(\S+)/, 1] }, stray.id
+        assert(lines.all? { it.include?("class=RuntimeError location=") && !it.include?("message=") && !it.include?("1.75") })
       end
 
       should "record someone with no stream as having left when HiBob stops returning them" do
@@ -1373,14 +1728,390 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       @recorded = org_graph_events.size
     end
 
+    should "record the held leavings by counts alone, and still stamp the sync" do
+      @tenant.hris_config.last_synced_at = nil
+      @tenant.save!
+      build_adapter(@staff.first(4)).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 },
+                     HrisSyncIssue.leavings_held.counts.slice(*HrisSyncIssue::HELD_COUNTS))
+      end
+      assert @tenant.reload.hris_config.last_synced_at
+    end
+
+    should "clear the held leavings once a sync no longer holds" do
+      build_adapter(@staff.first(4)).sync_people
+      build_adapter(@staff).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
     should "mark nobody as left when more than 10% and more than 5 people vanish at once" do
       result = build_adapter(@staff.first(4)).sync_people
 
       assert_equal 0, result[:deactivated]
       assert_empty new_events
-      assert_equal [ "6 of 10 employed people are missing from hibob, more than 10% and 5 people, so no one was marked as left" ],
+      assert_equal [ "6 of 10 employed people would leave at once (6 missing from HiBob, 0 marked inactive), " \
+                     "more than 10% and 5 people, so no one was marked as left. " \
+                     "If this is a real change, an admin can let these leavings through once from the HRIS page." ],
         result[:errors].map { it[:error] }
       ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
+    end
+
+    should "mark nobody as left when more than 10% and more than 5 people turn inactive at once" do
+      result = build_adapter(@staff.each_with_index.map { |e, i| i < 6 ? e.merge("isActive" => false) : e }).sync_people
+
+      assert_empty new_events
+      assert_equal [ "6 of 10 employed people would leave at once (0 missing from HiBob, 6 marked inactive), " \
+                     "more than 10% and 5 people, so no one was marked as left. " \
+                     "If this is a real change, an admin can let these leavings through once from the HRIS page." ],
+        result[:errors].map { it[:error] }
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
+    end
+
+    should "keep the held leavings, and the day they were first held, through a sync during a rebuild" do
+      build_adapter(@staff.first(4)).sync_people
+      first_held = ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.leavings_held.first_seen_on }
+
+      travel 1.day do
+        while_rebuilding(@tenant, OrgGraph::Projections::Structure) { build_adapter(@staff).sync_people }
+      end
+
+      ActsAsTenant.with_tenant(@tenant) { assert_equal first_held, HrisSyncIssue.leavings_held&.first_seen_on }
+    end
+
+    should "count none of the people turned inactive while Espalia holds employment status" do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).set_fact_provider("employment_status", "espalia",
+                                                                                                    effective_on: Date.current)
+      staff = @staff.first(9).each_with_index.map { |e, i| i < 6 ? e.merge("isActive" => false) : e }
+      result = build_adapter(staff).sync_people
+
+      assert_empty result[:errors].pluck(:error).grep(/would leave at once/)
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
+    should "count the people who vanish and the people turned inactive against one brake" do
+      staff = @staff.first(7).each_with_index.map { |e, i| i < 3 ? e.merge("isActive" => false) : e }
+      result = build_adapter(staff).sync_people
+
+      assert_equal 0, result[:deactivated]
+      assert_empty new_events.grep(OrgGraph::Events::PersonLeft)
+      assert_match(/\A6 of 10 employed people would leave at once \(3 missing from HiBob, 3 marked inactive\)/, result[:errors].sole[:error])
+    end
+
+    should "still write the facts of the people staying while the brake holds" do
+      staff = @staff.each_with_index.map { |e, i| i < 6 ? e.merge("isActive" => false) : e }
+      staff[9] = staff[9].deep_merge("humanReadable" => { "work" => { "title" => "Principal Engineer" } })
+      build_adapter(staff).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) { assert_equal "Principal Engineer", Person.find_by(external_id: "syn-9").job_title }
+    end
+
+    should "let a confirmed hold's people leave on the next sync, settle it with that run, and hold nothing after" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      adapter = build_adapter(@staff.first(4))
+
+      result = adapter.sync_people
+
+      assert_empty result[:errors]
+      assert_equal 6, result[:deactivated]
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal 4, Person.where(status: "active").count
+        assert_nil HrisSyncIssue.leavings_held
+        confirmation.reload
+        assert_equal "applied", confirmation.outcome
+        assert_equal [ adapter.instance_variable_get(:@sync_correlation_id) ] * 2,
+                     [ confirmation.attempts.sole["correlation_id"], confirmation.settled_correlation_id ]
+      end
+      assert_empty build_adapter(@staff.first(4)).sync_people[:errors]
+    end
+
+    should "apply a confirmation once when the held run brought someone back, settling the run's own counts" do
+      returner = synthetic_employees(11).last
+      build_adapter(@staff + [ returner.merge("isActive" => false) ]).sync_people
+      build_adapter(@staff.first(4) + [ returner ]).sync_people
+      confirmation = confirm_held_leavings
+
+      result = build_adapter(@staff.first(4) + [ returner ]).sync_people
+
+      assert_empty result[:errors]
+      confirmation.reload
+      assert_equal [ "applied", 10 ], [ confirmation.outcome, confirmation.counts["employed"] ]
+      assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 11 }, confirmation.settled_counts)
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal 5, Person.where(status: "active").count
+        assert_nil HrisSyncIssue.leavings_held
+      end
+    end
+
+    should "void a confirmation, and hold, when the next sync finds more people missing than were confirmed" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+
+      result = build_adapter(@staff.first(2)).sync_people
+
+      assert_equal "voided", confirmation.reload.outcome
+      assert_equal({ "would_leave" => 8, "missing" => 8, "inactive" => 0, "employed" => 10 }, confirmation.settled_counts)
+      assert_match(/\A8 of 10 employed people would leave at once/, result[:errors].sole[:error])
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
+    end
+
+    should "leave only the confirmed people when a sync overlapping the confirmed run sees someone else go missing" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      tenant = @tenant
+      adapter = build_adapter(@staff.first(4))
+      adapter.define_singleton_method(:mirror_structure_levels) do |*args|
+        ActsAsTenant.with_tenant(tenant) do
+          FactoryBot.create(:person, tenant:, hris_source: "hibob", external_id: "syn-late", status: "active")
+        end
+        super(*args)
+      end
+
+      result = adapter.sync_people
+
+      assert_equal 6, result[:deactivated]
+      assert_equal "applied", confirmation.reload.outcome
+      ActsAsTenant.with_tenant(@tenant) { assert_equal "active", Person.find_by(external_id: "syn-late").status }
+    end
+
+    should "leave a confirmation pending, with no attempt, through a refused sync" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+
+      assert_raises(Hris::SyncRefused) { build_adapter(@staff.first(4), past_the_refusal: false).sync_people }
+
+      confirmation.reload
+      assert_equal [ "pending", [] ], [ confirmation.outcome, confirmation.attempts ]
+    end
+
+    should "keep a confirmation pending, with its attempt, when the run raises in Pass 3, and settle it on the next sync" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+
+      OrgGraph::Projections::PeopleColumns.stub(:recorded_person_ids, ->(*) { raise "Pass 3 failed" }) do
+        assert_raises(RuntimeError) { build_adapter(@staff.first(4)).sync_people }
+      end
+
+      confirmation.reload
+      assert_equal [ "pending", 1 ], [ confirmation.outcome, confirmation.attempts.size ]
+      ActsAsTenant.with_tenant(@tenant) do
+        assert HrisSyncIssue.leavings_held
+        assert_equal 4, Person.where(status: "active").count, "Pass 2c wrote the leavings before Pass 3 raised"
+      end
+
+      result = build_adapter(@staff.first(4)).sync_people
+
+      assert_empty result[:errors]
+      confirmation.reload
+      assert_equal [ "attempted", 1 ], [ confirmation.outcome, confirmation.attempts.size ]
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_nil HrisSyncIssue.leavings_held
+        assert_equal 4, Person.where(status: "active").count
+      end
+    end
+
+    should "settle a confirmation attempted, with nobody left, when its run raised before any leaving and the people came back" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      adapter = build_adapter(@staff.first(4))
+      adapter.define_singleton_method(:record_org_graph_differences) { |*| raise "Pass 2b failed" }
+
+      assert_raises(RuntimeError) { adapter.sync_people }
+      result = build_adapter(@staff).sync_people
+
+      assert_empty result[:errors]
+      confirmation.reload
+      assert_equal [ "attempted", 1 ], [ confirmation.outcome, confirmation.attempts.size ]
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_nil HrisSyncIssue.leavings_held
+        assert_equal 10, Person.where(status: "active").count
+      end
+    end
+
+    should "settle a confirmation attempted with what it wrote, never applied, when one of its leavings is refused" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      refused = ActsAsTenant.with_tenant(@tenant) { Person.find_by(external_id: "syn-9").id }
+      adapter = build_adapter(@staff.first(4))
+
+      result = refusing_absence_of(refused) { adapter.sync_people }
+
+      assert_equal [ refused ], result[:errors].pluck(:person_id)
+      confirmation.reload
+      assert_equal "attempted", confirmation.outcome
+      assert_equal({ "would_leave" => 5, "missing" => 5, "inactive" => 0, "employed" => 10 }, confirmation.settled_counts)
+      assert_equal adapter.instance_variable_get(:@sync_correlation_id), confirmation.settled_correlation_id
+      ActsAsTenant.with_tenant(@tenant) do
+        assert HrisSyncIssue.leavings_held, "the leaving it couldn't write stays held"
+        assert_equal 5, Person.where(status: "active").count
+      end
+    end
+
+    should "count only the leavings this run's own events wrote, so one another writer made reads short" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      refused = ActsAsTenant.with_tenant(@tenant) { Person.find_by(external_id: "syn-9").id }
+      adapter = build_adapter(@staff.first(4))
+      tenant = @tenant
+      other = ActsAsTenant.with_tenant(@tenant) { OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM) }
+      adapter.define_singleton_method(:apply_confirmed_leavings) do |result|
+        ActsAsTenant.with_tenant(tenant) do
+          Rails.configuration.event_store.with_metadata(tenant_id: tenant.id, correlation_id: "another-run") do
+            other.record_absence(refused, provider: "hibob", effective_on: Date.current)
+          end
+        end
+        super(result)
+      end
+
+      refusing_absence_of(refused) { adapter.sync_people }
+
+      confirmation.reload
+      assert_equal "attempted", confirmation.outcome
+      assert_equal({ "would_leave" => 5, "missing" => 5, "inactive" => 0, "employed" => 10 }, confirmation.settled_counts)
+      ActsAsTenant.with_tenant(@tenant) { assert_equal "inactive", Person.find(refused).status }
+    end
+
+    should "write no confirmed leaving after the confirmation is voided between two of them, and carry on with the sync" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      staff = @staff.first(4)
+      staff[0] = staff[0].deep_merge("humanReadable" => { "work" => { "title" => "Principal Engineer" } })
+
+      result = voiding_after_first_absence(-> { HrisLeavingsConfirmation.void_pending! }) { build_adapter(staff).sync_people }
+
+      assert_equal 1, new_events.grep(OrgGraph::Events::PersonLeft).size
+      assert_match(/withdrawn during this sync, so 1 of 6 confirmed leavings were written/, result[:errors].sole[:error])
+      confirmation.reload
+      assert_equal [ "attempted", nil ], [ confirmation.outcome, confirmation.settled_counts ]
+      assert_equal({ "would_leave" => 1, "missing" => 1, "inactive" => 0, "employed" => 10 }, confirmation.attempts.sole["written"])
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal 9, Person.where(status: "active").count
+        assert_equal "Principal Engineer", Person.find_by(external_id: "syn-0").job_title
+      end
+    end
+
+    should "write no confirmed leaving after a disconnect between two of them" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      tenant = @tenant
+
+      result = voiding_after_first_absence(-> { tenant.reload.disconnect_hris! }) { build_adapter(@staff.first(4)).sync_people }
+
+      assert_equal 1, new_events.grep(OrgGraph::Events::PersonLeft).size
+      assert_match(/so 1 of 6 confirmed leavings were written/, result[:errors].sole[:error])
+      assert_equal "attempted", confirmation.reload.outcome
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
+    should "write no confirmed leaving after a save replaces the HRIS token between two of them" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      tenant = @tenant
+
+      result = voiding_after_first_absence(-> { tenant.reload.update_hris!(api_token: "tok-new") }) do
+        build_adapter(@staff.first(4)).sync_people
+      end
+
+      assert_equal 1, new_events.grep(OrgGraph::Events::PersonLeft).size
+      assert_match(/so 1 of 6 confirmed leavings were written/, result[:errors].sole[:error])
+      assert_equal "attempted", confirmation.reload.outcome
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
+    should "record what it wrote, and say the confirmation was withdrawn, after a disconnect between the last leaving and settling" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      adapter = build_adapter(@staff.first(4))
+      tenant = @tenant
+      adapter.define_singleton_method(:apply_confirmed_leavings) do |result|
+        tenant.reload.disconnect_hris!
+        super(result)
+      end
+
+      result = adapter.sync_people
+
+      assert_equal 6, new_events.grep(OrgGraph::Events::PersonLeft).size
+      assert_match(/withdrawn during this sync, so 6 of 6 confirmed leavings were written/, result[:errors].sole[:error])
+      confirmation.reload
+      assert_equal [ "attempted", nil ], [ confirmation.outcome, confirmation.settled_counts ]
+      assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 }, confirmation.attempts.sole["written"])
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
+    should "hold, and write no leaving, when the confirmation is voided before the run records its attempt" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      take_for = HrisLeavingsConfirmation.method(:take_for)
+      voiding = lambda do |**args|
+        take_for.call(**args).tap { HrisLeavingsConfirmation.where(id: confirmation.id).update_all(outcome: "voided", settled_at: Time.current) }
+      end
+
+      result = HrisLeavingsConfirmation.stub(:take_for, voiding) { build_adapter(@staff.first(4)).sync_people }
+
+      assert_match(/would leave at once/, result[:errors].sole[:error])
+      assert_equal [ "voided", [] ], [ confirmation.reload.outcome, confirmation.attempts ]
+      assert_empty new_events.grep(OrgGraph::Events::PersonLeft)
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
+    end
+
+    should "void a pending confirmation when a sync during a rebuild holds different people" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+
+      while_rebuilding(@tenant, OrgGraph::Projections::Structure) { build_adapter(@staff.first(3)).sync_people }
+
+      confirmation.reload
+      assert_equal "voided", confirmation.outcome
+      assert_equal 7, confirmation.settled_counts["would_leave"]
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal 7, HrisSyncIssue.leavings_held.counts["would_leave"]
+        assert_nil HrisLeavingsConfirmation.pending_one
+      end
+    end
+
+    should "keep a pending confirmation through a sync during a rebuild that holds the same people" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+
+      while_rebuilding(@tenant, OrgGraph::Projections::Structure) { build_adapter(@staff.first(4)).sync_people }
+
+      assert_equal [ "pending", [] ], [ confirmation.reload.outcome, confirmation.attempts ]
+    end
+
+    should "mark nobody as left from a single short response" do
+      short = @staff.first(4)
+      client = Hris::Hibob::Client.new(service_user_id: "svc", api_token: "token")
+      client.define_singleton_method(:request_with_retry) { |*, **| { "employees" => short } }
+      adapter = Hris::Hibob::Adapter.new(@tenant)
+      adapter.instance_variable_set(:@client, client)
+      adapter.singleton_class.prepend(PastTheRefusal)
+
+      result = adapter.sync_people
+
+      assert_empty new_events
+      assert_equal 1, result[:errors].count { it[:error].start_with?("6 of 10 employed people would leave at once") }
+    end
+
+    should "run no pass when the response carries a cursor" do
+      paged = @staff.first(4)
+      client = Hris::Hibob::Client.new(service_user_id: "svc", api_token: "token")
+      client.define_singleton_method(:request_with_retry) { |*, **| { "employees" => paged, "cursor" => "next-page-token" } }
+      adapter = Hris::Hibob::Adapter.new(@tenant)
+      adapter.instance_variable_set(:@client, client)
+      adapter.singleton_class.prepend(PastTheRefusal)
+
+      assert_raises(Hris::Hibob::Errors::UnexpectedResponseError) { adapter.sync_people }
+      assert_empty new_events
+    end
+
+    should "let 5 people turn inactive" do
+      result = build_adapter(@staff.each_with_index.map { |e, i| i < 5 ? e.merge("isActive" => false) : e }).sync_people
+
+      assert_empty result[:errors]
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 5, Person.where(status: "active").count }
     end
 
     should "mark them left when no more than 5 vanish" do
@@ -1451,6 +2182,31 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_equal [ @em_role.role_id, @em_level_6.level_id ], [ assignment.role_id, assignment.level_id ]
     end
 
+    should "hold nothing, show no notice and leave nobody when people vanish while Espalia holds employment status" do
+      staff = synthetic_employees(10)
+      build_adapter(@fixture["employees"] + staff).sync_people
+      OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant)
+      vanishing = ActsAsTenant.with_tenant(@tenant) { Person.where(external_id: staff.drop(3).pluck("id")).pluck(:id) }
+      assert_equal 7, ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.where(person_id: vanishing).count }
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).set_fact_provider("employment_status", "espalia",
+                                                                                                    effective_on: Date.current)
+      @recorded = org_graph_events.size
+      development_events = person_development_event_count
+
+      result = build_adapter(@fixture["employees"] + staff.first(3)).sync_people
+
+      assert_empty result[:errors].pluck(:error).grep(/would leave at once/)
+      assert_equal 0, result[:deactivated]
+      assert_empty new_events
+      assert_equal development_events, person_development_event_count
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_nil HrisSyncIssue.leavings_held
+        assert_equal [ "active" ], Person.where(id: vanishing).distinct.pluck(:status)
+        assert_equal 7, PersonFrameworkAssignment.where(person_id: vanishing).count
+        assert_empty AssessmentCycleEnrollment.where(person_id: vanishing, status: "withdrawn")
+      end
+    end
+
     should "withdraw and unassign someone HiBob stops returning" do
       result = build_adapter(@fixture["employees"].reject { it["id"] == "bob-001" }).sync_people
 
@@ -1505,12 +2261,34 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       result = build_adapter([], past_the_refusal: false).sync_people
 
       assert_equal 0, result[:deactivated]
-      assert_equal [ "hibob returned nobody, so no one was marked as left" ], result[:errors].map { it[:error] }
+      assert_equal [ "HiBob returned nobody, so no one was marked as left" ], result[:errors].map { it[:error] }
       assert_empty result[:person_development]
       ActsAsTenant.with_tenant(@tenant) do
+        held = HrisSyncIssue.leavings_held
+        assert_equal [ held.counts["employed"], 0 ], [ held.counts["missing"], held.counts["inactive"] ]
         assert_equal "active", @alice.reload.status
         assert_operator assigned, :>, 0
         assert_equal assigned, PersonFrameworkAssignment.count
+      end
+    end
+
+    should "withdraw and unassign the people of a confirmed hold on the next sync" do
+      staff = synthetic_employees(10)
+      build_adapter(@fixture["employees"] + staff).sync_people
+      OrgGraph::PersonDevelopmentSweepJob.perform_now(@tenant)
+      vanishing = ActsAsTenant.with_tenant(@tenant) { Person.where(external_id: staff.drop(3).pluck("id")).pluck(:id) }
+      assert_equal 7, ActsAsTenant.with_tenant(@tenant) { PersonFrameworkAssignment.where(person_id: vanishing).count }
+      assert_match "so no one was marked as left", build_adapter(@fixture["employees"] + staff.first(3)).sync_people[:errors].sole[:error]
+      confirm_held_leavings
+
+      result = build_adapter(@fixture["employees"] + staff.first(3)).sync_people
+
+      assert_empty result[:errors]
+      assert_equal 7, result[:deactivated]
+      assert_equal 7, result[:person_development][:unassign]
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal [ "inactive" ], Person.where(id: vanishing).distinct.pluck(:status)
+        assert_empty PersonFrameworkAssignment.where(person_id: vanishing)
       end
     end
 
@@ -1625,7 +2403,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
     should "place each person in the unit their record names" do
       adapter = build_adapter(@fixture["employees"])
-      adapter.define_singleton_method(:fetch_field_catalogue) { [ Hris::Field.new(id: "work.department", name: "Department", kind: :text) ] }
+      adapter.define_singleton_method(:fetch_field_catalogue) { [ Hris::Field.new(id: "work.department", name: "Department", kind: :text, category: "work", field_type: "text") ] }
 
       adapter.sync_people
 
@@ -1636,7 +2414,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
     should "skip the Org Graph half, never as an error, while the members are rebuilt" do
       adapter = build_adapter(@fixture["employees"])
-      adapter.define_singleton_method(:fetch_field_catalogue) { [ Hris::Field.new(id: "work.department", name: "Department", kind: :text) ] }
+      adapter.define_singleton_method(:fetch_field_catalogue) { [ Hris::Field.new(id: "work.department", name: "Department", kind: :text, category: "work", field_type: "text") ] }
 
       reading = HrisUnitParentProposal.create!(unit_id: SecureRandom.uuid_v7, parent_id: SecureRandom.uuid_v7, first_seen_on: Date.current)
 
@@ -1650,12 +2428,13 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
     should "mirror nothing when HiBob's field lists can't be read" do
       adapter = build_adapter(@fixture["employees"])
-      adapter.define_singleton_method(:fetch_field_catalogue) { raise Hris::Hibob::Errors::ApiError.new(status: 503, body: "timeout") }
+      adapter.define_singleton_method(:fetch_field_catalogue) { raise Hris::Hibob::Errors::ApiError.new(status: 503, body: "secret-body") }
 
       result = adapter.sync_people
 
       assert_not OrgUnit.exists?(level_id: @team_level)
-      assert(result[:errors].any? { it[:error].include?("no structure level was mirrored") })
+      assert(result[:errors].any? { it[:error] == "HiBob's field lists could not be read (Hris::Hibob::Errors::ApiError), so no structure level was mirrored." })
+      assert(result[:errors].none? { it[:error].include?("secret-body") })
     end
 
     should "forget a unit's first parent reading when HiBob's field lists can't be read" do
@@ -1670,6 +2449,36 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       adapter.sync_people
 
       assert_not HrisUnitParentProposal.exists?
+    end
+
+    should "forget a refused level's first parent reading, so it needs two readings once its field passes" do
+      unit = SecureRandom.uuid_v7
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                       .create_unit(unit, "Engineering", level_id: @team_level, provider: "hibob",
+                                                                         external_ref: "work.department/Engineering", effective_on: "2026-01-01")
+      HrisUnitParentProposal.create!(unit_id: unit, parent_id: SecureRandom.uuid_v7, first_seen_on: Date.new(2026, 11, 12))
+      adapter = build_adapter(@fixture["employees"])
+      adapter.define_singleton_method(:fetch_field_catalogue) { [ Hris::Field.new(id: "work.department", name: "Department", kind: :text, category: "work", field_type: "number") ] }
+
+      adapter.sync_people
+
+      assert_not HrisUnitParentProposal.exists?
+    end
+
+    should "forget only the refused level's parent readings while another level is mirrored" do
+      structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      region_level, region = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+      structure.add_level(region_level, "Region", parent_ids: [], effective_on: "2026-01-01")
+      structure.set_level_provider(region_level, "hibob", field: "work.site", effective_on: "2026-01-01")
+      structure.create_unit(region, "Europe", level_id: region_level, provider: "hibob", external_ref: "work.site/Europe", effective_on: "2026-01-01")
+      HrisUnitParentProposal.create!(unit_id: region, parent_id: SecureRandom.uuid_v7, first_seen_on: Date.new(2026, 11, 12))
+      adapter = build_adapter(@fixture["employees"])
+      adapter.define_singleton_method(:fetch_field_catalogue) { [ Hris::Field.new(id: "work.department", name: "Department", kind: :text, category: "work", field_type: "text") ] }
+
+      adapter.sync_people
+
+      assert OrgUnit.live.exists?(level_id: @team_level, external_ref: "work.department/Engineering")
+      assert_not HrisUnitParentProposal.exists?(unit_id: region)
     end
   end
 
@@ -1730,7 +2539,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     client = Minitest::Mock.new
     client.expect(:search_people, named, fields: %w[root.id root.isActive root.email root.firstName root.surname root.displayName work.startDate work.department],
       show_inactive: true)
-    adapter.instance_variable_set(:@client, client)
+    hand_in(adapter, client)
     values = adapter.read_field("work.department", kind: :text).tap { client.verify }
     assert_equal first_pass_rows(named, write: false), first_pass_rows(named, write: true), "the preview must decide as the sync does"
     values
@@ -1756,13 +2565,86 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     def sync_people = Hris::SyncRefused.stub(:check!, nil) { super }
   end
 
+  # Runs the block with the Org Graph refusing one person's absence.
+  def refusing_absence_of(person_id, &)
+    real_new = OrgGraph::CommandHandler.method(:new)
+    refusing = lambda do |**args|
+      real_new.call(**args).tap do |handler|
+        handler.define_singleton_method(:record_absence) do |id, **options|
+          raise "refused" if id == person_id
+
+          super(id, **options)
+        end
+      end
+    end
+    OrgGraph::CommandHandler.stub(:new, refusing, &)
+  end
+
+  # Runs the block with `void` called once, inside the first absence the Org Graph records.
+  def voiding_after_first_absence(void, &)
+    real_new = OrgGraph::CommandHandler.method(:new)
+    voided = false
+    voiding = lambda do |**args|
+      real_new.call(**args).tap do |handler|
+        handler.define_singleton_method(:record_absence) do |id, **options|
+          super(id, **options).tap { (voided = true) && void.call unless voided }
+        end
+      end
+    end
+    OrgGraph::CommandHandler.stub(:new, voiding, &)
+  end
+
+  # An admin's confirmation of the tenant's held leavings, as the hold reads.
+  def confirm_held_leavings
+    ActsAsTenant.with_tenant(@tenant) do
+      hold = HrisSyncIssue.leavings_held
+      create(:hris_leavings_confirmation, hold_id: hold.id, provider: hold.provider,
+                                          counts: hold.counts.slice(*HrisSyncIssue::HELD_COUNTS),
+                                          people_digest: hold.held_people_digest, hold_first_seen_on: hold.first_seen_on)
+    end
+  end
+
   def build_adapter(employees, past_the_refusal: true)
     adapter = Hris::Hibob::Adapter.new(@tenant)
     mock_client = Minitest::Mock.new
     mock_client.expect(:search_people, employees, show_inactive: true)
-    adapter.instance_variable_set(:@client, mock_client)
+    hand_in(adapter, mock_client)
     adapter.singleton_class.prepend(PastTheRefusal) if past_the_refusal
     adapter
+  end
+
+  def searched_fields = @searches.flat_map { it["fields"] }
+
+  # Syncs through real clients on a stubbed connection, which answers the
+  # field list from `fields` and records each people search body in `searches`.
+  def sync_on_stubbed_http(fields, searches, employees: @fixture["employees"], catalogue_error: nil)
+    on_stubbed_http(fields, searches, employees:, catalogue_error:, &:sync_people)
+  end
+
+  # @param handed_in [Boolean] whether a client built outside the adapter is
+  #   handed to it, its field list answered from the same connection
+  # @yieldparam adapter [Hris::Hibob::Adapter] whose clients answer from the stubbed connection
+  def on_stubbed_http(fields, searches, employees: @fixture["employees"], catalogue_error: nil, handed_in: false)
+    stubs = Faraday::Adapter::Test::Stubs.new
+    stubs.get("/v1/company/people/fields") { [ 200, { "Content-Type" => "application/json" }, fields ] }
+    stubs.get("/v1/company/named-lists") { [ 200, { "Content-Type" => "application/json" }, [] ] }
+    stubs.post("/v1/people/search") do |env|
+      searches << JSON.parse(env.body)
+      [ 200, { "Content-Type" => "application/json" }, { "employees" => employees } ]
+    end
+    connection = Faraday.new(url: Hris::Hibob::Client::BASE_URL) do |f|
+      f.request :json
+      f.response :json
+      f.response :raise_error
+      f.adapter :test, stubs
+    end
+    build = Hris::Hibob::Client.method(:new)
+    on_stubs = ->(**options) { build.call(**options).tap { it.instance_variable_set(:@connection, connection) } }
+    adapter = Hris::Hibob::Adapter.new(@tenant)
+    adapter.singleton_class.prepend(PastTheRefusal)
+    adapter.define_singleton_method(:fetch_field_catalogue) { raise catalogue_error } if catalogue_error
+    adapter.instance_variable_set(:@client, on_stubs.call(service_user_id: "outside", api_token: "outside")) if handed_in
+    Hris::Hibob::Client.stub(:new, on_stubs) { yield adapter }
   end
 
   # @param fields [Object] what the stubbed client's get_fields returns

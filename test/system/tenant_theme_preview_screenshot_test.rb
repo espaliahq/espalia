@@ -21,7 +21,7 @@ class TenantThemePreviewScreenshotTest < ApplicationSystemTestCase
       FactoryBot.create(:tenant_user, tenant: @tenant, user: @admin_user, role: :admin)
     end
 
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@admin_user)
   end
 

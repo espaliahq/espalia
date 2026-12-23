@@ -3,6 +3,8 @@
 require "test_helper"
 require Rails.root.join("db/migrate/20261130210143_add_login_address_to_hris_sync_issues")
 require Rails.root.join("db/migrate/20261203020459_allow_no_admin_hris_sync_issues")
+require Rails.root.join("db/migrate/20261221231217_allow_one_admin_hris_sync_issues")
+require Rails.root.join("db/migrate/20261222075258_allow_leaving_date_held_hris_sync_issues")
 
 class AddLoginAddressToHrisSyncIssuesTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
@@ -12,7 +14,15 @@ class AddLoginAddressToHrisSyncIssuesTest < ActiveSupport::TestCase
     unless HrisSyncIssue.connection.check_constraint_exists?(:hris_sync_issues, name: AllowNoAdminHrisSyncIssues::NEW)
       ActiveRecord::Migration.suppress_messages { AllowNoAdminHrisSyncIssues.new.migrate(:up) }
     end
+    unless HrisSyncIssue.connection.index_name_exists?(:hris_sync_issues, "index_hris_sync_issues_one_one_admin_per_tenant")
+      ActiveRecord::Migration.suppress_messages { AllowOneAdminHrisSyncIssues.new.migrate(:up) }
+    end
+    unless HrisSyncIssue.connection.index_name_exists?(:hris_sync_issues, AllowLeavingDateHeldHrisSyncIssues::INDEX)
+      ActiveRecord::Migration.suppress_messages { AllowLeavingDateHeldHrisSyncIssues.new.migrate(:up) }
+    end
     HrisSyncIssue.reset_column_information
+    # Moving a column breaks the plans other pooled connections prepared before.
+    HrisSyncIssue.connection_pool.connections.each(&:clear_cache!)
     HrisSyncIssue.unscoped.where(tenant_id: @tenant.id).delete_all if @tenant
     TenantSettingChange.unscoped.where(tenant_id: @tenant.id).delete_all if @tenant
     @tenant&.delete
@@ -42,7 +52,13 @@ class AddLoginAddressToHrisSyncIssuesTest < ActiveSupport::TestCase
 
   def migrate(direction)
     ActiveRecord::Migration.suppress_messages do
-      AllowNoAdminHrisSyncIssues.new.migrate(:down) if direction == :down
+      # Each later migration that rewrites the check constraint steps back here
+      # and forward in teardown, or the tests after this one meet an old constraint.
+      if direction == :down
+        AllowLeavingDateHeldHrisSyncIssues.new.migrate(:down)
+        AllowOneAdminHrisSyncIssues.new.migrate(:down)
+        AllowNoAdminHrisSyncIssues.new.migrate(:down)
+      end
       AddLoginAddressToHrisSyncIssues.new.migrate(direction)
     end
   end

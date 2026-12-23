@@ -5,14 +5,19 @@
 # comparison can be shared.
 class Views::Tenant::OrgGraph::ComparisonBar < Views::Base
   include Phlex::Rails::Helpers::Routes
+  include Views::Tenant::OrgGraph::KeepsComparison
 
   # @param comparison [OrgGraph::DateComparison, nil] nil when no date is picked
   # @param error [String, nil] why the dates asked for made no window
   # @param values [Hash] the form's values as asked: "from", "to" and "by"
   # @param unit_id [String, nil] the unit open, kept when the window changes
   # @param today [Date]
-  def initialize(comparison:, error:, values:, unit_id:, today: Date.current)
+  # @param openable [Set<String>] ids of the retired units the viewer may open (#790)
+  # @param path [String, nil] the page the window form returns to; the Units view when nil
+  def initialize(comparison:, error:, values:, unit_id:, today: Tenant.current!.today, openable: Set.new, path: nil)
     @comparison = comparison
+    @openable = openable
+    @path = path
     @error = error
     @values = values
     @unit_id = unit_id
@@ -37,15 +42,15 @@ class Views::Tenant::OrgGraph::ComparisonBar < Views::Base
       summary(class: "inline-flex items-center gap-1 text-sm font-medium text-link hover:text-link-hover underline") do
         plain(@comparison ? "Change the dates" : "Compare with a date")
       end
-      form(action: tenant_org_graph_path, method: "get", class: "mt-3 flex flex-wrap items-end gap-4") do
-        input(type: "hidden", name: "unit", value: @unit_id) if @unit_id
+      form(action: @path || tenant_org_graph_path, method: "get", class: "mt-3 flex flex-wrap items-end gap-4") do
+        input(type: "hidden", name: "unit", value: @unit_id) if @unit_id && !@path
         date_field("comparison-from", "from", "Compare with", @values["from"])
         date_field("comparison-to", "to", "Up to", @values["to"].presence || @today.iso8601)
         mode_choice
         div(class: "flex items-center gap-3") do
           render Components::Kit::Button.new(type: "submit", variant: :solid, tone: :brand, size: :sm) { "Compare" }
           if @comparison || @error
-            render Components::Kit::Button.new(variant: :link, tone: :brand, size: :sm, href: tenant_org_graph_path(unit: @unit_id)) do
+            render Components::Kit::Button.new(variant: :link, tone: :brand, size: :sm, href: @path || tenant_org_graph_path(unit: @unit_id)) do
               "Clear"
             end
           end
@@ -122,11 +127,20 @@ class Views::Tenant::OrgGraph::ComparisonBar < Views::Base
       ul(class: "mt-1 space-y-1 text-sm text-default") do
         list.each do |retirement|
           li do
-            span(class: "font-medium") { retirement.name }
+            retired_name(retirement)
             plain " #{retirement_text(retirement)}"
           end
         end
       end
+    end
+  end
+
+  def retired_name(retirement)
+    if @openable.include?(retirement.unit_id)
+      a(href: tenant_org_retired_unit_path(retirement.unit_id, **compared),
+        class: "font-medium text-link hover:text-link-hover underline") { retirement.name }
+    else
+      span(class: "font-medium") { retirement.name }
     end
   end
 

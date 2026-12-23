@@ -58,7 +58,7 @@ class EvidenceHubLineRequestsSystemTest < ApplicationSystemTestCase
   end
 
   should "show the report's requests and a decline reason, with nothing to act on, on desktop" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@manager_user)
     visit evidence_report_conversation_path(@report.id)
 
@@ -66,7 +66,7 @@ class EvidenceHubLineRequestsSystemTest < ApplicationSystemTestCase
   end
 
   should "show the same on its own screen, on mobile" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     sign_in_as(@manager_user)
     visit evidence_report_conversation_path(@report.id)
 

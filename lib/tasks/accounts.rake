@@ -9,6 +9,7 @@ namespace :accounts do
 
     puts write ? "Settled:" : "Dry run, nothing changed. Would settle:"
     results.group_by(&:outcome).sort.each { |outcome, rows| puts "  #{outcome}: #{rows.size}" }
+    grants = ->(counts) { counts.map { |grant, count| "#{grant} #{count}" }.join(", ") }
     reasons = { last_admin: "it is the only admin able to sign in somewhere",
                 still_linked: "it is still linked where its address is its person's" }
     results.each do |row|
@@ -16,9 +17,10 @@ namespace :accounts do
         ": #{row.error}"
       elsif reasons.key?(row.outcome)
         ": refused, as #{reasons[row.outcome]}"
-      elsif row.stranded.any?
-        grants = row.stranded.map { |grant, count| "#{grant} #{count}" }.join(", ")
-        ": #{write ? 'left' : 'would leave'} it holding, with no person: #{grants}. Grant them again if still wanted."
+      else
+        parts = [ ("#{write ? 'left' : 'would leave'} it holding, with no person: #{grants.(row.stranded)}. Grant them again if still wanted." if row.stranded.any?),
+                  ("#{write ? 'Ended' : 'Would end'} the memberships a leaver holding its old address refuses, which held: #{grants.(row.ending)}." if row.ending.any?) ].compact
+        ": #{parts.join(' ')}" if parts.any?
       end
       puts "  #{row.outcome} #{row.user_id}#{detail}"
     end

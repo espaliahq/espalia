@@ -154,3 +154,15 @@ worktree — or commit it, before the next rebuild or worktree removal.
 ## Measuring in development
 
 **Never quote dev-mode timings from the first requests after a boot.** They run 2–3× slower than steady state (cold caches, first-time constant loading, GC). An issue was once filed saying a framework-tree preload cost 88 ms of a 134 ms build; warm, the whole build was 46 ms, and the fix saved 13 ms rather than ~70. Warm up first, then interleave old and new paths in one process (shuffle the order each iteration) and compare medians. Measure against seeded data in a cloned database (`createdb -h postgres -U postgres -T growth_os_development <name>`, then `DATABASE_URL=postgresql://postgres:postgres@postgres/<name>`), never by mutating the shared dev database.
+
+## Politburo session hooks
+
+`.claude/settings.json` runs two hooks from the [Politburo](https://www.npmjs.com/package/@politburo/cli) CLI, which gives agent sessions durable mailboxes. They act only in a session whose home has joined a Politburo workspace. `SessionStart` prints the position's charter, its standing instructions and how to arm the listener. `PostToolUse` sends a heartbeat at most once a minute, and tells the agent to stop if the server says another session replaced it.
+
+Without a `~/.politburo/sessions` folder (or `$POLITBURO_HOME/sessions`), both hooks exit before `npx` runs: no output, no network call. Contributors who do not use Politburo are unaffected. A home that joined some other Politburo deployment makes the hooks act for that deployment, not this project's.
+
+The hooks hold no invite, token, workspace or server address. A joined session keeps those under its home, never in the repository. Never commit an invite or enrolment code.
+
+When a home holds several positions, each session must set `POLITBURO_POSITION` to its own position id, or use its own `POLITBURO_HOME`. Otherwise the hooks print one line and do nothing, bound or not. From CLI 0.3.0 a session that joins through its own tool call is bound to its position by the harness's session id. In a home with one position, any other session then gets one line in place of the charter, instead of acting as that position.
+
+The CLI version is pinned. Moving the pin is its own PR. `npx -y @politburo/cli@<version> init --cli-version <version> --replace` prints the file with the hooks an earlier `init` wrote replaced and every other setting kept; add `--write` to save it. The hook text changes between versions, so never edit the version in place.

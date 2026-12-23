@@ -51,7 +51,7 @@ class AccessibilitySystemTest < ApplicationSystemTestCase
 
   context "touch target sizes on mobile (WCAG 2.5.5)" do
     should "render navbar icon buttons and drawer links at >= 44x44px" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit frameworks_path
       assert_selector "[data-sidebar-target='drawer']", visible: :all
 
@@ -174,7 +174,7 @@ class AccessibilitySystemTest < ApplicationSystemTestCase
 
     should "mark the drawer link for the section, from a page inside it" do
       ActsAsTenant.with_tenant(@tenant) { TenantUser.find_by!(user: @user).update!(role: "admin") }
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit tenant_users_path
       toggle_sidebar
 

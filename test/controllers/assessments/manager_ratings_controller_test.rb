@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/rebuild_lock"
 
 class Assessments::ManagerRatingsControllerTest < ActionDispatch::IntegrationTest
+  include RebuildLock
+
   setup do
     @tenant = create(:tenant)
     @manager_user = create(:user, password: "password123")
@@ -169,5 +172,26 @@ class Assessments::ManagerRatingsControllerTest < ActionDispatch::IntegrationTes
 
   def sign_in(user)
     post user_session_path, params: { user: { email: user.email, password: "password123" } }
+  end
+
+  context "a manager rating sent while the assessment rebuilds" do
+    should "say so in the cell, answer 503 with when to try again, and store nothing" do
+      sign_in @manager_user
+      stream = EventStreamNaming.person_development_stream(@report.id, @report_assignment.framework_id, tenant: @tenant)
+      while_rebuilding_stream(stream) do
+        post assessment_manager_ratings_path(@report_assignment), params: {
+          rating: { capability_stable_id: @cap.stable_id, level_ordinal: 2, frequency: "consistent" }
+        }, headers: { "Accept" => "text/vnd.turbo-stream.html" }
+      end
+
+      assert_response :service_unavailable
+      assert_equal "60", response.headers["Retry-After"]
+      assert_select "turbo-stream[action='replace'][target='rating-#{@cap.stable_id}-2']"
+      assert_includes response.body, "This assessment is being rebuilt; try again in a minute."
+      ActsAsTenant.with_tenant(@tenant) do
+        rating = AssessmentLevelRating.find_by(person_id: @report.id, capability_stable_id: @cap.stable_id, level_ordinal: 2)
+        assert_nil rating&.manager_rated_frequency
+      end
+    end
   end
 end

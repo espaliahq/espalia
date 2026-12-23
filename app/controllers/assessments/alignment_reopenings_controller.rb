@@ -20,7 +20,7 @@ class Assessments::AlignmentReopeningsController < ApplicationController
     redirect_to lens_assessment_path,
       notice: "Alignment re-opened — agreed ratings are kept; mark complete again when ready."
   rescue Operations::Base::ParameterError, PersonDevelopment::Aggregate::CommandError, RuntimeError => e
-    Rails.logger.error("[AlignmentReopenings] #{e.class}: #{e.message}")
+    Rails.error.report(e, handled: true, severity: :error, context: { assignment_id: @assignment&.id, controller: self })
     redirect_to lens_assessment_path, alert: "Could not re-open alignment."
   end
 end

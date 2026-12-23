@@ -85,16 +85,20 @@ class AccountGrants::CommandHandler
   end
 
   # Records the role of an account just inserted, in the transaction that
-  # inserted it.
+  # inserted it. A new member may leave an admin the only one, so the admin
+  # checks run after it. In the caller's transaction they re-enter the grants
+  # lock it already holds.
   #
   # @param account [TenantUser]
   # @param set_by_id [String, nil] person_id of the actor
   # @return [AccountGrants::Aggregate]
   def record_new_account(account, set_by_id: nil)
-    @repository.with_grants do |grants|
+    grants = @repository.with_grants do |grants|
       grants.set_role(tenant_user_id: account.id, person_id: account.person_id, role: account.role,
                       effective_on: today, set_by_id:)
     end
+    HrisSyncIssue.check_no_admin
+    grants
   end
 
   # Links an account to its person. Links the stream records to a destroyed
@@ -109,10 +113,13 @@ class AccountGrants::CommandHandler
   # @raise [AccountGrants::Aggregate::LinkTaken] when the account or the person is linked elsewhere
   # @raise [AccountGrants::Aggregate::PersonForgotten] when the person was forgotten
   # @raise [AccountGrants::Aggregate::PersonLeft] when the person has left
+  # @raise [AccountGrants::Aggregate::AccountGone] when the account has ended, or another login now holds it
   def link_account(account, person, match:, linked_by_id: nil)
-    ActiveRecord::Base.transaction do
+    grants = ActiveRecord::Base.transaction do
       hold_person(person.id)
       @repository.with_grants do |grants|
+        raise AccountGrants::Aggregate::AccountGone, "an ended account can't be linked" unless live?(account)
+
         release_destroyed_links(grants, account.id, person.id)
         raise AccountGrants::Aggregate::PersonForgotten, "a forgotten person can't be linked" if forgotten?(person.id)
         raise AccountGrants::Aggregate::PersonLeft, "a person who has left can't be linked" if left?(person.id)
@@ -121,6 +128,8 @@ class AccountGrants::CommandHandler
                             linked_by_id:, match: match.to_s)
       end
     end
+    HrisSyncIssue.check_no_admin
+    grants
   end
 
   # Unlinks every account linked to a person about to be forgotten, in the
@@ -158,10 +167,11 @@ class AccountGrants::CommandHandler
   # {#unlink_forgotten}, so the unlink clears the column.
   #
   # @param account [TenantUser]
+  # @param check [Boolean] false when the caller runs {HrisSyncIssue.check_no_admin} once its own writes are done
   # @return [AccountGrants::Aggregate]
-  def unlink_account(account)
+  def unlink_account(account, check: true)
     person_id = account.person_id
-    ActiveRecord::Base.transaction do
+    grants = ActiveRecord::Base.transaction do
       hold_person(person_id)
       @repository.with_grants do |grants|
         release_destroyed_links(grants, account.id, person_id)
@@ -172,6 +182,8 @@ class AccountGrants::CommandHandler
         grants.unlink_account(tenant_user_id: account.id, effective_on: today, reason: :admin)
       end
     end
+    HrisSyncIssue.check_no_admin if check
+    grants
   end
 
   private
@@ -227,6 +239,11 @@ class AccountGrants::CommandHandler
 
     holders = grants.accounts_of(person_id)
     (holders - TenantUser.unscoped.where(id: holders).pluck(:id)).each { grants.unlink_account(tenant_user_id: it, effective_on: today, reason: :account_removed) }
+  end
+
+  # Read again under the grants lock, as an ending commits before it is taken.
+  def live?(account)
+    TenantUser.uncached { TenantUser.unscoped.where(id: account.id, user_id: account.user_id, forgotten_at: nil).exists? }
   end
 
   def forgotten?(person_id) = Person.unscoped.where(id: person_id).where.not(forgotten_at: nil).exists?

@@ -53,7 +53,7 @@ class PlanChecksRebuildSystemTest < ApplicationSystemTestCase
   end
 
   context "on a desktop" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "say the fit check did not run while the structure is rebuilt" do
       assert_unchecked_then_checked
@@ -61,7 +61,7 @@ class PlanChecksRebuildSystemTest < ApplicationSystemTestCase
   end
 
   context "on a phone" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "say the fit check did not run, on a line that fits" do
       assert_unchecked_then_checked

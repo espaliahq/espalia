@@ -14,6 +14,7 @@ class Views::Tenant::OrgGraph::Settings::LevelsPanel < Views::Base
   include Views::Tenant::OrgGraph::Settings::FormHelpers
 
   ESPALIA = OrgGraph::StructureAggregate::ESPALIA
+  SourceChoice = Views::Tenant::OrgGraph::Settings::SourceChoice
 
   # The field picker for one level.
   #
@@ -82,10 +83,7 @@ class Views::Tenant::OrgGraph::Settings::LevelsPanel < Views::Base
 
   def choosing_source? = @structure.nil? && @can_choose_source
 
-  # The rows where an admin sees a field picker or "Hold it in Espalia".
-  def admin_chooses_source?(level)
-    @structure.nil? && !@can_choose_source && (@hris[:connected] || level[:provider] != ESPALIA)
-  end
+  def admin_chooses_source?(level) = @structure.nil? && !@can_choose_source && SourceChoice.any?(@hris, level)
 
   def top_words = @structure ? words("can_sit_directly_under", unit: @structure[:name]) : words("can_sit_at_the_top")
 
@@ -117,7 +115,7 @@ class Views::Tenant::OrgGraph::Settings::LevelsPanel < Views::Base
           end
         end
         div(id: "org-graph-level-actions-#{level[:id]}", class: "flex shrink-0 items-center gap-2") do
-          hand_back_form(level) if choosing_source? && level[:live_units].zero? && level[:provider] != ESPALIA
+          hand_back_form(level) if choosing_source? && SourceChoice.hand_back?(level)
           level_menu(level) if @can_edit_taxonomy && level[:removable]
         end
       end
@@ -128,7 +126,7 @@ class Views::Tenant::OrgGraph::Settings::LevelsPanel < Views::Base
       end
       next unless connected?
 
-      if level[:live_units].zero?
+      if SourceChoice.field_picker?(@hris, level)
         picker = self.class.picker(level[:id], level[:name])
         div(class: "mt-3") { render Views::Tenant::OrgGraph::Settings::FieldPickerFrame.new(picker:, src: picker.url) }
       elsif @shows_handover

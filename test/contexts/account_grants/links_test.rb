@@ -21,6 +21,12 @@ class AccountGrants::LinksTest < ActiveSupport::TestCase
 
   def handler = AccountGrants::CommandHandler.new
 
+  # @return [Array<String>] the users sent a SoleAdminNotifier notice for this tenant
+  def sole_admin_recipient_ids
+    events = Noticed::Event.where(type: "SoleAdminNotifier").where("params->>'tenant_id' = ?", @tenant.id)
+    Noticed::Notification.where(event_id: events.select(:id)).pluck(:recipient_id)
+  end
+
   def links = as_tenant { AccountGrants::Repository.new.reading_locked(&:links) }
 
   def link_events
@@ -49,6 +55,14 @@ class AccountGrants::LinksTest < ActiveSupport::TestCase
         assert_raises(AccountGrants::Aggregate::PersonLeft) { as_tenant { @account.ensure_person! } }
       end
       assert_nil column(@account)
+      assert_empty link_events
+    end
+
+    should "refuse a membership that ended after it was read, and record nothing" do
+      @ada.update_columns(email: "ada@example.com")
+      TenantUser.unscoped.where(id: @account.id).update_all(user_id: nil, forgotten_at: Time.current)
+
+      assert_raises(AccountGrants::Aggregate::AccountGone) { as_tenant { @account.ensure_person! } }
       assert_empty link_events
     end
   end
@@ -96,6 +110,24 @@ class AccountGrants::LinksTest < ActiveSupport::TestCase
       assert_empty link_events
     end
 
+    should "refuse an account that ended after it was read, record nothing, and leave the person free to link" do
+      TenantUser.unscoped.where(id: @account.id).update_all(user_id: nil, forgotten_at: Time.current)
+
+      assert_raises(AccountGrants::Aggregate::AccountGone) { as_tenant { @account.link_to!(@ada, match: :hris_email) } }
+      assert_empty link_events
+
+      as_tenant { @other.link_to!(@ada, match: :hris_email) }
+
+      assert_equal({ @other.id => @ada.id }, links)
+    end
+
+    should "refuse an account another login has taken since it was read" do
+      TenantUser.unscoped.where(id: @account.id).update_all(user_id: create(:user).id)
+
+      assert_raises(AccountGrants::Aggregate::AccountGone) { as_tenant { @account.link_to!(@ada, match: :sign_in) } }
+      assert_empty link_events
+    end
+
     should "refuse a match it doesn't know" do
       assert_raises(ArgumentError) { as_tenant { @account.link_to!(@ada, match: :guess) } }
     end
@@ -134,6 +166,24 @@ class AccountGrants::LinksTest < ActiveSupport::TestCase
       assert_equal({ @other.id => @ada.id }, links)
       assert_equal %w[sign_in account_removed sign_in], link_events.map { it.data[:match] || it.data[:reason] }
       assert_equal @ada.id, column(@other)
+    end
+  end
+
+  context "the admin checks" do
+    setup { @admin = as_tenant { create(:tenant_user, tenant: @tenant, person: @actor, role: :admin) } }
+
+    should "tell the admin they are the only one once a member is linked to a person" do
+      as_tenant { @account.link_to!(@ada, match: :admin) }
+
+      assert_equal @admin.user_id, as_tenant { HrisSyncIssue.find_by!(kind: "one_admin").user_id }
+      assert_equal [ @admin.user_id ], sole_admin_recipient_ids
+    end
+
+    should "clear the one-admin row once that member is unlinked" do
+      as_tenant { @account.link_to!(@ada, match: :admin) }
+      as_tenant { handler.unlink_account(@account.reload) }
+
+      assert_not as_tenant { HrisSyncIssue.exists?(kind: "one_admin") }
     end
   end
 

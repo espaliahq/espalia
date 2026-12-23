@@ -103,7 +103,7 @@ Dates for the status events and the start date:
 - **`PersonReturned` is effective on the start date when it falls after the leaving**, else the sync's date, since an HRIS may still hold a returner's first start. A leaver whose rehire has not started yet stays left, and their facts are not compared until they return.
 - **`StartDateChanged` supplies or corrects the start date of someone recorded and not left**, effective on that date. `PersonRecorded` carries the start date when the HRIS sends one.
 - **The history projection reads employment as beginning on the start date** when one is held, not on the day the sync first saw the person.
-- **Country stays absent** until the tenant's field mapping names a field for it. HiBob gives a site no country. Once one is mapped, a site is compared only when HiBob sends both.
+- **Country stays absent** until the tenant's field mapping names a field for it. HiBob gives a site no country. Once one is mapped, a site is compared only when HiBob sends both. If the sync can't ask for the country field, someone recorded keeps their site and country as they stand, and a newcomer is recorded with the site and no country.
 
 ### One structure stream per tenant
 
@@ -144,8 +144,11 @@ placement outside the successors, or for someone in no predecessor, applies noth
 member's own stream. Every `MembershipEnded` or `MembershipMoved` it writes has the
 retirement as its cause. A plain retirement ends every open membership in the unit on
 the retirement date, each as its own provider holds it. A membership that began after
-a backdated retirement closes on the day it began. A unit with live sub-units still
-can't be retired, so its members stay where they are.
+a backdated retirement closes on the day it began. A last day after the retirement,
+from a backdated retirement or a leaving corrected past one, is held back to the
+retirement date. Its `MembershipEndMoved` names the retirement (`capped_by_id`) and the
+day it asked for (`uncapped_on`). Only each person's latest period in the unit is held
+back. A unit with live sub-units still can't be retired, so its members stay where they are.
 
 Units carry their provider too: a unit mirrored from an HRIS team is read-only in
 Espalia, and units Espalia holds can hang beneath it. A mirrored unit also carries the
@@ -310,16 +313,37 @@ dated before the unit, or its new parent, joined its structure: the day it moved
 the declaring unit, or was created there, or the later day if it left and came back. The
 refusal names that day, as it does for a move dated before the structure's first
 declaration. A change that would hold on a day its structure stood withdrawn is refused, and
-the refusal names the day the structure was declared again; dating a change across a
-withdrawal is left for later. A placement or move beneath a structure since withdrawn,
-dated a day it still governed the new parent's children, is refused too, and the refusal names
-the day it was withdrawn: the withdrawal retyped those units. A structure declared further down
+the refusal names the day the structure was declared again. A placement or move beneath a
+structure since withdrawn, dated a day it still governed the new parent's children, is refused
+too, and the refusal names the day it was withdrawn: the withdrawal retyped those units. A move
+into a structure dated across its withdrawal is the exception below. A structure declared further down
 governs its own children, so a change beneath it, while it stands, is not refused for the outer
 structure's withdrawal. The move must also fit the rules on its date and on every later change,
 and the refusal names the day that doesn't fit. The views still show each structure's
 current rules. The move needs the right to change both
 structures, and the refusal names neither. A conversion on a move that crosses no structure
 is refused, and a move that crosses one without a conversion is asked for one.
+
+A move given a `withdrawn_conversion` can be dated across a withdrawal, or a declaration again,
+of the structure it joins ([#745](https://github.com/espaliahq/espalia/issues/745)); one without
+keeps the refusal above. Each unit takes, on each day, a type
+of the rules in force: `conversion` names its type while the structure stood declared, and
+`withdrawn_conversion` its type while it stood withdrawn, beneath the parent in the structure
+above. A type that structure holds may stay as it is. The move writes its `UnitMoved`, then a
+`UnitKindChanged` for each unit on each day its type changes. It needs the right to change the
+structure above too. It is refused, naming the day, when the declared days carry different
+rules, or when the rules above change within the span: "Payments's structure had other rules
+from that day" or "The rules above Payments's structure changed on that day", each asking for
+the move to be dated then or later.
+
+Such a move changes back as one group, on its own date
+([#982](https://github.com/espaliahq/espalia/issues/982)). The unit goes back beneath its old
+parent, and each type change the move wrote is undone on its own day, to the type the unit
+held before the move. Where that type already stood on a later day, the undo writes it again,
+and the activity reads "Kept its type". The change back needs the rights the move needed: the
+structures the move recorded leaving and joining, and the one above that it held across. A
+withdrawal or declaration again that such a move crossed changes back only once the move has:
+the refusal names the units that moved into the structure across it.
 
 A move across structures changes back as one group, needing the same rights. The unit goes
 back beneath its old parent, and it and each unit that moved with it go back to the type its
@@ -423,9 +447,10 @@ wherever the change itself would be. It is refused, too:
 
 - for a change another provider supplied, which belongs in that provider;
 - for a change already changed back;
+- for a change to a unit retired since, or a move back beneath a parent retired since, which asks for that retirement to be changed back first, naming the unit, or says so where a succession or an HRIS retired it;
 - for one a later change to the same fact has overtaken, in any unit it touched, so a
   correction never silently undoes someone else's;
-- for creating, retiring or succeeding a unit, which reshape the structure rather than
+- for creating or succeeding a unit, which reshape the structure rather than
   change one fact.
 - when the aggregate would write something else, such as ending a moved membership
   because the person has since left.
@@ -435,9 +460,94 @@ entry of one cause, across every unit it touched, newest first, so a later part 
 blocks an earlier one. Every part must pass the checks above, and a later change counts
 against a part only when it came from outside the group. One refused part refuses the lot
 and writes nothing. Once one part has been changed back alone, the rest go back one entry
-at a time. A unit's feed shows only that unit's parts of a cause, but changing the group
+at a time. A part whose change back was itself changed back is in force again, so it goes back
+with the rest, unless anything else has changed the same fact since. Its change back takes
+effect from the first day its value is in force again, as its change backs and restorations leave
+it. It is refused, named, when that day is before the part's own, or after it while another part
+of the request changed the same fact, since no single day for its change back leaves that fact
+right in between. It is refused too when it went out of force again on a later day, since one
+change back can't undo it on every day, and when any step of its chain is an ending or a removal,
+which dated history records from the next day
+([#891](https://github.com/espaliahq/espalia/issues/891)). A change alone in its request that was
+restored this way goes back through its request too.
+A unit's feed shows only that unit's parts of a cause, but changing the group
 back reverses the cause in every unit it touched, so the sidebar (5.4) must say so. An approved succession is always refused, since it retires a unit. The
 inverses share one new cause, so the change-back reads as one entry too.
+
+**A retirement changes back whole** ([#496](https://github.com/espaliahq/espalia/issues/496)).
+A unit can't retire while it has live sub-units. Its group holds the unit, the withdrawal of
+any structure of its own, and the memberships the retirement ended.
+
+Changing the group back writes `UnitReinstated` for each unit, parents first. Each comes back
+beneath the same parent, with the same type and owners, from the retirement's date, so it
+reads as never retired. The withdrawn structure is declared again with the same type ids.
+Then the members come back on their earlier terms.
+
+Each last day the retirement held back moves first to the day it asked for. It goes no later
+than the day before a return, or two days before the person joined the unit again. A last day
+a leaving set also goes no later than the leaving date now held. A last day set by hand goes
+back to where it stood, as a later leaving never moves it. Two, because the history ends a period the day after its last day, which would
+take the first day of a period starting then. A last day that moved since, or that would not move
+later, stays. The change back still runs, and both its preview and the unit's activity say how
+many stayed, as a count with no names. `org_graph_change_back_group` returns that count as
+`ends_kept`, and `org_graph_activity` previews it as `ends_kept_on_change_back`. The unit's
+return lists the retirement's own moves of those ends (`kept_cap_ids`), and the activity marks
+them changed back too, so the whole retirement reads as changed back. Each such move says its
+last day stayed, its MCP part carries `end_kept: true`, and none offers a change back of its own.
+A leaving correction can replace a retirement's move with one of its own. The return then also
+lists the retirement's replaced move (`superseded_cap_ids`), and the activity marks it changed
+back, lifted or not, without saying its last day stayed.
+
+`UnitRetired` names the withdrawal it made (`withdrawal_id`), and only that structure comes
+back. A structure withdrawn by a change of its own stays withdrawn. A retirement written
+before retirements named their withdrawal can't tell its own from one made apart from it, so
+it is refused when its unit's structure was withdrawn just before it.
+
+The change back needs the right to place a unit beneath the parent. It also needs the right
+to the structure when one comes back. Both are read again under the lock.
+
+It is refused:
+
+- for a retirement through a succession, whose successors carry on;
+- for one an HRIS supplied, or a member an HRIS supplies, named;
+- for a unit whose type an HRIS has supplied on any day since its retirement, even one handed
+  back since, or whose type was removed on any day since, or whose parent's structure no longer
+  holds its type;
+- for a parent that gave up its structure over a unit another request retired the same day, or over
+  one retired with it that has changed since;
+- while the parent is still retired. The refusal says how it went: through a succession,
+  or by an HRIS, either of which means it can't come back; or directly;
+- while a unit the request moved would go back beneath a parent retired apart from it since, named;
+- while a unit the request moved has a type that may no longer sit beneath its old parent;
+- while the history holds anyone whose membership the request ended as not employed on any
+  day after it ended, even after a return, or whose record gives no date for their employment,
+  as bringing them back would cover those days. The
+  refusal says they aren't known to have been employed on every day since. That includes someone yet to start,
+  and someone who started later than the day after it ended. So if someone was placed in a unit ahead of their start, and it
+  was retired more than a day before their first day, the retirement can't be changed back;
+- while anyone is still a member of the retired unit, as a retirement that left a membership open would bring it back
+  unchecked. Closing that membership, as the [stranded memberships task](../runbooks/org-graph-stranded-memberships.md)
+  does, lifts the refusal. That task leaves open the membership of someone since forgotten, so a unit that held one
+  can't have its retirement changed back;
+- while the history, the structure or the unit activity is rebuilt. The activity is what the change back reads to choose what to bring back, and mid-rebuild it holds only the rows replayed so far.
+
+No part of the retirement can be changed back alone. Nor can any other change the same
+request made to the retired unit, such as renaming it before it retired. Those come back only
+with the whole change, as does a unit moved out from under it.
+
+A change the request made to another unit, such as a rename in the same plan, can be changed
+back alone, unless the request also declared or withdrew another unit's structure, or moved a
+unit between structures. With the whole change, each of those goes back as it would alone,
+newest first after the retirement, and needs the same rights. The whole change is refused when
+the request changed another structure's types, or when a type change a structure made can't
+come back: one a later change has replaced, or one on a unit that has since left the structure,
+named. One already changed back alone is passed over. One whose change back was itself
+changed back since goes back with the rest, as any group's part does, however many times it
+has gone back and forth. One that can't be changed back refuses the whole change, named.
+
+The change back runs through `org_graph_change_back_group` with the retirement's cause. On
+the web, the whole-change button on another unit's activity brings it back when the same
+request changed that unit too. No web screen reaches a retired unit's own activity yet.
 
 Every write to a stream holds a lock on it until its transaction ends: the person's stream
 for a membership, the tenant's structure stream for the rest. A change-back takes those
@@ -455,7 +565,8 @@ parts. Each says who made it, or which provider supplied it, when it took effect
 the Org Graph learned it, with any plan reference. "Change it back" appears only where it
 would work for the reader: `ChangeBackHandler#refusal` and `#group_refusal` run the same
 rules and the same rights the change-back enforces, without locks or writes, and the entry
-shows the reason instead. A group that touched other units says how many it changes back.
+shows the reason instead. A page checks each whole change once, however many of its parts
+it lists. A group that touched other units says how many it changes back.
 A refusal only the write can find, such as a person who has since left, still comes back
 as a flash. The same feed is `org_graph_activity` over MCP, and `org_graph_change_back` and
 `org_graph_change_back_group` write the inverses.
@@ -588,16 +699,16 @@ gets `PersonReturned`; the earlier `PersonLeft` stays in history as what we beli
 
 A failed or partial sync marks no missing person as left, in the Org Graph or in
 `Person.status`, so both read the same set of absent people. Someone HiBob still returns
-as inactive is Pass 2b's, and leaves whatever the brake decides. A sync is failed or partial when any of these holds
+as inactive is Pass 2b's, and leaves unless the brake holds. A sync is failed or partial when any of these holds
 ([#51](https://github.com/espaliahq/espalia/issues/51#issuecomment-6856499516)):
 
-- a page request fails;
+- the request fails;
 - the response is empty;
-- a page has no employee list;
-- the employed people missing from the response are more than 10% of the tenant's
-  employed HRIS-held people **and** more than 5 people (the brake). People already
-  inactive in `Person.status` do not count towards it. The sync result reports the
-  count and the thresholds.
+- the response has no employee list, or carries a cursor (HiBob never pages it);
+- the employed people missing from the response, together with the employed people it
+  marks inactive, are more than 10% of the tenant's employed HRIS-held people **and**
+  more than 5 people (the brake). People already inactive in `Person.status` do not
+  count towards it. The sync result reports the counts and the thresholds.
 
 A response that passes those tests and omits a few people, at or below the brake, is not
 partial: those people have left. The brake is deliberate: a partial response looks
@@ -615,7 +726,11 @@ that sync is empty, trips the brake or fails the write again, the one after trie
 Leaving ends every open membership on the leaving date (story 2.5).
 `OrgGraph::SyncHandlers::LeaverMemberships` runs on `PersonLeft`, as the system, and ends each from the person's stream in the leaving's
 transaction, with the leaving as each end's cause. A membership that changed after a backdated
-leaving ends on the day it changed. A later `PersonLeft` that corrects the date ends nothing again.
+leaving ends on the day it changed. A later `PersonLeft` that corrects the date moves each end the
+leaving made to the new date with a `MembershipEndMoved` caused by the correction, never before the
+membership's last change. A move to a later date stops at its unit's retirement; a move to an earlier
+date doesn't look at the retirement, so an end can stay past a retirement dated before it. An end
+someone set or changed by hand stays.
 A returner comes back with no membership, and a new person appears with none. No position is
 created for anyone automatically. A leaver who was a unit's only owner leaves it flagged as having
 none, as [Who may change it](#who-may-change-it) describes; leaving writes no ownership event.
@@ -654,7 +769,7 @@ Someone a projected tenant never recorded is first recorded from their row, as t
 records it, then left, in one transaction; a refused leaving records nothing. Only someone
 active whom no HRIS carries is recorded this way; anyone else is refused. Marking a leaver
 again with another date corrects the date, whoever wrote the leaving; the memberships the
-first leaving ended keep their end dates, and the tool and the drawer both say so. Both operations return
+first leaving ended move with it, as leaving describes above, and the tool and the drawer both say so. Both operations return
 the date the Org Graph now holds, never the one asked for. Marking a leaver again with the date
 already held writes nothing, and the tool and the drawer both say nothing changed. Marking
 someone returned who hasn't left is refused with "They haven't left".
@@ -664,9 +779,18 @@ before. A leaving takes effect the day after its date, so a return dated on the 
 is recorded for that next day: History holds both on one day, and the later write wins, so
 every read shows them as never having left, while History and activity keep both entries.
 The drawer's notice and the tool's result give the date recorded. A later leaving can't take
-effect before the latest return; one dated the day before it takes effect with it and replaces
-it, so after a same-day undo an admin can still end their access that day. A hire who left before starting can't be returned; they are recorded again as a hire.
-Once an HRIS adopts their row and holds the fact, its sync overrules the marking.
+effect before the latest standing return; one dated the day before it takes effect with it and
+withdraws it, so after a same-day undo an admin can still end their access that day. Nor can it
+go before the leaving that return followed, which a sync's return dated on its own leaving day
+would otherwise allow. Once a
+return is withdrawn, the floor is the leaving it had followed: the memberships that leaving ended
+can't move with a correction before it. A sync's leaving dated
+before the latest standing return is recorded on the sync's day, and a sync's correction to a date before
+it is ignored; only a marking may be dated the day before it. A hire who left before starting can't be returned; they are recorded again as a hire.
+Once an HRIS adopts their row and holds the fact, its sync overrules the marked status. It
+doesn't date that leaving before a standing return: the leaving takes the sync's day.
+
+A return recorded while the person is already back replaces the one before it. History then reads as if the earlier return was never recorded, so a start date that arrived under it doesn't move the new return. A return holds the person employed on every day from its date, so it also erases any leaving, or pending record, dated after it.
 
 The first sync after this ships writes `PersonRecorded` for everyone. Nothing earlier can
 be reconstructed.
@@ -740,6 +864,10 @@ The dates follow the events:
 - A membership's end, a unit's retirement, an owner's removal and a leaving date are each
   the last day, so the next period starts the day after.
 - A leaving ends whatever came after it: a later status, or a return dated after it.
+- A return dated before a leaving takes effect cancels the leaving, as the person holds
+  them employed from then on. A read as known before the return still shows the leaving.
+  A leaving recorded with no date is cancelled the same way. The memberships the leaving
+  ended stay ended, as on any return.
 - A move ends one membership and starts the other on the same date.
 - Employment starts on the held start date when there is one. A start date before the
   latest leaving belongs to an earlier spell and changes nothing.
@@ -965,8 +1093,12 @@ screen (6.9, below) hosts them.
 editor reach it, and the Units view links to it. An editor sees it in the app's own layout,
 with the unit types and freshness only: they add, arrange and remove types and set the
 staleness threshold, but see no Sources panel, field picker, handover, forgetting or editors
-([#781](https://github.com/espaliahq/espalia/issues/781)). Where an admin would choose a type's
-source, the editor is told so. Each panel writes through the
+([#781](https://github.com/espaliahq/espalia/issues/781)). On each type whose source an admin
+would choose, the editor reads "A tenant admin chooses where this type is read from." That is
+an empty type while an HRIS is connected (the admin picks its field), an empty type an HRIS
+supplies (the admin hands it back), and a type holding units that an HRIS supplies or could
+take over (the admin hands it over or back)
+([#804](https://github.com/espaliahq/espalia/issues/804)). Each panel writes through the
 Operations above, so the screen and MCP share one implementation.
 
 - **Where each fact comes from.** Each fact's provider, and, for a fact the HRIS supplies,

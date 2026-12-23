@@ -8,7 +8,7 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
   TOGGLE = "button[aria-controls='assessment-activity-pane']"
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
 
     @tenant = FactoryBot.create(:tenant)
     @user = FactoryBot.create(:user, password: "password123")
@@ -164,8 +164,10 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
   # late test starts at the cap. A capped tab dropped the entries under a
   # restored overlay, and closing it went Back past the assessment.
   def in_a_fresh_tab
+    size = page.evaluate_script("[window.innerWidth, window.innerHeight]")
     tab = open_new_window(:tab)
     within_window(tab) do
+      resize_page_to(*size)
       keep_page_focused
       yield
     end
@@ -450,7 +452,7 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
 
   context "activity pane on mobile" do
     setup do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
     end
 
     should "open the overlay full height with its last entry reachable" do
@@ -567,10 +569,13 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
 
     # The matrix pushes one same-URL entry when its frame first loads (#433),
     # so the page may take two Backs to leave; toggles must add none on top.
+    # The first Back reloads the frame, and a push landing before the second
+    # Back would keep the page, so the reload is held.
     should "leave the page on Back after the pane is opened and closed beside the matrix" do
       visit assessments_path
       assert_text "My Assessments"
       mark_history_entry
+      hold_matrix_frame_loads
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
       toggle_activity_pane
@@ -586,7 +591,7 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
     end
 
     should "close the overlay on Back, returning to the entry it was opened on" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       mark_history_entry
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
@@ -602,7 +607,7 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
 
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       assert wait_until_js { page.evaluate_script("history.state?.sidePanelOverlay != null") },
         "narrowing gave the overlay no entry of its own"
       assert_match(/[?&]activity=open/, page.current_url)
@@ -615,12 +620,12 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
     should "keep the pane open and leave the page on Back when the overlay was opened and the window then widened" do
       visit assessments_path
       assert_text "My Assessments"
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       mark_history_entry
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
 
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       assert wait_until_js { page.evaluate_script("history.state?.sidePanelOverlay == null") },
         "widening left the overlay's entry in history"
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
@@ -638,12 +643,12 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
     should "step back off the overlay's entry when Forward returns to it after the window widened" do
       visit assessments_path
       assert_text "My Assessments"
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       mark_history_entry
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
       hold_matrix_frame_loads
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       assert wait_until_js { page.evaluate_script("history.state?.sidePanelOverlay == null") },
         "widening left the overlay's entry in history"
 
@@ -666,10 +671,11 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
     end
 
     should "close the overlay on Back when the page opens with it up from the URL" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       in_a_fresh_tab do
         visit assessments_path
         assert_text "My Assessments"
+        assert_equal MOBILE_SIZE.first, page.evaluate_script("window.innerWidth")
         visit assessment_path(@assignment, activity: "open")
         wait_for_stimulus "activity-pane"
         assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
@@ -680,7 +686,7 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
     end
 
     should "close the overlay on Back when the page opens with it up from the cookie" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       in_a_fresh_tab do
         visit assessments_path
         assert_text "My Assessments"
@@ -695,7 +701,7 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
     end
 
     should "take the overlay's history entry back when its close button shuts it" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       mark_history_entry
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
@@ -703,7 +709,7 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
     end
 
     should "take the overlay's history entry back when its close button shuts it after Back and Forward" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       mark_history_entry
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
@@ -725,7 +731,7 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
     # each starts; the second pair are restoration visits that render those
     # copies, and a render drops focus.
     should "keep focus on the toggle through Back and in the overlay through Forward" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       mark_history_entry
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
@@ -746,7 +752,7 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
     # Turbo restores a page only from an entry that carries its own state; the
     # overlay's entry didn't, so Back left the other page on screen under this URL.
     should "bring the assessment back when Back returns from another page to the open overlay" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       in_a_fresh_tab do
         mark_history_entry
         toggle_activity_pane
@@ -768,7 +774,7 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
   end
 
   context "the overlay and the keyboard" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "take focus in when it opens, and close on Escape with focus back on its toggle" do
       mark_history_entry
@@ -862,7 +868,7 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
     end
 
     should "open the overlay full height with its last entry reachable on mobile" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       open_loaded_activity_pane
       assert_selector "h1", text: "Alice"
 

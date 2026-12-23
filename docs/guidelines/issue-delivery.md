@@ -117,11 +117,12 @@ CodeRabbit can also post no review at all and still show a green row. Check for 
   lands the real findings as stacked commits and says in the PR which were
   rejected and why. The pass creates no GitHub review, and main requires
   none. If an
-  earlier CodeRabbit review left "changes requested" or open threads, clear
-  them with `@coderabbitai resolve` when both conditions in
+  earlier CodeRabbit review left open threads, close them with
+  `@coderabbitai resolve` when the conditions in
   [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
-  hold. Once the limit lifts, one plain `@coderabbitai review` is welcome but
-  does not gate the merge.
+  hold. A "changes requested" verdict that stays goes through the
+  `@coderabbitai approve` rule there. Once the limit lifts, one plain
+  `@coderabbitai review` is welcome but does not gate the merge.
 - **CodeRabbit does not auto-review a PR whose base is not the default branch.** It posts "Review skipped — Auto reviews are disabled on base/target branches other than the default branch" and nothing else, which reads exactly like a clean review. This bites every stacked PR (base = the branch below it), which is the shape this repo asks for when work is split across issues. Two remedies: comment `@coderabbitai review` to trigger a single review while the PR is still stacked, and re-check after `gh pr edit <n> --base <next>` retargets it as the stack lands. Never treat the absence of CodeRabbit comments on a stacked PR as "no findings" — check for the skip notice first (`gh pr view <n> --json comments -q '.comments[]|select(.author.login=="coderabbitai")|.body'`). Repo-wide auto-review on other bases would need `reviews.auto_review.base_branches` in `.coderabbit.yaml`; it is deliberately not set today.
 - **A PR opened by a bot gets no review.** Every Dependabot PR is unreviewed; see [dependencies.md](dependencies.md).
 
@@ -136,18 +137,24 @@ Two of them close review threads, and they are not the same thing.
   (`resolveReviewThread` over GraphQL, or the button). CodeRabbit resolves the
   ones it sees fixed on its own. Doing it by hand clears the thread, but not a
   stale "changes requested" verdict.
-- **`@coderabbitai resolve` closes every thread at once and approves the PR,
-  checking nothing first.** Use it only when both of these hold:
+- **`@coderabbitai resolve` closes every open thread at once. It may also
+  approve the PR when CodeRabbit has reviewed the latest commit and no
+  pre-merge check is failing; when it does not, a "changes requested"
+  verdict stays.** Use it whether CodeRabbit has reviewed the latest commit
+  or is rate limited, when all three of these hold:
   1. Every CodeRabbit comment has been answered in full, with a fix or a
      stated reason, including any in a review body.
-  2. The code written to answer them has met the `/code-review` bar below on
-     the branch at its latest commit, and no finding from it is left open. A
+  2. The fixes, and the reasons for leaving any finding for later, have met
+     the `/code-review` bar below on the branch at its latest commit, and no
+     finding from it is left open, except one an issue tracks under 3. A
      commit after that pass needs it again.
+     A clean merge of main carries the pass forward (see the `approve` rule
+     below).
+  3. Every finding left for later has an issue that tracks it.
 
   CI must also be green, and CodeRabbit's check must not still be pending on
   the head: a review still running can post new threads after the resolve.
-  Say on the PR that both conditions hold before you post it. Since 11 Dec
-  2026, resolve no longer waits for CodeRabbit to be rate limited.
+  Say on the PR that all three conditions hold before you post it.
 - **One review request per push, skipped while CodeRabbit is rate limited.**
   After each push, post one plain `@coderabbitai review` (`@coderabbitai full
   review` after a base retarget). While CodeRabbit is rate limited, post
@@ -159,7 +166,8 @@ Two of them close review threads, and they are not the same thing.
   it opens. If CodeRabbit has reviewed the latest commit and left nothing
   open, that pass is enough. To merge on a commit CodeRabbit has not
   reviewed, run one pass at `high` effort on the latest commit, on an Opus 5.5
-  agent (since 11 Dec 2026).
+  agent (since 11 Dec 2026). A clean merge of main carries the pass forward
+  (see the `approve` rule below).
   A finding rejected with its reason stated on the PR counts as not left open.
 - **A PR is ready to merge when** it contains main, CI is green, no thread is
   unresolved, no "changes requested" stands, and it meets the `/code-review`
@@ -167,10 +175,62 @@ Two of them close review threads, and they are not the same thing.
   merging maintainer checks, not branch protection. A maintainer merges it,
   never its author; CI merges trusted Dependabot PRs (see
   [.github/AGENTS.md](../../.github/AGENTS.md)). An approval is welcome and is not a
-  condition. A stale "changes requested" that a fresh review will not clear
-  goes through the resolve rule above.
-- **Nobody posts `@coderabbitai approve`.** An approval should follow a review,
-  and this command skips the review.
+  condition. A "changes requested" verdict that stays after its threads are
+  closed goes through the `approve` rule below.
+- **`@coderabbitai approve` is for two cases only, posted once, and only
+  when the maintainer who will merge says to.** Resolving threads, by hand
+  or with `@coderabbitai resolve`, closes them but can leave a "changes
+  requested" verdict standing. `approve` lifts the verdict and nothing else,
+  so use it only once every thread is already resolved. It approves without
+  reviewing, so each condition below must hold at the head to be merged,
+  directly or through the carry-forward below. Post it as a top-level
+  comment with nothing else in it.
+
+  A clean merge of main, one that needed no hand resolution and touched no
+  file the PR changes, carries forward the CodeRabbit review, the
+  `/code-review` pass and the precommit; anything else needs them again at
+  the new head, where a condition asks for them there.
+
+  *Case 1: finished work while CodeRabbit is rate limited.* All seven hold:
+  1. CodeRabbit has posted at least one review of the PR, not a skip or
+     rate-limit notice.
+  2. Every CodeRabbit comment, including any in a review body, is
+     answered, and every thread is resolved.
+  3. The `/code-review` bar holds at the head, or carries forward to it
+     through a clean merge of main, and its findings are dealt with and
+     reported on the PR.
+  4. CI is green at the head, and the head contains current main. A full
+     precommit exited 0 at that head, or carries forward to it through a
+     clean merge of main. From a second worktree, the step-by-step run
+     that ground rule 9 allows counts, recorded on the PR.
+  5. CodeRabbit's rate limit is on record in the PR: its "Review limit
+     reached" notice, or a rate-limit reply to a review request. A notice
+     on an earlier head of the PR counts while the limit still stands, so
+     post no extra review request to get one.
+  6. For permission, pay, privacy or migration code, the maintainer who
+     will merge, or the reviewer they name for that area, cleared the final
+     version.
+  7. No CodeRabbit pre-merge check is failing at the head, or each failure
+     is answered on the PR.
+
+  *Case 2: a clean review that leaves a stale verdict.* All six hold:
+  1. CodeRabbit reviewed that head, or its review carries forward to it
+     through a clean merge of main, and raised nothing.
+  2. Every CodeRabbit comment, including any in a review body, is
+     answered, and every thread is resolved.
+  3. Case 1's condition 3.
+  4. Case 1's condition 4.
+  5. Case 1's condition 6.
+  6. Case 1's condition 7.
+
+  In case 2, wait a few minutes first: an approval held back after a clean
+  review often arrives by itself.
+
+  In both cases, post once and never retry. If no approval arrives within a
+  few minutes, stop and ask the maintainer. The merge still goes through
+  *A PR is ready to merge when* above. Never merge as an admin, dismiss a review or change
+  branch protection to get past it. Record each use on the PR, naming the
+  case and the conditions it meets.
 
 ## Screenshots in the PR body
 

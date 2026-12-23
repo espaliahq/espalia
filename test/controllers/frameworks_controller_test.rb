@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../support/rebuild_lock"
 
 class FrameworksControllerTest < ActionDispatch::IntegrationTest
+  include RebuildLock
+
   setup do
     @tenant = create(:tenant)
     @user = create(:user, password: "password123")
@@ -81,6 +84,33 @@ class FrameworksControllerTest < ActionDispatch::IntegrationTest
       get framework_path(@framework.framework_id)
 
       assert_redirected_to new_user_session_path
+    end
+  end
+
+  context "while a rebuild holds the framework's stream and its graph is missing" do
+    setup do
+      @rebuilt_id = SecureRandom.uuid_v7
+      ActsAsTenant.with_tenant(@tenant) do
+        handler = Frameworks::CommandHandler.new
+        handler.create_framework(@rebuilt_id, "Product Growth")
+        handler.add_role_family(@rebuilt_id, SecureRandom.uuid_v7, "Product")
+        FrameworkExplorerGraph.where(framework_id: @rebuilt_id).delete_all
+      end
+      @stream = EventStreamNaming.framework_stream(@rebuilt_id, tenant: @tenant)
+      sign_in @user
+    end
+
+    should "still serve the page" do
+      while_rebuilding_stream(@stream) { get framework_path(@rebuilt_id) }
+
+      assert_response :success
+      assert_includes response.body, "Product Growth"
+    end
+
+    should "still serve the matrix" do
+      while_rebuilding_stream(@stream) { get matrix_framework_path(@rebuilt_id) }
+
+      assert_response :success
     end
   end
 

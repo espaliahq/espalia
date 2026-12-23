@@ -195,11 +195,17 @@ class TeamPlanning::Drift
   # type change written after it in the same request, but apart from it,
   # stays its own. A change back restores each unit's own type, which no one
   # conversion can say when two types became one, so it holds every type
-  # change back that follows it.
+  # change back that follows it. A move held across a withdrawal names its
+  # own type changes, so only those join it.
   def carries?(head, retyped)
     return true if head.data[:changed_back_id] && retyped.data[:changed_back_id]
+    return retyped.data[:move_id] == head.event_id if retyped.data.key?(:move_id)
 
-    head.data[:conversion].to_h.transform_keys(&:to_s)[retyped.data[:previous_level_id].to_s] == retyped.data[:level_id]
+    converts?(head, retyped)
+  end
+
+  def converts?(write, retyped)
+    write.data[:conversion].to_h.transform_keys(&:to_s)[retyped.data[:previous_level_id].to_s] == retyped.data[:level_id]
   end
 
   def cause(event) = event.metadata[:correlation_id]
@@ -245,7 +251,7 @@ class TeamPlanning::Drift
     )
     Drifted.new(change:, from_plan: members.all?(&:from_plan), meets: members.flat_map(&:meets).uniq,
                 sources: members.flat_map(&:sources).uniq, outside:,
-                group: Group.new(cause_id: cause(head), unit_ids: retyped.map { it.change.unit_id }))
+                group: Group.new(cause_id: cause(head), unit_ids: retyped.map { it.change.unit_id }.uniq))
   end
 
   def names_for(changes, sources)

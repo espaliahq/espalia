@@ -22,6 +22,26 @@ class Operations::OrgGraph::StaleFactsTest < ActiveSupport::TestCase
     end
   end
 
+  def confirm_in_auckland(person_id, unit_id)
+    @tenant.update!(time_zone: "Pacific/Auckland")
+    day = Date.current + 1
+    travel_to(day.to_time(:utc) + 20.hours) do
+      ActsAsTenant.with_tenant(@tenant) do
+        context = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)
+        Operations::OrgGraph::ConfirmFact.call(context:, params: { person_id:, fact: "membership", unit_id: })
+      end
+    end
+    travel_to(day.to_time(:utc) + 20.hours + 91.days)
+    day + 1
+  end
+
+  should "date the last check on the tenant's day, as the confirmation does" do
+    confirmed_on = confirm_in_auckland(@org[:cyril].id, @org[:checkout])
+
+    row = call(person_ids: [ @org[:cyril].id ])[:stale].find { it[:unit_id] == @org[:checkout] }
+    assert_equal confirmed_on, row[:last_checked_on]
+  end
+
   should "return nothing within the threshold" do
     assert_equal({ stale: [] }, call(person_ids: [ @org[:cyril].id ]))
   end

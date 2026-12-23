@@ -4,15 +4,18 @@ require "application_system_test_case"
 
 # The Org Graph settings screen (#126), a panel at a time, at both widths.
 class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
-  CENTRE = Hris::Field.new(id: "work.customColumns.column_centre", name: "Cost centre code", kind: :text)
+  CENTRE = Hris::Field.new(id: "work.customColumns.column_centre", name: "Cost centre code", kind: :text, category: "work", field_type: "text")
+  SALARY = Hris::Field.new(id: "payroll.salary.base", name: "Base salary", kind: :text, category: "payroll", field_type: "currency")
 
   # Answers as a connected HiBob would, so nothing here reaches a real HRIS.
   FakeAdapter = Struct.new(:values) do
     include Hris::FieldRows
 
     def provider_name = "hibob"
+    include Hris::SelectableField
+
     def catalogue_id(field_id) = field_id
-    def field_catalogue = [ CENTRE ]
+    def field_catalogue = [ CENTRE, SALARY ]
     def read_field(_field_id, kind:, alongside: nil) = values
   end
 
@@ -30,7 +33,7 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
     context "at #{viewport}" do
       setup do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(@admin_user)
       end
 
@@ -112,6 +115,35 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
         assert_selector "turbo-frame#org-graph-forgetting-due[complete]", visible: :all
       end
 
+      should "say how many of those due had their leaving date moved earlier in Espalia" do
+        ActsAsTenant.with_tenant(@tenant) do
+          handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          { "Lee Leaver" => 2.years.ago.to_date, "Moe Moved" => 6.months.ago.to_date }.each do |name, left_on|
+            leaver = FactoryBot.create(:person, tenant: @tenant, name:)
+            handler.sync_person(leaver.id, provider: "espalia", effective_on: "2020-01-01", employment_status: "employed")
+            handler.sync_person(leaver.id, provider: "espalia", effective_on: left_on, employment_status: "left", left_on:)
+            next unless name == "Moe Moved"
+
+            handler.sync_person(leaver.id, provider: "espalia", effective_on: Date.current, employment_status: "left",
+                                           left_on: 3.years.ago.to_date)
+          end
+        end
+
+        visit tenant_org_graph_settings_path
+        select "1 year", from: "Forget leavers after"
+        click_button_with_js_fallback("org-graph-retention-save",
+                                      expect_text: "Leavers are now forgotten 1 year after they leave.")
+        assert_selector "turbo-frame#org-graph-forgetting-due[complete]", visible: :all
+        within("#org-graph-forgetting") do
+          assert_text "2 people reach their date today"
+          assert_text "1 of them had their leaving date moved earlier in Espalia. Check those dates before turning this on."
+          assert_no_text "Moe Moved"
+        end
+        assert_no_sideways_overflow
+        page.scroll_to(find("#org-graph-forgetting"))
+        screenshot("forgetting_moved_earlier_#{viewport}")
+      end
+
       should "move a fact to the HRIS, preview a field and read it from there" do
         connect_hibob
         adapter = FakeAdapter.new({ "hb-1" => Hris::FieldValue.new(state: :value, id: nil, label: "CC-7") })
@@ -132,6 +164,24 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
           click_button_with_js_fallback("org-graph-field-use-cost_centre", expect_text: "the HiBob field you chose")
           assert_selector "turbo-frame#org-graph-field-cost_centre[complete]", visible: :all
           within("#org-graph-fact-cost_centre") { assert_select "HRIS field for the cost centre", selected: "Cost centre code (in use)" }
+        end
+      end
+
+      should "keep a stored fact field the sync leaves out, selected and marked so" do
+        connect_hibob
+        ActsAsTenant.with_tenant(@tenant) do
+          OrgFactProvider.create!(fact: "cost_centre", provider: "hibob", effective_on: Date.current, fields: { "cost_centre" => SALARY.id })
+        end
+
+        Hris::BaseAdapter.stub(:for, FakeAdapter.new({})) do
+          visit tenant_org_graph_settings_path
+          assert_selector "turbo-frame#org-graph-field-cost_centre[complete]", visible: :all
+          within("#org-graph-fact-cost_centre") do
+            assert_select "HRIS field for the cost centre", selected: "Base salary (in use, left out by the sync)",
+                                                            options: [ "Choose a field", "Base salary (in use, left out by the sync)", "Cost centre code" ]
+          end
+          assert_no_sideways_overflow
+          screenshot("fact_field_left_out_#{viewport}")
         end
       end
 
@@ -325,7 +375,7 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
                                                    person: FactoryBot.create(:person, tenant: @tenant, name: "Eve Editor"))
           AccountGrants::CommandHandler.new.add(:org_graph_editor, editor)
         end
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(editor_user)
       end
 
@@ -365,7 +415,7 @@ class OrgGraphSettingsSystemTest < ApplicationSystemTestCase
 
   context "a level's menu at mobile" do
     setup do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@admin_user)
       @guild_id = SecureRandom.uuid_v7
       ActsAsTenant.with_tenant(@tenant) do

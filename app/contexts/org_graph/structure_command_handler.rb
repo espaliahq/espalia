@@ -84,6 +84,24 @@ class OrgGraph::StructureCommandHandler
     end
   end
 
+  # Needs the right to place the unit beneath its parent, and to its own
+  # structure when one comes back.
+  #
+  # @see OrgGraph::StructureAggregate#change_retirement_back
+  # @raise [ProjectionVersion::Rebuilding] while the history or the structure is rebuilt
+  def change_retirement_back(unit_id, **options)
+    check = lambda do
+      authorize_new_unit!((unit_for(unit_id) or raise "Unit not found").parent_id)
+      authorize_structure_of!(unit_id) if options[:withdrawal_id]
+    end
+    unless_kinds_rebuilding do
+      check.call
+      with_structure_checked(OrgGraph::PlanReference.new, check, grouped: true) do |structure|
+        structure.change_retirement_back(unit_id, **attributed(options, :reinstated_by_id))
+      end
+    end
+  end
+
   # @see OrgGraph::StructureAggregate#add_level
   # @raise [ProjectionVersion::Rebuilding] while the history or the structure is rebuilt
   def add_level(level_id, name, **options)
@@ -185,14 +203,15 @@ class OrgGraph::StructureCommandHandler
   end
 
   # A move with a conversion also needs the right to change the structure it
-  # leaves and the one it joins, checked under the structure's lock before
-  # anything about the move is.
+  # leaves and the one it joins, and with a withdrawn conversion the structure
+  # above the one it joins, checked under the structure's lock before anything
+  # about the move is.
   #
   # @see OrgGraph::StructureAggregate#move_unit
   def move_unit(unit_id, parent_id, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
     authorize_move_unit!(unit_id, parent_id)
-    return move_across_structures(unit_id, parent_id, plan, options) unless options[:conversion].nil?
+    return move_across_structures(unit_id, parent_id, plan, options) unless options.values_at(:conversion, :withdrawn_conversion).all?(&:nil?)
 
     with_structure_checked(plan, -> { authorize_move_unit!(unit_id, parent_id) }) { |structure| structure.move_unit(unit_id, parent_id, **attributed(options, :moved_by_id)) }
   end
@@ -208,6 +227,25 @@ class OrgGraph::StructureCommandHandler
         authorize_move_across!(structure.structure_left_by(unit_id), structure.structure_joined_beneath(parent_id))
       end
       unless_kinds_rebuilding { structure.change_move_back(unit_id, parent_id, **attributed(options, :moved_by_id)) }
+    end
+  end
+
+  # Needs the rights the held move needed: the structures it recorded leaving
+  # and joining, the one above that it held across, and those either end sits
+  # in today.
+  #
+  # @param held [Array<String, nil>] the structures the move recorded leaving and joining
+  # @see OrgGraph::StructureAggregate#change_held_move_back
+  def change_held_move_back(unit_id, parent_id, held:, **options)
+    authorize_move_unit!(unit_id, parent_id)
+    with_structure(OrgGraph::PlanReference.new, grouped: true) do |structure|
+      with_actor_reread do
+        authorize_move_unit!(unit_id, parent_id)
+        joined = held.last
+        above = options[:kinds].to_h.values.flatten.map { structure.structure_declared_above(joined, it[:effective_on]) } if joined
+        authorize_move_across!(structure.structure_left_by(unit_id), structure.structure_joined_beneath(parent_id), *held, *above)
+      end
+      unless_kinds_rebuilding { structure.change_held_move_back(unit_id, parent_id, **attributed(options, :moved_by_id)) }
     end
   end
 
@@ -296,7 +334,8 @@ class OrgGraph::StructureCommandHandler
     with_structure(plan, grouped: true) do |structure|
       with_actor_reread do
         authorize_move_unit!(unit_id, parent_id) # implied by both structure rights; kept as defence
-        authorize_move_across!(structure.structure_left_by(unit_id), structure.structure_joined_beneath(parent_id))
+        authorize_move_across!(structure.structure_left_by(unit_id), structure.structure_joined_beneath(parent_id),
+                               *(options[:withdrawn_conversion] ? structure.structures_held_across(unit_id, parent_id, options[:effective_on]) : []))
       end
       unless_kinds_rebuilding { structure.move_unit(unit_id, parent_id, **attributed(options, :moved_by_id)) }
     end

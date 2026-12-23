@@ -64,7 +64,7 @@ class Views::Tenant::OrgGraph::Settings::FieldPickerFrame < Views::Base
         label(for: select_id, class: "text-sm font-medium text-default") { @picker.label }
         select(id: select_id, name: "field_id", class: "#{Components::Kit::Field::SELECT} max-w-full") do
           option(value: "", selected: selected.nil?) { "Choose a field" }
-          @fields.sort_by { it.name.downcase }.each do |field|
+          offered_fields.each do |field|
             option(value: field.id, selected: field.id == selected) { field_option(field) }
           end
         end
@@ -104,7 +104,13 @@ class Views::Tenant::OrgGraph::Settings::FieldPickerFrame < Views::Base
 
   def selected = @chosen || @current
 
+  def offered_fields
+    @fields.select { it.selectable? || it.id == @current }.sort_by { it.name.downcase }
+  end
+
   def field_option(field)
-    field.id == @current ? "#{field.name} (in use)" : field.name
+    return field.name unless field.id == @current
+
+    field.selectable? ? "#{field.name} (in use)" : "#{field.name} (in use, left out by the sync)"
   end
 end

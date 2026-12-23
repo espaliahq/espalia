@@ -227,7 +227,7 @@ class CalibrationActivitySeed
               stats[:self_ratings] += 1
             end
           rescue RuntimeError => e
-            errors << "#{person.name} / #{cap.name}: #{e.message}"
+            errors << "person=#{person.id} capability=#{cap.stable_id}: #{ErrorReportLog.describe(e)}"
           end
         end
 
