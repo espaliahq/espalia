@@ -1740,6 +1740,16 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert @tenant.reload.hris_config.last_synced_at
     end
 
+    should "record no hold, and send no notice, from a response read before another account was saved" do
+      adapter = build_adapter(@staff.first(4))
+      Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+
+      adapter.sync_people
+
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+      assert_not Noticed::Event.where(type: "HrisLeavingsHeldNotifier").exists?([ "params->>'tenant_id' = ?", @tenant.id ])
+    end
+
     should "clear the held leavings once a sync no longer holds" do
       build_adapter(@staff.first(4)).sync_people
       build_adapter(@staff).sync_people
