@@ -79,6 +79,10 @@ class AccountGrants::Aggregate
   # Retrying ends them, as the login's lock must come before the grants'.
   class TieChanged < LinkRefused; end
 
+  # Raised when a link other than an admin's names someone other than the
+  # person the membership is tied to, while that person is still here.
+  class TiedElsewhere < LinkRefused; end
+
   def initialize
     @holdings = GRANTS.index_with { {} }
     @roles = {}
@@ -242,10 +246,13 @@ class AccountGrants::Aggregate
   # @param linked_by_id [String, nil] person_id of the actor
   # @param match [String, nil] one of {MATCHES}, nil when recorded as held
   # @param already_held [Boolean] true when recording a link made before links were events
+  # @param tie_released [Boolean] true when the person the account is tied to is no longer admitted
   # @raise [ArgumentError] for an unknown match
   # @raise [LinkTaken] when the account or the person is linked elsewhere
   # @raise [PersonForgotten] when the person was forgotten
-  def link_account(tenant_user_id:, person_id:, effective_on:, linked_by_id: nil, match: nil, already_held: false)
+  # @raise [TiedElsewhere] when a link other than an admin's names someone the account isn't tied to
+  def link_account(tenant_user_id:, person_id:, effective_on:, linked_by_id: nil, match: nil, already_held: false,
+                   tie_released: false)
     raise ArgumentError, "unknown match: #{match}" unless match.nil? || MATCHES.include?(match.to_s)
 
     id = tenant_user_id.to_s
@@ -256,6 +263,8 @@ class AccountGrants::Aggregate
       raise PersonForgotten, "a forgotten person can't be linked" if @forgotten.include?(person_id)
       raise LinkTaken, "the account is linked to another person" if person_of(id)
       raise LinkTaken, "the person is linked to another account" if accounts_of(person_id).any?
+      raise TiedElsewhere, "the account is tied to another person" if
+        !tie_released && match.to_s != "admin" && @ties.key?(id) && @ties[id] != person_id
     end
 
     apply(AccountGrants::Events::AccountLinkedToPerson.new(data: {

@@ -117,6 +117,7 @@ class AccountGrants::CommandHandler
   # @raise [AccountGrants::Aggregate::MembershipEnded] when the account is tied to someone forgotten or gone
   # @raise [AccountGrants::Aggregate::MembershipRefused] when a sign-in names an account tied to someone not admitted
   # @raise [AccountGrants::Aggregate::TieChanged] when the account was tied during the link; retrying succeeds
+  # @raise [AccountGrants::Aggregate::TiedElsewhere] when a link other than an admin's names someone the account isn't tied to, while they are admitted
   def link_account(account, person, match:, linked_by_id: nil)
     grants = ActiveRecord::Base.transaction do
       hold_person(person.id)
@@ -133,7 +134,7 @@ class AccountGrants::CommandHandler
         raise AccountGrants::Aggregate::PersonLeft, "a person who has left can't be linked" if left?(person.id)
 
         grants.link_account(tenant_user_id: account.id, person_id: person.id, effective_on: today,
-                            linked_by_id:, match: match.to_s)
+                            linked_by_id:, match: match.to_s, tie_released: tied_to_unadmitted?(grants, account))
       end
     end
     HrisSyncIssue.check_no_admin
