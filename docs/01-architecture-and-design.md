@@ -17,6 +17,7 @@
 | [scoring-model.md](architecture/scoring-model.md) | Working on assessment scoring, the capability matrix display, performance verdicts, promotion readiness, the scoring panel UI, or framework scoring settings |
 | [reporting.md](architecture/reporting.md) | Working on reporting — gap analysis, trend analysis, promotion readiness dashboards, growth plan freshness, evidence density |
 | [integrations.md](architecture/integrations.md) | Working on HRIS sync, notification adapters, or SSO/SAML |
+| [org-graph-design.md](team-planning/org-graph-design.md) | Working on the Org Graph — people's facts, units, memberships, providers, history, or forgetting |
 | [event-store.md](architecture/event-store.md) | Configuring event subscriptions, adding new projections, working with snapshots, or adding async handlers |
 
 ---
@@ -64,10 +65,10 @@
 ┌────────────────────────▼─────────────────────────────────────┐
 │                   Open Source Core (Rails 8)                   │
 │                                                               │
-│  ┌──────────────┐  ┌──────────────────────┐                  │
-│  │  Frameworks   │  │  PersonDevelopment    │                 │
-│  │  (ES/RES)     │  │  (ES/RES)            │                 │
-│  └──────────────┘  └──────────────────────┘                  │
+│  ┌──────────────┐  ┌──────────────────────┐  ┌───────────┐    │
+│  │  Frameworks  │  │  PersonDevelopment   │  │ Org Graph │    │
+│  │  (ES/RES)    │  │  (ES/RES)            │  │ (ES/RES)  │    │
+│  └──────────────┘  └──────────────────────┘  └───────────┘    │
 │                                                               │
 │  ┌──────────┐  ┌──────────┐  ┌───────────┐  ┌────────────┐ │
 │  │ Person   │  │ Reporting │  │ Template  │  │ User/Auth  │ │
