@@ -701,20 +701,36 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_folds_as_projected(@ada)
     end
 
-    should "refuse a later return over a fact before the new spell's recorded start" do
+    should "refuse a later return over a fact between the return and its correction" do
       record(@ada, started_on: "2025-06-01")
       as_tenant do
         @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
         @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-06-02", allocation: 0.5)
       end
-      change_start(@ada, "2026-06-05", today: "2026-06-01")
-      as_tenant { @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-06-02", allocation: 0.5) }
 
       error = assert_raises(RuntimeError) { as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-10") } }
 
       assert_equal "Can't move the return to 2026-06-10: a membership on 2026-06-02 was recorded under the return it replaces",
                    error.message
       assert_equal "2026-06-01", returned_on(@ada).iso8601
+    end
+
+    should "accept a later return over a fact History already read before the new spell's recorded start" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+      end
+      change_start(@ada, "2026-06-05", today: "2026-06-05")
+      assert_equal "2026-06-05", started_on(@ada)
+      as_tenant do
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-06-02", allocation: 0.5)
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-10")
+      end
+
+      assert_equal [ "2026-06-10", "2026-06-05" ], [ returned_on(@ada).iso8601, started_on(@ada) ]
+      assert_folds_as_projected(@ada)
     end
 
     should "refuse a later return over a fact in the absence an earlier-dated return left standing" do
