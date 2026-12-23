@@ -29,11 +29,21 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
     assert_not @moved.admitted_to?(@tenant)
   end
 
-  should "still give a membership tied to someone admitted a person" do
+  should "link a membership tied to someone admitted to them, once its login's address finds them" do
+    ActsAsTenant.with_tenant(@tenant) { @leaver.update_columns(status: "active", email: @moved.email) }
+
+    assert_equal @leaver, @tied.ensure_person!
+    assert_equal @leaver.id, @tied.reload.person_id
+  end
+
+  should "give a membership tied to someone admitted no person while its login's address finds no one else" do
     ActsAsTenant.with_tenant(@tenant) { @leaver.update_columns(status: "active") }
 
-    assert @tied.ensure_person!
-    assert @tied.reload.person_id
+    assert_no_difference -> { Person.unscoped.count } do
+      assert_nil @tied.ensure_person!
+    end
+    assert_nil @tied.reload.person_id
+    assert @moved.admitted_to?(@tenant)
   end
 
   should "return the person a link gave it since the row was loaded, rather than refuse it" do

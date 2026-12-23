@@ -117,8 +117,12 @@ class TenantUser < ApplicationRecord
   # A membership tied to someone the tenant no longer admits gets no person:
   # linking one would admit it again. Only {Person#ensure_user!} or an
   # admin's link brings it back, and only while its tied person has left.
+  # One tied to someone admitted links only to that person, once the login's
+  # address finds them; until then it stays tied with no person, as a new one
+  # would outlive the tie.
   #
-  # @return [Person, nil] nil for a membership refused for its tie
+  # @return [Person, nil] nil for a membership refused for its tie, or tied to
+  #   someone its login's address doesn't find
   def ensure_person!
     return person if person_id.present?
     return if refused_for_tie?
@@ -133,6 +137,7 @@ class TenantUser < ApplicationRecord
         if tie
           repository.lock_person(tie)
           return if TenantUser.unscoped.where(id:).where(Arel.sql(TIED_TO_UNADMITTED)).exists?
+          return unless Person.unscoped.where(tenant_id:, id: tie).exists?([ "LOWER(email) = ?", user.email.downcase ])
         end
         linked = Person.create_or_find_by!(tenant: tenant, email: user.email) do |p|
           p.name = self.class.derive_person_name(user.email)

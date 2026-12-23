@@ -67,6 +67,70 @@ class TieOnAddressMoveTest < ActionDispatch::IntegrationTest
     assert_not @login.admitted_to?(@invited)
   end
 
+  # As ApplicationController#auto_link_person does it, on a membership not ended.
+  def open_tenant
+    return unless @membership.reload.user_id
+
+    ActsAsTenant.with_tenant(@invited) { @membership.ensure_person! }
+  rescue AccountGrants::Aggregate::LinkRefused
+    nil
+  end
+
+  context "the login opening the tenant after the move" do
+    setup { move }
+
+    should "give the membership no person while the login's address finds someone else, and keep it admitted" do
+      assert_no_difference -> { Person.unscoped.where(tenant: @invited).count } do
+        assert_nil open_tenant
+      end
+      assert_nil @membership.reload.person_id
+      assert_equal @holder.id, @membership.tied_person_id
+      assert admitted?(@membership)
+    end
+
+    should "link it to the tied person once their address is the login's" do
+      @holder.update_columns(email: NEW)
+
+      assert_equal @holder, open_tenant
+      assert_equal @holder.id, @membership.reload.person_id
+    end
+
+    should "let an admin link it by hand to someone else" do
+      other = ActsAsTenant.with_tenant(@invited) { create(:person, tenant: @invited, email: "other@example.com") }
+
+      ActsAsTenant.with_tenant(@invited) { @membership.reload.link_to!(other, match: :admin) }
+
+      assert_equal other.id, @membership.reload.person_id
+    end
+
+    should "let the member open the home page and their settings with no person" do
+      @login.update!(password: "password123", password_confirmation: "password123")
+
+      post user_session_path, params: { user: { email: NEW, password: "password123" } }
+      post users_tenant_switch_path, params: { tenant_id: @invited.id }
+      [ root_path, settings_notifications_path, settings_connected_clients_path ].each do |path|
+        get path
+        assert_response :success, path
+      end
+      assert_nil @membership.reload.person_id
+    end
+  end
+
+  %i[move sign_in leave].permutation.each do |steps|
+    should "refuse the membership once the holder has left, after #{steps.join(', ')}" do
+      steps.each do |step|
+        case step
+        when :move then move
+        when :sign_in then open_tenant
+        when :leave then leave(@holder)
+        end
+      end
+
+      assert_not @login.reload.admitted_to?(@invited)
+      assert(@membership.reload.forgotten_at || !admitted?(@membership))
+    end
+  end
+
   should "tie it when the address repair moves the login" do
     ActsAsTenant.with_tenant(@home) { @person.update_columns(email: NEW) }
 
