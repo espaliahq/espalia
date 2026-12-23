@@ -110,6 +110,15 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     assert_equal "This came with creating Fold across a withdrawal, so it can't be changed back alone", error.message
   end
 
+  should "keep the HRIS from creating a unit across a withdrawal, whether through the handler or the aggregate the mirror writes to" do
+    hris = { provider: "hibob", external_ref: "f-1", withdrawn_level_id: @squad }
+    assert_raises(OrgGraph::Authorization::Refused) { create_fold(handler: @system, **hris) }
+    error = assert_raises(ArgumentError) do
+      as_tenant { structure.create_unit(SecureRandom.uuid_v7, "Fold", level_id: @group, parent_id: @payments, effective_on: (@today + 2).iso8601, **hris) }
+    end
+    assert_equal "A mirrored unit takes no withdrawn type", error.message
+  end
+
   should "refuse to change back a withdrawal a creation held across, naming the unit" do
     create_fold(withdrawn_level_id: @squad)
     withdrawal = as_tenant { OrgUnitActivity.where(unit_id: @payments, subject: "structure").order(:position).last.cause_id }
