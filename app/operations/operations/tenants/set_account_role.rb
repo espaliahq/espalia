@@ -48,7 +48,9 @@ class Operations::Tenants::SetAccountRole < Operations::Base
     raise ParameterError, "person_id: give a person_id, or an account_id for an account with no person" unless account_id
 
     # An account with a person is named by its person, so the two can't disagree.
-    TenantUser.find_by(id: account_id.to_s.downcase, person_id: nil) or
-      raise ParameterError, "account_id: no account with no person has that id here"
+    account = account_id.to_s.start_with?("#{TenantUser.typeid_prefix}_") ? TenantUser.find_by_typeid(account_id) : TenantUser.find_by(id: account_id.to_s.downcase)
+    return account if account && account.person_id.nil?
+
+    raise ParameterError, "account_id: no account with no person has that id here"
   end
 end

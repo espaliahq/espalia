@@ -56,7 +56,7 @@ class Operations::Tenants::SetAccountRoleTest < ActiveSupport::TestCase
 
     should "promote it, and demote it again while another admin remains" do
       assert_equal({ account_id: @personless.id, person_id: nil, role: "admin" }, call({ account_id: @personless.id, role: "admin" }))
-      assert_equal "member", call({ account_id: @personless.id, role: "member" })[:role]
+      assert_equal "member", call({ account_id: @personless.to_param, role: "member" })[:role]
       assert @personless.reload.member?
     end
 
