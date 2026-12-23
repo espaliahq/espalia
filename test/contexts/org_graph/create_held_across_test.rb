@@ -154,6 +154,14 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     assert_equal written, event_store.read.count
   end
 
+  should "stamp a plan's reference on the creation and its type change, as any plan-applied creation" do
+    plan_id, plan_change_id = Array.new(2) { SecureRandom.uuid_v7 }
+    create_fold(withdrawn_level_id: @squad, plan_id:, plan_change_id:)
+
+    written = event_store.read.stream(as_tenant { EventStreamNaming.org_structure_stream }).backward.limit(2).to_a
+    assert_equal [ [ plan_id, plan_change_id ] ] * 2, written.map { it.data.values_at(:plan_id, :plan_change_id) }
+  end
+
   should "read a creation stored without a crossed structure as today: no withdrawn type, and its own change back unrefused" do
     plain = create_fold(level_id: @squad, on: @today + 4)
     created = event_store.read.stream(as_tenant { EventStreamNaming.org_structure_stream }).backward.limit(1).to_a.sole
