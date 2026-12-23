@@ -113,6 +113,28 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert_equal "Checkout", unit(@checkout).name
   end
 
+  should "move a unit back on the named day, past a rule that held it out of its old place before then" do
+    as_tenant do
+      @system.add_level(@group, "Group", effective_on: @start)
+      @system.set_kind_parents(@squad, parent_ids: [ @tribe, @group ], top: false, effective_on: @start)
+    end
+    request do |structure|
+      structure.create_unit(@basket, "Basket", level_id: @group, effective_on: @start)
+      structure.move_unit(@checkout, @basket, effective_on: @start)
+    end
+    as_tenant do
+      @system.set_kind_parents(@squad, parent_ids: [ @group ], top: false, effective_on: @start + 2)
+      @system.set_kind_parents(@squad, parent_ids: [ @tribe, @group ], top: false, effective_on: @start + 3)
+    end
+
+    as_tenant do
+      OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply", effective_on: @start + 3)
+    end
+
+    assert_equal @payments, unit(@checkout).parent_id
+    assert_equal @start + 3, unit(@basket).retired_on
+  end
+
   should "retire a sub-unit the request created and moved out before the parent it moves back into" do
     crew = SecureRandom.uuid_v7
     as_tenant { @system.add_level(crew, "Crew", parent_ids: [ @pod, @tribe ], top: false, effective_on: @start) }
