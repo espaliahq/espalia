@@ -296,11 +296,12 @@ class ProjectionVersion < ApplicationRecord
   end
   private_class_method :take_xact_locks
 
-  # What every hold keeps, with or without a lock of its own:
-  # 1. Only one thread leases a connection while any hold on it runs, and only that thread runs SQL for the holds; a test's pinned connection counts as that thread's.
-  # 2. A release of that connection waits until no hold on it runs.
-  # 3. When the count of holds on a connection reaches zero, every session lock they took goes: unlocked on it if the thread still owns it with no transaction open, at the end of the outermost transaction a write can join if one is, or by closing it if the thread lost it.
-  # 4. A connection the pool counts idle never carries a session lock, and no outer hold's lock goes while its block runs.
+  # On every path through the pool's release, every hold keeps four rules:
+  # 1. While any hold runs on a connection, only the thread that started it leases the connection and runs SQL for the holds; a test's pinned connection counts as that thread's.
+  # 2. A release of that connection waits until no hold on it runs, and the last hold to end makes it, unless a transaction is still open on it.
+  # 3. Each hold's session locks go on its connection as the hold ends, or, for a hold that waits for its transaction, as the outermost transaction a write can join ends.
+  # 4. A connection the pool counts idle carries no session lock, and no outer hold's lock goes while its block runs.
+  # A checkin that skips the release breaks rule 1, and is reported. The holds then run no more SQL on that connection, and its locks go no later than its first checkin after the last of them ends.
   #
   # Runs a block that holds session-level locks, counting it as running on
   # the connection until its locks are let go. While it runs, a release of
