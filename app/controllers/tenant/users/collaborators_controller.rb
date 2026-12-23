@@ -64,7 +64,7 @@ class Tenant::Users::CollaboratorsController < ApplicationController
   private
 
   def refuse_tied
-    redirect_to tenant_users_path, alert: TenantUser::NO_ONE_HERE, status: :see_other
+    redirect_to tenant_users_path, alert: @tenant_user.no_person_reason, status: :see_other
   end
 
   def set_tenant_user

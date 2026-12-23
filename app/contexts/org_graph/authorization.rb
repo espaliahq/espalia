@@ -193,15 +193,18 @@ module OrgGraph::Authorization
   # @param into [String, nil] the structure it joins, nil for the organisation's
   # @param held [Array<String, nil>] any other structure it sits in on a day the move holds
   def authorize_move_across!(from, into, *held)
-    raise Refused, "The system cannot change a structure" if system?
+    authorize_structures!([ from, into, *held ], "You need the right to change both structures to move a unit between them")
+  end
 
-    refusal = "You need the right to change both structures to move a unit between them"
+  # A unit created across a withdrawal takes a type of each structure it sits
+  # in, so it needs the right to change both, as a move held across one does.
+  #
+  # @param held [Array<String, nil>] the structure withdrawn on a day the
+  #   creation holds, and the one above it; none when it holds across none
+  def authorize_create_across!(*held)
+    return if held.empty?
 
-    [ from, into, *held ].uniq.each do |structure_unit_id|
-      next authorize!(:edit_taxonomy?) { refusal } unless structure_unit_id
-
-      authorize!(:edit_structure_of?, unit_for(structure_unit_id)) { refusal }
-    end
+    authorize_structures!(held, "You need the right to change both structures to create a unit across a withdrawal")
   end
 
   def authorize_succession!(unit_ids)
@@ -255,6 +258,16 @@ module OrgGraph::Authorization
   # a check under a lock must see a grant, role or status changed while the
   # command waited for it. Taking the lock through `execute` happens to clear
   # Rails' query cache too; `uncached` keeps the check sound however it's taken.
+  def authorize_structures!(structure_unit_ids, refusal)
+    raise Refused, "The system cannot change a structure" if system?
+
+    structure_unit_ids.uniq.each do |structure_unit_id|
+      next authorize!(:edit_taxonomy?) { refusal } unless structure_unit_id
+
+      authorize!(:edit_structure_of?, unit_for(structure_unit_id)) { refusal }
+    end
+  end
+
   def with_actor_reread
     return yield if system? || @checking_once
 
