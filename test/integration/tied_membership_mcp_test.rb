@@ -35,6 +35,27 @@ class TiedMembershipMcpTest < ActionDispatch::IntegrationTest
     assert_predicate @token.reload, :revoked?
   end
 
+  should "refuse, to be retried, a link whose membership was tied after its tokens were checked" do
+    untied = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: create(:user), person: nil) }
+    token = Mcp::AccessToken.create!(application: @client, resource_owner_id: untied.user_id, tenant_id: @tenant.id, scopes: "read", expires_in: 3600)
+    chosen = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) }
+    handler = AccountGrants::CommandHandler.new
+    leaver = @leaver
+    handler.define_singleton_method(:end_tied_mcp_access) do |account|
+      super(account).tap { TenantUser.unscoped.where(id: account.id).update_all(tied_person_id: leaver.id) }
+    end
+
+    ActsAsTenant.with_tenant(@tenant) do
+      assert_raises(AccountGrants::Aggregate::TieChanged) { handler.link_account(untied, chosen, match: :admin) }
+      assert_nil untied.reload.person_id
+      untied.update_columns(tied_person_id: leaver.id)
+
+      untied.link_to!(chosen, match: :admin)
+    end
+    assert_equal chosen.id, untied.reload.person_id
+    assert_predicate token.reload, :revoked?
+  end
+
   should "end the token when an admin links the membership" do
     chosen = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) }
 

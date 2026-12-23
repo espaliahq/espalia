@@ -140,7 +140,7 @@ class TenantUser < ApplicationRecord
         end
         record_in_org_graph(linked) if people_projected?
         link_to!(linked, match: :sign_in)
-      rescue AccountGrants::Aggregate::MembershipRefused
+      rescue AccountGrants::Aggregate::MembershipRefused, AccountGrants::Aggregate::TieChanged
         raise ActiveRecord::Rollback
       end
     end

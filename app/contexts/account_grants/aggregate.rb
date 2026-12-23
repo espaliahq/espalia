@@ -74,6 +74,10 @@ class AccountGrants::Aggregate
   # no longer admits. Only an admin link or {Person#ensure_user!} restores it.
   class MembershipRefused < LinkRefused; end
 
+  # Raised when a membership was tied after its link checked its tokens.
+  # Retrying ends them, as the login's lock must come before the grants'.
+  class TieChanged < LinkRefused; end
+
   def initialize
     @holdings = GRANTS.index_with { {} }
     @roles = {}
