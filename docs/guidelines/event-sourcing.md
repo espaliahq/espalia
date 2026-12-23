@@ -105,10 +105,11 @@ A checkin that skips the release breaks rule 1, and is reported. Only tests do t
 
 The holds rely on these Rails internals besides `release_connection`. On a Rails upgrade, read each; `test/initializers/projection_session_locks_test.rb` fails if one is renamed or takes other arguments:
 
-- the pool's `active_connection`, `connections`, `remove`, `discarded?` and `synchronize`;
-- the adapter's `pinned` (only a test's fixtures set it), `owner` and `in_use?`;
-- the transaction manager's `@stack` and each transaction's `joinable?`;
-- the adapter's `:checkin` callback, which runs before the pool counts the connection idle, including when the pool's own maintenance hands it back.
+- the pool's `active_connection` and `discarded?`, and `checkin` doing nothing for a test's pinned connection;
+- the adapter's `pinned` (only a test's fixtures set it), `owner`, `transaction_manager`, `current_transaction` and `throw_away!`, and `ActiveSupport::IsolatedExecutionState.context`, which `owner` is compared with;
+- the transaction manager's `@stack`, and each transaction's `joinable?`, `after_commit` and `after_rollback`: a transaction under a joinable one hands its callbacks to it, and a finished one refuses them;
+- the adapter's `:checkin` callback, which runs under the pool's lock before the pool counts the connection idle, including when the pool's own maintenance hands it back;
+- the executor's release at the end of a request or job, which leaves a connection a joinable transaction is open on.
 
 ## Moving a plain table onto a tenant stream
 

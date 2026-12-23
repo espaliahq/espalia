@@ -15,21 +15,33 @@ class ProjectionSessionLocksTest < ActiveSupport::TestCase
   should "find the pool's internals a hold relies on, with the arguments it passes" do
     pool = ActiveRecord::ConnectionAdapters::ConnectionPool
 
-    assert_equal [ [ :req, :conn ] ], pool.instance_method(:remove).parameters
-    %i[active_connection connections discarded? synchronize].each do |name|
+    %i[active_connection discarded?].each do |name|
       assert pool.public_method_defined?(name), "ConnectionPool##{name} is gone"
-      assert_empty pool.instance_method(name).parameters.reject { it.first == :block }, "ConnectionPool##{name} takes arguments"
+      assert_empty pool.instance_method(name).parameters, "ConnectionPool##{name} takes arguments"
     end
+    assert_equal [ [ :req, :conn ] ], pool.instance_method(:checkin).parameters
   end
 
-  should "find the adapter's internals a hold relies on" do
+  should "find the adapter's internals a hold relies on, and the context its owner is" do
     adapter = ActiveRecord::ConnectionAdapters::AbstractAdapter
 
-    %i[pinned owner in_use?].each do |name|
+    %i[pinned owner transaction_manager throw_away!].each do |name|
       assert adapter.public_method_defined?(name), "AbstractAdapter##{name} is gone"
       assert_empty adapter.instance_method(name).parameters, "AbstractAdapter##{name} takes arguments"
     end
     assert_includes adapter.__callbacks.keys, :checkin
+    assert_equal ActiveSupport::IsolatedExecutionState.context, ActiveRecord::Base.connection.owner
+    assert_same ActiveRecord::Base.connection.transaction_manager.current_transaction, ActiveRecord::Base.connection.current_transaction
+  end
+
+  should "leave a test's pinned connection leased at its checkin" do
+    pool = ActiveRecord::Base.connection_pool
+    connection = ActiveRecord::Base.connection
+
+    assert connection.pinned
+    pool.checkin(connection)
+
+    assert connection.in_use?
   end
 
   should "find the transaction stack a hold reads, each entry answering joinable?" do
@@ -42,6 +54,29 @@ class ProjectionSessionLocksTest < ActiveSupport::TestCase
       assert stack.all? { it.respond_to?(:joinable?) }
       assert_includes stack, connection.current_transaction
     end
+  end
+
+  should "run a transaction's callbacks once its outermost joinable transaction ends, and refuse them once it has" do
+    connection = ActiveRecord::Base.connection
+    calls = []
+    inner = nil
+
+    connection.transaction(requires_new: true) do
+      connection.transaction(requires_new: true) do
+        inner = connection.current_transaction
+        inner.after_commit { calls << :committed }
+      end
+      calls << :inner_ended
+    end
+
+    assert_equal %i[inner_ended committed], calls
+    assert_raises(ActiveRecord::ActiveRecordError) { inner.after_commit { calls << :late } }
+  end
+
+  should "find the executor's release, which keeps a connection a joinable transaction is open on" do
+    hooks = ActiveRecord::ConnectionAdapters::ConnectionPool::ExecutorHooks
+
+    assert_equal [ [ :req, :_ ] ], hooks.method(:complete).parameters
   end
 
   should "run the checkin callback when the pool's maintenance hands a connection back" do
