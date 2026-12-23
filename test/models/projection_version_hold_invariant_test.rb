@@ -14,10 +14,10 @@ class ProjectionVersionHoldInvariantTest < ActiveSupport::TestCase
     def to_s = "outer #{outer}, inner #{inner}, checkin #{checkin}, lost to #{lost_to}, #{transaction ? 'in' : 'out of'} a transaction"
   end
 
-  SHAPES = %i[taken busy].product(%i[taken busy], %i[none inside_inner after_inner], %i[idle another_thread], [ false, true ])
+  SHAPES = %i[taken busy].product(%i[taken busy], %i[none inside_inner after_inner], %i[idle another_thread maintenance], [ false, true ])
     .filter_map do |outer, inner, checkin, lost_to, transaction|
-      next if checkin == :none && lost_to == :another_thread
-      next if transaction && lost_to == :another_thread
+      next if checkin == :none && lost_to != :idle
+      next if transaction && lost_to != :idle
 
       Shape.new(outer:, inner:, checkin:, lost_to:, transaction:)
     end
@@ -78,7 +78,7 @@ class ProjectionVersionHoldInvariantTest < ActiveSupport::TestCase
     if thief
       thief[:go] << true
       thief[:thread].join
-      step("other thread checked in", outer_running: false, mid_hold: false)
+      step("#{shape.lost_to} handed it back", outer_running: false, mid_hold: false)
     end
 
     busy.each { @other.exec("SELECT pg_advisory_unlock(#{it})") }
@@ -100,7 +100,8 @@ class ProjectionVersionHoldInvariantTest < ActiveSupport::TestCase
   end
 
   # Hands the connection to the pool without a release, as a direct checkin
-  # does, and with :another_thread lets a thread take it until told to go.
+  # does. Another thread, or the pool's own maintenance, can then take it
+  # until told to go.
   def lose(connection, lost_to)
     @pool.checkin(connection)
     return if lost_to == :idle
@@ -108,9 +109,15 @@ class ProjectionVersionHoldInvariantTest < ActiveSupport::TestCase
     taken = Queue.new
     go = Queue.new
     thread = Thread.new do
-      @pool.with_connection do |other|
-        taken << other
+      if lost_to == :maintenance
+        taken << @pool.send(:checkout_for_maintenance, connection)
         go.pop
+        @pool.send(:return_from_maintenance, connection)
+      else
+        @pool.with_connection do |other|
+          taken << other
+          go.pop
+        end
       end
     end
     assert_same connection, taken.pop, "the other thread got another connection"
