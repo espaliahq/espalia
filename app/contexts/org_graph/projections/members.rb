@@ -15,8 +15,9 @@ class OrgGraph::Projections::Members
   PROJECTION_NAME = "org_graph/members"
 
   # Bump when `reset!` or any handler would write different state from the
-  # same event payload than before.
-  CODE_VERSION = 3
+  # same event payload than before. Version 4 withdraws a change's own change
+  # backs with it, as History does.
+  CODE_VERSION = 4
 
   # @return [Array<Class>]
   def self.handled_events = OrgGraph::MembershipFold::EVENTS
