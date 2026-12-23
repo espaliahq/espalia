@@ -49,11 +49,13 @@ class OrgGraph::MembershipFold
     @memberships = memberships
     @ends = {}
     @log = []
+    @applied = {}
   end
 
   # @param event [RubyEventStore::Event] a membership event
   # @return [void]
   def apply(event)
+    @applied[event.event_id] = event.data.slice(:effective_on, :changed_back_id)
     withdrawn = withdrawn_by(event)
     if withdrawn
       @log.reject! { traced_to?(it, withdrawn) }
@@ -69,15 +71,11 @@ class OrgGraph::MembershipFold
 
   private
 
-  # The id of the change the event withdraws, logged or not, since one that changed nothing was never logged.
+  # The id of the change the event withdraws, from every event applied, since one that changed nothing was never logged.
   def withdrawn_by(event)
     id = event.data[:changed_back_id]
-    return if id.blank?
-
-    original = @log.find { it.event_id == id } || Rails.configuration.event_store.read.event(id)
-    id if original && original.data[:effective_on].to_s == event.data[:effective_on].to_s
-  rescue RubyEventStore::EventNotFound
-    nil
+    original = id.present? && @applied[id]
+    id if original && original[:effective_on].to_s == event.data[:effective_on].to_s
   end
 
   # The withdrawn change, or a change back traced to it, which History withdraws with it.
@@ -87,15 +85,9 @@ class OrgGraph::MembershipFold
       return true if id == withdrawn_id
 
       seen << id
-      id = changed_back_of(id)
+      id = @applied.dig(id, :changed_back_id)
     end
     false
-  end
-
-  def changed_back_of(event_id)
-    (@log.find { it.event_id == event_id } || Rails.configuration.event_store.read.event(event_id))&.data&.dig(:changed_back_id)
-  rescue RubyEventStore::EventNotFound
-    nil
   end
 
   def holds?(event)
