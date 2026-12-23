@@ -581,7 +581,14 @@ class Tenant < ApplicationRecord
   #
   # @param began [Tenant] this tenant as a sync read it when it began
   # @return [Boolean]
-  def hris_syncs_as?(began) = hris_config.sync_enabled? && hris_account == began.hris_account
+  def hris_syncs_as?(began) = hris_config.sync_enabled? && hris_account_as?(began)
+
+  # Whether the HRIS account is still the one +began+ read, whether or not
+  # the sync is on.
+  #
+  # @param began [Tenant] this tenant as a sync read it when it began
+  # @return [Boolean]
+  def hris_account_as?(began) = hris_account == began.hris_account
 
   protected
 
