@@ -785,6 +785,45 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_folds_as_projected(@ada)
     end
 
+    should "sort a start against the leaving as corrected since the start was recorded" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30") }
+      change_start(@ada, "2026-05-15", today: "2026-05-15")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-05-31")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-10")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+      end
+
+      assert_equal "2026-05-15", statuses(@ada).first.first
+      assert_equal "2026-05-15", started_on(@ada)
+      assert_employed_throughout(@ada)
+    end
+
+    should "keep the first spell's start through a start recorded while a return cancelled the leaving" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-04-15")
+      end
+      change_start(@ada, "2026-05-20", today: "2026-05-20")
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-10") }
+      assert_equal "2026-05-20", started_on(@ada)
+
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-04-20") }
+
+      assert_equal "2025-06-01", statuses(@ada).first.first
+      assert_equal "2025-06-01", started_on(@ada)
+      assert_employed_throughout(@ada)
+    end
+      change_start(@ada, "2026-06-05", today: "2026-06-05")
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-07-01") }
+
+      assert_equal [ "2026-06-05", nil, "employed" ], statuses(@ada).last
+      assert_equal "2026-06-05", started_on(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
     should "go back to the start History reads when a return cancels a leaving that no start preceded" do
       record(@ada)
       as_tenant do

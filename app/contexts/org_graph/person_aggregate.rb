@@ -54,8 +54,6 @@ class OrgGraph::PersonAggregate
     @withdrawn_from = nil
     @started_on = nil
     @start_provider = nil
-    @start_before_leaving = nil
-    @spell_start = nil
     @status_events = []
     @facts_under_return = []
     @return_id = nil
@@ -751,7 +749,7 @@ class OrgGraph::PersonAggregate
   def refuse_stranding_facts!(returned_on)
     return unless returned_on && returned_on > @returns.last.first
 
-    employed_from = [ returned_on, @spell_start&.first&.to_s ].compact.min
+    employed_from = [ returned_on, spell_start&.first ].compact.min
     without_returns = OrgGraph::Projections::History.employment_status(status_events_before_returns)
     on, fact = @facts_under_return.select do |on, _|
       on >= @returns.last.first && on < employed_from && !employed_on?(without_returns, on)
@@ -778,18 +776,46 @@ class OrgGraph::PersonAggregate
 
   def employed_on?(points, on) = points.select { |from, _| from.nil? || from <= on.to_date }.last&.last == "employed"
 
-  # A return that cancels the leaving goes back to the start held before it,
-  # or to the one History reads if none was. A leaving with no date has no
-  # first spell to go back to, so the spell starts on the start held.
-  # Otherwise it starts on its own recorded start. None starts after the return.
+  # Each start is sorted against the leaving the return follows, as the stream
+  # now holds it. A return that cancels the leaving goes back to the latest
+  # start dated by it, or to the one History reads if none was. Otherwise the
+  # spell starts on the latest start recorded since the leaving and dated
+  # after it. With none, the start held stays if History shows it, and the
+  # spell starts on its return if not. None starts after the return.
   def settled_start
-    start = if cancels_leaving? then @start_before_leaving || ([ history_start, nil ] if @started_on)
-    elsif return_followed.nil? then held_start
-    else @spell_start
-    end
-    return unless start
+    start = cancels_leaving? ? first_spell_start || ([ history_start, nil ] if @started_on) : spell_start
+    return if start.nil? && (@started_on.nil? || history_shows?(@started_on.to_s))
 
-    start.first.to_s <= @returns.last.first.to_s ? start : [ @returns.last.first, nil ]
+    start && start.first <= @returns.last.first ? start : [ @returns.last.first, nil ]
+  end
+
+  def history_shows?(on)
+    OrgGraph::Projections::History.employment_status(@status_events).any? { |from, status| status == "employed" && from&.iso8601 == on }
+  end
+
+  def first_spell_start = recorded_starts.select { |on, _| on <= return_followed.iso8601 }.last
+
+  # A leaving with no date has no first spell, so every start since it counts.
+  def spell_start
+    leaving = @status_events.rindex { leaving_event?(it) }
+    recorded_starts(@status_events.drop(leaving.to_i + 1)).select { |on, _| return_followed.nil? || on > return_followed.iso8601 }.last
+  end
+
+  def leaving_event?(event)
+    event.is_a?(OrgGraph::Events::PersonLeft) ||
+      (event.is_a?(OrgGraph::Events::PersonRecorded) && event.data[:employment_status] == "left")
+  end
+
+  # Every start the person's own events set, oldest first, as [date, provider]; a settle only copies one.
+  def recorded_starts(events = @status_events)
+    events.filter_map do |event|
+      on = case event
+      when OrgGraph::Events::PersonRecorded then event.data[:started_on]
+      when OrgGraph::Events::PersonJoined then event.data[:effective_on]
+      when OrgGraph::Events::StartDateChanged then event.data[:started_on] unless event.data[:settles_return]
+      end
+      [ on.to_s, event.data[:provider] ] if on
+    end
   end
 
   def history_start
@@ -797,7 +823,6 @@ class OrgGraph::PersonAggregate
     points.reverse.take_while { |_, status| status == "employed" }.last&.first&.iso8601
   end
 
-  def held_start = ([ @started_on, @start_provider ] if @started_on)
 
   def cancels_leaving? = return_followed && returned_on <= return_followed + 1
 
@@ -921,7 +946,6 @@ class OrgGraph::PersonAggregate
     @left_on = event.data[:left_on]
     @left_from = "pending" if @employment_status == "left" && @left_on && @started_on && @left_on.to_date < @started_on.to_date
     @start_provider = event.data[:provider] if @started_on
-    @start_before_leaving = held_start if @employment_status == "left"
     @status_events << event
     @fact_points = {}
     hold_facts(event.data, FACT_KEYS, recording: true)
@@ -944,8 +968,6 @@ class OrgGraph::PersonAggregate
         @start_provider = event.data[:provider]
       end
       if event_class == OrgGraph::Events::PersonLeft
-        @start_before_leaving = held_start if @left_on_before.nil?
-        @spell_start = nil if @left_on_before.nil?
         @left_on = event.data[:effective_on]
         @leaving_ids << event.event_id
         # A leaving dated before a return, or the day before it, replaces that return.
@@ -979,16 +1001,6 @@ class OrgGraph::PersonAggregate
     @status_events << event
     @started_on = event.data[:started_on]
     @start_provider = event.data[:provider]
-    next if event.data[:settles_return]
-
-    # A start dated by the leaving corrects the spell before it.
-    if @left_on.nil? || @started_on.to_s <= @left_on.to_s
-      @start_before_leaving = held_start
-    else
-      @spell_start = held_start
-      # The leaving no longer stands, but a later return could restore it.
-      @start_before_leaving = held_start if since_return? && cancels_leaving?
-    end
   end
 
   OrgGraph::MembershipFold::EVENTS.each do |type|
