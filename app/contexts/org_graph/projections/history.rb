@@ -28,9 +28,9 @@ class OrgGraph::Projections::History
   PROJECTION_NAME = "org_graph/history"
 
   # Bump when `reset!` or any handler would write different state from the
-  # same event payload than before. Version 4 lets a return replace the one
-  # before it and erase every status point dated after it.
-  CODE_VERSION = 4
+  # same event payload than before. Version 5 shows a membership that begins
+  # on the day the one before it ended for its whole length.
+  CODE_VERSION = 5
 
   # The events a person's employment status folds from.
   STATUS_EVENTS = [ OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonLeft,
@@ -145,7 +145,7 @@ class OrgGraph::Projections::History
     when OrgGraph::Events::PersonLeft then person_left
     when OrgGraph::Events::PersonReturned then person_returned
     when OrgGraph::Events::StartDateChanged then start_date_changed
-    when OrgGraph::Events::MembershipSet then membership(@data[:unit_id], effective_on, terms)
+    when OrgGraph::Events::MembershipSet then membership(@data[:unit_id], effective_on, terms, enters: enters_unit?)
     when OrgGraph::Events::MembershipEnded then membership(@data[:unit_id], effective_on + 1, nil)
     when OrgGraph::Events::MembershipMoved then membership_moved
     when OrgGraph::Events::MembershipEndMoved then membership_end_moved
@@ -266,13 +266,22 @@ class OrgGraph::Projections::History
 
   def terms = @data.slice(:allocation, :role)
 
-  def membership(unit_id, from, value)
-    revise(PERSON, @data[:person_id], "membership", key: unit_id) { |points| put(points, from, value) }
+  # A period that begins on the day the one before it ended holds that day,
+  # so the earlier period's end, marked on the day after, gives way to it.
+  def membership(unit_id, from, value, enters: false)
+    revise(PERSON, @data[:person_id], "membership", key: unit_id) do |points|
+      points.reject! { |point| point.from == from + 1 && point.value.nil? } if enters
+      put(points, from, value)
+    end
+  end
+
+  def enters_unit?
+    OrgGraph::MembershipFold.through(@event).memberships.dig(@data[:unit_id], :entered_by) == @event.event_id
   end
 
   def membership_moved
     membership(@data[:from_unit_id], effective_on, nil)
-    membership(@data[:unit_id], effective_on, terms)
+    membership(@data[:unit_id], effective_on, terms, enters: true)
   end
 
   def membership_end_moved

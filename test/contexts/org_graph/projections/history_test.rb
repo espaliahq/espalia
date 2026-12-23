@@ -500,6 +500,47 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
         timeline(@ada.id, "membership", key: @payments)
     end
 
+    should "show a period that begins on the day the one before it ended for its whole length" do
+      as_tenant do
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", allocation: 0.5)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-20")
+      end
+
+      assert_equal [ [ "2026-02-01", "2026-07-10", { "allocation" => 1.0, "role" => nil } ],
+                     [ "2026-07-10", "2026-07-21", { "allocation" => 0.5, "role" => nil } ],
+                     [ "2026-07-21", nil, nil ] ],
+        timeline(@ada.id, "membership", key: @payments)
+    end
+
+    should "show a period that a move begins on the day the one before it ended for its whole length" do
+      as_tenant do
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
+        @handler.set_membership(@ada.id, @platform, **ESPALIA, effective_on: "2026-02-01", allocation: 0.5)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+        @handler.move_membership(@ada.id, @platform, @payments, effective_on: "2026-07-10")
+      end
+
+      assert_equal [ [ "2026-02-01", "2026-07-10", { "allocation" => 1.0, "role" => nil } ],
+                     [ "2026-07-10", nil, { "allocation" => 0.5, "role" => nil } ] ],
+        timeline(@ada.id, "membership", key: @payments)
+    end
+
+    should "end a period changed back on the day it began on the day the one before it ended" do
+      as_tenant do
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", allocation: 0.5)
+        rejoin = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id))
+                      .of_type(OrgGraph::Events::MembershipSet).to_a.last
+        OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back(OrgUnitActivity.find_by!(event_id: rejoin.event_id))
+      end
+
+      assert_equal [ [ "2026-02-01", "2026-07-11", { "allocation" => 1.0, "role" => nil } ], [ "2026-07-11", nil, nil ] ],
+        timeline(@ada.id, "membership", key: @payments)
+    end
+
     should "withdraw a membership changed back on its own date, as a change learned at the change-back" do
       as_tenant { @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0) }
       learned_set = Time.current

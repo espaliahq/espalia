@@ -465,11 +465,11 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
       assert_not as_tenant { OrgMembership.exists?(unit_id: @billing) }
     end
 
-    # Holds only until #1009 lands: History then shows the later period, and it needs a cap carrying its identity.
-    should "show History no period of the person in the unit after the retirement day" do
-      periods = as_tenant { OrgFactPeriod.current.where(subject_id: @grace.id, fact: "membership", key: @billing).where.not(value: nil).to_a }
+    # The later period still needs a cap carrying its identity.
+    should "show History the later period in full" do
+      periods = as_tenant { OrgFactPeriod.current.where(subject_id: @grace.id, fact: "membership", key: @billing).where.not(value: nil) }
 
-      assert periods.all? { it.effective_to && it.effective_to <= Date.new(2026, 7, 11) }
+      assert_equal [ Date.new(2026, 7, 10), Date.new(2026, 7, 21) ], periods.order(:effective_from).last.values_at(:effective_from, :effective_to)
     end
   end
 
