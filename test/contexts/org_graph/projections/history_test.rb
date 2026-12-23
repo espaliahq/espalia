@@ -830,6 +830,23 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_employed_throughout(@ada)
     end
 
+    should "refuse a return whose settle would move the start past a fact under the return it replaces" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-01-01", employment_status: "left",
+                                        started_on: "2026-01-01", left_on: "2026-02-01")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-01")
+        @handler.change_title(@ada.id, "Engineer", **ESPALIA, effective_on: "2026-01-01")
+      end
+      change_start(@ada, "2026-02-01", today: "2026-03-01")
+
+      error = assert_raises(RuntimeError) do
+        as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-01") }
+      end
+
+      assert_equal "Can't move the return to 2026-02-01: a title change on 2026-01-01 was recorded under the return it replaces", error.message
+      assert_equal "2026-03-01", returned_on(@ada).iso8601
+    end
+
     should "start the new spell on a start dated after a return that followed a leaving with no date" do
       as_tenant do
         @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-03-01", employment_status: "left", started_on: "2026-01-01")

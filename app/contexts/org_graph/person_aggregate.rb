@@ -210,11 +210,8 @@ class OrgGraph::PersonAggregate
   #   time the person was away
   def return_to_work(provider:, effective_on:, **marker)
     replacing = since_return?
-    refuse_stranding_facts!(normalize_date(effective_on, :effective_on)) if replacing
-    replaced = @return_id
-
-    move_status(OrgGraph::Events::PersonReturned, to: "employed", from: %w[left], provider:, effective_on:, **marker)
-    settle_start(provider) if replacing && @return_id != replaced
+    refuse_stranding_facts!(provider:, effective_on:, **marker) if replacing
+    write_return(replacing, provider:, effective_on:, **marker)
   end
 
   # @param title [String, nil] the new title, or nil for none
@@ -682,6 +679,11 @@ class OrgGraph::PersonAggregate
     pair(facts, :fte, :employment_type) if facts.key?(:fte) || facts.key?(:employment_type)
   end
 
+  protected
+
+  # @return [Array<RubyEventStore::Event>] the status events {#refuse_stranding_facts!} folds on a trial copy
+  def status_events = @status_events
+
   private
 
   def cap_pair(unit_id) = @caps[unit_id]&.slice(:capped_by_id, :uncapped_on) || {}
@@ -742,19 +744,22 @@ class OrgGraph::PersonAggregate
 
   def since_return? = @employment_status == "employed" && @last_status_change&.first == OrgGraph::Events::PersonReturned
 
-  # A later return turns the days since the one it replaces back into what
-  # History reads without the returns since the leaving, which a fact recorded
-  # under them can't sit in if it is an absence. That ends where the new spell
-  # starts, if that is before the return.
-  def refuse_stranding_facts!(returned_on)
-    return unless returned_on && returned_on > @returns.last.first
+  def write_return(replacing, provider:, effective_on:, **marker)
+    replaced = @return_id
+    move_status(OrgGraph::Events::PersonReturned, to: "employed", from: %w[left], provider:, effective_on:, **marker)
+    settle_start(provider) if replacing && @return_id != replaced
+  end
 
-    employed_from = [ returned_on, spell_start&.first ].compact.min
-    without_returns = OrgGraph::Projections::History.employment_status(status_events_before_returns)
-    on, fact = @facts_under_return.select do |on, _|
-      on >= @returns.last.first && on < employed_from && !employed_on?(without_returns, on)
-    end.min_by(&:first)
-    raise "Can't move the return to #{returned_on}: #{fact} on #{on} was recorded under the return it replaces" if fact
+  # Writes the return and its settle on a copy, so the refusal reads the
+  # employment History would fold from them, not a rule of its own. A fact
+  # recorded under the return it replaces can't fall out of employment.
+  def refuse_stranding_facts!(**return_args)
+    trial = Marshal.load(Marshal.dump(self)).tap { it.version = version }
+    trial.send(:write_return, true, **return_args)
+    before = OrgGraph::Projections::History.employment_status(@status_events)
+    after = OrgGraph::Projections::History.employment_status(trial.status_events)
+    on, fact = @facts_under_return.select { |on, _| employed_on?(before, on) && !employed_on?(after, on) }.min_by(&:first)
+    raise "Can't move the return to #{normalize_date(return_args[:effective_on], :effective_on)}: #{fact} on #{on} was recorded under the return it replaces" if fact
   end
 
   # History drops a start date recorded under a replaced return, or while the
@@ -767,11 +772,6 @@ class OrgGraph::PersonAggregate
     apply(OrgGraph::Events::StartDateChanged.new(data: provenance(start_provider || provider, started_on).merge(
       started_on:, settles_return: @return_id
     )))
-  end
-
-  def status_events_before_returns
-    leaving = @status_events.rindex { !it.is_a?(OrgGraph::Events::PersonReturned) && !it.is_a?(OrgGraph::Events::StartDateChanged) }
-    @status_events.each_with_index.reject { |event, i| i > leaving.to_i && event.is_a?(OrgGraph::Events::PersonReturned) }.map(&:first)
   end
 
   def employed_on?(points, on) = points.select { |from, _| from.nil? || from <= on.to_date }.last&.last == "employed"
