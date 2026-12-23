@@ -337,9 +337,7 @@ class OrgGraph::PersonAggregate
   # retirement back to the retirement, or to the day that membership last
   # changed if later, as
   # {OrgGraph::SyncHandlers::RetiredUnitMemberships.leaving_on} dates the end
-  # of an open one. An end that would land on the last day of another of the
-  # person's periods in the unit stays, as History finds a moved end by its
-  # last day. A forgotten person's stream takes nothing.
+  # of an open one. A forgotten person's stream takes nothing.
   #
   # @param unit_id [String]
   # @param on [Date, String] the retirement date
@@ -355,7 +353,6 @@ class OrgGraph::PersonAggregate
     @periods.fetch(unit_id, []).map(&:dup).each do |period|
       capped_on = [ on, period[:changed_on] ].max
       next unless capped_on < period[:last]
-      next if @periods[unit_id].any? { it[:last] == capped_on && period_key(it) != period_key(period) }
 
       apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(period[:provider], capped_on)
         .merge(unit_id: unit_id, was_on: period[:last], period_entered_by: entered_by(unit_id, period[:last], period[:entered_by]),
@@ -383,7 +380,7 @@ class OrgGraph::PersonAggregate
 
   # Moves each end the retirement capped to where it would have stood without
   # it: the day its cap names, no later than the day before the person's
-  # return, two days before they joined the unit again, or, for their latest
+  # return, the day they joined the unit again, or, for their latest
   # membership, the leaving date now held. An end that changed since the cap,
   # or that would not move later, stays, as do a forgotten person's.
   #
@@ -704,8 +701,6 @@ class OrgGraph::PersonAggregate
 
   def lifts?(unit_id, period, cap) = !forgotten? && lift_target(unit_id, period, cap) > cap[:on]
 
-  # History marks a membership's end on the day after it, so an end lifted
-  # onto the day before a rejoin would overwrite the rejoin's first day.
   def lift_target(unit_id, period, cap)
     periods = @periods.fetch(unit_id, [])
     later = periods.drop_while { period_key(it) != period }.drop(1)
@@ -713,7 +708,7 @@ class OrgGraph::PersonAggregate
     bounds = [ cap[:uncapped_on] ]
     bounds << [ @left_on.to_s, @leaving_ends.dig(unit_id, :last_change) ].max if later.empty? && own_leaving_ends.key?(unit_id)
     bounds << day_before(returned_on) if returned_on && returned_on.iso8601 > cap[:on]
-    bounds << day_before(day_before(next_entry)) if next_entry
+    bounds << next_entry.to_s if next_entry
     bounds.min
   end
 

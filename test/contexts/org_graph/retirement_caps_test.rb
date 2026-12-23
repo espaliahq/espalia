@@ -314,7 +314,7 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
     end
   end
 
-  context "a person with two capped ends in the unit, one changed since" do
+  context "a person who joined the unit again the day after their earlier period ended" do
     setup do
       as_tenant do
         @people.end_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-07-11")
@@ -324,22 +324,20 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
       end
     end
 
-    should "lift the end that can move, keep the other, and count one kept" do
-      assert_equal 1, as_tenant { handler.ends_kept(retirement_cause) }
-      assert_equal 1, change_back_retirement
+    should "lift both ends back to their own last days, keeping none" do
+      assert_equal 0, as_tenant { handler.ends_kept(retirement_cause) }
+      assert_equal 0, change_back_retirement
 
-      assert_equal [ ada_moves.first.event_id ], reinstated.data[:kept_cap_ids]
-      assert_equal [ [ "2026-02-01", "2026-07-11" ], [ "2026-07-12", "2026-08-21" ] ], billing_periods
+      assert_nil reinstated.data[:kept_cap_ids]
+      assert_equal [ [ "2026-02-01", "2026-07-12" ], [ "2026-07-12", "2026-08-21" ] ], billing_periods
     end
   end
 
-  should "count both ends one person keeps, and say so" do
+  should "count the ends two people keep, and say so" do
     as_tenant do
-      @people.end_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-07-11")
-      @people.set_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-07-12")
-      @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-15")
+      [ @ada, @grace ].each { @people.leave(it.id, provider: "espalia", effective_on: "2026-07-15") }
       @structure.retire_unit(@billing, effective_on: "2026-07-10")
-      @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-12")
+      [ @ada, @grace ].each { @people.leave(it.id, provider: "espalia", effective_on: "2026-07-05") }
     end
 
     assert_equal 2, as_tenant { handler.ends_kept(retirement_cause) }
@@ -451,8 +449,11 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
       assert_equal "2026-07-20", last_end(@grace)
     end
 
-    should "cap neither period, as a cap would give both the same last day" do
-      assert_empty person_events(@grace).grep(OrgGraph::Events::MembershipEndMoved)
+    should "cap the later period alone, naming it" do
+      later = person_events(@grace).grep(OrgGraph::Events::MembershipSet).last
+
+      assert_equal [ [ "2026-07-10", "2026-07-20", later.event_id ] ],
+                   person_events(@grace).grep(OrgGraph::Events::MembershipEndMoved).map { it.data.values_at(:effective_on, :was_on, :period_entered_by) }
     end
 
     should "show no one in the unit on a day after the retirement" do
@@ -465,8 +466,14 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
       assert_not as_tenant { OrgMembership.exists?(unit_id: @billing) }
     end
 
-    # The later period still needs a cap carrying its identity.
-    should "show History the later period in full" do
+    should "show History the later period ending on the retirement day" do
+      periods = as_tenant { OrgFactPeriod.current.where(subject_id: @grace.id, fact: "membership", key: @billing).where.not(value: nil) }
+
+      assert_equal [ Date.new(2026, 7, 10), Date.new(2026, 7, 11) ], periods.order(:effective_from).last.values_at(:effective_from, :effective_to)
+    end
+
+    should "show History the later period in full once the retirement is changed back" do
+      change_back_retirement
       periods = as_tenant { OrgFactPeriod.current.where(subject_id: @grace.id, fact: "membership", key: @billing).where.not(value: nil) }
 
       assert_equal [ Date.new(2026, 7, 10), Date.new(2026, 7, 21) ], periods.order(:effective_from).last.values_at(:effective_from, :effective_to)
