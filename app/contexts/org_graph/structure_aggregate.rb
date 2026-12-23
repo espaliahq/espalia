@@ -106,6 +106,7 @@ class OrgGraph::StructureAggregate
     @withdrawals = {}
     @changes = {}
     @changed_back = {}
+    @withdrawals = {}
     @written = {}
     @parent_writes = {}
     @kind_writes = {}
@@ -1196,7 +1197,7 @@ class OrgGraph::StructureAggregate
       @applying = WITHDRAWABLE.include?(event.class) ? event.event_id : nil
       log_change(event) if @applying
       super(event)
-      withdraw_traced([ @applying ]) if @applying && event.data[:changed_back_id]
+      withdraw_traced(@applying) if @applying && event.data[:changed_back_id]
     ensure
       remove_instance_variable(:@applying)
     end
@@ -2339,35 +2340,43 @@ class OrgGraph::StructureAggregate
 
   def wrote(unit_id) = (@written[@applying] ||= Set.new) << unit_id
 
-  # A change back dated on its change's own day withdraws the change and every change back traced to it, itself
-  # included, as History does. Each change keeps its writes, so a withdrawal that is itself withdrawn brings them back:
-  # the chain is worked out again, newest first, and each unit whose writes moved in or out of it reads from the rest.
-  def withdraw_traced(ids)
-    ids.map { chain_root(it) }.uniq.each do |root|
-      now = Set.new
-      chain(root).sort_by { -@changes.dig(it, 3) }.each do |id|
-        on, changed_back_id = @changes[id]
-        now.merge(withdrawn_by(changed_back_id, on)) unless now.include?(id)
-      end
-      mark_withdrawn(chain(root).select { now.include?(it) != @changes.dig(it, 2) })
-    end
+  # A change back dated on its change's own day withdraws the change and every change back traced to it so far,
+  # itself included, as History does. One withdrawn in turn no longer withdraws, so what it withdrew stands again.
+  # Each change keeps its writes, and each unit they touched reads from the rest.
+  def withdraw_traced(id)
+    on, changed_back_id = @changes[id]
+    traced = withdrawn_by(changed_back_id, on)
+    return if traced.empty?
+
+    @withdrawals[id] = traced
+    settle(chain_root(id))
   end
 
   # Checks a change back that withdraws its changes against the structure as it reads with only those changes left of
-  # their chains, so its own day is the last one and it still has a value to change back. The chains are then worked
-  # out again from the log, so a refused change back, or one that writes nothing, leaves them as they were.
+  # their chains, so its own day is the last one and it still has a value to change back. A refused change back, or one
+  # that writes nothing, leaves the marks as they were.
   def as_withdrawn(changed_back_ids, on)
     changed_back_ids = changed_back_ids.select { @changes.key?(it) }
-    extra = changed_back_ids.flat_map { withdrawn_by(it, on).to_a }.uniq - changed_back_ids
-    extra.reject! { @changes.dig(it, 2) }
-    return yield if extra.empty?
+    pending = changed_back_ids.map { withdrawn_by(it, on) - changed_back_ids }.reject(&:empty?)
+    return yield if pending.empty?
 
+    roots = pending.map { chain_root(it.first) }.uniq
     begin
-      mark_withdrawn(extra)
+      roots.each { settle(it, pending) }
       yield
     ensure
-      withdraw_traced(changed_back_ids)
+      roots.each { settle(it) }
     end
+  end
+
+  # Newest first, a withdrawal counts unless a later one that counts withdrew it.
+  def settle(root, pending = [])
+    ids = chain(root)
+    withdrawn = pending.reduce(Set.new, :|)
+    ids.select { @withdrawals.key?(it) }.sort_by { @changes.dig(it, 3) }.reverse_each do |id|
+      withdrawn |= @withdrawals[id] unless withdrawn.include?(id)
+    end
+    mark_withdrawn(ids.select { withdrawn.include?(it) != @changes.dig(it, 2) })
   end
 
   def mark_withdrawn(flipped)
