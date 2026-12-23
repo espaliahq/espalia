@@ -425,7 +425,12 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       outside = HrisSyncIssue.connection.open_transactions
       Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << [ queued, HrisSyncIssue.connection.open_transactions ] }) do
         HrisSyncIssue.check_one_admin
-        HrisSyncIssue.check_one_admin
+        assert_empty enqueued, "a sighting inside the grace leaves the sender's own hand-over to it"
+
+        travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second) do
+          HrisSyncIssue.check_one_admin
+          HrisSyncIssue.check_one_admin
+        end
       end
 
       assert_equal [ [ event, outside ] ], enqueued
@@ -546,8 +551,10 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
 
       enqueued = []
       Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) do
-        record_held
-        record_held
+        travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second) do
+          record_held
+          record_held
+        end
       end
 
       assert_equal [ event ], enqueued

@@ -52,6 +52,10 @@ class HrisSyncIssue < ApplicationRecord
   belongs_to :tenant
   belongs_to :notice_event, class_name: "Noticed::Event", optional: true
 
+  # How long a sent notice's own hand-over has before a later sighting takes
+  # it over; the sender's runs as soon as it commits.
+  HAND_OVER_GRACE = 1.minute
+
   KINDS = %w[in_structure leavings_held login_address no_admin one_admin unrecorded_person refused_field leaving_date_held].freeze
 
   # What a leavings_held issue counts. Of the people held, it keeps only these
@@ -203,10 +207,11 @@ class HrisSyncIssue < ApplicationRecord
   # +notice_event_id+ commit together, so a raise before then leaves the
   # notice for the next sighting to send. Its delivery job is queued only
   # after that commits, and +notice_event_id+ clears once the queue takes it.
-  # A sighting that finds the row told with +notice_event_id+ still set
-  # queues that job instead, so a process that stopped in between loses no
-  # Slack message. A stop after the queue took the job but before the clear
-  # queues it twice: the hand-over is at least once.
+  # A sighting that finds the row told with +notice_event_id+ still set, a
+  # {HAND_OVER_GRACE} after the send, queues that job instead, so a process
+  # that stopped in between loses no Slack message. A stop after the queue
+  # took the job but before the clear queues it twice: the hand-over is at
+  # least once.
   #
   # @param issue [HrisSyncIssue] a leavings_held or one_admin issue
   # @return [void]
@@ -222,7 +227,7 @@ class HrisSyncIssue < ApplicationRecord
           next unless held
 
           if held.told?
-            event = held.notice_event
+            event = held.notice_event if held.notified_at.before?(HAND_OVER_GRACE.ago)
           else
             event = held.deliver_notice
             held.update!(notified_at: Time.current, notified_user_id: user_id, notice_event: event)
