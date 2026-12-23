@@ -836,7 +836,7 @@ class OrgGraph::PersonAggregate
   end
 
   def in_spell?(on)
-    OrgGraph::Projections::History.employment_status(@status_events).none? { |from, status| status == "left" && from.iso8601 > on }
+    OrgGraph::Projections::History.employment_status(@status_events).none? { |from, status| status == "left" && from && from.iso8601 > on }
   end
 
   def first_spell_start = recorded_starts.select { |on, _| on <= return_followed.iso8601 }.last
