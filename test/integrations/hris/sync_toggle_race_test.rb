@@ -38,6 +38,20 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
     assert_nothing_held
   end
 
+  should "record no hold once the HRIS is disconnected while a run records one" do
+    outcomes = race(first: -> { Tenant.find(@tenant.id).disconnect_hris! },
+                    second: -> { Adapter.new(@began).send(:record_empty_response) })
+
+    assert_equal %i[committed committed], outcomes
+    assert_nothing_held
+  end
+
+  should "record the hold for a run whose account still stands" do
+    ActsAsTenant.with_tenant(@tenant) { Adapter.new(@began).send(:record_empty_response) }
+
+    ActsAsTenant.with_tenant(@tenant) { assert HrisSyncIssue.exists?(kind: "leavings_held") }
+  end
+
   should "let a run that holds the hold finish before a settings save clears it" do
     ActsAsTenant.with_tenant(@tenant) do
       HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 3, missing: 3, inactive: 0, employed: 3, returned_nobody: true)
