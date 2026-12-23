@@ -198,23 +198,25 @@ class HrisSyncIssue < ApplicationRecord
 
   # Sends an issue's notice once, after the caller commits: in its own
   # transaction, under the row's lock, unless the row is gone, names another
-  # login or has sent it already. The notice and its mark commit together, so
-  # a raise before then leaves the notice for the next sighting to send. Its
-  # delivery job is queued only after that commits.
+  # login or has told it already ({#told?}). The notice and its mark commit
+  # together, so a raise before then leaves the notice for the next sighting
+  # to send. Its delivery job is queued only after that commits.
   #
   # @param issue [HrisSyncIssue] a leavings_held or one_admin issue
   # @return [void]
   def self.send_notice(issue)
-    return if issue.notified_at
+    return if issue.told?
 
     id, user_id, tenant_id = issue.id, issue.user_id, issue.tenant_id
     ActiveRecord.after_all_transactions_commit do
       ActsAsTenant.without_tenant do
         transaction do
           OrgGraph::Forgetting.hold_off_erasure(tenant_id)
-          held = lock.find_by(id:, user_id:, notified_at: nil)
-          event = held&.deliver_notice
-          held&.update!(notified_at: Time.current)
+          held = lock.find_by(id:, user_id:)
+          next if held.nil? || held.told?
+
+          event = held.deliver_notice
+          held.update!(notified_at: Time.current, notified_user_id: user_id)
           ActiveRecord.after_all_transactions_commit { Noticed::EventJob.perform_later(event) } if event
         end
       end
@@ -223,6 +225,15 @@ class HrisSyncIssue < ApplicationRecord
     end
   end
   private_class_method :send_notice
+
+  # Whether this row's notice went to the login it names now. A mark with no
+  # login is a hold's, or one a release from before +notified_user_id+ made,
+  # and reads as told. A mark for another login reads as unsent: a release
+  # from before +notified_at+ moves the row to another admin without clearing
+  # the mark.
+  #
+  # @return [Boolean]
+  def told? = notified_at.present? && (notified_user_id.nil? || notified_user_id == user_id)
 
   # @return [Noticed::Event, nil] the notice, saved without its delivery job, even when it reaches no one; nil only when a one_admin row's login is gone
   def deliver_notice

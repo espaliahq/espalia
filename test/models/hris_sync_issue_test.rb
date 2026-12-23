@@ -420,7 +420,7 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       end
 
       key = OrgGraph::PeopleCutover.lock_key(@tenant).to_s
-      row = sql.index { it.include?('"notified_at" IS NULL') && it.include?("FOR UPDATE") }
+      row = sql.index { it.start_with?('SELECT "hris_sync_issues".') && it.include?("FOR UPDATE") }
       assert row, sql.join("\n")
       opened = sql[0...row].rindex { it == "BEGIN" || it.start_with?("SAVEPOINT") }
       assert sql[opened...row].any? { it.include?("pg_advisory_xact_lock_shared(#{key})") }, sql.join("\n")
@@ -434,6 +434,29 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       HrisSyncIssue.check_one_admin
 
       assert_empty sole_admin_events
+    end
+
+    should "tell the admin a row names once, when its mark is for another login" do
+      other = create(:user)
+      HrisSyncIssue.insert!({ id: SecureRandom.uuid_v7, tenant_id: @tenant.id, kind: "one_admin", provider: "espalia",
+                              user_id: @admin.user_id, first_seen_on: Date.current, last_seen_on: Date.current,
+                              notified_at: 1.day.ago, notified_user_id: other.id })
+
+      HrisSyncIssue.check_one_admin
+      HrisSyncIssue.check_one_admin
+
+      assert_equal [ @admin.user ], sole_admin_events.sole.notifications.map(&:recipient)
+      assert_equal @admin.user_id, HrisSyncIssue.find_by!(kind: "one_admin").notified_user_id
+    end
+
+    should "keep the mark's login as the row keeps its own, when that login's identity is cleared" do
+      HrisSyncIssue.check_one_admin
+      @admin.user.clear_identity!
+
+      issue = HrisSyncIssue.find_by!(kind: "one_admin")
+      assert_equal [ @admin.user_id, @admin.user_id ], issue.values_at(:user_id, :notified_user_id)
+      HrisSyncIssue.check_one_admin
+      assert_equal 1, sole_admin_events.count
     end
 
     should "refuse a one_admin row that names a unit, and take one that names a login" do
