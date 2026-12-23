@@ -746,7 +746,20 @@ class OrgGraph::ChangeBackHandler
       raise dated_apart_refusal(entry) if entry.dated_apart?
       raise redone_earlier_refusal(entry) if redone_earlier?(entry)
       raise redone_later_refusal(entry) if redone_later_beside?(entry, entries)
+
+      restored_on = restored_after_inverse(entry, named_day)
+      raise restored_after_refusal(entry, restored_on, named_day) if restored_on
     end
+  end
+
+  # A unit's parent and type keep every change on its own day, so an inverse dated before a later step in the
+  # part's chain leaves that step's value standing, or, for a type, is refused when written with a date
+  # a request's change back can't move.
+  def restored_after_inverse(entry, named_day)
+    return unless %w[UnitMoved UnitKindChanged].include?(entry.event_type)
+
+    latest = entry.change_backs.map(&:effective_on).max
+    latest if latest > (named_day&.to_date || entry.in_force_from)
   end
 
   def ensure_on_or_after_restorations!(entries, effective_on)
@@ -779,6 +792,12 @@ class OrgGraph::ChangeBackHandler
   def redone_later_refusal(entry)
     "A change to #{unit_name(unit_for(entry.unit_id))} was changed back, then restored from a later day, and " \
       "another part of this change made the same change; change that back first"
+  end
+
+  def restored_after_refusal(entry, restored_on, named_day)
+    outcome = named_day ? "so change this back on that day or later" : "so this change can't be changed back as a whole"
+    "A change to #{unit_name(unit_for(entry.unit_id))} was changed back and restored on #{restored_on.iso8601}, " \
+      "after the day this would change it back on, #{outcome}"
   end
 
   def trial_structure_back(trial, entry, options, kinds)
