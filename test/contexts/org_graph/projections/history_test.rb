@@ -515,6 +515,20 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
         timeline(@ada.id, "membership", key: @payments)
     end
 
+    should "show a period moved back onto the day the one before it ended for its whole length" do
+      as_tenant do
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-20", allocation: 0.5)
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", allocation: 0.5)
+      end
+
+      assert_equal [ [ "2026-02-01", "2026-07-10", { "allocation" => 1.0, "role" => nil } ],
+                     [ "2026-07-10", "2026-07-20", { "allocation" => 0.5, "role" => nil } ],
+                     [ "2026-07-20", nil, { "allocation" => 0.5, "role" => nil } ] ],
+        timeline(@ada.id, "membership", key: @payments)
+    end
+
     should "show a period that a move begins on the day the one before it ended for its whole length" do
       as_tenant do
         @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)

@@ -279,7 +279,7 @@ class OrgGraph::Projections::History
   end
 
   def enters_unit?
-    OrgGraph::MembershipFold.through(@event).memberships.dig(@data[:unit_id], :entered_by) == @event.event_id
+    OrgGraph::MembershipFold.through(@event).memberships.dig(@data[:unit_id], :entered_on).to_s == @data[:effective_on].to_s
   end
 
   def membership_moved
