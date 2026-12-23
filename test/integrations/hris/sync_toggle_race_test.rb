@@ -38,6 +38,38 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
     assert_nothing_held
   end
 
+  should "let a run that holds the hold finish before a settings save clears it" do
+    ActsAsTenant.with_tenant(@tenant) do
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 3, missing: 3, inactive: 0, employed: 3, returned_nobody: true)
+    end
+    HrisLeavingsConfirmation.singleton_class.prepend(PauseOnVoid)
+
+    outcomes = race_midway(first: -> { Adapter.new(@began).send(:record_empty_response) },
+                           second: -> { Tenant.find(@tenant.id).update_hris!(settings: { sync_enabled: false }) },
+                           at: :hold_locked)
+
+    assert_equal %i[committed committed], outcomes
+    ActsAsTenant.with_tenant(@tenant) { assert_not HrisSyncIssue.exists?(kind: "leavings_held") }
+  end
+
+  should "record no hold for an account saved before the passes reload the tenant" do
+    adapter = Adapter.new(Tenant.find(@tenant.id))
+    Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+    adapter.send(:tenant).reload
+    ActsAsTenant.with_tenant(@tenant) { adapter.send(:record_empty_response) }
+
+    assert_nothing_held
+  end
+
+  # Stops the run once it holds the hold, where a save that took the tenant
+  # first would wait for it while it waits for the tenant.
+  module PauseOnVoid
+    def void_pending!(...)
+      TwoConnectionRace::Midway.reached!(:hold_locked)
+      super
+    end
+  end
+
   private
 
   def assert_nothing_held

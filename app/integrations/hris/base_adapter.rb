@@ -64,6 +64,8 @@ class Hris::BaseAdapter
   def initialize(tenant, correlation_id: nil)
     @tenant = tenant
     @config = tenant.hris_config
+    # A copy, as the passes reload the tenant: the settings a hold is recorded for are the ones the run began with.
+    @began_as = tenant.dup
     @correlation_id = correlation_id
   end
 
@@ -187,7 +189,7 @@ class Hris::BaseAdapter
 
     counts = { would_leave: employed, missing: employed, inactive: 0, employed: }
     void_pending_confirmation(counts) do
-      HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, returned_nobody: true, syncing_as: tenant)
+      HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, returned_nobody: true, syncing_as: @began_as)
     end
   end
 
@@ -225,7 +227,7 @@ class Hris::BaseAdapter
     people_digest = HrisLeavingsConfirmation.people_digest(tenant, provider_name, vanished_ids + turning_inactive.map(&:id))
     return false if let_confirmed_leavings_through?(counts, people_digest, missing: vanished_ids, inactive: turning_inactive.map(&:id))
 
-    HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, people_digest:, syncing_as: tenant)
+    HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, people_digest:, syncing_as: @began_as)
     result[:leavings_held_while_rebuilding] = vanished + inactive unless org_graph_writable?
     message = "#{vanished + inactive} of #{of} employed people would leave at once (#{vanished} missing from " \
       "#{provider_label}, #{inactive} marked inactive), more than #{(ABSENCE_BRAKE[:share] * 100).round}% and " \
