@@ -398,6 +398,23 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
     end
   end
 
+  context "a period of the unit after a move away and back, both outliving a retirement" do
+    setup do
+      as_tenant do
+        @people.move_membership(@grace.id, @billing, @payments, effective_on: "2026-07-15")
+        @people.move_membership(@grace.id, @payments, @billing, effective_on: "2026-08-01")
+        @people.end_membership(@grace.id, @billing, provider: "espalia", effective_on: "2026-08-20")
+        @structure.retire_unit(@billing, effective_on: "2026-07-10")
+      end
+    end
+
+    should "lift each period's end once the retirement is changed back" do
+      change_back_retirement
+
+      assert_equal %w[2026-07-15 2026-08-20], lifts(@grace).map { it.data[:effective_on] }
+    end
+  end
+
   context "a period moved into the unit from one joined before the unit's earlier period" do
     setup do
       as_tenant do

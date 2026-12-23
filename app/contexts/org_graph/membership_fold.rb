@@ -17,15 +17,15 @@ class OrgGraph::MembershipFold
   ].freeze
 
   # @return [Hash{String => Hash}] unit_id => allocation, role, provider, since, changed_on and
-  #   entered_on (ISO dates): entered_on is the day the person came into the unit, where since is
-  #   carried from the unit they moved from
+  #   entered_on (ISO dates), and entered_by, the id of the event that brought the person in:
+  #   entered_on is the day they came into the unit, where since is carried from the unit they moved from
   attr_reader :memberships
 
   # @return [Hash{String => String}] unit_id => the last day of its last ended membership
   attr_reader :ends
 
   # @return [Hash{String => Array<Hash>}] unit_id => its ended memberships in order, each with since,
-  #   changed_on, entered_on and last (ISO dates) and provider
+  #   changed_on, entered_on and last (ISO dates), entered_by and provider
   attr_reader :periods
 
   # Whether the event withdraws the change it reverses, by History's rule.
@@ -100,20 +100,21 @@ class OrgGraph::MembershipFold
   def step(event)
     data = event.data
     case event
-    when OrgGraph::Events::MembershipSet then set(data)
+    when OrgGraph::Events::MembershipSet then set(data, event.event_id)
     when OrgGraph::Events::MembershipEnded then finish(data[:unit_id], data[:effective_on])
-    when OrgGraph::Events::MembershipMoved then move(data)
+    when OrgGraph::Events::MembershipMoved then move(data, event.event_id)
     when OrgGraph::Events::MembershipEndMoved then move_end(data)
     end
   end
 
-  def set(data)
+  def set(data, event_id)
     current = @memberships[data[:unit_id]] || {}
     on = data[:effective_on].to_s
     terms = current[:changed_on].to_s > on ? current : data
     @memberships[data[:unit_id]] = terms.slice(:allocation, :role, :provider).merge(
       since: [ current[:since], on ].compact.min, changed_on: [ current[:changed_on], on ].compact.max,
-      entered_on: [ current[:entered_on] || current[:since], on ].compact.min
+      entered_on: [ current[:entered_on] || current[:since], on ].compact.min,
+      entered_by: current.empty? ? event_id : current[:entered_by]
     )
   end
 
@@ -123,7 +124,7 @@ class OrgGraph::MembershipFold
     return unless held
 
     (@periods[unit_id] ||= []) << { since: held[:since].to_s, changed_on: held[:changed_on].to_s,
-                                    entered_on: (held[:entered_on] || held[:since]).to_s, last: on.to_s,
+                                    entered_on: (held[:entered_on] || held[:since]).to_s, entered_by: held[:entered_by], last: on.to_s,
                                     provider: held[:provider] }
   end
 
@@ -138,10 +139,11 @@ class OrgGraph::MembershipFold
     @ends[unit_id] = data[:effective_on].to_s
   end
 
-  def move(data)
+  def move(data, event_id)
     on = data[:effective_on].to_s
     since = @memberships[data[:from_unit_id]]&.fetch(:since) || on
     finish(data[:from_unit_id], on)
-    @memberships[data[:unit_id]] = data.slice(:allocation, :role, :provider).merge(since: since, changed_on: on, entered_on: on)
+    @memberships[data[:unit_id]] = data.slice(:allocation, :role, :provider).merge(since: since, changed_on: on, entered_on: on,
+                                                                                         entered_by: event_id)
   end
 end
