@@ -17,6 +17,7 @@ class AddNoticeEventIdToHrisSyncIssues < ActiveRecord::Migration[8.1]
       add_foreign_key :hris_sync_issues, :noticed_events, column: :notice_event_id, on_delete: :nullify, validate: false
     end
     validate_foreign_key :hris_sync_issues, :noticed_events, column: :notice_event_id
+    remove_index :hris_sync_issues, name: INDEX, algorithm: :concurrently if invalid_index?
     add_index :hris_sync_issues, :notice_event_id, name: INDEX, where: "notice_event_id IS NOT NULL",
                                                    algorithm: :concurrently, if_not_exists: true
   end
@@ -24,5 +25,14 @@ class AddNoticeEventIdToHrisSyncIssues < ActiveRecord::Migration[8.1]
   def down
     remove_index :hris_sync_issues, name: INDEX, algorithm: :concurrently, if_exists: true
     remove_column :hris_sync_issues, :notice_event_id, if_exists: true
+  end
+
+  private
+
+  # A concurrent build that failed leaves an invalid index of this name behind.
+  def invalid_index?
+    select_value(<<~SQL.squish)
+      SELECT NOT indisvalid FROM pg_index WHERE indexrelid = to_regclass('#{INDEX}')
+    SQL
   end
 end
