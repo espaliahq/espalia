@@ -50,6 +50,7 @@ class HrisSyncJob < ApplicationJob
       "person_development=#{result[:person_development].to_h.sort.to_h} " \
       "levels_skipped_while_rebuilding=#{result[:levels_skipped_while_rebuilding]} " \
       "people_skipped_while_rebuilding=#{result[:people_skipped_while_rebuilding]} " \
+      "leavings_held_while_rebuilding=#{result[:leavings_held_while_rebuilding]} " \
       "errors=#{result[:errors].size}"
     )
     OrgGraph::PersonDevelopmentSweepJob.perform_later(tenant, correlation_id: job_id) if tenant.reload.person_development_fed?

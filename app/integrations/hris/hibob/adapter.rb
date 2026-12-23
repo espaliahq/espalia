@@ -48,6 +48,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   # @return [Hash] summary with :created, :updated, :deactivated, :org_graph_events,
   #   :person_development, :errors, :forgotten_skipped, :levels_skipped_while_rebuilding,
   #   :people_skipped_while_rebuilding,
+  #   :leavings_held_while_rebuilding (the people the brake held back during a rebuild, whom no other key counts),
   #   :split_units (mirrored units whose people sit under different parents),
   #   :units_in_structures (mirrored units whose parent lies inside a unit's own structure)
   # @raise [Hris::SyncRefused] when a first sync's cut-over refuses, or the Org Graph does not hold the tenant's people or feed their Person Development
@@ -530,6 +531,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       forgotten_skipped: 0,
       levels_skipped_while_rebuilding: 0,
       people_skipped_while_rebuilding: 0,
+      leavings_held_while_rebuilding: 0,
       errors: [],
       split_units: [],
       units_in_structures: []
