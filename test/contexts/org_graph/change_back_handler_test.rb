@@ -501,7 +501,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_dated_every_day { |snapshot| assert_includes snapshot.units.find { it.id == @payments }.owner_ids, @lead.id }
     end
 
-    should "refuse a membership end restored on a later day, which dated history counts from the day after" do
+    should "change back a membership end restored on a later day with the rest of its request" do
       as_tenant { @handler.set_membership(@ada.id, @payments, provider: "espalia", effective_on: "2026-01-01", allocation: 1.0) }
       as_tenant do
         OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").end_membership(@ada.id, @payments, **ESPALIA)
@@ -511,14 +511,15 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       change_back(ending)
       change_back(inverse_of(ending), effective_on: "2026-03-01")
 
-      reason = "A change to Payments was changed back and restored on a later day, which dated history counts from " \
-               "the day after, so one change back can't undo it; change its restoration back first"
-      assert_equal reason, group_refusal("request-1")
-      assert_raises(RuntimeError, match: "counts from the day after") { change_back_group("request-1") }
-      assert_nil membership(@ada, @payments)
+      assert_nil group_refusal("request-1")
+      change_back_group("request-1")
+
+      assert_equal Date.new(2026, 1, 1), membership(@ada, @payments).member_since
+      assert ending.reload.changed_back?
+      assert_dated_every_day(through: Date.new(2026, 3, 4)) { |snapshot| assert(snapshot.memberships.any? { it.person_id == @ada.id && it.unit_id == @payments }) }
     end
 
-    should "refuse an owner removal restored on a later day, which dated history counts from the day after" do
+    should "change back an owner removal restored on a later day with the rest of its request" do
       as_tenant { @structure.add_unit_owner(@payments, @lead.id, effective_on: "2026-01-01") }
       as_tenant do
         request = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")
@@ -529,7 +530,12 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       change_back(removal)
       change_back(inverse_of(removal), effective_on: "2026-03-01")
 
-      assert_match "counts from the day after", group_refusal("request-1")
+      assert_nil group_refusal("request-1")
+      change_back_group("request-1")
+
+      assert_includes as_tenant { OrgUnit.find(@payments).own_owners.ids }, @lead.id
+      assert removal.reload.changed_back?
+      assert_dated_every_day(through: Date.new(2026, 3, 4)) { |snapshot| assert_includes snapshot.units.find { it.id == @payments }.owner_ids, @lead.id }
     end
 
     should "refuse a redone part that went out of force again between its own day and its restoration" do
@@ -700,9 +706,9 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
   end
 
   # Dated history on the request's day and the days after, each yielded to the block.
-  def assert_dated_every_day
+  def assert_dated_every_day(through: Date.new(2026, 2, 4))
     reader = actor_for(@lead)
-    (Date.new(2026, 2, 1)..Date.new(2026, 2, 4)).each do |date|
+    (Date.new(2026, 2, 1)..through).each do |date|
       yield as_tenant { OrgGraph::AsOf.new(context: reader, date:).call }
     end
   end
