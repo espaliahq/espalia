@@ -421,7 +421,9 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
       end
 
       report = as_tenant { TeamPlanning::Drift.new(context: context_for(@planner), plan: TeamPlanningPlan.find(scoped), today: Date.new(2026, 4, 1)).call }
-      assert_nil report.changes.select { it.change.unit_id == fold }.filter_map(&:group).first
+      retyped = report.changes.find { it.change.kind == :unit_kind_changed && it.change.unit_id == fold }
+      assert retyped, "the held creation's type change is in the report"
+      assert_nil retyped.group
     end
 
     should "leave a type change written with such a move as its own when it changes a unit the move didn't carry (#745)" do
