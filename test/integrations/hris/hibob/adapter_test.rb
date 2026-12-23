@@ -2040,6 +2040,29 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       end
     end
 
+    should "leave a leaving out of the count when its count fails and rolls it back" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      refused = ActsAsTenant.with_tenant(@tenant) { Person.find_by(external_id: "syn-9").id }
+      adapter = build_adapter(@staff.first(4))
+      adapter.define_singleton_method(:written_leavings) do |counts, people, written = leavings_written|
+        raise "refused" if written.include?(refused)
+
+        super(counts, people, written)
+      end
+
+      result = adapter.sync_people
+
+      assert_equal [ refused ], result[:errors].pluck(:person_id)
+      confirmation.reload
+      assert_equal "attempted", confirmation.outcome
+      assert_equal({ "would_leave" => 5, "missing" => 5, "inactive" => 0, "employed" => 10 }, confirmation.settled_counts)
+      ActsAsTenant.with_tenant(@tenant) do
+        assert HrisSyncIssue.leavings_held, "the leaving it couldn't write stays held"
+        assert_equal 5, Person.where(status: "active").count
+      end
+    end
+
     should "count only the leavings this run's own events wrote, so one another writer made reads short" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings

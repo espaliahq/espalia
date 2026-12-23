@@ -289,7 +289,8 @@ class Hris::BaseAdapter
     return yield.tap { leaving_written(person_id) } unless confirmed_leaving?(person_id)
     return 0 if @confirmation_withdrawn
 
-    Person.transaction(requires_new: true) do
+    left = false
+    written = Person.transaction(requires_new: true) do
       Tenant.where(id: tenant.id).lock("FOR KEY SHARE").pick(:id)
       confirmation, counts, people = @confirmed_leavings
       unless HrisLeavingsConfirmation.pending.where(id: confirmation.id).lock("FOR NO KEY UPDATE").pick(:id)
@@ -297,13 +298,16 @@ class Hris::BaseAdapter
         next 0
       end
 
-      written = yield
-      if left_in_this_run?(person_id)
-        leavings_written << person_id
-        confirmation.record_leaving_written!(correlation_id: sync_correlation_id, counts: written_leavings(counts, people))
+      events = yield
+      if (left = left_in_this_run?(person_id))
+        counted = written_leavings(counts, people, leavings_written | [ person_id ])
+        confirmation.record_leaving_written!(correlation_id: sync_correlation_id, counts: counted)
       end
-      written
+      events
     end
+    # Only once the leaving commits, so one rolled back is never counted.
+    leavings_written << person_id if left
+    written
   end
 
   # Takes a person off the leavings a run under the brake still has to write,
@@ -379,8 +383,8 @@ class Hris::BaseAdapter
     end
   end
 
-  def written_leavings(counts, people)
-    missing, inactive = people.values_at(:missing, :inactive).map { |ids| ids.count { leavings_written.include?(it) } }
+  def written_leavings(counts, people, written = leavings_written)
+    missing, inactive = people.values_at(:missing, :inactive).map { |ids| ids.count { written.include?(it) } }
     counts.merge("would_leave" => missing + inactive, "missing" => missing, "inactive" => inactive)
   end
 
