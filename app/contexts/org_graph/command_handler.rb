@@ -380,22 +380,22 @@ class OrgGraph::CommandHandler
     end
   end
 
-  # Lifts an end a retirement capped, as changing the retirement back does.
-  # Whoever may change the membership may lift it. See
-  # {OrgGraph::PersonAggregate#lift_membership_cap}.
+  # Lifts the ends a retirement capped, as changing the retirement back does.
+  # Whoever may change the membership may lift them. See
+  # {OrgGraph::PersonAggregate#lift_membership_caps}.
   #
   # @param person_id [String]
   # @param unit_id [String]
   # @param capped_by_id [String] the retirement's event id
-  # @return [Boolean] whether the end moved
-  def lift_membership_cap(person_id, unit_id, capped_by_id:)
+  # @return [Array<String>] the cap events of the ends that stayed
+  def lift_membership_caps(person_id, unit_id, capped_by_id:)
     authorize_membership!(person_id, unit_id)
-    lifted = false
+    kept = []
     with_person(person_id, nil) do |person|
       with_actor_reread { authorize_membership!(person_id, unit_id) }
-      lifted = person.lift_membership_cap(unit_id, capped_by_id:)
+      kept = person.lift_membership_caps(unit_id, capped_by_id:)
     end
-    lifted
+    kept
   end
 
   # Moves a person's membership to a live unit, keeping its terms.
