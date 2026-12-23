@@ -28,14 +28,19 @@ class PersonlessMemberships::Endings
 
   # Ends, in each tenant where the login has a membership with no person, the
   # ones a leaver there holding its old address still refuses, read again
-  # under the lock.
+  # under the lock, and ties the rest to the person there who holds it.
   #
   # @param login_id [String]
   # @param from [String] the address the login moved off
   # @param tenants [Array<Tenant>]
   # @return [self]
   def refused(login_id, from, tenants)
-    tenants.each { |tenant| add(tenant) { it.end_refused!(login_id, from) } }
+    tenants.each do |tenant|
+      add(tenant) do
+        it.end_refused!(login_id, from)
+        it.tie_moved!(login_id, from)
+      end
+    end
     self
   end
 
