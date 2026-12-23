@@ -285,6 +285,12 @@ No variable. The projection is new and the only writer of `tenant_retention_sett
 
 Forgetting with the new release asks both places until c2 stops reading the JSON: a tenant is scheduled only when both say so, by the longer period. So a change that reaches only the JSON can stop forgetting, never start it. See [org-graph-forgetting.md → Where the settings live](org-graph-forgetting.md#where-the-settings-live).
 
+#### Recorded: `org_graph/structure` v4 (a move or type change withdrawn on its own day, [#1019](https://github.com/espaliahq/espalia/issues/1019))
+
+Path A: `REBUILD_ON_DEPLOY=org_graph/structure`, removed once the deploy is live. No migration. A move or type change changed back on its own day is now withdrawn with every change back traced to it, as History reads it, so its unit's row takes the parent and type the rest of its events give. The rebuild corrects only units whose stream holds such a change back after a restoration; every other row is unchanged. To check, count `org_units` by `parent_id` and `level_id` before and after: the counts differ only for those units.
+
+No pause is needed, for the reasons the v3 entry gives: the serving release refuses unit type and structure writes while it rebuilds, and an HRIS sync skips the people it would write.
+
 #### Recorded: `org_graph/structure` v3 (a copied type remembers its source, [#494](https://github.com/espaliahq/espalia/issues/494))
 
 Path A: `REBUILD_ON_DEPLOY=org_graph/structure`, removed once the deploy is live. The migration adds `org_taxonomy_levels.copied_from_level_id`, and the rebuild fills it from each declaration that copied a structure. A plan then names the copy a misfit unit would take: "Here its type would be Crew". Every other column is unchanged.

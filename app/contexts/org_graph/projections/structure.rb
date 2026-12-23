@@ -10,6 +10,8 @@
 # parent_level_ids and top hold the rules it states, and stay null on a level
 # that never stated them, so {OrgTaxonomyLevel.taxonomy} derives the legacy rule.
 # A declared structure's copied_from_level_id names the type a level copies.
+# A move or type change changed back on its own day is withdrawn, with every
+# change back traced to it, so its units read as if none had been made.
 #
 class OrgGraph::Projections::Structure
   # Stable identifier used as the natural key in `projection_versions.name`.
@@ -17,7 +19,7 @@ class OrgGraph::Projections::Structure
 
   # Bump when `reset!` or any handler would write different state from the
   # same event payload than before.
-  CODE_VERSION = 3
+  CODE_VERSION = 4
 
   # @return [Array<Class>]
   def self.handled_events
@@ -63,8 +65,8 @@ class OrgGraph::Projections::Structure
     when OrgGraph::Events::TaxonomyDefined then handle_taxonomy_defined(event.data)
     when OrgGraph::Events::UnitCreated then handle_unit_created(event.data)
     when OrgGraph::Events::UnitRenamed then update_unit(event.data, name: event.data[:name], name_effective_on: event.data[:effective_on])
-    when OrgGraph::Events::UnitMoved then handle_unit_moved(event.data)
-    when OrgGraph::Events::UnitKindChanged then update_unit(event.data, level_id: event.data[:level_id])
+    when OrgGraph::Events::UnitMoved then handle_unit_moved(event.data).then { refold_withdrawn(event) }
+    when OrgGraph::Events::UnitKindChanged then update_unit(event.data, level_id: event.data[:level_id]).then { refold_withdrawn(event) }
     when OrgGraph::Events::UnitRetired then update_unit(event.data, retired_on: event.data[:effective_on])
     when OrgGraph::Events::UnitReinstated then update_unit(event.data, retired_on: nil)
     when OrgGraph::Events::UnitSucceeded then handle_unit_succeeded(event.data)
@@ -149,5 +151,66 @@ class OrgGraph::Projections::Structure
 
   def update_unit(data, **attributes)
     OrgUnit.find(data[:unit_id]).update!(attributes)
+  end
+
+  FOLDED = [ OrgGraph::Events::UnitCreated, OrgGraph::Events::UnitMoved, OrgGraph::Events::UnitKindChanged ].freeze
+  WITHDRAWABLE = [ "OrgGraph::Events::UnitMoved", "OrgGraph::Events::UnitKindChanged" ].freeze
+  private_constant :FOLDED, :WITHDRAWABLE
+
+  # The stream is read only up to this event, so a rebuild refolds from what live saw.
+  def refold_withdrawn(event)
+    changed_back_id = event.data[:changed_back_id]
+    return unless changed_back_id
+
+    events = folded_events_through(event)
+    log = events.select { WITHDRAWABLE.include?(it.event_type) }.to_h { [ it.event_id, it.data.values_at(:effective_on, :changed_back_id) ] }
+    return unless log.key?(changed_back_id) && OrgGraph::Withdrawal.withdraws?(event.data[:effective_on], log.dig(changed_back_id, 0))
+
+    withdrawn = withdrawn_in(log)
+    root = changed_back_id
+    root = log.dig(root, 1) while log.key?(log.dig(root, 1))
+    chain = log.keys.select { |id| OrgGraph::Withdrawal.traced?(id, to: root) { log.dig(it, 1) } }
+    units = events.select { chain.include?(it.event_id) }.map { it.data[:unit_id] }.uniq
+    units.each { refold_unit(it, events.reject { withdrawn.include?(it.event_id) }) }
+  end
+
+  def folded_events_through(event)
+    events = Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream).of_type(FOLDED).to_a
+    events.take(events.index { it.event_id == event.event_id }.to_i + 1)
+  end
+
+  # As History withdraws: each change back on its change's own day withdraws the changes traced to that change so far,
+  # itself included, and newest first counts unless a later one that counts withdrew it.
+  def withdrawn_in(log)
+    ids = log.keys
+    withdrawals = ids.each_with_index.filter_map do |id, index|
+      on, changed_back_id = log[id]
+      next unless log.key?(changed_back_id) && OrgGraph::Withdrawal.withdraws?(on, log.dig(changed_back_id, 0))
+
+      [ id, ids.first(index + 1).select { |other| OrgGraph::Withdrawal.traced?(other, to: changed_back_id) { log.dig(it, 1) } } ]
+    end
+    withdrawals.reverse.each_with_object(Set.new) { |(id, traced), withdrawn| withdrawn.merge(traced) unless withdrawn.include?(id) }
+  end
+
+  # Folds the unit's parent and type from its standing events, by the rules the handlers above apply.
+  def refold_unit(unit_id, standing)
+    unit = OrgUnit.find_by(id: unit_id)
+    return unless unit
+
+    mine = standing.select { it.data[:unit_id] == unit_id }
+    created = mine.reverse.find { it.is_a?(OrgGraph::Events::UnitCreated) }
+    return unless created
+
+    parent_id, parent_on, level_id = created.data.values_at(:parent_id, :effective_on, :level_id)
+    mine.drop(mine.index(created) + 1).each do |change|
+      if change.is_a?(OrgGraph::Events::UnitMoved)
+        next if Date.iso8601(parent_on.to_s) > Date.iso8601(change.data[:effective_on].to_s)
+
+        parent_id, parent_on = change.data.values_at(:parent_id, :effective_on)
+      else
+        level_id = change.data[:level_id]
+      end
+    end
+    unit.update!(parent_id:, parent_effective_on: parent_on, level_id:)
   end
 end

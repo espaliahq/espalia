@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/projection_replay"
 
 class OrgGraph::StructureWithdrawalTest < ActiveSupport::TestCase
+  include ProjectionReplayHelpers
+
   SYSTEM = OrgGraph::Authorization::SYSTEM
   DAYS = (Date.new(2026, 3, 1)..Date.new(2026, 3, 12)).map(&:iso8601).freeze
 
@@ -56,7 +59,16 @@ class OrgGraph::StructureWithdrawalTest < ActiveSupport::TestCase
 
   def reads(aggregate)
     [ @payments, @core, @checkout ].to_h { [ it, read(aggregate, it) ] }
-      .merge(structures: aggregate.instance_variable_get(:@structure_changed_on).slice(@core).compact)
+      .merge(structures: aggregate.instance_variable_get(:@structure_changed_on).slice(@core).compact, rows: unit_rows)
+  end
+
+  def unit_rows = OrgUnit.where(id: [ @payments, @core, @checkout ]).order(:id).pluck(:id, :parent_id, :parent_effective_on, :level_id)
+
+  def assert_rebuilds
+    live = snapshot_read_models(OrgGraph::Projections::Structure, @tenant)
+    OrgGraph::Projections::Structure.reset!(tenant: @tenant)
+    Projections::Replayer.replay(projection_class: OrgGraph::Projections::Structure, tenant: @tenant)
+    assert_equal live, snapshot_read_models(OrgGraph::Projections::Structure, @tenant)
   end
 
   # Makes the change on 2 March, changes it back on 8 March and restores it on 10 March, then changes it back on its
@@ -76,6 +88,7 @@ class OrgGraph::StructureWithdrawalTest < ActiveSupport::TestCase
 
       assert_equal before, reads(aggregate)
       assert_equal before, reads(aggregate(fresh: true))
+      assert_rebuilds
       structure.retire_unit(@core, effective_on: "2026-03-03")
       assert OrgUnit.find(@core).retired_on
     end
@@ -88,6 +101,7 @@ class OrgGraph::StructureWithdrawalTest < ActiveSupport::TestCase
 
       assert_equal before, reads(aggregate)
       assert_equal before, reads(aggregate(fresh: true))
+      assert_rebuilds
     end
   end
 
@@ -107,6 +121,7 @@ class OrgGraph::StructureWithdrawalTest < ActiveSupport::TestCase
 
       assert_equal before, reads(aggregate)
       assert_equal before, reads(aggregate(fresh: true))
+      assert_rebuilds
       directly { it.withdraw_structure(@core, conversion: {}, effective_on: "2026-03-03") }
     end
   end
