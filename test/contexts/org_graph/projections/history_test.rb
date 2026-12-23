@@ -830,6 +830,21 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_employed_throughout(@ada)
     end
 
+    should "accept a later return over a membership changed back on its own date" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-01-01", employment_status: "left",
+                                        started_on: "2026-01-01", left_on: "2026-01-10")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-01-20")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-01-25", allocation: 1.0)
+        OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back(OrgUnitActivity.for_unit(@payments).first)
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-01-30")
+      end
+
+      assert_equal "2026-01-30", returned_on(@ada).iso8601
+      assert_empty timeline(@ada.id, "membership", key: @payments)
+      assert_folds_as_projected(@ada)
+    end
+
     should "refuse a return whose settle would move the start past a fact under the return it replaces" do
       as_tenant do
         @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-01-01", employment_status: "left",
