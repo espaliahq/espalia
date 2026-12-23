@@ -55,28 +55,39 @@ class OrgGraph::MembershipFold
     new.tap { |fold| earlier.each { fold.apply(it) } }
   end
 
-  # The ended period an end move names: by the event that began it, or, in
-  # an end move written before it carried that, by the day it ended.
-  #
-  # @param periods [Hash{String => Array<Hash>}] as {#periods}
-  # @param event [RubyEventStore::Event] a MembershipEndMoved
-  # @return [Hash, nil]
-  def self.named_period(periods, event)
-    return unless event.is_a?(OrgGraph::Events::MembershipEndMoved)
-
-    data = event.data
-    unit_periods = periods.fetch(data[:unit_id], [])
-    return unit_periods.find { it[:entered_by] == data[:period_entered_by] } if data[:period_entered_by].present?
-
-    unit_periods.find { it[:last] == data[:was_on].to_s } if data[:was_on].present?
-  end
-
   # @param memberships [Hash{String => Hash}] the state to continue from
   def initialize(memberships = {})
     @memberships = memberships
     @ends = {}
     @periods = {}
+    @moved_periods = {}
     @log = []
+  end
+
+  # The ended period an end move names, by the first of these it carries:
+  # the event that began the period; the cap it changes back, as the period
+  # that cap moved; or, as end moves written before either, the day it ended.
+  #
+  # @param event [RubyEventStore::Event] a MembershipEndMoved
+  # @return [Hash, nil]
+  def named_period(event)
+    return unless event.is_a?(OrgGraph::Events::MembershipEndMoved)
+
+    data = event.data
+    unit_periods = @periods.fetch(data[:unit_id], [])
+    entered_by = period_name(event)
+    return unit_periods.find { it[:entered_by] == entered_by } if entered_by
+
+    unit_periods.find { it[:last] == data[:was_on].to_s } if data[:was_on].present?
+  end
+
+  # The id of the event that began the period an end move names, when it
+  # names one by that or by the cap it changes back.
+  #
+  # @param event [RubyEventStore::Event] a MembershipEndMoved
+  # @return [String, nil]
+  def period_name(event)
+    event.data[:period_entered_by].presence || @moved_periods[event.data[:changed_back_id]]
   end
 
   # @param event [RubyEventStore::Event] a membership event
@@ -88,6 +99,7 @@ class OrgGraph::MembershipFold
       @memberships.clear
       @ends.clear
       @periods.clear
+      @moved_periods.clear
       @log.each { step(it) }
       return if holds?(event)
     end
@@ -155,12 +167,13 @@ class OrgGraph::MembershipFold
   def move_end(event)
     data = event.data
     unit_id = data[:unit_id]
-    period = self.class.named_period(@periods, event)
-    latest = if data[:period_entered_by].present?
+    period = named_period(event)
+    latest = if period_name(event)
       period && period.equal?(@periods[unit_id].last)
     else
       data[:was_on].blank? || @ends[unit_id] == data[:was_on].to_s
     end
+    @moved_periods[event.event_id] = period[:entered_by] if period
     period&.store(:last, data[:effective_on].to_s)
     return if @memberships.key?(unit_id) || !latest
 

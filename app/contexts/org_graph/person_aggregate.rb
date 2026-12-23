@@ -971,7 +971,7 @@ class OrgGraph::PersonAggregate
 
   # The period an end move names, found before the fold moves its last day
   # onto one another period may already end on.
-  def moved_period(event) = OrgGraph::MembershipFold.named_period(@periods, event)
+  def moved_period(event) = @membership_fold.named_period(event)
 
   def leaving_end?(event, held)
     data = event.data

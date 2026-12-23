@@ -161,6 +161,22 @@ class OrgGraph::MembershipCapAggregateTest < ActiveSupport::TestCase
     assert_equal [ [ first, "2026-07-15" ], [ second, "2026-07-10" ] ], periods.map { it.values_at(:entered_by, :last) }
   end
 
+  should "move the period a cap moved when the end move changing it back names no period" do
+    first, second = periods_ending_on_one_day
+    cap = move_end(from: "2026-07-10", to: "2026-07-20", period_entered_by: second)
+    move_end(from: "2026-07-10", to: "2026-07-20", period_entered_by: first)
+    move_end(from: "2026-07-20", to: "2026-07-10", changed_back_id: cap.event_id)
+
+    assert_equal [ [ first, "2026-07-20" ], [ second, "2026-07-10" ] ], periods.map { it.values_at(:entered_by, :last) }
+  end
+
+  should "move the first period ending on the day it moves from when the cap it changes back is unknown" do
+    first, second = periods_ending_on_one_day
+    move_end(from: "2026-07-10", to: "2026-07-15", changed_back_id: SecureRandom.uuid_v7)
+
+    assert_equal [ [ first, "2026-07-15" ], [ second, "2026-07-10" ] ], periods.map { it.values_at(:entered_by, :last) }
+  end
+
   should "refuse to move an end when it can't name the period" do
     assert_raises(RuntimeError) { @aggregate.send(:entered_by, @unit, "2026-07-10") }
   end
@@ -185,9 +201,9 @@ class OrgGraph::MembershipCapAggregateTest < ActiveSupport::TestCase
   end
 
   def move_end(from:, to:, **named)
-    @aggregate.apply(OrgGraph::Events::MembershipEndMoved.new(data: { person_id: @aggregate.instance_variable_get(:@person_id),
-                                                                      provider: "espalia", effective_on: to, unit_id: @unit, was_on: from,
-                                                                      **named }))
+    OrgGraph::Events::MembershipEndMoved.new(data: { person_id: @aggregate.instance_variable_get(:@person_id),
+                                                     provider: "espalia", effective_on: to, unit_id: @unit, was_on: from, **named })
+                                        .tap { @aggregate.apply(it) }
   end
 
   def moves = @aggregate.unpublished_events.grep(OrgGraph::Events::MembershipEndMoved)
