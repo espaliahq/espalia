@@ -8,7 +8,7 @@ class Operations::OrgGraph::PlanReferenceTest < ActiveSupport::TestCase
   include OrgGraphFixture
 
   PLAN_OPERATIONS = [
-    Operations::OrgGraph::RenameUnit, Operations::OrgGraph::MoveUnit, Operations::OrgGraph::RetireUnit,
+    Operations::OrgGraph::CreateUnit, Operations::OrgGraph::RenameUnit, Operations::OrgGraph::MoveUnit, Operations::OrgGraph::RetireUnit,
     Operations::OrgGraph::SplitUnit, Operations::OrgGraph::MergeUnit, Operations::OrgGraph::AddMember,
     Operations::OrgGraph::MoveMember, Operations::OrgGraph::RemoveMember
   ].freeze
