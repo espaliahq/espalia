@@ -526,10 +526,21 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       assert held_issue.returned_nobody?
     end
 
-    should "keep it pending, and the hold it answers, when recording a response that holds nobody fails" do
-      hold_before = held_issue.counts
+    should "void it, and drop the hold it answers, when recording a response that holds nobody fails" do
       HrisSyncIssue.stub(:record_leavings_held, ->(**) { raise ActiveRecord::StatementInvalid, "lost" }) do
-        assert_raises(ActiveRecord::StatementInvalid) { absent([]) }
+        error = assert_raises(ActiveRecord::StatementInvalid) { absent([]) }
+        assert_equal "lost", error.message
+      end
+
+      @confirmation.reload
+      assert_equal [ "voided", "hold_changed" ], [ @confirmation.outcome, @confirmation.void_reason ]
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
+    should "keep it pending, and the hold it answers, when a sync dies while recording a response that holds nobody" do
+      hold_before = held_issue.counts
+      HrisSyncIssue.stub(:record_leavings_held, ->(**) { raise Interrupt }) do
+        assert_raises(Interrupt) { absent([]) }
       end
 
       @confirmation.reload
