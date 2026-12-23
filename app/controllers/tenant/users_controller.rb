@@ -29,7 +29,7 @@ class Tenant::UsersController < ApplicationController
   # GET /tenant/users/:id
   def show
     authorize @tenant_user
-    person = @tenant_user.ensure_person!
+    person = @tenant_user.ensure_person! or return refuse_tied
     collaborators = FrameworkState::Collaborator
       .for_person(person.id)
       .order(:framework_id, :role)
@@ -73,7 +73,7 @@ class Tenant::UsersController < ApplicationController
                          status: :see_other
     end
 
-    person = @tenant_user.ensure_person!
+    person = @tenant_user.ensure_person! or return refuse_tied
     Operations::Tenants::SetAccountRole.call(context: pundit_user, params: { person_id: person.id, role: new_role })
     redirect_to tenant_user_path(@tenant_user), notice: "Tenant role updated.", status: :see_other
   rescue Operations::Base::ParameterError => e
@@ -87,6 +87,10 @@ class Tenant::UsersController < ApplicationController
   # only once a check has run there and which can lag a role change.
   def sole_admin_viewing?
     TenantUser.sole_admin&.user_id == current_user.id
+  end
+
+  def refuse_tied
+    redirect_to tenant_users_path, alert: TenantUser::NO_ONE_HERE, status: :see_other
   end
 
   def set_tenant_user
