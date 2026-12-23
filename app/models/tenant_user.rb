@@ -40,14 +40,39 @@ class TenantUser < ApplicationRecord
               AND leaver.status = 'inactive' AND leaver.forgotten_at IS NULL)
   SQL
 
+  # A membership with no person tied to one the tenant no longer admits, or
+  # to one whose row is gone. The tie names who the membership stood for
+  # before it lost its person, so their leaving reaches it whatever address
+  # its login has now.
+  # @param person_ids [Array<String>]
+  # @return [Array<Array(String, String)>] each person id with the id of a membership linked or tied to them
+  def self.reaching(person_ids)
+    where(person_id: person_ids).pluck(:person_id, :id) +
+      where(person_id: nil, tied_person_id: person_ids).pluck(:tied_person_id, :id)
+  end
+
+  TIED_FOR_GOOD = <<~SQL.squish.freeze
+    tenant_users.person_id IS NULL AND tenant_users.tied_person_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM people tied WHERE tied.id = tenant_users.tied_person_id AND tied.forgotten_at IS NULL)
+  SQL
+
+  NO_ONE_HERE = "This account belongs to someone who is no longer here, so it can't be changed."
+
+  TIED_TO_UNADMITTED = <<~SQL.squish.freeze
+    tenant_users.person_id IS NULL AND tenant_users.tied_person_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM people tied WHERE tied.id = tenant_users.tied_person_id
+        AND tied.status = 'active' AND tied.forgotten_at IS NULL)
+  SQL
+
   # Memberships whose person the tenant still admits (see Person::ADMITTED),
-  # or that have no person yet and no leaver's address. Subqueries, never a
+  # or that have no person yet, no leaver's address and no tie to anyone the
+  # tenant no longer admits. Subqueries, never a
   # join: the association's join would carry the current tenant and drop
   # other tenants' people, and through an eager_load or joins Rails moves a
   # joined table's conditions into its ON clause, which would let every
   # membership through.
   scope :admitted, lambda {
-    where(person_id: nil).where.not(Arel.sql(LEAVER_ADDRESS))
+    where(person_id: nil).where.not(Arel.sql(LEAVER_ADDRESS)).where.not(Arel.sql(TIED_TO_UNADMITTED))
       .or(where(person_id: Person.unscoped.where(Person::ADMITTED).select(:id)))
   }
 
@@ -89,21 +114,41 @@ class TenantUser < ApplicationRecord
   #
   # Called from ApplicationController (web request) and db/seeds.rb.
   #
-  # @return [Person]
+  # A membership tied to someone the tenant no longer admits gets no person:
+  # linking one would admit it again. Only {Person#ensure_user!} or an
+  # admin's link brings it back, and only while its tied person has left.
+  #
+  # @return [Person, nil] nil for a membership refused for its tie
   def ensure_person!
     return person if person_id.present?
+    return if refused_for_tie?
 
     ActsAsTenant.with_tenant(tenant) do
-      transaction do
-        OrgGraph::Repository.new.lock_structure(shared: true)
+      transaction(requires_new: true) do
+        repository = OrgGraph::Repository.new
+        repository.lock_structure(shared: true)
+        # A link, or an unlink that ties it afresh, may have landed since this row was loaded.
+        linked_id, tie = TenantUser.unscoped.where(id:).pick(:person_id, :tied_person_id)
+        return reload.person if linked_id
+        if tie
+          repository.lock_person(tie)
+          return if TenantUser.unscoped.where(id:).where(Arel.sql(TIED_TO_UNADMITTED)).exists?
+        end
         linked = Person.create_or_find_by!(tenant: tenant, email: user.email) do |p|
           p.name = self.class.derive_person_name(user.email)
           p.status = "active"
         end
         record_in_org_graph(linked) if people_projected?
         link_to!(linked, match: :sign_in)
+      rescue AccountGrants::Aggregate::MembershipRefused, AccountGrants::Aggregate::TieChanged
+        raise ActiveRecord::Rollback
       end
     end
+  end
+
+  # @return [Boolean]
+  def refused_for_tie?
+    tied_person_id.present? && TenantUser.unscoped.where(id:).where(Arel.sql(TIED_TO_UNADMITTED)).exists?
   end
 
   # Links the account to its person through the grants stream, whose
