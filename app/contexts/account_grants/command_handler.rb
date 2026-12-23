@@ -114,13 +114,21 @@ class AccountGrants::CommandHandler
   # @raise [AccountGrants::Aggregate::PersonForgotten] when the person was forgotten
   # @raise [AccountGrants::Aggregate::PersonLeft] when the person has left
   # @raise [AccountGrants::Aggregate::AccountGone] when the account has ended, or another login now holds it
+  # @raise [AccountGrants::Aggregate::MembershipEnded] when the account is tied to someone forgotten or gone
+  # @raise [AccountGrants::Aggregate::MembershipRefused] when a sign-in names an account tied to someone not admitted
+  # @raise [AccountGrants::Aggregate::TieChanged] when the account was tied during the link; retrying succeeds
   def link_account(account, person, match:, linked_by_id: nil)
     grants = ActiveRecord::Base.transaction do
       hold_person(person.id)
+      checked = end_tied_mcp_access(account)
       @repository.with_grants do |grants|
         raise AccountGrants::Aggregate::AccountGone, "an ended account can't be linked" unless live?(account)
-
         release_destroyed_links(grants, account.id, person.id)
+        raise AccountGrants::Aggregate::MembershipEnded, "a membership tied for good can't be linked" if tied_for_good?(grants, account)
+        raise AccountGrants::Aggregate::MembershipRefused, "a refused membership can't sign in to a person" if
+          match.to_s == "sign_in" && tied_to_unadmitted?(grants, account)
+        raise AccountGrants::Aggregate::TieChanged, "the membership was tied during the link; try again" if
+          !checked && tied?(account)
         raise AccountGrants::Aggregate::PersonForgotten, "a forgotten person can't be linked" if forgotten?(person.id)
         raise AccountGrants::Aggregate::PersonLeft, "a person who has left can't be linked" if left?(person.id)
 
@@ -149,7 +157,9 @@ class AccountGrants::CommandHandler
       hold_live_accounts
       AccountGrants::RoleReconciliation.new(ActsAsTenant.current_tenant, repository: @repository).reconcile(grants)
       linked = TenantUser.where(person_id:).order(:id).pluck(:id)
-      grants.ensure_an_admin_outlives!(linked, admitted: admitted_before_forgetting(person_id, linked))
+      tied = TenantUser.where(person_id: nil, tied_person_id: person_id).pluck(:id)
+      streamed = TenantUser.where(id: grants.accounts_of(person_id), person_id: nil).pluck(:id)
+      grants.ensure_an_admin_outlives!(linked | tied | streamed, admitted: admitted_before_forgetting(person_id, linked, tied))
       ids = (linked | grants.accounts_of(person_id)).sort
       linked.each do |id|
         next if grants.person_of(id) == person_id
@@ -190,11 +200,13 @@ class AccountGrants::CommandHandler
 
   # The caller stamps the person forgotten before unlinking, so their own
   # accounts are judged by whether they had left, as before that stamp.
-  def admitted_before_forgetting(person_id, linked)
+  def admitted_before_forgetting(person_id, linked, tied)
     # Other people's rows aren't locked here, as {#set_role}'s read isn't;
     # HrisSyncIssue.check_no_admin catches what that lets through.
     admitted = TenantUser.admitted.pluck(:id)
-    Person.unscoped.where(id: person_id, status: "active").exists? ? admitted | linked : admitted
+    return admitted unless Person.unscoped.where(id: person_id, status: "active").exists?
+
+    admitted | linked | TenantUser.where(id: tied).where.not(Arel.sql(TenantUser::LEAVER_ADDRESS)).pluck(:id)
   end
 
   # Lock order: the person's row, then the grants stream, then tenant_users
@@ -213,6 +225,41 @@ class AccountGrants::CommandHandler
   # the row, rather than holding the grants lock the forget waits for.
   def hold_person(person_id)
     Person.unscoped.where(id: person_id).lock("FOR KEY SHARE").pick(:id)
+  end
+
+  # Read after {#release_destroyed_links}, whose unlink from a destroyed
+  # person ties the account in the stream before the table hears of it.
+  def tied_for_good?(grants, account)
+    return true if TenantUser.uncached { TenantUser.unscoped.where(id: account.id).where(Arel.sql(TenantUser::TIED_FOR_GOOD)).exists? }
+
+    tie = grants.ties[account.id]
+    tie.present? && grants.person_of(account.id).nil? && !Person.unscoped.exists?(id: tie, forgotten_at: nil)
+  end
+
+  # Read under the grants lock, which every tie writer takes, so a tie written
+  # since the caller's own check is seen.
+  def tied_to_unadmitted?(grants, account)
+    return true if TenantUser.uncached { TenantUser.unscoped.where(id: account.id).where(Arel.sql(TenantUser::TIED_TO_UNADMITTED)).exists? }
+
+    tie = grants.ties[account.id]
+    tie.present? && grants.person_of(account.id).nil? && !Person.unscoped.where(id: tie).where(Person::ADMITTED).exists?
+  end
+
+  # A tied membership's tokens predate its refusal, so a link that admits it
+  # again ends them and its login consents afresh. The login's lock comes
+  # after the person's and before the grants', as an address change takes them.
+  #
+  # @return [Boolean] whether the account was tied, so its tokens are ended
+  def end_tied_mcp_access(account)
+    login = User.find_by(id: TenantUser.unscoped.where(id: account.id).where.not(tied_person_id: nil).select(:user_id))
+    login&.end_mcp_access!(tenant: account.tenant)
+    login.present?
+  end
+
+  # The row, as {#end_tied_mcp_access} reads it: a tie writer's projection
+  # fills it in the writer's own transaction, and a retry then sees it.
+  def tied?(account)
+    TenantUser.uncached { TenantUser.unscoped.where(id: account.id).where.not(tied_person_id: nil).exists? }
   end
 
   # A release before this stream, still serving during a deploy, writes only
