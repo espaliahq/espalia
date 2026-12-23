@@ -41,7 +41,8 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     fold = create_fold(withdrawn_level_id: @squad)
 
     created, retyped = event_store.read.stream(as_tenant { EventStreamNaming.org_structure_stream }).backward.limit(2).to_a.reverse
-    assert_equal [ fold, @payments, @group, (@today + 2).iso8601 ], created.data.values_at(:unit_id, :parent_id, :level_id, :effective_on)
+    assert_equal [ fold, @payments, @group, (@today + 2).iso8601, @payments ],
+                 created.data.values_at(:unit_id, :parent_id, :level_id, :effective_on, :structure_held_across_id)
     assert_equal [ fold, @group, @squad, (@today + 3).iso8601, created.event_id ],
                  retyped.data.values_at(:unit_id, :previous_level_id, :level_id, :effective_on, :created_id)
   end

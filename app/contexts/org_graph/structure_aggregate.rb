@@ -1869,7 +1869,7 @@ class OrgGraph::StructureAggregate
     level_id = types[held.runs.first.last.present?]
     creation = OrgGraph::Events::UnitCreated.new(data: {
       unit_id: created.unit_id, name: created.name, parent_id: created.parent_id, level_id:, provider: ESPALIA,
-      external_ref: nil, effective_on: on, created_by_id:
+      external_ref: nil, effective_on: on, created_by_id:, structure_held_across_id: held.structure_unit_id
     })
     apply(creation)
     held.runs.drop(1).each do |start, rules|
