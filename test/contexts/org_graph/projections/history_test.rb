@@ -871,6 +871,21 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_equal "Can't change the start date to 2026-01-15: it comes before their time away from 2026-02-02", error.message
     end
 
+    should "accept a later return over a membership end the system has since moved" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-01-01", employment_status: "left",
+                                        started_on: "2026-01-01", left_on: "2026-01-10")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-01-20")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-01-01", allocation: 1.0)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-01-25")
+        OrgGraph::Repository.new.with_person(@ada.id) { it.cap_membership_end(@payments, on: "2026-01-10", capped_by_id: SecureRandom.uuid_v7) }
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-01")
+      end
+
+      assert_equal "2026-02-01", returned_on(@ada).iso8601
+      assert_folds_as_projected(@ada)
+    end
+
     should "accept a later return over a membership changed back on its own date" do
       as_tenant do
         @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-01-01", employment_status: "left",
