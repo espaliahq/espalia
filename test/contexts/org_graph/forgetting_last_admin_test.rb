@@ -185,6 +185,27 @@ class OrgGraph::ForgettingLastAdminTest < ActiveSupport::TestCase
     assert_nil TenantUser.unscoped.find(stray.id).forgotten_at
   end
 
+  should "forget a person when the stream-linked admin is one the tenant already refuses" do
+    @account.update!(role: :member)
+    @leaver.update_columns(email: "pat@example.com", status: "inactive")
+    here = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-5", name: "Pat Example hb-5")
+    handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+    handler.sync_person(here.id, **PROVENANCE, employment_status: "employed")
+    handler.sync_person(here.id, **PROVENANCE, employment_status: "left", left_on: (@tenant.today + 30).iso8601)
+    stray = create(:tenant_user, tenant: @tenant, role: :admin, person: nil, user: create(:user, email: "pat@example.com"))
+    AccountGrants::Repository.new.with_grants do |grants|
+      grants.link_account(tenant_user_id: stray.id, person_id: here.id, effective_on: @tenant.today, match: "admin")
+    end
+    stray.update_columns(person_id: nil)
+    assert_equal [ "active", "inactive" ], [ here.reload.status, @leaver.reload.status ]
+    assert_not TenantUser.admitted.exists?(stray.id)
+
+    forgetting.forget(here.id, requested_by: AuthorizationContext.new(user: stray.user, tenant_user: stray.reload, person: nil),
+      before_due: true, on: TODAY)
+
+    assert here.reload.forgotten?
+  end
+
   should "forget everyone due when the tenant has no admin at all" do
     @account.update!(role: :member)
 
