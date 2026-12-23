@@ -461,6 +461,46 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_equal "Payments", unit_name(@payments)
     end
 
+    should "change back a lone membership add, changed back and restored, with the rest of its request" do
+      add = restored_in_request { it.set_membership(@lead.id, @payments, **ESPALIA, allocation: 1.0) }
+
+      assert_nil group_refusal("request-1")
+      change_back_group("request-1")
+
+      assert_nil membership(@lead, @payments)
+      assert add.reload.changed_back?
+      assert_dated_every_day { |snapshot| assert_not(snapshot.memberships.any? { it.person_id == @lead.id && it.unit_id == @payments }) }
+    end
+
+    should "change back a membership end, changed back and restored, with the rest of its request" do
+      as_tenant { @handler.set_membership(@ada.id, @payments, provider: "espalia", effective_on: "2026-01-01", allocation: 1.0) }
+      restored_in_request { it.end_membership(@ada.id, @payments, **ESPALIA) }
+
+      assert_nil group_refusal("request-1")
+      change_back_group("request-1")
+
+      assert membership(@ada, @payments)
+      assert_dated_every_day { |snapshot| assert(snapshot.memberships.any? { it.person_id == @ada.id && it.unit_id == @payments }) }
+    end
+
+    should "change back an owner removal, changed back and restored, with the rest of its request" do
+      as_tenant { @structure.add_unit_owner(@payments, @lead.id, effective_on: "2026-01-01") }
+      as_tenant do
+        request = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+        request.remove_unit_owner(@payments, @lead.id, effective_on: "2026-02-01")
+        request.rename_unit(@platform, "Core", effective_on: "2026-02-01")
+      end
+      removal = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+      change_back(removal)
+      change_back(inverse_of(removal))
+
+      assert_nil group_refusal("request-1")
+      change_back_group("request-1")
+
+      assert_includes as_tenant { OrgUnit.find(@payments).own_owners.ids }, @lead.id
+      assert_dated_every_day { |snapshot| assert_includes snapshot.units.find { it.id == @payments }.owner_ids, @lead.id }
+    end
+
     should "refuse a redone part that went out of force again between its own day and its restoration" do
       rename = renames_in_request
       change_back(rename, effective_on: "2026-03-01")
@@ -615,6 +655,26 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
   def inverse_of(entry) = as_tenant { OrgUnitActivity.find_by!(changes_back_id: entry.event_id) }
 
   def unit_name(unit_id) = as_tenant { OrgUnit.find(unit_id).name }
+
+  # A request of one membership change and a rename, whose membership change was changed back alone and then restored.
+  def restored_in_request
+    as_tenant do
+      yield OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+      OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1").rename_unit(@platform, "Core", effective_on: "2026-02-01")
+    end
+    part = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+    change_back(part)
+    change_back(inverse_of(part))
+    part
+  end
+
+  # Dated history on the request's day and the days after, each yielded to the block.
+  def assert_dated_every_day
+    reader = actor_for(@lead)
+    (Date.new(2026, 2, 1)..Date.new(2026, 2, 4)).each do |date|
+      yield as_tenant { OrgGraph::AsOf.new(context: reader, date:).call }
+    end
+  end
 
   # Renames Payments to Billing and Platform to Core in one request, and returns the first.
   def renames_in_request

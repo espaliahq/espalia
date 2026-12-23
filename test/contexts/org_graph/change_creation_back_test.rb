@@ -174,17 +174,12 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert_empty basket_changes_around_start
   end
 
-  should "keep the returned unit's history, as neither its return nor its creation changes back again" do
+  should "keep the returned unit's history, as its return doesn't change back again" do
     create_basket
     change_back_whole
     change_back_whole(cause_of("UnitRetired"))
 
-    refusals = as_tenant do
-      change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
-      [ change_back.group_refusal(cause_of("UnitReinstated")), change_back.group_refusal("plan-apply") ]
-    end
-
-    assert refusals.all?
+    assert as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal(cause_of("UnitReinstated")) }
     assert_equal [ :unit_created ], basket_changes_around_start.map(&:kind)
   end
 
@@ -248,6 +243,21 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     snapshot = as_tenant { OrgGraph::AsOf.new(context: @admin_context, date: @start).call }
 
     assert_includes snapshot.units.map(&:id), @basket
+  end
+
+  should "retire the unit again when its creation's change back was itself changed back" do
+    create_basket
+    change_back_whole
+    change_back_whole(as_tenant { OrgUnitActivity.find_by(unit_id: @basket, event_type: "UnitRetired").cause_id })
+
+    assert_nil as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
+    change_back_whole
+
+    assert unit(@basket).retired_on
+    (@start..@start + 3).each do |date|
+      snapshot = as_tenant { OrgGraph::AsOf.new(context: @admin_context, date:).call }
+      assert_not_includes snapshot.units.map(&:id), @basket
+    end
   end
 
   context "refusing" do
@@ -395,21 +405,6 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
 
       assert_refused_whole("A unit can't retire before its last change on #{@today - 2}")
       assert_equal @basket, unit(@checkout).parent_id
-    end
-
-    # The limit [#1005](https://github.com/espaliahq/espalia/issues/1005) records.
-    should "refuse the creation's change back a second time, once its first change back was itself changed back" do
-      create_basket
-      change_back_whole
-      retirement_cause = as_tenant { OrgUnitActivity.find_by(unit_id: @basket, event_type: "UnitRetired").cause_id }
-      change_back_whole(retirement_cause)
-      assert_nil unit(@basket).retired_on
-      written = structure_events.to_a.size
-
-      assert_refused_whole("A change to Basket was changed back and restored, and one change back can't yet undo " \
-                           "an ending or a removal restored this way; change its restoration back first")
-      assert_equal written, structure_events.to_a.size
-      assert_nil unit(@basket).retired_on
     end
   end
 

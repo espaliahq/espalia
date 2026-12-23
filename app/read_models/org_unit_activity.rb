@@ -148,7 +148,7 @@ class OrgUnitActivity < ApplicationRecord
     while frontier.any?
       rows = self.class.where(changes_back_id: frontier).to_a
       traced_dates.merge!(rows.to_h { [ it.event_id, it.effective_on ] })
-      traced_types.merge(rows.map(&:event_type))
+      traced_targets.merge!(rows.to_h { [ it.event_id, it.changes_back_id ] })
       restores = !restores
       found.concat(rows.select { it.unit_id == unit_id && it.subject == subject }.map { [ it, restores ] })
       frontier = rows.map(&:event_id).uniq
@@ -160,24 +160,33 @@ class OrgUnitActivity < ApplicationRecord
   # History reads a step's target's day from the target itself, whichever unit or fact its row sits on.
   def traced_dates = @traced_dates ||= { event_id => effective_on }
 
-  def traced_types = @traced_types ||= Set.new
-  private :traced_dates, :traced_types
+  private :traced_dates
 
   # The days its value starts or stops being in force, replaying each step as dated history writes it: a
-  # change back on its target's own day withdraws the target, and any other step puts its value on its day.
+  # change back on its target's own day withdraws the target and every change back traced to it, and any
+  # other step puts its value on the day history dates it. Each day is given as its step's own day.
   def in_force_days
     @in_force_days ||= [ [ self, true ], *traced_steps ].sort_by { it.first.position }.then do |steps|
       steps.each_with_object([]) do |(step, value), points|
         on = step.effective_on
+        dated = DATED_NEXT_DAY.include?(step.event_type) ? on + 1 : on
         withdrawing = !step.equal?(self) && traced_dates[step.changes_back_id] == on
-        points.reject! { it[:id] == step.changes_back_id } if withdrawing
-        next if withdrawing && (points.select { it[:on] <= on }.max_by { it[:on] }&.fetch(:value) || false) == value
+        points.reject! { traced_from?(it[:id], step.changes_back_id) } if withdrawing
+        next if withdrawing && (points.select { it[:dated] <= dated }.max_by { it[:dated] }&.fetch(:value) || false) == value
 
-        points.reject! { it[:on] == on }
-        points << { on:, value:, id: step.event_id }
-      end.sort_by { it[:on] }.map { [ it[:on], it[:value] ] }
+        points.reject! { it[:dated] == dated }
+        points << { dated:, on:, value:, id: step.event_id }
+      end.sort_by { it[:dated] }.map { [ it[:on], it[:value] ] }
     end
   end
+  private :in_force_days
+
+  # Whether a step is the target or a change back traced to it, however many steps on.
+  def traced_from?(event_id, target_id)
+    event_id == target_id || (event_id != self.event_id && traced_from?(traced_targets.fetch(event_id), target_id))
+  end
+
+  def traced_targets = @traced_targets ||= {}
   private :in_force_days
 
   # Each change back in turn: this entry's latest, then that one's, and so on.
@@ -212,16 +221,8 @@ class OrgUnitActivity < ApplicationRecord
   # @return [Boolean]
   def out_of_force_again? = in_force_again_from.nil? || in_force_days.map(&:last).drop_while(&:!).include?(false)
 
-  # Dated history puts these on the day after their own, which the replay in in_force_days doesn't model.
+  # Dated history puts these on the day after their own.
   DATED_NEXT_DAY = %w[MembershipEnded MembershipEndMoved UnitRetired UnitReinstated UnitOwnerRemoved PersonLeft].freeze
-
-  # A step in its chain lands in dated history a day after its own day, so its days can't be read here.
-  #
-  # @return [Boolean]
-  def dated_apart?
-    in_force_days
-    traced_types.add(event_type).intersect?(DATED_NEXT_DAY)
-  end
 
   # The event ids of every change back traced to these events, however many steps on.
   #

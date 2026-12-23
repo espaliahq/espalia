@@ -742,7 +742,6 @@ class OrgGraph::ChangeBackHandler
   # Before any trial reads a restored part's days, which a part these refuse doesn't have.
   def ensure_redone_reversible!(entries, named_day:)
     entries.select(&:redone?).each do |entry|
-      raise dated_apart_refusal(entry) if entry.dated_apart?
       raise out_of_force_refusal(entry) if out_of_force_for?(entry, named_day)
       raise redone_earlier_refusal(entry) if redone_earlier?(entry)
       raise redone_later_refusal(entry) if redone_later_beside?(entry, entries)
@@ -759,11 +758,6 @@ class OrgGraph::ChangeBackHandler
 
   def same_fact?(entry, other)
     entry.subject == other.subject && [ entry.unit_id, entry.other_unit_id ].compact.intersect?([ other.unit_id, other.other_unit_id ].compact)
-  end
-
-  def dated_apart_refusal(entry)
-    "A change to #{unit_name(unit_for(entry.unit_id))} was changed back and restored, and one change back can't " \
-      "yet undo an ending or a removal restored this way; change its restoration back first"
   end
 
   def out_of_force_refusal(entry)

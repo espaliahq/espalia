@@ -190,6 +190,10 @@ Every count should be 0. If one isn't, run `bin/rails events:reconcile`: it reco
 
 Path A: `REBUILD_ON_DEPLOY=org_graph/history`, removed once the deploy is live. History writes different rows for three shapes: two returns in a row, where the later one replaces the earlier; a return dated before the person's pending record, which holds them employed from the return; and a return dated before an earlier absence, which now erases that absence along with the leaving it follows. Each shape needs a `PersonReturned`, and every stream without one rebuilds to the rows it holds now. While it runs, History's readers see the old rows until the new ones commit. Every write that stores an event History reads refuses: people's status and facts, memberships, units, and an HRIS sync's Org Graph writes, as well as the unit type and structure changes in [Writes that refuse during a rebuild](#writes-that-refuse-during-a-rebuild).
 
+#### Recorded: `org_graph/history` v5 (withdrawing a change withdraws its change backs, [#1005](https://github.com/espaliahq/espalia/issues/1005))
+
+Path A: `REBUILD_ON_DEPLOY=org_graph/history`, removed once the deploy is live. History writes different rows for one shape: a change back dated on its target's day, where the target had been changed back and restored before. The restoration's period is now withdrawn with the target, so the fact reads as it did before the target, and the rows carry the event that put that value. Every stream without such a chain rebuilds to the rows it holds now. While it runs, the same writes refuse as for v4.
+
 #### Recorded: suggestions stop the catch-up ([#539](https://github.com/espaliahq/espalia/issues/539) c5), with no bump
 
 No rebuild and no `CODE_VERSION` bump. c5 removes the catch-up a suggestion command and a framework migration ran before they decided, and the `evidence_suggestions` reconciler leaves `events:reconcile`. Deploy it only onto a release that holds c3's writes, where nothing writes `evidence_placement_suggestions` outside its projection.
