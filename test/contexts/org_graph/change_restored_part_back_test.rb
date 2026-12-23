@@ -54,12 +54,13 @@ class OrgGraph::ChangeRestoredPartBackTest < ActiveSupport::TestCase
     end
   end
 
-  should "refuse a request whose type change was restored on a day after its own, in the write's own words" do
+  should "refuse a request whose type change was restored on a day after its own, naming the unit" do
     as_tenant do
       request.change_unit_kind(@core, @group, effective_on: "2026-03-02")
       restore_on("2026-03-08")
       before = written
-      reason = "The unit's type last changed on 2026-03-08, so date this then or later"
+      reason = "A change to Core was changed back and restored on 2026-03-08, after the day this would " \
+               "change it back on; change that restoration back first"
 
       assert_equal reason, handler.group_refusal("plan-apply")
       assert_raises(RuntimeError, match: reason) { handler.change_back_group("plan-apply") }
