@@ -410,12 +410,16 @@ class OrgGraph::ChangeBackHandler
     OrgUnit.where(parent_id: creation.unit_id).where.not(id: placed.map(&:unit_id)).exists?
   end
 
-  # No earlier than the last inverse that touches the unit, or than the retirement of a sub-unit the request created.
+  # No earlier than the last inverse that touches the unit, the retirement of a sub-unit the request created,
+  # or a part of the request already changed back on its own, whose change back the unit keeps as its last change.
   def creation_retired_on(creation, entries, apart_from:)
     unit_id = creation.unit_id
-    touching = entries.select { [ it.unit_id, it.other_unit_id, it.before&.dig("parent_id"), it.after&.dig("parent_id") ].include?(unit_id) }
+    touches = ->(row) { [ row.unit_id, row.other_unit_id, row.before&.dig("parent_id"), row.after&.dig("parent_id") ].include?(unit_id) }
     children = entries.select { it.event_type == "UnitCreated" && it.after&.dig("parent_id") == unit_id }
-    [ *touching.map { inverse_on(it, apart_from:) }, *children.map { creation_retired_on(it, entries, apart_from:) } ].max
+    done = OrgUnitActivity.caused_by(creation.cause_id).select(&touches).map(&:event_id) - entries.map(&:event_id)
+    [ *entries.select(&touches).map { inverse_on(it, apart_from:) },
+      *OrgUnitActivity.where(changes_back_id: done).map(&:effective_on),
+      *children.map { creation_retired_on(it, entries, apart_from:) } ].max
   end
 
   # Moves the request's units back on a structure loaded for this alone, then retires the units it created,

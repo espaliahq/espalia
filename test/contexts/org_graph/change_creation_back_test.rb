@@ -113,6 +113,20 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert_equal "Checkout", unit(@checkout).name
   end
 
+  should "change back a creation alone after a later part of its change was changed back on its own" do
+    owned_on = @start + 2
+    request do |structure|
+      structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+      structure.add_unit_owner(@basket, @ada.id, effective_on: owned_on)
+    end
+    owned, created = as_tenant { %w[UnitOwnerAdded UnitCreated].map { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: it) } }
+    as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(owned) }
+
+    as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(created) }
+
+    assert_equal owned_on, unit(@basket).retired_on
+  end
+
   should "move a unit back on the named day, past a rule that held it out of its old place before then" do
     as_tenant do
       @system.add_level(@group, "Group", effective_on: @start)
