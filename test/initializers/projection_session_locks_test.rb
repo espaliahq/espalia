@@ -12,6 +12,14 @@ class ProjectionSessionLocksTest < ActiveSupport::TestCase
     assert_equal [ [ :opt, :existing_lease ] ], rails.parameters
   end
 
+  should "find the other Rails internals a hold relies on, with the arguments it passes" do
+    pool = ActiveRecord::ConnectionAdapters::ConnectionPool
+
+    assert_equal [ [ :req, :conn ] ], pool.instance_method(:remove).parameters
+    assert pool.public_method_defined?(:discarded?)
+    assert ActiveRecord::ConnectionAdapters::AbstractAdapter.public_method_defined?(:pinned)
+  end
+
   should "release a discarded pool's connection as Rails does" do
     pool = ActiveRecord::ConnectionAdapters::ConnectionPool.new(ActiveRecord::Base.connection_pool.pool_config)
     pool.discard!

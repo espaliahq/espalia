@@ -4,7 +4,8 @@
 # on it ({ProjectionVersion.keep_for_hold?}), as a checkin callback cannot
 # refuse a checkin. docs/guidelines/event-sourcing.md names it for a Rails
 # upgrade, and test/initializers/projection_session_locks_test.rb fails if
-# the method it wraps changes its name or arguments.
+# the method it wraps, or another internal a hold relies on, changes its name
+# or arguments.
 module ProjectionSessionLocks; end
 
 module ProjectionSessionLocks::KeepsHeldConnection
