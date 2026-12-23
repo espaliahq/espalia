@@ -751,7 +751,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         as_tenant { @people.return_to_work(lin.id, provider: "espalia", effective_on: @today.iso8601) }
       end
 
-      assert_equal "Can't move the return to #{@today.iso8601}: a membership set on #{(@start + 1).iso8601} was recorded under the return it replaces",
+      assert_equal "Can't move the return to #{@today.iso8601}: a membership on #{(@start + 1).iso8601} was recorded under the return it replaces",
                    error.message
       assert_equal [ [ @start, "left" ], [ @start + 1, "employed" ] ], as_tenant { OrgGraph::Repository.new.employment_timeline(lin.id) }
       assert_brought_back(cause_id, lin)

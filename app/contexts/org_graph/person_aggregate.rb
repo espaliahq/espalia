@@ -23,6 +23,19 @@ class OrgGraph::PersonAggregate
   LEFT_ON_SOURCES = %w[hris_termination_date row_updated first_recorded].freeze
   FACT_KEYS = %i[title level manager_id cost_centre site country fte employment_type].freeze
   private_constant :FACT_KEYS
+  FACT_CHANGES = [
+    OrgGraph::Events::TitleChanged, OrgGraph::Events::LevelChanged, OrgGraph::Events::ManagerChanged,
+    OrgGraph::Events::CostCentreChanged, OrgGraph::Events::SiteChanged, OrgGraph::Events::EmploymentChanged
+  ].freeze
+  # How the refusal to move a return names each fact recorded under it.
+  FACT_NOUNS = {
+    OrgGraph::Events::TitleChanged => "a title change", OrgGraph::Events::LevelChanged => "a level change",
+    OrgGraph::Events::ManagerChanged => "a manager change", OrgGraph::Events::CostCentreChanged => "a cost centre change",
+    OrgGraph::Events::SiteChanged => "a site change", OrgGraph::Events::EmploymentChanged => "an employment change",
+    OrgGraph::Events::MembershipSet => "a membership", OrgGraph::Events::MembershipEnded => "the end of a membership",
+    OrgGraph::Events::MembershipMoved => "a move between units",
+    OrgGraph::Events::MembershipEndMoved => "a change to a membership's last day"
+  }.freeze
   # The kind of fact each keyword writes, as the provider settings name them
   # ({OrgGraph::StructureAggregate::FACTS}). A keyword missing here would be
   # taken from any provider.
@@ -738,9 +751,7 @@ class OrgGraph::PersonAggregate
     return unless returned_on && returned_on > @returns.last.first
 
     on, fact = @facts_under_return.select { |on, _| on >= @returns.last.first && on < returned_on }.min_by(&:first)
-    return unless fact
-
-    raise "Can't move the return to #{returned_on}: #{fact.match?(/\A[aeiou]/) ? "an" : "a"} #{fact} on #{on} was recorded under the return it replaces"
+    raise "Can't move the return to #{returned_on}: #{fact} on #{on} was recorded under the return it replaces" if fact
   end
 
   # History drops a start date recorded under a replaced return, so one is
@@ -926,10 +937,7 @@ class OrgGraph::PersonAggregate
     end
   end
 
-  [
-    OrgGraph::Events::TitleChanged, OrgGraph::Events::LevelChanged, OrgGraph::Events::ManagerChanged,
-    OrgGraph::Events::CostCentreChanged, OrgGraph::Events::SiteChanged, OrgGraph::Events::EmploymentChanged
-  ].each do |event_class|
+  FACT_CHANGES.each do |event_class|
     on event_class do |event|
       hold_facts(event.data, event.data.keys & FACT_KEYS)
       note_fact_under_return(event)
@@ -971,7 +979,7 @@ class OrgGraph::PersonAggregate
   def note_fact_under_return(event)
     return unless since_return?
 
-    @facts_under_return << [ event.data[:effective_on], event.class.name.demodulize.underscore.humanize(capitalize: false) ]
+    @facts_under_return << [ event.data[:effective_on], FACT_NOUNS.fetch(event.class) ]
   end
 
   def note_leaving_end(event, held)

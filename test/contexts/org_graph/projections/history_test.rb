@@ -540,6 +540,12 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_folds_as_projected(@ada)
     end
 
+    should "name in plain words every fact that can stop a return from moving" do
+      counted = OrgGraph::PersonAggregate::FACT_CHANGES + OrgGraph::MembershipFold::EVENTS
+
+      assert_equal counted.map(&:name).sort, OrgGraph::PersonAggregate::FACT_NOUNS.keys.map(&:name).sort
+    end
+
     should "keep the provider that set the start when it writes the same start again" do
       record(@ada, started_on: "2025-06-01")
       as_tenant do
@@ -582,7 +588,7 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
 
       error = assert_raises(RuntimeError) { as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-01") } }
 
-      assert_equal "Can't move the return to 2026-03-01: a membership set on 2026-02-02 was recorded under the return it replaces",
+      assert_equal "Can't move the return to 2026-03-01: a membership on 2026-02-02 was recorded under the return it replaces",
                    error.message
       assert_equal held, statuses(@ada)
       assert_equal "2026-02-02", returned_on(@ada).iso8601
