@@ -337,7 +337,9 @@ class OrgGraph::PersonAggregate
   # retirement back to the retirement, or to the day that membership last
   # changed if later, as
   # {OrgGraph::SyncHandlers::RetiredUnitMemberships.leaving_on} dates the end
-  # of an open one. A forgotten person's stream takes nothing.
+  # of an open one. An end that would land on the last day of another of the
+  # person's periods in the unit stays, as History finds a moved end by its
+  # last day. A forgotten person's stream takes nothing.
   #
   # @param unit_id [String]
   # @param on [Date, String] the retirement date
@@ -353,6 +355,7 @@ class OrgGraph::PersonAggregate
     @periods.fetch(unit_id, []).map(&:dup).each do |period|
       capped_on = [ on, period[:changed_on] ].max
       next unless capped_on < period[:last]
+      next if @periods[unit_id].any? { it[:last] == capped_on && period_key(it) != period_key(period) }
 
       apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(period[:provider], capped_on)
         .merge(unit_id: unit_id, was_on: period[:last], capped_by_id: capped_by_id, uncapped_on: period[:last])))

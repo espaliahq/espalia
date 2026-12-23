@@ -450,6 +450,27 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
 
       assert_equal "2026-07-20", last_end(@grace)
     end
+
+    should "cap neither period, as a cap would give both the same last day" do
+      assert_empty person_events(@grace).grep(OrgGraph::Events::MembershipEndMoved)
+    end
+
+    should "show no one in the unit on a day after the retirement" do
+      snapshot = as_tenant { OrgGraph::AsOf.new(context: @admin, date: Date.new(2026, 7, 15)).call }
+
+      assert_not snapshot.memberships.any? { it.unit_id == @billing }
+    end
+
+    should "list no member of the unit" do
+      assert_not as_tenant { OrgMembership.exists?(unit_id: @billing) }
+    end
+
+    # Holds only until #1009 lands: History then shows the later period, and it needs a cap carrying its identity.
+    should "show History no period of the person in the unit after the retirement day" do
+      periods = as_tenant { OrgFactPeriod.current.where(subject_id: @grace.id, fact: "membership", key: @billing).where.not(value: nil).to_a }
+
+      assert periods.all? { it.effective_to && it.effective_to <= Date.new(2026, 7, 11) }
+    end
   end
 
   private
