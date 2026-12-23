@@ -301,6 +301,159 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     assert_equal "Group", type_of(:payments)
   end
 
+  # Checkout's structure of Groups, standing from three days ago, withdrawn
+  # the day after and declared again today.
+  def withdrawn_between(held: @org[:squad])
+    group = SecureRandom.uuid_v7
+    levels = [ { level_id: group, name: "Group", parent_level_ids: [], top: true } ]
+    ActsAsTenant.with_tenant(@tenant) do
+      admin = TenantUser.find_by!(user: @admin_user)
+      handler = OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin_user, tenant_user: admin, person: nil))
+      handler.declare_structure(@org[:checkout], levels:, conversion: { held => group }, effective_on: Date.current - 3)
+      handler.withdraw_structure(@org[:checkout], conversion: { group => held }, effective_on: Date.current - 2)
+      handler.declare_structure(@org[:checkout], levels:, conversion: { held => group }, effective_on: Date.current)
+    end
+    group
+  end
+
+  def withdrawn_choices = drawer.at_css("#org-unit-withdrawn-conversion")
+
+  def options(name) = drawer.css("select[name='#{name}'] option").map(&:text)
+
+  should "ask what each type becomes on the days a structure stood withdrawn, then move across them (#983)" do
+    group = withdrawn_between
+    since = (Date.current - 3).iso8601
+
+    get new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout])
+    assert_nil withdrawn_choices
+
+    get new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on: since)
+    assert_includes drawer.text, "Checkout's structure stood withdrawn on some of the days from #{since}. On those days it sits in the organisation's structure."
+    assert_equal "On the days Checkout's structure stood withdrawn, each type becomes a type in the organisation's structure",
+                 withdrawn_choices.at_css("legend").text
+    assert_equal %w[Squad], options("withdrawn_conversion[#{@org[:team]}]")
+
+    post tenant_org_unit_structure_move_path(@org[:platform]),
+         params: { parent_id: @org[:checkout], effective_on: since, conversion: { @org[:team] => group },
+                   withdrawn_conversion: { @org[:team] => @org[:squad] } }
+
+    assert_redirected_to edit_tenant_org_unit_path(@org[:platform], on: since)
+    assert_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+    assert_equal "Group", type_of(:platform)
+    stood = ActsAsTenant.with_tenant(@tenant) { OrgGraph::AsOf.new(context: pundit_context, date: Date.current - 2).call }
+    assert_equal @org[:squad], stood.units.find { it.id == @org[:platform] }.level_id
+  end
+
+  should "offer the withdrawn days only the types that stood above then, not one added since (#983)" do
+    withdrawn_between
+    ActsAsTenant.with_tenant(@tenant) do
+      admin = TenantUser.find_by!(user: @admin_user)
+      OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin_user, tenant_user: admin, person: nil))
+                                       .add_level(SecureRandom.uuid_v7, "Band", parent_ids: [ @org[:team] ], top: false, effective_on: Date.current)
+    end
+
+    get new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on: (Date.current - 3).iso8601)
+
+    assert_response :success
+    assert_equal %w[Squad], options("withdrawn_conversion[#{@org[:team]}]")
+  end
+
+  should "offer the types of a structure above as they stood, though it has been withdrawn since (#983)" do
+    crew = SecureRandom.uuid_v7
+    ActsAsTenant.with_tenant(@tenant) do
+      admin = TenantUser.find_by!(user: @admin_user)
+      handler = OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin_user, tenant_user: admin, person: nil))
+      handler.declare_structure(@org[:engineering], levels: [ { level_id: crew, name: "Crew", parent_level_ids: [ crew ], top: true } ],
+                                                    conversion: { @org[:team] => crew, @org[:squad] => crew }, effective_on: Date.current - 10)
+    end
+    withdrawn_between(held: crew)
+    ActsAsTenant.with_tenant(@tenant) do
+      admin = TenantUser.find_by!(user: @admin_user)
+      OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin_user, tenant_user: admin, person: nil))
+                                       .withdraw_structure(@org[:engineering], conversion: { crew => @org[:team] }, effective_on: Date.current)
+    end
+
+    get new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on: (Date.current - 3).iso8601)
+
+    assert_response :success
+    assert_includes drawer.text, "On those days it sits in Engineering's structure."
+  end
+
+  should "leave out the withdrawn days' choices when the structure above them has gone (#983)" do
+    withdrawn_between
+    loaded = ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.load_structure }
+    gone = SecureRandom.uuid_v7
+    checkout = @org[:checkout]
+    loaded.define_singleton_method(:structures_held_across) { |*| [ checkout, gone ] }
+
+    OrgGraph::Repository.stub(:new, Struct.new(:load_structure).new(loaded)) do
+      get new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on: (Date.current - 3).iso8601)
+    end
+
+    assert_response :success
+    assert_nil withdrawn_choices
+  end
+
+  should "ask for the withdrawn days' types when the step's date is changed to one across them (#983)" do
+    group = withdrawn_between
+    since = (Date.current - 3).iso8601
+
+    post tenant_org_unit_structure_move_path(@org[:platform]),
+         params: { parent_id: @org[:checkout], effective_on: since, conversion: { @org[:team] => group } }
+
+    assert_redirected_to new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on: since,
+                                                                                  conversion: { @org[:team] => group })
+    assert_not_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+    follow_redirect!
+    assert_equal "Checkout's structure stood withdrawn on some of the days from #{since}. Say what each type becomes on those days.",
+                 drawer.at_css("#org-unit-alert").text.strip
+    assert withdrawn_choices
+    assert_equal "Group", selected("conversion[#{@org[:team]}]")
+  end
+
+  should "move without the withdrawn days' choices once the date no longer holds across a withdrawal (#983)" do
+    group = withdrawn_between
+
+    post tenant_org_unit_structure_move_path(@org[:platform]),
+         params: { parent_id: @org[:checkout], effective_on: Date.current.iso8601, conversion: { @org[:team] => group },
+                   withdrawn_conversion: { @org[:team] => @org[:squad] } }
+
+    assert_redirected_to edit_tenant_org_unit_path(@org[:platform])
+    assert_equal "Group", type_of(:platform)
+  end
+
+  should "keep each withdrawn day's type chosen when a move is refused (#983)" do
+    group = withdrawn_between
+    since = (Date.current - 3).iso8601
+
+    refused(Operations::OrgGraph::MoveUnit) do
+      post tenant_org_unit_structure_move_path(@org[:platform]),
+           params: { parent_id: @org[:checkout], effective_on: since, conversion: { @org[:team] => group },
+                     withdrawn_conversion: { @org[:team] => @org[:squad] } }
+    end
+    follow_redirect!
+
+    assert_equal "Squad", selected("withdrawn_conversion[#{@org[:team]}]")
+  end
+
+  should "refuse withdrawn days' choices that aren't a set of choices (#983)" do
+    withdrawn_between
+
+    post tenant_org_unit_structure_move_path(@org[:platform]),
+         params: { parent_id: @org[:checkout], effective_on: (Date.current - 3).iso8601, withdrawn_conversion: "x" }
+    follow_redirect!
+
+    assert_equal "Withdrawn conversion must be a set of choices", drawer.at_css("#org-unit-alert").text.strip
+    assert_not_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+  end
+
+  def pundit_context
+    ActsAsTenant.with_tenant(@tenant) do
+      admin = TenantUser.find_by!(user: @admin_user)
+      AuthorizationContext.new(user: @admin_user, tenant_user: admin, person: nil)
+    end
+  end
+
   def refused(operation, &)
     operation.stub(:call, ->(**) { raise OrgGraph::Authorization::Refused, "Refused for the test" }, &)
   end
@@ -366,7 +519,7 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
 
   context "as Checkout's owner" do
     setup do
-      owner_user = create(:user)
+      @owner_user = owner_user = create(:user)
       ActsAsTenant.with_tenant(@tenant) do
         create(:tenant_user, tenant: @tenant, user: owner_user, person: @org[:ada], role: :member)
         OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
@@ -385,6 +538,41 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
         get path
         assert_redirected_to root_path, path
       end
+    end
+
+    should "learn nothing of a withdrawal by moving a unit out of their reach (#983)" do
+      owner_user = @owner_user
+      sign_out owner_user
+      sign_in @admin_user
+      withdrawn_between
+      sign_out @admin_user
+      sign_in owner_user
+
+      post tenant_org_unit_structure_move_path(@org[:platform]),
+           params: { parent_id: @org[:checkout], effective_on: (Date.current - 3).iso8601 }
+
+      assert_not_includes flash[:drawer_alert].to_s, "withdrawn"
+    end
+
+    should "already read the withdrawal a blocked move step names, and every unit it can name (#983)" do
+      owner_user = @owner_user
+      sign_out owner_user
+      sign_in @admin_user
+      withdrawn_between
+      ActsAsTenant.with_tenant(@tenant) do
+        handler = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        handler.remove_unit_owner(@org[:checkout], @org[:ada].id, effective_on: Date.current)
+        handler.add_unit_owner(@org[:platform], @org[:ada].id, effective_on: Date.current)
+      end
+      sign_out @admin_user
+      sign_in owner_user
+
+      get tenant_org_graph_path(unit: @org[:checkout])
+
+      assert_response :success
+      assert_select "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}", text: /Withdrew its structure/
+      tree = Nokogiri::HTML5(response.body).css("nav[aria-labelledby='org-graph-tree-label'] a[href*='unit=']")
+      assert_equal %w[Engineering Checkout Payments Platform], tree.map { it.at_css("span span").text }
     end
   end
 
@@ -405,6 +593,19 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
       declare_fresh(:checkout, { @org[:squad] => "Group" })
       assert_redirected_to root_path
       assert_empty own_types(:checkout)
+    end
+
+    should "learn nothing of a withdrawal from a move step they can't open (#983)" do
+      sign_out @member_user
+      sign_in @admin_user
+      withdrawn_between
+      sign_out @admin_user
+      sign_in @member_user
+
+      get new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on: (Date.current - 3).iso8601)
+
+      assert_redirected_to root_path
+      assert_not_includes response.body, "withdrawn"
     end
 
     should "neither withdraw a structure nor move a unit into one" do

@@ -336,6 +336,13 @@ rules, or when the rules above change within the span: "Payments's structure had
 from that day" or "The rules above Payments's structure changed on that day", each asking for
 the move to be dated then or later.
 
+The move step asks for `withdrawn_conversion` when its date holds across such a withdrawal
+([#983](https://github.com/espaliahq/espalia/issues/983)). It offers each type the types of
+the structure above as they stood on the first withdrawn day, leaving out any an HRIS supplies.
+For the moved unit's own type it offers only those that fit beneath the parent on every
+withdrawn day. A date changed on the step to one across a withdrawal returns to the step to ask.
+Someone who can't change the structure above is asked for a later date instead.
+
 Such a move changes back as one group, on its own date
 ([#982](https://github.com/espaliahq/espalia/issues/982)). The unit goes back beneath its old
 parent, and each type change the move wrote is undone on its own day, to the type the unit
