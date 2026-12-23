@@ -11,6 +11,8 @@ module ProjectionSessionLocks::KeepsHeldConnection
   # @param existing_lease [ActiveRecord::ConnectionAdapters::ConnectionPool::Lease, nil]
   # @return [Object] false while a hold runs on the connection; otherwise Rails' own result
   def release_connection(existing_lease = nil)
+    return super if discarded?
+
     held = active_connection
     return false if held && ProjectionVersion.keep_for_hold?(held)
 
