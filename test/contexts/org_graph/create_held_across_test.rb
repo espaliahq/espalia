@@ -131,6 +131,16 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     assert_equal written, event_store.read.count
   end
 
+  should "still refuse to change back a withdrawal a creation held across once the unit has moved out" do
+    fold = create_fold(withdrawn_level_id: @squad)
+    withdrawal = as_tenant { OrgUnitActivity.where(unit_id: @payments, subject: "structure").order(:position).last.cause_id }
+    away = create_unit("Away", @tribe, on: @today)
+    as_tenant { @admin.move_unit(fold, away, effective_on: @today + 4) }
+
+    refused = "Fold was created beneath Payments's structure across this change, so it can't be changed back"
+    assert_equal refused, as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin_context).group_refusal(withdrawal) }
+  end
+
   private
 
   def owner_of(*unit_ids)

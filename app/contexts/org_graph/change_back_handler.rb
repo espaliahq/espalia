@@ -792,7 +792,7 @@ class OrgGraph::ChangeBackHandler
 
       [ kind, data[:move_id] ]
     end
-    created = kinds.select { |kind, data| data[:created_id] && beneath?(unit_for(kind.unit_id), structure.unit_id) }
+    created = kinds.select { |_, data| data[:created_id] && created_across?(data[:created_id], structure.unit_id) }
     owner = unit_name(unit_for(structure.unit_id))
     if held.any?
       names = held.map { |kind, _| unit_name(unit_for(kind.unit_id)) }.uniq.sort.to_sentence
@@ -803,6 +803,13 @@ class OrgGraph::ChangeBackHandler
       verb = created.map { |kind, _| kind.unit_id }.uniq.one? ? "was" : "were"
       "#{names} #{verb} created beneath #{owner}'s structure across this change, so it can't be changed back"
     end
+  end
+
+  # Judged by where the creation was written, so a unit that moved since still names the structure it crossed.
+  def created_across?(created_id, structure_unit_id)
+    creation = Rails.configuration.event_store.read.event(created_id).data
+    (@held_beneath ||= {})[created_id] ||= loaded_structure.structures_held_beneath(creation[:parent_id], creation[:effective_on])
+    @held_beneath[created_id].first == structure_unit_id
   end
 
   # A type change the structure's conversion made, on a unit that has since left it, has nowhere to go back to.
