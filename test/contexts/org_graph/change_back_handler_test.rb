@@ -501,6 +501,37 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_dated_every_day { |snapshot| assert_includes snapshot.units.find { it.id == @payments }.owner_ids, @lead.id }
     end
 
+    should "refuse a membership end restored on a later day, which dated history counts from the day after" do
+      as_tenant { @handler.set_membership(@ada.id, @payments, provider: "espalia", effective_on: "2026-01-01", allocation: 1.0) }
+      as_tenant do
+        OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").end_membership(@ada.id, @payments, **ESPALIA)
+        OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1").rename_unit(@platform, "Core", effective_on: "2026-02-01")
+      end
+      ending = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+      change_back(ending)
+      change_back(inverse_of(ending), effective_on: "2026-03-01")
+
+      reason = "A change to Payments was changed back and restored on a later day, which dated history counts from " \
+               "the day after, so one change back can't undo it; change its restoration back first"
+      assert_equal reason, group_refusal("request-1")
+      assert_raises(RuntimeError, match: "counts from the day after") { change_back_group("request-1") }
+      assert_nil membership(@ada, @payments)
+    end
+
+    should "refuse an owner removal restored on a later day, which dated history counts from the day after" do
+      as_tenant { @structure.add_unit_owner(@payments, @lead.id, effective_on: "2026-01-01") }
+      as_tenant do
+        request = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+        request.remove_unit_owner(@payments, @lead.id, effective_on: "2026-02-01")
+        request.rename_unit(@platform, "Core", effective_on: "2026-02-01")
+      end
+      removal = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+      change_back(removal)
+      change_back(inverse_of(removal), effective_on: "2026-03-01")
+
+      assert_match "counts from the day after", group_refusal("request-1")
+    end
+
     should "refuse a redone part that went out of force again between its own day and its restoration" do
       rename = renames_in_request
       change_back(rename, effective_on: "2026-03-01")

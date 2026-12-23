@@ -224,6 +224,16 @@ class OrgUnitActivity < ApplicationRecord
   # Dated history puts these on the day after their own.
   DATED_NEXT_DAY = %w[MembershipEnded MembershipEndMoved UnitRetired UnitReinstated UnitOwnerRemoved PersonLeft].freeze
 
+  # In force again from a later day than its own, where dated history dates it and its change back a day
+  # apart, so no day for one more change back lands on the day its restoration took effect.
+  #
+  # @return [Boolean]
+  def dated_apart?
+    back = change_backs.first
+    back.present? && DATED_NEXT_DAY.include?(event_type) != DATED_NEXT_DAY.include?(back.event_type) &&
+      in_force_again_from != effective_on
+  end
+
   # The event ids of every change back traced to these events, however many steps on.
   #
   # @param event_ids [Array<String>]
