@@ -28,7 +28,83 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     assert_equal "The unit's type last changed on #{@today + 3}, so date this then or later", error.message
   end
 
+  should "type the unit by the rules of each day, beneath its parent" do
+    fold = create_fold(withdrawn_level_id: @squad)
+
+    assert_equal [ @group, @squad ], [ kind_on(fold, @today + 2), kind_on(fold, @today + 3) ]
+    assert_equal [ @payments, @payments ], [ parent_on(fold, @today + 2), parent_on(fold, @today + 3) ]
+    assert_nil structure.structure_in_force(fold)
+    assert_empty structure.misplaced_units
+  end
+
+  should "write the creation, then its type on the withdrawn side, naming the creation" do
+    fold = create_fold(withdrawn_level_id: @squad)
+
+    created, retyped = event_store.read.stream(as_tenant { EventStreamNaming.org_structure_stream }).backward.limit(2).to_a.reverse
+    assert_equal [ fold, @payments, @group, (@today + 2).iso8601 ], created.data.values_at(:unit_id, :parent_id, :level_id, :effective_on)
+    assert_equal [ fold, @group, @squad, (@today + 3).iso8601, created.event_id ],
+                 retyped.data.values_at(:unit_id, :previous_level_id, :level_id, :effective_on, :created_id)
+  end
+
+  should "start on the withdrawn side for a creation dated while the structure stood withdrawn, and type it back when declared again" do
+    as_tenant { @admin.declare_structure(@payments, levels: groups_and_streams, conversion: { @squad => @group }, effective_on: @today + 5) }
+
+    fold = create_fold(on: @today + 4, withdrawn_level_id: @squad)
+
+    assert_equal [ @squad, @group ], [ kind_on(fold, @today + 4), kind_on(fold, @today + 5) ]
+    assert_equal @payments, structure.structure_in_force(fold)
+    assert_empty structure.misplaced_units
+  end
+
+  should "refuse a type the side's rules don't hold" do
+    error = assert_raises(RuntimeError) { create_fold(level_id: @squad, withdrawn_level_id: @squad) }
+    assert_equal "Squad isn't a unit type of Payments's structure", error.message
+
+    error = assert_raises(RuntimeError) { create_fold(withdrawn_level_id: @stream) }
+    assert_equal "Stream isn't a unit type of the organisation's structure", error.message
+  end
+
+  should "refuse a withdrawn type that can't sit beneath the parent" do
+    error = assert_raises(RuntimeError) { create_fold(withdrawn_level_id: @tribe) }
+
+    assert_equal "These units wouldn't fit the organisation's structure on #{@today + 3}: Fold (Tribe under Tribe)", error.message
+  end
+
+  should "keep the refusal of a creation with no withdrawn type" do
+    error = assert_raises(RuntimeError) { create_fold(level_id: @squad) }
+
+    assert_equal "Payments's structure was withdrawn on #{@today + 3}, so date the change then or later", error.message
+  end
+
+  should "refuse a withdrawn type for a creation that stays in one set of rules" do
+    error = assert_raises(RuntimeError) { create_fold(level_id: @squad, on: @today + 3, withdrawn_level_id: @squad) }
+
+    assert_equal "Fold stays in one set of rules, so the creation takes no withdrawn type", error.message
+  end
+
+  should "refuse a span whose declared days had other rules, naming the day to date it from" do
+    other = [ { level_id: SecureRandom.uuid_v7, name: "Guild", parent_level_ids: [], top: true } ]
+    as_tenant { @admin.declare_structure(@payments, levels: other, conversion: { @squad => other.first[:level_id] }, effective_on: @today + 5) }
+
+    error = assert_raises(RuntimeError) { create_fold(withdrawn_level_id: @squad) }
+    assert_equal "Payments's structure had other rules from #{@today + 5}, so date the creation then or later", error.message
+  end
+
   private
+
+  def create_fold(level_id: @group, on: @today + 2, handler: @admin, **options)
+    unit_id = SecureRandom.uuid_v7
+    as_tenant { handler.create_unit(unit_id, "Fold", level_id:, parent_id: @payments, effective_on: on, **options) }
+    unit_id
+  end
+
+  def parent_on(unit_id, day) = structure.send(:parent_on, unit_id, day.iso8601)
+
+  def kind_on(unit_id, day) = structure.send(:kind_on, unit_id, day.iso8601)
+
+  def event_store = Rails.configuration.event_store
+
+  def structure = as_tenant { OrgGraph::Repository.new.load_structure }
 
   def groups_and_streams
     [ { level_id: @group, name: "Group", parent_level_ids: [], top: true },
