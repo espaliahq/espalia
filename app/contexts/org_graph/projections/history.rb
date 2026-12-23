@@ -296,7 +296,7 @@ class OrgGraph::Projections::History
   # A retirement on its unit's first day that changes back the creation withdraws all the creation wrote,
   # as if the unit had never been; withdrawing that retirement learns the creation again.
   def unit_retired
-    return UNIT_CREATION_FACTS.each { |fact| revise(UNIT, @data[:unit_id], fact) { nil } } if withdrawn_creation
+    return UNIT_CREATION_FACTS.each { |fact| revise(UNIT, @data[:unit_id], fact, &:clear) } if withdrawn_creation
 
     unit_fact("status", effective_on + 1, { status: "retired", **@data.slice(:succession_id, :successor_ids) })
   end

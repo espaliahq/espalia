@@ -156,6 +156,31 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert_empty basket_changes_around_start
   end
 
+  should "keep the returned unit's history, as neither its return nor its creation changes back again" do
+    create_basket
+    change_back_whole
+    change_back_whole(cause_of("UnitRetired"))
+
+    refusals = as_tenant do
+      change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+      [ change_back.group_refusal(cause_of("UnitReinstated")), change_back.group_refusal("plan-apply") ]
+    end
+
+    assert refusals.all?
+    assert_equal [ :unit_created ], basket_changes_around_start.map(&:kind)
+  end
+
+  should "show no change to a unit whose creation and same-day move are changed back on its day" do
+    core = create_unit("Core", @tribe)
+    request do |structure|
+      structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+      structure.move_unit(@basket, core, effective_on: @start)
+    end
+    change_back_whole
+
+    assert_empty basket_changes_around_start
+  end
+
   should "show the unit created again once its creation's change back is itself changed back" do
     create_basket
     change_back_whole
@@ -343,6 +368,8 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
   end
 
   private
+
+  def cause_of(event_type) = as_tenant { OrgUnitActivity.where(unit_id: @basket, event_type:).last.cause_id }
 
   def basket_changes_around_start
     as_tenant { OrgGraph::ChangesBetween.new(context: @admin_context, from: @start - 1, to: @start + 1).call.changes }
