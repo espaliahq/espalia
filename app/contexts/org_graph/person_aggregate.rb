@@ -275,7 +275,7 @@ class OrgGraph::PersonAggregate
     return if current && current.slice(:allocation, :role, :provider) == terms.merge(provider: provider) &&
               data[:effective_on] >= current[:changed_on]
 
-    ended_on = @membership_ends[unit_id]
+    ended_on = @membership_fold.after_change_back(changed_back_id, data[:effective_on]).ends[unit_id]
     if ended_on && data[:effective_on] < ended_on
       raise "A membership can't restart before the last one ended on #{ended_on}"
     end
@@ -300,8 +300,9 @@ class OrgGraph::PersonAggregate
     raise "Not a member of this unit" unless membership
 
     data = provenance(provider, effective_on)
-    if data[:effective_on] < membership[:changed_on]
-      raise "A membership can't end before its last change on #{membership[:changed_on]}"
+    left = @membership_fold.after_change_back(changed_back_id, data[:effective_on]).memberships[unit_id]
+    if left && data[:effective_on] < left[:changed_on]
+      raise "A membership can't end before its last change on #{left[:changed_on]}"
     end
 
     apply(OrgGraph::Events::MembershipEnded.new(data: data.merge(unit_id: unit_id,
