@@ -435,6 +435,23 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
     end
   end
 
+  context "a rejoin on the day the person's earlier period in the unit ended, with the retirement that day" do
+    setup do
+      as_tenant do
+        @people.end_membership(@grace.id, @billing, provider: "espalia", effective_on: "2026-07-10")
+        @people.set_membership(@grace.id, @billing, provider: "espalia", effective_on: "2026-07-10")
+        @people.end_membership(@grace.id, @billing, provider: "espalia", effective_on: "2026-07-20")
+        @structure.retire_unit(@billing, effective_on: "2026-07-10")
+      end
+    end
+
+    should "leave the later period ending on its own last day once the retirement is changed back" do
+      change_back_retirement
+
+      assert_equal "2026-07-20", last_end(@grace)
+    end
+  end
+
   private
 
   def assert_superseded_settled(cause_id, replaced)
@@ -479,6 +496,11 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
 
   def lifts(person) = person_events(person).grep(OrgGraph::Events::MembershipEndMoved).select { it.data[:changed_back_id] }
 
+  def last_end(person)
+    person_events(person).select { it.data[:unit_id] == @billing }
+                         .select { [ OrgGraph::Events::MembershipEnded, OrgGraph::Events::MembershipEndMoved ].include?(it.class) }
+                         .last&.data&.dig(:effective_on)
+  end
 
   def billing_end
     person_events(@ada).select { it.data[:unit_id] == @billing }

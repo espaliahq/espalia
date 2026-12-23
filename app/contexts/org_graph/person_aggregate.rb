@@ -920,7 +920,9 @@ class OrgGraph::PersonAggregate
   OrgGraph::MembershipFold::EVENTS.each do |type|
     on(type) do |event|
       held = @memberships[event.data[:unit_id]]
+      moved = moved_period(event)
       @membership_fold.apply(event)
+      note_cap(event, moved)
       note_leaving_end(event, held)
     end
   end
@@ -930,7 +932,6 @@ class OrgGraph::PersonAggregate
   # membership's last change if later. Any other change to that unit, or a
   # return, drops it, as the end is no longer the leaving's alone.
   def note_leaving_end(event, held)
-    note_cap(event)
     return if event.is_a?(OrgGraph::Events::MembershipEndMoved)
 
     event.data.values_at(:unit_id, :from_unit_id).compact.each { @leaving_ends.delete(it) }
@@ -943,11 +944,12 @@ class OrgGraph::PersonAggregate
   # The ends a retirement holds back, one per membership of the unit, which
   # the retirement's change back may lift. Any other move of that end drops
   # its cap; a later membership of the unit leaves it, and bounds its lift.
-  def note_cap(event)
+  def note_cap(event, moved)
     return unless event.is_a?(OrgGraph::Events::MembershipEndMoved)
 
     data = event.data
-    period = @periods.fetch(data[:unit_id], []).find { it[:last] == data[:effective_on].to_s }&.then { period_key(it) }
+    moved ||= @periods.fetch(data[:unit_id], []).find { it[:last] == data[:effective_on].to_s }
+    period = moved && period_key(moved)
     return unless period
 
     caps = (@caps[data[:unit_id]] ||= {})
@@ -957,6 +959,14 @@ class OrgGraph::PersonAggregate
     caps[period] = { capped_by_id: data[:capped_by_id], uncapped_on: data[:uncapped_on].to_s,
                     on: data[:effective_on].to_s, provider: data[:provider], cap_id: event.event_id }
     ((@capped[data[:unit_id]] ||= {})[period] ||= {})[data[:capped_by_id]] = event.event_id
+  end
+
+  # The period an end move names by its last day, found before the fold moves
+  # that day onto one another period may already end on.
+  def moved_period(event)
+    return unless event.is_a?(OrgGraph::Events::MembershipEndMoved) && event.data[:was_on].present?
+
+    @periods.fetch(event.data[:unit_id], []).find { it[:last] == event.data[:was_on].to_s }
   end
 
   def leaving_end?(event, held)
