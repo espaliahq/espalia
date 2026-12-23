@@ -40,6 +40,12 @@ class OrgGraph::PersonAggregate
     @returns = []
     @withdrawn_from = nil
     @started_on = nil
+    @start_provider = nil
+    @start_before_leaving = nil
+    @spell_start = nil
+    @starts_under_return = false
+    @facts_under_return = []
+    @return_id = nil
     @left_on = nil
     @left_on_before = nil
     @left_from = nil
@@ -180,14 +186,25 @@ class OrgGraph::PersonAggregate
   # @return [Boolean] whether the person's identifiers have been erased
   def forgotten? = @forgotten
 
-  # A person who had left is employed again.
+  # A person who had left is employed again. A return recorded while they are
+  # already back replaces the one before it, and settles the start date so
+  # History, which folds as though the replaced return was never written,
+  # reads the same start.
   #
   # @param provider [String] one of {PROVIDERS}
   # @param effective_on [Date, String] their return date
   # @param marker [Hash] who marked them as returned, as for {#leave}
-  # @raise [RuntimeError] unless the person has left or is employed
+  # @raise [RuntimeError] unless the person has left or is employed, or if a
+  #   later return would leave facts recorded under the one it replaces in a
+  #   time the person was away
   def return_to_work(provider:, effective_on:, **marker)
+    replacing = since_return?
+    refuse_stranding_facts!(normalize_date(effective_on, :effective_on)) if replacing
+    starts_under_return = @starts_under_return
+    replaced = @return_id
+
     move_status(OrgGraph::Events::PersonReturned, to: "employed", from: %w[left], provider:, effective_on:, **marker)
+    settle_start(provider, starts_under_return) if replacing && @return_id != replaced
   end
 
   # @param title [String, nil] the new title, or nil for none
@@ -713,6 +730,40 @@ class OrgGraph::PersonAggregate
 
   def marked(marked_by_id: nil, marked_by_user_id: nil) = { marked_by_id:, marked_by_user_id: }.compact
 
+  def since_return? = @employment_status == "employed" && @last_status_change&.first == OrgGraph::Events::PersonReturned
+
+  # A later return turns the days since the one it replaces back into an
+  # absence, which a fact recorded under that return can't sit in.
+  def refuse_stranding_facts!(returned_on)
+    return unless returned_on && returned_on > @returns.last.first
+
+    on, fact = @facts_under_return.select { |on, _| on >= @returns.last.first && on < returned_on }.min_by(&:first)
+    return unless fact
+
+    raise "Can't move the return to #{returned_on}: #{fact.match?(/\A[aeiou]/) ? "an" : "a"} #{fact} on #{on} was recorded under the return it replaces"
+  end
+
+  # History drops a start date recorded under a replaced return, so one is
+  # written again whenever one was, even if the aggregate already holds it.
+  # Writing it again keeps the provider that set it.
+  def settle_start(provider, starts_under_return)
+    started_on = settled_start
+    return if started_on.nil? || (started_on == @started_on && !starts_under_return)
+
+    provider = @start_provider if started_on == @started_on && @start_provider
+    apply(OrgGraph::Events::StartDateChanged.new(data: provenance(provider, started_on).merge(
+      started_on:, settles_return: @return_id
+    )))
+  end
+
+  def settled_start
+    return @start_before_leaving if cancels_leaving?
+
+    [ @spell_start, @returns.last.first ].min if @spell_start
+  end
+
+  def cancels_leaving? = return_followed && returned_on <= return_followed + 1
+
   def return_date(started_on)
     started_on = normalize_date(started_on, :started_on)
     started_on if started_on && @left_on && started_on > @left_on
@@ -832,6 +883,8 @@ class OrgGraph::PersonAggregate
     @started_on = event.data[:started_on]
     @left_on = event.data[:left_on]
     @left_from = "pending" if @employment_status == "left" && @left_on && @started_on && @left_on.to_date < @started_on.to_date
+    @start_before_leaving = @started_on if @employment_status == "left"
+    @start_provider = event.data[:provider] if @started_on
     @fact_points = {}
     hold_facts(event.data, FACT_KEYS, recording: true)
   end
@@ -847,8 +900,13 @@ class OrgGraph::PersonAggregate
       @left_on_before = (@left_on if @employment_status == "left") if event_class == OrgGraph::Events::PersonLeft
       @employment_status = status
       @last_status_change = [ event_class, event.data.values_at(:effective_on, :provider) ]
-      @started_on = event.data[:effective_on] if event_class == OrgGraph::Events::PersonJoined
+      if event_class == OrgGraph::Events::PersonJoined
+        @started_on = event.data[:effective_on]
+        @start_provider = event.data[:provider]
+      end
       if event_class == OrgGraph::Events::PersonLeft
+        @start_before_leaving = @started_on if @left_on_before.nil?
+        @spell_start = nil if @left_on_before.nil?
         @left_on = event.data[:effective_on]
         @leaving_ids << event.event_id
         # A leaving dated before a return, or the day before it, replaces that return.
@@ -860,6 +918,9 @@ class OrgGraph::PersonAggregate
         @returns.pop if replaces_return
         @returns << [ event.data[:effective_on], @left_on ]
         @withdrawn_from = nil
+        @return_id = event.event_id
+        @starts_under_return = false
+        @facts_under_return = []
       end
       @leaving_ends.clear if event_class == OrgGraph::Events::PersonReturned
     end
@@ -871,6 +932,7 @@ class OrgGraph::PersonAggregate
   ].each do |event_class|
     on event_class do |event|
       hold_facts(event.data, event.data.keys & FACT_KEYS)
+      note_fact_under_return(event)
     end
   end
 
@@ -880,6 +942,15 @@ class OrgGraph::PersonAggregate
 
   on OrgGraph::Events::StartDateChanged do |event|
     @started_on = event.data[:started_on]
+    @start_provider = event.data[:provider]
+    @starts_under_return = true if since_return?
+    next if event.data[:settles_return]
+
+    if since_return? && cancels_leaving?
+      @start_before_leaving = @started_on
+    else
+      @spell_start = @started_on
+    end
   end
 
   OrgGraph::MembershipFold::EVENTS.each do |type|
@@ -887,6 +958,7 @@ class OrgGraph::PersonAggregate
       held = @memberships[event.data[:unit_id]]
       from = @memberships[event.data[:from_unit_id]]
       @membership_fold.apply(event)
+      note_fact_under_return(event)
       note_closed_end(event, held, from)
       note_leaving_end(event, held)
     end
@@ -896,6 +968,12 @@ class OrgGraph::PersonAggregate
   # left, with no actor and no change-back, on the leaving date or the
   # membership's last change if later. Any other change to that unit, or a
   # return, drops it, as the end is no longer the leaving's alone.
+  def note_fact_under_return(event)
+    return unless since_return?
+
+    @facts_under_return << [ event.data[:effective_on], event.class.name.demodulize.underscore.humanize(capitalize: false) ]
+  end
+
   def note_leaving_end(event, held)
     note_cap(event)
     return if event.is_a?(OrgGraph::Events::MembershipEndMoved)

@@ -77,6 +77,22 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
     end
   end
 
+  def change_start(person, started_on, today:)
+    as_tenant { OrgGraph::Repository.new.with_person(person.id) { it.change_start_date(started_on, **ESPALIA, today:) } }
+  end
+
+  def started_on(person) = as_tenant { OrgGraph::Repository.new.load_person(person.id).started_on.iso8601 }
+
+  def start_after_return(returned_on, started_on, corrected_to)
+    record(@ada, started_on: "2025-06-01")
+    as_tenant do
+      @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+      @handler.return_to_work(@ada.id, **ESPALIA, effective_on: returned_on)
+    end
+    change_start(@ada, started_on, today: returned_on)
+    as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: corrected_to) }
+  end
+
   def assert_employed_throughout(person)
     assert_equal [ "employed" ], statuses(person).map(&:last).uniq
     assert_nil statuses(person).last[1]
@@ -434,22 +450,6 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
                      [ "2026-06-01", "2026-06-10", "employed" ], [ "2026-06-10", nil, "employed" ] ], statuses(@ada)
     end
 
-    should "let a start date recorded under a replaced return leave the return that replaced it in place" do
-      record(@ada, started_on: "2025-06-01")
-      as_tenant do
-        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
-        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
-        OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date("2026-05-25", **ESPALIA, today: "2026-06-01") }
-      end
-      assert_equal "2026-05-25", statuses(@ada).last.first, "the start date moves the first return"
-
-      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-10") }
-
-      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-06-10", "left" ],
-                     [ "2026-06-10", nil, "employed" ] ], statuses(@ada)
-      assert_folds_as_projected(@ada)
-    end
-
     should "never bring back a replaced return when a leaving drops the return that replaced it, in either order" do
       standing = {}
       [ %w[2026-08-01 2026-09-01], %w[2026-09-01 2026-08-01] ].each do |first, second|
@@ -469,6 +469,135 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       end
 
       assert_equal({ "2026-09-01" => nil, "2026-08-01" => Date.new(2026, 8, 1) }, standing)
+    end
+  end
+
+  context "a corrected return" do
+    should "keep the first spell's start when it cancels a leaving that a start date followed" do
+      start_after_return("2026-05-20", "2026-05-15", "2026-05-01")
+
+      assert_employed_throughout(@ada)
+      assert_equal "2025-06-01", statuses(@ada).first.first
+      assert_equal "2025-06-01", started_on(@ada)
+    end
+
+    should "keep the first spell's start when it cancels a leaving held by the record" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-05-01", employment_status: "left",
+                                        started_on: "2025-06-01", left_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+      end
+      change_start(@ada, "2026-05-25", today: "2026-06-01")
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-04-15") }
+
+      assert_employed_throughout(@ada)
+      assert_equal "2025-06-01", statuses(@ada).first.first
+      assert_equal "2025-06-01", started_on(@ada)
+    end
+
+    should "accept a leaving after the first spell's start once the leaving it cancelled is gone" do
+      start_after_return("2026-06-01", "2026-05-25", "2026-04-15")
+
+      assert_employed_throughout(@ada)
+      assert_equal "2025-06-01", started_on(@ada)
+      as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-05-10") }
+      assert_equal [ "2026-05-11", nil, "left" ], statuses(@ada).last
+      assert_equal [ "employed" ], statuses(@ada)[...-1].map(&:last).uniq
+      assert_folds_as_projected(@ada)
+    end
+
+    should "keep a start date corrected under a return that cancelled the leaving" do
+      start_after_return("2026-04-15", "2025-05-01", "2026-04-20")
+
+      assert_employed_throughout(@ada)
+      assert_equal "2025-05-01", statuses(@ada).first.first
+      assert_equal "2025-05-01", started_on(@ada)
+    end
+
+    should "keep the start of the new spell when a later return replaces the one it moved" do
+      start_after_return("2026-06-01", "2026-05-25", "2026-06-10")
+
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-05-25", "left" ],
+                     [ "2026-05-25", nil, "employed" ] ], statuses(@ada)
+      assert_equal "2026-05-25", started_on(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
+    should "start the new spell on an earlier return than the start date it moved" do
+      start_after_return("2026-06-01", "2026-05-25", "2026-05-20")
+
+      assert_equal [ "2026-05-20", nil, "employed" ], statuses(@ada).last
+      assert_equal "2026-05-20", started_on(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
+    should "settle the start again for a third return in a row" do
+      start_after_return("2026-06-01", "2026-05-25", "2026-06-10")
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-05") }
+
+      assert_equal [ "2026-05-25", nil, "employed" ], statuses(@ada).last
+      assert_equal "2026-05-25", started_on(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
+    should "keep the provider that set the start when it writes the same start again" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+        OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date("2026-05-25", provider: "hibob", today: "2026-06-01") }
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-10")
+      end
+
+      settled = as_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id))
+                                                         .of_type(OrgGraph::Events::StartDateChanged).to_a.last }
+      assert_equal "hibob", settled.data[:provider]
+      assert_equal "hibob", as_tenant { OrgFactPeriod.where(subject_id: @ada.id, fact: "employment_status", superseded_at: nil)
+                                                       .order(:effective_from).last.provider }
+    end
+
+    should "show a written-again start nowhere but History" do
+      [ OrgGraph::Projections::FactAges, OrgGraph::Projections::UnitActivity, OrgGraph::Projections::PeopleColumns,
+        OrgGraph::Projections::Members, OrgGraph::Projections::Leavers ].each do |projection|
+        assert_not_includes projection.handled_events, OrgGraph::Events::StartDateChanged, projection.name
+      end
+    end
+
+    should "write no start date when no start was recorded under the return it replaces" do
+      returns_after_leaving("2026-06-01", "2026-06-10")
+
+      assert_equal 0, as_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id))
+                                                                     .of_type(OrgGraph::Events::StartDateChanged).count }
+      assert_equal "2025-06-01", started_on(@ada)
+    end
+
+    should "refuse a later return that would leave a membership set under the return it replaces in an absence" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-02-01", employment_status: "left")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-02")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-02", allocation: 0.5)
+        @handler.set_membership(@ada.id, @platform, **ESPALIA, effective_on: "2026-02-05", allocation: 0.5)
+      end
+      held = statuses(@ada)
+
+      error = assert_raises(RuntimeError) { as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-01") } }
+
+      assert_equal "Can't move the return to 2026-03-01: a membership set on 2026-02-02 was recorded under the return it replaces",
+                   error.message
+      assert_equal held, statuses(@ada)
+      assert_equal "2026-02-02", returned_on(@ada).iso8601
+    end
+
+    should "accept a later return when every fact under the return it replaces stays in employment" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-02-01", employment_status: "left")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-02")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-03-05", allocation: 0.5)
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-01")
+      end
+
+      assert_equal "2026-03-01", returned_on(@ada).iso8601
+      assert_folds_as_projected(@ada)
     end
   end
 

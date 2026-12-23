@@ -790,7 +790,11 @@ it is ignored; only a marking may be dated the day before it. A hire who left be
 Once an HRIS adopts their row and holds the fact, its sync overrules the marked status. It
 doesn't date that leaving before a standing return: the leaving takes the sync's day.
 
-A return recorded while the person is already back replaces the one before it. History then reads as if the earlier return was never recorded, so a start date that arrived under it doesn't move the new return. A return holds the person employed on every day from its date, so it also erases any leaving, or pending record, dated after it.
+A return recorded while the person is already back replaces the one before it. History then reads as if the earlier return was never recorded. A return holds the person employed on every day from its date, so it also erases any leaving, or pending record, dated after it.
+
+The person aggregate settles the start date in the same command, so History and the aggregate agree on it. A return dated by the day after the leaving cancels that leaving, and the start goes back to the one in force when the person left, with any correction made since. A later return keeps the start date recorded since the leaving, or its own date if that is earlier. The settle is a `StartDateChanged` marked `settles_return`, and it keeps the provider that set the date. It is written whenever a start date was recorded under the return it replaces, even when the date doesn't change, since History dropped that start along with the return. A stream recorded before this keeps its earlier reading until its next corrected return.
+
+A return dated later than the one it replaces is refused when a membership or fact was recorded under that return, dated on or after it and before the new one. Those days would become an absence, and the facts can't sit in it. The refusal names the earliest such fact and writes nothing. If change back ever learns to undo a return, it must undo the settle with it.
 
 The first sync after this ships writes `PersonRecorded` for everyone. Nothing earlier can
 be reconstructed.
