@@ -82,6 +82,8 @@ class ProjectionVersionHoldInvariantTest < ActiveSupport::TestCase
     end
 
     busy.each { @other.exec("SELECT pg_advisory_unlock(#{it})") }
+    written = @other.exec_params("SELECT count(*) FROM hold_invariant_writes WHERE shape = $1", [ shape.to_s ]).getvalue(0, 0)
+    assert_equal "1", written, "#{shape}: the caller's write was lost"
     assert free?(OUTER), "#{shape}: the outer lock outlived its hold"
     assert free?(INNER), "#{shape}: the inner lock outlived its hold"
   end

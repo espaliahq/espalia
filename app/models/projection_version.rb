@@ -386,10 +386,13 @@ class ProjectionVersion < ApplicationRecord
   # Holds whose connection went back to the pool mid-hold run nothing on it,
   # as another thread may be using it. Still idle in the pool once the last
   # of them ends, it comes out and closes, so no thread takes it with their
-  # locks. Taken, it is marked, and its next checkin closes it.
+  # locks. Taken, it is marked, and its next checkin closes it. A
+  # transaction still open on it waits to end first, as closing would roll
+  # back work its caller will go on to commit.
   def self.leave_to_next_checkin(adapter)
     marked = session_locks(adapter).change { it.doomed ||= it.held.positive? }
     return unless marked
+    return close_when_transaction_ends(adapter) if adapter.transaction_open?
 
     pool = adapter.pool
     idle = pool.synchronize do
@@ -407,6 +410,13 @@ class ProjectionVersion < ApplicationRecord
     end
   end
   private_class_method :leave_to_next_checkin
+
+  def self.close_when_transaction_ends(adapter)
+    transaction = outermost_joinable_transaction(adapter) || adapter.current_transaction
+    transaction.after_commit { leave_to_next_checkin(adapter) }
+    transaction.after_rollback { leave_to_next_checkin(adapter) }
+  end
+  private_class_method :close_when_transaction_ends
 
   # Takes session-level advisory locks, counting each one taken on the
   # connection. Every session-level lock the app takes goes through here, so
