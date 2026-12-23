@@ -269,12 +269,19 @@ class ProjectionVersion < ApplicationRecord
   end
   private_class_method :in_real_transaction?
 
+  # A savepoint's callbacks run as it ends, inside the transaction around it,
+  # and an unlock there frees the lock while that transaction can still write.
+  def self.outermost_joinable_transaction(adapter)
+    adapter.transaction_manager.instance_variable_get(:@stack).drop_while { !it.joinable? }.first
+  end
+  private_class_method :outermost_joinable_transaction
+
   # Under a test's own transaction, or none, the locks go when the outermost
   # transaction a write can join ends, or at once.
   def self.release_when_transaction_ends(keys, adapter: nil)
     adapter ||= connection
-    transaction = adapter.current_transaction
-    return release_session_locks(keys, adapter:) unless transaction.joinable?
+    transaction = outermost_joinable_transaction(adapter)
+    return release_session_locks(keys, adapter:) unless transaction
 
     transaction.after_commit { release_session_locks(keys, adapter:) }
     transaction.after_rollback { release_session_locks(keys, adapter:) }
@@ -450,8 +457,8 @@ class ProjectionVersion < ApplicationRecord
   # that unlock failure is reported once and nothing more is tried.
   def self.retry_or_give_up(error, remaining, shared:, again:, adapter:)
     adapter ||= connection
-    if again && adapter.transaction_open?
-      transaction = adapter.current_transaction
+    transaction = (outermost_joinable_transaction(adapter) || adapter.current_transaction) if again && adapter.transaction_open?
+    if transaction
       transaction.after_commit { release_session_locks(remaining, shared:, again: false, adapter:) }
       transaction.after_rollback { release_session_locks(remaining, shared:, again: false, adapter:) }
     else

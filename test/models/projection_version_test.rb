@@ -518,7 +518,7 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       end
     end
 
-    should "let go as the connection goes back to the pool when the retry fails and an earlier commit callback skips the settle" do
+    should "leave the retry to the transaction around the savepoints, and let go at checkin when an earlier commit callback skips it" do
       reports = capture_error_reports(ActiveRecord::StatementInvalid) do
         failing_unlocks(Float::INFINITY) do
           assert_raises(RuntimeError) do
@@ -533,14 +533,14 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
               end
 
               locks = ProjectionVersion.send(:session_locks, @connection)
-              assert_equal [ true, 0 ], [ locks.doomed, locks.held ], "the retry did not fail through to giving up"
+              assert_equal [ false, 1 ], [ locks.doomed, locks.held ], "the retry ran as a savepoint rolled back, inside the transaction around it"
             end
           end
         end
       end
 
-      assert_equal 1, reports.size
-      assert held?(@key), "the settle ran despite the earlier callback"
+      assert_empty reports, "a failed unlock gave up before the transaction around the savepoints ended"
+      assert held?(@key), "the retry ran despite the earlier callback"
       ActiveRecord::Base.connection_pool.release_connection
 
       assert free?, "the lock outlived its connection's checkin"
@@ -628,6 +628,50 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
     end
   ensure
     other&.close
+  end
+
+  context "when a savepoint around a hold rolls back" do
+    setup do
+      config = ActiveRecord::Base.connection_db_config.configuration_hash
+      @other = PG.connect({ dbname: config[:database], user: config[:username], password: config[:password],
+                            host: config[:host], port: config[:port] }.compact)
+      @key = ProjectionVersion.lock_key("some/projection")
+    end
+
+    teardown { @other&.close }
+
+    should "keep the rebuild guard until the transaction around the savepoint ends" do
+      ActiveRecord::Base.transaction(joinable: false) do
+        ActiveRecord::Base.transaction do
+          ActiveRecord::Base.transaction(requires_new: true) do
+            ProjectionVersion.unless_rebuilding("some/projection") { }
+            raise ActiveRecord::Rollback
+          end
+
+          assert_equal "f", @other.exec("SELECT pg_try_advisory_lock(#{@key})").getvalue(0, 0),
+                       "the guard went as the savepoint rolled back, while the transaction around it could still write"
+        end
+      end
+
+      assert_equal "t", @other.exec("SELECT pg_try_advisory_lock(#{@key})").getvalue(0, 0)
+      @other.exec("SELECT pg_advisory_unlock(#{@key})")
+    end
+
+    # Why the guard inside a real transaction needs no release of its own.
+    should "free a transaction-level lock taken inside it" do
+      connection = ActiveRecord::Base.connection
+      held = -> { connection.select_value("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = #{@key & 0xffffffff} AND pid = pg_backend_pid()") }
+
+      ActiveRecord::Base.transaction do
+        ActiveRecord::Base.transaction(requires_new: true) do
+          connection.execute("SELECT pg_advisory_xact_lock_shared(#{@key})")
+          assert_equal 1, connection.uncached { held.call }
+          raise ActiveRecord::Rollback
+        end
+
+        assert_equal 0, connection.uncached { held.call }
+      end
+    end
   end
 
   context "when a hold's connection goes back to the pool" do
