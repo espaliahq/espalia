@@ -527,9 +527,9 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     end
 
     should "void it, and drop the hold it answers, when recording a response that holds nobody fails" do
-      HrisSyncIssue.stub(:record_leavings_held, ->(**) { raise ActiveRecord::StatementInvalid, "lost" }) do
+      HrisSyncIssue.stub(:record_leavings_held, ->(**) { HrisSyncIssue.connection.execute("SELECT 1/0") }) do
         error = assert_raises(ActiveRecord::StatementInvalid) { absent([]) }
-        assert_equal "lost", error.message
+        assert_match "division by zero", error.message
       end
 
       @confirmation.reload
