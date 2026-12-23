@@ -381,7 +381,7 @@ class OrgGraph::Forgetting
 
         logins = lock_logins(person)
         scrub_notifications(person.id, person.name)
-        drop_notifications_to(person)
+        drop_notifications_to(logins)
         scrub_exchange_ledger(person.email)
         scrub_reports_raw_data(person.external_id)
         AuditMetadata.wrap_event_store do
@@ -481,14 +481,11 @@ class OrgGraph::Forgetting
     raise LastAdmin
   end
 
-  # Their own inbox in this tenant, and that of each login with no person that
-  # carries their address or is tied to them, read before the address is
-  # erased. A login still a member elsewhere keeps working, so notifications
-  # would otherwise tie it to the former member.
-  def drop_notifications_to(person)
-    user_ids = TenantUser.where(person_id: person.id).where.not(user_id: nil).pluck(:user_id) +
-               personless.carrying(person.email, tied_to: person.id).pluck(:user_id)
-    Noticed::Notification.where(recipient_type: "User", recipient_id: user_ids)
+  # This tenant's inbox of every login {#lock_logins} locked, read before the
+  # address is erased. A login still a member elsewhere keeps working, so
+  # notifications would otherwise tie it to the former member.
+  def drop_notifications_to(logins)
+    Noticed::Notification.where(recipient_type: "User", recipient_id: logins.map(&:id))
       .where(event_id: tenant_events.select(:id)).delete_all
   end
 
