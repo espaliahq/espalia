@@ -60,6 +60,7 @@
       "Bash(npx -y @politburo/cli@0.8.0 send *)"
     ],
     "ask": [
+      "Bash(gh pr comment *-* --body *)",
       "Bash(gh pr comment --edit-last*)",
       "Bash(gh pr comment * --edit-last*)",
       "Bash(gh pr comment --delete-last*)",
