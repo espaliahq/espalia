@@ -183,8 +183,8 @@ class Hris::BaseAdapter
 
   # An empty response never applies a confirmation, so it voids any pending
   # one in the transaction that records the hold. If the record fails, the
-  # void still commits, and so the hold it answered can't be confirmed again,
-  # that hold goes with it; the sync then fails with the record's error.
+  # void still commits and the hold it answered is cleared; the sync then
+  # fails with the record's error.
   def record_empty_response
     employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil).count
     return HrisSyncIssue.clear_leavings_held if employed.zero? || !writes_leavings?
