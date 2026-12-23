@@ -191,6 +191,8 @@ class OrgGraph::StructureCommandHandler
   # @see OrgGraph::StructureAggregate#create_unit
   def create_unit(unit_id, name, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
+    return create_held_across(unit_id, name, plan, options) if options[:withdrawn_level_id]
+
     authorize_new_unit!(options[:parent_id])
     with_structure_checked(plan, -> { authorize_new_unit!(options[:parent_id]) }) { |structure| structure.create_unit(unit_id, name, **attributed(options, :created_by_id)) }
   end
@@ -338,6 +340,21 @@ class OrgGraph::StructureCommandHandler
                                *(options[:withdrawn_conversion] ? structure.structures_held_across(unit_id, parent_id, options[:effective_on]) : []))
       end
       unless_kinds_rebuilding { structure.move_unit(unit_id, parent_id, **attributed(options, :moved_by_id)) }
+    end
+  end
+
+  # Checked before the lock and again under it, from the structures the
+  # held-across reading finds each time.
+  def create_held_across(unit_id, name, plan, options)
+    parent_id, on = options.values_at(:parent_id, :effective_on)
+    authorize_new_unit!(parent_id)
+    authorize_create_across!(*@repository.load_structure.structures_held_beneath(parent_id, on))
+    with_structure(plan, grouped: true) do |structure|
+      with_actor_reread do
+        authorize_new_unit!(parent_id)
+        authorize_create_across!(*structure.structures_held_beneath(parent_id, on))
+      end
+      unless_kinds_rebuilding { structure.create_unit(unit_id, name, **attributed(options, :created_by_id)) }
     end
   end
 

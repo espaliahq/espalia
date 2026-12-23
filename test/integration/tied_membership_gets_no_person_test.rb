@@ -29,11 +29,21 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
     assert_not @moved.admitted_to?(@tenant)
   end
 
-  should "still give a membership tied to someone admitted a person" do
+  should "link a membership tied to someone admitted to them, once its login's address finds them" do
+    ActsAsTenant.with_tenant(@tenant) { @leaver.update_columns(status: "active", email: @moved.email) }
+
+    assert_equal @leaver, @tied.ensure_person!
+    assert_equal @leaver.id, @tied.reload.person_id
+  end
+
+  should "give a membership tied to someone admitted no person while its login's address finds no one else" do
     ActsAsTenant.with_tenant(@tenant) { @leaver.update_columns(status: "active") }
 
-    assert @tied.ensure_person!
-    assert @tied.reload.person_id
+    assert_no_difference -> { Person.unscoped.count } do
+      assert_nil @tied.ensure_person!
+    end
+    assert_nil @tied.reload.person_id
+    assert @moved.admitted_to?(@tenant)
   end
 
   should "return the person a link gave it since the row was loaded, rather than refuse it" do
@@ -79,6 +89,7 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
       patch tenant_user_path(@tied), params: { tenant_user: { role: "admin" } }
 
       assert_redirected_to tenant_users_path
+      assert_equal TenantUser::NO_ONE_HERE, flash[:alert]
       assert @tied.reload.member?
       assert_nil @tied.person_id
     end
@@ -91,6 +102,42 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
       assert_redirected_to tenant_users_path
 
       assert_nil @tied.reload.person_id
+    end
+
+    context "for a membership tied to someone still here" do
+      setup { ActsAsTenant.with_tenant(@tenant) { @leaver.update_columns(status: "active") } }
+
+      should "show its page with its role and no framework data, linking nothing" do
+        get tenant_user_path(@tied)
+
+        assert_response :success
+        assert_select "h1, h2", text: TenantUser.derive_person_name(@moved.email)
+        assert_includes response.body, @moved.email
+        assert_includes response.body, "Promote to admin"
+        assert_includes response.body, ERB::Util.html_escape(TenantUser::NO_PERSON_YET)
+        assert_not_includes response.body, "Add a framework collaborator role"
+        assert_nil @tied.reload.person_id
+      end
+
+      should "change its role, and take an admin role back" do
+        patch tenant_user_path(@tied), params: { tenant_user: { role: "admin" } }
+        assert_redirected_to tenant_user_path(@tied)
+        assert @tied.reload.admin?
+
+        patch tenant_user_path(@tied), params: { tenant_user: { role: "member" } }
+        assert @tied.reload.member?
+        assert_nil @tied.person_id
+      end
+
+      should "refuse adding or removing a collaborator role, saying the same" do
+        post tenant_user_collaborators_path(@tied), params: { collaborator: { framework_id: SecureRandom.uuid_v7, role: "editor" } }
+        assert_equal TenantUser::NO_PERSON_YET, flash[:alert]
+
+        delete tenant_user_collaborator_path(@tied, "#{SecureRandom.uuid_v7}:editor::")
+        assert_equal TenantUser::NO_PERSON_YET, flash[:alert]
+
+        assert_nil @tied.reload.person_id
+      end
     end
   end
 

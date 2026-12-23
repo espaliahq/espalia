@@ -12,7 +12,9 @@
 #
 # Authorization is re-checked here as the requester (their TenantUser rebuilds
 # the same {AuthorizationContext} the web uses), so a publish right revoked
-# between request and run is refused rather than honoured.
+# between request and run is refused rather than honoured. A requester the
+# tenant no longer admits ({TenantUser.admitted}) has no right left: one who
+# has left, or one whose membership is refused for its tie, publishes nothing.
 #
 # The record's lifecycle is the invariant: every exit — success, a domain
 # refusal, an authorization refusal, or an unexpected error — stamps
@@ -100,6 +102,8 @@ class Frameworks::PublishVersionJob < ApplicationJob
   def retrying = @retrying == true
 
   def publish(framework, requester)
+    raise Pundit::NotAuthorizedError, "the requester is no longer admitted" unless TenantUser.admitted.exists?(id: requester.id)
+
     context = AuthorizationContext.new(user: requester.user, tenant_user: requester, person: requester.person)
     Pundit.authorize(context, framework, :publish?)
 
@@ -111,12 +115,11 @@ class Frameworks::PublishVersionJob < ApplicationJob
   end
 
   # A notification failure must not mask the outcome already recorded. A
-  # requester who has left hears nothing, as {Person#ensure_user!} has it. The
-  # membership and its person are read afresh, as either may have changed
-  # while the publish ran.
+  # requester the tenant no longer admits hears nothing. Admission is read
+  # afresh, as the membership, its person or its tie may have changed while
+  # the publish ran.
   def notify(publication, framework, requester)
-    person = requester.reload.person
-    return unless person.nil? || person.admitted?
+    return unless TenantUser.admitted.exists?(id: requester.id)
 
     FrameworkPublishedNotifier.with(
       tenant_id: publication.tenant_id,
