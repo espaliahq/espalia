@@ -1775,6 +1775,23 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       end
     end
 
+    should "keep the held leavings when a sync under the brake cannot record someone the Org Graph has no record of" do
+      build_adapter(@staff.first(4)).sync_people
+      unrecorded = ActsAsTenant.with_tenant(@tenant) do
+        create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-unrecorded", status: "active")
+      end
+      adapter = build_adapter(@staff)
+      adapter.define_singleton_method(:record_as_left) { |*| raise "refused" }
+
+      result = adapter.sync_people
+
+      assert_equal [ unrecorded.id ], result[:errors].pluck(:person_id)
+      ActsAsTenant.with_tenant(@tenant) do
+        assert HrisSyncIssue.leavings_held, "the leaving it couldn't write stays held"
+        assert_equal "active", unrecorded.reload.status
+      end
+    end
+
     should "clear the held leavings when a sync under the brake misses someone who had already left" do
       build_adapter(@staff.first(9)).sync_people
       build_adapter(@staff.first(3)).sync_people

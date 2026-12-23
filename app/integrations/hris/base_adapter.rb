@@ -286,7 +286,7 @@ class Hris::BaseAdapter
   # @yieldreturn [Integer] the events the block wrote
   # @return [Integer] the events written, or 0 when the confirmation no longer stands
   def write_confirmed_leaving(person_id)
-    return yield.tap { @leavings_to_write&.last&.delete(person_id) } unless confirmed_leaving?(person_id)
+    return yield.tap { leaving_written(person_id) } unless confirmed_leaving?(person_id)
     return 0 if @confirmation_withdrawn
 
     Person.transaction(requires_new: true) do
@@ -305,6 +305,17 @@ class Hris::BaseAdapter
       written
     end
   end
+
+  # Takes a person off the leavings a run under the brake still has to write,
+  # once the Org Graph holds them as left. A pass that writes nothing for them,
+  # as Pass 2c does for someone it never recorded, leaves them on.
+  def leaving_written(person_id)
+    return unless @leavings_to_write&.last&.include?(person_id)
+
+    @leavings_to_write.last.delete(person_id) if left_in_org_graph?(person_id)
+  end
+
+  def left_in_org_graph?(person_id) = OrgGraph::Repository.new.load_person(person_id).left?
 
   # Whether the run let this person's leaving through, and so writes it under {#write_confirmed_leaving}.
   def confirmed_leaving?(person_id)

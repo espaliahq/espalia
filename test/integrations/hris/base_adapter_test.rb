@@ -49,7 +49,9 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       _, _, let_through = @adapter.instance_variable_get(:@confirmed_leavings)
       _, under_brake = @adapter.instance_variable_get(:@leavings_to_write)
       @adapter.stub(:left_in_this_run?, true) do
-        [ *let_through&.values&.flatten, *under_brake ].each { |id| @adapter.send(:write_confirmed_leaving, id) { 1 } }
+        @adapter.stub(:left_in_org_graph?, true) do
+          [ *let_through&.values&.flatten, *under_brake ].each { |id| @adapter.send(:write_confirmed_leaving, id) { 1 } }
+        end
       end
       @adapter.send(:apply_confirmed_leavings, @result)
     end
