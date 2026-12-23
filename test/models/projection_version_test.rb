@@ -730,7 +730,11 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       thread.raise(Interrupt)
       thread.join
 
-      assert_not connection.in_use?, "the release the hold held back was lost"
+      locks = ProjectionVersion.send(:session_locks, connection)
+      assert_not connection.in_use?,
+                 "the release the hold held back was lost: owner #{connection.owner.inspect} " \
+                 "(the hold's thread #{thread.inspect}), release_waiting #{locks.release_waiting}, " \
+                 "running #{locks.running}, transaction open #{connection.transaction_open?}"
     ensure
       ProjectionVersion.send(:session_locks, connection).mutex = Mutex.new if connection
     end
