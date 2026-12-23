@@ -15,6 +15,17 @@ module OrgGraph::Withdrawal
   # @yieldparam id [String] an event id
   # @yieldreturn [String, nil] the id of the change that event reverses
   # @return [Boolean]
+  def self.traced?(event_id, to:)
+    seen = []
+    while event_id && seen.exclude?(event_id)
+      return true if event_id == to
+
+      seen << event_id
+      event_id = yield(event_id)
+    end
+    false
+  end
+
   # Which changes stand withdrawn. Each change back on its change's own day withdraws the changes traced to that
   # change so far, itself included; newest first, a withdrawal counts unless a later one that counts withdrew it.
   #
@@ -29,16 +40,5 @@ module OrgGraph::Withdrawal
       [ id, log.first(index + 1).map(&:first).select { |other| traced?(other, to: changed_back_id) { reverses.dig(it, 1) } } - keep ]
     end
     withdrawals.reverse.each_with_object(Set.new) { |(id, traced), withdrawn| withdrawn.merge(traced) unless withdrawn.include?(id) }
-  end
-
-  def self.traced?(event_id, to:)
-    seen = []
-    while event_id && seen.exclude?(event_id)
-      return true if event_id == to
-
-      seen << event_id
-      event_id = yield(event_id)
-    end
-    false
   end
 end

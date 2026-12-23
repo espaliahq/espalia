@@ -71,6 +71,18 @@ class OrgGraph::StructureWithdrawalTest < ActiveSupport::TestCase
     assert_equal live, snapshot_read_models(OrgGraph::Projections::Structure, @tenant)
   end
 
+  def assert_rebuilds_twice_on_one_instance
+    live = snapshot_read_models(OrgGraph::Projections::Structure, @tenant)
+    projection = OrgGraph::Projections::Structure.new
+    OrgGraph::Projections::Structure.stub(:new, -> { projection }) do
+      2.times do
+        OrgGraph::Projections::Structure.reset!(tenant: @tenant)
+        Projections::Replayer.replay(projection_class: OrgGraph::Projections::Structure, tenant: @tenant)
+        assert_equal live, snapshot_read_models(OrgGraph::Projections::Structure, @tenant)
+      end
+    end
+  end
+
   # Makes the change on 2 March, changes it back on 8 March and restores it on 10 March, then changes it back on its
   # own day.
   def withdraw(changed, was)
@@ -122,6 +134,7 @@ class OrgGraph::StructureWithdrawalTest < ActiveSupport::TestCase
       assert_equal before, reads(aggregate)
       assert_equal before, reads(aggregate(fresh: true))
       assert_rebuilds
+      assert_rebuilds_twice_on_one_instance
       directly { it.withdraw_structure(@core, conversion: {}, effective_on: "2026-03-03") }
     end
   end

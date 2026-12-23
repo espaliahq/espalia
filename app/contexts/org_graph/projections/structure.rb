@@ -178,9 +178,13 @@ class OrgGraph::Projections::Structure
     units.each { refold_unit(it, events.reject { withdrawn.include?(it.event_id) }) }
   end
 
-  # A rebuild hands one instance every event in order, so it keeps what it has seen rather than read the stream again.
+  # A rebuild hands one instance every event in order, so it keeps what it has seen, once each, rather than read the
+  # stream again.
   def folded_events_through(event)
-    return @folded.fetch(ActsAsTenant.current_tenant.id) if Projections::Replayer.replay_mode?
+    if Projections::Replayer.replay_mode?
+      seen = @folded.fetch(ActsAsTenant.current_tenant.id)
+      return seen.values.first(seen.keys.index(event.event_id) + 1)
+    end
 
     Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream).of_type(FOLDED).to(event.event_id).to_a << event
   end
@@ -188,7 +192,7 @@ class OrgGraph::Projections::Structure
   def remember_folded(event)
     return unless Projections::Replayer.replay_mode? && FOLDED.any? { event.is_a?(it) }
 
-    ((@folded ||= {})[ActsAsTenant.current_tenant.id] ||= []) << event
+    ((@folded ||= {})[ActsAsTenant.current_tenant.id] ||= {})[event.event_id] ||= event
   end
 
   # Folds the unit's parent and type from its standing events, by the rules the handlers above apply.
