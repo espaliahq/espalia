@@ -139,7 +139,7 @@ Domain-facing code (commands, events, projections) references `person_id`, never
 
 **Decision:** Pluggable adapters. HRIS creates/updates Person records. Notifications via RES async handlers → Solid Queue → adapter. SSO via Devise + OmniAuth with tenant-level config.
 
-**Update (Org Graph):** The HRIS sync keeps identifiers on the Person row and writes every other fact to the Org Graph, one command per difference it finds. It issues no Person Development commands; a fed tenant's Person Development streams follow the Org Graph (ADR-25, ADR-26).
+**Update (Org Graph):** The HRIS sync keeps identifiers on the Person row and writes every other fact to the Org Graph, one command per difference it finds. It sets title and status directly only on a row it inserts. It issues no Person Development commands; a fed tenant's Person Development streams follow the Org Graph (ADR-25, ADR-26).
 
 ---
 
@@ -327,7 +327,7 @@ The gate exists because without one, next-level credit masks current-level gaps 
 **Why:** Membership is a fact about a person, so a unit's members are a projection of person streams. Keeping identifiers out of events means erasing them from one row leaves every stream pseudonymous, and each still replays whole. The name describes a shape and claims no authority: most of what it holds is another system's fact, mirrored.
 
 **Consequences:**
-- The Org Graph captures nothing sensitive (reasons, pay) until shreddable fields exist, since an event written in clear stays in clear.
+- The Org Graph captures nothing sensitive (reasons, pay). A sensitive field it adds must be shreddable from its first event, since an event written in clear stays in clear.
 - `PersonReturned` is only for the same person, shown by the same external id. A returner comes back with no memberships. The sync never merges a row by email into a person holding another external id.
 - `job_title`, `manager_id` and `status` on `people` become a projection once a tenant is cut over, so there is one write path whichever provider supplies a fact.
 
@@ -359,7 +359,7 @@ The gate exists because without one, next-level credit masks current-level gaps 
 
 ## ADR-29: Org Graph history keeps both times
 
-**Decision:** Every fact in the history has an effective time and a learned time. A correction adds a row with a later learned time and closes the learned window of the row it supersedes; it never overwrites a value. Reading "as of" an instant reads by learned time. A fact's age runs from when the Org Graph learned or confirmed it, and it goes stale after the tenant's threshold, 90 days by default.
+**Decision:** Every fact in the history has an effective time and a learned time. A correction adds a row with a later learned time and closes the learned window of the row it supersedes; it never overwrites a value. Reading as of a date reads by effective time; with `known_on` it also cuts by learned time, so a correction learned since is left out. A fact's age runs from when the Org Graph learned or confirmed it, and it goes stale after the tenant's threshold, 90 days by default.
 
 **Why:** Without the learned time the Org Graph could no longer say what it knew before a correction. Age runs from learning so a backdated membership doesn't arrive already stale.
 
