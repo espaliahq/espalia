@@ -296,6 +296,12 @@ class ProjectionVersion < ApplicationRecord
   end
   private_class_method :take_xact_locks
 
+  # What every hold keeps, with or without a lock of its own:
+  # 1. Only one thread leases a connection while any hold on it runs, and only that thread runs SQL for the holds; a test's pinned connection counts as that thread's.
+  # 2. A release of that connection waits until no hold on it runs.
+  # 3. When the count of holds on a connection reaches zero, every session lock they took goes: unlocked on it if the thread still owns it with no transaction open, at the end of the outermost transaction a write can join if one is, or by closing it if the thread lost it.
+  # 4. A connection the pool counts idle never carries a session lock, and no outer hold's lock goes while its block runs.
+  #
   # Runs a block that holds session-level locks, counting it as running on
   # the connection until its locks are let go. While it runs, a release of
   # the thread's connection waits for it ({.keep_for_hold?}), and the last
@@ -326,10 +332,8 @@ class ProjectionVersion < ApplicationRecord
     yield held, adapter
   ensure
     begin
-      if held&.any?
-        if !owned_here?(adapter)
-          leave_to_next_checkin(adapter)
-        elsif until_transaction_ends
+      if held&.any? && owned_here?(adapter)
+        if until_transaction_ends
           release_when_transaction_ends(held, adapter:)
         else
           release_session_locks(held, shared:, adapter:)
@@ -338,7 +342,7 @@ class ProjectionVersion < ApplicationRecord
     ensure
       # Lowered only after the release, so a checkin between the two finds a hold, not a leak.
       waiting = Thread.handle_interrupt(Object => :never) { locks.change { it.running -= 1 } if counted }
-      release_held_back(adapter) if waiting&.zero?
+      end_of_holds(adapter) if waiting&.zero?
     end
   end
 
@@ -373,18 +377,19 @@ class ProjectionVersion < ApplicationRecord
   def self.owned_here?(adapter) = adapter.pinned || adapter.owner == ActiveSupport::IsolatedExecutionState.context
   private_class_method :owned_here?
 
-  # A hold whose connection went back to the pool mid-hold runs nothing on
-  # it, as another thread may be using it. Once the last hold on it ends, if
-  # it still sits idle in the pool, it comes out and closes, so no thread
-  # takes it with the holds' locks. Taken, it keeps its count, and a checkin
-  # through the pool closes it; the pool's own maintenance hands it back
-  # without one.
+  # Rule 3 of {.holding}, for every hold whatever it took.
+  def self.end_of_holds(adapter)
+    owned_here?(adapter) ? release_held_back(adapter) : leave_to_next_checkin(adapter)
+  end
+  private_class_method :end_of_holds
+
+  # Holds whose connection went back to the pool mid-hold run nothing on it,
+  # as another thread may be using it. Still idle in the pool once the last
+  # of them ends, it comes out and closes, so no thread takes it with their
+  # locks. Taken, it is marked, and its next checkin closes it.
   def self.leave_to_next_checkin(adapter)
-    last = session_locks(adapter).change do |locks|
-      locks.doomed = true
-      locks.running == 1
-    end
-    return unless last
+    marked = session_locks(adapter).change { it.doomed ||= it.held.positive? }
+    return unless marked
 
     pool = adapter.pool
     idle = pool.synchronize do
