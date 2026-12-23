@@ -733,13 +733,28 @@ class OrgGraph::ChangeBackHandler
 
   def changed_back_still?(entry) = entry.changed_back? && !entry.redone?
 
-  # Dated history drops a withdrawn part's steps, and nothing yet brings back the later-day restoration among them (#1045).
+  # Dated history drops a withdrawn part's steps, and nothing yet brings back one that stood among them (#1045).
   def withdrew_later_restoration?(entry)
     target = entry.changes_back_id && OrgUnitActivity.find_by(event_id: entry.changes_back_id)
     return false unless target&.effective_on == entry.effective_on
 
-    earlier = OrgUnitActivity.where(changes_back_id: target.event_id).where.not(event_id: entry.event_id)
-    OrgUnitActivity.where(changes_back_id: earlier.select(:event_id)).where.not(effective_on: target.effective_on).exists?
+    ids = [ target.event_id, *OrgUnitActivity.change_backs_of([ target.event_id ]) ] -
+          [ entry.event_id, *OrgUnitActivity.change_backs_of([ entry.event_id ]) ]
+    log = OrgUnitActivity.where(event_id: ids).order(:position).map { [ it.event_id, it.effective_on, it.changes_back_id ] }.uniq
+    (ids - [ target.event_id ] - withdrawn_steps(log).to_a).any?
+  end
+
+  # Newest first, a step on its target's own day withdraws the steps traced to that target so far, unless a later
+  # withdrawal that counts took it.
+  def withdrawn_steps(log)
+    reverses = log.to_h { |id, on, target_id| [ id, [ on, target_id ] ] }
+    traced = ->(id, to) { id == to || (reverses.dig(id, 1) && traced.call(reverses.dig(id, 1), to)) }
+    withdrawals = log.each_with_index.filter_map do |(id, on, target_id), index|
+      next unless reverses.dig(target_id, 0) == on
+
+      [ id, log.first(index + 1).map(&:first).select { traced.call(it, target_id) } ]
+    end
+    withdrawals.reverse.each_with_object(Set.new) { |(id, steps), withdrawn| withdrawn.merge(steps) unless withdrawn.include?(id) }
   end
 
   # A redone part's inverse takes effect from the first day its value is in force again, so no step outlasts it.

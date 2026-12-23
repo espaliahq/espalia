@@ -563,6 +563,31 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_equal owned, owned_on_each_day(through: Date.new(2026, 3, 4))
     end
 
+    should "change back the change back of an owner removal restored on its own day, its own change back withdrawn" do
+      removal = owner_removal_in_request
+      change_back(removal, effective_on: "2026-03-01")
+      change_back(inverse_of(removal))
+      owned = owned_on_each_day(through: Date.new(2026, 3, 4))
+      inverse_cause = new_cause { change_back_group("request-1") }
+
+      assert_nil group_refusal(inverse_cause)
+      change_back_group(inverse_cause)
+
+      assert_equal owned, owned_on_each_day(through: Date.new(2026, 3, 4))
+    end
+
+    should "refuse to change back the change back that withdrew an owner removal restored later, steps below it" do
+      removal = owner_removal_in_request
+      change_back(removal)
+      change_back(inverse_of(removal))
+      change_back(as_tenant { OrgUnitActivity.where(changes_back_id: inverse_of(removal).event_id).sole })
+      restored = as_tenant { OrgUnitActivity.find_by!(event_id: removal.reload.change_backs.last.event_id) }
+      change_back(restored, effective_on: "2026-03-01")
+      inverse_cause = new_cause { change_back_group("request-1") }
+
+      assert_equal OrgGraph::ChangeBackHandler::WITHDREW_RESTORED, group_refusal(inverse_cause)
+    end
+
     should "change back a membership add restored on a later day with the rest of its request" do
       as_tenant do
         OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").set_membership(@lead.id, @payments, **ESPALIA, allocation: 1.0)
@@ -784,6 +809,23 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     change_back(part)
     change_back(inverse_of(part))
     part
+  end
+
+  # An owner removal on 2026-02-01, in a request with a rename.
+  def owner_removal_in_request
+    as_tenant { @structure.add_unit_owner(@payments, @lead.id, effective_on: "2026-01-01") }
+    as_tenant do
+      request = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+      request.remove_unit_owner(@payments, @lead.id, effective_on: "2026-02-01")
+      request.rename_unit(@platform, "Core", effective_on: "2026-02-01")
+    end
+    as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+  end
+
+  def new_cause
+    causes = as_tenant { OrgUnitActivity.distinct.pluck(:cause_id) }
+    yield
+    as_tenant { OrgUnitActivity.where.not(cause_id: causes).pick(:cause_id) }
   end
 
   def owned_on_each_day(through:)
