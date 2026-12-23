@@ -767,12 +767,12 @@ class OrgGraph::PersonAggregate
 
   # A return that cancels the leaving goes back to the start held before it,
   # or to the one History reads if none was. Otherwise the spell starts on its
-  # own recorded start, or on the return if that is earlier.
+  # own recorded start. Neither starts after the return.
   def settled_start
-    return @start_before_leaving || ([ history_start, nil ] if @started_on) if cancels_leaving?
-    return unless @spell_start
+    start = cancels_leaving? ? @start_before_leaving || ([ history_start, nil ] if @started_on) : @spell_start
+    return unless start
 
-    @spell_start.first.to_s <= @returns.last.first.to_s ? @spell_start : [ @returns.last.first, nil ]
+    start.first.to_s <= @returns.last.first.to_s ? start : [ @returns.last.first, nil ]
   end
 
   def history_start
@@ -964,12 +964,13 @@ class OrgGraph::PersonAggregate
     @start_provider = event.data[:provider]
     next if event.data[:settles_return]
 
-    if since_return? && cancels_leaving?
+    # A start dated by the leaving corrects the spell before it.
+    if @left_on.nil? || @started_on.to_s <= @left_on.to_s
       @start_before_leaving = held_start
-      # The leaving no longer stands, but a later return could restore it.
-      @spell_start = held_start if @started_on.to_s > @left_on.to_s
     else
       @spell_start = held_start
+      # The leaving no longer stands, but a later return could restore it.
+      @start_before_leaving = held_start if since_return? && cancels_leaving?
     end
   end
 

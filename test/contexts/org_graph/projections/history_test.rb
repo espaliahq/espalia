@@ -540,6 +540,46 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_folds_as_projected(@ada)
     end
 
+    should "start no later than a return that cancels the leaving" do
+      record(@ada, employment_status: "pending", started_on: "2026-03-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-02-10")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-15")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-11")
+      end
+
+      assert_equal "2026-02-11", started_on(@ada)
+      assert_equal [ "2026-02-11", nil, "employed" ], statuses(@ada).last
+      assert_folds_as_projected(@ada)
+    end
+
+    should "keep a first spell's start recorded while the person was away when a return cancels the leaving" do
+      record(@ada)
+      as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30") }
+      change_start(@ada, "2025-01-01", today: "2026-05-01")
+      as_tenant do
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-05-01")
+      end
+
+      assert_equal "2025-01-01", started_on(@ada)
+      assert_employed_throughout(@ada)
+    end
+
+    should "keep a first spell's start corrected under the return that a cancelling return replaces" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+      end
+      change_start(@ada, "2025-05-01", today: "2026-06-01")
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-04-15") }
+
+      assert_equal "2025-05-01", started_on(@ada)
+      assert_equal "2025-05-01", statuses(@ada).first.first
+      assert_employed_throughout(@ada)
+    end
+
     should "hold the employment the person aggregate settles a start from" do
       folded = lambda do |*events|
         OrgGraph::Projections::History.employment_status(events.map { |type, data| type.new(data: { person_id: @ada.id, provider: "espalia", **data }) })
