@@ -15,6 +15,8 @@
 #   @option data [String, nil] :created_by_id person_id of the actor
 #   @option data [String, nil] :plan_id the plan it was applied from
 #   @option data [String, nil] :plan_change_id the plan change it was applied from
+#   @option data [String, nil] :structure_held_across_id the structure whose withdrawal, or
+#     declaration again, a creation dated across it held across; absent otherwise
 #
 class OrgGraph::Events::UnitCreated < RubyEventStore::Event
 end
