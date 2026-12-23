@@ -61,6 +61,7 @@ class OrgGraph::Projections::Structure
   private
 
   def handle(event)
+    remember_folded(event)
     case event
     when OrgGraph::Events::TaxonomyDefined then handle_taxonomy_defined(event.data)
     when OrgGraph::Events::UnitCreated then handle_unit_created(event.data)
@@ -166,30 +167,28 @@ class OrgGraph::Projections::Structure
     log = events.select { WITHDRAWABLE.include?(it.event_type) }.to_h { [ it.event_id, it.data.values_at(:effective_on, :changed_back_id) ] }
     return unless log.key?(changed_back_id) && OrgGraph::Withdrawal.withdraws?(event.data[:effective_on], log.dig(changed_back_id, 0))
 
-    withdrawn = withdrawn_in(log)
-    root = changed_back_id
-    root = log.dig(root, 1) while log.key?(log.dig(root, 1))
-    chain = log.keys.select { |id| OrgGraph::Withdrawal.traced?(id, to: root) { log.dig(it, 1) } }
-    units = events.select { chain.include?(it.event_id) }.map { it.data[:unit_id] }.uniq
+    roots = log.each_with_object({}) { |(id, (_on, back_id)), found| found[id] = found.fetch(back_id, id) }
+    units_by_root = events.each_with_object(Hash.new { |hash, root| hash[root] = Set.new }) do |change, found|
+      found[roots[change.event_id]] << change.data[:unit_id] if roots.key?(change.event_id)
+    end
+    units = units_by_root[roots[event.event_id]]
+    chains = log.keys.group_by { roots[it] }
+    touching = units_by_root.select { |_root, chain_units| chain_units.intersect?(units) }.keys
+    withdrawn = touching.flat_map { OrgGraph::Withdrawal.withdrawn(chains[it].map { |id| [ id, *log[id] ] }).to_a }.to_set
     units.each { refold_unit(it, events.reject { withdrawn.include?(it.event_id) }) }
   end
 
+  # A rebuild hands one instance every event in order, so it keeps what it has seen rather than read the stream again.
   def folded_events_through(event)
-    events = Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream).of_type(FOLDED).to_a
-    events.take(events.index { it.event_id == event.event_id }.to_i + 1)
+    return @folded.fetch(ActsAsTenant.current_tenant.id) if Projections::Replayer.replay_mode?
+
+    Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream).of_type(FOLDED).to(event.event_id).to_a << event
   end
 
-  # As History withdraws: each change back on its change's own day withdraws the changes traced to that change so far,
-  # itself included, and newest first counts unless a later one that counts withdrew it.
-  def withdrawn_in(log)
-    ids = log.keys
-    withdrawals = ids.each_with_index.filter_map do |id, index|
-      on, changed_back_id = log[id]
-      next unless log.key?(changed_back_id) && OrgGraph::Withdrawal.withdraws?(on, log.dig(changed_back_id, 0))
+  def remember_folded(event)
+    return unless Projections::Replayer.replay_mode? && FOLDED.any? { event.is_a?(it) }
 
-      [ id, ids.first(index + 1).select { |other| OrgGraph::Withdrawal.traced?(other, to: changed_back_id) { log.dig(it, 1) } } ]
-    end
-    withdrawals.reverse.each_with_object(Set.new) { |(id, traced), withdrawn| withdrawn.merge(traced) unless withdrawn.include?(id) }
+    ((@folded ||= {})[ActsAsTenant.current_tenant.id] ||= []) << event
   end
 
   # Folds the unit's parent and type from its standing events, by the rules the handlers above apply.
