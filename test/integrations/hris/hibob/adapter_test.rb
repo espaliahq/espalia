@@ -2094,6 +2094,19 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
     end
 
+    should "keep the count of the leavings it wrote on its attempt when it stops before settling" do
+      build_adapter(@staff.first(4)).sync_people
+      confirmation = confirm_held_leavings
+      adapter = build_adapter(@staff.first(4))
+      adapter.define_singleton_method(:apply_confirmed_leavings) { |_result| raise "the worker stopped" }
+
+      assert_raises(RuntimeError) { adapter.sync_people }
+
+      confirmation.reload
+      assert confirmation.pending?
+      assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 }, confirmation.attempts.sole["written"])
+    end
+
     should "record what it wrote, and say the confirmation was withdrawn, after a disconnect between the last leaving and settling" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings

@@ -265,8 +265,11 @@ class Hris::BaseAdapter
 
   # Writes one leaving the run let through, noting it for
   # {#clear_hold_once_leavings_written}. For a confirmed leaving, every void updates the
-  # confirmation row, so the write holds that row FOR SHARE: a void that
+  # confirmation row, so the write holds that row FOR NO KEY UPDATE: a void that
   # commits first stops it, and one that comes later waits for it to commit.
+  # It takes that lock, never FOR SHARE, because it updates the row too: it
+  # records each leaving on the run's attempt as it commits, and a shared lock
+  # raised to an update would deadlock against a void already waiting on it.
   # The voiders are HrisLeavingsConfirmation.take_for and .void_pending!,
   # HrisSyncIssue.record_leavings_held and .clear_leavings_held,
   # HrisLeavingsConfirmation.confirm!, Tenant#disconnect_hris! and
@@ -274,7 +277,8 @@ class Hris::BaseAdapter
   # row too, or it won't stop a run that is writing.
   # The tenant row comes first, FOR KEY SHARE, because a disconnect, or a save
   # that changes the account, locks it FOR UPDATE before it voids; the person
-  # and structure streams come after.
+  # and structure streams come after. The hold is never taken here, so a voider
+  # that locks the hold and then this row can't wait on a writer waiting on it.
   # Once the confirmation no longer stands, the run writes no more confirmed
   # leavings. Anyone else is written as before.
   #
@@ -287,13 +291,17 @@ class Hris::BaseAdapter
 
     Person.transaction(requires_new: true) do
       Tenant.where(id: tenant.id).lock("FOR KEY SHARE").pick(:id)
-      unless HrisLeavingsConfirmation.pending.where(id: @confirmed_leavings.first.id).lock("FOR SHARE").pick(:id)
+      confirmation, counts, people = @confirmed_leavings
+      unless HrisLeavingsConfirmation.pending.where(id: confirmation.id).lock("FOR NO KEY UPDATE").pick(:id)
         @confirmation_withdrawn = true
         next 0
       end
 
       written = yield
-      leavings_written << person_id if left_in_this_run?(person_id)
+      if left_in_this_run?(person_id)
+        leavings_written << person_id
+        confirmation.record_leaving_written!(correlation_id: sync_correlation_id, counts: written_leavings(counts, people))
+      end
       written
     end
   end
