@@ -332,7 +332,8 @@ class HrisSyncIssue < ApplicationRecord
       next if as_seen && held.map { [ it.id, it.updated_at ] } != as_seen
 
       HrisLeavingsConfirmation.void_pending!
-      held.delete_all
+      # By id, as a hold another sync recorded after the read above is one this clear never saw.
+      where(id: held.map(&:id)).delete_all
     end
   end
 

@@ -61,6 +61,27 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
     assert_nothing_held
   end
 
+  should "keep a hold another run records while a run that saw none clears" do
+    HrisLeavingsConfirmation.singleton_class.prepend(PauseOnVoid)
+    @writers_unconfirmed = true
+    reached, resume = Queue.new, Queue.new
+    clearing = in_thread do
+      Thread.current.thread_variable_set(:midway, [ :hold_locked, reached, resume ])
+      HrisSyncIssue.clear_leavings_held(as_seen: HrisSyncIssue.leavings_held_seen)
+    end
+    reached.pop(timeout: 15) or flunk("the clear never reached its void: #{clearing.join(1)&.value.inspect}")
+    ActsAsTenant.with_tenant(@tenant) do
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 3, missing: 3, inactive: 0, employed: 3, returned_nobody: true)
+    end
+    resume << true
+
+    assert_equal :committed, clearing.join(15)&.value
+    ActsAsTenant.with_tenant(@tenant) { assert HrisSyncIssue.exists?(kind: "leavings_held") }
+  ensure
+    resume&.push(true)
+    @writers_unconfirmed = false if clearing.nil? || stopped?(clearing)
+  end
+
   # Stops the run once it holds the hold, where a save that took the tenant
   # first would wait for it while it waits for the tenant.
   module PauseOnVoid
