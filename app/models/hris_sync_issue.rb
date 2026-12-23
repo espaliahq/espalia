@@ -320,7 +320,7 @@ class HrisSyncIssue < ApplicationRecord
   #
   # @param as_seen [Array<Array(String, Time)>, nil] a {.leavings_held_seen}
   #   read; when given, the hold clears only if it still reads so, and a hold
-  #   recorded or changed since is kept
+  #   recorded or changed since is kept; one that read no hold settles nothing
   # @return [void]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.clear_leavings_held(as_seen: nil)
@@ -330,6 +330,8 @@ class HrisSyncIssue < ApplicationRecord
       held = where(tenant:, kind: "leavings_held").lock
       held.load
       next if as_seen && held.map { [ it.id, it.updated_at ] } != as_seen
+      # A pending confirmation then answers a hold another sync recorded since.
+      next if as_seen && held.empty?
 
       HrisLeavingsConfirmation.void_pending!
       # By id, as a hold another sync recorded after the read above is one this clear never saw.

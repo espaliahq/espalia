@@ -61,25 +61,17 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
     assert_nothing_held
   end
 
-  should "keep a hold another run records while a run that saw none clears" do
-    HrisLeavingsConfirmation.singleton_class.prepend(PauseOnVoid)
-    @writers_unconfirmed = true
-    reached, resume = Queue.new, Queue.new
-    clearing = in_thread do
-      Thread.current.thread_variable_set(:midway, [ :hold_locked, reached, resume ])
-      HrisSyncIssue.clear_leavings_held(as_seen: HrisSyncIssue.leavings_held_seen)
-    end
-    reached.pop(timeout: 15) or flunk("the clear never reached its void: #{clearing.join(1)&.value.inspect}")
-    ActsAsTenant.with_tenant(@tenant) do
-      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 3, missing: 3, inactive: 0, employed: 3, returned_nobody: true)
-    end
-    resume << true
+  should "keep a hold, and its confirmation, another run records while a run that saw none clears" do
+    confirmation = confirm_a_hold_while_clearing(as_seen: [])
 
-    assert_equal :committed, clearing.join(15)&.value
     ActsAsTenant.with_tenant(@tenant) { assert HrisSyncIssue.exists?(kind: "leavings_held") }
-  ensure
-    resume&.push(true)
-    @writers_unconfirmed = false if clearing.nil? || stopped?(clearing)
+    assert_equal "pending", confirmation.reload.outcome
+  end
+
+  should "keep a hold another run records while a clear for every hold runs" do
+    confirm_a_hold_while_clearing(as_seen: nil)
+
+    ActsAsTenant.with_tenant(@tenant) { assert HrisSyncIssue.exists?(kind: "leavings_held") }
   end
 
   # Stops the run once it holds the hold, where a save that took the tenant
@@ -91,7 +83,42 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
     end
   end
 
+  # Stops a clear once it has read the hold, before it decides what to settle.
+  module PauseOnLoad
+    def load(...)
+      super.tap { TwoConnectionRace::Midway.reached!(:hold_read) }
+    end
+  end
+
   private
+
+  # Pauses a clear once it has read the hold, records and confirms a hold on
+  # this connection, then lets the clear finish.
+  def confirm_a_hold_while_clearing(as_seen:)
+    HrisSyncIssue.const_get(:ActiveRecord_Relation).prepend(PauseOnLoad)
+    @writers_unconfirmed = true
+    reached, resume = Queue.new, Queue.new
+    clearing = in_thread do
+      Thread.current.thread_variable_set(:midway, [ :hold_read, reached, resume ])
+      HrisSyncIssue.clear_leavings_held(as_seen:)
+    end
+    reached.pop(timeout: 15) or flunk("the clear never read the hold: #{clearing.join(1)&.value.inspect}")
+    confirmation = ActsAsTenant.with_tenant(@tenant) do
+      hold = HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 2, missing: 2, inactive: 0, employed: 3,
+                                                people_digest: "d" * 64)
+      HrisLeavingsConfirmation.confirm!(hold, user_id: SecureRandom.uuid).first
+    end
+    resume << true
+    assert_equal :committed, clearing.join(15)&.value
+    confirmation
+  ensure
+    resume&.push(true)
+    if clearing.nil? || stopped?(clearing)
+      @writers_unconfirmed = false
+    else
+      flunk "a writer could not be confirmed stopped" unless $!
+    end
+  end
 
   def assert_nothing_held
     ActsAsTenant.with_tenant(@tenant) { assert_not HrisSyncIssue.exists?(kind: "leavings_held") }
