@@ -94,6 +94,8 @@ Rebuild ordering:
 - **`rebuild_all`** uses `Projections::GlobalReplayer.replay_all` — truncate everything up front, replay all events in global insertion order. Order in `Projections::Registry::REPLAYABLE` is conventional only; correctness comes from the live event order.
 - **Sequential selective rebuilds** (running `rebuild[name]` back-to-back, or `REBUILD_ON_DEPLOY=a,b`): no semantic ordering requirement today because each projection owns its tables. The registry order is preserved as a defensive convention.
 
+**A projection lock's hold keeps its connection.** `ProjectionSessionLocks::KeepsHeldConnection` (`config/initializers/projection_session_locks.rb`) wraps Rails' `ConnectionPool#release_connection`: while a hold runs on a thread's connection, a release waits for the hold to end, so no other thread can take the connection and share its locks ([#934](https://github.com/espaliahq/espalia/issues/934)). On a Rails upgrade, read the new `release_connection`; `test/initializers/projection_session_locks_test.rb` fails if its name or arguments change.
+
 ## Moving a plain table onto a tenant stream
 
 A table a release writes directly becomes a projection's read model in three pieces, all under `app/contexts/tenant_streams/` and `lib/projections/`.
