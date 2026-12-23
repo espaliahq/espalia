@@ -342,7 +342,7 @@ class ProjectionVersion < ApplicationRecord
     ensure
       # Lowered only after the release, so a checkin between the two finds a hold, not a leak.
       waiting = Thread.handle_interrupt(Object => :never) { locks.change { it.running -= 1 } if counted }
-      end_of_holds(adapter) if waiting&.zero?
+      release_held_back(adapter) if waiting&.zero? && owned_here?(adapter)
     end
   end
 
@@ -376,47 +376,6 @@ class ProjectionVersion < ApplicationRecord
   # server, while its owner stays the test's thread.
   def self.owned_here?(adapter) = adapter.pinned || adapter.owner == ActiveSupport::IsolatedExecutionState.context
   private_class_method :owned_here?
-
-  # Rule 3 of {.holding}, for every hold whatever it took.
-  def self.end_of_holds(adapter)
-    owned_here?(adapter) ? release_held_back(adapter) : leave_to_next_checkin(adapter)
-  end
-  private_class_method :end_of_holds
-
-  # Holds whose connection went back to the pool mid-hold run nothing on it,
-  # as another thread may be using it. Still idle in the pool once the last
-  # of them ends, it comes out and closes, so no thread takes it with their
-  # locks. Taken, it is marked, and its next checkin closes it. A
-  # transaction still open on it waits to end first, as closing would roll
-  # back work its caller will go on to commit.
-  def self.leave_to_next_checkin(adapter)
-    marked = session_locks(adapter).change { it.doomed ||= it.held.positive? }
-    return unless marked
-    return close_when_transaction_ends(adapter) if adapter.transaction_open?
-
-    pool = adapter.pool
-    idle = pool.synchronize do
-      next false if adapter.in_use? || !pool.connections.include?(adapter)
-
-      pool.remove(adapter)
-      true
-    end
-    return unless idle
-
-    adapter.disconnect!
-    session_locks(adapter).change do
-      it.held = 0
-      it.doomed = false
-    end
-  end
-  private_class_method :leave_to_next_checkin
-
-  def self.close_when_transaction_ends(adapter)
-    transaction = outermost_joinable_transaction(adapter) || adapter.current_transaction
-    transaction.after_commit { leave_to_next_checkin(adapter) }
-    transaction.after_rollback { leave_to_next_checkin(adapter) }
-  end
-  private_class_method :close_when_transaction_ends
 
   # Takes session-level advisory locks, counting each one taken on the
   # connection. Every session-level lock the app takes goes through here, so

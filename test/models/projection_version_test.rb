@@ -782,7 +782,7 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       pool.checkin(second) if second
     end
 
-    should "take its connection out of the pool and close it when the hold ends after a checkin left it idle there" do
+    should "keep its locks until the connection's next checkin when the hold ends after a checkin left it idle" do
       pool = ActiveRecord::Base.connection_pool
       connection = nil
 
@@ -794,12 +794,13 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       end
 
       assert_equal 1, reports.size
-      assert_not_includes pool.connections, connection, "the next thread to check out would take the hold's locks"
-      assert_not connection.active?
+      assert_not free?, "the hold ran SQL on a connection it no longer owned"
+      pool.checkin(pool.checkout.tap { assert_same connection, it })
+
       assert free?
     end
 
-    should "keep an outer hold's lock when an inner hold ends after a checkin, and close the connection once the outer ends" do
+    should "keep an outer hold's lock when an inner hold ends after a checkin, both going at the next checkin" do
       pool = ActiveRecord::Base.connection_pool
       connection = nil
       inner_key = ProjectionVersion.lock_key("other/projection")
@@ -811,12 +812,12 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
             connection = ActiveRecord::Base.connection
             pool.checkin(connection)
           end
-          outer_kept = [ !free?, pool.connections.include?(connection) ]
+          outer_kept = !free?
         end
       end
+      pool.checkin(pool.checkout.tap { assert_same connection, it })
 
-      assert_equal [ true, true ], outer_kept, "the outer hold lost its lock while its block ran"
-      assert_not_includes pool.connections, connection
+      assert outer_kept, "the outer hold lost its lock while its block ran"
       assert free?
       assert free?(inner_key)
     end
@@ -848,7 +849,7 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       end
 
       assert_equal 1, reports.size
-      assert_equal [ true, 1 ], [ locks.doomed, locks.held ], "the hold ran its release on the other thread's connection"
+      assert_equal 1, locks.held, "the hold ran its release on the other thread's connection"
       assert held?(@key)
 
       done << true
