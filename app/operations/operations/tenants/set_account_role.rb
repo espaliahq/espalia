@@ -21,6 +21,8 @@ class Operations::Tenants::SetAccountRole < Operations::Base
   parameter :person_id, String, allow_blank: false
   parameter :account_id, String, allow_blank: false
   parameter :role, String, required: true, allow_blank: false
+  requires_any_of :person_id, :account_id, message: "person_id: give a person_id, or an account_id for an account with no person"
+  excludes :person_id, :account_id, message: "person_id: give a person_id or an account_id, not both"
 
   # @raise [Pundit::NotAuthorizedError] unless the caller is a tenant admin
   def policy_check
@@ -48,10 +50,9 @@ class Operations::Tenants::SetAccountRole < Operations::Base
   private
 
   def named_account
-    person_id, account_id = params.values_at(:person_id, :account_id).map(&:presence)
-    raise ParameterError, "person_id: give a person_id or an account_id, not both" if person_id && account_id
-    return sole_account!("the role can't be changed") if person_id
-    raise ParameterError, "person_id: give a person_id, or an account_id for an account with no person" unless account_id
+    return sole_account!("the role can't be changed") if params[:person_id]
+
+    account_id = params[:account_id]
 
     # An account with a person is named by its person, so the two can't disagree.
     account = account_id.to_s.start_with?("#{TenantUser.typeid_prefix}_") ? TenantUser.find_by_typeid(account_id) : TenantUser.find_by(id: account_id.to_s.downcase)

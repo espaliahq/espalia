@@ -23,7 +23,31 @@
     "required": [
       "role"
     ],
-    "additionalProperties": false
+    "additionalProperties": false,
+    "allOf": [
+      {
+        "anyOf": [
+          {
+            "required": [
+              "person_id"
+            ]
+          },
+          {
+            "required": [
+              "account_id"
+            ]
+          }
+        ]
+      },
+      {
+        "not": {
+          "required": [
+            "person_id",
+            "account_id"
+          ]
+        }
+      }
+    ]
   },
   "annotations": {
     "readOnlyHint": false,
