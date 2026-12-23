@@ -1660,6 +1660,7 @@ class OrgGraph::StructureAggregate
   # Nil when the days span a withdrawal {#held_across} won't take, which the
   # checks of a creation with no withdrawn type refuse, naming the day.
   def create_held_across(unit_id, name, level_id, withdrawn_level_id, parent_id:, on:, created_by_id:)
+    # The checks key each side's type by the unit's current type; a new unit has none, so its own id stands in.
     created = Unit.new(unit_id:, name:, parent_id:, level_id: unit_id, provider: ESPALIA, owner_ids: Set.new)
     parent = parent_id && live_unit!(parent_id, role: :parent)
     unless (held = held_across(created, parent_id, on, nil))
