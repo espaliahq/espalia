@@ -33,6 +33,17 @@ class TiedForGoodFreshMembershipTest < ActiveSupport::TestCase
     assert_predicate @token.reload, :revoked?
   end
 
+  should "drop the ended membership's notifications here, so the fresh member inherits none" do
+    other = create(:tenant)
+    ActsAsTenant.with_tenant(other) { create(:tenant_user, tenant: other, user: @login, person: nil) }
+    FeedbackReceivedNotifier.with(tenant_id: @tenant.id).deliver([ @login ])
+    FeedbackReceivedNotifier.with(tenant_id: other.id).deliver([ @login ])
+
+    @person.ensure_user!
+
+    assert_equal [ other.id ], Noticed::Notification.where(recipient: @login).map { it.event.params[:tenant_id] }
+  end
+
   should "end a membership whose person row was destroyed before the next reconcile, and link a fresh member" do
     gone = create(:person, tenant: @tenant)
     @ended.update_columns(tied_person_id: nil)

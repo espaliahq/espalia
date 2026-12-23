@@ -63,7 +63,7 @@ class PersonlessMemberships
   end
 
   # Ends the login's membership here that is tied to someone forgotten or
-  # gone, and this tenant's MCP access with it, so a fresh membership can
+  # gone, and this tenant's MCP access and notifications with it, so a fresh membership can
   # take its place in the same transaction. The caller must already hold
   # the login's {User::CREDENTIALS_LOCK}.
   #
@@ -76,7 +76,10 @@ class PersonlessMemberships
       mine = live.where(user_id: account.id)
       mine.where(Arel.sql(TenantUser::TIED_FOR_GOOD)).or(mine.where(id: gone_in_stream(mine)))
     end
-    retire(ended, now) { account.end_mcp_access!(tenant: @tenant) }
+    retire(ended, now) do
+      account.end_mcp_access!(tenant: @tenant)
+      drop_notifications_to(account)
+    end
   end
 
   # The login's memberships, in every tenant, with no person that a leaver
@@ -124,6 +127,12 @@ class PersonlessMemberships
     named = memberships.pluck(:id).to_h { [ it, grants.person_of(it) || grants.ties[it] ] }.compact
     kept = Person.unscoped.where(id: named.values, forgotten_at: nil).pluck(:id)
     named.reject { |_, person_id| kept.include?(person_id) }.keys
+  end
+
+  # The fresh membership the caller links next would otherwise inherit them.
+  def drop_notifications_to(account)
+    Noticed::Notification.where(recipient: account)
+      .where(event_id: Noticed::Event.where("params->>'tenant_id' = ?", @tenant.id).select(:id)).delete_all
   end
 
   def held
