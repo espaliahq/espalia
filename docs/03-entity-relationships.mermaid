@@ -187,6 +187,63 @@ classDiagram
         acts_as_tenant :tenant
     }
 
+    %% ══════════ ORG GRAPH (ES projected state) ══════════
+
+    class OrgPersonStream {
+        +uuid person_id
+        RES stream per person
+        Facts with provider and effective date
+    }
+
+    class OrgStructureStream {
+        RES stream per tenant
+        Taxonomy and every unit's life
+    }
+
+    class OrgTaxonomyLevel {
+        +string name
+        +int position
+        +string provider
+        acts_as_tenant :tenant
+    }
+
+    class OrgUnit {
+        +uuid id
+        +string name
+        +uuid parent_id
+        +uuid level_id
+        +string provider
+        +date created_on
+        +date retired_on
+        acts_as_tenant :tenant
+    }
+
+    class OrgMembership {
+        +uuid unit_id
+        +uuid person_id
+        +float allocation
+        +date member_since
+        acts_as_tenant :tenant
+    }
+
+    class OrgUnitOwner {
+        +uuid unit_id
+        +uuid person_id
+        +date owner_since
+        acts_as_tenant :tenant
+    }
+
+    class OrgFactPeriod {
+        +string subject_type
+        +uuid subject_id
+        +string fact
+        +date effective_from
+        +date effective_to
+        +datetime learned_at
+        Both times: effective and learned
+        acts_as_tenant :tenant
+    }
+
     %% ══════════ RELATIONSHIPS ══════════
 
     FrameworkTemplate ..> Framework : forked into
@@ -223,3 +280,16 @@ classDiagram
     PersonDevelopmentStream --> AssessmentLevelRating
     PersonDevelopmentStream --> EvidenceItem
     PersonDevelopmentStream --> GrowthPlanState
+
+    Person "1" --> "1" OrgPersonStream
+    Tenant "1" --> "1" OrgStructureStream
+    OrgStructureStream --> OrgTaxonomyLevel
+    OrgStructureStream --> OrgUnit
+    OrgUnit "*" --> "0..1" OrgUnit : parent
+    OrgTaxonomyLevel "1" --> "*" OrgUnit
+    OrgUnit "1" --> "*" OrgMembership
+    Person "1" --> "*" OrgMembership
+    OrgUnit "1" --> "*" OrgUnitOwner
+    OrgPersonStream --> OrgMembership
+    OrgPersonStream --> OrgFactPeriod
+    OrgStructureStream --> OrgFactPeriod
