@@ -782,21 +782,27 @@ class OrgGraph::ChangeBackHandler
     raise "A change to a structure's unit types can't be changed back yet"
   end
 
-  # A move held across the change was written after it, so it comes back first, as every later change does.
+  # A move or a creation held across the change was written after it, so it comes back first, as every later change does.
   def crossed_by_held_move(structure)
-    held = OrgUnitActivity.where(event_type: "UnitKindChanged", effective_on: structure.effective_on, changed_back_by_id: nil)
-                          .order(:position).to_a.uniq(&:event_id).filter_map do |kind|
-      move_id = recorded(kind).data[:move_id]
-      next unless move_id
-      next unless Rails.configuration.event_store.read.event(move_id).data[:structure_joined_id] == structure.unit_id
+    kinds = OrgUnitActivity.where(event_type: "UnitKindChanged", effective_on: structure.effective_on, changed_back_by_id: nil)
+                           .order(:position).to_a.uniq(&:event_id).map { [ it, recorded(it).data ] }
+    held = kinds.filter_map do |kind, data|
+      next unless data[:move_id]
+      next unless Rails.configuration.event_store.read.event(data[:move_id]).data[:structure_joined_id] == structure.unit_id
 
-      [ kind, move_id ]
+      [ kind, data[:move_id] ]
     end
-    return if held.empty?
-
-    names = held.map { |kind, _| unit_name(unit_for(kind.unit_id)) }.uniq.sort.to_sentence
-    moves = held.map(&:last).uniq.one? ? "that move" : "those moves"
-    "#{names} moved into #{unit_name(unit_for(structure.unit_id))}'s structure across this change, so change #{moves} back first"
+    created = kinds.select { |kind, data| data[:created_id] && beneath?(unit_for(kind.unit_id), structure.unit_id) }
+    owner = unit_name(unit_for(structure.unit_id))
+    if held.any?
+      names = held.map { |kind, _| unit_name(unit_for(kind.unit_id)) }.uniq.sort.to_sentence
+      moves = held.map(&:last).uniq.one? ? "that move" : "those moves"
+      "#{names} moved into #{owner}'s structure across this change, so change #{moves} back first"
+    elsif created.any?
+      names = created.map { |kind, _| unit_name(unit_for(kind.unit_id)) }.uniq.sort.to_sentence
+      verb = created.map { |kind, _| kind.unit_id }.uniq.one? ? "was" : "were"
+      "#{names} #{verb} created beneath #{owner}'s structure across this change, so it can't be changed back"
+    end
   end
 
   # A type change the structure's conversion made, on a unit that has since left it, has nowhere to go back to.

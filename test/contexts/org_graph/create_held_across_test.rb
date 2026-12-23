@@ -110,6 +110,18 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     assert_equal "This came with creating Fold across a withdrawal, so it can't be changed back alone", error.message
   end
 
+  should "refuse to change back a withdrawal a creation held across, naming the unit" do
+    create_fold(withdrawn_level_id: @squad)
+    withdrawal = as_tenant { OrgUnitActivity.where(unit_id: @payments, subject: "structure").order(:position).last.cause_id }
+    handler = OrgGraph::ChangeBackHandler.new(actor: admin_context)
+    refused = "Fold was created beneath Payments's structure across this change, so it can't be changed back"
+
+    assert_equal refused, as_tenant { handler.group_refusal(withdrawal) }
+    written = event_store.read.count
+    assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(withdrawal) } }.message
+    assert_equal written, event_store.read.count
+  end
+
   private
 
   def owner_of(*unit_ids)
