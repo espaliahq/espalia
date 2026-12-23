@@ -167,4 +167,4 @@ When a home holds several positions, each session must set `POLITBURO_POSITION` 
 
 The CLI version is pinned. Moving the pin is its own PR. `npx -y @politburo/cli@<version> init --cli-version <version> --replace` prints the file with the hooks an earlier `init` wrote replaced and every other setting kept; add `--write` to save it. The hook text changes between versions, so never edit the version in place.
 
-`.claude/settings.json` also allows every command of the CLI at any version (`npx -y @politburo/cli@<version> …`: send, read, ack, inbox, listen), so a session works its mailbox without a permission prompt, and a pin move needs no change to the list.
+`.claude/settings.json` also allows the CLI's `listen`, `read`, `ack` and `inbox` commands at any version, so a session receives its mail without a permission prompt and a pin move needs no change to the list. `send` and every other command are left out on purpose: a message can carry an instruction to another session, so its text stays subject to the session's own permission check.
