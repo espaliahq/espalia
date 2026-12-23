@@ -829,7 +829,7 @@ class OrgGraph::PersonAggregate
     start = cancels_leaving? ? first_spell_start : spell_start
     start = [ @returns.last.first, nil ] if start && start.first > @returns.last.first
     return start if start && in_spell?(start.first)
-    return [ history_start, nil ] if cancels_leaving? && @started_on
+    return history_start_point if cancels_leaving? && @started_on
     return if @started_on.nil? || history_shows?(@started_on.to_s)
 
     [ @returns.last.first, nil ]
@@ -881,9 +881,12 @@ class OrgGraph::PersonAggregate
     end
   end
 
-  def history_start
-    points = OrgGraph::Projections::History.employment_status(@status_events)
-    points.reverse.take_while { |_, status| status == "employed" }.last&.first&.iso8601
+  def history_start = history_start_point&.first
+
+  # As [date, provider], the provider being the one History records on the start.
+  def history_start_point
+    points = OrgGraph::Projections::History.employment_status_with_provider(@status_events)
+    points.reverse.take_while { |_, status| status == "employed" }.last&.then { |from, _, provider| [ from&.iso8601, provider ] }
   end
 
 

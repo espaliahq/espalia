@@ -886,6 +886,20 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_folds_as_projected(@ada)
     end
 
+    should "keep the provider History records on the start a cancelling return goes back to" do
+      as_tenant do
+        [ -> { it.record(@ada.id, provider: "hibob", effective_on: "2026-01-01", employment_status: "employed") },
+          -> { it.leave(**ESPALIA, effective_on: "2026-03-01") },
+          -> { it.return_to_work(**ESPALIA, effective_on: "2026-03-10") },
+          -> { it.change_start_date("2026-03-05", provider: "hibob", today: "2026-03-11") },
+          -> { it.return_to_work(**ESPALIA, effective_on: "2026-03-02") } ].each { |step| OrgGraph::Repository.new.with_person(@ada.id, &step) }
+      end
+
+      settle = Rails.configuration.event_store.read.of_type(OrgGraph::Events::StartDateChanged).to_a.reverse.find { it.data[:settles_return] }
+      assert_equal [ "2026-01-01", "hibob" ], settle.data.values_at(:started_on, :provider)
+      assert_folds_as_projected(@ada)
+    end
+
     should "accept a later return over a membership changed back on its own date" do
       as_tenant do
         @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-01-01", employment_status: "left",
