@@ -68,6 +68,17 @@ class OrgGraph::ChangeRestoredPartBackTest < ActiveSupport::TestCase
     end
   end
 
+  should "take a request's change back named on its move's own day, as with no day named" do
+    as_tenant do
+      request.move_unit(@checkout, @core, effective_on: "2026-03-02")
+      restore_on("2026-03-08")
+
+      handler.change_back_group("plan-apply", effective_on: "2026-03-02")
+      structure = OrgGraph::Repository.new.load_structure
+      assert_equal [ @payments, @payments ], %w[2026-03-02 2026-03-09].map { structure.send(:parent_on, @checkout, it) }
+    end
+  end
+
   should "change back a request whose type change was restored on a day after its own" do
     as_tenant do
       was = unit(@core).level_id

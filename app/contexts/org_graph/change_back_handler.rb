@@ -766,10 +766,11 @@ class OrgGraph::ChangeBackHandler
     end
   end
 
-  # Dated on its own day, a move's or type change's inverse withdraws it and every step traced to it. A named day
-  # after its own day withdraws nothing, so a step in the part's chain dated after that day would stay standing.
+  # Dated on its own day, named or not, a move's or type change's inverse withdraws it and every step traced to it.
+  # Any other named day withdraws nothing, so a step in the part's chain dated after that day would stay standing.
   def restored_after_inverse(entry, named_day)
     return unless named_day && %w[UnitMoved UnitKindChanged].include?(entry.event_type)
+    return if named_day.to_date == entry.effective_on
 
     latest = entry.change_backs.map(&:effective_on).max
     latest if latest > named_day.to_date
