@@ -1955,7 +1955,6 @@ class OrgGraph::StructureAggregate
     held.runs.each_with_index.map { |(start, rules), index| [ start, held.runs[index + 1]&.first || held.ending, rules ] }
   end
 
-  # The days {#ensure_fits_held!} checks a withdrawn run on.
   def withdrawn_rules(held, parent_id)
     rules = dated_rules(held.above, withdrawn_days(held).first)
     kind_ids = rules.kinds.map(&:id)
@@ -1963,6 +1962,7 @@ class OrgGraph::StructureAggregate
                        fitting_kind_ids: kind_ids.select { fits_every_withdrawn_day?(it, parent_id, held) })
   end
 
+  # The days {#ensure_fits_held!} checks a withdrawn run on.
   def fits_every_withdrawn_day?(kind_id, parent_id, held)
     held_runs(held).reject(&:last).all? do |start, ending, _|
       [ start, *[ *rule_days, *kind_change_days(parent_id) ].select { it > start && it < ending } ].all? do |day|
