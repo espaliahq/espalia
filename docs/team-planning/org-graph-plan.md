@@ -235,7 +235,7 @@ them.
   is not tested through a rename, and
   [#61](https://github.com/espaliahq/espalia/issues/61) closed with that risk accepted: if
   such an id changes, the new id is a new unit, people move to it as their values change,
-  and the old unit empties until it is archived or someone states a succession. The
+  and the old unit empties until its item is archived in HiBob, which retires it, or someone states a succession. The
   design's [stable-ids section](org-graph-design.md#are-hibobs-list-values-stable-ids)
   has the evidence.
 - **Split parents (6.7).** Settled: a unit whose people sit under two different units

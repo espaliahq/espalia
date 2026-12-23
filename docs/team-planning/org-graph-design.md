@@ -255,7 +255,7 @@ lists the people with no membership of a live unit, for the "in no team" tray.
 `OrgGraph::Projections::Structure` projects the current tree into `org_units` and
 `org_taxonomy_levels`, and each succession's links into `org_unit_successions`, so a
 reader can list a unit's predecessors and successors. The history that reads "was X" is in the stream:
-`UnitRenamed` carries the previous name, and the history projection (R4) reads it.
+`UnitRenamed` carries the previous name, which the unit activity reads; the history projection (R4) keeps each name as a dated period.
 
 `org_taxonomy_levels` holds each kind's stated `parent_level_ids` and `top`, both null for
 a kind that never stated rules. Readers build an `OrgGraph::Taxonomy` from the rows with
