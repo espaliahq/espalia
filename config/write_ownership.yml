@@ -387,6 +387,7 @@ noticed_notifications:
     - app/contexts/org_graph/forgetting.rb
     - app/controllers/notifications_controller.rb
     - app/models/evidence/conversation_reads.rb
+    - app/models/personless_memberships.rb
     - app/notifiers/application_notifier.rb
 
 # Infrastructure
