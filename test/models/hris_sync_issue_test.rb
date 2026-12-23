@@ -439,25 +439,26 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
     end
 
     should "give a later sighting's hand-over its own grace, so two close sightings queue the job once" do
+      today = @tenant.today
       Noticed::EventJob.stub(:perform_later, ->(*) { raise "queue unreachable" }) do
-        Rails.error.stub(:report, ->(*, **) { }) { HrisSyncIssue.check_one_admin }
+        Rails.error.stub(:report, ->(*, **) { }) { HrisSyncIssue.check_one_admin(today:) }
       end
       event = sole_admin_events.sole
 
       travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second)
       updated_at = HrisSyncIssue.find_by!(kind: "one_admin").updated_at
       Noticed::EventJob.stub(:perform_later, ->(*) { raise "queue unreachable" }) do
-        Rails.error.stub(:report, ->(*, **) { }) { HrisSyncIssue.check_one_admin }
+        Rails.error.stub(:report, ->(*, **) { }) { HrisSyncIssue.check_one_admin(today:) }
       end
       assert_equal event.id, HrisSyncIssue.find_by!(kind: "one_admin").notice_event_id
       assert_equal updated_at, HrisSyncIssue.find_by!(kind: "one_admin").updated_at, "a sync reads updated_at to tell a changed hold"
 
       enqueued = []
       Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) do
-        HrisSyncIssue.check_one_admin
+        HrisSyncIssue.check_one_admin(today:)
         assert_empty enqueued, "a sighting inside that hand-over's grace leaves it waiting"
 
-        travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second) { HrisSyncIssue.check_one_admin }
+        travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second) { HrisSyncIssue.check_one_admin(today:) }
       end
 
       assert_equal [ event ], enqueued
