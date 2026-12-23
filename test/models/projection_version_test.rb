@@ -735,6 +735,23 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       ProjectionVersion.send(:session_locks, connection).mutex = Mutex.new if connection
     end
 
+    should "hold back no release for the next owner after a checkin mid-hold" do
+      pool = ActiveRecord::Base.connection_pool
+      connection = nil
+      capture_error_reports(ProjectionVersion::CheckedInMidHold) do
+        ProjectionVersion.holding do
+          connection = ActiveRecord::Base.connection
+          pool.release_connection
+          pool.checkin(connection)
+        end
+      end
+
+      ProjectionVersion.holding { assert_same connection, ActiveRecord::Base.connection }
+
+      assert connection.in_use?, "a release asked for by the last owner took this thread's connection"
+      assert_same connection, pool.active_connection
+    end
+
     should "keep its lock and connection through nested with_connection blocks" do
       ProjectionVersion.with_operation_lock("some/projection") do
         connection = ActiveRecord::Base.connection

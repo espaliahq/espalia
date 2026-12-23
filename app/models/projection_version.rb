@@ -519,7 +519,11 @@ class ProjectionVersion < ApplicationRecord
   # @return [void]
   def self.let_go_at_checkin(adapter)
     locks = session_locks(adapter)
-    locked, running = locks.change { [ it.doomed || it.held.positive?, it.running.positive? ] }
+    # A release held back for the last owner is not the next owner's to make.
+    locked, running = locks.change do
+      it.release_waiting = false
+      [ it.doomed || it.held.positive?, it.running.positive? ]
+    end
     # Only a checkin that skips the pool's release gets here mid-hold.
     return report_checked_in_mid_hold(adapter, "a hold") if running
     return unless locked
