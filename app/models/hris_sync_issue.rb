@@ -50,6 +50,7 @@ class HrisSyncIssue < ApplicationRecord
   acts_as_tenant :tenant
 
   belongs_to :tenant
+  belongs_to :notice_event, class_name: "Noticed::Event", optional: true
 
   KINDS = %w[in_structure leavings_held login_address no_admin one_admin unrecorded_person refused_field leaving_date_held].freeze
 
@@ -198,14 +199,19 @@ class HrisSyncIssue < ApplicationRecord
 
   # Sends an issue's notice once, after the caller commits: in its own
   # transaction, under the row's lock, unless the row is gone, names another
-  # login or has told it already ({#told?}). The notice and its mark commit
-  # together, so a raise before then leaves the notice for the next sighting
-  # to send. Its delivery job is queued only after that commits.
+  # login or has told it already ({#told?}). The notice, its mark and
+  # +notice_event_id+ commit together, so a raise before then leaves the
+  # notice for the next sighting to send. Its delivery job is queued only
+  # after that commits, and +notice_event_id+ clears once the queue takes it.
+  # A sighting that finds the row told with +notice_event_id+ still set
+  # queues that job instead, so a process that stopped in between loses no
+  # Slack message. A stop after the queue took the job but before the clear
+  # queues it twice: the hand-over is at least once.
   #
   # @param issue [HrisSyncIssue] a leavings_held or one_admin issue
   # @return [void]
   def self.send_notice(issue)
-    return if issue.told?
+    return if issue.told? && issue.notice_event_id.nil?
 
     id, user_id, tenant_id = issue.id, issue.user_id, issue.tenant_id
     ActiveRecord.after_all_transactions_commit do
@@ -213,11 +219,15 @@ class HrisSyncIssue < ApplicationRecord
         transaction do
           OrgGraph::Forgetting.hold_off_erasure(tenant_id)
           held = lock.find_by(id:, user_id:)
-          next if held.nil? || held.told?
+          next unless held
 
-          event = held.deliver_notice
-          held.update!(notified_at: Time.current, notified_user_id: user_id)
-          ActiveRecord.after_all_transactions_commit { Noticed::EventJob.perform_later(event) } if event
+          if held.told?
+            event = held.notice_event
+          else
+            event = held.deliver_notice
+            held.update!(notified_at: Time.current, notified_user_id: user_id, notice_event: event)
+          end
+          ActiveRecord.after_all_transactions_commit { hand_over(id, event) } if event
         end
       end
     rescue => e
@@ -225,6 +235,15 @@ class HrisSyncIssue < ApplicationRecord
     end
   end
   private_class_method :send_notice
+
+  # Queues a notice's delivery job, then clears the row's mark that it waits,
+  # unless another notice has taken its place since. Runs after the row's lock
+  # is released, as the jobs' database is not this one.
+  def self.hand_over(id, event)
+    Noticed::EventJob.perform_later(event)
+    unscoped.where(id:, notice_event_id: event.id).update_all(notice_event_id: nil)
+  end
+  private_class_method :hand_over
 
   # Whether this row's notice went to the login it names now. A mark with no
   # login is a hold's, or one a release from before +notified_user_id+ made,
