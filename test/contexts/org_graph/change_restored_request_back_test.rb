@@ -102,6 +102,31 @@ class OrgGraph::ChangeRestoredRequestBackTest < ActiveSupport::TestCase
     end
   end
 
+  should "refuse, with no day named, a move withdrawn on its own day and then restored and changed back twice" do
+    before = [ dated_reads, structure_reads, places ]
+    as_tenant do
+      structure = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+      structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: "2026-02-01")
+      instance_exec(structure, &STRUCTURE_PARTS["move"])
+    end
+    restore(checkout_part, "2026-02-05")
+    as_tenant do
+      handler = OrgGraph::ChangeBackHandler.new(actor: SYSTEM)
+      %w[2026-02-07 2026-02-09].each do |day|
+        latest = OrgUnitActivity.where(unit_id: @checkout, subject: "parent").order(:position).last
+        handler.change_back(latest, effective_on: day)
+      end
+    end
+
+    restored = [ dated_reads, structure_reads, places ]
+    refused = "A change to Checkout was changed back and restored on other days, so one change back can't undo it; " \
+              "change its restoration back first"
+    assert_equal refused, as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).group_refusal("request-1") }
+    assert_raises(RuntimeError, match: refused) { as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1") } }
+    assert_equal restored, [ dated_reads, structure_reads, places ]
+    assert_not_equal before, restored
+  end
+
   private
 
   # The move, or the type change when the request made no move.
