@@ -438,6 +438,29 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_nil HrisSyncIssue.find_by!(kind: "one_admin").notice_event_id
     end
 
+    should "give a later sighting's hand-over its own grace, so two close sightings queue the job once" do
+      Noticed::EventJob.stub(:perform_later, ->(*) { raise "queue unreachable" }) do
+        Rails.error.stub(:report, ->(*, **) { }) { HrisSyncIssue.check_one_admin }
+      end
+      event = sole_admin_events.sole
+
+      travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second)
+      Noticed::EventJob.stub(:perform_later, ->(*) { raise "queue unreachable" }) do
+        Rails.error.stub(:report, ->(*, **) { }) { HrisSyncIssue.check_one_admin }
+      end
+      assert_equal event.id, HrisSyncIssue.find_by!(kind: "one_admin").notice_event_id
+
+      enqueued = []
+      Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) do
+        HrisSyncIssue.check_one_admin
+        assert_empty enqueued, "a sighting inside that hand-over's grace leaves it waiting"
+
+        travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second) { HrisSyncIssue.check_one_admin }
+      end
+
+      assert_equal [ event ], enqueued
+    end
+
     should "keep the job waiting when the queue refuses it without raising" do
       reported = []
       Noticed::EventJob.queue_adapter.stub(:enqueue, ->(*) { raise ActiveJob::EnqueueError, "queue refused" }) do
