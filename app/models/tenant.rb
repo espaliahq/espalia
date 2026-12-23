@@ -372,7 +372,8 @@ class Tenant < ApplicationRecord
   # overwritten. A save that changes the account the sync reads (provider,
   # service user or token) voids a pending leavings confirmation and clears
   # the hold, as {#disconnect_hris!} does, so a run in flight writes no more
-  # confirmed leavings.
+  # confirmed leavings. Turning the sync on or off clears the hold too, so a
+  # sync turned back on never shows an old one.
   #
   # @param settings [Hash] HrisConfig attributes to change
   # @param service_user_id [String, nil]
@@ -386,6 +387,7 @@ class Tenant < ApplicationRecord
     restore_attributes(%w[hris_config hris_credentials])
     with_lock do
       account = hris_account
+      sync_was_enabled = hris_config.sync_enabled?
       credentials = (hris_credentials.is_a?(Hash) ? hris_credentials : {}).dup
       { "service_user_id" => service_user_id, "api_token" => api_token, "webhook_secret" => webhook_secret }
         .each do |key, value|
@@ -398,7 +400,13 @@ class Tenant < ApplicationRecord
         hris_credentials: credentials.presence
       )
       save!
-      ActsAsTenant.with_tenant(self) { HrisSyncIssue.clear_held_by_hris } unless hris_account == account
+      ActsAsTenant.with_tenant(self) do
+        if hris_account != account
+          HrisSyncIssue.clear_held_by_hris
+        elsif hris_config.sync_enabled? != sync_was_enabled
+          HrisSyncIssue.clear_leavings_held
+        end
+      end
     end
     claim_hris_facts_after_save
     true
