@@ -192,7 +192,12 @@ Path A: `REBUILD_ON_DEPLOY=org_graph/history`, removed once the deploy is live. 
 
 #### Recorded: `org_graph/history` v5 and `org_graph/members` v4 (withdrawing a change withdraws its change backs, [#1005](https://github.com/espaliahq/espalia/issues/1005))
 
-Path A: `REBUILD_ON_DEPLOY=org_graph/history,org_graph/members`, removed once the deploy is live. Both write different rows for one shape: a change back dated on its target's day, where the target had been changed back and restored before. The restoration is now withdrawn with the target, so the fact reads as it did before the target: History's rows carry the event that put that value, and a membership keeps the start it had. A withdrawn change that changed nothing now withdraws its own change backs in Members too, as it already did in History. Every stream without such a chain rebuilds to the rows it holds now. While it runs, the same writes refuse as for History v4.
+Path A: `REBUILD_ON_DEPLOY=org_graph/history,org_graph/members`, removed once the deploy is live. Both write different rows for one shape: a change back dated on its target's day, where the target had been changed back and restored before. The restoration is now withdrawn with the target, so the fact reads as it did before the target: History's rows carry the event that put that value, and a membership keeps the start it had. A withdrawn change that changed nothing now withdraws its own change backs in Members too, as it already did in History. Every stream without such a chain rebuilds to the rows it holds now.
+
+The two rebuild one after the other, and each refuses only while it runs:
+
+- While History rebuilds, every write that stores an event History reads refuses, as for History v4, along with the writers [Writes that refuse during a rebuild](#writes-that-refuse-during-a-rebuild) lists for it.
+- While Members rebuilds, a write refuses only if it stores a membership event (a membership set, ended, moved or end moved), or it is a writer that table lists for `org_graph/members`: retiring a unit, applying a succession, and the HRIS level mirror or a level handover. Other Org Graph writes, such as a title or status change, go through.
 
 #### Recorded: suggestions stop the catch-up ([#539](https://github.com/espaliahq/espalia/issues/539) c5), with no bump
 
