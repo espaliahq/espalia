@@ -484,7 +484,9 @@ withdraws the part with its whole chain
 ([#1005](https://github.com/espaliahq/espalia/issues/1005)). Where the part and its change back
 are dated a day apart, as a membership's start and its ending are, no later day for its change back
 fits, so its change back withdraws it on its own day, restoration and all
-([#1026](https://github.com/espaliahq/espalia/issues/1026)). A change alone in its request that was
+([#1026](https://github.com/espaliahq/espalia/issues/1026)). That change back can't itself be
+changed back, alone or with its group, since dated history doesn't yet bring the withdrawn
+restoration back ([#1045](https://github.com/espaliahq/espalia/issues/1045)). A change alone in its request that was
 restored this way goes back through its request too.
 A unit's feed shows only that unit's parts of a cause, but changing the group
 back reverses the cause in every unit it touched, so the sidebar (5.4) must say so. An approved succession is always refused, since it retires a unit. The

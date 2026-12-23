@@ -538,6 +538,31 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_dated_every_day(through: Date.new(2026, 3, 4)) { |snapshot| assert_includes snapshot.units.find { it.id == @payments }.owner_ids, @lead.id }
     end
 
+    should "refuse to change back the change back that withdrew an owner removal restored on a later day" do
+      as_tenant { @structure.add_unit_owner(@payments, @lead.id, effective_on: "2026-01-01") }
+      as_tenant do
+        request = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+        request.remove_unit_owner(@payments, @lead.id, effective_on: "2026-02-01")
+        request.rename_unit(@platform, "Core", effective_on: "2026-02-01")
+      end
+      removal = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+      change_back(removal)
+      change_back(inverse_of(removal), effective_on: "2026-03-01")
+      causes = as_tenant { OrgUnitActivity.distinct.pluck(:cause_id) }
+      change_back_group("request-1")
+      inverse_cause = as_tenant { OrgUnitActivity.where.not(cause_id: causes).pick(:cause_id) }
+      withdrawal = as_tenant { OrgUnitActivity.caused_by(inverse_cause).find_by!(unit_id: @payments) }
+      owned = owned_on_each_day(through: Date.new(2026, 3, 4))
+      written = as_tenant { OrgUnitActivity.count }
+
+      assert_equal OrgGraph::ChangeBackHandler::WITHDREW_RESTORED, group_refusal(inverse_cause)
+      assert_raises(RuntimeError, match: OrgGraph::ChangeBackHandler::WITHDREW_RESTORED) { change_back_group(inverse_cause) }
+      assert_equal OrgGraph::ChangeBackHandler::WITHDREW_RESTORED, as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).refusal(withdrawal) }
+      assert_raises(RuntimeError, match: OrgGraph::ChangeBackHandler::WITHDREW_RESTORED) { change_back(withdrawal) }
+      assert_equal written, as_tenant { OrgUnitActivity.count }
+      assert_equal owned, owned_on_each_day(through: Date.new(2026, 3, 4))
+    end
+
     should "change back a membership add restored on a later day with the rest of its request" do
       as_tenant do
         OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").set_membership(@lead.id, @payments, **ESPALIA, allocation: 1.0)
@@ -759,6 +784,14 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     change_back(part)
     change_back(inverse_of(part))
     part
+  end
+
+  def owned_on_each_day(through:)
+    reader = actor_for(@lead)
+    (Date.new(2026, 1, 30)..through).to_h do |date|
+      snapshot = as_tenant { OrgGraph::AsOf.new(context: reader, date:).call }
+      [ date, snapshot.units.find { it.id == @payments }.owner_ids.include?(@lead.id) ]
+    end
   end
 
   # Dated history on the request's day and the days after, each yielded to the block.
