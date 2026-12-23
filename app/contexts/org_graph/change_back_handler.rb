@@ -365,6 +365,7 @@ class OrgGraph::ChangeBackHandler
       raise whole_structure_refusal(entry.cause_id) if !structure && structure_causes.include?(entry.cause_id)
       raise whole_refusal(entry.cause_id, WHOLE_MOVE) if !move && move_causes.include?(entry.cause_id)
       raise GRANT if entry.grant?
+      raise created_with_refusal(entry) if entry.event_type == "UnitKindChanged" && recorded(entry).data[:created_id]
       raise STATUS if entry.status? || status_causes.include?(entry.cause_id)
       raise "#{part_name(entry)} can't be changed back" unless withdrawn.include?(entry) || entry.reversible?
       if entry.changed_back? && !(apart_from && entry.redone?)
@@ -387,6 +388,7 @@ class OrgGraph::ChangeBackHandler
       raise whole_refusal(creation.cause_id, WHOLE_CREATION)
     end
     name = unit_name(unit_for(creation.unit_id))
+    raise "#{name} was created across a withdrawal, which can't be changed back yet" if recorded(creation).data[:structure_held_across_id]
     if retirements.any? { it.unit_id == creation.unit_id }
       raise "#{name} was created and retired in the same change, which can't be changed back yet"
     end
@@ -923,21 +925,31 @@ class OrgGraph::ChangeBackHandler
     raise "A change to a structure's unit types can't be changed back yet"
   end
 
-  # A move held across the change was written after it, so it comes back first, as every later change does.
+  # A move or a creation held across the change was written after it, so it comes back first, as every later change does.
   def crossed_by_held_move(structure)
-    held = OrgUnitActivity.where(event_type: "UnitKindChanged", effective_on: structure.effective_on, changed_back_by_id: nil)
-                          .order(:position).to_a.uniq(&:event_id).filter_map do |kind|
-      move_id = recorded(kind).data[:move_id]
-      next unless move_id
-      next unless Rails.configuration.event_store.read.event(move_id).data[:structure_joined_id] == structure.unit_id
+    kinds = OrgUnitActivity.where(event_type: "UnitKindChanged", effective_on: structure.effective_on, changed_back_by_id: nil)
+                           .order(:position).to_a.uniq(&:event_id).map { [ it, recorded(it).data ] }
+    held = kinds.filter_map do |kind, data|
+      next unless data[:move_id]
+      next unless Rails.configuration.event_store.read.event(data[:move_id]).data[:structure_joined_id] == structure.unit_id
 
-      [ kind, move_id ]
+      [ kind, data[:move_id] ]
     end
-    return if held.empty?
+    created = kinds.select { |_, data| data[:created_id] && created_across?(data[:created_id], structure.unit_id) }
+    owner = unit_name(unit_for(structure.unit_id))
+    if held.any?
+      names = held.map { |kind, _| unit_name(unit_for(kind.unit_id)) }.uniq.sort.to_sentence
+      moves = held.map(&:last).uniq.one? ? "that move" : "those moves"
+      "#{names} moved into #{owner}'s structure across this change, so change #{moves} back first"
+    elsif created.any?
+      names = created.map { |kind, _| unit_name(unit_for(kind.unit_id)) }.uniq.sort.to_sentence
+      verb = created.map { |kind, _| kind.unit_id }.uniq.one? ? "was" : "were"
+      "#{names} #{verb} created beneath #{owner}'s structure across this change, so it can't be changed back"
+    end
+  end
 
-    names = held.map { |kind, _| unit_name(unit_for(kind.unit_id)) }.uniq.sort.to_sentence
-    moves = held.map(&:last).uniq.one? ? "that move" : "those moves"
-    "#{names} moved into #{unit_name(unit_for(structure.unit_id))}'s structure across this change, so change #{moves} back first"
+  def created_across?(created_id, structure_unit_id)
+    Rails.configuration.event_store.read.event(created_id).data[:structure_held_across_id] == structure_unit_id
   end
 
   # A type change the structure's conversion made, on a unit that has since left it, has nowhere to go back to.
@@ -998,6 +1010,12 @@ class OrgGraph::ChangeBackHandler
   def whole_structure_refusal(cause_id) = whole_refusal(cause_id, WHOLE_STRUCTURE)
 
   def whole_refusal(cause_id, refusal) = cause_refusal(cause_id) || refusal
+
+  # The creation can't be changed back, and without the type change it would
+  # hold a type its rules didn't on those days.
+  def created_with_refusal(entry)
+    "This came with creating #{unit_name(unit_for(entry.unit_id))} across a withdrawal, so it can't be changed back alone"
+  end
 
   # A set dated before the membership it changed gave that membership an
   # earlier start. No command withdraws those days
