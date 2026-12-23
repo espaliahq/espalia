@@ -35,7 +35,7 @@ class OrgGraph::MembershipFold
   # @return [Boolean]
   def self.withdraws?(event)
     id = event.data[:changed_back_id]
-    id.present? && Rails.configuration.event_store.read.event(id).data[:effective_on].to_s == event.data[:effective_on].to_s
+    id.present? && OrgGraph::Withdrawal.withdraws?(event.data[:effective_on], Rails.configuration.event_store.read.event(id).data[:effective_on])
   rescue RubyEventStore::EventNotFound
     false
   end
@@ -85,7 +85,7 @@ class OrgGraph::MembershipFold
   # @return [OrgGraph::MembershipFold]
   def after_change_back(id, on)
     original = id.present? && @applied[id]
-    return self unless original && original[:effective_on].to_s == on.to_s
+    return self unless original && OrgGraph::Withdrawal.withdraws?(on, original[:effective_on])
 
     OrgGraph::MembershipFold.new.tap { |fold| @log.reject { traced_to?(it, id) }.each { fold.apply(it) } }
   end
@@ -96,19 +96,12 @@ class OrgGraph::MembershipFold
   def withdrawn_by(event)
     id = event.data[:changed_back_id]
     original = id.present? && @applied[id]
-    id if original && original[:effective_on].to_s == event.data[:effective_on].to_s
+    id if original && OrgGraph::Withdrawal.withdraws?(event.data[:effective_on], original[:effective_on])
   end
 
   # The withdrawn change, or a change back traced to it, which History withdraws with it.
   def traced_to?(event, withdrawn_id)
-    id, seen = event.event_id, []
-    while id && seen.exclude?(id)
-      return true if id == withdrawn_id
-
-      seen << id
-      id = @applied.dig(id, :changed_back_id)
-    end
-    false
+    OrgGraph::Withdrawal.traced?(event.event_id, to: withdrawn_id) { @applied.dig(it, :changed_back_id) }
   end
 
   def holds?(event)

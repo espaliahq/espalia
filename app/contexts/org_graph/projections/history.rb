@@ -398,14 +398,7 @@ class OrgGraph::Projections::History
   end
 
   def traced_to_withdrawn?(event_id)
-    seen = []
-    while event_id && seen.exclude?(event_id)
-      return true if event_id == @data[:changed_back_id]
-
-      seen << event_id
-      event_id = changed_back_of(event_id)
-    end
-    false
+    OrgGraph::Withdrawal.traced?(event_id, to: @data[:changed_back_id]) { changed_back_of(it) }
   end
 
   def changed_back_of(event_id)
@@ -466,7 +459,7 @@ class OrgGraph::Projections::History
     return false if @data[:changed_back_id].blank?
 
     original = Rails.configuration.event_store.read.event(@data[:changed_back_id])
-    original.data[:effective_on] == @data[:effective_on]
+    OrgGraph::Withdrawal.withdraws?(@data[:effective_on], original.data[:effective_on])
   rescue RubyEventStore::EventNotFound
     false
   end
