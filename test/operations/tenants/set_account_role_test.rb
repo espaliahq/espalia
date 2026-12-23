@@ -123,6 +123,22 @@ class Operations::Tenants::SetAccountRoleTest < ActiveSupport::TestCase
       assert @personless.reload.member?
     end
 
+    should "change the role of an account linked in the table, whatever tie the stream still holds" do
+      gone = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) }
+      ActsAsTenant.with_tenant(@tenant) do
+        AccountGrants::Repository.new.with_grants do |grants|
+          grants.tie_account(tenant_user_id: @personless.id, person_id: gone.id, effective_on: Date.current)
+        end
+      end
+      Person.unscoped.where(id: gone.id).update_all(status: "inactive")
+      present = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) }
+      @personless.update_columns(person_id: present.id, tied_person_id: nil)
+
+      ActsAsTenant.with_tenant(@tenant) { AccountGrants::CommandHandler.new.set_role(@personless.reload, "admin") }
+
+      assert @personless.reload.admin?
+    end
+
     context "tied to someone no longer here" do
       setup do
         @gone = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, status: "inactive") }

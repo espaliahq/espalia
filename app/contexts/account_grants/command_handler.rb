@@ -73,7 +73,8 @@ class AccountGrants::CommandHandler
   def set_role(account, role, set_by_id: nil, effective_on: nil)
     grants = @repository.with_grants do |grants|
       hold_live_accounts
-      raise AccountGrants::Aggregate::RoleRefused, "a refused membership's role can't change" if tied_to_unadmitted?(grants, account)
+      raise AccountGrants::Aggregate::RoleRefused, "a refused membership's role can't change" if
+        personless?(account) && tied_to_unadmitted?(grants, account)
 
       AccountGrants::RoleReconciliation.new(ActsAsTenant.current_tenant, repository: @repository).reconcile(grants)
       # A leaving marked in the Org Graph counts admins under this same lock,
@@ -262,6 +263,12 @@ class AccountGrants::CommandHandler
 
   # The row, as {#end_tied_mcp_access} reads it: a tie writer's projection
   # fills it in the writer's own transaction, and a retry then sees it.
+  # Read again under the lock. A release before the stream writes a link only
+  # to the column, so the stream can still show an older tie and no link.
+  def personless?(account)
+    TenantUser.uncached { TenantUser.unscoped.where(id: account.id, person_id: nil).exists? }
+  end
+
   def tied?(account)
     TenantUser.uncached { TenantUser.unscoped.where(id: account.id).where.not(tied_person_id: nil).exists? }
   end
