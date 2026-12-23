@@ -59,7 +59,7 @@ class TenantUser < ApplicationRecord
   NO_ONE_HERE = "This account belongs to someone who is no longer here, so it can't be changed."
 
   TIED_TO_UNADMITTED = <<~SQL.squish.freeze
-    tenant_users.tied_person_id IS NOT NULL AND NOT EXISTS (
+    tenant_users.person_id IS NULL AND tenant_users.tied_person_id IS NOT NULL AND NOT EXISTS (
       SELECT 1 FROM people tied WHERE tied.id = tenant_users.tied_person_id
         AND tied.status = 'active' AND tied.forgotten_at IS NULL)
   SQL
@@ -127,8 +127,10 @@ class TenantUser < ApplicationRecord
       transaction do
         repository = OrgGraph::Repository.new
         repository.lock_structure(shared: true)
-        # An unlink of a link made since this row was loaded can tie it afresh.
-        if (tie = TenantUser.unscoped.where(id:).pick(:tied_person_id))
+        # A link, or an unlink that ties it afresh, may have landed since this row was loaded.
+        linked_id, tie = TenantUser.unscoped.where(id:).pick(:person_id, :tied_person_id)
+        return reload.person if linked_id
+        if tie
           repository.lock_person(tie)
           return if TenantUser.unscoped.where(id:).where(Arel.sql(TIED_TO_UNADMITTED)).exists?
         end

@@ -36,6 +36,15 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
     assert @tied.reload.person_id
   end
 
+  should "return the person a link gave it since the row was loaded, rather than refuse it" do
+    stale = TenantUser.find(@tied.id)
+    chosen = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) }
+    ActsAsTenant.with_tenant(@tenant) { TenantUser.find(@tied.id).link_to!(chosen, match: :admin) }
+
+    assert_equal chosen, stale.ensure_person!
+    assert_not stale.refused_for_tie?
+  end
+
   should "let an admin link it to a person they choose, which admits it" do
     chosen = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: @moved.email) }
 
