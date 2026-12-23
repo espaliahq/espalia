@@ -333,6 +333,30 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
     end
   end
 
+  context "a person back in the unit the day after an earlier period ended, both after the retirement" do
+    setup do
+      as_tenant do
+        @people.end_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-07-10")
+        @people.set_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-07-11")
+        @people.end_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-08-31")
+        @structure.retire_unit(@billing, effective_on: "2026-06-30")
+      end
+    end
+
+    should "return each end to its own last day, keeping none" do
+      assert_equal 0, change_back_retirement
+
+      assert_equal %w[2026-07-10 2026-08-31], lifts(@ada).map { it.data[:effective_on] }.sort
+      assert_nil reinstated.data[:kept_cap_ids]
+    end
+
+    should "show History both periods in full once the retirement is changed back" do
+      change_back_retirement
+
+      assert_equal [ [ "2026-02-01", "2026-07-11" ], [ "2026-07-11", "2026-09-01" ] ], billing_periods
+    end
+  end
+
   should "count the ends two people keep, and say so" do
     as_tenant do
       [ @ada, @grace ].each { @people.leave(it.id, provider: "espalia", effective_on: "2026-07-15") }
