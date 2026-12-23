@@ -34,7 +34,21 @@ class AddNoticeEventIdToHrisSyncIssuesTest < ActiveSupport::TestCase
     assert HrisSyncIssue.unscoped.exists?(tenant_id: @tenant.id)
   end
 
+  should "rebuild an index a failed concurrent build left invalid when it runs again" do
+    index_validity(false)
+
+    migrate(:up)
+
+    assert index_validity
+  end
+
   private
+
+  def index_validity(set = nil)
+    index = "to_regclass('#{AddNoticeEventIdToHrisSyncIssues::INDEX}')"
+    HrisSyncIssue.connection.execute("UPDATE pg_index SET indisvalid = #{set} WHERE indexrelid = #{index}") unless set.nil?
+    HrisSyncIssue.connection.select_value("SELECT indisvalid FROM pg_index WHERE indexrelid = #{index}")
+  end
 
   def migrate(direction)
     ActiveRecord::Migration.suppress_messages { AddNoticeEventIdToHrisSyncIssues.new.migrate(direction) }
