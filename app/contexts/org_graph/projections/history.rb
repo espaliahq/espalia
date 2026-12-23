@@ -85,10 +85,17 @@ class OrgGraph::Projections::History
 
   # A person's employment status as this projection would fold their events,
   # held in memory: nothing is read from or written to `org_fact_periods`.
+  # The person aggregate decides when to settle a start date from it.
   #
   # @param events [Array<RubyEventStore::Event>] the person's status events, oldest first
   # @return [Array<Array((Date, nil), (String, nil))>] [first day, employment_status] pairs in date order
   def self.employment_status(events) = new.employment_status(events)
+
+  # As {.employment_status}, with the provider History records on each point.
+  #
+  # @param events [Array<RubyEventStore::Event>] the person's status events, oldest first
+  # @return [Array<Array((Date, nil), (String, nil), String)>] [first day, employment_status, provider] in date order
+  def self.employment_status_with_provider(events) = new.employment_status_with_provider(events)
 
   # A return that follows a return replaces it, as the person aggregate holds,
   # so the earlier one is folded as though it was never written.
@@ -113,6 +120,11 @@ class OrgGraph::Projections::History
   # @see .employment_status
   def employment_status(events)
     status_points(events).map { |point| [ point.from, status_of(point) ] }
+  end
+
+  # @see .employment_status_with_provider
+  def employment_status_with_provider(events)
+    status_points(events).map { |point| [ point.from, status_of(point), point.provider ] }
   end
 
   protected
