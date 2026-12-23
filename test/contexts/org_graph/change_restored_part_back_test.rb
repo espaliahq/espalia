@@ -46,7 +46,7 @@ class OrgGraph::ChangeRestoredPartBackTest < ActiveSupport::TestCase
       restore_on("2026-03-08")
       before = written
       reason = "A change to Checkout was changed back and restored on 2026-03-08, after the day this would " \
-               "change it back on; change that restoration back first"
+               "change it back on, so this change can't be changed back as a whole"
 
       assert_equal reason, handler.group_refusal("plan-apply")
       assert_raises(RuntimeError, match: reason) { handler.change_back_group("plan-apply") }
@@ -60,7 +60,7 @@ class OrgGraph::ChangeRestoredPartBackTest < ActiveSupport::TestCase
       restore_on("2026-03-08")
       before = written
       reason = "A change to Core was changed back and restored on 2026-03-08, after the day this would " \
-               "change it back on; change that restoration back first"
+               "change it back on, so this change can't be changed back as a whole"
 
       assert_equal reason, handler.group_refusal("plan-apply")
       assert_raises(RuntimeError, match: reason) { handler.change_back_group("plan-apply") }

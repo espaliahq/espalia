@@ -684,7 +684,7 @@ class OrgGraph::ChangeBackHandler
 
   def restored_after_refusal(entry, restored_on)
     "A change to #{unit_name(unit_for(entry.unit_id))} was changed back and restored on #{restored_on.iso8601}, " \
-      "after the day this would change it back on; change that restoration back first"
+      "after the day this would change it back on, so this change can't be changed back as a whole"
   end
 
   def trial_structure_back(trial, entry, options, kinds)
