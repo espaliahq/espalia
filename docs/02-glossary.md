@@ -156,6 +156,40 @@ Rails 8 default for background jobs. Powers RES async event handlers (notificati
 
 ---
 
+## Org Graph Concepts
+
+### Org Graph
+The operational facts about people and teams: who works here, their title, level and manager, and which units they belong to. Most facts are mirrored from the HRIS; Espalia holds the rest. Identity stays on the `people` row, and events carry a person only by id.
+
+### Person stream
+One RES stream per person (`tenant-{id}/Person-{person_id}`). Holds that person's facts, each with its provider and effective date, and their memberships of units.
+
+### Structure stream
+One RES stream per tenant (`tenant-{id}/OrgStructure`). Holds the taxonomy of unit kinds and every unit's life: created, renamed, moved, retired, succeeded.
+
+### Unit
+A team, squad, department or any other group in the taxonomy. A unit has a kind, a parent, owners and members. A retired unit keeps its history.
+
+### Membership
+A person's place in a unit, with an allocation between 0 and 1. It lives in the person's stream, since it is a fact about the person; a unit's members are a projection.
+
+### Provider
+Who supplies a kind of fact: an HRIS or Espalia. Each kind of fact has one provider, and only that provider changes it. A mirrored unit is read-only in Espalia.
+
+### Succession
+A stated link from a retired unit to the units that carry on its work. The Org Graph never infers one.
+
+### Fact age
+How long since the Org Graph last learned or confirmed a fact. A fact goes stale after the tenant's threshold, 90 days by default.
+
+### Effective time and learned time
+Every fact in the history has both: when it took effect, and when the Org Graph learned of it. A correction adds a row with a later learned time, so the Org Graph can still say what it knew before.
+
+### Forgetting
+Erasing a leaver's identifiers from the `people` row once the retention period has passed. Their operational history stays, under an id that no longer names anyone.
+
+---
+
 ## Team Planning Concepts
 
 ### Scenario relation
@@ -169,7 +203,7 @@ How a scenario stands to its parent. `then` is the next step, starting the day a
 ## Integration Concepts
 
 ### HRIS Adapter
-Pluggable interface for syncing Person data from HiBob, BambooHR, etc. Maps external role titles → Framework roles/levels via configurable mapping in `Tenant.hris_config`. Creates/updates Person records. Does NOT create User records.
+Pluggable interface for syncing Person data from HiBob, BambooHR, etc. Maps external role titles → Framework roles/levels via configurable mapping in `Tenant.hris_config`. Keeps identifiers on Person records and writes every other fact to the Org Graph, issuing a command only for each difference it finds. Does NOT create User records.
 
 ### Notification Handler
 RES async handler (ActiveJob) dispatched via Solid Queue. Sets tenant context from event metadata, then sends via configured adapter (Slack, Teams, email).
