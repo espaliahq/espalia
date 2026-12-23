@@ -22,6 +22,15 @@ class OrgGraph::MembershipCapAggregateTest < ActiveSupport::TestCase
     assert_equal %w[2026-07-14 2026-07-10], moves.last.data.values_at(:effective_on, :was_on)
   end
 
+  should "keep no end when the person joined the unit again between the cap and the day it would return to" do
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-15", ended_by_id: SecureRandom.uuid_v7)
+    cap
+    @aggregate.set_membership(@unit, **ESPALIA, effective_on: "2026-07-14")
+
+    assert_empty @aggregate.lift_membership_caps(@unit, capped_by_id: @retirement)
+    assert_equal %w[2026-07-14 2026-07-10], moves.last.data.values_at(:effective_on, :was_on)
+  end
+
   should "leave the end where it is when the person joined the unit again on the retirement day" do
     @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-15", ended_by_id: SecureRandom.uuid_v7)
     cap
