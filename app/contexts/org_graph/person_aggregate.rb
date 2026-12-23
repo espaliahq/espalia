@@ -1081,11 +1081,11 @@ class OrgGraph::PersonAggregate
   end
 
   # Only what someone recorded counts, as History keeps it: a move of an end
-  # is the system's and replaces the end it moved, and a change back on the
-  # same day withdraws the change.
+  # is the system's and carries the end it moved to its new day, and a change
+  # back on the same day withdraws the change.
   def note_fact_under_return(event)
     return unless since_return?
-    return forget_moved_end(event) if event.is_a?(OrgGraph::Events::MembershipEndMoved)
+    return follow_moved_end(event) if event.is_a?(OrgGraph::Events::MembershipEndMoved)
 
     on = event.data[:effective_on]
     withdrawn = @facts_under_return.index { |day, _, id| id == event.data[:changed_back_id] && day == on }
@@ -1094,10 +1094,11 @@ class OrgGraph::PersonAggregate
     @facts_under_return << [ on, FACT_NOUNS.fetch(event.class), event.event_id, event.data[:unit_id] ]
   end
 
-  def forget_moved_end(event)
-    @facts_under_return.reject! do |day, noun, _, unit_id|
+  def follow_moved_end(event)
+    moved = @facts_under_return.find do |day, noun, _, unit_id|
       noun == FACT_NOUNS[OrgGraph::Events::MembershipEnded] && unit_id == event.data[:unit_id] && day.to_s == event.data[:was_on].to_s
     end
+    moved[0] = event.data[:effective_on] if moved
   end
 
   # The ends a leaving made: what end_memberships writes while the person has

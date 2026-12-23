@@ -886,6 +886,22 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_folds_as_projected(@ada)
     end
 
+    should "refuse a later return past a membership end the system moved to another day under the return" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-01-01", employment_status: "left",
+                                        started_on: "2026-01-01", left_on: "2026-01-10")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-01-20")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-01-01", allocation: 1.0)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-01-28")
+        OrgGraph::Repository.new.with_person(@ada.id) { it.cap_membership_end(@payments, on: "2026-01-25", capped_by_id: SecureRandom.uuid_v7) }
+      end
+
+      error = assert_raises(RuntimeError) { as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-01") } }
+
+      assert_equal "Can't move the return to 2026-02-01: the end of a membership on 2026-01-25 was recorded under the return it replaces",
+                   error.message
+    end
+
     should "keep the provider History records on the start a cancelling return goes back to" do
       as_tenant do
         [ -> { it.record(@ada.id, provider: "hibob", effective_on: "2026-01-01", employment_status: "employed") },
