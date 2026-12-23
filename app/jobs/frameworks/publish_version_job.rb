@@ -12,7 +12,9 @@
 #
 # Authorization is re-checked here as the requester (their TenantUser rebuilds
 # the same {AuthorizationContext} the web uses), so a publish right revoked
-# between request and run is refused rather than honoured.
+# between request and run is refused rather than honoured. A requester the
+# tenant no longer admits ({TenantUser.admitted}) has no right left: one who
+# has left, or one whose membership is refused for its tie, publishes nothing.
 #
 # The record's lifecycle is the invariant: every exit — success, a domain
 # refusal, an authorization refusal, or an unexpected error — stamps
@@ -100,6 +102,8 @@ class Frameworks::PublishVersionJob < ApplicationJob
   def retrying = @retrying == true
 
   def publish(framework, requester)
+    raise Pundit::NotAuthorizedError, "the requester is no longer admitted" unless TenantUser.admitted.exists?(id: requester.id)
+
     context = AuthorizationContext.new(user: requester.user, tenant_user: requester, person: requester.person)
     Pundit.authorize(context, framework, :publish?)
 

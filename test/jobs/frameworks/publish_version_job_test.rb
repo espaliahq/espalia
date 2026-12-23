@@ -211,13 +211,15 @@ class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
   end
 
   context "a requester who has left" do
-    should "publish without notifying them" do
+    should "publish nothing and not notify them" do
       publication = request_publication
       @person.update!(status: "inactive")
 
       Frameworks::PublishVersionJob.perform_now(publication)
 
-      assert publication.reload.succeeded?
+      assert publication.reload.failed?
+      assert_match "no longer have permission", publication.error_message
+      assert_equal 1, framework.current_published_version
       assert_nil latest_notification
     end
 
@@ -244,6 +246,34 @@ class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
 
       assert publication.reload.succeeded?
       assert_not_nil latest_notification
+    end
+  end
+
+  context "a requester with no person whose tied person leaves before it runs" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        @tied = create(:person, tenant: @tenant)
+        @tenant_user.update_columns(person_id: nil, tied_person_id: @tied.id)
+      end
+    end
+
+    should "publish nothing" do
+      publication = request_publication
+      Person.unscoped.where(id: @tied.id).update_all(status: "inactive")
+
+      Frameworks::PublishVersionJob.perform_now(publication)
+
+      assert publication.reload.failed?
+      assert_match "no longer have permission", publication.error_message
+      assert_equal 1, framework.current_published_version
+    end
+
+    should "publish while the tied person is still here" do
+      publication = request_publication
+
+      Frameworks::PublishVersionJob.perform_now(publication)
+
+      assert publication.reload.succeeded?
     end
   end
 
