@@ -454,19 +454,43 @@ class HrisSyncIssue < ApplicationRecord
   # @param hris_left_on [Date] the leaving date the HRIS sent
   # @param held_left_on [Date] the later leaving date the Org Graph holds
   # @param today [Date]
+  # @param syncing_as [Tenant, nil] the tenant as the sync read it when it
+  #   began; when given, nothing is recorded once the sync was turned off or
+  #   another account saved since
   # @return [void]
-  def self.record_leaving_date_held(person_id:, provider:, hris_left_on:, held_left_on:, today: ActsAsTenant.current_tenant.today)
-    issue = find_or_initialize_by(kind: "leaving_date_held", person_id:)
-    issue.first_seen_on ||= today
-    issue.update!(provider:, hris_left_on:, held_left_on:, last_seen_on: today)
+  def self.record_leaving_date_held(person_id:, provider:, hris_left_on:, held_left_on:, today: ActsAsTenant.current_tenant.today,
+                                    syncing_as: nil)
+    transaction do
+      next unless still_syncing_as?(syncing_as)
+
+      issue = find_or_initialize_by(kind: "leaving_date_held", person_id:)
+      issue.first_seen_on ||= today
+      issue.update!(provider:, hris_left_on:, held_left_on:, last_seen_on: today)
+    end
   end
 
   # @param person_id [String] a person whose leaving the HRIS and the Org
   #   Graph now agree on, or who is being forgotten
+  # @param syncing_as [Tenant, nil] as for {.record_leaving_date_held}: when
+  #   given, a row another account's sync recorded is never cleared
   # @return [void]
-  def self.clear_leaving_date_held(person_id)
-    where(kind: "leaving_date_held", person_id:).delete_all
+  def self.clear_leaving_date_held(person_id, syncing_as: nil)
+    transaction do
+      next unless still_syncing_as?(syncing_as)
+
+      where(kind: "leaving_date_held", person_id:).delete_all
+    end
   end
+
+  # Whether the sync is still on for the account +began+ read. It takes the
+  # tenant row as saving or disconnecting the HRIS does, so a save in flight
+  # commits, clearing what the old account held, before the write goes on.
+  def self.still_syncing_as?(began)
+    return true unless began
+
+    Tenant.where(id: Tenant.current!.id).lock("FOR KEY SHARE").first.hris_syncs_as?(began)
+  end
+  private_class_method :still_syncing_as?
 
   # Clears the issues that speak for the HRIS connected until now: the hold
   # on its leavings, and each leaving date it sent.

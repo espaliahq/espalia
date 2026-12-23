@@ -1416,6 +1416,62 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         assert_empty held.()
       end
 
+      context "when the HRIS connection changes during a sync" do
+        setup do
+          today = Date.current
+          @leaving_on = lambda do |days|
+            with_employee("bob-001") do |e|
+              e["isActive"] = false
+              e["internal"] = { "terminationDate" => (today + days).iso8601 }
+            end
+          end
+          @held = -> { HrisSyncIssue.where(kind: "leaving_date_held").pluck(:person_id) }
+          travel_to((Date.current + 10).noon) { build_adapter(@leaving_on.(10)).sync_people }
+          travel_to((Date.current + 60).noon) { build_adapter(with_employee("bob-001") { |e| e["isActive"] = true }).sync_people }
+        end
+
+        should "record no leaving date read before another account was saved" do
+          travel_to((Date.current + 100).noon) do
+            adapter = build_adapter(@leaving_on.(40))
+            Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+            adapter.sync_people
+          end
+
+          assert_empty @held.()
+        end
+
+        should "record no leaving date read before the HRIS was disconnected" do
+          travel_to((Date.current + 100).noon) do
+            adapter = build_adapter(@leaving_on.(40))
+            Tenant.find(@tenant.id).disconnect_hris!
+            adapter.sync_people
+          end
+
+          assert_empty @held.()
+        end
+
+        should "keep a leaving date another account's sync recorded when a sync read before that account was saved agrees" do
+          travel_to((Date.current + 100).noon) { build_adapter(@leaving_on.(40)).sync_people }
+          travel_to((Date.current + 110).noon) do
+            adapter = build_adapter(@leaving_on.(100))
+            Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+            HrisSyncIssue.record_leaving_date_held(person_id: @people["bob-001"].id, provider: "hibob", hris_left_on: Date.current - 70,
+                                                   held_left_on: Date.current - 10)
+            adapter.sync_people
+          end
+
+          assert_equal [ @people["bob-001"].id ], @held.()
+        end
+
+        should "record the leaving date, and clear it once the two agree, while the account stands" do
+          travel_to((Date.current + 100).noon) { build_adapter(@leaving_on.(40)).sync_people }
+          assert_equal [ @people["bob-001"].id ], @held.()
+
+          travel_to((Date.current + 110).noon) { build_adapter(@leaving_on.(100)).sync_people }
+          assert_empty @held.()
+        end
+      end
+
       should "leave someone once, on their termination date, when it is the tenant's today but still yesterday in UTC" do
         local_today = Date.current + 3
         @tenant.update!(time_zone: "Pacific/Auckland")
