@@ -152,8 +152,9 @@ day it asked for (`uncapped_on`). Each of a person's periods in the unit that en
 the retirement is held back, each by its own `MembershipEndMoved`, and changing the
 retirement back lifts each one no later than the day the person's next period in the unit
 began. Every end move names its period (`period_entered_by`, the event that began it), so
-two periods that end on one day stay apart; an end move written before it carried that
-names the period ending on the day it moves from. A unit with live sub-units still can't be retired, so its members stay where they are.
+two periods that end on one day stay apart. An end move written before it carried that
+names the period its cap moved, when it changes a cap back, and otherwise the period
+ending on the day it moves from. A unit with live sub-units still can't be retired, so its members stay where they are.
 
 Units carry their provider too: a unit mirrored from an HRIS team is read-only in
 Espalia, and units Espalia holds can hang beneath it. A mirrored unit also carries the
