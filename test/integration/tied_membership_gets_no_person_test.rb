@@ -89,6 +89,7 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
       patch tenant_user_path(@tied), params: { tenant_user: { role: "admin" } }
 
       assert_redirected_to tenant_users_path
+      assert_equal TenantUser::NO_ONE_HERE, flash[:alert]
       assert @tied.reload.member?
       assert_nil @tied.person_id
     end
@@ -101,6 +102,34 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
       assert_redirected_to tenant_users_path
 
       assert_nil @tied.reload.person_id
+    end
+
+    context "for a membership tied to someone still here" do
+      setup { ActsAsTenant.with_tenant(@tenant) { @leaver.update_columns(status: "active") } }
+
+      should "say it has no person yet on its page" do
+        get tenant_user_path(@tied)
+
+        assert_redirected_to tenant_users_path
+        assert_equal TenantUser::NO_PERSON_YET, flash[:alert]
+      end
+
+      should "refuse a role change, saying the same" do
+        patch tenant_user_path(@tied), params: { tenant_user: { role: "admin" } }
+
+        assert_equal TenantUser::NO_PERSON_YET, flash[:alert]
+        assert @tied.reload.member?
+      end
+
+      should "refuse adding or removing a collaborator role, saying the same" do
+        post tenant_user_collaborators_path(@tied), params: { collaborator: { framework_id: SecureRandom.uuid_v7, role: "editor" } }
+        assert_equal TenantUser::NO_PERSON_YET, flash[:alert]
+
+        delete tenant_user_collaborator_path(@tied, "#{SecureRandom.uuid_v7}:editor::")
+        assert_equal TenantUser::NO_PERSON_YET, flash[:alert]
+
+        assert_nil @tied.reload.person_id
+      end
     end
   end
 

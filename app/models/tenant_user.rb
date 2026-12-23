@@ -57,6 +57,8 @@ class TenantUser < ApplicationRecord
   SQL
 
   NO_ONE_HERE = "This account belongs to someone who is no longer here, so it can't be changed."
+  NO_PERSON_YET = "This account has no person here yet, so it can't be changed. " \
+                  "It links to its person once their email matches the one it signs in with."
 
   TIED_TO_UNADMITTED = <<~SQL.squish.freeze
     tenant_users.person_id IS NULL AND tenant_users.tied_person_id IS NOT NULL AND NOT EXISTS (
@@ -149,6 +151,13 @@ class TenantUser < ApplicationRecord
         raise ActiveRecord::Rollback
       end
     end
+  end
+
+  # Why {#ensure_person!} gave this membership no person, for an admin.
+  #
+  # @return [String]
+  def no_person_reason
+    reload.refused_for_tie? ? NO_ONE_HERE : NO_PERSON_YET
   end
 
   # @return [Boolean]
