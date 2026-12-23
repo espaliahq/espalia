@@ -2144,6 +2144,34 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
                            "A change to Lab's structure came in the same change and can't be changed back, so neither can the retirement"
     end
 
+    should "refuse a retirement whose request then declared a structure above it, once a unit it retyped moved out" do
+      crew = SecureRandom.uuid_v7
+      lab = create_unit("Lab", @tribe)
+      till = create_unit("Till", @squad, parent_id: @payments)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(@checkout, effective_on: @retired_on - 1)
+        planned.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => crew }, effective_on: @retired_on)
+        @admin.move_unit(till, lab, effective_on: @retired_on + 1, conversion: { crew => @squad })
+      end
+
+      assert_refused_whole "plan-apply", "Till no longer sits beneath Payments"
+    end
+
+    should "refuse a retirement whose request then declared a structure above it, once another unit took its type" do
+      crew = SecureRandom.uuid_v7
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(@checkout, effective_on: @retired_on - 1)
+        planned.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: {}, effective_on: @retired_on)
+        @admin.create_unit(SecureRandom.uuid_v7, "Kiosk", level_id: crew, parent_id: @payments, effective_on: @retired_on + 1)
+      end
+
+      assert_refused_whole "plan-apply", "Kiosk joined Payments's units since, so it has no type to go back to"
+    end
+
     should "refuse a retirement whose request declared a structure above it, then retired a unit it retyped, naming the structure" do
       crew = SecureRandom.uuid_v7
       basket = create_unit("Basket", @squad, parent_id: @payments)
