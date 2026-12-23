@@ -223,6 +223,7 @@ class Hris::BaseAdapter
     return false if let_confirmed_leavings_through?(counts, people_digest, missing: vanished_ids, inactive: turning_inactive.map(&:id))
 
     HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, people_digest:)
+    result[:leavings_held_while_rebuilding] = vanished + inactive unless org_graph_writable?
     message = "#{vanished + inactive} of #{of} employed people would leave at once (#{vanished} missing from " \
       "#{provider_label}, #{inactive} marked inactive), more than #{(ABSENCE_BRAKE[:share] * 100).round}% and " \
       "#{ABSENCE_BRAKE[:people]} people, so no one was marked as left. " \

@@ -1826,6 +1826,23 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_equal 10, Person.where(status: "active").count }
     end
 
+    should "count the people it holds during a rebuild apart from the people it skips" do
+      staff = @staff.first(7).each_with_index.map { |e, i| i < 3 ? e.merge("isActive" => false) : e }
+
+      result = while_rebuilding(@tenant, OrgGraph::Projections::Structure) { build_adapter(staff).sync_people }
+
+      assert_equal 6, result[:leavings_held_while_rebuilding], "3 missing and 3 marked inactive"
+      assert_equal 4, result[:people_skipped_while_rebuilding], "the rows Pass 2b would write, less those held"
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 6, HrisSyncIssue.leavings_held.counts["would_leave"] }
+    end
+
+    should "count no held people for a sync during a rebuild the brake lets through" do
+      result = while_rebuilding(@tenant, OrgGraph::Projections::Structure) { build_adapter(@staff.first(9)).sync_people }
+
+      assert_equal 0, result[:leavings_held_while_rebuilding]
+      assert_equal 10, result[:people_skipped_while_rebuilding], "nine rows and one absent"
+    end
+
     should "keep the held leavings, and the day they were first held, through a sync during a rebuild" do
       build_adapter(@staff.first(4)).sync_people
       first_held = ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.leavings_held.first_seen_on }

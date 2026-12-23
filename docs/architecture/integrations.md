@@ -125,6 +125,7 @@ For each HRIS-held person it reconciles, the feed picks exactly one path:
   forgotten_skipped: Integer,
   levels_skipped_while_rebuilding: Array,
   people_skipped_while_rebuilding: Integer,
+  leavings_held_while_rebuilding: Integer,
   split_units: Array,
   units_in_structures: Array
 }
