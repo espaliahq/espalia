@@ -149,6 +149,22 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert_equal @start + 3, unit(@basket).retired_on
   end
 
+  should "show no change to the unit between days around a creation changed back on its own day" do
+    create_basket
+    change_back_whole
+
+    assert_empty basket_changes_around_start
+  end
+
+  should "show the unit created again once its creation's change back is itself changed back" do
+    create_basket
+    change_back_whole
+    change_back_whole(as_tenant { OrgUnitActivity.find_by(unit_id: @basket, event_type: "UnitRetired").cause_id })
+
+    assert_equal [ [ :unit_created, @start ] ], basket_changes_around_start.map { [ it.kind, it.effective_on ] }
+    assert_equal "Basket", unit(@basket).name
+  end
+
   should "retire a sub-unit the request created and moved out before the parent it moves back into" do
     crew = SecureRandom.uuid_v7
     as_tenant { @system.add_level(crew, "Crew", parent_ids: [ @pod, @tribe ], top: false, effective_on: @start) }
@@ -327,6 +343,11 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
   end
 
   private
+
+  def basket_changes_around_start
+    as_tenant { OrgGraph::ChangesBetween.new(context: @admin_context, from: @start - 1, to: @start + 1).call.changes }
+      .select { it.unit_id == @basket }
+  end
 
   def create_basket
     request { it.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start) }

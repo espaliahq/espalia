@@ -560,6 +560,8 @@ A request that created a unit changes back too. Everything else the request did 
 first, then the unit retires, a sub-unit before its parent. The retirement takes the latest day
 of the parts it undoes, or the day the caller names, which may not be earlier. The unit's
 activity reads "Changed back the unit's creation", and the creation is marked changed back.
+Retired on its first day, the unit leaves history as if it had never been, so no day shows it
+created, renamed or moved; changing that retirement back brings its creation back.
 It needs the right to change the unit, read again under the lock.
 
 It is refused once anything outside the request has changed the unit: a rename, a member who
