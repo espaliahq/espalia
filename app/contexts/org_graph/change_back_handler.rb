@@ -202,9 +202,10 @@ class OrgGraph::ChangeBackHandler
     retirements = entries.select { it.event_type == "UnitRetired" }
     if retirements.any?
       retyped = alongside_structures(entries, retirements).flat_map { structure_kinds(it, entries) }
-      return retirements.sort_by { depth(unit_for(it.unit_id)) } +
+      first = holding_back(entries, retirements)
+      return first + retirements.sort_by { depth(unit_for(it.unit_id)) } +
              creations_last(entries.reject { |entry| entry.event_type != "MembershipEnded" && retirements.any? { retired_with?(entry, it) } }
-                                   .reject { |entry| retyped.include?(entry) }.uniq(&:event_id))
+                                   .reject { |entry| retyped.include?(entry) || first.include?(entry) }.uniq(&:event_id))
     end
 
     structure = entries.select { it.subject == "structure" }
@@ -494,6 +495,12 @@ class OrgGraph::ChangeBackHandler
   def ensure_retirements_return!(retirements, reshaped, entries, apart_from:)
     failing = nil
     trial = @repository.load_structure
+    first = holding_back(entries, retirements) & reshaped
+    first.each do |entry|
+      trial_structure_back(trial, entry, { effective_on: inverse_on(entry, apart_from:).to_s, changed_back_id: entry.event_id },
+                           structure_kinds(entry, entries))
+    end
+    reshaped -= first
     retirements.sort_by { depth(unit_for(it.unit_id)) }.each do |retirement|
       next unless unit_for(retirement.unit_id)&.held_by_espalia?
 
@@ -583,6 +590,16 @@ class OrgGraph::ChangeBackHandler
     same_change_refusal(retyped) if retyped
   end
 
+  # Structures the request changed after a retirement, nearest above a unit it retired, which would keep that unit
+  # from coming back; they go back first, latest first.
+  # A unit whose structure the request changed more than once keeps the order it was changed in, so none goes first.
+  def holding_back(entries, retirements)
+    structures = alongside_structures(entries, retirements).uniq(&:event_id)
+    structures.select do |structure|
+      structures.one? { it.unit_id == structure.unit_id } && retirements.any? { holds_back?(loaded_structure, it, structure) }
+    end
+  end
+
   # Whether the structure's change keeps the retired unit from coming back on its date: the nearest structure above it,
   # changed later. One dated by then came before the retirement, which a change above can't follow on the same day.
   def holds_back?(trial, retirement, structure)
@@ -610,6 +627,7 @@ class OrgGraph::ChangeBackHandler
   # The reason a type change the structure made gives for not coming back, which would otherwise read as the structure's.
   def kinds_refusal(structure, entries, apart_from:)
     return unless structure.subject == "structure"
+
     return LATER unless structure_kinds(structure, entries).all? { entry_latest?(it, entries, apart_from:) }
 
     moved = entries.select { it.event_type == "UnitMoved" }.map(&:unit_id)
