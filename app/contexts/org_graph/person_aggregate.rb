@@ -744,15 +744,18 @@ class OrgGraph::PersonAggregate
 
   def since_return? = @employment_status == "employed" && @last_status_change&.first == OrgGraph::Events::PersonReturned
 
-  # A later return turns the days since the one it replaces back into an
-  # absence, which a fact recorded under that return can't sit in. The
-  # absence ends where the new spell starts, if that is before the return.
+  # A later return turns the days since the one it replaces back into what
+  # History reads without the returns since the leaving, which a fact recorded
+  # under them can't sit in if it is an absence. That ends where the new spell
+  # starts, if that is before the return.
   def refuse_stranding_facts!(returned_on)
     return unless returned_on && returned_on > @returns.last.first
-    return if return_followed && returned_on.to_date <= return_followed + 1
 
     employed_from = [ returned_on, @spell_start&.first&.to_s ].compact.min
-    on, fact = @facts_under_return.select { |on, _| on >= @returns.last.first && on < employed_from }.min_by(&:first)
+    without_returns = OrgGraph::Projections::History.employment_status(status_events_before_returns)
+    on, fact = @facts_under_return.select do |on, _|
+      on >= @returns.last.first && on < employed_from && !employed_on?(without_returns, on)
+    end.min_by(&:first)
     raise "Can't move the return to #{returned_on}: #{fact} on #{on} was recorded under the return it replaces" if fact
   end
 
@@ -767,6 +770,13 @@ class OrgGraph::PersonAggregate
       started_on:, settles_return: @return_id
     )))
   end
+
+  def status_events_before_returns
+    leaving = @status_events.rindex { !it.is_a?(OrgGraph::Events::PersonReturned) && !it.is_a?(OrgGraph::Events::StartDateChanged) }
+    @status_events.each_with_index.reject { |event, i| i > leaving.to_i && event.is_a?(OrgGraph::Events::PersonReturned) }.map(&:first)
+  end
+
+  def employed_on?(points, on) = points.select { |from, _| from.nil? || from <= on.to_date }.last&.last == "employed"
 
   # A return that cancels the leaving goes back to the start held before it,
   # or to the one History reads if none was. Otherwise the spell starts on its

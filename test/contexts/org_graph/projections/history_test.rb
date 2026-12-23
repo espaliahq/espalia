@@ -717,6 +717,22 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_equal "2026-06-01", returned_on(@ada).iso8601
     end
 
+    should "refuse a later return over a fact in the absence an earlier-dated return left standing" do
+      record(@ada, started_on: "2026-01-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-01-21")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-03")
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-03-26")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-01")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-13", allocation: 0.5)
+      end
+
+      error = assert_raises(RuntimeError) { as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-15") } }
+
+      assert_equal "Can't move the return to 2026-02-15: a membership on 2026-02-13 was recorded under the return it replaces",
+                   error.message
+    end
+
     should "accept a later return that still cancels the leaving over a fact under the return it replaces" do
       record(@ada, started_on: "2025-06-01")
       as_tenant do
