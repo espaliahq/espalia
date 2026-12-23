@@ -371,11 +371,18 @@ class ProjectionVersion < ApplicationRecord
   private_class_method :owned_here?
 
   # A hold whose connection went back to the pool mid-hold runs nothing on
-  # it, as another thread may be using it. Still idle in the pool, it comes
-  # out and closes, so no thread takes it with the hold's locks. Taken, it
-  # keeps its count, so that thread's checkin closes it.
+  # it, as another thread may be using it. Once the last hold on it ends, if
+  # it still sits idle in the pool, it comes out and closes, so no thread
+  # takes it with the holds' locks. Taken, it keeps its count, and a checkin
+  # through the pool closes it; the pool's own maintenance hands it back
+  # without one.
   def self.leave_to_next_checkin(adapter)
-    session_locks(adapter).change { it.doomed = true }
+    last = session_locks(adapter).change do |locks|
+      locks.doomed = true
+      locks.running == 1
+    end
+    return unless last
+
     pool = adapter.pool
     idle = pool.synchronize do
       next false if adapter.in_use? || !pool.connections.include?(adapter)

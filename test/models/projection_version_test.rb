@@ -793,6 +793,28 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       assert free?
     end
 
+    should "keep an outer hold's lock when an inner hold ends after a checkin, and close the connection once the outer ends" do
+      pool = ActiveRecord::Base.connection_pool
+      connection = nil
+      inner_key = ProjectionVersion.lock_key("other/projection")
+      outer_kept = nil
+
+      capture_error_reports(ProjectionVersion::CheckedInMidHold) do
+        ProjectionVersion.with_operation_lock("some/projection") do
+          ProjectionVersion.with_operation_lock("other/projection") do
+            connection = ActiveRecord::Base.connection
+            pool.checkin(connection)
+          end
+          outer_kept = [ !free?, pool.connections.include?(connection) ]
+        end
+      end
+
+      assert_equal [ true, true ], outer_kept, "the outer hold lost its lock while its block ran"
+      assert_not_includes pool.connections, connection
+      assert free?
+      assert free?(inner_key)
+    end
+
     should "run nothing on its connection once another thread owns it, and close it at that thread's checkin" do
       pool = ActiveRecord::Base.connection_pool
       taken = Queue.new
