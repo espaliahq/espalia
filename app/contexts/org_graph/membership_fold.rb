@@ -77,17 +77,17 @@ class OrgGraph::MembershipFold
     step(event)
   end
 
-  # The last day of each unit's last ended membership once a change back dated `on` of the change `id` applies:
-  # one dated on the change's own day withdraws the change and the change backs traced to it.
+  # The fold as it stands once a change back dated `on` of the change `id` applies: one dated on the change's
+  # own day withdraws the change and the change backs traced to it. Any other leaves the fold as it is.
   #
   # @param id [String, nil] the event id the change back reverses
   # @param on [Date, String]
-  # @return [Hash{String => String}]
-  def ends_after(id, on)
+  # @return [OrgGraph::MembershipFold]
+  def after_change_back(id, on)
     original = id.present? && @applied[id]
-    return @ends unless original && original[:effective_on].to_s == on.to_s
+    return self unless original && original[:effective_on].to_s == on.to_s
 
-    OrgGraph::MembershipFold.new.tap { |fold| @log.reject { traced_to?(it, id) }.each { fold.apply(it) } }.ends
+    OrgGraph::MembershipFold.new.tap { |fold| @log.reject { traced_to?(it, id) }.each { fold.apply(it) } }
   end
 
   private

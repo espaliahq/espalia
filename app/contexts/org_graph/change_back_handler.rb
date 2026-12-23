@@ -774,11 +774,17 @@ class OrgGraph::ChangeBackHandler
   end
 
   def ensure_on_or_after_restorations!(entries, effective_on)
-    restored = entries.select { it.redone? && it.in_force_again_from }.max_by(&:in_force_again_from)
-    return unless restored && effective_on.to_date < restored.in_force_again_from
+    restored = entries.select { it.redone? && it.in_force_again_from }.max_by { counted_again_from(it) }
+    return unless restored && effective_on.to_date < counted_again_from(restored)
 
     raise "A change to #{unit_name(unit_for(restored.unit_id))} is in force again from " \
-          "#{restored.in_force_again_from.iso8601}, so change this back on that day or later"
+          "#{counted_again_from(restored).iso8601}, so change this back on that day or later"
+  end
+
+  # Dated history counts an ending or a removal restored on a later day from the day after its restoration.
+  def counted_again_from(entry)
+    next_day = entry.dated_apart? && OrgUnitActivity::DATED_NEXT_DAY.include?(entry.event_type)
+    next_day ? entry.in_force_again_from + 1 : entry.in_force_again_from
   end
 
   def same_fact?(entry, other)
