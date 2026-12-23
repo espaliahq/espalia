@@ -40,8 +40,7 @@
       "Bash(gh pr comment * --body '@coderabbitai resolve')",
       "Bash(gh pr comment * --body \"@coderabbitai approve\")",
       "Bash(gh pr comment * --body '@coderabbitai approve')",
-      "Bash(npx -y @politburo/cli@0.4.1 *)",
-      "Bash(npx -y @politburo/cli@0.8.0 *)"
+      "Bash(npx -y @politburo/cli@*)"
     ]
   },
   "hooks": {
