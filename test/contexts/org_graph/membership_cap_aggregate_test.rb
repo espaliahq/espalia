@@ -134,7 +134,45 @@ class OrgGraph::MembershipCapAggregateTest < ActiveSupport::TestCase
     assert_equal %w[2026-07-12 2026-07-15], moves.sole.data.values_at(:effective_on, :was_on)
   end
 
+  should "name the period whose end each cap and lift moves" do
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-15", ended_by_id: SecureRandom.uuid_v7)
+    @aggregate.set_membership(@unit, **ESPALIA, effective_on: "2026-08-01")
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-08-20", ended_by_id: SecureRandom.uuid_v7)
+    entries = @aggregate.unpublished_events.grep(OrgGraph::Events::MembershipSet).map(&:event_id)
+    cap
+    @aggregate.lift_membership_caps(@unit, capped_by_id: @retirement)
+
+    assert_equal entries + entries, moves.map { it.data[:period_entered_by] }
+  end
+
+  should "move only the period an end move names when two end on one day" do
+    first, second = periods_ending_on_one_day
+    move_end(from: "2026-07-10", to: "2026-07-15", period_entered_by: second)
+
+    assert_equal [ [ first, "2026-07-10" ], [ second, "2026-07-15" ] ], periods.map { it.values_at(:entered_by, :last) }
+  end
+
+  should "move the first period ending on the day it moves from when the end move names none" do
+    first, second = periods_ending_on_one_day
+    move_end(from: "2026-07-10", to: "2026-07-15")
+
+    assert_equal [ [ first, "2026-07-15" ], [ second, "2026-07-10" ] ], periods.map { it.values_at(:entered_by, :last) }
+  end
+
+  should "refuse to move an end when it can't name the period" do
+    assert_raises(RuntimeError) { @aggregate.send(:entered_by, @unit, "2026-07-10") }
+  end
+
   private
+
+  def periods_ending_on_one_day
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-10", ended_by_id: SecureRandom.uuid_v7)
+    @aggregate.set_membership(@unit, **ESPALIA, effective_on: "2026-07-10")
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-10", ended_by_id: SecureRandom.uuid_v7)
+    @aggregate.unpublished_events.grep(OrgGraph::Events::MembershipSet).map(&:event_id)
+  end
+
+  def periods = @aggregate.instance_variable_get(:@membership_fold).periods.fetch(@unit)
 
   def cap = @aggregate.cap_membership_end(@unit, on: "2026-07-10", capped_by_id: @retirement)
 
@@ -144,9 +182,10 @@ class OrgGraph::MembershipCapAggregateTest < ActiveSupport::TestCase
     moves.size > before
   end
 
-  def move_end(from:, to:)
+  def move_end(from:, to:, **named)
     @aggregate.apply(OrgGraph::Events::MembershipEndMoved.new(data: { person_id: @aggregate.instance_variable_get(:@person_id),
-                                                                      provider: "espalia", effective_on: to, unit_id: @unit, was_on: from }))
+                                                                      provider: "espalia", effective_on: to, unit_id: @unit, was_on: from,
+                                                                      **named }))
   end
 
   def moves = @aggregate.unpublished_events.grep(OrgGraph::Events::MembershipEndMoved)

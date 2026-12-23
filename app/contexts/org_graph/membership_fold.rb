@@ -43,10 +43,32 @@ class OrgGraph::MembershipFold
   #
   # @param event [RubyEventStore::Event] a membership event already in the person's stream
   # @return [OrgGraph::MembershipFold]
-  def self.through(event)
+  def self.through(event) = before(event).tap { it.apply(event) }
+
+  # The person's memberships as their stream knew them just before `event`.
+  #
+  # @param event [RubyEventStore::Event] a membership event already in the person's stream
+  # @return [OrgGraph::MembershipFold]
+  def self.before(event)
     earlier = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(event.data[:person_id]))
                    .of_type(EVENTS).to(event.event_id).to_a
-    new.tap { |fold| (earlier << event).each { fold.apply(it) } }
+    new.tap { |fold| earlier.each { fold.apply(it) } }
+  end
+
+  # The ended period an end move names: by the event that began it, or, in
+  # an end move written before it carried that, by the day it ended.
+  #
+  # @param periods [Hash{String => Array<Hash>}] as {#periods}
+  # @param event [RubyEventStore::Event] a MembershipEndMoved
+  # @return [Hash, nil]
+  def self.named_period(periods, event)
+    return unless event.is_a?(OrgGraph::Events::MembershipEndMoved)
+
+    data = event.data
+    unit_periods = periods.fetch(data[:unit_id], [])
+    return unit_periods.find { it[:entered_by] == data[:period_entered_by] } if data[:period_entered_by].present?
+
+    unit_periods.find { it[:last] == data[:was_on].to_s } if data[:was_on].present?
   end
 
   # @param memberships [Hash{String => Hash}] the state to continue from
@@ -103,7 +125,7 @@ class OrgGraph::MembershipFold
     when OrgGraph::Events::MembershipSet then set(data, event.event_id)
     when OrgGraph::Events::MembershipEnded then finish(data[:unit_id], data[:effective_on])
     when OrgGraph::Events::MembershipMoved then move(data, event.event_id)
-    when OrgGraph::Events::MembershipEndMoved then move_end(data)
+    when OrgGraph::Events::MembershipEndMoved then move_end(event)
     end
   end
 
@@ -130,11 +152,17 @@ class OrgGraph::MembershipFold
 
   # A retirement can move the end of any period, so the latest end follows
   # only a move of the latest.
-  def move_end(data)
+  def move_end(event)
+    data = event.data
     unit_id = data[:unit_id]
-    was_on = data[:was_on].to_s
-    @periods[unit_id]&.find { it[:last] == was_on }&.store(:last, data[:effective_on].to_s)
-    return if @memberships.key?(unit_id) || (was_on.present? && @ends[unit_id] != was_on)
+    period = self.class.named_period(@periods, event)
+    latest = if data[:period_entered_by].present?
+      period && period.equal?(@periods[unit_id].last)
+    else
+      data[:was_on].blank? || @ends[unit_id] == data[:was_on].to_s
+    end
+    period&.store(:last, data[:effective_on].to_s)
+    return if @memberships.key?(unit_id) || !latest
 
     @ends[unit_id] = data[:effective_on].to_s
   end

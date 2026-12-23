@@ -38,10 +38,11 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
 
   def later(days = 1) = travel(days.days)
 
-  def move_end(person, unit_id, from:, to:)
+  def move_end(person, unit_id, from:, to:, **named)
     as_tenant do
       Rails.configuration.event_store.publish(
-        OrgGraph::Events::MembershipEndMoved.new(data: { person_id: person.id, unit_id:, provider: "espalia", effective_on: to, was_on: from },
+        OrgGraph::Events::MembershipEndMoved.new(data: { person_id: person.id, unit_id:, provider: "espalia", effective_on: to, was_on: from,
+                                                         **named },
                                                  metadata: { tenant_id: @tenant.id }),
         stream_name: EventStreamNaming.person_stream(person.id)
       )
@@ -706,6 +707,46 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
 
       assert_equal [ [ "2026-02-01", "2026-05-01", { "allocation" => 1.0, "role" => nil } ], [ "2026-05-01", nil, nil ] ],
                    timeline(@grace.id, "membership", key: @payments, known_at: before)
+    end
+  end
+
+  context "two periods of a unit that end on one day" do
+    setup do
+      record(@ada)
+      as_tenant do
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", allocation: 0.5)
+        @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+      end
+      @first, @second = as_tenant do
+        Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id))
+             .of_type(OrgGraph::Events::MembershipSet).to_a.map(&:event_id)
+      end
+    end
+
+    should "move the earlier period's end alone when the end move names it" do
+      move_end(@ada, @payments, from: "2026-07-10", to: "2026-07-05", period_entered_by: @first)
+
+      assert_equal [ [ "2026-02-01", "2026-07-06", { "allocation" => 1.0, "role" => nil } ], [ "2026-07-06", "2026-07-10", nil ],
+                     [ "2026-07-10", "2026-07-11", { "allocation" => 0.5, "role" => nil } ], [ "2026-07-11", nil, nil ] ],
+        timeline(@ada.id, "membership", key: @payments)
+    end
+
+    should "move the later period's end alone when the end move names it" do
+      move_end(@ada, @payments, from: "2026-07-10", to: "2026-07-15", period_entered_by: @second)
+
+      assert_equal [ [ "2026-02-01", "2026-07-10", { "allocation" => 1.0, "role" => nil } ],
+                     [ "2026-07-10", "2026-07-16", { "allocation" => 0.5, "role" => nil } ], [ "2026-07-16", nil, nil ] ],
+        timeline(@ada.id, "membership", key: @payments)
+    end
+
+    should "give an earlier period's new end way to a later period that begins the day after it" do
+      move_end(@ada, @payments, from: "2026-07-10", to: "2026-07-09", period_entered_by: @first)
+
+      assert_equal [ [ "2026-02-01", "2026-07-10", { "allocation" => 1.0, "role" => nil } ],
+                     [ "2026-07-10", "2026-07-11", { "allocation" => 0.5, "role" => nil } ], [ "2026-07-11", nil, nil ] ],
+        timeline(@ada.id, "membership", key: @payments)
     end
   end
 

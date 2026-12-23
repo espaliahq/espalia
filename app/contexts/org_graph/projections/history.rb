@@ -285,9 +285,28 @@ class OrgGraph::Projections::History
   end
 
   def membership_end_moved
+    return named_end_moved if @data[:period_entered_by].present?
+
     revise(PERSON, @data[:person_id], "membership", key: @data[:unit_id]) do |points|
       points.reject! { |point| point.from == date(@data[:was_on]) + 1 && point.value.nil? }
       put(points, effective_on + 1, nil)
+    end
+  end
+
+  # An end move that names its period moves that period's end alone. Its
+  # end was marked unless a later period began on its last day, and the new
+  # end gives way to a later period that begins on or the day after it.
+  def named_end_moved
+    fold = OrgGraph::MembershipFold.before(@event)
+    unit_id = @data[:unit_id]
+    period = fold.periods.fetch(unit_id, []).find { it[:entered_by] == @data[:period_entered_by] }
+    return unless period
+
+    others = (fold.periods.fetch(unit_id, []) - [ period ] + [ fold.memberships[unit_id] ].compact).map { date(it[:entered_on] || it[:since]) }
+    was_on = date(period[:last])
+    revise(PERSON, @data[:person_id], "membership", key: unit_id) do |points|
+      points.reject! { |point| point.from == was_on + 1 && point.value.nil? } unless others.include?(was_on)
+      put(points, effective_on + 1, nil) unless others.intersect?([ effective_on, effective_on + 1 ])
     end
   end
 
