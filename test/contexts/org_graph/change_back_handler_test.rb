@@ -479,7 +479,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_nil group_refusal("request-1")
       change_back_group("request-1")
 
-      assert membership(@ada, @payments)
+      assert_equal Date.new(2026, 1, 1), membership(@ada, @payments).member_since
       assert_dated_every_day { |snapshot| assert(snapshot.memberships.any? { it.person_id == @ada.id && it.unit_id == @payments }) }
     end
 

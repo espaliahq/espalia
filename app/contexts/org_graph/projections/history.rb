@@ -409,7 +409,7 @@ class OrgGraph::Projections::History
   end
 
   def changed_back_of(event_id)
-    Rails.configuration.event_store.read.event(event_id).data[:changed_back_id]
+    Rails.configuration.event_store.read.event(event_id)&.data&.dig(:changed_back_id)
   rescue RubyEventStore::EventNotFound
     nil
   end
