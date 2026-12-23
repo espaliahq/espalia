@@ -249,7 +249,7 @@ class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
     end
   end
 
-  context "a requester with no person whose tied person leaves before it runs" do
+  context "a requester with no person, tied to someone" do
     setup do
       ActsAsTenant.with_tenant(@tenant) do
         @tied = create(:person, tenant: @tenant)
@@ -257,7 +257,7 @@ class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
       end
     end
 
-    should "publish nothing" do
+    should "publish nothing when the tied person leaves before it runs" do
       publication = request_publication
       Person.unscoped.where(id: @tied.id).update_all(status: "inactive")
 
@@ -268,12 +268,31 @@ class Frameworks::PublishVersionJobTest < ActiveJob::TestCase
       assert_equal 1, framework.current_published_version
     end
 
-    should "publish while the tied person is still here" do
+    should "publish while the tied person is still here, and notify them" do
       publication = request_publication
 
       Frameworks::PublishVersionJob.perform_now(publication)
 
       assert publication.reload.succeeded?
+      assert_not_nil latest_notification
+    end
+
+    should "not notify them of a refused publish" do
+      publication = request_publication
+      Person.unscoped.where(id: @tied.id).update_all(status: "inactive")
+
+      Frameworks::PublishVersionJob.perform_now(publication)
+
+      assert publication.reload.failed?
+      assert_nil latest_notification
+    end
+
+    should "not notify them when the tied person leaves while it publishes" do
+      tied_id = @tied.id
+      publication = publish_after { Person.unscoped.where(id: tied_id).update_all(status: "inactive") }
+
+      assert publication.reload.succeeded?
+      assert_nil latest_notification
     end
   end
 
