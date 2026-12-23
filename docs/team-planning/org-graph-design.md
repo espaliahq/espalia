@@ -147,10 +147,12 @@ the retirement date, each as its own provider holds it. A membership that began 
 a backdated retirement closes on the day it began. A last day after the retirement,
 from a backdated retirement or a leaving corrected past one, is held back to the
 retirement date. Its `MembershipEndMoved` names the retirement (`capped_by_id`) and the
-day it asked for (`uncapped_on`). Every period of a person's in the unit that ends after
+day it asked for (`uncapped_on`). Each of a person's periods in the unit that ends after
 the retirement is held back, each by its own `MembershipEndMoved`, and changing the
 retirement back lifts each one no later than two days before the person's next period in
-the unit began. A unit with live sub-units still can't be retired, so its members stay where they are.
+the unit began. A cap never gives two periods the same last day: when a person rejoins on
+the day their earlier period ended, and the retirement falls on or before that day, the
+later period keeps its end ([#1009](https://github.com/espaliahq/espalia/issues/1009)). A unit with live sub-units still can't be retired, so its members stay where they are.
 
 Units carry their provider too: a unit mirrored from an HRIS team is read-only in
 Espalia, and units Espalia holds can hang beneath it. A mirrored unit also carries the
