@@ -60,6 +60,22 @@ class AccountsTiedMembershipsTaskTest < ActiveSupport::TestCase
     TenantUser.reset_column_information
   end
 
+  should "list a membership whose linked person was destroyed, as the deploy's reconcile will tie it" do
+    gone = ActsAsTenant.with_tenant(@tenant) do
+      admin = create(:tenant_user, tenant: @tenant, role: :admin, user: create(:user, email: "bo@example.com"))
+      bo = create(:person, tenant: @tenant, email: "bo@example.com")
+      admin.link_to!(bo, match: :admin)
+      @account.update_columns(role: "member")
+      bo.destroy!
+      admin
+    end
+    assert_nil gone.reload.person_id
+
+    assert_equal "[#{@tenant.id}] 1 stop being admitted, 1 of them admins; that leaves no admitted admin: #{gone.id}\n", run_task
+    assert_equal 0, Rails.configuration.event_store.read.stream(EventStreamNaming.tenant_account_grants_stream(tenant: @tenant))
+      .of_type([ AccountGrants::Events::AccountUnlinkedFromPerson ]).to_a.count { it.data[:tenant_user_id] == gone.id }
+  end
+
   should "skip a membership an admin unlinked" do
     ActsAsTenant.with_tenant(@tenant) do
       @account.reload.link_to!(@ada, match: :admin)

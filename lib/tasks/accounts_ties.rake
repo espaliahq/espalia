@@ -3,17 +3,23 @@
 namespace :accounts do
   desc "Before account_flags v3: list per tenant the memberships with no person its rebuild stops admitting. Read-only."
   task tied_memberships: :environment do
-    unlinks = AccountGrants::Events::AccountUnlinkedFromPerson
+    links_and_unlinks = [ AccountGrants::Events::AccountLinkedToPerson, AccountGrants::Events::AccountUnlinkedFromPerson ]
     found = false
     ActiveRecord::Base.transaction do
       ActiveRecord::Base.connection.execute("SET TRANSACTION READ ONLY")
       Tenant.order(:id).each do |tenant|
         ActsAsTenant.with_tenant(tenant) do
           ties = {}
-          Rails.configuration.event_store.read.stream(EventStreamNaming.tenant_account_grants_stream(tenant:)).of_type([ unlinks ]).each do |event|
+          links = {}
+          Rails.configuration.event_store.read.stream(EventStreamNaming.tenant_account_grants_stream(tenant:)).of_type(links_and_unlinks).each do |event|
             id, person_id, reason = event.data.values_at(:tenant_user_id, :person_id, :reason)
+            next links[id] = person_id if event.is_a?(AccountGrants::Events::AccountLinkedToPerson)
+
+            links.delete(id)
             %w[cleared forgotten].include?(reason) ? ties[id] = person_id : ties.delete(id)
           end
+          # The deploy's reconcile unlinks, and so ties, a link whose person row is gone.
+          TenantUser.where(id: links.keys, person_id: nil).pluck(:id).each { ties[it] = links[it] }
           next if ties.empty?
 
           # As TenantUser.admitted reads before any tie, so this runs before the migration adds the column.
