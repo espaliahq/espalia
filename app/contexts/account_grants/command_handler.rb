@@ -69,9 +69,13 @@ class AccountGrants::CommandHandler
   # @param effective_on [Date, nil]
   # @return [AccountGrants::Aggregate]
   # @raise [AccountGrants::Aggregate::LastAdmin] when it would demote the last admin
+  # @raise [AccountGrants::Aggregate::RoleRefused] for a membership tied to someone no longer admitted
   def set_role(account, role, set_by_id: nil, effective_on: nil)
     grants = @repository.with_grants do |grants|
       hold_live_accounts
+      raise AccountGrants::Aggregate::RoleRefused, "a refused membership's role can't change" if
+        personless?(account) && tied_to_unadmitted?(grants, account)
+
       AccountGrants::RoleReconciliation.new(ActsAsTenant.current_tenant, repository: @repository).reconcile(grants)
       # A leaving marked in the Org Graph counts admins under this same lock,
       # so the two see each other. A sync's leaving takes no lock here, and
@@ -117,6 +121,7 @@ class AccountGrants::CommandHandler
   # @raise [AccountGrants::Aggregate::MembershipEnded] when the account is tied to someone forgotten or gone
   # @raise [AccountGrants::Aggregate::MembershipRefused] when a sign-in names an account tied to someone not admitted
   # @raise [AccountGrants::Aggregate::TieChanged] when the account was tied during the link; retrying succeeds
+  # @raise [AccountGrants::Aggregate::TiedElsewhere] when a link other than an admin's names someone the account isn't tied to, while they are admitted
   def link_account(account, person, match:, linked_by_id: nil)
     grants = ActiveRecord::Base.transaction do
       hold_person(person.id)
@@ -133,7 +138,7 @@ class AccountGrants::CommandHandler
         raise AccountGrants::Aggregate::PersonLeft, "a person who has left can't be linked" if left?(person.id)
 
         grants.link_account(tenant_user_id: account.id, person_id: person.id, effective_on: today,
-                            linked_by_id:, match: match.to_s)
+                            linked_by_id:, match: match.to_s, tie_released: tied_to_unadmitted?(grants, account))
       end
     end
     HrisSyncIssue.check_no_admin
@@ -254,6 +259,12 @@ class AccountGrants::CommandHandler
     login = User.find_by(id: TenantUser.unscoped.where(id: account.id).where.not(tied_person_id: nil).select(:user_id))
     login&.end_mcp_access!(tenant: account.tenant)
     login.present?
+  end
+
+  # Read again under the lock. A release before the stream writes a link only
+  # to the column, so the stream can still show an older tie and no link.
+  def personless?(account)
+    TenantUser.uncached { TenantUser.unscoped.where(id: account.id, person_id: nil).exists? }
   end
 
   # The row, as {#end_tied_mcp_access} reads it: a tie writer's projection

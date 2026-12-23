@@ -182,26 +182,39 @@ class Hris::BaseAdapter
   end
 
   # An empty response never applies a confirmation, so it voids any pending
-  # one in the transaction that records the hold.
+  # one in the transaction that records the hold. If the record fails, the
+  # void still commits and the hold it answered is cleared; the sync then
+  # fails with the record's error.
   def record_empty_response
     employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil).count
     return HrisSyncIssue.clear_leavings_held if employed.zero? || !writes_leavings?
 
     counts = { would_leave: employed, missing: employed, inactive: 0, employed: }
-    void_pending_confirmation(counts) do
-      HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, returned_nobody: true, syncing_as: @began_as)
+    failed = nil
+    void_pending_confirmation(counts) do |held|
+      HrisSyncIssue.transaction(requires_new: true) do
+        HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, returned_nobody: true, syncing_as: @began_as)
+      end
+    rescue StandardError => failed
+      begin
+        HrisSyncIssue.clear_leavings_held(as_seen: held.map { [ it.id, it.updated_at ] })
+      rescue StandardError
+        raise failed
+      end
     end
+    raise failed if failed
   end
 
   # Voids a pending confirmation with what the run read, then runs the
-  # block in the same transaction. The tenant is taken first, as saving the
-  # HRIS settings takes it, then the hold, as a confirming admin takes it.
+  # block, given the hold it locked, in the same transaction. The tenant is
+  # taken first, as saving the HRIS settings takes it, then the hold, as a
+  # confirming admin takes it.
   def void_pending_confirmation(counts)
     HrisSyncIssue.transaction do
       Tenant.where(id: tenant.id).lock("FOR KEY SHARE").pick(:id)
-      HrisSyncIssue.where(tenant:, kind: "leavings_held").lock.load
+      held = HrisSyncIssue.where(tenant:, kind: "leavings_held").lock.to_a
       HrisLeavingsConfirmation.void_pending!(counts: HrisLeavingsConfirmation.held_counts(counts))
-      yield if block_given?
+      yield held if block_given?
     end
   end
 

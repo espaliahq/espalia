@@ -179,6 +179,7 @@ class Person < ApplicationRecord
         PersonlessMemberships.new(tenant).end_tied_for_good!(account) if found
         membership = TenantUser.find_or_initialize_by(tenant: tenant, user: account)
         next if membership.person_id.present? && membership.person_id != id
+        next if membership.person_id.nil? && tied_elsewhere?(membership)
 
         membership.role ||= :member
         membership.save!
@@ -318,6 +319,13 @@ class Person < ApplicationRecord
 
     reached.or(memberships.where(person_id: nil, user_id: User.where("LOWER(email) = ?", email.downcase).select(:id)))
            .select(:user_id)
+  end
+
+  # A membership tied to someone still here waits for them; the grants stream
+  # would refuse this link anyway, and delivery should pass it over quietly.
+  def tied_elsewhere?(membership)
+    tie = membership.tied_person_id
+    tie.present? && tie != id && Person.unscoped.where(tenant_id:, id: tie).where(ADMITTED).exists?
   end
 
   # `unscoped` drops TenantUser's tenant and forgotten conditions and Person's
