@@ -206,7 +206,7 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
   end
 
   def entry_change_back(part)
-    return if part.entry.changed_back? || !@feed.change_back?
+    return if (part.entry.changed_back? && !part.entry.redone?) || !@feed.change_back?
 
     part.changeable? ? change_back_form("Change this back", entry_id: part.entry.id) : refusal(part.refusal)
   end

@@ -43,6 +43,34 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
     sign_in_as(user)
   end
 
+  def restore_cyrils_move(change_back_on: nil, restore_on: nil)
+    ActsAsTenant.with_tenant(@tenant) do
+      move = OrgUnitActivity.caused_by("reorg-1").find_by!(unit_id: @org[:platform], person_id: @org[:cyril].id)
+      handler = OrgGraph::ChangeBackHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      handler.change_back(move, effective_on: change_back_on)
+      handler.change_back(OrgUnitActivity.find_by!(changes_back_id: move.event_id), effective_on: restore_on)
+    end
+  end
+
+  RESTORED = "This was restored after its change back; change that restoration back instead"
+
+  def assert_restored_part_points_to_its_restoration
+    within(SIDEBAR) do
+      find("summary", text: "Show 2 parts").click
+      assert_selector "li", text: /Moved Cyril Moss in from Checkout.*#{Regexp.escape(RESTORED)}/m
+    end
+  end
+
+  def change_restored_group_back
+    click_selector_with_js_fallback(change_back_button("cause_id", "reorg-1"), expect_text: "Changed back.")
+    within(SIDEBAR) { assert_text "Moved 2 people out" }
+    within("#unit-#{@org[:platform]}") { assert_no_text "Cyril Moss" }
+    { checkout: "Cyril Moss", payments: "Dot Fennick" }.each do |unit, person|
+      visit tenant_org_graph_path(unit: @org[unit])
+      within("#unit-#{@org[unit]}") { assert_text person }
+    end
+  end
+
   def brook_added
     ActsAsTenant.with_tenant(@tenant) do
       OrgUnitActivity.for_unit(@org[:platform]).find_by!(person_id: @org[:brook].id, event_type: "MembershipSet")
@@ -86,6 +114,25 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       within("#unit-#{@org[:platform]}") { assert_no_text "Cyril Moss" }
       visit tenant_org_graph_path(unit: @org[:payments])
       within("#unit-#{@org[:payments]}") { assert_text "Dot Fennick" }
+    end
+
+    should "change a whole group back once a part changed back alone was restored" do
+      restore_cyrils_move
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+
+      assert_restored_part_points_to_its_restoration
+      change_restored_group_back
+    end
+
+    should "refuse to change a group back once a restored part went out of force again" do
+      restore_cyrils_move(change_back_on: "2026-03-01", restore_on: "2026-04-01")
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+
+      within(SIDEBAR) { assert_text(/Can't change back: A change to .+ was changed back and restored on other days/) }
+      assert_no_selector change_back_button("cause_id", "reorg-1")
+      within("#unit-#{@org[:platform]}") { assert_text "Cyril Moss" }
     end
 
     should "show a unit brought back with its members, and say so in its activity" do
@@ -286,6 +333,19 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_selector SIDEBAR, visible: true, text: Views::Tenant::OrgGraph::ActivitySidebar::PAGE_UNAVAILABLE
       screenshot("later_page_unavailable_phone")
       assert_no_sideways_overflow
+    end
+
+    should "change a whole group back from the panel once a part changed back alone was restored" do
+      restore_cyrils_move
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+      wait_for_stimulus "activity-pane"
+
+      toggle_activity_panel
+      assert_selector SIDEBAR, visible: true, text: "Moved 2 people in"
+      assert_restored_part_points_to_its_restoration
+      assert_no_sideways_overflow
+      change_restored_group_back
     end
 
     should "start closed, open over the unit, close on Back, and change an entry back from it" do

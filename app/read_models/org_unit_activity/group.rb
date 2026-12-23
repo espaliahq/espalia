@@ -37,8 +37,8 @@ class OrgUnitActivity::Group
   # @return [String, nil]
   def plan_change_id = parts.filter_map(&:plan_change_id).first
 
-  # @return [Boolean]
-  def changed_back? = parts.all?(&:changed_back?)
+  # @return [Boolean] false once any part is in force again
+  def changed_back? = parts.all?(&:changed_back?) && parts.none?(&:redone?)
 
   # What the group did, in a sentence: "split Payments into Billing and
   # Ledger", or "moved 10 people out and removed 2 people".

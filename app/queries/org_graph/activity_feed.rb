@@ -57,13 +57,14 @@ class OrgGraph::ActivityFeed
 
     # A unit's own structure changes back whole, even when it retyped no unit,
     # and so does a retirement, with the structure it withdrew and the
-    # memberships it ended.
+    # memberships it ended, and a change restored after its change back.
     #
     # @param parts [Array<Part>] the group's parts on this unit's page
     # @param unit_count [Integer] the units its cause touched
     # @return [Boolean]
     def self.whole_cause?(parts, unit_count)
-      parts.many? || unit_count > 1 || parts.first.entry.subject == "structure" || parts.first.entry.event_type == "UnitRetired"
+      entry = parts.first.entry
+      parts.many? || unit_count > 1 || entry.subject == "structure" || entry.event_type == "UnitRetired" || entry.redone?
     end
 
     # @return [Boolean] whether changing it back goes through its whole cause

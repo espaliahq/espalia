@@ -1546,7 +1546,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert as_tenant { OrgUnit.find(@checkout).retired_on }
     end
 
-    should "not pass over the later rename of a chain made with a retirement once its change back was changed back" do
+    should "change back a chain of renames made with a retirement once the later one was changed back and redone" do
       platform = rename_chain_with_retirement
       as_tenant do
         rename = later_rename
@@ -1555,13 +1555,16 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       end
       assert_equal "Base", as_tenant { OrgUnit.find(platform).name }
 
-      assert_change_back_refused("plan-apply", "Part of this change has already been changed back; " \
-                                               "change the rest back one entry at a time")
-      assert_equal "Base", as_tenant { OrgUnit.find(platform).name }
-      assert as_tenant { OrgUnit.find(@checkout).retired_on }
+      as_tenant do
+        change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        assert_nil change_back.group_refusal("plan-apply")
+        change_back.change_back_group("plan-apply")
+      end
+      assert_equal "Platform", as_tenant { OrgUnit.find(platform).name }
+      assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
     end
 
-    should "not pass over a rename made with a retirement whose own change back was changed back since" do
+    should "change back a rename made with a retirement whose own change back was changed back since" do
       platform = rename_with_retirement
       rename = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitRenamed") }
       as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(rename) }
@@ -1570,11 +1573,69 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
 
       as_tenant do
         change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
-        assert_match "already been changed back", change_back.group_refusal("plan-apply")
-        assert_raises(RuntimeError, match: "already been changed back") { change_back.change_back_group("plan-apply") }
+        assert_nil change_back.group_refusal("plan-apply")
+        change_back.change_back_group("plan-apply")
+      end
+      assert_equal "Platform", as_tenant { OrgUnit.find(platform).name }
+      assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
+    end
+
+    should "pass over the later rename of a chain made with a retirement once it went back and forth three times" do
+      platform = rename_chain_with_retirement
+      3.times.inject(as_tenant { later_rename }) do |step, _|
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(step) }
+        as_tenant { OrgUnitActivity.find_by!(changes_back_id: step.event_id) }
       end
       assert_equal "Core", as_tenant { OrgUnit.find(platform).name }
-      assert as_tenant { OrgUnit.find(@checkout).retired_on }
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply") }
+      assert_equal "Platform", as_tenant { OrgUnit.find(platform).name }
+      assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
+    end
+
+    should "name a rename made with a retirement that was changed back, then restored from a day before it" do
+      platform = rename_with_retirement
+      rename = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitRenamed") }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(rename) }
+      inverse = as_tenant { OrgUnitActivity.find_by!(changes_back_id: rename.event_id) }
+      as_tenant do
+        OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(inverse, effective_on: (@retired_on - 1).iso8601)
+      end
+
+      reason = "A change to Core was changed back, then restored from a day before it; change that back first"
+      assert_equal reason, as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
+      assert_equal "Core", as_tenant { OrgUnit.find(platform).name }
+    end
+
+    should "name a move made with a retirement that was changed back, then restored from a day before it" do
+      platform = create_unit("Platform", @tribe)
+      basket = create_unit("Basket", @squad, parent_id: @payments)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.move_unit(basket, platform, effective_on: @retired_on)
+        planned.retire_unit(@checkout, effective_on: @retired_on)
+      end
+      move = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitMoved", unit_id: basket) }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(move) }
+      inverse = as_tenant { OrgUnitActivity.find_by!(changes_back_id: move.event_id) }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(inverse, effective_on: (@retired_on - 1).iso8601) }
+
+      refusal = as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
+      assert_match "was changed back, then restored from a day before it; change that back first", refusal
+    end
+
+    should "pass over a rename made with a retirement that was changed back, redone and changed back again" do
+      platform = rename_with_retirement
+      rename = as_tenant { OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitRenamed") }
+      3.times.inject(rename) do |step, _|
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(step) }
+        as_tenant { OrgUnitActivity.find_by!(changes_back_id: step.event_id) }
+      end
+      assert_equal "Platform", as_tenant { OrgUnit.find(platform).name }
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply") }
+      assert_equal "Platform", as_tenant { OrgUnit.find(platform).name }
+      assert_nil as_tenant { OrgUnit.find(@checkout).retired_on }
     end
 
     should "change back alone a rename made in the same request as a retirement that withdrew a structure" do
