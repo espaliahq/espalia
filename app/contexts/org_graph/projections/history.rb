@@ -130,7 +130,7 @@ class OrgGraph::Projections::History
     when OrgGraph::Events::UnitMoved then unit_fact("parent", effective_on, @data.slice(:parent_id))
     when OrgGraph::Events::UnitKindChanged then unit_fact("level", effective_on, @data.slice(:level_id))
     when OrgGraph::Events::UnitRetired then unit_retired
-    when OrgGraph::Events::UnitReinstated then unit_fact("status", effective_on + 1, { status: "live" })
+    when OrgGraph::Events::UnitReinstated then unit_fact("status", reinstated_from, { status: "live" })
     when OrgGraph::Events::UnitSucceeded then succession
     when OrgGraph::Events::UnitOwnerAdded then owner(effective_on, { owner: true })
     when OrgGraph::Events::UnitOwnerRemoved then owner(effective_on + 1, nil)
@@ -241,6 +241,20 @@ class OrgGraph::Projections::History
     unit_fact("parent", effective_on, @data.slice(:parent_id))
     unit_fact("level", effective_on, @data.slice(:level_id))
     unit_fact("status", effective_on, { status: "live" })
+  end
+
+  # A retirement that withdrew its unit's creation took the creation's live point with it, so withdrawing that
+  # retirement puts the unit back live from its first day.
+  def reinstated_from
+    return effective_on + 1 unless @withdrawing
+
+    retirement = Rails.configuration.event_store.read.event(@data[:changed_back_id])
+    creation_id = retirement.data[:changed_back_id] or return effective_on + 1
+    creation = Rails.configuration.event_store.read.event(creation_id)
+    withdrew_creation = creation.is_a?(OrgGraph::Events::UnitCreated) && creation.data[:effective_on] == retirement.data[:effective_on]
+    withdrew_creation ? effective_on : effective_on + 1
+  rescue RubyEventStore::EventNotFound
+    effective_on + 1
   end
 
   def unit_retired
