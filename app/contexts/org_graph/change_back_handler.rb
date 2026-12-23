@@ -592,14 +592,21 @@ class OrgGraph::ChangeBackHandler
   end
 
   # Structures the request changed after a retirement, nearest above a unit it retired, which would keep that unit
-  # from coming back; they go back first, latest first.
+  # from coming back; they go back first, latest first. Undoing one can leave the next structure out the nearest.
   # A structure the request changed again, or changed a unit at or beneath after, keeps the order it was written in.
   def holding_back(entries, retirements)
     structures = alongside_structures(entries, retirements).uniq(&:event_id)
-    structures.select do |structure|
-      structures.one? { it.unit_id == structure.unit_id } && entries.none? { reshaped_after?(it, structure, entries) } &&
-        retirements.any? { holds_back?(loaded_structure, it, structure) }
+    movable = structures.select do |structure|
+      structures.one? { it.unit_id == structure.unit_id } && entries.none? { reshaped_after?(it, structure, entries) }
     end
+    held = []
+    loop do
+      found = movable.select { |structure| retirements.any? { holds_back?(loaded_structure, it, structure, passing: held) } } - held
+      break held if found.empty?
+
+      held.concat(found)
+    end
+    structures & held
   end
 
   def reshaped_after?(entry, structure, entries)
@@ -613,12 +620,14 @@ class OrgGraph::ChangeBackHandler
 
   # Whether the structure's change keeps the retired unit from coming back on its date: the nearest structure above it,
   # changed later. One dated by then came before the retirement, which a change above can't follow on the same day.
-  def holds_back?(trial, retirement, structure)
-    structure.effective_on > retirement.effective_on && nearest_structure?(trial, retirement.unit_id, structure.unit_id)
+  # Structures `passing` go back before it, so the walk passes over them.
+  def holds_back?(trial, retirement, structure, passing: [])
+    structure.effective_on > retirement.effective_on &&
+      nearest_structure?(trial, retirement.unit_id, structure.unit_id, passing: passing.map(&:unit_id))
   end
 
-  def nearest_structure?(trial, unit_id, structure_unit_id)
-    declared = trial.declared_structures
+  def nearest_structure?(trial, unit_id, structure_unit_id, passing: [])
+    declared = trial.declared_structures.except(*passing)
     above = trial.unit(unit_id)&.parent_id
     above = trial.unit(above)&.parent_id until above.nil? || above == structure_unit_id || declared.key?(above)
     above == structure_unit_id

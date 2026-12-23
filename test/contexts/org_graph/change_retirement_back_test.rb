@@ -2226,6 +2226,29 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       [ till, pod, @checkout ].each { assert_dated_as_now it, from: @retired_on - 1 }
     end
 
+    should "undo both structures above one retired unit, the outer one exposed once the inner one goes back" do
+      ward, crew = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+      pod = create_unit("Pod", @pod, parent_id: @checkout)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(pod, effective_on: @retired_on - 1)
+        planned.declare_structure(@payments, levels: [ { level_id: ward, name: "Ward", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => ward }, effective_on: @retired_on)
+        planned.declare_structure(@checkout, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: {}, effective_on: @retired_on + 1)
+      end
+      written = structure_events.to_a.size
+
+      change_back_whole("plan-apply")
+
+      undone = structure_events.to_a.drop(written).select { it.is_a?(OrgGraph::Events::TaxonomyDefined) }
+      assert_equal [ @checkout, @payments ], undone.map { it.data[:structure_unit_id] }
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert_empty structure.declared_structures.slice(@payments, @checkout)
+      assert_equal [ false, @squad ], [ structure.unit(pod).retired, structure.unit(@checkout).level_id ]
+      [ pod, @checkout ].each { assert_dated_as_now it, from: @retired_on - 1 }
+    end
+
     should "refuse, in the preview as in the write, a retirement whose structure above it a later change replaced" do
       crew = SecureRandom.uuid_v7
       as_tenant do
