@@ -871,6 +871,42 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_equal "Can't change the start date to 2026-01-15: it comes before their time away from 2026-02-02", error.message
     end
 
+    should "write nothing when an HRIS resends a start from after a return it corrected" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-05-10")
+        OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date("2026-05-20", provider: "hibob", today: "2026-05-21") }
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-05-12")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-05-14", allocation: 1.0)
+        OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date("2026-05-20", provider: "hibob", today: "2026-05-22") }
+      end
+
+      assert_equal "2026-05-12", started_on(@ada)
+      assert_equal "employed", value_on(@ada.id, "employment_status", "2026-05-14")["employment_status"]
+    end
+
+    should "refuse a start from after a return once it is corrected" do
+      returns_after_leaving("2026-05-10", "2026-05-12")
+
+      error = assert_raises(RuntimeError) { change_start(@ada, "2026-05-20", today: "2026-05-21") }
+      assert_equal "Can't change the start date to 2026-05-20: it comes after their return on 2026-05-12, so correct the return instead",
+                   error.message
+    end
+
+    should "refuse a start that would put a fact recorded under a corrected return before employment" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-01-01", employment_status: "left",
+                                        started_on: "2026-01-01", left_on: "2026-02-01")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-01")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-01-15", allocation: 1.0)
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-01")
+      end
+
+      error = assert_raises(RuntimeError) { change_start(@ada, "2026-01-20", today: "2026-04-01") }
+      assert_equal "Can't change the start date to 2026-01-20: a membership on 2026-01-15 was recorded under the return", error.message
+    end
+
     should "accept a later return over a membership end the system has since moved" do
       as_tenant do
         @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-01-01", employment_status: "left",

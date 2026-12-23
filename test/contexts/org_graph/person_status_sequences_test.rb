@@ -8,7 +8,8 @@ require "test_helper"
 # day apart around each leaving, where a return turns from cancelling to not.
 # Two seeds open with a return and with a start dated in the absence, so their
 # walks reach a fourth command. An HRIS resends the start it last sent, as
-# every sync does. About 27,600 steps in five seconds;
+# every sync does, and either source can send a start a month after the latest
+# return. About 27,600 steps in five seconds;
 # ORG_GRAPH_SEQUENCE_LENGTH=4 walks about 560,000 in two minutes.
 class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
   Events = OrgGraph::Events
@@ -18,7 +19,11 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
   LENGTH = Integer(ENV.fetch("ORG_GRAPH_SEQUENCE_LENGTH", 3))
   SEEDS = [ [ "employed", nil, nil ], [ "left", DATES[1], nil ], [ "left", nil, nil ],
             [ "left", DATES[1], [ :return, DATES[3] ] ], [ "left", DATES[1], [ :start, DATES[1] ] ] ].freeze
-  COMMANDS = (DATES.flat_map { |on| %i[leave return start fact].map { [ it, on ] } } + [ [ :resend, nil ] ]).freeze
+  UNIT_ID = "0193a4c2-0000-7000-8000-000000000002"
+  COMMANDS = (DATES.flat_map { |on| %i[leave return start fact membership].map { [ it, on ] } } +
+              [ [ :resend, nil ], [ :start_after_return, "hibob" ], [ :start_after_return, "espalia" ] ]).freeze
+  FACTS = %i[fact membership].freeze
+  START_CHANGES = %i[start resend start_after_return].freeze
 
   def command(person, (name, on))
     case name
@@ -26,8 +31,15 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
     when :return then person.return_to_work(provider: "espalia", effective_on: on)
     when :start then person.change_start_date(on, provider: "espalia", today: "2027-01-01")
     when :fact then person.change_title("Title #{on}", provider: "espalia", effective_on: on)
+    when :membership then person.set_membership(UNIT_ID, provider: "espalia", effective_on: on, allocation: 1.0)
     when :resend then person.change_start_date(sent_start(person), provider: "hibob", today: "2027-01-01")
+    when :start_after_return then person.change_start_date(month_after_return(person), provider: on, today: "2027-01-01")
     end
+  end
+
+  def month_after_return(person)
+    returned = person.unpublished_events.to_a.grep(Events::PersonReturned).last
+    (Date.iso8601(returned.data[:effective_on]) + 30).iso8601 if returned
   end
 
   def sent_start(person)
@@ -62,7 +74,7 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
     before = fold(person)
     dump = Marshal.dump(person)
     COMMANDS.each do |step|
-      next if step.first == :fact && !under_return
+      next if FACTS.include?(step.first) && !under_return
 
       after = copy(person, dump)
       replacing = step.first == :return && under_return
@@ -75,8 +87,9 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
       next if after.unpublished_events.size == count
 
       corrected = replacing && after.unpublished_events.to_a[count].is_a?(Events::PersonReturned)
-      now_settled = corrected || (settled && %i[fact start resend].include?(step.first))
-      yield after, sequence + [ step ], before, (count if corrected), now_settled
+      now_settled = corrected || (settled && (FACTS + START_CHANGES).include?(step.first))
+      checked = corrected || (settled && START_CHANGES.include?(step.first))
+      yield after, sequence + [ step ], before, (count if checked), now_settled
       walk(after, sequence + [ step ], now_settled, depth + 1, &)
     end
   end
@@ -87,7 +100,7 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
     first_return = events.each_index.find { |i| i > leaving && events[i].is_a?(Events::PersonReturned) }
     return [] unless first_return
 
-    events.drop(first_return).grep(Events::TitleChanged).map { it.data[:effective_on] }
+    events.drop(first_return).select { [ Events::TitleChanged, Events::MembershipSet ].include?(it.class) }.map { it.data[:effective_on] }
   end
 
   should "agree with History on employment after every accepted status command" do
@@ -97,7 +110,7 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
       person = OrgGraph::PersonAggregate.new
       person.record(PERSON_ID, provider: "espalia", effective_on: DATES[0], employment_status: status, started_on: DATES[0], left_on:)
       command(person, first) if first
-      walk(person, [ [ :record, status, left_on ], first ].compact, false) do |after, sequence, before, corrected_at, settled|
+      walk(person, [ [ :record, status, left_on ], first ].compact, false) do |after, sequence, before, checked_at, settled|
         walked += 1
         events = after.unpublished_events.to_a
         points = fold(after)
@@ -110,9 +123,9 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
           settles_latest = settle && settle.data[:settles_return] == events.grep(Events::PersonReturned).last.event_id
           breaks[:settle_outside_spell] << sequence if settles_latest && !spell.include?(started_on)
         end
-        next unless corrected_at
+        next unless checked_at
 
-        facts_under_return(events.take(corrected_at)).each do |on|
+        facts_under_return(events.take(checked_at)).each do |on|
           breaks[:fact_left_out_of_employment] << sequence if status_on(before, on) == "employed" && status_on(points, on) != "employed"
         end
       end

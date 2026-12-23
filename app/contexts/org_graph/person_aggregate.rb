@@ -671,15 +671,19 @@ class OrgGraph::PersonAggregate
   # @param provider [String] one of {PROVIDERS}
   # @param today [Date, String] the sync's date
   # @param reported_status [String, nil] the status the same sync reports
-  # @raise [RuntimeError] for a start Espalia supplies before a time away, once a return has settled the start
+  # @raise [RuntimeError] for a start Espalia supplies that would leave a fact
+  #   recorded under a corrected return out of employment
   def change_start_date(started_on, provider:, today:, reported_status: nil)
     ensure_recorded!
     started_on = normalize_date(started_on, :started_on)
     return if started_on.nil? || started_on == @started_on
     return if [ @employment_status, reported_status ].include?("employed") && started_on > normalize_date(today, :today)
-    return refuse_start_before_absence!(started_on, provider) if settled_return? && !in_spell?(started_on.to_s)
+    start = OrgGraph::Events::StartDateChanged.new(data: provenance(provider, started_on).merge(started_on:))
+    held = settled_return? && (!in_spell?(started_on.to_s) || started_on.to_s > @returns.last.first)
+    stranded = fact_stranded_by(start) if settled_return? && !held
+    return refuse_start!(start, stranded) if held || stranded
 
-    apply(OrgGraph::Events::StartDateChanged.new(data: provenance(provider, started_on).merge(started_on:)))
+    apply(start)
   end
 
   # @param facts [Hash] the keywords {#apply_facts} takes besides provenance
@@ -798,9 +802,7 @@ class OrgGraph::PersonAggregate
   def refuse_stranding_facts!(**return_args)
     trial = Marshal.load(Marshal.dump(self)).tap { it.version = version }
     trial.send(:write_return, true, **return_args)
-    before = OrgGraph::Projections::History.employment_status(@status_events)
-    after = OrgGraph::Projections::History.employment_status(trial.status_events)
-    on, fact = @facts_under_return.select { |on, _| employed_on?(before, on) && !employed_on?(after, on) }.min_by(&:first)
+    on, fact = stranded_fact(OrgGraph::Projections::History.employment_status(trial.status_events))
     raise "Can't move the return to #{normalize_date(return_args[:effective_on], :effective_on)}: #{fact} on #{on} was recorded under the return it replaces" if fact
   end
 
@@ -840,12 +842,35 @@ class OrgGraph::PersonAggregate
     since_return? && @status_events.drop(@status_events.rindex { leaving_event?(it) }.to_i).grep(OrgGraph::Events::PersonReturned).many?
   end
 
-  def refuse_start_before_absence!(started_on, provider)
-    return unless provider == OrgGraph::StructureAggregate::ESPALIA
+  # Writes the start on a copy, as {#refuse_stranding_facts!} writes a return.
+  def fact_stranded_by(start)
+    trial = Marshal.load(Marshal.dump(self)).tap { it.version = version }
+    trial.send(:apply, start)
+    stranded_fact(OrgGraph::Projections::History.employment_status(trial.status_events))
+  end
 
+  def stranded_fact(after)
+    before = OrgGraph::Projections::History.employment_status(@status_events)
+    @facts_under_return.select { |on, _| employed_on?(before, on) && !employed_on?(after, on) }.min_by(&:first)&.first(2)
+  end
+
+  # A provider's start writes nothing, since every sync sends it again. One
+  # before a time away or after the return is held off even when it strands no
+  # fact: History would move the settled start off the return.
+  def refuse_start!(start, (on, fact))
+    return unless start.data[:provider] == OrgGraph::StructureAggregate::ESPALIA
+
+    started_on = start.data[:started_on]
+    raise "Can't change the start date to #{started_on}: #{start_refusal_reason(started_on, on, fact)}"
+  end
+
+  def start_refusal_reason(started_on, on, fact)
     away = OrgGraph::Projections::History.employment_status(@status_events)
-                                         .find { |from, status| status == "left" && from && from.iso8601 > started_on.to_s }.first
-    raise "Can't change the start date to #{started_on}: it comes before their time away from #{away}"
+                                         .find { |from, status| status == "left" && from && from.iso8601 > started_on.to_s }&.first
+    return "it comes before their time away from #{away}" if away
+    return "it comes after their return on #{@returns.last.first}, so correct the return instead" if started_on.to_s > @returns.last.first
+
+    "#{fact} on #{on} was recorded under the return"
   end
 
   def history_shows?(on)
