@@ -1747,6 +1747,62 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
     end
 
+    should "keep the held leavings when a sync under the brake has a leaving refused, and clear them once it is written" do
+      build_adapter(@staff.first(4)).sync_people
+      refused = ActsAsTenant.with_tenant(@tenant) { Person.find_by(external_id: "syn-9").id }
+
+      result = refusing_absence_of(refused) { build_adapter(@staff.first(9)).sync_people }
+
+      assert_equal [ refused ], result[:errors].pluck(:person_id)
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 6, HrisSyncIssue.leavings_held.counts["would_leave"] }
+
+      build_adapter(@staff.first(9)).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
+    should "clear the held leavings when a sync under the brake leaves someone the Org Graph has no record of" do
+      build_adapter(@staff.first(4)).sync_people
+      unrecorded = ActsAsTenant.with_tenant(@tenant) do
+        create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-unrecorded", status: "active")
+      end
+
+      build_adapter(@staff).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_nil HrisSyncIssue.leavings_held
+        assert_equal "inactive", unrecorded.reload.status
+      end
+    end
+
+    should "clear the held leavings when a sync under the brake misses someone who had already left" do
+      build_adapter(@staff.first(9)).sync_people
+      build_adapter(@staff.first(3)).sync_people
+      ActsAsTenant.with_tenant(@tenant) { assert_equal 6, HrisSyncIssue.leavings_held.counts["would_leave"] }
+
+      build_adapter(@staff.first(9)).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
+    should "keep the held leavings when a rebuild starts after the brake let a sync through, and clear them on the next" do
+      build_adapter(@staff.first(4)).sync_people
+      adapter = build_adapter(@staff.first(9))
+      reads = 0
+      adapter.define_singleton_method(:org_graph_writable?) { (reads += 1) == 1 }
+
+      adapter.sync_people
+
+      ActsAsTenant.with_tenant(@tenant) do
+        assert HrisSyncIssue.leavings_held
+        assert_equal 10, Person.where(status: "active").count, "the rebuild held back the leaving"
+      end
+
+      build_adapter(@staff.first(9)).sync_people
+
+      ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+    end
+
     should "mark nobody as left when more than 10% and more than 5 people vanish at once" do
       result = build_adapter(@staff.first(4)).sync_people
 
