@@ -145,7 +145,7 @@ class OrgGraph::Projections::History
     when OrgGraph::Events::PersonLeft then person_left
     when OrgGraph::Events::PersonReturned then person_returned
     when OrgGraph::Events::StartDateChanged then start_date_changed
-    when OrgGraph::Events::MembershipSet then membership(@data[:unit_id], effective_on, terms, enters: enters_unit?)
+    when OrgGraph::Events::MembershipSet then membership(@data[:unit_id], effective_on, terms, enters: -> { enters_unit? })
     when OrgGraph::Events::MembershipEnded then membership(@data[:unit_id], effective_on + 1, nil)
     when OrgGraph::Events::MembershipMoved then membership_moved
     when OrgGraph::Events::MembershipEndMoved then membership_end_moved
@@ -268,9 +268,10 @@ class OrgGraph::Projections::History
 
   # A period that begins on the day the one before it ended holds that day,
   # so the earlier period's end, marked on the day after, gives way to it.
-  def membership(unit_id, from, value, enters: false)
+  def membership(unit_id, from, value, enters: nil)
     revise(PERSON, @data[:person_id], "membership", key: unit_id) do |points|
-      points.reject! { |point| point.from == from + 1 && point.value.nil? } if enters
+      earlier_end = ->(point) { point.from == from + 1 && point.value.nil? }
+      points.reject!(&earlier_end) if enters && points.any?(&earlier_end) && enters.call
       put(points, from, value)
     end
   end
@@ -281,7 +282,7 @@ class OrgGraph::Projections::History
 
   def membership_moved
     membership(@data[:from_unit_id], effective_on, nil)
-    membership(@data[:unit_id], effective_on, terms, enters: true)
+    membership(@data[:unit_id], effective_on, terms, enters: -> { true })
   end
 
   def membership_end_moved
