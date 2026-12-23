@@ -30,7 +30,8 @@ touches **before** writing code; do not rely on defaults.
 3. **Don't make the routine calls into questions.** The delegator is not
    watching. Decide, do it, and state the assumption in the PR body.
 4. **Stay inside the issue's scope.** Neighbouring problems usually have their
-   own issues. If you must touch shared code, keep the change minimal and say
+   own issues; one of the same class may belong in your PR (see
+   [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)). If you must touch shared code, keep the change minimal and say
    so in the PR. Drift you find but don't fix belongs in a comment on the
    relevant issue, not in your diff.
 5. **Commit each discrete change the moment it is complete and verified** —
@@ -90,6 +91,26 @@ touches **before** writing code; do not rely on defaults.
 14. **Never merge, force-push, rewrite pushed history, delete branches, or
     touch production.** Writes to the dev tenant during verification are fine;
     keep them recognisable.
+
+## Grouping related issues into one PR
+
+Each PR costs a full test run, a merge of `main` for every PR that lands before
+it, and its own review rounds. Issues of one class share that cost when they
+ship together.
+
+- **Look before you start.** Search the open issues for the rule or method yours
+  changes (`gh issue list --state open --search "<term>"`), and read the issues
+  yours links. Group those that change the same rule in the same place: the same
+  method, handler, cop or notice.
+- **One PR, one commit per issue.** Claim every issue in the group (rule 1). The
+  PR body carries `Closes #n` for each and says in one line what they share.
+- **Keep a group to one rule in one aggregate or module.** A group that spans two
+  aggregates, or two rules in one, is two PRs. Review finds more in a larger diff,
+  so a group that touches an aggregate, a policy or a migration stays small.
+- **Leave out** an issue that changes behaviour in its own right, and a security
+  fix: each ships alone, the security fix first.
+- **When a group outgrows that limit mid-build, split it** and say so on the
+  issues that move out.
 
 ## Reading a PR's review: what CodeRabbit can hide
 
