@@ -555,6 +555,7 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
         ProjectionVersion.writing_stream(stream, what: "Someone's facts") { pool.release_connection }
 
         assert_same @connection, pool.active_connection, "the hold's end checked the connection in mid-transaction"
+        assert_not_same @connection, Thread.new { pool.with_connection { it } }.value
         assert @connection.transaction_open?
       end
 
@@ -725,14 +726,17 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
 
     should "make a held-back release once the outermost hold ends, not before" do
       pool = ActiveRecord::Base.connection_pool
+      connection = ActiveRecord::Base.connection
 
       ProjectionVersion.with_operation_lock("some/projection") do
         ProjectionVersion.unless_rebuilding("other/projection") { pool.release_connection }
 
         assert pool.active_connection?, "the inner hold made the release while the outer still ran"
+        assert_not_same connection, Thread.new { pool.with_connection { it } }.value
       end
 
       assert_not pool.active_connection?
+      assert_same connection, Thread.new { pool.with_connection { it } }.value, "the release left the connection out of the pool"
       assert free?
     end
 
