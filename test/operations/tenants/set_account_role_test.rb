@@ -84,6 +84,51 @@ class Operations::Tenants::SetAccountRoleTest < ActiveSupport::TestCase
       assert [ @personless, @member ].all? { it.reload.member? }
     end
 
+    should "refuse an account from another tenant, by raw and by typed id, as no account" do
+      other = create(:tenant)
+      theirs = ActsAsTenant.with_tenant(other) { create(:tenant_user, tenant: other, person: nil, role: :member) }
+
+      [ theirs.id, theirs.to_param ].each do |id|
+        error = assert_raises(Operations::Base::ParameterError, id) { call({ account_id: id, role: "admin" }) }
+        assert_match "no account with no person has that id here", error.message
+      end
+      assert theirs.reload.member?
+    end
+
+    should "refuse a forgotten account's id, and an ended one's" do
+      @personless.update_columns(forgotten_at: Time.current)
+      error = assert_raises(Operations::Base::ParameterError) { call({ account_id: @personless.id, role: "admin" }) }
+      assert_match "no account with no person has that id here", error.message
+
+      @personless.update_columns(forgotten_at: nil)
+      ended = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, status: "inactive") }
+      @personless.update_columns(tied_person_id: ended.id)
+      assert_raises(Operations::Tenants::SetAccountRole::AccountRefused) { call({ account_id: @personless.id, role: "admin" }) }
+    end
+
+    context "tied to someone no longer here" do
+      setup do
+        @gone = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, status: "inactive") }
+        @personless.update_columns(tied_person_id: @gone.id)
+      end
+
+      should "refuse to promote it, saying so" do
+        error = assert_raises(Operations::Tenants::SetAccountRole::AccountRefused) { call({ account_id: @personless.id, role: "admin" }) }
+
+        assert_match TenantUser::NO_ONE_HERE, error.message
+        assert @personless.reload.member?
+      end
+
+      should "leave it out of the last-admin count, as before" do
+        @personless.update_columns(role: "admin")
+
+        error = assert_raises(Operations::Base::ParameterError) { call({ person_id: @admin.person_id, role: "member" }) }
+
+        assert_match "last tenant administrator", error.message
+        assert @admin.reload.admin?
+      end
+    end
+
     should "refuse a member, as for a person" do
       context = AuthorizationContext.new(user: @member.user, tenant_user: @member, person: @member.person)
 

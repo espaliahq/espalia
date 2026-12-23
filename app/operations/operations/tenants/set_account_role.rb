@@ -7,6 +7,9 @@
 class Operations::Tenants::SetAccountRole < Operations::Base
   include Operations::PersonAccounts
 
+  # Raised for an account whose tie names someone forgotten or no longer admitted.
+  class AccountRefused < ParameterError; end
+
   description "Set the role of an account in the active tenant: member, or admin. Name the account by its " \
               "person (person_id) or, for an account with no person yet, by its own id (account_id); give one. " \
               "An admin manages the tenant's people, settings and permissions. Refused unless the caller is a " \
@@ -27,6 +30,7 @@ class Operations::Tenants::SetAccountRole < Operations::Base
   # @return [Hash] `{ account_id, person_id, role }`
   # @raise [ParameterError] for neither or both of person_id and account_id, a person with no account or more than
   #   one, an account that isn't here or has a person, an unknown role, or demoting the last admin
+  # @raise [AccountRefused] for an account tied to someone forgotten or no longer admitted
   def perform
     role = params[:role].to_s
     raise ParameterError, "role: must be one of #{AccountGrants::Aggregate::ROLES.join(', ')}" unless AccountGrants::Aggregate::ROLES.include?(role)
@@ -49,8 +53,9 @@ class Operations::Tenants::SetAccountRole < Operations::Base
 
     # An account with a person is named by its person, so the two can't disagree.
     account = account_id.to_s.start_with?("#{TenantUser.typeid_prefix}_") ? TenantUser.find_by_typeid(account_id) : TenantUser.find_by(id: account_id.to_s.downcase)
-    return account if account && account.person_id.nil?
+    raise ParameterError, "account_id: no account with no person has that id here" if account.nil? || account.person_id
+    raise AccountRefused, "account_id: #{TenantUser::NO_ONE_HERE}" if account.refused_for_tie?
 
-    raise ParameterError, "account_id: no account with no person has that id here"
+    account
   end
 end

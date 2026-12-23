@@ -73,11 +73,11 @@ class Tenant::UsersController < ApplicationController
     end
 
     person = @tenant_user.ensure_person!
-    return refuse_tied if person.nil? && @tenant_user.refused_for_tie?
-
     named = person ? { person_id: person.id } : { account_id: @tenant_user.id }
     Operations::Tenants::SetAccountRole.call(context: pundit_user, params: { **named, role: new_role })
     redirect_to tenant_user_path(@tenant_user), notice: "Tenant role updated.", status: :see_other
+  rescue Operations::Tenants::SetAccountRole::AccountRefused
+    refuse_tied
   rescue Operations::Base::ParameterError => e
     redirect_to tenant_user_path(@tenant_user), alert: "The role could not be changed: #{e.message.sub(/\A\w+: /, '')}.",
                                                 status: :see_other
