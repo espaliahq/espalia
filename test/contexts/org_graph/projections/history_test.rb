@@ -605,6 +605,20 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_equal "2026-03-01", returned_on(@ada).iso8601
       assert_folds_as_projected(@ada)
     end
+
+    should "refuse a third return that would leave a membership set under the first in an absence" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-02-01", employment_status: "left")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-02")
+        @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-03-05", allocation: 0.5)
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-01")
+      end
+
+      error = assert_raises(RuntimeError) { as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-10") } }
+
+      assert_equal "Can't move the return to 2026-03-10: a membership on 2026-03-05 was recorded under the return it replaces",
+                   error.message
+    end
   end
 
   context "memberships" do

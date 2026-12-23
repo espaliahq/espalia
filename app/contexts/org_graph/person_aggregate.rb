@@ -931,7 +931,7 @@ class OrgGraph::PersonAggregate
         @withdrawn_from = nil
         @return_id = event.event_id
         @starts_under_return = false
-        @facts_under_return = []
+        @facts_under_return = [] unless replaces_return
       end
       @leaving_ends.clear if event_class == OrgGraph::Events::PersonReturned
     end
