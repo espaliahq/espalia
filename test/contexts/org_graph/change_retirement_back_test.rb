@@ -1796,7 +1796,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       (@retired_on..@today).each { assert_not dated_on(it).structures.key?(@payments), "on #{it}" }
     end
 
-    should "refuse a retirement whose request withdrew its structure and moved a unit out first, naming the withdrawal" do
+    should "change back a retirement whose request withdrew its structure and moved a unit out first" do
       lab = create_unit("Lab", @tribe)
       declare_group(lab)
       bench = create_unit("Bench", @group, parent_id: lab)
@@ -1807,12 +1807,14 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         planned.retire_unit(lab, effective_on: @retired_on)
       end
 
-      assert_refused_whole "plan-apply",
-                           "A change to Lab's structure came in the same change and can't be changed back, so neither can the retirement"
+      change_back_whole("plan-apply")
+
       structure = as_tenant { OrgGraph::Repository.new.load_structure }
-      assert structure.unit(lab).retired
-      assert_not structure.declared_structures.key?(lab)
-      assert_equal [ @payments, @squad ], [ structure.unit(bench).parent_id, structure.unit(bench).level_id ]
+      assert_not structure.unit(lab).retired
+      assert structure.declared_structures.key?(lab)
+      assert_equal [ lab, @group ], [ structure.unit(bench).parent_id, structure.unit(bench).level_id ]
+      [ lab, bench ].each { assert_dated_as_now it, from: @retired_on }
+      (@retired_on..@today).each { assert dated_on(it).structures.key?(lab), "on #{it}" }
     end
 
     should "change back a membership ended and set again in the same request, in the order it would alone" do

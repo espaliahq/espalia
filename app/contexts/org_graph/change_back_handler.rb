@@ -628,12 +628,14 @@ class OrgGraph::ChangeBackHandler
   def kinds_refusal(structure, entries, apart_from:)
     return unless structure.subject == "structure"
 
-    return LATER unless structure_kinds(structure, entries).all? { entry_latest?(it, entries, apart_from:) }
+    moved_out_refusal(structure, entries) || (LATER unless structure_kinds(structure, entries).all? { entry_latest?(it, entries, apart_from:) })
+  end
 
+  # A unit the structure retyped that a later move took out from beneath it, which its type change can't follow back.
+  def moved_out_refusal(structure, entries)
     moved = entries.select { it.event_type == "UnitMoved" }.map(&:unit_id)
-    stray = entries.find do |kind|
-      kind.event_type == "UnitKindChanged" && moved.exclude?(kind.unit_id) && published_with?(kind, structure, entries) &&
-        converted_by?(kind, structure) && !beneath?(unit_for(kind.unit_id), structure.unit_id)
+    stray = structure_kinds(structure, entries).find do |kind|
+      moved.exclude?(kind.unit_id) && !beneath?(unit_for(kind.unit_id), structure.unit_id)
     end
     "#{unit_name(unit_for(stray.unit_id))} no longer sits beneath #{unit_name(unit_for(structure.unit_id))}" if stray
   end
@@ -780,8 +782,7 @@ class OrgGraph::ChangeBackHandler
   # The type changes a structure's own change made to the units beneath it, as {#ensure_move_reversible!} reads a move's.
   def structure_kinds(structure, entries)
     entries.select do |kind|
-      kind.event_type == "UnitKindChanged" && beneath?(unit_for(kind.unit_id), structure.unit_id) &&
-        converted_by?(kind, structure) && published_with?(kind, structure, entries)
+      kind.event_type == "UnitKindChanged" && converted_by?(kind, structure) && published_with?(kind, structure, entries)
     end.uniq(&:event_id)
   end
 
@@ -874,6 +875,8 @@ class OrgGraph::ChangeBackHandler
     carried = structure_kinds(structure, entries)
     stray = entries.find { it != structure && carried.exclude?(it) }
     ensure_kind_carried!(stray, structure) if stray
+    moved_out = moved_out_refusal(structure, entries)
+    raise moved_out if moved_out
     crossed = crossed_by_held_move(structure)
     raise crossed if crossed
     return unless structure.before && structure.after
