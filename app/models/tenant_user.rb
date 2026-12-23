@@ -124,7 +124,7 @@ class TenantUser < ApplicationRecord
     return if refused_for_tie?
 
     ActsAsTenant.with_tenant(tenant) do
-      transaction do
+      transaction(requires_new: true) do
         repository = OrgGraph::Repository.new
         repository.lock_structure(shared: true)
         # A link, or an unlink that ties it afresh, may have landed since this row was loaded.
@@ -140,6 +140,8 @@ class TenantUser < ApplicationRecord
         end
         record_in_org_graph(linked) if people_projected?
         link_to!(linked, match: :sign_in)
+      rescue AccountGrants::Aggregate::MembershipRefused
+        raise ActiveRecord::Rollback
       end
     end
   end

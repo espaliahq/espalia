@@ -70,6 +70,10 @@ class AccountGrants::Aggregate
   # which never returns: giving the person a login starts a fresh one.
   class MembershipEnded < LinkRefused; end
 
+  # Raised when a sign-in would link a membership tied to someone the tenant
+  # no longer admits. Only an admin link or {Person#ensure_user!} restores it.
+  class MembershipRefused < LinkRefused; end
+
   def initialize
     @holdings = GRANTS.index_with { {} }
     @roles = {}

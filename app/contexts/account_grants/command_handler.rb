@@ -115,6 +115,7 @@ class AccountGrants::CommandHandler
   # @raise [AccountGrants::Aggregate::PersonLeft] when the person has left
   # @raise [AccountGrants::Aggregate::AccountGone] when the account has ended, or another login now holds it
   # @raise [AccountGrants::Aggregate::MembershipEnded] when the account is tied to someone forgotten or gone
+  # @raise [AccountGrants::Aggregate::MembershipRefused] when a sign-in names an account tied to someone not admitted
   def link_account(account, person, match:, linked_by_id: nil)
     grants = ActiveRecord::Base.transaction do
       hold_person(person.id)
@@ -123,6 +124,8 @@ class AccountGrants::CommandHandler
         raise AccountGrants::Aggregate::AccountGone, "an ended account can't be linked" unless live?(account)
         release_destroyed_links(grants, account.id, person.id)
         raise AccountGrants::Aggregate::MembershipEnded, "a membership tied for good can't be linked" if tied_for_good?(grants, account)
+        raise AccountGrants::Aggregate::MembershipRefused, "a refused membership can't sign in to a person" if
+          match.to_s == "sign_in" && tied_to_unadmitted?(grants, account)
         raise AccountGrants::Aggregate::PersonForgotten, "a forgotten person can't be linked" if forgotten?(person.id)
         raise AccountGrants::Aggregate::PersonLeft, "a person who has left can't be linked" if left?(person.id)
 
@@ -229,6 +232,15 @@ class AccountGrants::CommandHandler
 
     tie = grants.ties[account.id]
     tie.present? && grants.person_of(account.id).nil? && !Person.unscoped.exists?(id: tie, forgotten_at: nil)
+  end
+
+  # Read under the grants lock, which every tie writer takes, so a tie written
+  # since the caller's own check is seen.
+  def tied_to_unadmitted?(grants, account)
+    return true if TenantUser.uncached { TenantUser.unscoped.where(id: account.id).where(Arel.sql(TenantUser::TIED_TO_UNADMITTED)).exists? }
+
+    tie = grants.ties[account.id]
+    tie.present? && grants.person_of(account.id).nil? && !Person.unscoped.where(id: tie).where(Person::ADMITTED).exists?
   end
 
   # A tied membership's tokens predate its refusal, so a link that admits it

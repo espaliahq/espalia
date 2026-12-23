@@ -52,6 +52,42 @@ class AccountGrants::TiedForGoodLinkTest < ActiveSupport::TestCase
     assert_equal @chosen.id, @membership.reload.person_id
   end
 
+  should "refuse the sign-in link of a membership tied to someone who has left" do
+    leaver = create(:person, tenant: @tenant, status: "inactive")
+    @membership.update_columns(tied_person_id: leaver.id)
+
+    error = assert_raises(AccountGrants::Aggregate::MembershipRefused) { @membership.link_to!(@chosen, match: :sign_in) }
+    assert_kind_of AccountGrants::Aggregate::LinkRefused, error
+    assert_nil @membership.reload.person_id
+  end
+
+  should "refuse the sign-in link when only the grants stream holds the tie to a leaver" do
+    leaver = create(:person, tenant: @tenant, status: "inactive")
+    AccountGrants::Repository.new.with_grants do |grants|
+      grants.link_account(tenant_user_id: @membership.id, person_id: leaver.id, effective_on: @tenant.today, match: "admin")
+      grants.unlink_account(tenant_user_id: @membership.id, effective_on: @tenant.today, reason: :cleared)
+    end
+    @membership.update_columns(person_id: nil, tied_person_id: nil)
+
+    assert_raises(AccountGrants::Aggregate::MembershipRefused) { @membership.link_to!(@chosen, match: :sign_in) }
+    assert_nil @membership.reload.person_id
+  end
+
+  should "leave a refused membership without a person when a tie lands before the sign-in link" do
+    leaver = create(:person, tenant: @tenant, status: "inactive")
+    @membership.define_singleton_method(:refused_for_tie?) { false }
+    handler = AccountGrants::CommandHandler.new
+    original = handler.method(:link_account)
+    handler.define_singleton_method(:link_account) do |account, person, **kwargs|
+      TenantUser.unscoped.where(id: account.id).update_all(tied_person_id: leaver.id)
+      original.call(account, person, **kwargs)
+    end
+
+    AccountGrants::CommandHandler.stub(:new, handler) { assert_nil @membership.ensure_person! }
+    assert_nil @membership.reload.person_id
+    assert_not Person.exists?(email: @login.email)
+  end
+
   should "leave a membership tied for good unlinked when the HRIS matches its address" do
     @membership.update_columns(tied_person_id: SecureRandom.uuid)
     create(:person, tenant: @tenant, email: @login.email)
