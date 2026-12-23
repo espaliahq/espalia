@@ -97,6 +97,19 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     assert_equal "You need the right to change both structures to create a unit across a withdrawal", error.message
   end
 
+  should "show the creation and its type change as one change, and refuse to change the type change back alone" do
+    fold = create_fold(withdrawn_level_id: @squad)
+    entries = as_tenant { OrgUnitActivity.where(unit_id: fold).order(:position).to_a }
+    retyped = entries.find { it.event_type == "UnitKindChanged" }
+
+    assert_equal [ "UnitCreated", "UnitKindChanged" ], entries.map(&:event_type)
+    assert_equal 1, entries.map(&:cause_id).uniq.size
+    change_back = OrgGraph::ChangeBackHandler.new(actor: admin_context)
+    assert_equal "This came with creating Fold across a withdrawal, so it can't be changed back alone", as_tenant { change_back.refusal(retyped) }
+    error = assert_raises(RuntimeError) { as_tenant { change_back.change_back(retyped) } }
+    assert_equal "This came with creating Fold across a withdrawal, so it can't be changed back alone", error.message
+  end
+
   private
 
   def owner_of(*unit_ids)

@@ -346,6 +346,7 @@ class OrgGraph::ChangeBackHandler
       raise whole_structure_refusal(entry.cause_id) if !structure && structure_causes.include?(entry.cause_id)
       raise whole_refusal(entry.cause_id, WHOLE_MOVE) if !move && move_causes.include?(entry.cause_id)
       raise GRANT if entry.grant?
+      raise created_with_refusal(entry) if entry.event_type == "UnitKindChanged" && recorded(entry).data[:created_id]
       raise STATUS if entry.status? || status_causes.include?(entry.cause_id)
       raise "#{part_name(entry)} can't be changed back" unless withdrawn.include?(entry) || entry.reversible?
       if entry.changed_back? && !(apart_from && entry.redone?)
@@ -856,6 +857,12 @@ class OrgGraph::ChangeBackHandler
   def whole_structure_refusal(cause_id) = whole_refusal(cause_id, WHOLE_STRUCTURE)
 
   def whole_refusal(cause_id, refusal) = cause_refusal(cause_id) || refusal
+
+  # The creation can't be changed back, and without the type change it would
+  # hold a type its rules didn't on those days.
+  def created_with_refusal(entry)
+    "This came with creating #{unit_name(unit_for(entry.unit_id))} across a withdrawal, so it can't be changed back alone"
+  end
 
   # A set dated before the membership it changed gave that membership an
   # earlier start. No command withdraws those days
