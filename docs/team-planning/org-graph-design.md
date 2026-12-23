@@ -359,7 +359,8 @@ type while it stood withdrawn, each of which that side's rules must hold and the
 take on every day. The creation writes its `UnitCreated` at the first day's type, then a
 `UnitKindChanged` naming the creation (`created_id`) for each day its type changes, all as one
 change. It needs the right to change both structures, as the held move does. The activity shows
-it as one change, and its type change can't be changed back alone. A change of type needs no
+it as one change, and its type change can't be changed back alone. The creation itself can't be
+changed back yet. A change of type needs no
 such date: a withdrawal gives every unit it governs a new type, so one dated before it is
 refused at the withdrawal day.
 

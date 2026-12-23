@@ -386,6 +386,7 @@ class OrgGraph::ChangeBackHandler
       raise whole_refusal(creation.cause_id, WHOLE_CREATION)
     end
     name = unit_name(unit_for(creation.unit_id))
+    raise "#{name} was created across a withdrawal, which can't be changed back yet" if recorded(creation).data[:structure_held_across_id]
     if retirements.any? { it.unit_id == creation.unit_id }
       raise "#{name} was created and retired in the same change, which can't be changed back yet"
     end
