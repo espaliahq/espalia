@@ -53,7 +53,6 @@ class OrgGraph::PersonAggregate
     @returns = []
     @withdrawn_from = nil
     @started_on = nil
-    @start_provider = nil
     @status_events = []
     @facts_under_return = []
     @return_id = nil
@@ -1036,7 +1035,6 @@ class OrgGraph::PersonAggregate
     @started_on = event.data[:started_on]
     @left_on = event.data[:left_on]
     @left_from = "pending" if @employment_status == "left" && @left_on && @started_on && @left_on.to_date < @started_on.to_date
-    @start_provider = event.data[:provider] if @started_on
     @status_events << event
     @fact_points = {}
     hold_facts(event.data, FACT_KEYS, recording: true)
@@ -1056,7 +1054,6 @@ class OrgGraph::PersonAggregate
       @last_status_change = [ event_class, event.data.values_at(:effective_on, :provider) ]
       if event_class == OrgGraph::Events::PersonJoined
         @started_on = event.data[:effective_on]
-        @start_provider = event.data[:provider]
       end
       if event_class == OrgGraph::Events::PersonLeft
         @left_on = event.data[:effective_on]
@@ -1091,7 +1088,6 @@ class OrgGraph::PersonAggregate
   on OrgGraph::Events::StartDateChanged do |event|
     @status_events << event
     @started_on = event.data[:started_on]
-    @start_provider = event.data[:provider]
   end
 
   OrgGraph::MembershipFold::EVENTS.each do |type|
