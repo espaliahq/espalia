@@ -433,6 +433,16 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_nil HrisSyncIssue.find_by!(kind: "one_admin").notice_event_id
     end
 
+    should "keep the job waiting when the queue refuses it without raising" do
+      reported = []
+      Noticed::EventJob.queue_adapter.stub(:enqueue, ->(*) { raise ActiveJob::EnqueueError, "queue refused" }) do
+        Rails.error.stub(:report, ->(error, **) { reported << error.message }) { HrisSyncIssue.check_one_admin }
+      end
+
+      assert_equal [ "queue refused" ], reported
+      assert_equal sole_admin_events.sole.id, HrisSyncIssue.find_by!(kind: "one_admin").notice_event_id
+    end
+
     should "wait on an erasure before locking the row, as an erasure takes its lock before writing the row" do
       sql = []
       ActiveSupport::Notifications.subscribed(->(*, payload) { sql << payload[:sql] }, "sql.active_record") do

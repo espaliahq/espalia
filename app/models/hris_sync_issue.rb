@@ -240,7 +240,7 @@ class HrisSyncIssue < ApplicationRecord
   # unless another notice has taken its place since. Runs after the row's lock
   # is released, as the jobs' database is not this one.
   def self.hand_over(id, event)
-    Noticed::EventJob.perform_later(event)
+    Noticed::EventJob.perform_later(event) { |job| raise job.enqueue_error if job.enqueue_error }
     unscoped.where(id:, notice_event_id: event.id).update_all(notice_event_id: nil)
   end
   private_class_method :hand_over
