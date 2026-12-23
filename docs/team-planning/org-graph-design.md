@@ -560,6 +560,19 @@ The change back runs through `org_graph_change_back_group` with the retirement's
 the web, the whole-change button on another unit's activity brings it back when the same
 request changed that unit too. No web screen reaches a retired unit's own activity yet.
 
+A request that created a unit changes back too. Everything else the request did goes back
+first, then the unit retires, a sub-unit before its parent. The retirement takes the latest day
+of the parts it undoes, or the day the caller names, which may not be earlier. The unit's
+activity reads "Changed back the unit's creation", and the creation is marked changed back.
+Retired on its first day, the unit leaves history as if it had never been, so no day shows it
+created, renamed or moved; changing that retirement back brings its creation back.
+It needs the right to change the unit, read again under the lock.
+
+It is refused once anything outside the request has changed the unit: a rename, a member who
+joined or left, or a unit placed beneath it. It is also refused for a unit the request both
+created and retired, and beside a change to a unit's own structure or a move between
+structures. A creation changes back alone only when it was all its request did.
+
 Every write to a stream holds a lock on it until its transaction ends: the person's stream
 for a membership, the tenant's structure stream for the rest. A change-back takes those
 locks before it checks anything, the structure's first and then each person's in id

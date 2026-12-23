@@ -313,7 +313,7 @@ class OrgGraph::ActivityFeed
     when "UnitKindChanged" then kind_change(entry.before["level_id"], entry.after["level_id"])
     when "UnitOwnerAdded" then "Made #{person} an owner"
     when "UnitOwnerRemoved" then "Removed #{person} as an owner"
-    when "UnitRetired" then "Retired the unit"
+    when "UnitRetired" then entry.changes_back_id ? "Changed back the unit's creation" : "Retired the unit"
     when "UnitReinstated" then reinstated(entry)
     when "TaxonomyDefined" then structure_change(entry)
     when "OrgGraphEditorAdded" then editor_added(entry, person)

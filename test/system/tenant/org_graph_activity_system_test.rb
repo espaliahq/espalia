@@ -89,7 +89,7 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       within(SIDEBAR) do
         assert_text "Moved 2 people in"
         assert_text "This changes it back in all 3 units it touched."
-        assert_text "Can't change back: Creating Platform can't be changed back"
+        assert_text "Can't change back: Platform has changed since it was created, so its creation can't be changed back"
         find("summary", text: "Show 2 parts").click
         assert_text "Moved Cyril Moss in from Checkout"
       end
@@ -144,6 +144,26 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       within("#unit-#{@org[:payments]}") { assert_text "Ada Quill" }
       within(SIDEBAR) { assert_text "brought the unit back" }
       screenshot("unit_brought_back")
+    end
+
+    should "change back a unit's creation, and say so in the retired unit's activity (#892)" do
+      basket = SecureRandom.uuid_v7
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: "plan-1")
+                                         .create_unit(basket, "Basket", level_id: @org[:squad], parent_id: @org[:platform], effective_on: "2026-03-01")
+      end
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: basket)
+
+      created = ActsAsTenant.with_tenant(@tenant) { OrgUnitActivity.find_by!(unit_id: basket, event_type: "UnitCreated") }
+      click_selector_with_js_fallback(change_back_button("entry_id", created.id), expect_text: "Changed back.")
+
+      visit tenant_org_retired_unit_path(basket)
+      within(SIDEBAR) do
+        assert_text "Changed back the unit's creation"
+        assert_selector "li", text: /Created the unit.*Changed back/m
+      end
+      screenshot("creation_changed_back")
     end
 
     should "open a retired sub-unit's activity beside its parent and change its retirement back (#790)" do

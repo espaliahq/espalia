@@ -17,6 +17,8 @@
 #   @option data [String, nil] :withdrawal_id the withdrawal of the unit's own
 #     structure it made just before itself, or nil when it had none. Absent
 #     from retirements written before it was recorded.
+#   @option data [String] :changed_back_id the {UnitCreated} it changes back;
+#     absent from an ordinary retirement
 #
 class OrgGraph::Events::UnitRetired < RubyEventStore::Event
 end
