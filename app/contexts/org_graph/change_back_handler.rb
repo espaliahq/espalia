@@ -414,12 +414,15 @@ class OrgGraph::ChangeBackHandler
 
   # No earlier than the last inverse that touches the unit, the retirement of a sub-unit the request created,
   # or a part of the request already changed back on its own, whose change back the unit keeps as its last change.
+  # A dated-apart owner part's inverse withdraws its restoration, which the unit still keeps as its last change.
   def creation_retired_on(creation, entries, apart_from:)
     unit_id = creation.unit_id
     touches = ->(row) { [ row.unit_id, row.other_unit_id, row.before&.dig("parent_id"), row.after&.dig("parent_id") ].include?(unit_id) }
     children = entries.select { it.event_type == "UnitCreated" && it.after&.dig("parent_id") == unit_id }
     done = OrgUnitActivity.caused_by(creation.cause_id).select(&touches).map(&:event_id) - entries.map(&:event_id)
+    restorations = entries.select(&touches).select { apart_from && it.subject.to_s.start_with?("owner:") && it.dated_apart? }
     [ *entries.select(&touches).map { inverse_on(it, apart_from:) },
+      *restorations.flat_map { it.change_backs.map(&:effective_on) },
       *OrgUnitActivity.where(event_id: OrgUnitActivity.change_backs_of(done)).map(&:effective_on),
       *children.map { creation_retired_on(it, entries, apart_from:) } ].max
   end
