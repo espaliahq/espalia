@@ -16,14 +16,16 @@ class OrgGraph::MembershipFold
     OrgGraph::Events::MembershipEndMoved
   ].freeze
 
-  # @return [Hash{String => Hash}] unit_id => allocation, role, provider, since and changed_on (ISO dates)
+  # @return [Hash{String => Hash}] unit_id => allocation, role, provider, since, changed_on and
+  #   entered_on (ISO dates): entered_on is the day the person came into the unit, where since is
+  #   carried from the unit they moved from
   attr_reader :memberships
 
   # @return [Hash{String => String}] unit_id => the last day of its last ended membership
   attr_reader :ends
 
   # @return [Hash{String => Array<Hash>}] unit_id => its ended memberships in order, each with since,
-  #   changed_on and last (ISO dates) and provider
+  #   changed_on, entered_on and last (ISO dates) and provider
   attr_reader :periods
 
   # Whether the event withdraws the change it reverses, by History's rule.
@@ -110,7 +112,8 @@ class OrgGraph::MembershipFold
     on = data[:effective_on].to_s
     terms = current[:changed_on].to_s > on ? current : data
     @memberships[data[:unit_id]] = terms.slice(:allocation, :role, :provider).merge(
-      since: [ current[:since], on ].compact.min, changed_on: [ current[:changed_on], on ].compact.max
+      since: [ current[:since], on ].compact.min, changed_on: [ current[:changed_on], on ].compact.max,
+      entered_on: [ current[:entered_on] || current[:since], on ].compact.min
     )
   end
 
@@ -119,7 +122,8 @@ class OrgGraph::MembershipFold
     @ends[unit_id] = on.to_s
     return unless held
 
-    (@periods[unit_id] ||= []) << { since: held[:since].to_s, changed_on: held[:changed_on].to_s, last: on.to_s,
+    (@periods[unit_id] ||= []) << { since: held[:since].to_s, changed_on: held[:changed_on].to_s,
+                                    entered_on: (held[:entered_on] || held[:since]).to_s, last: on.to_s,
                                     provider: held[:provider] }
   end
 
@@ -138,6 +142,6 @@ class OrgGraph::MembershipFold
     on = data[:effective_on].to_s
     since = @memberships[data[:from_unit_id]]&.fetch(:since) || on
     finish(data[:from_unit_id], on)
-    @memberships[data[:unit_id]] = data.slice(:allocation, :role, :provider).merge(since: since, changed_on: on)
+    @memberships[data[:unit_id]] = data.slice(:allocation, :role, :provider).merge(since: since, changed_on: on, entered_on: on)
   end
 end

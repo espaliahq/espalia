@@ -692,7 +692,7 @@ class OrgGraph::PersonAggregate
   def lift_target(unit_id, since, cap)
     periods = @periods.fetch(unit_id, [])
     later = periods.drop_while { it[:since] != since }.drop(1)
-    next_since = later.first&.fetch(:since) || @memberships.dig(unit_id, :since)
+    next_since = later.first&.fetch(:entered_on) || @memberships.dig(unit_id, :entered_on)
     bounds = [ cap[:uncapped_on] ]
     bounds << [ @left_on.to_s, @leaving_ends.dig(unit_id, :last_change) ].max if later.empty? && own_leaving_ends.key?(unit_id)
     bounds << day_before(returned_on) if returned_on && returned_on.iso8601 > cap[:on]

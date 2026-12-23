@@ -398,6 +398,26 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
     end
   end
 
+  context "a period moved into the unit from one joined before the unit's earlier period" do
+    setup do
+      as_tenant do
+        @people.end_membership(@grace.id, @billing, provider: "espalia", effective_on: "2026-03-01")
+        @people.set_membership(@grace.id, @payments, provider: "espalia", effective_on: "2026-03-01", allocation: 0.5)
+        @people.set_membership(@grace.id, @billing, provider: "espalia", effective_on: "2026-04-01", allocation: 0.5)
+        @people.end_membership(@grace.id, @billing, provider: "espalia", effective_on: "2026-07-15")
+        @people.move_membership(@grace.id, @payments, @billing, effective_on: "2026-08-01")
+        @people.end_membership(@grace.id, @billing, provider: "espalia", effective_on: "2026-08-20")
+        @structure.retire_unit(@billing, effective_on: "2026-07-10")
+      end
+    end
+
+    should "bound the earlier lift by the day the person moved in, not the start the move carried" do
+      change_back_retirement
+
+      assert_equal %w[2026-07-15 2026-08-20], lifts(@grace).map { it.data[:effective_on] }
+    end
+  end
+
   private
 
   def assert_superseded_settled(cause_id, replaced)
@@ -439,6 +459,9 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
   def reinstated_row = as_tenant { OrgUnitActivity.find_by!(event_id: reinstated.event_id) }
 
   def ada_moves = person_events(@ada).grep(OrgGraph::Events::MembershipEndMoved)
+
+  def lifts(person) = person_events(person).grep(OrgGraph::Events::MembershipEndMoved).select { it.data[:changed_back_id] }
+
 
   def billing_end
     person_events(@ada).select { it.data[:unit_id] == @billing }
