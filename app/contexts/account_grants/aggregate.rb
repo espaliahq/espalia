@@ -41,6 +41,7 @@ class AccountGrants::Aggregate
   # Why an account was unlinked: its person was forgotten, an admin unlinked
   # it, its row was destroyed, or reconcile found the link cleared.
   UNLINK_REASONS = %w[forgotten admin account_removed cleared].freeze
+  TIE_REASONS = %w[address_moved].freeze
 
   # The unlinks that tie the account to its person. An admin's unlink frees it.
   TIED_BY_UNLINK = %w[forgotten cleared].freeze
@@ -279,6 +280,26 @@ class AccountGrants::Aggregate
     apply(AccountGrants::Events::AccountUnlinkedFromPerson.new(data: {
       tenant_user_id: id, person_id: person_id, effective_on: effective_on.to_date.iso8601,
       unlinked_by_id: unlinked_by_id, reason: reason
+    }))
+  end
+
+  # Ties an account with no person to the person who held its login's
+  # address. A tie already held stays: replacing one could admit again a
+  # membership refused for it.
+  #
+  # @param tenant_user_id [String]
+  # @param person_id [String]
+  # @param effective_on [Date, String]
+  # @param reason [String] one of {TIE_REASONS}
+  # @raise [ArgumentError] for an unknown reason
+  def tie_account(tenant_user_id:, person_id:, effective_on:, reason: "address_moved")
+    raise ArgumentError, "unknown reason: #{reason}" unless TIE_REASONS.include?(reason.to_s)
+
+    id = tenant_user_id.to_s
+    return if person_of(id) || @ties.key?(id)
+
+    apply(AccountGrants::Events::AccountTiedToPerson.new(data: {
+      tenant_user_id: id, person_id: person_id.to_s, effective_on: effective_on.to_date.iso8601, reason: reason.to_s
     }))
   end
 
