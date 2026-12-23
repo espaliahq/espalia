@@ -636,7 +636,7 @@ class OrgGraph::ChangeBackHandler
       raise redone_later_refusal(entry) if redone_later_beside?(entry, entries)
 
       restored_on = restored_after_inverse(entry, named_day)
-      raise restored_after_refusal(entry, restored_on) if restored_on
+      raise restored_after_refusal(entry, restored_on, named_day) if restored_on
     end
   end
 
@@ -682,9 +682,10 @@ class OrgGraph::ChangeBackHandler
       "another part of this change made the same change; change that back first"
   end
 
-  def restored_after_refusal(entry, restored_on)
+  def restored_after_refusal(entry, restored_on, named_day)
+    outcome = named_day ? "so change this back on that day or later" : "so this change can't be changed back as a whole"
     "A change to #{unit_name(unit_for(entry.unit_id))} was changed back and restored on #{restored_on.iso8601}, " \
-      "after the day this would change it back on, so this change can't be changed back as a whole"
+      "after the day this would change it back on, #{outcome}"
   end
 
   def trial_structure_back(trial, entry, options, kinds)

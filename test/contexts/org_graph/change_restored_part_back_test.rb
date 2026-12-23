@@ -54,6 +54,22 @@ class OrgGraph::ChangeRestoredPartBackTest < ActiveSupport::TestCase
     end
   end
 
+  should "refuse a request's change back named before its move's restoration, and take it on that day" do
+    as_tenant do
+      request.move_unit(@checkout, @core, effective_on: "2026-03-02")
+      restore_on("2026-03-08")
+      before = written
+      reason = "A change to Checkout was changed back and restored on 2026-03-08, after the day this would " \
+               "change it back on, so change this back on that day or later"
+
+      assert_raises(RuntimeError, match: reason) { handler.change_back_group("plan-apply", effective_on: "2026-03-05") }
+      assert_equal before, written
+
+      handler.change_back_group("plan-apply", effective_on: "2026-03-08")
+      assert_equal @payments, unit(@checkout).parent_id
+    end
+  end
+
   should "refuse a request whose type change was restored on a day after its own, naming the unit" do
     as_tenant do
       request.change_unit_kind(@core, @group, effective_on: "2026-03-02")
