@@ -5,6 +5,7 @@ require Rails.root.join("db/migrate/20261211183714_add_leavings_held_to_hris_syn
 
 class AddLeavingsHeldToHrisSyncIssuesTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
+  include SchemaStepBack
 
   teardown do
     migrate(:up) unless HrisSyncIssue.connection.column_exists?(:hris_sync_issues, :counts)
