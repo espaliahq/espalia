@@ -203,9 +203,10 @@ tenant_users:
     - person_id
     - role
     - team_planner
+    - tied_person_id
   reason: >-
     Links an account to a tenant, a person and a Slack user. Writers insert accounts with their first role, which the grants stream then
-    records; a role and the link to a person change only through that stream.
+    records; a role, the link to a person and the tie to one change only through that stream.
   writers:
     - app/contexts/org_graph/forgetting.rb
     - app/integrations/hris/hibob/adapter.rb
@@ -386,6 +387,7 @@ noticed_notifications:
     - app/contexts/org_graph/forgetting.rb
     - app/controllers/notifications_controller.rb
     - app/models/evidence/conversation_reads.rb
+    - app/models/personless_memberships.rb
     - app/notifiers/application_notifier.rb
 
 # Infrastructure

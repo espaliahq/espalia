@@ -284,7 +284,7 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       post change_back_tenant_org_graph_path, params: { entry_id: created.id, unit: org[:platform] }
 
       assert_redirected_to tenant_org_graph_path(unit: org[:platform])
-      assert_equal "Creating Platform can't be changed back", flash[:alert]
+      assert_equal "Platform has changed since it was created, so its creation can't be changed back", flash[:alert]
     end
 
     should "show the organisation's activity in the sidebar of a tenant with no units yet" do

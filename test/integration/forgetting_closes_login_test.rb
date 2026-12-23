@@ -171,8 +171,8 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     assert_equal "colleague@example.com", @account.email
   end
 
-  # A forgotten membership leaves the login for good, so the default scope's
-  # forgotten_at is the only tenant_users state the forget's
+  # A forgotten membership leaves the login for good, and so does a tie to
+  # someone forgotten or gone: those are the tenant_users states the forget's
   # PersonlessMemberships#member_elsewhere? must honour. A left person bars
   # entry too, but only until they return, so member_elsewhere? counts those
   # memberships. A new column that could bar
@@ -180,7 +180,41 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
   should "find no tenant_users state but forgotten_at that bars entry" do
     assert_equal({ "forgotten_at" => nil }, TenantUser.where(nil).where_values_hash)
     assert_equal %w[created_at forgotten_at id org_graph_editor person_id role slack_user_id
-                    team_planner tenant_id updated_at user_id], TenantUser.column_names.sort
+                    team_planner tenant_id tied_person_id updated_at user_id], TenantUser.column_names.sort
+  end
+
+  context "a login whose other membership is tied to someone" do
+    setup do
+      @other = create(:tenant)
+      @tied_to = ActsAsTenant.with_tenant(@other) { create(:person, tenant: @other, email: "colleague@example.com") }
+      elsewhere = member(@other, @account, person: nil)
+      elsewhere.update_columns(tied_person_id: @tied_to.id)
+      member(@tenant, @account, person: @leaver)
+    end
+
+    should "keep its password while that person has only left" do
+      @tied_to.update_columns(status: "inactive")
+
+      forget_due
+
+      assert @account.reload.valid_password?("old-password-1")
+    end
+
+    should "lose its password once that person is forgotten" do
+      @tied_to.update_columns(name: Person::FORMER_MEMBER, email: nil, status: "inactive", forgotten_at: Time.current)
+
+      forget_due
+
+      assert_not @account.reload.valid_password?("old-password-1")
+    end
+
+    should "lose its password once that person's row is gone" do
+      TenantUser.unscoped.where(tied_person_id: @tied_to.id).update_all(tied_person_id: SecureRandom.uuid_v7)
+
+      forget_due
+
+      assert_not @account.reload.valid_password?("old-password-1")
+    end
   end
 
   should "keep a global admin's password and end only this tenant's MCP access" do
@@ -243,6 +277,68 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     assert @account.reload.valid_password?("old-password-1")
     assert_equal "colleague@example.com", @account.email
     assert_equal [ true, true, true ], live_states(credentials)
+  end
+
+  context "a login with no person tied to the leaver" do
+    setup do
+      @tied = login("moved@example.com")
+      @tied_membership = member(@tenant, @tied, person: nil, slack_user_id: "U-TIED")
+      @tied_membership.update_columns(tied_person_id: @leaver.id)
+    end
+
+    should "end with the forgetting and lose its password when it belongs nowhere else" do
+      forget_due
+
+      assert @leaver.reload.forgotten?
+      assert_equal [ nil, nil ], tied_row(@tied_membership).values_at(:user_id, :slack_user_id)
+      assert tied_row(@tied_membership).forgotten_at
+      assert_not @tied.reload.valid_password?("old-password-1")
+    end
+
+    should "end with the forgetting and keep its password when it is a member elsewhere" do
+      other = create(:tenant)
+      member(other, @tied, person: nil)
+
+      forget_due
+
+      assert tied_row(@tied_membership).forgotten_at
+      assert @tied.reload.valid_password?("old-password-1")
+    end
+
+    should "end nothing when the forget is held back" do
+      ActsAsTenant.with_tenant(@tenant) { TenantUser.where(role: "admin").update_all(role: "member") }
+      member(@tenant, @account, person: @leaver, role: :admin)
+
+      assert_equal 1, forget_due.held_back
+
+      assert_equal [ @tied.id, @leaver.id, nil ], tied_row(@tied_membership).values_at(:user_id, :tied_person_id, :forgotten_at)
+      assert @tied.reload.valid_password?("old-password-1")
+    end
+
+    should "roll the erase back when it appears after the locks were taken" do
+      forgetting = OrgGraph::Forgetting.new(@tenant, hris: nil)
+      forgetting.define_singleton_method(:lock_logins) { |*| [] }
+
+      refusal = assert_raises(OrgGraph::Forgetting::Refused) do
+        forgetting.forget(@leaver.id, requested_by: @admin, on: TODAY)
+      end
+
+      assert_instance_of OrgGraph::Forgetting::AccountsChanged, refusal
+      assert_not @leaver.reload.forgotten?
+      assert_equal [ @tied.id, nil ], tied_row(@tied_membership).values_at(:user_id, :forgotten_at)
+      assert @tied.reload.valid_password?("old-password-1")
+    end
+
+    should "be left alone when someone else is forgotten" do
+      @tied_membership.update_columns(tied_person_id: create(:person, tenant: @tenant, status: "inactive").id)
+      member(@tenant, @account, person: @leaver)
+
+      forget_due
+
+      assert @leaver.reload.forgotten?
+      assert_equal @tied.id, tied_row(@tied_membership).user_id
+      assert_nil tied_row(@tied_membership).forgotten_at
+    end
   end
 
   context "a login with no person whose address is the leaver's" do
@@ -309,6 +405,25 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "a membership the grants stream alone links to the leaver" do
+    setup do
+      @membership = member(@tenant, @account, person: nil)
+      ActsAsTenant.with_tenant(@tenant) do
+        AccountGrants::Repository.new.with_grants do |grants|
+          grants.link_account(tenant_user_id: @membership.id, person_id: @leaver.id, effective_on: Date.current, match: "admin")
+        end
+      end
+      @membership.update_columns(person_id: nil)
+    end
+
+    should "be ended with the forget, rather than holding it back" do
+      forget_due
+
+      assert @leaver.reload.forgotten?
+      assert_not_nil @membership.reload.forgotten_at
+    end
+  end
+
   private
 
   # Each lock taken, in order: an advisory lock by its key, with the tenant
@@ -329,6 +444,8 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     ActiveSupport::Notifications.subscribed(counter, "sql.active_record", &)
     locks
   end
+
+  def tied_row(membership) = TenantUser.unscoped.find(membership.id)
 
   def login(email)
     create(:user, email:, password: "old-password-1", password_confirmation: "old-password-1")

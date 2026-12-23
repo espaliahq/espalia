@@ -155,7 +155,7 @@ class OrgGraph::Projections::History
     when OrgGraph::Events::UnitMoved then unit_fact("parent", effective_on, @data.slice(:parent_id))
     when OrgGraph::Events::UnitKindChanged then unit_fact("level", effective_on, @data.slice(:level_id))
     when OrgGraph::Events::UnitRetired then unit_retired
-    when OrgGraph::Events::UnitReinstated then unit_fact("status", effective_on + 1, { status: "live" })
+    when OrgGraph::Events::UnitReinstated then unit_reinstated
     when OrgGraph::Events::UnitSucceeded then succession
     when OrgGraph::Events::UnitOwnerAdded then owner(effective_on, { owner: true })
     when OrgGraph::Events::UnitOwnerRemoved then owner(effective_on + 1, nil)
@@ -292,8 +292,34 @@ class OrgGraph::Projections::History
     unit_fact("status", effective_on, { status: "live" })
   end
 
+  UNIT_CREATION_FACTS = %w[name parent level status].freeze
+
+  # A retirement on its unit's first day that changes back the creation withdraws all the creation wrote,
+  # as if the unit had never been; withdrawing that retirement learns the creation again.
   def unit_retired
+    return UNIT_CREATION_FACTS.each { |fact| revise(UNIT, @data[:unit_id], fact, &:clear) } if withdrawn_creation
+
     unit_fact("status", effective_on + 1, { status: "retired", **@data.slice(:succession_id, :successor_ids) })
+  end
+
+  def unit_reinstated
+    creation = withdrawn_creation(Rails.configuration.event_store.read.event(@data[:changed_back_id])) if @withdrawing
+    return unit_fact("status", effective_on + 1, { status: "live" }) unless creation
+
+    @data = creation.data
+    unit_created
+  rescue RubyEventStore::EventNotFound
+    unit_fact("status", effective_on + 1, { status: "live" })
+  end
+
+  # The creation a same-day retirement changes back, read from the retirement.
+  def withdrawn_creation(retirement = @event)
+    return unless retirement.is_a?(OrgGraph::Events::UnitRetired) && retirement.data[:changed_back_id]
+
+    creation = Rails.configuration.event_store.read.event(retirement.data[:changed_back_id])
+    creation if creation.is_a?(OrgGraph::Events::UnitCreated) && creation.data[:effective_on] == retirement.data[:effective_on]
+  rescue RubyEventStore::EventNotFound
+    nil
   end
 
   def owner(from, value)
