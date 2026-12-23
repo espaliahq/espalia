@@ -7,8 +7,9 @@
 # migrated forward again, so a run that stops in between makes the next one
 # rebuild the database instead of trusting an old schema.
 #
-# Include it before the test's own teardown: teardowns run last-defined first,
-# so the hash comes back only after the schema has.
+# Include it before the test's own setup and teardown: setups run in order, so
+# the hash goes before a setup migrates down, and teardowns run last-defined
+# first, so it comes back only after the schema has.
 module SchemaStepBack
   extend ActiveSupport::Concern
 

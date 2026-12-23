@@ -694,7 +694,7 @@ constraint that no longer refuses a row or an index that "does not exist"
 
 **Include `SchemaStepBack` in any test that sets
 `use_transactional_tests = false` and migrates down**, before its own
-`teardown`. It withdraws the hash in setup and gives it back as the last
+`setup` and `teardown`. It withdraws the hash in setup and gives it back as the last
 teardown step, so a run that stops in between makes the next one rebuild the
 database. A test that migrates inside its transaction needs nothing: the
 rollback undoes the schema change too.
