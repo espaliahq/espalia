@@ -94,7 +94,19 @@ Rebuild ordering:
 - **`rebuild_all`** uses `Projections::GlobalReplayer.replay_all` — truncate everything up front, replay all events in global insertion order. Order in `Projections::Registry::REPLAYABLE` is conventional only; correctness comes from the live event order.
 - **Sequential selective rebuilds** (running `rebuild[name]` back-to-back, or `REBUILD_ON_DEPLOY=a,b`): no semantic ordering requirement today because each projection owns its tables. The registry order is preserved as a defensive convention.
 
-**A projection lock's hold keeps its connection.** `ProjectionSessionLocks::KeepsHeldConnection` (`config/initializers/projection_session_locks.rb`) wraps Rails' `ConnectionPool#release_connection`: while a hold runs on a thread's connection, a release waits, and the last hold to end makes it, so no other thread can take the connection and share its locks. If a transaction is still open on the connection then, the thread keeps it until its next release ([#934](https://github.com/espaliahq/espalia/issues/934)). It also relies on three other Rails internals: the adapter's `pinned`, which only a test's fixtures set, and the pool's `remove` and `discarded?`. On a Rails upgrade, read all four; `test/initializers/projection_session_locks_test.rb` fails if any of their names or arguments change.
+**A projection lock's hold keeps its connection.** `ProjectionSessionLocks::KeepsHeldConnection` (`config/initializers/projection_session_locks.rb`) wraps Rails' `ConnectionPool#release_connection`: while a hold runs on a thread's connection, a release waits, and the last hold to end makes it, so no other thread can take the connection and share its locks. If a transaction is still open on the connection then, the thread keeps it until its next release ([#934](https://github.com/espaliahq/espalia/issues/934)). Every hold keeps four rules, written where `ProjectionVersion.holding` is defined and walked over every shape of two nested holds by `test/models/projection_version_hold_invariant_test.rb`:
+
+1. Only one thread leases a connection while any hold on it runs, and only that thread runs SQL for the holds; a test's pinned connection counts as that thread's.
+2. A release of that connection waits until no hold on it runs.
+3. When the count of holds on a connection reaches zero, every session lock they took goes: unlocked on it if the thread still owns it with no transaction open, at the end of the outermost transaction a write can join if one is, or by closing it if the thread lost it.
+4. A connection the pool counts idle never carries a session lock, and no outer hold's lock goes while its block runs.
+
+The holds rely on these Rails internals besides `release_connection`. On a Rails upgrade, read each; `test/initializers/projection_session_locks_test.rb` fails if one is renamed or takes other arguments:
+
+- the pool's `active_connection`, `connections`, `remove`, `discarded?` and `synchronize`;
+- the adapter's `pinned` (only a test's fixtures set it), `owner` and `in_use?`;
+- the transaction manager's `@stack` and each transaction's `joinable?`;
+- the adapter's `:checkin` callback, which runs before the pool counts the connection idle, including when the pool's own maintenance hands it back.
 
 ## Moving a plain table onto a tenant stream
 
