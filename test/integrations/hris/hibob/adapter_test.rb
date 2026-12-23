@@ -1450,6 +1450,23 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
           assert_empty @held.()
         end
 
+        should "still record and clear leaving dates when the sync is turned off mid-run, since that clears none" do
+          travel_to((Date.current + 100).noon) do
+            adapter = build_adapter(@leaving_on.(40))
+            Tenant.find(@tenant.id).update_hris!(settings: { sync_enabled: false })
+            adapter.sync_people
+          end
+          assert_equal [ @people["bob-001"].id ], @held.()
+
+          @tenant.reload.update_hris!(settings: { sync_enabled: true })
+          travel_to((Date.current + 110).noon) do
+            adapter = build_adapter(@leaving_on.(100))
+            Tenant.find(@tenant.id).update_hris!(settings: { sync_enabled: false })
+            adapter.sync_people
+          end
+          assert_empty @held.()
+        end
+
         should "keep a leaving date another account's sync recorded when a sync read before that account was saved agrees" do
           travel_to((Date.current + 100).noon) { build_adapter(@leaving_on.(40)).sync_people }
           travel_to((Date.current + 110).noon) do
