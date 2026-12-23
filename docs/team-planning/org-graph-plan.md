@@ -1,7 +1,8 @@
 # Org Graph — implementation plan
 
-> Status: proposal. Nothing here is built. Read [the design](org-graph-design.md) first.
-> This page orders the work. It has no sizes: nobody has estimated it.
+> Status: delivered. All nine epics are built and their issues closed. What remains is
+> follow-up issues. Read [the design](org-graph-design.md) for how the Org Graph works;
+> this page keeps the epics and stories as the record of how the work was ordered.
 
 The plan has nine epics and 44 stories. A story names the stories it needs. Four need
 nothing and can start together: 1.1, 2.1, 6.0 and 6.2.
@@ -10,19 +11,17 @@ nothing and can start together: 1.1, 2.1, 6.0 and 6.2.
 
 | # | Epic | Needs | Delivers | Issue |
 |---|---|---|---|---|
-| E1 | Person history | none | Every HRIS fact about a person is an event with a date | [#37](https://github.com/espaliahq/espalia/issues/37) |
-| E2 | Structure and membership | E1 | Units, owners, and who is in what | [#38](https://github.com/espaliahq/espalia/issues/38) |
-| E3 | Reading as of a date | E1, E2 | "As known on" reads, and the changes between two dates | [#39](https://github.com/espaliahq/espalia/issues/39) |
-| E4 | Editing and trust | E2 | Who may edit, effective dates, confirm, change it back | [#40](https://github.com/espaliahq/espalia/issues/40) |
-| E5 | Org Graph screens | E2, then E3 and E4 per screen | The Org Graph, the unit drawer and the person drawer | [#41](https://github.com/espaliahq/espalia/issues/41) |
-| E6 | Providers and HRIS fields | E2 | The settings screen, and levels mirrored from the HRIS | [#42](https://github.com/espaliahq/espalia/issues/42) |
-| E7 | Applying a plan | E2, E4 | The interface Team Planning calls on approval | [#43](https://github.com/espaliahq/espalia/issues/43) |
-| E8 | Forgetting people | E1 | Retention and identifier erasure | [#44](https://github.com/espaliahq/espalia/issues/44) |
-| E9 | One write path | E1 stable in production | Person Development fed from the Org Graph | [#45](https://github.com/espaliahq/espalia/issues/45) |
+| E1 | Person history | none | Every HRIS fact about a person is an event with a date | [#37](https://github.com/espaliahq/espalia/issues/37), closed |
+| E2 | Structure and membership | E1 | Units, owners, and who is in what | [#38](https://github.com/espaliahq/espalia/issues/38), closed |
+| E3 | Reading as of a date | E1, E2 | "As known on" reads, and the changes between two dates | [#39](https://github.com/espaliahq/espalia/issues/39), closed |
+| E4 | Editing and trust | E2 | Who may edit, effective dates, confirm, change it back | [#40](https://github.com/espaliahq/espalia/issues/40), closed |
+| E5 | Org Graph screens | E2, then E3 and E4 per screen | The Org Graph, the unit drawer and the person drawer | [#41](https://github.com/espaliahq/espalia/issues/41), closed |
+| E6 | Providers and HRIS fields | E2 | The settings screen, and levels mirrored from the HRIS | [#42](https://github.com/espaliahq/espalia/issues/42), closed |
+| E7 | Applying a plan | E2, E4 | The interface Team Planning calls on approval | [#43](https://github.com/espaliahq/espalia/issues/43), closed |
+| E8 | Forgetting people | E1 | Retention and identifier erasure | [#44](https://github.com/espaliahq/espalia/issues/44), closed |
+| E9 | One write path | E1 stable in production | Person Development fed from the Org Graph | [#45](https://github.com/espaliahq/espalia/issues/45), closed |
 
-Each epic is a GitHub issue. The stories that can start have issues of their own, as
-sub-issues of their epic: all of E1 and E2, and 6.0 and 6.2. The rest get theirs when
-their epic comes up, so the open decisions can settle first.
+Each epic is a GitHub issue, with its stories as sub-issues.
 
 E1, E2 and E3 run in sequence. After E2, three tracks can run side by side: E4 with E5,
 E6, and E8.
@@ -229,20 +228,18 @@ them.
 | 9.1 | Handler on Org Graph events applies the title mapping and issues Person Development commands | E1 stable in production |
 | 9.2 | Remove the sync's direct Person Development writes | 9.1 |
 
-## Open decisions
+## Decisions taken along the way
 
-- **Stable ids (6.0).** Settled for items with numeric ids: a list field, department
-  included, stores the item's id. A read-only check of one live deployment confirmed it.
-  HiBob's documentation says a rename through its API keeps the id. Nobody has tested a
-  rename, and one made in HiBob's settings screen is assumed to behave the same. 6.5
-  stands. Also open: whether an older item whose id is its name keeps that id through a
-  rename. If not, the rename reads as a stated succession, which the design already
-  handles. A sandbox check ([#61](https://github.com/espaliahq/espalia/issues/61)) would
-  settle it. The design's [stable-ids
-  section](org-graph-design.md#are-hibobs-list-values-stable-ids) has the evidence.
+- **Stable ids (6.0).** A list field, department included, stores the item's id, and the
+  mapper keeps that id beside the display text (6.5). An older item whose id is its name
+  is not tested through a rename, and
+  [#61](https://github.com/espaliahq/espalia/issues/61) closed with that risk accepted: if
+  such an id changes, the new id is a new unit, people move to it as their values change,
+  and the old unit empties until it is archived or someone states a succession. The
+  design's [stable-ids section](org-graph-design.md#are-hibobs-list-values-stable-ids)
+  has the evidence.
 - **Split parents (6.7).** Settled: a unit whose people sit under two different units
   at the level above keeps its parent and is listed in the sync's result as split. No
   majority is taken, and a new parent needs two syncs that agree.
-- **Structure editing (5.3, 5.6).** The design leaves a full editing screen for structure
-  out of a first version, because a first plan applied whole creates the structure. 5.3
-  is small enough to keep. 5.6 can wait.
+- **Structure editing (5.3, 5.6).** The unit drawer edits a unit's name, parent, owners
+  and members, and retires, merges and splits it.
