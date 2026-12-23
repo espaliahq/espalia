@@ -842,7 +842,7 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
 
       assert_equal 1, reports.size
       assert_not free?, "the hold ran SQL on a connection it no longer owned"
-      pool.checkin(pool.checkout.tap { assert_same connection, it })
+      next_checkin(pool, connection)
 
       assert free?
     end
@@ -862,7 +862,7 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
           outer_kept = !free?
         end
       end
-      pool.checkin(pool.checkout.tap { assert_same connection, it })
+      next_checkin(pool, connection)
 
       assert outer_kept, "the outer hold lost its lock while its block ran"
       assert free?
@@ -1103,6 +1103,17 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       original.call(sql, *args, **kwargs)
     end
     @connection.stub(:select_value, failing, &)
+  end
+
+  # Another thread can check a connection in between the test's checkin and
+  # this checkout, as the pool's reaper does for a dead thread, so the pool
+  # need not hand the test's own connection back first.
+  def next_checkin(pool, connection)
+    taken = []
+    taken << pool.checkout until taken.last.equal?(connection) || taken.size >= pool.size
+    assert_same connection, taken.last, "the pool never handed back the hold's connection"
+  ensure
+    taken.reverse_each { pool.checkin(it) }
   end
 
   # Postgres frees a closed connection's locks once its backend exits.
