@@ -23,7 +23,24 @@ class OrgGraph::StructureWithdrawalTest < ActiveSupport::TestCase
 
   def as_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
 
+  def state(value)
+    case value
+    when Hash then value.to_h { |key, item| [ state(key), state(item) ] }
+    when Array then value.map { state(it) }
+    when Set then value.map { state(it) }.sort_by(&:to_s)
+    when Struct, Data then [ value.class.name, state(value.to_h) ]
+    when String, Symbol, Numeric, Date, Time, true, false, nil then value
+    else [ value.class.name, (value.instance_variables - %i[@unpublished_events @version]).sort.to_h { [ it, state(value.instance_variable_get(it)) ] } ]
+    end
+  end
+
   def structure = OrgGraph::StructureCommandHandler.new(actor: SYSTEM)
+
+  def directly(&) = OrgGraph::Repository.new.with_structure(&)
+
+  def last_ids(count) = Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream).backward.limit(count).map(&:event_id)
+
+  def kinds(level_id, changed_back_id) = { @checkout => { level_id:, changed_back_id: } }
 
   def last_id = Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream).last.event_id
 
@@ -37,21 +54,25 @@ class OrgGraph::StructureWithdrawalTest < ActiveSupport::TestCase
       changed_on: aggregate.unit_changed_on(unit_id) }
   end
 
-  def reads(aggregate) = [ @payments, @core, @checkout ].to_h { [ it, read(aggregate, it) ] }
+  def reads(aggregate)
+    [ @payments, @core, @checkout ].to_h { [ it, read(aggregate, it) ] }
+      .merge(structures: aggregate.instance_variable_get(:@structure_changed_on).slice(@core).compact)
+  end
 
-  # Makes the change on 2 March, changes it back on `on` and restores it the same day, then changes it back on its own day.
-  def withdraw(changed, was, on:)
+  # Makes the change on 2 March, changes it back on 8 March and restores it on 10 March, then changes it back on its
+  # own day.
+  def withdraw(changed, was)
     yield changed, "2026-03-02", nil
     original = last_id
-    yield was, on, original
-    yield changed, on, last_id
+    yield was, "2026-03-08", original
+    yield changed, "2026-03-10", last_id
     yield was, "2026-03-02", original
   end
 
   should "withdraw a move restored on a later day, and every change back traced to it" do
     as_tenant do
       before = reads(aggregate)
-      withdraw(@core, @payments, on: "2026-03-08") { |to, on, changed_back_id| structure.move_unit(@checkout, to, effective_on: on, changed_back_id:) }
+      withdraw(@core, @payments) { |to, on, changed_back_id| structure.move_unit(@checkout, to, effective_on: on, changed_back_id:) }
 
       assert_equal before, reads(aggregate)
       assert_equal before, reads(aggregate(fresh: true))
@@ -63,11 +84,64 @@ class OrgGraph::StructureWithdrawalTest < ActiveSupport::TestCase
   should "withdraw a type change restored on a later day, and every change back traced to it" do
     as_tenant do
       before = reads(aggregate)
-      withdraw(@group, @tribe, on: "2026-03-08") { |to, on, changed_back_id| structure.change_unit_kind(@core, to, effective_on: on, changed_back_id:) }
+      withdraw(@group, @tribe) { |to, on, changed_back_id| structure.change_unit_kind(@core, to, effective_on: on, changed_back_id:) }
 
       assert_equal before, reads(aggregate)
       assert_equal before, reads(aggregate(fresh: true))
     end
+  end
+
+  should "withdraw a move into another structure, its type changes, and the day it changed each structure" do
+    lane = SecureRandom.uuid_v7
+    as_tenant do
+      lanes = [ { level_id: lane, name: "Lane", parent_level_ids: [], top: true } ]
+      directly { it.declare_structure(@core, levels: lanes, conversion: {}, effective_on: "2026-03-01") }
+      before = reads(aggregate)
+      directly { it.move_unit(@checkout, @core, effective_on: "2026-03-02", conversion: { @squad => lane }) }
+      moved, retyped = last_ids(2).reverse
+      directly { it.change_move_back(@checkout, @payments, kinds: kinds(@squad, retyped), changed_back_id: moved, effective_on: "2026-03-08") }
+      back, retyped_back = last_ids(2).reverse
+      directly { it.change_move_back(@checkout, @core, kinds: kinds(lane, retyped_back), changed_back_id: back, effective_on: "2026-03-10") }
+      assert_equal "2026-03-10", aggregate.instance_variable_get(:@structure_changed_on)[@core]
+      directly { it.change_move_back(@checkout, @payments, kinds: kinds(@squad, retyped), changed_back_id: moved, effective_on: "2026-03-02") }
+
+      assert_equal before, reads(aggregate)
+      assert_equal before, reads(aggregate(fresh: true))
+      directly { it.withdraw_structure(@core, conversion: {}, effective_on: "2026-03-03") }
+    end
+  end
+
+  should "fill the withdrawal log the same live, from the stream and through the cache" do
+    cache = OrgGraph::StructureCache.new(enabled: true, max_tenants: 8, max_entry_bytes: 16.megabytes)
+    event_store = Rails.configuration.event_store
+    stream = as_tenant { EventStreamNaming.org_structure_stream }
+    store = AggregateRoot::Repository.new(event_store)
+    live = store.load(OrgGraph::StructureAggregate.new, stream)
+    as_tenant { cache.load(event_store, stream) }
+    step = lambda do |&command|
+      as_tenant do
+        event_store.with_metadata(tenant_id: @tenant.id) do
+          command.(live)
+          live.unpublished_events.to_a.last.event_id.tap { store.store(live, stream) }
+        end
+      end
+    end
+
+    moved = step.() { it.move_unit(@checkout, @core, effective_on: "2026-03-02") }
+    back = step.() { it.move_unit(@checkout, @payments, effective_on: "2026-03-08", changed_back_id: moved) }
+    step.() { it.move_unit(@checkout, @core, effective_on: "2026-03-10", changed_back_id: back) }
+    withdrawal = step.() { it.move_unit(@checkout, @payments, effective_on: "2026-03-02", changed_back_id: moved) }
+    step.() { it.move_unit(@checkout, @core, effective_on: "2026-03-02", changed_back_id: withdrawal) }
+    retyped = step.() { it.change_unit_kind(@payments, @group, effective_on: "2026-03-11") }
+    step.() { it.change_unit_kind(@payments, @tribe, effective_on: "2026-03-11", changed_back_id: retyped) }
+
+    replayed = store.load(OrgGraph::StructureAggregate.new, stream)
+    cached = as_tenant { cache.load(event_store, stream) }
+    [ live, replayed, cached ].each(&:taxonomy)
+
+    assert_equal [ @core, @payments, @core ], %w[2026-03-07 2026-03-09 2026-03-10].map { live.send(:parent_on, @checkout, it) }
+    assert_equal [ state(live) ] * 2, [ state(replayed), state(cached) ]
+    assert_not_empty live.instance_variable_get(:@changes)
   end
 
   should "keep a change changed back on a later day, as no withdrawal" do
