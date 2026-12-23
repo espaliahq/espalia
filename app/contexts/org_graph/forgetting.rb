@@ -444,9 +444,13 @@ class OrgGraph::Forgetting
   # A person's link can't change while their row is held, so these are the
   # logins the grants lock will unlink, with those
   # {PersonlessMemberships#end!} ends: carrying their address or tied to them,
-  # so no live login stays paired with a former member.
+  # so no live login stays paired with a former member. A link only the stream
+  # holds is unlinked as forgotten, which ties its membership to them, so its
+  # login is locked too.
   def lock_logins(person)
-    User.where(id: TenantUser.where(person_id: person.id).where.not(user_id: nil).select(:user_id))
+    linked = TenantUser.where(person_id: person.id)
+      .or(TenantUser.where(id: AccountGrants::Repository.new.load_grants.accounts_of(person.id)))
+    User.where(id: linked.where.not(user_id: nil).select(:user_id))
       .or(User.where(id: personless.carrying(person.email, tied_to: person.id).select(:user_id)))
       .order(:id).lock(User::CREDENTIALS_LOCK).to_a
   end

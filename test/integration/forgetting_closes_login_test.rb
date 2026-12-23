@@ -405,6 +405,25 @@ class ForgettingClosesLoginTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "a membership the grants stream alone links to the leaver" do
+    setup do
+      @membership = member(@tenant, @account, person: nil)
+      ActsAsTenant.with_tenant(@tenant) do
+        AccountGrants::Repository.new.with_grants do |grants|
+          grants.link_account(tenant_user_id: @membership.id, person_id: @leaver.id, effective_on: Date.current, match: "admin")
+        end
+      end
+      @membership.update_columns(person_id: nil)
+    end
+
+    should "be ended with the forget, rather than holding it back" do
+      forget_due
+
+      assert @leaver.reload.forgotten?
+      assert_not_nil @membership.reload.forgotten_at
+    end
+  end
+
   private
 
   # Each lock taken, in order: an advisory lock by its key, with the tenant
