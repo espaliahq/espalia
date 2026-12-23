@@ -18,9 +18,9 @@ do, who they report to and which teams they are in, with the history of how that
 changed. The name is deliberate. It describes a shape and claims no authority. Most of
 what it holds is another system's fact, mirrored; the rest is Espalia's best effort.
 
-Espalia has part of this today. The HRIS sync keeps a `people` table current by
-overwriting it. Nothing records what a row used to say, when someone left, or that a
-department changed. Team membership is not held at all.
+Before the Org Graph, the HRIS sync kept a `people` table current by overwriting it.
+Nothing recorded what a row used to say, when someone left, or that a department
+changed. Team membership was not held at all.
 
 [Team Planning](team-planning-design.md) is the first module that needs more. It
 states seven requirements, R1 to R7, and this design answers them. It is also useful
@@ -255,7 +255,7 @@ lists the people with no membership of a live unit, for the "in no team" tray.
 `OrgGraph::Projections::Structure` projects the current tree into `org_units` and
 `org_taxonomy_levels`, and each succession's links into `org_unit_successions`, so a
 reader can list a unit's predecessors and successors. The history that reads "was X" is in the stream:
-`UnitRenamed` carries the previous name, and the history projection (R4) will read it.
+`UnitRenamed` carries the previous name, and the history projection (R4) reads it.
 
 `org_taxonomy_levels` holds each kind's stated `parent_level_ids` and `top`, both null for
 a kind that never stated rules. Readers build an `OrgGraph::Taxonomy` from the rows with
