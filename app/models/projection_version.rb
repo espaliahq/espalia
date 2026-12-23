@@ -269,8 +269,8 @@ class ProjectionVersion < ApplicationRecord
   end
   private_class_method :in_real_transaction?
 
-  # A savepoint's callbacks run as it ends, inside the transaction around it,
-  # and an unlock there frees the lock while that transaction can still write.
+  # A savepoint's rollback callbacks run inside the transaction around it,
+  # where an unlock that fails aborts the caller's transaction.
   def self.outermost_joinable_transaction(adapter)
     adapter.transaction_manager.instance_variable_get(:@stack).drop_while { !it.joinable? }.first
   end
