@@ -10,7 +10,8 @@
 # - +leavings_held+: the absence brake held a sync, so nobody was marked as
 #   left ({Hris::BaseAdapter::ABSENCE_BRAKE}). It names no one: one row per
 #   tenant, with the brake's counts, cleared by the next sync the brake lets
-#   through, an empty response when nobody is employed, or disconnecting. An
+#   through (unless a sync recorded it again meanwhile), an empty response
+#   when nobody is employed, or disconnecting. An
 #   admin's confirmation binds to the row's id ({HrisLeavingsConfirmation}).
 #   A confirmed sync that writes only some leavings leaves the row, marked
 #   with that confirmation's id (+shortfall_of+), and it can't be confirmed
@@ -288,7 +289,8 @@ class HrisSyncIssue < ApplicationRecord
       issue = create_or_find_by!(kind: "leavings_held") do
         it.assign_attributes(provider:, counts:, first_seen_on: today, last_seen_on: today)
       end
-      issue.lock!.update!(provider:, counts:, last_seen_on: today) unless issue.previously_new_record?
+      # Touched even when nothing changed, so a run that read the hold before can tell it was recorded since.
+      issue.lock!.update!(provider:, counts:, last_seen_on: today, updated_at: Time.current) unless issue.previously_new_record?
       send_notice(issue)
       void_unanswering_confirmation(issue)
       issue

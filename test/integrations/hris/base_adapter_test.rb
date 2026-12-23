@@ -324,6 +324,21 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
         assert_equal 7, held_counts["would_leave"]
       end
 
+      should "keep a hold another run recorded again unchanged after the brake let this one through" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        hold = held_issue
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        travel 1.second do
+          ActsAsTenant.with_tenant(@tenant) do
+            HrisSyncIssue.record_leavings_held(provider: hold.provider, **hold.counts.symbolize_keys)
+          end
+        end
+        settle
+
+        assert_equal hold.id, held_issue.id
+      end
+
       should "record a response that holds nobody as every employed person missing" do
         assert_empty absent([])
 
