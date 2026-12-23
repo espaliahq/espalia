@@ -106,13 +106,19 @@ class OrgUnitActivity::Group
       owners_phrase("added", types["UnitOwnerAdded"]),
       owners_phrase("removed", types["UnitOwnerRemoved"]),
       structure_phrase,
-      ("retired the unit" if types["UnitRetired"]),
+      retired_phrase,
       ("brought the unit back" if types["UnitReinstated"]),
       editors_phrase("made", types["OrgGraphEditorAdded"]),
       editors_phrase("removed", types["OrgGraphEditorRemoved"]),
       statuses_phrase("left", types["PersonLeft"]),
       statuses_phrase("returned", types["PersonReturned"])
     ].compact
+  end
+
+  # Only a creation's change back writes a retirement that changes something back.
+  def retired_phrase
+    retirement = parts.find { |part| part.event_type == "UnitRetired" } or return
+    retirement.changes_back_id ? "changed back the unit's creation" : "retired the unit"
   end
 
   def structure_phrase
