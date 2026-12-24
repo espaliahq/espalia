@@ -26,7 +26,8 @@ class Tenant::OrgUnitCreationsControllerTest < ActionDispatch::IntegrationTest
 
     get edit_tenant_org_unit_path(@org[:platform])
     link = drawer.at_css("section[aria-labelledby='org-unit-sub-units'] a")
-    assert_equal "Add a unit beneath Platform", link.text.strip
+    assert_equal "Add a unit beneath", link.text.strip
+    assert_equal "Add a unit beneath Platform", link["aria-label"]
     assert_includes link["href"], "parent_id=#{@org[:platform]}"
   end
 

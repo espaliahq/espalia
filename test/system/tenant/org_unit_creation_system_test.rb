@@ -25,7 +25,7 @@ class Tenant::OrgUnitCreationSystemTest < ApplicationSystemTestCase
       visit edit_tenant_org_unit_path(@org[:platform])
       assert_selector "#org-graph-drawer-title", text: "Platform"
 
-      click_link_with_js_fallback "Add a unit beneath Platform", expect_text: "The new unit sits beneath Platform"
+      click_selector_with_js_fallback "#org-graph-drawer a[aria-label='Add a unit beneath Platform']", expect_text: "The new unit sits beneath Platform"
       screenshot("creation_beneath")
       js_fill_in "Name", with: "Ledger"
       select "Squad", from: "Type"

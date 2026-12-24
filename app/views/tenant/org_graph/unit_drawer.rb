@@ -363,7 +363,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
 
     section(aria: { labelledby: "org-unit-sub-units" }, class: "space-y-3 border-t border-default pt-4") do
       h3(id: "org-unit-sub-units", class: "text-sm font-semibold text-default") { "Sub-units" }
-      reshape_link("Add a unit beneath #{@unit.name}",
+      reshape_link("Add a unit beneath",
                    new_tenant_org_unit_creation_path(parent_id: @unit.id, on: @effective_on, **compared))
     end
   end
