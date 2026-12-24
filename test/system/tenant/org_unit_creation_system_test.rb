@@ -42,6 +42,7 @@ class Tenant::OrgUnitCreationSystemTest < ApplicationSystemTestCase
     should "create a unit at the top from the Units view" do
       sign_in_as(@admin_user)
       visit tenant_org_graph_path
+      assert_selector "#unit-#{@org[:platform]}"
 
       click_link_with_js_fallback "New unit", expect_text: "The new unit sits at the top"
       assert_no_sideways_overflow
