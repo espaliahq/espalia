@@ -1,0 +1,75 @@
+{
+  "name": "org_graph_create_unit",
+  "description": "Create a unit in the Org Graph that Espalia holds, beneath parent_id or at the top when it is omitted, from effective_on (today by default). level_id is its type: one of the structure in force beneath the parent that Espalia supplies and that may sit there. The caller needs the right to change the parent, or for a unit at the top the organisation's structure. A creation dated before a day the structure beneath the parent was withdrawn, or declared again, takes each set of rules on the days it was in force: level_id is its type while the structure stood declared, and withdrawn_level_id its type while it stood withdrawn, a type of the structure above that may sit beneath the parent there. That also needs the right to change the structure above.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "effective_on": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "plan_id": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S",
+        "format": "uuid",
+        "description": "the plan whose change this applies. Refused unless you may apply that plan's changes"
+      },
+      "plan_change_id": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S",
+        "format": "uuid",
+        "description": "the plan change this applies; needs plan_id"
+      },
+      "cause_id": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S",
+        "format": "uuid",
+        "description": "groups this with the plan's other changes, to change back together; needs plan_id"
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "level_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "parent_id": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S",
+        "format": "uuid"
+      },
+      "withdrawn_level_id": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S",
+        "format": "uuid"
+      }
+    },
+    "required": [
+      "name",
+      "level_id"
+    ],
+    "additionalProperties": false,
+    "dependentRequired": {
+      "plan_change_id": [
+        "plan_id"
+      ],
+      "cause_id": [
+        "plan_id"
+      ]
+    }
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false
+  },
+  "approval": "in_app"
+}

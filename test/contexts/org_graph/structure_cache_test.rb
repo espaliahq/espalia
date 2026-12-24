@@ -329,6 +329,9 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
       structure.add_unit_owner(@org[:platform], @org[:ada].id, effective_on: "2026-02-06")
       structure.remove_unit_owner(@org[:platform], @org[:ada].id, effective_on: "2026-02-07")
       structure.change_unit_kind(@org[:payments], crew, effective_on: "2026-02-08")
+      retyped = @event_store.read.stream(stream).of_type(OrgGraph::Events::UnitKindChanged).last
+      structure.change_unit_kind(@org[:payments], @org[:squad], effective_on: "2026-02-08", changed_back_id: retyped.event_id)
+      structure.change_unit_kind(@org[:payments], crew, effective_on: "2026-02-08")
       lanes = [ { level_id: lane, name: "Lane", parent_level_ids: [], top: true } ]
       directly { it.declare_structure(@org[:checkout], levels: lanes, conversion: {}, effective_on: "2026-02-09") }
       directly { it.withdraw_structure(@org[:checkout], conversion: {}, effective_on: "2026-02-10") }

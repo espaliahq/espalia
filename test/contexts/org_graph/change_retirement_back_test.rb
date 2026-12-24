@@ -134,6 +134,23 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     end
   end
 
+  should "refuse a move's change back given as the withdrawal" do
+    declare_group(@checkout)
+    hub = create_unit("Hub", @tribe)
+    pod = create_unit("Pod", @squad, parent_id: @payments)
+    as_tenant { @system.move_unit(pod, hub, effective_on: @start + 1) }
+    moved = structure_events.of_type([ OrgGraph::Events::UnitMoved ]).last
+    as_tenant { @system.move_unit(pod, @payments, effective_on: @start + 1, changed_back_id: moved.event_id) }
+    move_back = structure_events.of_type([ OrgGraph::Events::UnitMoved ]).last
+    unlinked { as_tenant { @system.retire_unit(@checkout, effective_on: @retired_on) } }
+    retirement_id = latest_retirement_id
+    levels = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last.data[:previous_levels]
+
+    assert_refused("That isn't a withdrawal of Checkout's structure") do
+      change_back(@checkout, retirement_id, levels:, withdrawal_id: move_back.event_id)
+    end
+  end
+
   should "still refuse to change a withdrawal back after today on its own" do
     declare_group(@checkout)
     as_tenant { @admin.withdraw_structure(@checkout, conversion: {}, effective_on: @today) }
