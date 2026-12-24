@@ -1117,10 +1117,23 @@ class OrgGraph::StructureAggregate
     until_on = @parents.fetch(unit.unit_id, {}).keys.select { it > on }.min
     parent_id = parent_id&.to_s&.downcase
     held = held_across(unit, parent_id, on, until_on) or return
-    rules = dated_rules(held.above, withdrawn_days(held).first)
-    kind_ids = rules.kinds.map(&:id)
-    WithdrawnRules.new(rules:, changeable_kind_ids: kind_ids.select { level_provider(it) == ESPALIA },
-                       fitting_kind_ids: kind_ids.select { fits_every_withdrawn_day?(it, parent_id, held) })
+    withdrawn_rules(held, parent_id)
+  end
+
+  # As {#withdrawn_rules_held_across}, for a unit created beneath the parent
+  # from that day, the rules its withdrawn type is checked against.
+  #
+  # @param parent_id [String, nil]
+  # @param effective_on [Date, String]
+  # @return [WithdrawnRules, nil] nil when the creation holds across no withdrawal
+  # @raise [RuntimeError] when the structure above stood withdrawn that day too
+  def withdrawn_rules_held_beneath(parent_id, effective_on)
+    parent_id = parent_id&.to_s&.downcase
+    return unless parent_id && effective_on && @units.key?(parent_id)
+
+    created = Unit.new(unit_id: SecureRandom.uuid_v7, parent_id:)
+    held = held_across(created, parent_id, iso_date(effective_on), nil) or return
+    withdrawn_rules(held, parent_id)
   end
 
   # @param parent_id [String, nil] where a unit would be created
@@ -1973,6 +1986,13 @@ class OrgGraph::StructureAggregate
   # Each run as its first day, the day after its last, and its rules.
   def held_runs(held)
     held.runs.each_with_index.map { |(start, rules), index| [ start, held.runs[index + 1]&.first || held.ending, rules ] }
+  end
+
+  def withdrawn_rules(held, parent_id)
+    rules = dated_rules(held.above, withdrawn_days(held).first)
+    kind_ids = rules.kinds.map(&:id)
+    WithdrawnRules.new(rules:, changeable_kind_ids: kind_ids.select { level_provider(it) == ESPALIA },
+                       fitting_kind_ids: kind_ids.select { fits_every_withdrawn_day?(it, parent_id, held) })
   end
 
   # The days {#ensure_fits_held!} checks a withdrawn run on.

@@ -11,6 +11,8 @@
 # ([#139](https://github.com/espaliahq/espalia/issues/139)) hands in a bar for
 # under the heading, and a comparison the tree and the cards mark.
 class Views::Tenant::OrgGraph::ShowView < Views::Base
+  include Views::Tenant::OrgGraph::KeepsComparison
+
   SIDEBAR_URL_KEY = "sidebar"
 
   # Remembers per account whether the activity is open.
@@ -103,10 +105,14 @@ class Views::Tenant::OrgGraph::ShowView < Views::Base
       "Org Graph",
       subtitle: "Units and who is in each, as the Org Graph knows them today. Open a unit to change it."
     ) do |heading|
-      if toggle || @viewer.settings?
+      if toggle || @viewer.settings? || @viewer.create_top?
         heading.action do
           div(class: "flex flex-wrap items-center gap-2") do
             toggle&.call
+            if @viewer.create_top?
+              render Components::Kit::Button.new(variant: :outline, tone: :neutral, size: :sm,
+                                                 href: new_tenant_org_unit_creation_path(**compared)) { "New unit" }
+            end
             if @viewer.settings?
               render Components::Kit::Button.new(variant: :outline, tone: :neutral, size: :sm, href: tenant_org_graph_settings_path) { "Settings" }
             end
