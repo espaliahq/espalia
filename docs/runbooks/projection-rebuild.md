@@ -305,6 +305,14 @@ No variable. The projection is new and the only writer of `tenant_retention_sett
 
 Forgetting with the new release asks both places until c2 stops reading the JSON: a tenant is scheduled only when both say so, by the longer period. So a change that reaches only the JSON can stop forgetting, never start it. See [org-graph-forgetting.md → Where the settings live](org-graph-forgetting.md#where-the-settings-live).
 
+#### Recorded: `org_graph/structure` v4 (a move or type change withdrawn on its own day, [#1019](https://github.com/espaliahq/espalia/issues/1019))
+
+Path A: `REBUILD_ON_DEPLOY=org_graph/structure`, removed once the deploy is live. No migration. A move or type change changed back on its own day is now withdrawn with every change back traced to it, as History reads it, so its unit's row takes the parent and type the rest of its events give. The rebuild changes two kinds of row. A unit whose move or type change was changed back on its own day, then restored, can take a different parent or type. A unit whose move was changed back on its own day, restored or not, dates its parent (`parent_effective_on`) from its creation or its last standing move, where before it took the day of the change back. Every other row is unchanged. To check, count `org_units` by `parent_id` and `level_id` before and after: the counts differ only for the first kind. They don't show the second, as the parent stays the same.
+
+**Don't roll back past this release once it has rebuilt.** The previous release can't read a withdrawn chain. Replayed there, a move changed back on its own day, restored on a later day and then changed back again on its first day keeps the unit under the restored parent, which this release withdraws. Rolling back the image while the v4 stamp stands fails predeploy instead, and restoring a read-model snapshot doesn't help, since the next replay reads the same events. To recover, deploy a release that holds this one's fold, and rebuild from the event stream.
+
+No pause is needed, for the reasons the v3 entry gives: the serving release refuses unit type and structure writes while it rebuilds, and an HRIS sync skips the people it would write.
+
 #### Recorded: `org_graph/structure` v3 (a copied type remembers its source, [#494](https://github.com/espaliahq/espalia/issues/494))
 
 Path A: `REBUILD_ON_DEPLOY=org_graph/structure`, removed once the deploy is live. The migration adds `org_taxonomy_levels.copied_from_level_id`, and the rebuild fills it from each declaration that copied a structure. A plan then names the copy a misfit unit would take: "Here its type would be Crew". Every other column is unchanged.

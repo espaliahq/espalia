@@ -743,20 +743,7 @@ class OrgGraph::ChangeBackHandler
     ids = [ target.event_id, *OrgUnitActivity.change_backs_of([ target.event_id ]) ] -
           [ entry.event_id, *OrgUnitActivity.change_backs_of([ entry.event_id ]) ]
     log = OrgUnitActivity.where(event_id: ids).order(:position).map { [ it.event_id, it.effective_on, it.changes_back_id ] }.uniq
-    (ids - [ target.event_id ] - withdrawn_steps(log).to_a).any?
-  end
-
-  # Newest first, a step on its target's own day withdraws the steps traced to that target so far, unless a later
-  # withdrawal that counts took it.
-  def withdrawn_steps(log)
-    reverses = log.to_h { |id, on, target_id| [ id, [ on, target_id ] ] }
-    traced = ->(id, to) { id == to || (reverses.dig(id, 1) && traced.call(reverses.dig(id, 1), to)) }
-    withdrawals = log.each_with_index.filter_map do |(id, on, target_id), index|
-      next unless reverses.dig(target_id, 0) == on
-
-      [ id, log.first(index + 1).map(&:first).select { traced.call(it, target_id) } ]
-    end
-    withdrawals.reverse.each_with_object(Set.new) { |(id, steps), withdrawn| withdrawn.merge(steps) unless withdrawn.include?(id) }
+    (ids - [ target.event_id ] - OrgGraph::Withdrawal.withdrawn(log).to_a).any?
   end
 
   # A redone part's inverse takes effect from the first day its value is in force again, so no step outlasts it.
@@ -791,22 +778,27 @@ class OrgGraph::ChangeBackHandler
       raise redone_later_refusal(entry) if redone_later_beside?(entry, entries)
 
       restored_on = restored_after_inverse(entry, named_day)
-      raise restored_after_refusal(entry, restored_on, named_day) if restored_on
+      raise restored_after_refusal(entry, restored_on) if restored_on
     end
   end
 
-  # A unit's parent and type keep every change on its own day, so an inverse dated before a later step in the
-  # part's chain leaves that step's value standing, or, for a type, is refused when written with a date
-  # a request's change back can't move.
+  # Dated on its own day, named or not, a move's or type change's inverse withdraws it and every step traced to it.
+  # Any other named day withdraws nothing, so a step in the part's chain dated after that day would stay standing.
   def restored_after_inverse(entry, named_day)
-    return unless %w[UnitMoved UnitKindChanged].include?(entry.event_type)
+    return unless named_day && %w[UnitMoved UnitKindChanged].include?(entry.event_type)
+    return if withdrawn_on_own_day?(entry, named_day)
 
     latest = entry.change_backs.map(&:effective_on).max
-    latest if latest > (named_day&.to_date || entry.in_force_from)
+    latest if latest > named_day.to_date
+  end
+
+  def withdrawn_on_own_day?(entry, named_day)
+    %w[UnitMoved UnitKindChanged].include?(entry.event_type) && named_day.to_date == entry.effective_on
   end
 
   def ensure_on_or_after_restorations!(entries, effective_on)
-    restored = entries.select { it.redone? && it.in_force_again_from }.max_by { counted_again_from(it) }
+    restored = entries.select { it.redone? && it.in_force_again_from && !withdrawn_on_own_day?(it, effective_on) }
+                      .max_by { counted_again_from(it) }
     return unless restored && effective_on.to_date < counted_again_from(restored)
 
     raise "A change to #{unit_name(unit_for(restored.unit_id))} is in force again from " \
@@ -838,10 +830,9 @@ class OrgGraph::ChangeBackHandler
       "another part of this change made the same change; change that back first"
   end
 
-  def restored_after_refusal(entry, restored_on, named_day)
-    outcome = named_day ? "so change this back on that day or later" : "so this change can't be changed back as a whole"
+  def restored_after_refusal(entry, restored_on)
     "A change to #{unit_name(unit_for(entry.unit_id))} was changed back and restored on #{restored_on.iso8601}, " \
-      "after the day this would change it back on, #{outcome}"
+      "after the day this would change it back on, so change this back on that day or later, or with no day named"
   end
 
   def trial_structure_back(trial, entry, options, kinds)
