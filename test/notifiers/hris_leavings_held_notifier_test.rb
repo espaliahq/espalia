@@ -172,6 +172,15 @@ class HrisLeavingsHeldNotifierTest < ActiveSupport::TestCase
       assert_performed_jobs 2, only: SlackDeliveryMethod
       assert_empty @slack.posted
     end
+
+    should "send no Slack message once the hold it told of has cleared" do
+      record_held
+      HrisSyncIssue.where(kind: "leavings_held").delete_all
+      deliver_slack
+
+      assert_performed_jobs 2, only: SlackDeliveryMethod
+      assert_empty @slack.posted
+    end
   end
 
   should "report a failed delivery and still record the hold" do

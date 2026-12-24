@@ -49,11 +49,16 @@ class HrisLeavingsHeldNotifier < ApplicationNotifier
     def slack_url = nil
 
     # The Slack message waits for its delay, or for a late hand-over, and by
-    # then this reader may no longer be an admin here.
+    # then the hold may have cleared or this reader may no longer be an admin here.
     #
     # @param channel [Symbol]
     # @return [Boolean]
-    def escalate_external?(channel) = super && still_admin?
+    def escalate_external?(channel) = super && still_held? && still_admin?
+
+    # @return [Boolean] whether the hold this notice told of still stands
+    def still_held?
+      ActsAsTenant.without_tenant { HrisSyncIssue.exists?(id: params[:hold_id], kind: "leavings_held") }
+    end
 
     # @return [Boolean] whether the reader is still an admitted admin of the held tenant
     def still_admin?
