@@ -5,7 +5,8 @@
 # mark commits with the notice and clears once the job is queued; a later
 # sighting queues any job still waiting. Rows already here read as handed
 # over. The column starts empty, so the key is checked without a long lock and
-# the index is built concurrently.
+# the index is built concurrently. Its down drops any mark still waiting, so
+# after up again that notice reads as handed over and stays in the app alone.
 class AddNoticeEventIdToHrisSyncIssues < ActiveRecord::Migration[8.1]
   disable_ddl_transaction!
 
