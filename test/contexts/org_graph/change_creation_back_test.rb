@@ -127,6 +127,47 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert_equal owned_on, unit(@basket).retired_on
   end
 
+  should "retire a created unit no earlier than the later day an owner add's restoration took effect" do
+    request do |structure|
+      structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+      structure.add_unit_owner(@basket, @ada.id, effective_on: @start)
+    end
+    handler = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+    as_tenant do
+      owned = OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitOwnerAdded")
+      handler.change_back(owned)
+      handler.change_back(OrgUnitActivity.find_by!(changes_back_id: owned.event_id), effective_on: @start + 3)
+    end
+
+    change_back_whole
+
+    assert_equal @start + 3, unit(@basket).retired_on
+    assert_not_includes as_tenant { unit(@basket).own_owners.ids }, @ada.id
+  end
+
+  should "refuse to change back the change back that withdrew an owner add restored on a later day" do
+    request do |structure|
+      structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+      structure.add_unit_owner(@basket, @ada.id, effective_on: @start)
+    end
+    handler = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+    as_tenant do
+      owned = OrgUnitActivity.find_by!(cause_id: "plan-apply", event_type: "UnitOwnerAdded")
+      handler.change_back(owned)
+      handler.change_back(OrgUnitActivity.find_by!(changes_back_id: owned.event_id), effective_on: @start + 3)
+    end
+    change_back_whole
+    inverse_cause = cause_of("UnitRetired")
+    written = structure_events.to_a.size
+
+    assert_equal OrgGraph::ChangeBackHandler::WITHDREW_RESTORED, as_tenant { handler.group_refusal(inverse_cause) }
+    assert_raises(RuntimeError, match: OrgGraph::ChangeBackHandler::WITHDREW_RESTORED) do
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(inverse_cause) }
+    end
+    assert_equal written, structure_events.to_a.size
+    assert_equal @start + 3, unit(@basket).retired_on
+  end
+
   should "retire a creation changed back alone after the last change back of a part changed back more than once" do
     request do |structure|
       structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
@@ -393,7 +434,8 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       assert_equal "Till", unit(@checkout).name
     end
 
-    should "refuse in the preview, writing nothing, when a move the request made was restored on a later day" do
+    should "change back a request whose move was restored on a later day, withdrawing the restoration" do
+      parent = unit(@checkout).parent_id
       request do |structure|
         structure.create_unit(@basket, "Basket", level_id: @tribe, effective_on: @start)
         structure.move_unit(@checkout, @basket, effective_on: @start)
@@ -403,9 +445,10 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       moved_back = as_tenant { OrgUnitActivity.find_by(changes_back_id: moved.event_id, unit_id: @checkout) }
       as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(moved_back, effective_on: @today - 2) }
 
-      assert_refused_whole("A change to Checkout was changed back and restored on #{@today - 2}, after the day this would " \
-                           "change it back on, so this change can't be changed back as a whole")
-      assert_equal @basket, unit(@checkout).parent_id
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply") }
+      structure = as_tenant { OrgGraph::Repository.new.load_structure }
+      assert_equal [ parent, parent ], [ @start, @today ].map { structure.send(:parent_on, @checkout, it.to_s) }
+      assert unit(@basket).retired_on
     end
   end
 

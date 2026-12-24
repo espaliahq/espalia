@@ -67,6 +67,24 @@ class OrgGraph::StructureAggregate
   HeldAcross = Data.define(:structure_unit_id, :above, :above_changed_on, :runs, :ending)
   private_constant :HeldAcross
 
+  WITHDRAWABLE = [ OrgGraph::Events::UnitMoved, OrgGraph::Events::UnitKindChanged ].freeze
+  private_constant :WITHDRAWABLE
+
+  # A move or type change dated on the day of the change it changes back withdraws that change, so its checks read
+  # the structure without it.
+  module Withdrawing
+    def move_unit(*, effective_on:, changed_back_id: nil, **) = as_withdrawn([ changed_back_id ], effective_on) { super }
+
+    def change_unit_kind(*, effective_on:, changed_back_id: nil, **) = as_withdrawn([ changed_back_id ], effective_on) { super }
+
+    # Each type change a move into another structure wrote has its own change back, on the move's day.
+    def change_move_back(*, kinds:, changed_back_id:, effective_on:, **)
+      kind_backs = kinds.to_h.values.map { it.to_h.symbolize_keys[:changed_back_id] }
+      as_withdrawn([ changed_back_id, *kind_backs ], effective_on) { super }
+    end
+  end
+  prepend Withdrawing
+
   def initialize
     @levels = []
     @level_rules = {}
@@ -86,6 +104,13 @@ class OrgGraph::StructureAggregate
     @structure_levels = {}
     @structure_changed_on = {}
     @withdrawals = {}
+    @changes = {}
+    @changed_back = {}
+    @written = {}
+    @parent_writes = {}
+    @kind_writes = {}
+    @touches = {}
+    @structure_changes = {}
   end
 
   # Defines or redefines the tenant's taxonomy, top level first.
@@ -961,15 +986,14 @@ class OrgGraph::StructureAggregate
       provider: data[:provider], external_ref: data[:external_ref], retired: false, owner_ids: Set.new,
       created_on: data[:effective_on], changed_on: data[:effective_on]
     )
-    @parents[data[:unit_id]] = { data[:effective_on] => data[:parent_id] }
-    @unit_kinds[data[:unit_id]] = { data[:effective_on] => data[:level_id] }
+    write_parent(data[:unit_id], data[:effective_on], data[:parent_id])
+    write_kind(data[:unit_id], data[:effective_on], data[:level_id])
     touch(data[:parent_id], data[:effective_on])
   end
 
   on OrgGraph::Events::UnitKindChanged do |event|
     unit = @units.fetch(event.data[:unit_id])
-    @unit_kinds[unit.unit_id][event.data[:effective_on]] = event.data[:level_id]
-    unit.level_id = @unit_kinds[unit.unit_id].max_by(&:first).last
+    write_kind(unit.unit_id, event.data[:effective_on], event.data[:level_id])
     touch(unit.unit_id, event.data[:effective_on])
   end
 
@@ -995,12 +1019,11 @@ class OrgGraph::StructureAggregate
     unit = @units.fetch(event.data[:unit_id])
     if event.data[:conversion]
       [ structure_in_force(unit.unit_id), structure_beneath(event.data[:parent_id]) ].compact.each do |changed|
-        @structure_changed_on[changed] = [ @structure_changed_on[changed], event.data[:effective_on] ].compact.max
+        structure_changed(changed, event.data[:effective_on])
       end
     end
     [ unit.unit_id, unit.parent_id, event.data[:parent_id] ].each { |id| touch(id, event.data[:effective_on]) }
-    @parents[unit.unit_id][event.data[:effective_on]] = event.data[:parent_id]
-    unit.parent_id = @parents[unit.unit_id].max_by(&:first).last
+    write_parent(unit.unit_id, event.data[:effective_on], event.data[:parent_id])
   end
 
   on OrgGraph::Events::UnitRetired do |event|
@@ -1094,10 +1117,23 @@ class OrgGraph::StructureAggregate
     until_on = @parents.fetch(unit.unit_id, {}).keys.select { it > on }.min
     parent_id = parent_id&.to_s&.downcase
     held = held_across(unit, parent_id, on, until_on) or return
-    rules = dated_rules(held.above, withdrawn_days(held).first)
-    kind_ids = rules.kinds.map(&:id)
-    WithdrawnRules.new(rules:, changeable_kind_ids: kind_ids.select { level_provider(it) == ESPALIA },
-                       fitting_kind_ids: kind_ids.select { fits_every_withdrawn_day?(it, parent_id, held) })
+    withdrawn_rules(held, parent_id)
+  end
+
+  # As {#withdrawn_rules_held_across}, for a unit created beneath the parent
+  # from that day, the rules its withdrawn type is checked against.
+  #
+  # @param parent_id [String, nil]
+  # @param effective_on [Date, String]
+  # @return [WithdrawnRules, nil] nil when the creation holds across no withdrawal
+  # @raise [RuntimeError] when the structure above stood withdrawn that day too
+  def withdrawn_rules_held_beneath(parent_id, effective_on)
+    parent_id = parent_id&.to_s&.downcase
+    return unless parent_id && effective_on && @units.key?(parent_id)
+
+    created = Unit.new(unit_id: SecureRandom.uuid_v7, parent_id:)
+    held = held_across(created, parent_id, iso_date(effective_on), nil) or return
+    withdrawn_rules(held, parent_id)
   end
 
   # @param parent_id [String, nil] where a unit would be created
@@ -1190,10 +1226,17 @@ class OrgGraph::StructureAggregate
   end
 
   # Stops a dry run at the event it would apply, before anything changes.
-  def apply(*)
+  def apply(*events)
     throw :dry_run if @dry_run
 
-    super
+    events.each do |event|
+      @applying = WITHDRAWABLE.include?(event.class) ? event.event_id : nil
+      log_change(event) if @applying
+      super(event)
+      withdraw_traced(@applying) if @applying && event.data[:changed_back_id]
+    ensure
+      remove_instance_variable(:@applying)
+    end
   end
 
 
@@ -1224,7 +1267,10 @@ class OrgGraph::StructureAggregate
   # Each declared structure keeps its rules by date, nil while it stands
   # withdrawn, so a back-dated change answers to the rules of its day.
   def define_declared_structure(unit_id, levels, effective_on)
-    @structure_changed_on[unit_id] = effective_on.to_s if effective_on
+    if effective_on
+      @structure_changed_on[unit_id] = effective_on.to_s
+      @structure_changes[unit_id] = [ effective_on.to_s, [] ]
+    end
     if levels.empty?
       [ @structures, @structure_levels ].each { it.delete(unit_id) }
     else
@@ -1942,6 +1988,13 @@ class OrgGraph::StructureAggregate
     held.runs.each_with_index.map { |(start, rules), index| [ start, held.runs[index + 1]&.first || held.ending, rules ] }
   end
 
+  def withdrawn_rules(held, parent_id)
+    rules = dated_rules(held.above, withdrawn_days(held).first)
+    kind_ids = rules.kinds.map(&:id)
+    WithdrawnRules.new(rules:, changeable_kind_ids: kind_ids.select { level_provider(it) == ESPALIA },
+                       fitting_kind_ids: kind_ids.select { fits_every_withdrawn_day?(it, parent_id, held) })
+  end
+
   # The days {#ensure_fits_held!} checks a withdrawn run on.
   def fits_every_withdrawn_day?(kind_id, parent_id, held)
     held_runs(held).reject(&:last).all? do |start, ending, _|
@@ -2343,7 +2396,113 @@ class OrgGraph::StructureAggregate
   # so it can't be dated as retired while it still held one.
   def touch(unit_id, effective_on)
     unit = @units[unit_id]
-    unit.changed_on = [ unit.changed_on, effective_on ].max if unit
+    return unless unit
+
+    unit.changed_on = [ unit.changed_on, effective_on ].max
+    touches = @touches[unit_id] ||= [ unit.created_on, [] ]
+    if @applying
+      wrote(unit_id)
+      touches.last << [ @applying, effective_on ]
+    else
+      touches[0] = [ touches.first, effective_on ].max
+    end
+  end
+
+  # A move into or out of a structure dates its last change, so a withdrawn move's day leaves it with the move.
+  def structure_changed(unit_id, effective_on)
+    @structure_changed_on[unit_id] = [ @structure_changed_on[unit_id], effective_on ].compact.max
+    changes = @structure_changes[unit_id] ||= [ nil, [] ]
+    changes.last << [ @applying, effective_on ]
+    wrote(unit_id) if @applying
+  end
+
+  def write_parent(unit_id, effective_on, parent_id)
+    (@parent_writes[unit_id] ||= []) << [ @applying, effective_on, parent_id ]
+    wrote(unit_id) if @applying
+    (@parents[unit_id] ||= {})[effective_on] = parent_id
+    @units[unit_id].parent_id = @parents[unit_id].max_by(&:first).last
+  end
+
+  def write_kind(unit_id, effective_on, level_id)
+    (@kind_writes[unit_id] ||= []) << [ @applying, effective_on, level_id ]
+    wrote(unit_id) if @applying
+    (@unit_kinds[unit_id] ||= {})[effective_on] = level_id
+    @units[unit_id].level_id = @unit_kinds[unit_id].max_by(&:first).last
+  end
+
+  # Each change keeps its date, the change it changes back, whether it stands withdrawn and its place in the log. The
+  # changes traced to one change form its chain, indexed so a change back reworks only its own.
+  def log_change(event)
+    on, changed_back_id = event.data.values_at(:effective_on, :changed_back_id)
+    @changes[@applying] = [ on, changed_back_id, false, @changes.size ]
+    (@changed_back[changed_back_id] ||= []) << @applying if @changes.key?(changed_back_id)
+  end
+
+  def wrote(unit_id) = (@written[@applying] ||= Set.new) << unit_id
+
+  # Each change keeps its writes, and each unit they touched reads from the rest.
+  def withdraw_traced(id)
+    on, changed_back_id = @changes[id]
+    settle(chain_root(id)) if withdraws?(changed_back_id, on)
+  end
+
+  # Checks a change back that withdraws its changes against the structure as it reads with only those changes left of
+  # their chains, so its own day is the last one and it still has a value to change back. A refused change back, or one
+  # that writes nothing, leaves the marks as they were.
+  def as_withdrawn(changed_back_ids, on)
+    changed_back_ids = changed_back_ids.select { withdraws?(it, on) }
+    return yield if changed_back_ids.empty?
+
+    roots = changed_back_ids.map { chain_root(it) }.uniq
+    begin
+      roots.each { settle(it, pending: changed_back_ids.map { [ Object.new, on, it ] }, keep: changed_back_ids) }
+      yield
+    ensure
+      roots.each { settle(it) }
+    end
+  end
+
+  def settle(root, pending: [], keep: [])
+    ids = chain(root).sort_by { @changes.dig(it, 3) }
+    withdrawn = OrgGraph::Withdrawal.withdrawn(ids.map { [ it, *@changes[it].first(2) ] } + pending, keep:)
+    mark_withdrawn(ids.select { withdrawn.include?(it) != @changes.dig(it, 2) })
+  end
+
+  def mark_withdrawn(flipped)
+    return if flipped.empty?
+
+    flipped.each { @changes[it][2] = !@changes.dig(it, 2) }
+    units = flipped.flat_map { @written.fetch(it, []).to_a }.uniq
+    units.each { rewrite_unit(it) if @units.key?(it) }
+    units.each do |unit_id|
+      steady, moves = @structure_changes[unit_id]
+      next unless moves
+
+      @structure_changed_on[unit_id] = [ steady, *moves.reject { @changes.dig(it.first, 2) }.map(&:last) ].compact.max
+    end
+  end
+
+  def chain_root(id)
+    id = @changes.dig(id, 1) while @changes.key?(@changes.dig(id, 1))
+    id
+  end
+
+  def chain(id) = [ id, *@changed_back.fetch(id, []).flat_map { chain(it) } ]
+
+  def withdraws?(changed_back_id, on)
+    original = changed_back_id && @changes[changed_back_id]
+    original && OrgGraph::Withdrawal.withdraws?(on, original.first)
+  end
+
+  def rewrite_unit(unit_id)
+    unit = @units[unit_id]
+    standing = ->(log) { log.fetch(unit_id, []).reject { @changes.dig(it.first, 2) } }
+    @parents[unit_id] = standing.(@parent_writes).to_h { |_, on, parent_id| [ on, parent_id ] }
+    @unit_kinds[unit_id] = standing.(@kind_writes).to_h { |_, on, level_id| [ on, level_id ] }
+    unit.parent_id = @parents[unit_id].max_by(&:first)&.last
+    unit.level_id = @unit_kinds[unit_id].max_by(&:first)&.last || unit.level_id
+    steady, traced = @touches.fetch(unit_id, [ unit.created_on, [] ])
+    unit.changed_on = [ steady, *traced.reject { @changes.dig(it.first, 2) }.map(&:last) ].max
   end
 
   def dated_after_creation(unit, effective_on)

@@ -22,8 +22,9 @@ class Views::Tenant::OrgGraph::ShowViewTest < ActiveSupport::TestCase
     def view_template = p(id: "comparison-bar") { "Since 1 Oct" }
   end
 
-  StubViewer = Struct.new(:admin, :editor, :settings) do
+  StubViewer = Struct.new(:admin, :editor, :settings, :create_top) do
     def admin? = admin
+    def create_top? = create_top.nil? ? editor : create_top
     def settings? = settings.nil? ? admin : settings
     def editor? = editor
     def person?(_person) = editor
@@ -64,6 +65,12 @@ class Views::Tenant::OrgGraph::ShowViewTest < ActiveSupport::TestCase
     assert render_page.at_xpath("//a[normalize-space()='Settings']")
     assert render_page(viewer: StubViewer.new(false, true, true)).at_xpath("//a[normalize-space()='Settings']")
     assert_nil render_page(viewer: StubViewer.new(false, false)).at_xpath("//a[normalize-space()='Settings']")
+  end
+
+  should "offer New unit to whoever may create a unit at the top" do
+    assert render_page.at_xpath("//a[normalize-space()='New unit']")
+    assert_nil render_page(viewer: StubViewer.new(true, true, true, false)).at_xpath("//a[normalize-space()='New unit']")
+    assert_nil render_page(viewer: StubViewer.new(false, false)).at_xpath("//a[normalize-space()='New unit']")
   end
 
   should "leave both slots empty by default" do

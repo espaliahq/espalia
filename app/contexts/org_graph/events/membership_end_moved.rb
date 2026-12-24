@@ -14,6 +14,8 @@
 #   @option data [String] :provider who supplied the fact (see {OrgGraph::PersonAggregate::PROVIDERS})
 #   @option data [String] :effective_on ISO date of the new last day
 #   @option data [String] :was_on ISO date of the last day it moves from
+#   @option data [String, nil] :period_entered_by id of the MembershipSet or MembershipMoved that began the
+#     period whose end moves; when absent, as in events written before it, the period is the one ending on was_on
 #   @option data [String, nil] :plan_id the plan it was applied from
 #   @option data [String, nil] :plan_change_id the plan change it was applied from
 #   @option data [String, nil] :capped_by_id the UnitRetired event that holds the end back, when it does

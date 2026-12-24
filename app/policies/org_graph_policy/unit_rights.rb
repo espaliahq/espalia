@@ -68,6 +68,11 @@ class OrgGraphPolicy::UnitRights
     end
   end
 
+  # Create a unit beneath this one ([#1015](https://github.com/espaliahq/espalia/issues/1015)).
+  #
+  # @return [Boolean]
+  def create_beneath? = @policy.create_unit?(@unit)
+
   # @return [Boolean]
   def owners? = @policy.edit_unit?(@unit)
 
