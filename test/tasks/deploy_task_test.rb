@@ -68,7 +68,7 @@ class DeployTaskTest < ActiveSupport::TestCase
   end
 
   def url(database)
-    user = [ @server[:username], @server[:password] ].compact.join(":")
+    user = [ @server[:username], @server[:password] ].compact.map { ERB::Util.url_encode(it.to_s) }.join(":")
     "postgres://#{user}@#{@server.fetch(:host, "localhost")}:#{@server.fetch(:port, 5432)}/#{database}"
   end
 
