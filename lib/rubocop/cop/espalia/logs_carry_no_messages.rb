@@ -658,7 +658,9 @@ module RuboCop
           return unless ITERATES.include?(call.method_name)
 
           carries = held(call.receiver, carried_at(block), named: false)
-          name = params(block).first
+          names = params(block)
+          pairs = names.size > 1 && (key = variable(call.receiver)) && hash_followed?(call.receiver, key)
+          name = pairs ? names[1] : names.first
           return unless carries && name
 
           events << { key: [ :lvar, name ], at: block.source_range.begin_pos, kind: carries, node: block, inside: block }

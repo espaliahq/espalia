@@ -696,6 +696,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(hash).size
     end
 
+    should "give a hash's messages to the value parameter of a two-parameter block, not the key" do
+      build = %(  failures = {}\n  items.each { |i| work(i) rescue (failures[i.id] = $!.message) }\n)
+      assert_empty offenses_for(%(def run(items)\n#{build}  failures.each { |id, _msg| Rails.logger.warn("failed id=\#{id}") }\nend\n))
+      assert_equal 1, offenses_for(%(def run(items)\n#{build}  failures.each { |id, msg| Rails.logger.warn("failed: \#{msg}") }\nend\n)).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
