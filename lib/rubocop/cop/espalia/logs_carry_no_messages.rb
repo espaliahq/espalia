@@ -485,15 +485,19 @@ module RuboCop
 
           root = root_of(node.receiver)
           through_element = element_source(root)
+          own = through_element && variable(root)
           seen = Set.new
           while (source = element_source(root)) && seen.add?(source.object_id)
             root = root_of(source)
           end
           key = variable(root)
           name = node.method_name
-          return unless key && (APPENDS.include?(name) || STORES.include?(name) || mutates?(node))
+          return unless (key || own) && (APPENDS.include?(name) || STORES.include?(name) || mutates?(node))
 
           carried = carried_at(node)
+          param_written(node, own, carried, events) if own && element_edit?(node)
+          return unless key
+
           return mapped(node, key, events) if IN_PLACE_MAPS.include?(name) && remaps_to_messages?(node, carried)
           return if through_element && !element_edit?(node) && !followed?(node, key, carried)
           return through_field(node, key, carried, events) unless root.equal?(node.receiver)
@@ -578,6 +582,13 @@ module RuboCop
         # `ctx[:notes] << x`. Two fields may share one object, so every
         # field of a literal hash becomes unknown.
         def through_field(node, key, carried, events)
+          events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
+                      adds: true }
+        end
+
+        # A write into a block parameter also reaches the parameter itself,
+        # for the rest of the block.
+        def param_written(node, key, carried, events)
           events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
                       adds: true }
         end

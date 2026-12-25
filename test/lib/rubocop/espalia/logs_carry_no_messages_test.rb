@@ -702,6 +702,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(%(def run(items)\n#{build}  failures.each { |id, msg| Rails.logger.warn("failed: \#{msg}") }\nend\n)).size
     end
 
+    should "flag a message written into a block parameter when the block logs it" do
+      [ %(def run(rows, e)\n  rows.each { |row| row[:error] = e.message; Rails.logger.info(row) }\nend\n),
+        %(def run(lines, e)\n  lines.each { |l| l << e.message; puts l }\nend\n),
+        %(def run(path, e)\n  File.readlines(path).each { |l| l << e.message; puts l }\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
