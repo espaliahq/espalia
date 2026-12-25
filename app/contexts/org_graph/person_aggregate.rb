@@ -234,6 +234,7 @@ class OrgGraph::PersonAggregate
   #   later return would leave facts recorded under the one it replaces in a
   #   time the person was away
   def return_to_work(provider:, effective_on:, **marker)
+    # No floor here: a sync's return before a leaving still ahead cancels it. Marking and corrections hold theirs in the handler.
     replacing = since_return?
     refuse_stranding_facts!(provider:, effective_on:, **marker) if replacing
     write_return(replacing, provider:, effective_on:, **marker)

@@ -2,7 +2,8 @@
 
 require "test_helper"
 
-# The floors a leaving holds in the person aggregate, whoever calls it.
+# The floors a leaving holds in the person aggregate, whoever calls it, and the
+# return floor it leaves to the handler.
 class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
   ESPALIA = { provider: "espalia" }.freeze
 
@@ -21,6 +22,13 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
   def person = as_tenant { OrgGraph::Repository.new.load_person(@ada.id) }
 
   def refused(&) = assert_raises(RuntimeError) { as_tenant(&) }.message
+
+  should "let a sync's return before a leaving still ahead cancel it, as the aggregate holds no return floor" do
+    as_tenant { @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-04-20", employment_status: "employed") }
+
+    assert_not person.left?
+    assert_equal Date.new(2026, 4, 20), person.returned_on
+  end
 
   context "a leaving after a return" do
     setup { as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01") } }
