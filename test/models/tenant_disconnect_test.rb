@@ -118,6 +118,18 @@ class TenantDisconnectTest < ActiveSupport::TestCase
       end
     end
 
+    should "save, and sever, on an instance a refused save left with the generation moved on" do
+      tenant = create(:tenant, :with_hibob_config)
+      assert_raises(ActiveRecord::RecordInvalid) { tenant.update_hris!(settings: { provider: "nope" }, api_token: "tok-other") }
+
+      tenant.update_hris!(api_token: "tok-other")
+      assert_equal 1, tenant.reload.hris_settings_generation
+
+      assert_raises(ActiveRecord::RecordInvalid) { tenant.update_hris!(settings: { provider: "nope" }, api_token: "tok-third") }
+      tenant.disconnect_hris!
+      assert_equal 2, tenant.reload.hris_settings_generation
+    end
+
     should "sever even when the stored config no longer validates" do
       tenant = create(:tenant, :with_hibob_config)
       tenant.update_columns(hris_config: HrisConfig.new(provider: "bamboohr", sync_enabled: true))

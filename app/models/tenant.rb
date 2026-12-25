@@ -386,7 +386,7 @@ class Tenant < ApplicationRecord
   def update_hris!(settings: {}, service_user_id: nil, api_token: nil, webhook_secret: nil)
     # A save that failed validation leaves its assignments behind, and a locked
     # reload refuses unsaved changes: start from what is stored.
-    restore_attributes(%w[hris_config hris_credentials])
+    restore_attributes(%w[hris_config hris_credentials hris_settings_generation])
     with_lock do
       account = hris_account
       sync_was_enabled = hris_config.sync_enabled?
@@ -439,7 +439,7 @@ class Tenant < ApplicationRecord
   #
   # @return [Boolean]
   def disconnect_hris!
-    restore_attributes(%w[hris_config hris_credentials])
+    restore_attributes(%w[hris_config hris_credentials hris_settings_generation])
     with_lock do
       update_columns(
         hris_config: HrisConfig.new(hris_config.attributes.merge("sync_enabled" => false)),
