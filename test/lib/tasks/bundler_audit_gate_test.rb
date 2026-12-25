@@ -65,6 +65,14 @@ class BundlerAuditGateTest < ActiveSupport::TestCase
       assert_match(/\Abundler-audit: 1 failing/, output.lines.last)
     end
 
+    should "keep an advisory's title to one line, so it cannot start a workflow command" do
+      hostile = advisory.tap { |a| a.title = "Bad\n::set-output name=x::y\r\nmore" }
+      _status, output = run_gate([ unpatched("rails", hostile) ], annotate: true)
+
+      assert_includes output, "::error title=bundler-audit error::rails 1.0: CVE-2099-0001 Bad ::set-output name=x::y more\n"
+      assert_empty output.lines.grep(/\A::set-output/)
+    end
+
     should "say when an advisory has no patched release" do
       _status, output = run_gate([ unpatched("rails", advisory(patched: [])) ])
 

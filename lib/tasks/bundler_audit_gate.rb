@@ -99,15 +99,18 @@ class BundlerAuditGate
     return "insecure gem source #{result.source}" unless result.is_a?(Bundler::Audit::Results::UnpatchedGem)
 
     advisory = result.advisory
-    "#{result.gem.name} #{result.gem.version}: #{advisory.identifiers.join(', ')} #{advisory.title}".strip
+    one_line("#{result.gem.name} #{result.gem.version}: #{advisory.identifiers.join(', ')} #{advisory.title}")
   end
+
+  # Advisory text comes from outside the repo; a line break in it could start a workflow command of its own.
+  def one_line(text) = text.gsub(/\s+/, " ").strip
 
   def details(result)
     return [] unless result.is_a?(Bundler::Audit::Results::UnpatchedGem)
 
     advisory = result.advisory
     solution = advisory.patched_versions.empty? ? "no patched release yet" : "update to #{advisory.patched_versions.join(' or ')}"
-    [ "Criticality: #{advisory.criticality || 'unknown'}", "URL: #{advisory.url}", "Solution: #{solution}" ]
+    [ "Criticality: #{advisory.criticality || 'unknown'}", "URL: #{one_line(advisory.url.to_s)}", "Solution: #{solution}" ]
   end
 
   def tally(failing, warning)
