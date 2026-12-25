@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "open3"
 require "test_helper"
 
 # Pins the guards on the workflow that merges Dependabot's PRs unreviewed.
@@ -9,6 +10,26 @@ class CiWorkflowTest < ActiveSupport::TestCase
   AUTO_MERGE_JOB = "dependabot-auto-merge"
 
   def ci_jobs = YAML.load_file(Rails.root.join(".github/workflows/ci.yml")).fetch("jobs")
+
+  def auto_merge_step(id) = ci_jobs.dig(AUTO_MERGE_JOB, "steps").find { |step| step["id"] == id }
+
+  # Runs an auto-merge step's script with a stub `gh`: each `answers` key is matched against the
+  # arguments in order, and its value is printed, or makes `gh` fail when nil. Returns [outputs, log, status].
+  def run_auto_merge_step(id, answers)
+    Dir.mktmpdir do |dir|
+      cases = answers.map do |pattern, answer|
+        File.write("#{dir}/#{pattern.hash.abs}", answer.to_s)
+        "  *'#{pattern}'*) #{answer.nil? ? 'exit 1' : "cat '#{dir}/#{pattern.hash.abs}'"} ;;"
+      end
+      File.write("#{dir}/gh", "#!/bin/bash\ncase \"$*\" in\n#{cases.join("\n")}\n  *) exit 0 ;;\nesac\n")
+      File.write("#{dir}/sleep", "#!/bin/sh\n")
+      [ "gh", "sleep" ].each { |name| File.chmod(0o755, "#{dir}/#{name}") }
+      env = { "PATH" => "#{dir}:#{ENV.fetch('PATH')}", "GITHUB_OUTPUT" => "#{dir}/output",
+              "REPO" => "example/repo", "PR_NUMBER" => "7", "HEAD_SHA" => "abc" }
+      log, status = Open3.capture2e(env, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", auto_merge_step(id)["run"])
+      [ File.exist?("#{dir}/output") ? File.read("#{dir}/output") : "", log, status ]
+    end
+  end
 
   context "the Dependabot auto-merge job" do
     should "wait for every other CI job" do
@@ -34,8 +55,10 @@ class CiWorkflowTest < ActiveSupport::TestCase
       assert_includes check["run"], '.author.login != "dependabot[bot]" or .commit.verification.verified != true'
       assert_includes check["run"], '[ "$total" -gt 250 ]', "GitHub lists at most 250 commits; past that, fail closed"
       actions.each do |step|
-        # The dispatch step chains off the merge, whose own guard is the trusted check.
-        guard = step["run"].to_s.include?("gh workflow run ci.yml") ? "steps.merge.outputs.merged" : "steps.commits.outputs.trusted"
+        # The merge chains off the queue check, and the dispatch off the merge; both sit behind the trusted check.
+        guard = { "merge" => "steps.queue.outputs.direct" }.fetch(step["id"]) do
+          step["run"].to_s.include?("gh workflow run ci.yml") ? "steps.merge.outputs.merged" : "steps.commits.outputs.trusted"
+        end
         assert_equal "#{guard} == 'true'", step["if"], step["name"]
       end
     end
@@ -59,8 +82,8 @@ class CiWorkflowTest < ActiveSupport::TestCase
       steps = ci_jobs.dig(AUTO_MERGE_JOB, "steps")
       merge = steps.find { |step| step["id"] == "merge" }
       assert merge, "the merge step must carry id: merge for the dispatch guard to read"
-      assert_match(/if gh pr merge .*; then\n\s*echo "merged=true"/, merge["run"],
-        "merged=true must be written on the success branch, not unconditionally")
+      assert_match(/if gh pr merge .*; then\n(.*\n)*?\s*MERGED\)\n\s*echo "merged=true"/,
+        merge["run"], "merged=true must be written on the success branch, and only once the PR reads as merged")
       assert_includes merge["run"], '[ "$state" = "MERGED" ] && echo "merged=true"',
         "a merge that landed but exited non-zero is still owed its parity run"
       assert_match(/if \[ "\$state" = "MERGED" \]; then\n(.*\n)*?\s*echo "merged=true"/, merge["run"],
@@ -70,6 +93,66 @@ class CiWorkflowTest < ActiveSupport::TestCase
       dispatch = steps.find { |step| step["run"].to_s.include?("gh workflow run ci.yml") }
       assert_equal "steps.merge.outputs.merged == 'true'", dispatch&.dig("if"),
         "the detection run on main must follow every auto-merge"
+    end
+  end
+
+  context "the Dependabot auto-merge job under a merge queue" do
+    should "approve before it looks for a queue, so a person only has to enqueue" do
+      ids = ci_jobs.dig(AUTO_MERGE_JOB, "steps").map { |step| step["id"] || step["name"] }
+
+      assert_operator ids.index("Approve the commit that was checked"), :<, ids.index("queue")
+      assert_operator ids.index("queue"), :<, ids.index("merge")
+    end
+
+    should "leave the PR for a person when main merges through a queue" do
+      outputs, log, status = run_auto_merge_step("queue", "rules/branches/main" => "merge_queue\n")
+
+      assert status.success?, log
+      assert_not_includes outputs, "direct=true"
+      assert_includes log, "a person adds it to the queue"
+    end
+
+    should "leave the PR for a person when it cannot read main's rules" do
+      outputs, log, status = run_auto_merge_step("queue", "rules/branches/main" => nil)
+
+      assert status.success?, log
+      assert_not_includes outputs, "direct=true"
+      assert_includes log, "could not read main's rules"
+    end
+
+    should "merge directly when main has no queue" do
+      outputs, log, status = run_auto_merge_step("queue", "rules/branches/main" => "")
+
+      assert status.success?, log
+      assert_includes outputs, "direct=true"
+    end
+
+    should "owe no parity run to a PR that gh pr merge only queued" do
+      outputs, log, status = run_auto_merge_step("merge", "--json state,headRefOid" => "OPEN abc", "--json state " => "OPEN")
+
+      assert status.success?, log
+      assert_not_includes outputs, "merged=true"
+      assert_includes log, "likely queued"
+    end
+
+    should "owe the parity run once the PR reads as merged" do
+      outputs, log, status = run_auto_merge_step("merge", "--json state,headRefOid" => "OPEN abc", "--json state " => "MERGED")
+
+      assert status.success?, log
+      assert_includes outputs, "merged=true"
+    end
+
+    should "warn, and owe no parity run, when the PR's state can't be read after the merge" do
+      outputs, log, status = run_auto_merge_step("merge", "--json state,headRefOid" => "OPEN abc", "--json state " => nil)
+
+      assert status.success?, log
+      assert_not_includes outputs, "merged=true"
+      assert_includes log, "::warning::"
+      assert_includes log, "start the CI run on main by hand"
+    end
+
+    should "read every page of main's rules" do
+      assert_includes auto_merge_step("queue")["run"], 'gh api --paginate "repos/$REPO/rules/branches/main?per_page=100"'
     end
   end
 
