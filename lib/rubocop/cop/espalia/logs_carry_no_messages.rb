@@ -82,7 +82,7 @@ module RuboCop
         BRANCHES = %i[if case case_match when in_pattern rescue resbody ensure and or while until while_post until_post
                       for block numblock itblock].freeze
         # A write in the first part of these runs before any other part.
-        HEADED = %i[if case case_match and or while until for].freeze
+        HEADED = %i[if case case_match and or while until].freeze
         LOOPS = %i[while until while_post until_post for].freeze
         # Blocks that run once. Any other block may be a loop.
         ONCE = %i[task namespace with_tenant transaction tap then yield_self synchronize with_lock instance_eval
@@ -311,13 +311,18 @@ module RuboCop
           chain = [ node, *node.each_ancestor.take_while { !around.include?(it.object_id) } ]
           meet = chain.last.parent
           chain.push(meet) if meet
-          chain.each_cons(2).all? { |child, parent| !BRANCHES.include?(parent.type) || runs_first?(parent, child) }
+          chain.each_cons(2).all? do |child, parent|
+            !BRANCHES.include?(parent.type) || runs_first?(parent, child, around)
+          end
         end
 
         # Whether code in this part of a branch always runs before what
-        # follows it: the head of an `if`, a loop or a `for` target, or an
-        # `ensure` clause.
-        def runs_first?(parent, child)
+        # follows it: the head of an `if` or a loop, an `ensure` clause, or a
+        # `for` target for a line inside the loop, as an empty collection
+        # never sets it.
+        def runs_first?(parent, child, around)
+          return parent.children.first.equal?(child) && around.include?(parent.object_id) if parent.for_type?
+
           (HEADED.include?(parent.type) && parent.children.first.equal?(child)) ||
             (parent.ensure_type? && parent.children.last.equal?(child))
         end
@@ -373,6 +378,7 @@ module RuboCop
           when :resbody
             rescued = node.children[1]
             events << event(rescued, :exception) if rescued&.type?(:lvasgn, :ivasgn)
+            field_written(rescued, :exception, events) if rescued&.send_type?
           when :for
             target = node.children.first
             events << event(target, held(node.children[1], carried_at(node), named: false)) if target.type?(:lvasgn, :ivasgn)
@@ -398,9 +404,12 @@ module RuboCop
           extra = values && splat ? values.size - slots.size : 0
           slots.each_with_index do |slot, index|
             target = slot.splat_type? ? slot.children.first : slot
-            next unless target&.type?(:lvasgn, :ivasgn)
-
-            events << event(target, spread_kind(values, value, index, splat, extra, carried))
+            carries = spread_kind(values, value, index, splat, extra, carried)
+            if target&.type?(:lvasgn, :ivasgn)
+              events << event(target, carries)
+            elsif target&.send_type?
+              field_written(target, carries, events)
+            end
           end
         end
 
@@ -414,6 +423,8 @@ module RuboCop
         end
 
         def appended(node, events)
+          return if node.parent&.mlhs_type? || (node.parent&.resbody_type? && node.parent.children[1].equal?(node))
+
           root = node.receiver
           root = root.receiver while root&.call_type? && field_read?(root)
           key = variable(root)
@@ -424,7 +435,7 @@ module RuboCop
 
           fields = carried[[ :fields, *key ]]
           keyed = node.method?(:[]=) || node.method?(:store)
-          store = STORES.include?(node.method_name) && (keyed || fields.is_a?(Hash))
+          store = STORES.include?(node.method_name) && (keyed || node.method?(:merge!) || fields.is_a?(Hash))
           return changed(node, key, carried, events) unless APPENDS.include?(node.method_name) || store
 
           carries = carried_by(keyed ? node.arguments.drop(1) : node.arguments, carried, key)
@@ -433,6 +444,13 @@ module RuboCop
           event = { key:, at: node.source_range.begin_pos, kind: carries, node: }
           event[:fields] = fields.is_a?(Hash) ? stored(node, carried, fields) : :unknown if store
           events << event
+        end
+
+        # A write to a field of a local by `a[:k], b = ...` or `rescue =>
+        # a[:k]`, whose value the call itself does not hold.
+        def field_written(target, carries, events)
+          key = variable(target.receiver)
+          events << { key:, at: target.source_range.begin_pos, kind: carries, node: target, adds: true } if key
         end
 
         def carried_by(values, carried, key) = values.map { kind(it, carried) }.reduce(carried[key]) { join(_1, _2) }
@@ -525,7 +543,7 @@ module RuboCop
           holds = held(value, carried)
           return holds if %i[exception text].include?(holds)
           return :text if revealing?(value, carried)
-          return :exception if values_of(value).any? { held(it, carried) == :exception }
+          return :exception if values_of(value).any? { kind(it, carried) == :exception }
 
           return :none if value.call_type? && SHAPE.include?(value.method_name)
 

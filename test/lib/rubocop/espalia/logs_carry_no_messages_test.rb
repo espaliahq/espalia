@@ -513,6 +513,32 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag a message held before a for loop that may never set its target" do
+      source = %(def run\n  msg = e.message\n  for msg in names\n  end\n  Rails.logger.info(msg)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag a message written to a field by a multiple assignment or a rescue" do
+      [ %(def run\n  ctx = { tenant: t.id }\n  ctx[:error], status = e.message, :failed\n  Rails.logger.info(ctx)\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  ctx[:error], status = e.message, :failed\n  Rails.logger.info(ctx[:error])\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  begin\n    work\n  rescue StandardError => ctx[:error]\n  end\n  Rails.logger.info(ctx)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+      assert_empty offenses_for(%(def run\n  ctx = { tenant: t.id }\n  ctx[:error], status = e.message, :failed\n  Rails.logger.info(status)\nend\n))
+    end
+
+    should "flag a message merged into a hash the cop cannot see built" do
+      source = %(def run\n  ctx = build_context\n  ctx.merge!(error: e.message)\n  Rails.logger.info(ctx)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag an exception nested in a literal" do
+      [ %(def run(e)\n  ctx = { meta: { error: e } }\n  Rails.logger.info(ctx)\nend\n),
+        %(def run(e)\n  rows = [[e, id]]\n  puts rows\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
