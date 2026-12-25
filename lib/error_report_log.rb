@@ -15,13 +15,21 @@ class ErrorReportLog
   # Nothing else bounds what a client sends, so a line that quotes it stops here.
   CLIENT_TEXT_LIMIT = 300
 
+  # An error an operator is shown as a refusal. Its REFUSAL is fixed text that names no record and no value, so
+  # it stands in for the message while config.x.log_error_messages is off.
+  module Refusal
+    # @return [String] what was refused, with no values
+    def refusal = self.class::REFUSAL
+  end
+
   # The one way an error's message reaches a log line.
   #
   # @param error [Exception]
   # @param name [String] the class to name, when a wrapper stands in for the error
-  # @return [String] the error's class, followed by its message when config.x.log_error_messages is on
+  # @return [String] the error's class, followed by its message when config.x.log_error_messages is on, or by a
+  #   {Refusal}'s fixed line when it is off
   def self.describe(error, name: error.class.name)
-    message = message_of(error)
+    message = message_of(error) || refusal_of(error)
     message ? "#{name}: #{message}" : name
   end
 
@@ -29,6 +37,14 @@ class ErrorReportLog
   # @return [String, nil] the message on one line, or nil when config.x.log_error_messages is off or it is blank
   def self.message_of(error)
     text_of(error.message) if Rails.configuration.x.log_error_messages
+  rescue StandardError
+    nil
+  end
+
+  # @param error [Exception]
+  # @return [String, nil] a {Refusal}'s fixed line, or nil for any other error
+  def self.refusal_of(error)
+    error.refusal if error.is_a?(Refusal)
   rescue StandardError
     nil
   end
