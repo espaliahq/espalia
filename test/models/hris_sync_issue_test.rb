@@ -411,6 +411,67 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       end
 
       assert_equal [ [ sole_admin_events.sole, true, outside ] ], enqueued
+      assert_nil HrisSyncIssue.find_by!(kind: "one_admin").notice_event_id
+    end
+
+    should "queue a job the queue never took on the next check, once, outside any transaction, and tell no one again" do
+      Noticed::EventJob.stub(:perform_later, ->(*) { raise "queue unreachable" }) do
+        Rails.error.stub(:report, ->(*, **) { }) { HrisSyncIssue.check_one_admin }
+      end
+      event = sole_admin_events.sole
+      assert_equal event.id, HrisSyncIssue.find_by!(kind: "one_admin").notice_event_id
+
+      enqueued = []
+      outside = HrisSyncIssue.connection.open_transactions
+      Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << [ queued, HrisSyncIssue.connection.open_transactions ] }) do
+        HrisSyncIssue.check_one_admin
+        assert_empty enqueued, "a sighting inside the grace leaves the sender's own hand-over to it"
+
+        travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second) do
+          HrisSyncIssue.check_one_admin
+          HrisSyncIssue.check_one_admin
+        end
+      end
+
+      assert_equal [ [ event, outside ] ], enqueued
+      assert_equal [ @admin.user ], sole_admin_events.sole.notifications.map(&:recipient)
+      assert_nil HrisSyncIssue.find_by!(kind: "one_admin").notice_event_id
+    end
+
+    should "give a later sighting's hand-over its own grace, so two close sightings queue the job once" do
+      today = @tenant.today
+      Noticed::EventJob.stub(:perform_later, ->(*) { raise "queue unreachable" }) do
+        Rails.error.stub(:report, ->(*, **) { }) { HrisSyncIssue.check_one_admin(today:) }
+      end
+      event = sole_admin_events.sole
+
+      travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second)
+      updated_at = HrisSyncIssue.find_by!(kind: "one_admin").updated_at
+      Noticed::EventJob.stub(:perform_later, ->(*) { raise "queue unreachable" }) do
+        Rails.error.stub(:report, ->(*, **) { }) { HrisSyncIssue.check_one_admin(today:) }
+      end
+      assert_equal event.id, HrisSyncIssue.find_by!(kind: "one_admin").notice_event_id
+      assert_equal updated_at, HrisSyncIssue.find_by!(kind: "one_admin").updated_at, "a sync reads updated_at to tell a changed hold"
+
+      enqueued = []
+      Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) do
+        HrisSyncIssue.check_one_admin(today:)
+        assert_empty enqueued, "a sighting inside that hand-over's grace leaves it waiting"
+
+        travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second) { HrisSyncIssue.check_one_admin(today:) }
+      end
+
+      assert_equal [ event ], enqueued
+    end
+
+    should "keep the job waiting when the queue refuses it without raising" do
+      reported = []
+      Noticed::EventJob.queue_adapter.stub(:enqueue, ->(*) { raise ActiveJob::EnqueueError, "queue refused" }) do
+        Rails.error.stub(:report, ->(error, **) { reported << error.message }) { HrisSyncIssue.check_one_admin }
+      end
+
+      assert_equal [ "queue refused" ], reported
+      assert_equal sole_admin_events.sole.id, HrisSyncIssue.find_by!(kind: "one_admin").notice_event_id
     end
 
     should "wait on an erasure before locking the row, as an erasure takes its lock before writing the row" do
@@ -420,7 +481,7 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       end
 
       key = OrgGraph::PeopleCutover.lock_key(@tenant).to_s
-      row = sql.index { it.include?('"notified_at" IS NULL') && it.include?("FOR UPDATE") }
+      row = sql.index { it.start_with?('SELECT "hris_sync_issues".') && it.include?("FOR UPDATE") }
       assert row, sql.join("\n")
       opened = sql[0...row].rindex { it == "BEGIN" || it.start_with?("SAVEPOINT") }
       assert sql[opened...row].any? { it.include?("pg_advisory_xact_lock_shared(#{key})") }, sql.join("\n")
@@ -434,6 +495,29 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       HrisSyncIssue.check_one_admin
 
       assert_empty sole_admin_events
+    end
+
+    should "tell the admin a row names once, when its mark is for another login" do
+      other = create(:user)
+      HrisSyncIssue.insert!({ id: SecureRandom.uuid_v7, tenant_id: @tenant.id, kind: "one_admin", provider: "espalia",
+                              user_id: @admin.user_id, first_seen_on: Date.current, last_seen_on: Date.current,
+                              notified_at: 1.day.ago, notified_user_id: other.id })
+
+      HrisSyncIssue.check_one_admin
+      HrisSyncIssue.check_one_admin
+
+      assert_equal [ @admin.user ], sole_admin_events.sole.notifications.map(&:recipient)
+      assert_equal @admin.user_id, HrisSyncIssue.find_by!(kind: "one_admin").notified_user_id
+    end
+
+    should "keep the mark's login as the row keeps its own, when that login's identity is cleared" do
+      HrisSyncIssue.check_one_admin
+      @admin.user.clear_identity!
+
+      issue = HrisSyncIssue.find_by!(kind: "one_admin")
+      assert_equal [ @admin.user_id, @admin.user_id ], issue.values_at(:user_id, :notified_user_id)
+      HrisSyncIssue.check_one_admin
+      assert_equal 1, sole_admin_events.count
     end
 
     should "refuse a one_admin row that names a unit, and take one that names a login" do
@@ -481,6 +565,27 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
 
       assert HrisSyncIssue.leavings_held.notified_at
       assert_equal 1, told.call
+    end
+
+    should "queue a held notice's job the queue never took on the next sync, once" do
+      create(:tenant_user, tenant: @tenant, role: :admin)
+      Noticed::EventJob.stub(:perform_later, ->(*) { raise "queue unreachable" }) do
+        Rails.error.stub(:report, ->(*, **) { }) { record_held }
+      end
+      event = Noticed::Event.find_by!(type: "HrisLeavingsHeldNotifier")
+      assert_equal event.id, HrisSyncIssue.leavings_held.notice_event_id
+
+      enqueued = []
+      Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) do
+        travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second) do
+          record_held
+          record_held
+        end
+      end
+
+      assert_equal [ event ], enqueued
+      assert_equal 1, Noticed::Event.where(type: "HrisLeavingsHeldNotifier").count
+      assert_nil HrisSyncIssue.leavings_held.notice_event_id
     end
 
     should "keep one row for the tenant, by counts alone, with the day it first held" do
