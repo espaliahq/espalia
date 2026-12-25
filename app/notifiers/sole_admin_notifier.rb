@@ -42,9 +42,14 @@ class SoleAdminNotifier < ApplicationNotifier
       ActsAsTenant.with_tenant(Tenant.find(params[:tenant_id])) { TenantUser.sole_admin&.user_id == recipient.id }
     end
 
-    # @return [String, nil] nil once the organisation is gone
+    # A reader the organisation no longer admits doesn't learn its name, nor
+    # a new one given after they left.
+    #
+    # @return [String, nil] nil once the organisation is gone or no longer admits the reader
     def tenant_name
-      ActsAsTenant.without_tenant { Tenant.find_by(id: params[:tenant_id])&.name }
+      ActsAsTenant.without_tenant do
+        Tenant.find_by(id: params[:tenant_id])&.name if TenantUser.admitted.exists?(tenant_id: params[:tenant_id], user_id: recipient.id)
+      end
     end
   end
 end

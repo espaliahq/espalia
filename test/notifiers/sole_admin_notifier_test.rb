@@ -78,4 +78,14 @@ class SoleAdminNotifierTest < ActiveSupport::TestCase
     assert_equal "You're the only admin of an organisation",
                  Noticed::Notification.where(recipient: @user).sole.inbox_title
   end
+
+  should "not name the organisation to a reader it no longer admits, even by a name given after they left" do
+    @user.update_notification_preference(:sole_admin, in_app: true, slack: false)
+    ActsAsTenant.with_tenant(@tenant) { SoleAdminNotifier.with(tenant_id: @tenant.id).deliver(@user) }
+    ActsAsTenant.with_tenant(@tenant) { TenantUser.find_by!(user: @user).destroy! }
+    @tenant.update!(name: "Acme Labs")
+
+    assert_equal "You're the only admin of an organisation",
+                 Noticed::Notification.where(recipient: @user).sole.inbox_title
+  end
 end
