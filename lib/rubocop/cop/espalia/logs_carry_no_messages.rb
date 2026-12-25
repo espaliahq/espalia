@@ -64,7 +64,9 @@ module RuboCop
         REVEALING = %i[message full_message detailed_message backtrace inspect].freeze
         # An exception written whole goes through to_s, which returns its message.
         EXCEPTION_NAMES = %i[e ex err error exception].freeze
-        APPENDS = %i[<< push append unshift prepend concat []= store merge! update].freeze
+        APPENDS = %i[<< push append unshift prepend concat].freeze
+        # Writes to a hash's fields, followed only on a hash built as a literal.
+        STORES = %i[[]= store merge! update].freeze
         # Calls that hand on a collection's elements, so a block over their
         # result still sees what it holds.
         KEEPS = %i[first last take drop sort uniq compact reverse select filter reject flatten to_a lazy].freeze
@@ -176,12 +178,14 @@ module RuboCop
         def passes_on?(call) = KEEPS.include?(call.method_name) || field_read?(call) || through_message?(call)
 
         # What a variable, a call that hands on its elements, or a field read
-        # off a hash holds: :exception, :text, :none, or nil when unknown.
-        def held(node, carried)
+        # off a hash holds: :exception, :text, :none, or nil when unknown. A
+        # local named like an exception counts as one only when read bare, as
+        # an exception has no fields or elements.
+        def held(node, carried, named: true)
           return unless node.is_a?(RuboCop::AST::Node)
 
           if (key = variable(node))
-            return carried[key] || (:exception if node.lvar_type? && EXCEPTION_NAMES.include?(key.last))
+            return carried[key] || (:exception if named && exception_named?(key))
           end
 
           node = node.send_node if BLOCKS.include?(node.type)
@@ -190,11 +194,13 @@ module RuboCop
           fields = carried[[ :fields, *variable(node.receiver) ]] if field_read?(node)
           return fields.fetch(node.first_argument.value, :none) if fields.is_a?(Hash)
 
-          inside = held(node.receiver, carried)
+          inside = held(node.receiver, carried, named: false)
           if KEEPS.include?(node.method_name) || field_read?(node) then inside
           elsif through_message?(node) && %i[exception text].include?(inside) then :text
           end
         end
+
+        def exception_named?(key) = key.first == :lvar && EXCEPTION_NAMES.include?(key.last)
 
         def field_read?(call)
           return false unless FIELD_READS.include?(call.method_name) && call.first_argument&.type?(:sym, :str)
@@ -275,8 +281,9 @@ module RuboCop
 
         def add(carried, event)
           key = event[:key]
-          prior = carried[key] || (:exception if key.first == :lvar && EXCEPTION_NAMES.include?(key.last))
-          carried[key] = [ prior, event[:kind] ].compact.max_by { CARRIES[it] }
+          named = (:exception if exception_named?(key))
+          prior = carried[key] || named
+          carried[key] = [ prior, event[:kind] || named ].compact.max_by { CARRIES[it] }
           fields = [ :fields, *key ]
           added = event[:fields] || :unknown
           carried[fields] = carried.key?(fields) ? merged(carried[fields], added) : added
@@ -341,6 +348,12 @@ module RuboCop
             target = node.children.first
             carries = target.type?(:lvasgn, :ivasgn) && kind(node.children.last, carried_at(node))
             events << event(target, carries).merge(adds: true) if carries
+          when :resbody
+            rescued = node.children[1]
+            events << event(rescued, :exception) if rescued&.type?(:lvasgn, :ivasgn)
+          when :for
+            target = node.children.first
+            events << event(target, held(node.children[1], carried_at(node), named: false)) if target.type?(:lvasgn, :ivasgn)
           when :send, :csend
             appended(node, events)
           when *BLOCKS
@@ -367,10 +380,15 @@ module RuboCop
 
         def appended(node, events)
           key = variable(node.receiver)
-          return unless key && APPENDS.include?(node.method_name)
+          return unless key
 
           carried = carried_at(node)
-          carries = node.arguments.filter_map { kind(it, carried) }.push(carried[key]).compact.max_by { CARRIES[it] }
+          return unless APPENDS.include?(node.method_name) ||
+                        (STORES.include?(node.method_name) && carried[[ :fields, *key ]].is_a?(Hash))
+
+          kinds = node.arguments.map { kind(it, carried) }.push(carried[key])
+          carries = kinds.compact.max_by { CARRIES[it] }
+          carries = nil if carries == :none && kinds.include?(nil)
           events << { key:, at: node.source_range.begin_pos, kind: carries, node: } if carries
         end
 
@@ -380,7 +398,7 @@ module RuboCop
           call = block.send_node
           return unless ITERATES.include?(call.method_name)
 
-          carries = held(call.receiver, carried_at(block))
+          carries = held(call.receiver, carried_at(block), named: false)
           name = params(block).first
           return unless carries && name
 
@@ -393,7 +411,13 @@ module RuboCop
           return :text if revealing?(value, carried)
           return :exception if values_of(value).any? { held(it, carried) == :exception }
 
-          :none if holds == :none || safe?(value)
+          :none if holds == :none || safe?(value) || literal_of_safe_values?(value, carried)
+        end
+
+        def literal_of_safe_values?(value, carried)
+          return false unless value.array_type? || (value.hash_type? && value.children.all?(&:pair_type?))
+
+          values_of(value).all? { kind(it, carried) == :none }
         end
 
         def values_of(value)

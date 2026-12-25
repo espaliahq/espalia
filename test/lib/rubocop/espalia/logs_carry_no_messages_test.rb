@@ -351,6 +351,55 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag a block parameter that shadows a local when its collection carries messages" do
+      [ %(def run\n  line = "x"\n  errors = []\n  errors << e.message\n  errors.each { |line| puts line }\nend\n),
+        %(def run(e)\n  e = "x"\n  failures = [StandardError.new]\n  failures << e\n  failures.each { |e| puts e }\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a local named like an exception assigned a string with a carried part, or a string on some branches" do
+      [ %(def run(e)\n  msg = e.message\n  error = "failed: \#{msg}"\n  Rails.logger.warn(error)\nend\n),
+        %(def run(e)\n  msg = e.message\n  error = "failed: " + msg\n  Rails.logger.warn(error)\nend\n),
+        %(def run(e)\n  error = "timed out" if quiet\n  Rails.logger.warn(error)\nend\n),
+        %(def run\n  e = "none"\n  e = last_error if failed\n  Rails.logger.warn(e)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag an exception rescued into a name that held a string" do
+      [ %(def run\n  e = "pending"\n  begin\n    work\n  rescue StandardError => e\n    Rails.logger.warn(e)\n  end\nend\n),
+        %(def run\n  error = ErrorReportLog.describe(x)\n  work\nrescue StandardError => error\n  puts "failed: \#{error}"\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a collection of exceptions walked by a for loop" do
+      source = %(def run(e)\n  failures = [e]\n  for f in failures\n    puts f\n  end\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag a carried field read back, through a nested literal or dig" do
+      [ %(def run\n  msg = e.message\n  ctx = { tenant: t.id, error: msg }\n  Rails.logger.info(ctx[:error])\nend\n),
+        %(def run\n  ctx = { meta: { error: e.message } }\n  Rails.logger.info(ctx[:meta][:error])\nend\n),
+        %(def run\n  ctx = { meta: { error: e.message } }\n  Rails.logger.info(ctx.fetch(:meta).fetch(:error))\nend\n),
+        %(def run\n  ctx = { meta: { error: e.message } }\n  Rails.logger.info(ctx.dig(:meta, :error))\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "accept a field or element read off a local named like an exception that holds no exception" do
+      [ %(def run\n  error = JSON.parse(body)["error"]\n  Rails.logger.warn("code=\#{error['code']}")\nend\n),
+        %(def run\n  error = response.fetch(:error)\n  error.each { |k, _| Rails.logger.info(k) }\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "accept an id logged off a record a message was written to" do
+      source = %(def run\n  run.update(last_error: e.message)\n  Rails.logger.warn("sync failed run=\#{run.id}")\nend\n)
+      assert_empty offenses_for(source)
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
