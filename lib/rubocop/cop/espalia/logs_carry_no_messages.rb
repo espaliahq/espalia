@@ -487,9 +487,13 @@ module RuboCop
         # The local a value was read off, through field reads and the calls
         # that return its elements: `ctx[:list].first` is read off `ctx`.
         def root_of(node)
-          node = node.receiver while node&.call_type? && (field_read?(node) || element_read?(node) ||
-                                                          ELEMENTS.include?(node.method_name))
-          node
+          loop do
+            node = node.send_node if node && BLOCKS.include?(node.type) && ELEMENTS.include?(node.send_node.method_name)
+            return node unless node&.call_type? && (field_read?(node) || element_read?(node) ||
+                                                    ELEMENTS.include?(node.method_name))
+
+            node = node.receiver
+          end
         end
 
         # Where a block parameter's value comes from when the block iterates

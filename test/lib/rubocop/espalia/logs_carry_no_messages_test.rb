@@ -614,6 +614,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag a message written through an element found by a block" do
+      source = %(def run(e)\n  ctx = { list: [+""] }\n  ctx[:list].find { |l| l.empty? } << e.message\n  Rails.logger.info(ctx[:list].join)\nend\n)
+      assert_equal 1, offenses_for(source).size
+      plain = %(def run(e)\n  lines = [+""]\n  lines.find { |l| l.empty? } << e.message\n  puts lines.join\nend\n)
+      assert_equal 1, offenses_for(plain).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
