@@ -58,6 +58,14 @@ class RenderWorkerPredeployTest < ActiveSupport::TestCase
     assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 30
   end
 
+  should "start no check once a wait has used up the time left" do
+    out, status = run_script(pending_checks: 1, limit: 1, poll: 5)
+
+    assert_not status.success?, out
+    assert_match(/still pending/, out)
+    assert_equal 1, File.readlines(@calls).size, "a second check could pass after the limit"
+  end
+
   should "stay under the platform's 30-minute pre-deploy cap by default" do
     assert_operator File.read(SCRIPT)[/WORKER_MIGRATION_WAIT_SECONDS:-(\d+)/, 1].to_i, :<, 30 * 60
   end
@@ -70,9 +78,9 @@ class RenderWorkerPredeployTest < ActiveSupport::TestCase
 
   private
 
-  def run_script(pending_checks:, limit: 60, stall: false)
+  def run_script(pending_checks:, limit: 60, stall: false, poll: 0)
     env = { "PATH" => "#{@dir}:#{ENV.fetch("PATH")}", "PENDING_CHECKS" => pending_checks.to_s,
-            "WORKER_MIGRATION_WAIT_SECONDS" => limit.to_s, "WORKER_MIGRATION_POLL_SECONDS" => "0",
+            "WORKER_MIGRATION_WAIT_SECONDS" => limit.to_s, "WORKER_MIGRATION_POLL_SECONDS" => poll.to_s,
             "STALL_CHECK" => (stall ? "1" : nil) }
     out, status = Open3.capture2e(env, SCRIPT, chdir: @dir)
     [ out, status ]

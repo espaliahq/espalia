@@ -23,6 +23,16 @@ check() {
   fi
 }
 
+give_up() {
+  if [ "$1" -eq 124 ] || [ "$1" -eq 137 ]; then
+    log "the check was still running after $((SECONDS - started))s; this release stays off and the previous one keeps running"
+  else
+    log "migrations still pending after $((SECONDS - started))s; this release stays off and the previous one keeps running"
+  fi
+  echo "$output" | tail -n 20
+  exit 1
+}
+
 started=$SECONDS
 while true; do
   left=$((limit - (SECONDS - started)))
@@ -34,18 +44,11 @@ while true; do
   fi
 
   waited=$((SECONDS - started))
-  if [ "$waited" -ge "$limit" ]; then
-    if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
-      log "the check was still running after ${waited}s; this release stays off and the previous one keeps running"
-    else
-      log "migrations still pending after ${waited}s; this release stays off and the previous one keeps running"
-    fi
-    echo "$output" | tail -n 20
-    exit 1
-  fi
+  [ "$waited" -ge "$limit" ] && give_up "$status"
 
   log "migrations pending, waiting for the web pre-deploy (${waited}s of ${limit}s)"
   echo "$output" | tail -n 3
   left=$((limit - waited))
   sleep "$((interval < left ? interval : left))"
+  [ $((SECONDS - started)) -ge "$limit" ] && give_up "$status"
 done
