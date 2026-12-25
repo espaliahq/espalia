@@ -35,7 +35,7 @@ class SoleAdminNotifierTest < ActiveSupport::TestCase
       Slack::Client.stub(:new, fake) do
         perform_enqueued_jobs do
           ActsAsTenant.with_tenant(@tenant) do
-            SoleAdminNotifier.with(tenant_id: @tenant.id, tenant_name: @tenant.name).deliver(@user)
+            SoleAdminNotifier.with(tenant_id: @tenant.id).deliver(@user)
           end
         end
       end
@@ -49,7 +49,7 @@ class SoleAdminNotifierTest < ActiveSupport::TestCase
   should "send no Slack message when the reader is demoted before it goes out" do
     fake = FakeSlack.new
     ActsAsTenant.with_tenant(@tenant) do
-      SoleAdminNotifier.with(tenant_id: @tenant.id, tenant_name: @tenant.name).deliver(@user)
+      SoleAdminNotifier.with(tenant_id: @tenant.id).deliver(@user)
       @other.update!(role: :admin)
       TenantUser.find_by!(user: @user).update!(role: :member)
     end
@@ -59,5 +59,23 @@ class SoleAdminNotifierTest < ActiveSupport::TestCase
     assert_performed_jobs 1, only: SlackDeliveryMethod
 
     assert_empty fake.posted
+  end
+
+  should "store only the organisation, and show the name it has when read" do
+    @user.update_notification_preference(:sole_admin, in_app: true, slack: false)
+    ActsAsTenant.with_tenant(@tenant) { SoleAdminNotifier.with(tenant_id: @tenant.id).deliver(@user) }
+    @tenant.update!(name: "Acme Labs")
+
+    notification = Noticed::Notification.where(recipient: @user).sole
+    assert_equal({ tenant_id: @tenant.id }, notification.event.params)
+    assert_equal "You're the only admin of Acme Labs", notification.inbox_title
+  end
+
+  should "name no organisation once it is gone" do
+    @user.update_notification_preference(:sole_admin, in_app: true, slack: false)
+    SoleAdminNotifier.with(tenant_id: SecureRandom.uuid).deliver(@user, enqueue_job: false)
+
+    assert_equal "You're the only admin of an organisation",
+                 Noticed::Notification.where(recipient: @user).sole.inbox_title
   end
 end

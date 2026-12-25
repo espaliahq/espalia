@@ -124,7 +124,7 @@ class NotificationsControllerTest < ActionDispatch::IntegrationTest
     setup do
       other = create(:tenant, name: "Elsewhere")
       ActsAsTenant.with_tenant(other) { create(:tenant_user, tenant: other, user: @user, role: :admin) }
-      SoleAdminNotifier.with(tenant_id: other.id, tenant_name: other.name).deliver(@user)
+      SoleAdminNotifier.with(tenant_id: other.id).deliver(@user)
       @notification = @user.notifications.reload.first
       sign_in @user
       post users_tenant_switch_path, params: { tenant_id: @tenant.id }
@@ -164,7 +164,7 @@ class NotificationsControllerTest < ActionDispatch::IntegrationTest
 
   context "a notification with a target" do
     should "show as a link with no extra label" do
-      SoleAdminNotifier.with(tenant_id: @tenant.id, tenant_name: @tenant.name).deliver(@user)
+      SoleAdminNotifier.with(tenant_id: @tenant.id).deliver(@user)
       notification = @user.notifications.reload.first
       sign_in @user
 
