@@ -214,7 +214,7 @@ jobs:
           # A queued group holds code that has not merged, possibly from a fork, so it never gets the token.
           if [ "$IS_MERGE_GROUP" = "true" ]; then
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Merge group — the Claude token is withheld from code that has not merged. The CLI parity test runs on main after the merge."
+            echo "::notice::Merge group — the Claude token is withheld from code that has not merged. The CLI parity test runs on main after the merge, if the queue's merge starts the push run there (to confirm on the first queue run)."
             exit 0
           fi
           if [ "$HAS_TOKEN" != "true" ]; then
