@@ -1,0 +1,105 @@
+name: PR guards
+
+# Checks a pull request must pass before it merges, run on the PR and again in a merge
+# queue group:
+# - code-version: a projection CODE_VERSION the PR changes ends above the one it merges into.
+# - do-not-merge: a PR whose body says "do not merge" fails. It re-runs when the body is edited.
+# Both fail on anything they cannot read.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  merge_group:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-guards-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code-version:
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          fetch-depth: 0
+
+      - name: Find the PR's own commits and what they merge into
+        id: range
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            git fetch --quiet origin main
+            base=$(git rev-parse FETCH_HEAD)
+            git rev-list --no-merges "$base..$HEAD_SHA" > "$RUNNER_TEMP/commits"
+          else
+            # The queue's branch names the PR it adds; GitHub doesn't document the format, so anything else fails.
+            number=$(sed -n 's|^refs/heads/gh-readonly-queue/[^/].*/pr-\([0-9][0-9]*\)-[0-9a-f]\{40\}$|\1|p' <<< "$HEAD_REF")
+            if [ -z "$number" ]; then
+              echo "::error::Could not read the PR number from the merge group's branch, $HEAD_REF."
+              exit 1
+            fi
+            # Comparing with the group's parent holds only when the queue adds each PR as one commit.
+            method=$(gh api "repos/$REPO/rules/branches/${BASE_REF#refs/heads/}" \
+              --jq '[.[] | select(.type == "merge_queue") | .parameters.merge_method][0] // ""')
+            if [ "$method" != "MERGE" ] && [ "$method" != "SQUASH" ]; then
+              echo "::error::The merge queue's merge method is '$method'. This check needs MERGE or SQUASH, which add each PR as one commit."
+              exit 1
+            fi
+            count=$(gh api "repos/$REPO/pulls/$number" --jq '.commits')
+            if [ "$count" -ge 250 ]; then
+              echo "::error::PR #$number has $count commits; GitHub lists at most 250."
+              exit 1
+            fi
+            git fetch --quiet origin "refs/pull/$number/head"
+            gh api "repos/$REPO/pulls/$number/commits?per_page=250" --jq '.[] | select(.parents | length == 1) | .sha' > "$RUNNER_TEMP/commits"
+            base=$(git rev-parse "$HEAD_SHA^1")
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+      - name: Compare each changed CODE_VERSION with the one it merges into
+        env:
+          BASE: ${{ steps.range.outputs.base }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: xargs -r -a "$RUNNER_TEMP/commits" bin/check-code-versions "$BASE" "$HEAD_SHA"
+
+  do-not-merge:
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
+
+    steps:
+      - name: Fail a PR whose body says DO NOT MERGE
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          number="$PR_NUMBER"
+          if [ "$EVENT" = "merge_group" ]; then
+            # The queue's branch names the PR it adds; GitHub doesn't document the format, so anything else fails.
+            number=$(sed -n 's|^refs/heads/gh-readonly-queue/[^/].*/pr-\([0-9][0-9]*\)-[0-9a-f]\{40\}$|\1|p' <<< "$HEAD_REF")
+          fi
+          if [ -z "$number" ]; then
+            echo "::error::Could not tell which PR this run is for."
+            exit 1
+          fi
+          # The live body, not the event's copy, so a queued PR edited since it joined is read as it is now.
+          gh api "repos/$REPO/pulls/$number" --jq '.body // ""' > "$RUNNER_TEMP/body"
+          if grep -qi 'do not merge' "$RUNNER_TEMP/body"; then
+            echo "::error::PR #$number's description says DO NOT MERGE. Take it out of the description when the PR is ready."
+            exit 1
+          fi

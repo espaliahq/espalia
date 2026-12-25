@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Usage: bin/check-code-versions BASE HEAD COMMIT...
+#
+# For every projection whose CODE_VERSION line one of COMMITs changes, the value at HEAD must
+# be above the value at BASE. COMMITs are the PR's own; comparing values, not diffs, catches
+# two PRs that both take 4 to 5, where the second one's merge leaves the line untouched.
+set -euo pipefail
+
+base=$(git rev-parse --verify "$1^{commit}")
+head=$(git rev-parse --verify "$2^{commit}")
+shift 2
+
+version_at() { git show "$1:$2" | sed -n 's/^[[:space:]]*CODE_VERSION = \([0-9][0-9]*\)[[:space:]]*$/\1/p' | head -n 1; }
+
+files=()
+for commit in "$@"; do
+  [ "$(git rev-list --parents -n 1 "$commit" | wc -w)" -eq 2 ] || continue
+  while IFS= read -r file; do files+=("$file"); done \
+    < <(git diff --name-only -G '^[[:space:]]*CODE_VERSION = ' "$commit^" "$commit" -- app/contexts)
+done
+
+status=0
+for file in $(printf '%s\n' "${files[@]}" | sort -u); do
+  git cat-file -e "$base:$file" 2> /dev/null || continue
+  git cat-file -e "$head:$file" 2> /dev/null || continue
+  was=$(version_at "$base" "$file")
+  now=$(version_at "$head" "$file")
+  if [ -z "$was" ] || [ -z "$now" ]; then
+    echo "::error file=$file::Could not read CODE_VERSION in $file."
+    status=1
+  elif [ "$now" -le "$was" ]; then
+    echo "::error file=$file::$file changes CODE_VERSION, but it is $now here and $was on the branch it merges into. Take the next number above $was."
+    status=1
+  else
+    echo "$file: CODE_VERSION $was -> $now"
+  fi
+done
+exit "$status"
