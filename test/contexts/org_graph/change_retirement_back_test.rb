@@ -10,6 +10,7 @@ require_relative "../../support/stranded_membership"
 class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
   include RebuildLock
   include StrandedMembership
+  include OlderOrgGraphStreams
 
   setup do
     @tenant = create(:tenant)
@@ -735,7 +736,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       mark_left(@ada, on: @retired_on + 1)
       as_tenant do
         marking.mark_returned(@ada.id, effective_on: @today)
-        @people.leave(@ada.id, provider: "espalia", effective_on: (@start + 1).iso8601)
+        append_leaving_only_older_streams_hold(@ada.id, effective_on: (@start + 1).iso8601)
         @people.return_to_work(@ada.id, provider: "espalia", effective_on: @today.iso8601)
       end
       assert_equal @start + 1, as_tenant { OrgGraph::Repository.new.load_person(@ada.id) }.left_on
@@ -919,7 +920,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       as_tenant do
         @people.leave(@ada.id, provider: "espalia", effective_on: @retired_on)
         @people.return_to_work(@ada.id, provider: "espalia", effective_on: @retired_on + 2)
-        @people.leave(@ada.id, provider: "espalia", effective_on: @retired_on - 2)
+        append_leaving_only_older_streams_hold(@ada.id, effective_on: @retired_on - 2)
         @people.return_to_work(@ada.id, provider: "espalia", effective_on: @retired_on + 1)
       end
 

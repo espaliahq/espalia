@@ -137,9 +137,34 @@ class OrgGraph::PersonAggregate
   # @param provider [String] one of {PROVIDERS}
   # @param effective_on [Date, String] their leaving date
   # @param marker [Hash] who marked them as left in Espalia: :marked_by_id, or :marked_by_user_id for an account with no person
-  # @raise [RuntimeError] unless the person has been recorded
+  # @raise [RuntimeError] unless the person has been recorded, or for a date
+  #   before {#refuse_early_leaving!} allows
   def leave(provider:, effective_on:, **marker)
-    move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:, **marker)
+    refuse_early_leaving!(normalize_date(effective_on, :effective_on).to_date)
+    write_leaving(provider:, effective_on:, **marker)
+  end
+
+  # A leaving takes effect the next day, so one dated the day before a return
+  # replaces it. A sync's return can fall on its own leaving's day, when that
+  # leaving is the later floor. Checked strictest first, so the date a refusal
+  # names is one the next check accepts.
+  #
+  # @param left_on [Date]
+  # @raise [RuntimeError] naming the earliest leaving date, for one before it
+  def refuse_early_leaving!(left_on)
+    if withdrawn_from && left_on < withdrawn_from
+      raise "They left on #{withdrawn_from.iso8601} before the return this leaving replaced, the earliest leaving date"
+    end
+    return unless returned_on
+
+    if return_followed && return_followed >= returned_on - 1
+      return unless left_on < return_followed
+
+      raise "They left on #{return_followed.iso8601} before returning on #{returned_on.iso8601}, the earliest leaving date"
+    end
+    return unless left_on + 1 < returned_on
+
+    raise "They returned on #{returned_on.iso8601}, so the earliest leaving date is #{(returned_on - 1).iso8601}"
   end
 
   # Marks a leaving in Espalia. For someone already left it writes the new
@@ -150,7 +175,7 @@ class OrgGraph::PersonAggregate
   # @param marker [Hash] who marked them as left, as for {#leave}
   # @raise [RuntimeError] unless the person has been recorded
   def mark_leaving(provider:, effective_on:, **marker)
-    return leave(provider:, effective_on:, **marker) unless left?
+    return write_leaving(provider:, effective_on:, **marker) unless left?
 
     correct_leaving_date(effective_on, provider, **marker)
   end
@@ -801,6 +826,10 @@ class OrgGraph::PersonAggregate
   end
 
   def marked(marked_by_id: nil, marked_by_user_id: nil) = { marked_by_id:, marked_by_user_id: }.compact
+
+  def write_leaving(provider:, effective_on:, **marker)
+    move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:, **marker)
+  end
 
   def write_return(replacing, provider:, effective_on:, **marker)
     replaced = @return_id

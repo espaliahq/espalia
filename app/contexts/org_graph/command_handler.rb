@@ -641,30 +641,12 @@ class OrgGraph::CommandHandler
     if person.leaves_after_start? && person.started_on && left_on < person.started_on
       raise "They started on #{person.started_on.iso8601}, the earliest leaving date"
     end
-    # Checked strictest first, so the date a refusal names is one the next check accepts.
-    if person.withdrawn_from && left_on < person.withdrawn_from
-      raise "They left on #{person.withdrawn_from.iso8601} before the return this leaving replaced, the earliest leaving date"
-    end
-    ensure_after_return!(person, left_on) if person.returned_on
+    person.refuse_early_leaving!(left_on)
 
     forgotten_through = TenantRetentionSetting.forget_left_on_or_before(ActsAsTenant.current_tenant, OrgGraph::Forgetting.run_on(ActsAsTenant.current_tenant))
     return unless forgotten_through && left_on <= forgotten_through
 
     raise "A leaving that early would be forgotten at once; the earliest leaving date is #{(forgotten_through + 1).iso8601}"
-  end
-
-  # A leaving takes effect the next day, so one dated the day before a return
-  # replaces it. A sync's return can fall on its own leaving's day, when that
-  # leaving is the later floor.
-  def ensure_after_return!(person, left_on)
-    if person.return_followed && person.return_followed >= person.returned_on - 1
-      return unless left_on < person.return_followed
-
-      raise "They left on #{person.return_followed.iso8601} before returning on #{person.returned_on.iso8601}, the earliest leaving date"
-    end
-    return unless left_on + 1 < person.returned_on
-
-    raise "They returned on #{person.returned_on.iso8601}, so the earliest leaving date is #{(person.returned_on - 1).iso8601}"
   end
 
   def today = ActsAsTenant.current_tenant.today
