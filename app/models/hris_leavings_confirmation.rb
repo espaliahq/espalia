@@ -99,7 +99,9 @@ class HrisLeavingsConfirmation < ApplicationRecord
   end
 
   # The pending confirmation, if it answers the hold a run reads ({#answers_run?}).
-  # Any other pending one is settled by {.void_pending!}, keeping what the run read.
+  # Any other pending one is settled by {.void_pending!}, keeping what the run read,
+  # unless the run is stale: one the settings it began with no longer drive
+  # ({Tenant#hris_syncs_as?}) takes nothing and voids nothing.
   # It locks the row it reads, so call it inside the transaction that records
   # the run's attempt: a confirmation can't be voided between the two.
   #
@@ -108,10 +110,13 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @param counts [Hash{String => Integer}] the run's {HrisSyncIssue::HELD_COUNTS}
   # @param people_digest [String]
   # @param connection_digest [String] the account the run read, as {Tenant#hris_connection_digest}
+  # @param syncing_as [Tenant, nil] the tenant as the run read it when it began
   # @return [HrisLeavingsConfirmation, nil]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
-  def self.take_for(hold_id:, provider:, counts:, people_digest:, connection_digest:)
+  def self.take_for(hold_id:, provider:, counts:, people_digest:, connection_digest:, syncing_as: nil)
     pending = self.pending.where(tenant: Tenant.current!).lock.first or return
+    # A plain read: a save locks the tenant before it voids this row, so a tenant lock here could deadlock.
+    return if syncing_as && !Tenant.find(Tenant.current!.id).hris_syncs_as?(syncing_as)
     return pending if pending.answers_run?(hold_id:, provider:, counts:, people_digest:, connection_digest:)
 
     void_pending!(counts: held_counts(counts))

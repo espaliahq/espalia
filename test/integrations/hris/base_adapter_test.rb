@@ -432,6 +432,23 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     end
   end
 
+  should "take nothing and void nothing in a run that began under an account since replaced" do
+    ActsAsTenant.with_tenant(@tenant) do
+      10.times { |i| create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-#{i}", status: "active") }
+    end
+    stale = AbsenceOnlyAdapter.new(@tenant)
+    @tenant.update_hris!(api_token: "another-token")
+    next_sync
+    absent(%w[syn-0 syn-1 syn-2 syn-3])
+    confirmation, = ActsAsTenant.with_tenant(@tenant) { HrisLeavingsConfirmation.confirm!(held_issue, user_id: create(:user).id) }
+
+    @adapter = stale
+    assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3])
+
+    assert confirmation.reload.pending?
+    assert_empty confirmation.attempts
+  end
+
   context "a confirmed hold" do
     setup do
       ActsAsTenant.with_tenant(@tenant) do

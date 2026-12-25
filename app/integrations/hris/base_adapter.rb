@@ -270,7 +270,8 @@ class Hris::BaseAdapter
   def let_confirmed_leavings_through?(counts, people_digest, missing:, inactive:)
     confirmation = HrisLeavingsConfirmation.transaction do
       taken = HrisLeavingsConfirmation.take_for(hold_id: HrisSyncIssue.leavings_held&.id, provider: provider_name, counts:,
-                                                people_digest:, connection_digest: tenant.hris_connection_digest(account_of: @began_as))
+                                                people_digest:, connection_digest: tenant.hris_connection_digest(account_of: @began_as),
+                                                syncing_as: @began_as)
       next unless taken && org_graph_writable?
 
       taken if taken.record_attempt!(correlation_id: sync_correlation_id)
