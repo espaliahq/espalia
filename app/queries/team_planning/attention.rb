@@ -152,7 +152,8 @@ class TeamPlanning::Attention
   # @param budget [TeamPlanning::Budget::Report, nil] the scenario's budget, read as the viewer; nil for the
   #   root, which has no period, and for a scenario with no budget lines, which has no budget to check
   # @param structures [TeamPlanning::PlannedStructures, nil] the unit types in force at each unit, and where each may sit; nil checks no fit
-  def initialize(map, changes, left_ids: [], closed_units: {}, unclassified: [], priced: [], budget: nil, structures: nil, today: Date.current)
+  # @param today [Date, nil] the day a target start must be before to be late; the current tenant's today when nil
+  def initialize(map, changes, left_ids: [], closed_units: {}, unclassified: [], priced: [], budget: nil, structures: nil, today: nil)
     @map = map
     @structures = structures
     @today = today
@@ -174,6 +175,8 @@ class TeamPlanning::Attention
   def call = CHECKS.flat_map { |check| send(check).sort_by { [ it.subject_id, it.reason ] }.map { it.with(check:) } }
 
   private
+
+  def today = @today ||= Tenant.today
 
   # A position's own unit is the position's item, not each occupant's.
   def placements
@@ -206,7 +209,7 @@ class TeamPlanning::Attention
   # ([#458](https://github.com/espaliahq/espalia/issues/458)).
   def late_hires
     TeamPlanning::SeatStart.openings(@map).group_by(&:first).filter_map do |position, parts|
-      late = parts.sum(0r) { |_, open, start| start.basis == "target" && start.planned < @today ? open : 0r }
+      late = parts.sum(0r) { |_, open, start| start.basis == "target" && start.planned < today ? open : 0r }
       next unless late.positive?
 
       item(position.id, POSITION, "Its target start, #{position.target_start.strftime('%-d %b %Y')}, has passed with #{fte(late)} FTE still open")
