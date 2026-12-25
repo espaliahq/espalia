@@ -738,6 +738,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "give a hash's messages to the pair, not the index, in each_with_index" do
+      build = %(  failures = {}\n  items.each { |i| work(i) rescue (failures[i.id] = $!.message) }\n)
+      assert_equal 1, offenses_for(%(def run(items)\n#{build}  failures.each_with_index { |pair, i| Rails.logger.warn("\#{pair}") }\nend\n)).size
+      assert_empty offenses_for(%(def run(items)\n#{build}  failures.each_with_index { |pair, i| Rails.logger.warn("n=\#{i}") }\nend\n))
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

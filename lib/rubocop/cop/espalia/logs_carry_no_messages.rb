@@ -78,6 +78,9 @@ module RuboCop
         ITERATES = %i[each each_with_index each_with_object reverse_each each_entry map collect map! collect! flat_map filter_map
                       select filter find_all reject find detect each_slice sort_by min_by max_by sum].freeze
         # What these answer about a value never includes what it says.
+        # Calls whose block, over a hash, takes each key and value.
+        PAIRS = %i[each each_pair map collect flat_map filter_map select filter find_all reject find detect sort_by min_by
+                   max_by sum].freeze
         WRITES_WHOLE = %i[to_s to_str to_json as_json to_h to_hash to_a to_yaml values join inspect merge except slice
                           compact values_at transform_values select filter reject to_param to_query dup].freeze
         SHAPE = %i[class size length count empty? any? none? nil? present? blank?].freeze
@@ -697,7 +700,8 @@ module RuboCop
 
           carries = held(call.receiver, carried_at(block), named: false)
           names = params(block)
-          pairs = names.size > 1 && (key = variable(call.receiver)) && hash_followed?(call.receiver, key)
+          pairs = names.size > 1 && PAIRS.include?(call.method_name) && (key = variable(call.receiver)) &&
+                  hash_followed?(call.receiver, key)
           name = pairs ? names[1] : names.first
           return unless carries && name
 
