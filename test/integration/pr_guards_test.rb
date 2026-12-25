@@ -1,0 +1,205 @@
+# frozen_string_literal: true
+
+require "open3"
+require "test_helper"
+
+# Runs the PR guards' own scripts: bin/check-code-versions against a scratch git repository, and
+# the DO NOT MERGE step with a stub `gh`.
+class PrGuardsTest < ActiveSupport::TestCase
+  SCRIPT = Rails.root.join("bin/check-code-versions").to_s
+  PROJECTION = "app/contexts/x/projections/thing.rb"
+  QUEUE_REF = "refs/heads/gh-readonly-queue/main/pr-42-#{'a' * 40}".freeze
+
+  def jobs = YAML.load_file(Rails.root.join(".github/workflows/pr-guards.yml")).fetch("jobs")
+
+  def git(*args) = Open3.capture2e("git", *args, chdir: @repo).then { |out, status| status.success? ? out.strip : flunk(out) }
+
+  def commit(message, files)
+    files.each do |path, version|
+      FileUtils.mkdir_p(File.dirname("#{@repo}/#{path}"))
+      File.write("#{@repo}/#{path}", "class Thing\n  CODE_VERSION = #{version}\nend\n")
+    end
+    git("add", "-A")
+    git("commit", "-q", "-m", message)
+    git("rev-parse", "HEAD")
+  end
+
+  def check(base, head, *commits)
+    Open3.capture2e(SCRIPT, base, head, *commits, chdir: @repo)
+  end
+
+  setup do
+    @repo = Dir.mktmpdir
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "ci@example.com")
+    git("config", "user.name", "CI")
+    @root = commit("start", PROJECTION => 4, "app/contexts/x/projections/other.rb" => 1)
+  end
+
+  teardown { FileUtils.remove_entry(@repo) }
+
+  context "bin/check-code-versions" do
+    should "pass a CODE_VERSION the PR takes above main's" do
+      bump = commit("bump", PROJECTION => 5)
+
+      log, status = check(@root, bump, bump)
+      assert status.success?, log
+      assert_includes log, "CODE_VERSION 4 -> 5"
+    end
+
+    should "fail a PR that takes the same number main took after it branched" do
+      bump = commit("bump", PROJECTION => 5)
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's bump", PROJECTION => 5)
+
+      log, status = check(main, bump, bump)
+      assert_not status.success?
+      assert_includes log, "it is 5 here and 5 on the branch it merges into"
+    end
+
+    should "fail a CODE_VERSION the PR lowers" do
+      bump = commit("lower", PROJECTION => 3)
+
+      assert_not check(@root, bump, bump).last.success?
+    end
+
+    should "ignore a CODE_VERSION only the branch it merges into changed" do
+      git("checkout", "-q", "-b", "other")
+      unrelated = commit("unrelated", "app/contexts/x/projections/other.rb" => 1, "README" => 0)
+      git("checkout", "-q", "main")
+      main = commit("main's bump", PROJECTION => 5)
+
+      log, status = check(main, unrelated, unrelated)
+      assert status.success?, log
+    end
+
+    should "pass a new projection, which has nothing to compare with" do
+      added = commit("new", "app/contexts/x/projections/new.rb" => 1)
+
+      log, status = check(@root, added, added)
+      assert status.success?, log
+    end
+
+    should "skip the PR's merge commits" do
+      git("checkout", "-q", "-b", "other")
+      theirs = commit("theirs", PROJECTION => 5)
+      git("checkout", "-q", "main")
+      git("merge", "-q", "--no-ff", "-m", "merge", theirs)
+      merge = git("rev-parse", "HEAD")
+
+      log, status = check(theirs, merge, merge)
+      assert status.success?, log
+    end
+
+    should "list every commit of a long PR in a group" do
+      assert_includes jobs.dig("code-version", "steps")[1]["run"], 'gh api --paginate "repos/$REPO/pulls/$number/commits?per_page=100"'
+    end
+
+    should "fail on a revision it cannot read" do
+      assert_not check("0" * 40, @root, @root).last.success?
+    end
+  end
+
+  context "the code-version job" do
+    should "check out the head with full history, to compare across commits" do
+      checkout = jobs.dig("code-version", "steps").first
+
+      assert_equal 0, checkout.dig("with", "fetch-depth")
+      assert_equal "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}", checkout.dig("with", "ref")
+    end
+
+    should "fail a merge group whose branch names no PR, before reading anything" do
+      log, status = run_step(jobs.dig("code-version", "steps")[1], { "EVENT" => "merge_group", "HEAD_REF" => "refs/heads/elsewhere" })
+
+      assert_not status.success?
+      assert_includes log, "Could not read the PR number"
+    end
+
+    should "fail a merge group the queue adds as more than one commit" do
+      [ "REBASE", "" ].each do |method|
+        log, status = run_step(jobs.dig("code-version", "steps")[1], { "EVENT" => "merge_group", "HEAD_REF" => QUEUE_REF, "BASE_REF" => "refs/heads/main" },
+                               gh: method.empty? ? "[]" : [ { type: "merge_queue", parameters: { merge_method: method } } ].to_json)
+
+        assert_not status.success?, method
+        assert_includes log, "This check needs MERGE or SQUASH", method
+      end
+    end
+  end
+
+  context "the do-not-merge job" do
+    should "fail a PR whose title or body says do not merge, in any case" do
+      [ "[DO NOT MERGE] Spike\nNotes.", "Spike\nDo not merge until #12 lands" ].each do |text|
+        log, status = do_not_merge(text)
+
+        assert_not status.success?, text
+        assert_includes log, "PR #7's title or description says DO NOT MERGE"
+      end
+    end
+
+    should "ask GitHub for the title and the body" do
+      assert_includes jobs.dig("do-not-merge", "steps").first["run"], %q(--jq '.title + "\n" + (.body // "")')
+    end
+
+    should "ignore the phrase inside a bot's summary of the PR" do
+      text = "Guard\nReady.\n<!-- This is an auto-generated comment: release notes by coderabbit.ai -->\n" \
+             "A PR saying DO NOT MERGE now fails.\n<!-- end of auto-generated comment: release notes by coderabbit.ai -->\n" \
+             "<!-- codesmith:footer -->\ndo not merge\n<!-- /codesmith:footer -->\n"
+      log, status = do_not_merge(text)
+
+      assert status.success?, log
+      assert_not do_not_merge("#{text}DO NOT MERGE\n").last.success?, "the author's own words after the summary still count"
+    end
+
+    should "keep the author's words around a bot's marker that never closes or shares their line" do
+      [
+        "Guard\n<!-- This is an auto-generated comment: release notes by coderabbit.ai -->\nsummary\nDO NOT MERGE until #12 lands\n",
+        "Guard\n<!-- codesmith:footer -->\nfooter\n<!-- /codesmith:footer --> DO NOT MERGE\n",
+        "Guard\nDO NOT MERGE <!-- codesmith:footer -->\nfooter\n<!-- /codesmith:footer -->\n",
+        "Guard\n<!-- This is an auto-generated comment: x -->\nDO NOT MERGE\n<!-- end of auto-generated comment: x -->\n"
+      ].each do |text|
+        assert_not do_not_merge(text).last.success?, text
+      end
+    end
+
+    should "pass a PR whose body doesn't" do
+      log, status = do_not_merge("Ready to merge.")
+
+      assert status.success?, log
+    end
+
+    should "read the PR a merge group adds from the queue's branch" do
+      log, status = do_not_merge("DO NOT MERGE", { "EVENT" => "merge_group", "HEAD_REF" => QUEUE_REF })
+
+      assert_not status.success?
+      assert_includes log, "PR #42's title or description"
+    end
+
+    should "fail when it cannot read the PR" do
+      assert_not do_not_merge(nil).last.success?
+      assert_not do_not_merge("Ready.", { "EVENT" => "merge_group", "HEAD_REF" => "refs/heads/elsewhere" }).last.success?
+    end
+
+    should "run again when the body is edited" do
+      on = YAML.load_file(Rails.root.join(".github/workflows/pr-guards.yml")).then { |doc| doc.fetch(true) { doc.fetch("on") } }
+
+      assert_includes on.dig("pull_request", "types"), "edited"
+      assert_includes on.keys, "merge_group"
+    end
+  end
+
+  # `gh` answers with the text the step's jq would build, title then body; nil makes `gh` fail.
+  def do_not_merge(text, env = {})
+    run_step(jobs.dig("do-not-merge", "steps").first, { "EVENT" => "pull_request", "PR_NUMBER" => "7" }.merge(env), gh: text)
+  end
+
+  # Runs a workflow step's script under bash as GitHub does, with `gh` printing `gh` (or failing on nil).
+  def run_step(step, env, gh: nil)
+    Dir.mktmpdir do |dir|
+      File.write("#{dir}/answer", gh.to_s)
+      File.write("#{dir}/gh", gh.nil? ? "#!/bin/sh\nexit 1\n" : "#!/bin/sh\ncat '#{dir}/answer'\n")
+      File.chmod(0o755, "#{dir}/gh")
+      env = { "PATH" => "#{dir}:#{ENV.fetch('PATH')}", "RUNNER_TEMP" => dir, "GITHUB_OUTPUT" => "#{dir}/output", "REPO" => "example/repo" }.merge(env)
+      Open3.capture2e(env, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"], chdir: @repo)
+    end
+  end
+end
