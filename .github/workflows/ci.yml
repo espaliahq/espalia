@@ -448,11 +448,11 @@ jobs:
         if: steps.commits.outputs.trusted == 'true'
         run: |
           # This job's GITHUB_TOKEN events may start no merge_group run, which would strand the PR in the queue.
-          if ! rules=$(gh api --paginate "repos/$REPO/rules/branches/main?per_page=100" --jq '.[] | select(.type == "merge_queue") | .type' | wc -l); then
+          if ! rules=$(gh api --paginate "repos/$REPO/rules/branches/main?per_page=100" --jq '.[] | select(.type == "merge_queue") | .type'); then
             echo "::notice::Approved PR #$PR_NUMBER and left it for a person to merge: could not read main's rules to see whether it merges through a queue."
             exit 0
           fi
-          if [ "$rules" -gt 0 ]; then
+          if [ -n "$rules" ]; then
             echo "::notice::Approved PR #$PR_NUMBER. Main merges through a queue, so a person adds it to the queue."
             exit 0
           fi
@@ -483,18 +483,23 @@ jobs:
             fi
             if gh pr merge "$PR_NUMBER" --repo "$REPO" --squash --delete-branch --match-head-commit "$HEAD_SHA"; then
               # Under a queue the rules didn't show, gh pr merge only queues the PR, and main doesn't have the bump yet.
-              # A read that keeps failing counts as merged: no queue was found, so a direct merge is the likely outcome.
-              state=UNKNOWN
+              state=""
               for read in 1 2 3; do
-                state=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json state --jq .state) && [ "$state" = "MERGED" ] && break
+                if seen=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json state --jq .state); then
+                  state=$seen
+                  [ "$state" = "MERGED" ] && break
+                fi
                 sleep 5
               done
-              if [ "$state" = "MERGED" ] || [ -z "$state" ] || [ "$state" = "UNKNOWN" ]; then
-                echo "merged=true" >> "$GITHUB_OUTPUT"
-                echo "Merged on attempt $attempt"
-              else
-                echo "::notice::PR #$PR_NUMBER was accepted but reads as $state, so it is likely queued. The parity run waits for its merge into main."
-              fi
+              case "$state" in
+                MERGED)
+                  echo "merged=true" >> "$GITHUB_OUTPUT"
+                  echo "Merged on attempt $attempt" ;;
+                "")
+                  echo "::warning::PR #$PR_NUMBER was accepted, but its state could not be read. If it merged, start the CI run on main by hand: it is the bump's parity run." ;;
+                *)
+                  echo "::notice::PR #$PR_NUMBER was accepted but reads as $state, so it is likely queued. The parity run waits for its merge into main." ;;
+              esac
               exit 0
             fi
             echo "Merge not ready (attempt $attempt); sleeping 10s…"

@@ -82,8 +82,8 @@ class CiWorkflowTest < ActiveSupport::TestCase
       steps = ci_jobs.dig(AUTO_MERGE_JOB, "steps")
       merge = steps.find { |step| step["id"] == "merge" }
       assert merge, "the merge step must carry id: merge for the dispatch guard to read"
-      assert_match(/if gh pr merge .*; then\n(.*\n)*?\s*if \[ "\$state" = "MERGED" \] \|\| \[ -z "\$state" \] \|\| \[ "\$state" = "UNKNOWN" \]; then\n\s*echo "merged=true"/,
-        merge["run"], "merged=true must be written on the success branch, and only unless the PR reads as queued")
+      assert_match(/if gh pr merge .*; then\n(.*\n)*?\s*MERGED\)\n\s*echo "merged=true"/,
+        merge["run"], "merged=true must be written on the success branch, and only once the PR reads as merged")
       assert_includes merge["run"], '[ "$state" = "MERGED" ] && echo "merged=true"',
         "a merge that landed but exited non-zero is still owed its parity run"
       assert_match(/if \[ "\$state" = "MERGED" \]; then\n(.*\n)*?\s*echo "merged=true"/, merge["run"],
@@ -135,13 +135,20 @@ class CiWorkflowTest < ActiveSupport::TestCase
       assert_includes log, "likely queued"
     end
 
-    should "owe the parity run once the PR reads as merged, or can't be read after the merge" do
-      [ "MERGED", nil ].each do |state|
-        outputs, log, status = run_auto_merge_step("merge", "--json state,headRefOid" => "OPEN abc", "--json state " => state)
+    should "owe the parity run once the PR reads as merged" do
+      outputs, log, status = run_auto_merge_step("merge", "--json state,headRefOid" => "OPEN abc", "--json state " => "MERGED")
 
-        assert status.success?, log
-        assert_includes outputs, "merged=true", state.inspect
-      end
+      assert status.success?, log
+      assert_includes outputs, "merged=true"
+    end
+
+    should "warn, and owe no parity run, when the PR's state can't be read after the merge" do
+      outputs, log, status = run_auto_merge_step("merge", "--json state,headRefOid" => "OPEN abc", "--json state " => nil)
+
+      assert status.success?, log
+      assert_not_includes outputs, "merged=true"
+      assert_includes log, "::warning::"
+      assert_includes log, "start the CI run on main by hand"
     end
 
     should "read every page of main's rules" do
