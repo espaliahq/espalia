@@ -396,13 +396,46 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
     end
 
     should "accept an id logged off a record a message was written to" do
-      source = %(def run\n  run.update(last_error: e.message)\n  Rails.logger.warn("sync failed run=\#{run.id}")\nend\n)
-      assert_empty offenses_for(source)
+      [ %(def run\n  run.update(last_error: e.message)\n  Rails.logger.warn("sync failed run=\#{run.id}")\nend\n),
+        %(def run\n  run.update!(last_error: e.message)\n  Rails.logger.warn("sync failed run=\#{run.id}")\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
     end
 
     should "read a value mapped through a block" do
       assert_empty offenses_for(%(def run\n  names = items.map { |i| i.name }\n  puts names.size\nend\n))
       assert_equal 1, offenses_for(%(def run(failures)\n  lines = failures.map { |f| f.message }\n  puts lines\nend\n)).size
+    end
+
+    should "flag a name like an exception read off a collection or field the cop cannot clear" do
+      [ %(def run\n  failures = []\n  items.each { |i| failures << i.error }\n  failures.each { |e| Rails.logger.warn(e) }\nend\n),
+        %(def run\n  ctx = { error: result.error }\n  error = ctx[:error]\n  Rails.logger.warn(error)\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  error = ctx[:missing]\n  Rails.logger.warn(error)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a message written to a literal hash after an earlier write to it" do
+      [ %(def run\n  payload = {}\n  payload[:status] = "failed"\n  payload[:error] = e.message\n  Rails.logger.warn(payload[:error])\nend\n),
+        %(def run\n  payload = {}\n  payload[:status] = "failed"\n  payload[:error] = e.message\n  Rails.logger.warn(payload.to_json)\nend\n),
+        %(def run\n  payload = {}\n  payload.merge!(status: "failed")\n  payload.store(:error, e.message)\n  Rails.logger.warn(payload[:error])\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "accept a safe field after later writes the cop follows" do
+      source = %(def run\n  payload = {}\n  payload[:status] = "failed"\n  payload[:error] = e.message\n  Rails.logger.warn(payload[:status])\nend\n)
+      assert_empty offenses_for(source)
+    end
+
+    should "flag a field of a literal hash changed where the cop cannot follow" do
+      [ %(def run\n  ctx = { tenant: t.id, error: e.message }\n  ctx[:tenant] ||= e.message\n  Rails.logger.info(ctx[:tenant])\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  ctx[:tenant] += e.message\n  Rails.logger.info(ctx[:tenant])\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  ctx.deep_merge!(tenant: e.message)\n  Rails.logger.info(ctx[:tenant])\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  other = ctx\n  other[:tenant] = e.message\n  error = ctx[:tenant]\n  Rails.logger.info(error)\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  fill(ctx)\n  error = ctx[:tenant]\n  Rails.logger.info(error)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
     end
 
     should "keep a carried value inside the block or task it was set in" do

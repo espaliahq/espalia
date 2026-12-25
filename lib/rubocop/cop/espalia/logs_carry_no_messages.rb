@@ -96,7 +96,7 @@ module RuboCop
 
         # @return [void]
         def on_new_investigation
-          @events = @declarations = nil
+          @events = @declarations = @hash_keys = nil
           super
         end
 
@@ -192,7 +192,7 @@ module RuboCop
           return unless node.call_type? && node.receiver
 
           fields = carried[[ :fields, *variable(node.receiver) ]] if field_read?(node)
-          return fields.fetch(node.first_argument.value, :none) if fields.is_a?(Hash)
+          return fields[node.first_argument.value] if fields.is_a?(Hash)
 
           inside = held(node.receiver, carried, named: false)
           if KEEPS.include?(node.method_name) || field_read?(node) then inside
@@ -284,8 +284,7 @@ module RuboCop
         def add(carried, event)
           key = event[:key]
           named = (:exception if exception_named?(key))
-          prior = carried[key] || named
-          carried[key] = [ prior, event[:kind] || named ].compact.max_by { CARRIES[it] }
+          carried[key] = join(carried[key] || named, event[:kind] || named)
           fields = [ :fields, *key ]
           added = event[:fields] || :unknown
           carried[fields] = carried.key?(fields) ? merged(carried[fields], added) : added
@@ -294,7 +293,15 @@ module RuboCop
         def merged(one, other)
           return :unknown unless one.is_a?(Hash) && other.is_a?(Hash)
 
-          (one.keys | other.keys).to_h { [ it, [ one.fetch(it, :none), other.fetch(it, :none) ].max_by { CARRIES[it] } ] }
+          (one.keys | other.keys).to_h { [ it, join(one[it], other[it]) ] }
+        end
+
+        # What a value holds when it may hold either: the stronger, except
+        # that safe and unknown make unknown.
+        def join(one, other)
+          both = [ one, other ]
+          strongest = both.compact.max_by { CARRIES[it] }
+          strongest == :none && both.include?(nil) ? nil : strongest
         end
 
         def always?(node, around)
@@ -348,8 +355,12 @@ module RuboCop
             spread(node, events)
           when :or_asgn, :and_asgn, :op_asgn
             target = node.children.first
-            carries = target.type?(:lvasgn, :ivasgn) && kind(node.children.last, carried_at(node))
-            events << event(target, carries).merge(adds: true) if carries
+            carries = kind(node.children.last, carried_at(node))
+            if target.type?(:lvasgn, :ivasgn)
+              events << event(target, carries).merge(adds: true) if carries
+            elsif target.call_type? && (key = variable(target.receiver)) && carries
+              events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true }
+            end
           when :resbody
             rescued = node.children[1]
             events << event(rescued, :exception) if rescued&.type?(:lvasgn, :ivasgn)
@@ -358,6 +369,8 @@ module RuboCop
             events << event(target, held(node.children[1], carried_at(node), named: false)) if target.type?(:lvasgn, :ivasgn)
           when :send, :csend
             appended(node, events)
+          when :lvar, :ivar
+            escaped(node, events)
           when *BLOCKS
             element(node, events)
           end
@@ -385,13 +398,63 @@ module RuboCop
           return unless key
 
           carried = carried_at(node)
-          return unless APPENDS.include?(node.method_name) ||
-                        (STORES.include?(node.method_name) && carried[[ :fields, *key ]].is_a?(Hash))
+          return changed(node, key, carried, events) unless APPENDS.include?(node.method_name) ||
+                                                           (STORES.include?(node.method_name) &&
+                                                            carried[[ :fields, *key ]].is_a?(Hash))
 
-          kinds = node.arguments.map { kind(it, carried) }.push(carried[key])
-          carries = kinds.compact.max_by { CARRIES[it] }
-          carries = nil if carries == :none && kinds.include?(nil)
-          events << { key:, at: node.source_range.begin_pos, kind: carries, node: } if carries
+          store = STORES.include?(node.method_name)
+          values = store && node.method?(:[]=) ? node.arguments.drop(1) : node.arguments
+          carries = values.map { kind(it, carried) }.reduce(carried[key]) { |all, one| join(all, one) }
+          return unless carries || carried.key?(key) || store
+
+          event = { key:, at: node.source_range.begin_pos, kind: carries, node: }
+          event[:fields] = stored(node, carried, carried[[ :fields, *key ]]) if store
+          events << event
+        end
+
+        # A call that changes a literal hash in place, such as `deep_merge!`
+        # or `replace`, given a value that carries a message.
+        def changed(node, key, carried, events)
+          return unless hash_keys.include?(key) && (node.method_name.end_with?("!") || node.method?(:replace))
+
+          carries = node.arguments.map { kind(it, carried) }.compact.max_by { CARRIES[it] }
+          return unless %i[exception text].include?(carries)
+
+          events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true }
+        end
+
+        # A literal hash's fields after a write to them.
+        def stored(node, carried, current)
+          if node.method?(:merge!) || node.method?(:update)
+            added = node.arguments.one? && fields(node.first_argument, carried)
+            return added ? current.merge(added) : :unknown
+          end
+
+          field = node.first_argument
+          return :unknown unless node.arguments.size == 2 && field.type?(:sym, :str)
+
+          current.merge(field.value => kind(node.last_argument, carried))
+        end
+
+        # A literal hash used any way but a field read or a write the cop
+        # follows may change where it cannot see, through `||=` on a field, a
+        # mutating call, or a second name, so its fields are no longer known.
+        def escaped(var, events)
+          key = variable(var)
+          return unless hash_keys.include?(key)
+
+          use = var.parent
+          if use&.call_type? && use.receiver.equal?(var)
+            return if STORES.include?(use.method_name) || SHAPE.include?(use.method_name)
+            return if field_read?(use) && !(use.parent&.type?(:or_asgn, :and_asgn, :op_asgn) &&
+                                             use.parent.children.first.equal?(use))
+          end
+          events << { key:, at: var.source_range.begin_pos, kind: nil, node: var, adds: true }
+        end
+
+        def hash_keys
+          (@hash_keys ||= {})[[ @events.object_id, @events.size ]] ||=
+            @events.filter_map { it[:key] if it[:fields].is_a?(Hash) }.to_set
         end
 
         # A block over a collection that holds a message carries it into its
@@ -439,7 +502,7 @@ module RuboCop
         def fields(value, carried)
           return unless value.hash_type? && value.children.all? { it.pair_type? && it.key.type?(:sym, :str) }
 
-          value.pairs.to_h { [ it.key.value, kind(it.value, carried) || :none ] }
+          value.pairs.to_h { [ it.key.value, kind(it.value, carried) ] }
         end
 
         def event(node, kind, fields = nil)
