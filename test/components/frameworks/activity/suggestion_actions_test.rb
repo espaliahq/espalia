@@ -31,7 +31,8 @@ class Views::Frameworks::Activity::SuggestionActionsTest < ActiveSupport::TestCa
       assert_includes html, 'data-suggestion-action-target="actions"'
       assert_match(/<p[^>]*class="hidden[^>]*data-suggestion-action-target="resolved"/, html)
       assert_includes html, %(data-suggestion-action-suggestion-id-value="#{sid}")
-      assert_includes html, "suggestion:resolved@window->suggestion-action#onResolved"
+      assert_equal "suggestion:resolved@window->suggestion-action#onResolved",
+                   Nokogiri::HTML5.fragment(html).at_css("[data-controller='suggestion-action']")["data-action"]
     end
   end
 end
