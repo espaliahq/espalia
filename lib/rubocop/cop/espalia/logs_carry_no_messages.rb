@@ -356,6 +356,8 @@ module RuboCop
         def fresh_each_pass?(event, round)
           return false unless BLOCKS.include?(round.type)
 
+          return false if round.each_descendant(:retry, :redo).any?
+
           home = event[:inside] || declared_in(event)
           home && (home.equal?(round) || home.each_ancestor(*BLOCKS).any? { it.equal?(round) })
         end

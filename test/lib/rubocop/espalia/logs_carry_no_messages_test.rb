@@ -594,6 +594,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(source)
     end
 
+    should "flag a block local kept across a retry" do
+      source = %(def run\n  items.each do |i|\n    msg = "start" if verbose\n    puts msg if msg\n    work(i)\n  rescue => e\n    msg = e.message\n    retry\n  end\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
