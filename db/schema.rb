@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_171842) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_051214) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -704,6 +704,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_171842) do
     t.datetime "updated_at", null: false
     t.boolean "confirmed_as_platform_admin", default: false, null: false
     t.string "void_reason"
+    t.string "connection_digest"
     t.index ["tenant_id"], name: "index_hris_leavings_confirmations_on_tenant_id"
     t.index ["tenant_id"], name: "index_hris_leavings_confirmations_one_pending_per_tenant", unique: true, where: "((outcome)::text = 'pending'::text)"
     t.check_constraint "(outcome::text = 'pending'::text) = (settled_at IS NULL)", name: "hris_leavings_confirmations_settled_unless_pending"
@@ -1396,6 +1397,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_171842) do
     t.datetime "pay_bands_changed_at"
     t.string "time_zone", default: "UTC", null: false
     t.jsonb "comparison_config", default: {}, null: false
+    t.integer "hris_settings_generation", default: 0, null: false
     t.index ["custom_domain"], name: "index_tenants_on_custom_domain", unique: true
     t.index ["inbound_key_id"], name: "index_tenants_on_inbound_key_id", where: "(inbound_key_id IS NOT NULL)"
     t.index ["previous_inbound_key_id"], name: "index_tenants_on_previous_inbound_key_id", where: "(previous_inbound_key_id IS NOT NULL)"

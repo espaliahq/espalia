@@ -13,7 +13,7 @@ class PumaLogLinesTest < ActiveSupport::TestCase
   PINNED = {
     "puma/error_logger.rb#info" => "f908aeeaac3874c9",
     "puma/error_logger.rb#debug" => "f9d672ae1d000c4a",
-    "puma/error_logger.rb#title" => "6c967f69be97b5a1",
+    "puma/error_logger.rb#title" => "cb3165218aac5317",
     "puma/log_writer.rb#error" => "6a75d6447c5f3841",
     "puma/log_writer.rb#unknown_error" => "120076bf2f2da677",
     "puma/log_writer.rb#parse_error" => "04ef88ed8318abcc",
@@ -102,6 +102,17 @@ class PumaLogLinesTest < ActiveSupport::TestCase
         assert_not_includes log, "x" * 300
       end
     end
+  end
+
+  should "keep an error's line to one line with no control characters" do
+    io = StringIO.new
+
+    with_log_error_messages(true) do
+      Puma::ErrorLogger.new(io).info(error: ArgumentError.new("a\nforged line \e[31m\u2028"), text: "Rack\rapp")
+    end
+
+    assert_includes io.string, "Rack\\x0Dapp: ArgumentError"
+    assert_no_match(/[\p{Cc}\u2028\u2029]/, io.string.chomp)
   end
 
   should "leave the request's headers and body out of a debug line" do
