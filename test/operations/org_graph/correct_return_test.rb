@@ -27,6 +27,13 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
     assert_equal "active", @ada.reload.status
   end
 
+  should "mark the return it writes as replacing the one before" do
+    first = returns.last
+    correct("2026-06-10")
+
+    assert_equal [ nil, first.event_id ], returns.map { it.data[:replaces_return] }
+  end
+
   should "let an Org Graph editor correct a return" do
     assert correct("2026-06-05", as: @editor)[:changed]
   end
@@ -131,6 +138,8 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
   end
 
   def system_handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+
+  def returns = Rails.configuration.event_store.read.stream(in_tenant { EventStreamNaming.person_stream(@ada.id) }).of_type(OrgGraph::Events::PersonReturned).to_a
 
   def aggregate = in_tenant { OrgGraph::Repository.new.load_person(@ada.id) }
 
