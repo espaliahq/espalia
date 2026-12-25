@@ -205,35 +205,17 @@ jobs:
           IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
           IS_DEPENDABOT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
           IS_MERGE_GROUP: ${{ github.event_name == 'merge_group' }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
         run: |
           if [ "$IS_DEPENDABOT_PR" = "true" ]; then
             echo "present=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Dependabot PR — the CLI parity test runs on main after the merge, so the token is never exposed to just-bumped dependency code."
             exit 0
           fi
-          # A group carries the PRs ahead of this one too, so a Dependabot bump can sit in any group.
-          # Anything this cannot read withholds the token.
+          # A queued group holds code that has not merged, possibly from a fork, so it never gets the token.
           if [ "$IS_MERGE_GROUP" = "true" ]; then
-            withheld=""
-            if ! gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/group.json"; then
-              withheld="GitHub could not compare the group with its base"
-            elif ! jq -e '(.commits | type) == "array" and (.files | type) == "array" and .total_commits == (.commits | length) and (.files | length) < 300' "$RUNNER_TEMP/group.json" > /dev/null; then
-              withheld="the group is too large for GitHub to list in full"
-            elif jq -r '.commits[] | .author.login // ""' "$RUNNER_TEMP/group.json" | grep -qx 'dependabot\[bot\]'; then
-              withheld="it holds a Dependabot commit"
-            elif jq -r '.files[] | .filename, (.previous_filename // empty)' "$RUNNER_TEMP/group.json" \
-                | grep -qE '^(Gemfile|Gemfile\.lock|\.ruby-version|config/importmap\.rb|package(-lock)?\.json|vendor/javascript/|\.github/workflows/)'; then
-              withheld="it changes a dependency file"
-            fi
-            if [ -n "$withheld" ]; then
-              echo "present=false" >> "$GITHUB_OUTPUT"
-              echo "::notice::Merge group — the Claude token is withheld because $withheld. The CLI parity test runs on main after the merge."
-              exit 0
-            fi
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Merge group — the Claude token is withheld from code that has not merged. The CLI parity test runs on main after the merge."
+            exit 0
           fi
           if [ "$HAS_TOKEN" != "true" ]; then
             echo "present=false" >> "$GITHUB_OUTPUT"
