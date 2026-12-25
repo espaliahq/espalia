@@ -373,7 +373,9 @@ class Tenant < ApplicationRecord
   # service user or token) voids a pending leavings confirmation and clears
   # the hold, as {#disconnect_hris!} does, so a run in flight writes no more
   # confirmed leavings. Turning the sync on or off clears the hold too, so a
-  # sync turned back on never shows an old one.
+  # sync turned back on never shows an old one. Each of those saves moves
+  # +hris_settings_generation+ on, so a run that began before it records no
+  # hold ({#hris_syncs_as?}), even once the same account is back on.
   #
   # @param settings [Hash] HrisConfig attributes to change
   # @param service_user_id [String, nil]
@@ -399,6 +401,7 @@ class Tenant < ApplicationRecord
         hris_config: HrisConfig.new(hris_config.attributes.merge(settings.stringify_keys)),
         hris_credentials: credentials.presence
       )
+      self.hris_settings_generation += 1 if hris_account != account || hris_config.sync_enabled? != sync_was_enabled
       save!
       ActsAsTenant.with_tenant(self) do
         if hris_account != account
@@ -441,6 +444,7 @@ class Tenant < ApplicationRecord
       update_columns(
         hris_config: HrisConfig.new(hris_config.attributes.merge("sync_enabled" => false)),
         hris_credentials: nil,
+        hris_settings_generation: hris_settings_generation + 1,
         updated_at: Time.current
       )
       ActsAsTenant.with_tenant(self) { HrisSyncIssue.clear_held_by_hris }
@@ -577,11 +581,16 @@ class Tenant < ApplicationRecord
     hosts.compact.map(&:downcase).uniq
   end
 
-  # Whether the HRIS sync is still on, for the account +began+ read.
+  # Whether the HRIS sync is still on, for the account +began+ read, with no
+  # save since that turned it off or on or changed the account. Those saves
+  # are the ones that clear a hold, so a run records one only while the hold
+  # it would replace still stands.
   #
   # @param began [Tenant] this tenant as a sync read it when it began
   # @return [Boolean]
-  def hris_syncs_as?(began) = hris_config.sync_enabled? && hris_account_as?(began)
+  def hris_syncs_as?(began)
+    hris_config.sync_enabled? && hris_account_as?(began) && hris_settings_generation == began.hris_settings_generation
+  end
 
   # Whether the HRIS account is still the one +began+ read, whether or not
   # the sync is on.
