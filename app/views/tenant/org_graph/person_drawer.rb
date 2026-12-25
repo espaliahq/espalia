@@ -243,11 +243,12 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
   end
 
   def start_correction
-    started_on = @rights.started_on || @profile.employment.find { it.fact == "started" }&.since || Tenant.today
+    latest = @rights.latest_start || Tenant.today
+    started_on = @rights.started_on || @profile.employment.find { it.fact == "started" }&.since || latest
     status_form(
       summary: "Correct the start date…", field: :started_on, label: "Start date", submit: "Correct #{@person.name}'s start date",
       tone: :brand, method: "patch", path: tenant_org_person_start_date_path(@person), details_id: "org-person-start",
-      value: started_on, max: ([ Tenant.today, started_on ].max unless @rights.pending?),
+      value: started_on, max: ([ latest, started_on ].max unless @rights.pending?),
       explanation: "Corrects the day #{@person.name} started. Once a corrected return stands, the start can't go " \
                    "before a time away or after the return."
     )

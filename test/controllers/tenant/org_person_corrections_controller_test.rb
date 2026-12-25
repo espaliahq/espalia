@@ -88,6 +88,15 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
       assert_equal "Brook Tamsin's start date was already 3 Mar 2025; nothing changed.", flash[:notice]
     end
 
+    should "offer a leaver no start after the day they left" do
+      left_on = @tenant.today - 10
+      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: left_on.iso8601 }
+
+      get tenant_org_person_path(@org[:brook])
+      assert_equal [ left_on.iso8601, left_on.iso8601 ],
+                   start_control.at_css("input#org-person-started-on").then { [ it["value"], it["max"] ] }
+    end
+
     should "refuse a start date sent as a list, or after today, in plain words" do
       patch tenant_org_person_start_date_path(@org[:brook]), params: { started_on: [ "2025-03-03" ] }
       follow_redirect!
