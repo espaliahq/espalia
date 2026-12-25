@@ -30,7 +30,7 @@ Earlier, at step 2b, `events:reconcile` adopts a projection whose table a releas
 
 If web's verify fails after its migrations, the worker goes live on the new commit while web stays on the old one. Each later commit retries and fails the same way until the stamp is fixed. Migrations have run by then, so the old web release must work against the new schema, which an additive migration allows.
 
-**When the worker's wait runs out**, its deploy fails and the worker keeps running its last good release. The check also fails when the app can't boot or the database can't be reached, and then it waits the full 25 minutes too. Read the lines the worker log prints at the end. Each database not ready gets a line: how many migrations are pending and the first one, or that it can't be reached yet. Any other failure shows its own error. To recover:
+**When the worker's wait runs out**, its deploy fails and the worker keeps running its last good release. The check also fails when the app can't boot or the database can't be reached, and then it waits the full 25 minutes too. Read the lines the worker log prints at the end. Each database not ready gets a line: how many migrations are pending and the first one, that no schema is loaded yet, or that it can't be reached yet. A check that hangs is cut off at the limit, and the log says the check was still running. Any other failure shows its own error. To recover:
 
 1. If the log shows an error other than pending migrations, fix that and redeploy the worker. Otherwise, find out why web's migrations didn't land: its deploy failed before step 2, it is still queued behind another deploy, or step 1 or 2 ran long.
 2. Fix web's deploy and let it finish.
