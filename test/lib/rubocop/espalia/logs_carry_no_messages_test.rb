@@ -749,6 +749,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(source)
     end
 
+    should "accept a write into a new array built from a collection" do
+      [ %(def run(lines, e)\n  lines.each_slice(10) { |batch| batch << e.message; send_batch(batch) }\n  puts lines.join\nend\n),
+        %(def run(lines, e)\n  lines.first(2) << e.message\n  puts lines.join\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

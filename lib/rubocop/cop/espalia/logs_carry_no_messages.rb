@@ -534,20 +534,22 @@ module RuboCop
         # that return its elements: `ctx[:list].first` is read off `ctx`.
         def root_of(node)
           loop do
-            node = node.send_node if node && BLOCKS.include?(node.type) && ELEMENTS.include?(node.send_node.method_name)
-            return node unless node&.call_type? && (field_read?(node) || element_read?(node) ||
-                                                    ELEMENTS.include?(node.method_name))
+            node = node.send_node if node && BLOCKS.include?(node.type) && one_element?(node.send_node)
+            return node unless node&.call_type? && (field_read?(node) || element_read?(node) || one_element?(node))
 
             node = node.receiver
           end
         end
+
+        # `first` or `min_by` given a count returns a new array, not an element.
+        def one_element?(call) = ELEMENTS.include?(call.method_name) && call.arguments.empty?
 
         # Whether a value is one element picked out of a collection, by
         # position or by search.
         def picked?(node)
           node = node.send_node if node && BLOCKS.include?(node.type)
           return false unless node&.call_type?
-          return true if element_read?(node) || ELEMENTS.include?(node.method_name)
+          return true if element_read?(node) || one_element?(node)
 
           field_read?(node) && picked?(node.receiver)
         end
@@ -561,6 +563,7 @@ module RuboCop
           name = var.children.first
           block = var.each_ancestor(*BLOCKS).find { params(it).include?(name) && inside_body?(var, it) }
           return unless block && params(block).first == name && ITERATES.include?(block.send_node.method_name)
+          return if block.send_node.method?(:each_slice)
 
           block.send_node.receiver
         end
