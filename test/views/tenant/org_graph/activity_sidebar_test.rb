@@ -46,6 +46,16 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     end
   end
 
+  should "give the clock its own date when a change of zone across the date line leaves no zone showing the day" do
+    @tenant.update!(time_zone: "Pacific/Kiritimati")
+    travel_to(Time.utc(2026, 12, 10)) { @tenant.update!(time_zone: "Etc/GMT+12") }
+    @tenant.reload
+    travel_to Time.utc(2026, 12, 10, 10, 5) do
+      as_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).rename_unit(@org[:platform], "Platform across the line", effective_on: "2026-02-01") }
+      assert_includes render_sidebar(@org[:platform]).at_css("ol > li").css("p")[1].text, "learned 10 Dec (9 Dec at 22:05)"
+    end
+  end
+
   should "say a unit's type changed, from what to what, and offer to change it back" do
     pods = SecureRandom.uuid_v7
     as_tenant do

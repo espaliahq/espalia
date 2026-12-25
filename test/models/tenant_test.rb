@@ -469,6 +469,16 @@ class TenantTest < ActiveSupport::TestCase
       assert_equal "Asia/Tokyo", tenant.zone_then(at)
       assert_equal "America/Los_Angeles", tenant.zone_then(Time.utc(2026, 11, 22))
     end
+
+    should "fall back to the zone in force when zones more than a day apart leave none showing the day" do
+      tenant = travel_to(Time.utc(2026, 11, 1)) { create(:tenant, time_zone: "Pacific/Kiritimati") }
+      travel_to(Time.utc(2026, 12, 10)) { tenant.update!(time_zone: "Etc/GMT+12") }
+      travel_to(Time.utc(2026, 12, 20)) { tenant.update!(time_zone: "Asia/Tokyo") }
+      at = Time.utc(2026, 12, 10, 10, 5)
+
+      assert_equal Date.new(2026, 12, 10), tenant.reload.day_then(at)
+      assert_equal "Etc/GMT+12", tenant.zone_then(at)
+    end
   end
 
   context "#hris_first_sync?" do
