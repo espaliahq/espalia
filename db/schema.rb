@@ -683,7 +683,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_050632) do
     t.string "source", null: false
     t.datetime "created_at", null: false
     t.index ["user_id"], name: "index_global_admin_changes_on_user_id"
-    t.check_constraint "source::text = ANY (ARRAY['admin_task'::character varying::text, 'seed'::character varying::text, 'console'::character varying::text, 'baseline'::character varying::text])", name: "global_admin_changes_source"
+    t.check_constraint "source::text = ANY (ARRAY['admin_task'::character varying, 'seed'::character varying, 'console'::character varying, 'baseline'::character varying]::text[])", name: "global_admin_changes_source"
   end
 
   create_table "hris_leavings_confirmations", id: :uuid, default: nil, force: :cascade do |t|
@@ -1343,7 +1343,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_050632) do
     t.datetime "changed_at", null: false
     t.index ["tenant_id", "setting", "changed_at"], name: "idx_on_tenant_id_setting_changed_at_01e4d5d272"
     t.check_constraint "setting::text <> 'min_group_size'::text OR value::text ~ '^[0-9]+$'::text", name: "tenant_setting_changes_min_group_size_whole"
-    t.check_constraint "setting::text = ANY (ARRAY['time_zone'::character varying::text, 'min_group_size'::character varying::text])", name: "tenant_setting_changes_setting"
+    t.check_constraint "setting::text = ANY (ARRAY['time_zone'::character varying, 'min_group_size'::character varying]::text[])", name: "tenant_setting_changes_setting"
   end
 
   create_table "tenant_users", id: :uuid, default: nil, force: :cascade do |t|
