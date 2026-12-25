@@ -289,17 +289,16 @@ class Tenant < ApplicationRecord
     day
   end
 
-  # The zone the tenant worked in at an instant, so a clock time beside a
-  # day_then label reads in the zone that named the day.
+  # The zone whose calendar showed day_then(at) at that instant, so a clock
+  # time beside a day_then label agrees with it. Usually the zone in force
+  # then; on the day of a change, the zone it replaced while that zone's day
+  # is still open.
   #
   # @param at [Time]
   # @return [String]
   def zone_then(at)
-    first, *later = setting_history.fetch("time_zone", [])
-    later.reduce(known_zone(first&.value || time_zone)) do |zone, row|
-      break zone if row.changed_at > at
-      known_zone(row.value)
-    end
+    day = day_then(at)
+    zones_until(at).reverse.find { |zone| at.in_time_zone(zone).to_date == day } || working_zone
   end
 
   # Drops the setting history read before, so the next read sees changes made since.
@@ -654,6 +653,11 @@ class Tenant < ApplicationRecord
   end
 
   def known_zone(name) = self.class.time_zone_known?(name) ? name : "UTC"
+
+  def zones_until(at)
+    first, *later = setting_history.fetch("time_zone", [])
+    [ known_zone(first&.value || time_zone), *later.take_while { |row| row.changed_at <= at }.map { |row| known_zone(row.value) } ]
+  end
 
   # Checked only when the zone changes, so a zone stored before an upgrade
   # renamed it never blocks an unrelated save.

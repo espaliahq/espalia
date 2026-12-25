@@ -459,6 +459,16 @@ class TenantTest < ActiveSupport::TestCase
       assert_equal "Asia/Tokyo", tenant.zone_then(Time.utc(2026, 11, 20, 3))
       assert_equal "Asia/Tokyo", tenant.zone_then(Time.utc(2026, 11, 21))
     end
+
+    should "keep the clock in the zone a change replaced while that zone's day is still open" do
+      tenant = travel_to(Time.utc(2026, 11, 1)) { create(:tenant, time_zone: "Asia/Tokyo") }
+      travel_to(Time.utc(2026, 11, 20, 3)) { tenant.update!(time_zone: "America/Los_Angeles") }
+      at = Time.utc(2026, 11, 20, 3, 5)
+
+      assert_equal Date.new(2026, 11, 20), tenant.reload.day_then(at)
+      assert_equal "Asia/Tokyo", tenant.zone_then(at)
+      assert_equal "America/Los_Angeles", tenant.zone_then(Time.utc(2026, 11, 22))
+    end
   end
 
   context "#hris_first_sync?" do

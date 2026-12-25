@@ -78,8 +78,11 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
   end
 
   def work_in_tokyo
-    travel_to(3.days.ago) { @tenant.update!(time_zone: "Asia/Tokyo") }
-    learned = ActsAsTenant.with_tenant(@tenant) { OrgUnitActivity.caused_by("reorg-1").maximum(:learned_at) }.in_time_zone("Asia/Tokyo")
+    @tenant.update!(time_zone: "Asia/Tokyo")
+    learned = ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).rename_unit(@org[:platform], "Platform in Tokyo", effective_on: Date.current)
+      OrgUnitActivity.for_unit(@org[:platform]).maximum(:learned_at)
+    end.in_time_zone("Asia/Tokyo")
     "learned #{learned.strftime('%-d %b')} at #{learned.strftime('%H:%M')}"
   end
 
