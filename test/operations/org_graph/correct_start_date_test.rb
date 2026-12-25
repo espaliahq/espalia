@@ -85,6 +85,18 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
     assert correct("2025-07-01")[:changed]
   end
 
+  should "refuse a later start over a fact they were recorded with" do
+    lead = in_tenant do
+      create(:person, tenant: @tenant).tap do |person|
+        system_handler.record_person(person.id, provider: "espalia", effective_on: "2025-07-01", employment_status: "employed",
+                                                started_on: "2025-06-01", title: "Lead")
+      end
+    end
+
+    error = assert_raises(Operations::Base::ParameterError) { correct("2025-08-01", person: lead) }
+    assert_equal "Can't change the start date to 2025-08-01: a title on 2025-07-01 was recorded under the current start", error.message
+  end
+
   should "move a hire's start past the facts recorded before it" do
     hire = recorded("pending", started_on: (@tenant.today + 30).iso8601)
     in_tenant { system_handler.change_title(hire.id, "Lead", provider: "espalia", effective_on: (@tenant.today + 1).iso8601) }

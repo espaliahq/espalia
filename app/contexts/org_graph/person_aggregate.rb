@@ -36,6 +36,11 @@ class OrgGraph::PersonAggregate
     OrgGraph::Events::MembershipMoved => "a move between units",
     OrgGraph::Events::MembershipEndMoved => "a change to a membership's last day"
   }.freeze
+  RECORDED_FACT_NOUNS = {
+    title: "a title", level: "a level", manager_id: "a manager", cost_centre: "a cost centre", site: "a site",
+    country: "a country", fte: "an FTE", employment_type: "an employment type"
+  }.freeze
+  private_constant :RECORDED_FACT_NOUNS
   # The kind of fact each keyword writes, as the provider settings name them
   # ({OrgGraph::StructureAggregate::FACTS}). A keyword missing here would be
   # taken from any provider.
@@ -1084,6 +1089,8 @@ class OrgGraph::PersonAggregate
     @status_events << event
     @fact_points = {}
     hold_facts(event.data, FACT_KEYS, recording: true)
+    recorded = FACT_KEYS.find { !event.data[it].nil? }
+    @facts_in_spell = recorded ? [ [ event.data[:effective_on], RECORDED_FACT_NOUNS.fetch(recorded), event.event_id, nil ] ] : []
   end
 
   {
@@ -1147,7 +1154,8 @@ class OrgGraph::PersonAggregate
     end
   end
 
-  # The facts recorded under the start or return a correction could move.
+  # The facts recorded under the start or return a correction could move,
+  # with those a recording carries noted when it is applied.
   # Only what someone recorded counts, as History keeps it: a move of an end
   # is the system's and carries the end it moved to its new day, and a change
   # back on the same day withdraws the change.
