@@ -9,7 +9,9 @@
 # Someone whose employment status Espalia holds can be marked as left, or back,
 # by an admin or editor other than themselves, and only by an admin when their
 # leaving ends an admin's access. A hire who left before starting can't be
-# marked back ([#700](https://github.com/espaliahq/espalia/issues/700)).
+# marked back ([#700](https://github.com/espaliahq/espalia/issues/700)). The same viewers can correct the
+# start date, and the return of someone back at work
+# ([#1035](https://github.com/espaliahq/espalia/issues/1035)).
 class OrgGraphPolicy::PersonRights
   # @param policy [OrgGraphPolicy]
   # @param person [Person]
@@ -62,6 +64,24 @@ class OrgGraphPolicy::PersonRights
 
   # @return [Date, nil] their leaving date, the earliest a return can take, while the Org Graph holds them as left
   def left_on = left? ? aggregate.left_on : nil
+
+  # @return [Boolean] whether the viewer may correct their start date
+  def start_date? = status? && recorded?
+
+  # @return [Date, nil] the start date the Org Graph holds
+  def started_on = recorded? ? aggregate.started_on : nil
+
+  # @return [Boolean] whether the viewer may move the return they are back at work on
+  def return? = status? && recorded? && aggregate.since_return?
+
+  # @return [Date, nil] the return they are back at work on
+  def returned_on = (aggregate.returned_on if return?)
+
+  # @return [Date, nil] the leaving that return followed, the earliest a correction can take
+  def return_followed = (aggregate.return_followed if return?)
+
+  # @return [Boolean] whether they are a hire yet to start, who may have a start after today
+  def pending? = recorded? && aggregate.pending?
 
   private
 

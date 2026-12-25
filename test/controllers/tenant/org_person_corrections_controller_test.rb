@@ -1,0 +1,128 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# Correcting a return date and a start date from the person drawer ([#1035](https://github.com/espaliahq/espalia/issues/1035)).
+class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTest
+  include Devise::Test::IntegrationHelpers
+  include OrgGraphFixture
+
+  setup do
+    @tenant = create(:tenant, org_graph_people_projected_at: Time.current)
+    @org = build_org_graph(@tenant)
+    @admin_user = create(:user)
+    ActsAsTenant.with_tenant(@tenant) do
+      @admin = create(:tenant_user, tenant: @tenant, user: @admin_user, role: :admin,
+                                    person: create(:person, tenant: @tenant, name: "Gil Ostrom"))
+    end
+  end
+
+  def page = Nokogiri::HTML5(response.body)
+
+  def return_control = page.at_css("aside#org-graph-drawer #org-person-return")
+
+  def start_control = page.at_css("aside#org-graph-drawer #org-person-start")
+
+  def held = ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.load_person(@org[:brook].id) }
+
+  def fmt(date) = I18n.l(date, format: "%-d %b %Y")
+
+  context "an admin" do
+    setup { sign_in @admin_user }
+
+    should "offer no return correction until someone has come back, then move it" do
+      get tenant_org_person_path(@org[:brook])
+      assert_nil return_control
+
+      left_on = @tenant.today - 10
+      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: left_on.iso8601 }
+      delete tenant_org_person_leaving_path(@org[:brook]), params: { returned_on: (@tenant.today - 5).iso8601 }
+
+      get tenant_org_person_path(@org[:brook])
+      assert_equal "Correct the return date…", return_control.at_css("summary").text.strip
+      assert_equal [ left_on.iso8601, (@tenant.today - 5).iso8601, @tenant.today.iso8601 ],
+                   return_control.at_css("input#org-person-corrected-return").then { [ it["min"], it["value"], it["max"] ] }
+
+      patch tenant_org_person_return_path(@org[:brook]), params: { returned_on: (@tenant.today - 3).iso8601 }
+      assert_response :see_other
+      assert_equal "Moved Brook Tamsin's return to #{fmt(@tenant.today - 3)}.", flash[:notice]
+      assert_equal @tenant.today - 3, held.returned_on
+
+      patch tenant_org_person_return_path(@org[:brook]), params: { returned_on: (@tenant.today - 3).iso8601 }
+      assert_equal "Brook Tamsin's return was already #{fmt(@tenant.today - 3)}; nothing changed.", flash[:notice]
+    end
+
+    should "come back to the drawer with the reason a return correction is refused" do
+      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: (@tenant.today - 10).iso8601 }
+      delete tenant_org_person_leaving_path(@org[:brook]), params: { returned_on: (@tenant.today - 5).iso8601 }
+
+      patch tenant_org_person_return_path(@org[:brook]), params: { returned_on: (@tenant.today - 20).iso8601 }
+      follow_redirect!
+      assert_equal "They left on #{(@tenant.today - 10).iso8601}, the earliest return date", page.at_css("#org-person-alert").text.strip
+    end
+
+    should "correct a start date, and say when nothing changed" do
+      get tenant_org_person_path(@org[:brook])
+      assert_equal "Correct the start date…", start_control.at_css("summary").text.strip
+      assert_equal @tenant.today.iso8601, start_control.at_css("input#org-person-started-on")["max"]
+
+      patch tenant_org_person_start_date_path(@org[:brook]), params: { started_on: "2025-03-03" }
+      assert_response :see_other
+      assert_equal "Changed Brook Tamsin's start date to 3 Mar 2025.", flash[:notice]
+      assert_equal Date.new(2025, 3, 3), held.started_on
+
+      patch tenant_org_person_start_date_path(@org[:brook]), params: { started_on: "2025-03-03" }
+      assert_equal "Brook Tamsin's start date was already 3 Mar 2025; nothing changed.", flash[:notice]
+    end
+
+    should "refuse a start date sent as a list, or after today, in plain words" do
+      patch tenant_org_person_start_date_path(@org[:brook]), params: { started_on: [ "2025-03-03" ] }
+      follow_redirect!
+      assert_match(/Give one date, like/, page.at_css("#org-person-alert").text)
+
+      patch tenant_org_person_start_date_path(@org[:brook]), params: { started_on: (@tenant.today + 1).iso8601 }
+      follow_redirect!
+      assert_match(/A start date can't be after today/, page.at_css("#org-person-alert").text)
+    end
+
+    should "offer neither correction for themselves" do
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                .record_person(@admin.person.id, **PROVENANCE, employment_status: "employed")
+      end
+      get tenant_org_person_path(@org[:brook])
+      assert start_control, "an admin is offered the correction for someone else"
+
+      get tenant_org_person_path(@admin.person)
+      assert_nil start_control
+      assert_nil return_control
+    end
+  end
+
+  context "a unit owner who is neither admin nor editor" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        person = create(:person, tenant: @tenant)
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                         .add_unit_owner(@org[:platform], person.id, effective_on: Date.current)
+        @owner = create(:tenant_user, tenant: @tenant, person:)
+      end
+      sign_in @owner.user
+    end
+
+    should "see no correction, and be refused a forged one alike for a real id and an unknown one" do
+      get tenant_org_person_path(@org[:brook])
+      assert_nil start_control
+
+      responses = [ @org[:brook].id, SecureRandom.uuid_v7 ].flat_map do |id|
+        patch tenant_org_person_start_date_path(id), params: { started_on: "2025-03-03" }
+        started = [ response.status, response.location, flash[:alert] ]
+        patch tenant_org_person_return_path(id), params: { returned_on: @tenant.today.iso8601 }
+        [ started, [ response.status, response.location, flash[:alert] ] ]
+      end
+      assert_equal 1, responses.uniq.size, responses.inspect
+      assert_equal "You are not authorized to perform this action.", responses.first.last
+      assert_nil held.started_on
+    end
+  end
+end

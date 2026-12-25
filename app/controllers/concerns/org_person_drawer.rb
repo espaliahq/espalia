@@ -30,6 +30,20 @@ module OrgPersonDrawer
     raise Pundit::NotAuthorizedError, query: :show_person?, record: :org_graph, policy: policy(:org_graph)
   end
 
+  # A day the Org Graph recorded, as the notice names it.
+  def day(iso) = I18n.l(Date.iso8601(iso), format: "%-d %b %Y")
+
+  # The person and one date field, for an operation that takes it as `as`.
+  # A nested, repeated or empty structured date gets a plain refusal, not a
+  # type error or today's date.
+  def dated(name, as: :effective_on)
+    unless params[name].nil? || params[name].is_a?(String)
+      raise Operations::Base::ParameterError, "Give one date, like 2026-11-13."
+    end
+
+    { person_id: @person.id, as => plain_param(name) }.compact
+  end
+
   # The unit open behind the drawer, kept so closing returns to it.
   def unit_param = plain_param(:unit)
 
