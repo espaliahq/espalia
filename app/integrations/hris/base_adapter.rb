@@ -187,7 +187,7 @@ class Hris::BaseAdapter
   # fails with the record's error.
   def record_empty_response
     employed = Person.where(hris_source: provider_name, status: "active").where.not(external_id: nil).count
-    return HrisSyncIssue.clear_leavings_held if employed.zero? || !writes_leavings?
+    return while_syncing_as_began { HrisSyncIssue.clear_leavings_held } if employed.zero? || !writes_leavings?
 
     counts = { would_leave: employed, missing: employed, inactive: 0, employed: }
     failed = nil
@@ -206,17 +206,34 @@ class Hris::BaseAdapter
   end
 
   # Voids a pending confirmation with what the run read, then runs the
-  # block, given the hold it locked, in the same transaction. The tenant is
-  # taken first, as saving the HRIS settings takes it, then the hold, as a
-  # confirming admin takes it.
+  # block, given the hold it locked, in the same transaction. The hold is
+  # taken after the tenant, as a confirming admin takes it.
   def void_pending_confirmation(counts)
-    HrisSyncIssue.transaction do
-      Tenant.where(id: tenant.id).lock("FOR KEY SHARE").pick(:id)
+    while_syncing_as_began do
       held = HrisSyncIssue.where(tenant:, kind: "leavings_held").lock.to_a
       HrisLeavingsConfirmation.void_pending!(counts: HrisLeavingsConfirmation.held_counts(counts))
       yield held if block_given?
     end
   end
+
+  # Every write a run makes to the hold or a leavings confirmation goes
+  # through here, so a run the stored settings no longer drive records,
+  # takes, voids and clears none. The leaving-date rows answer to the account
+  # alone ({HrisSyncIssue.record_leaving_date_held}). The tenant is taken
+  # FOR KEY SHARE, before the hold and the confirmation, as saving the HRIS
+  # settings takes it FOR UPDATE before it clears them.
+  #
+  # @return [Boolean] whether it ran the block: false when the run is stale
+  def while_syncing_as_began
+    HrisSyncIssue.transaction do
+      next false unless syncing_as_began?
+
+      yield
+      true
+    end
+  end
+
+  def syncing_as_began? = Tenant.where(id: tenant.id).lock("FOR KEY SHARE").first.hris_syncs_as?(@began_as)
 
   def brake_trips?(current_external_ids, turning_inactive, result)
     @confirmed_leavings = @confirmation_withdrawn = @leavings_written = @leavings_to_write = nil
@@ -228,7 +245,7 @@ class Hris::BaseAdapter
     inactive = turning_inactive.size
     of = employed.count
     unless writes_leavings?
-      HrisSyncIssue.clear_leavings_held if org_graph_writable?
+      while_syncing_as_began { HrisSyncIssue.clear_leavings_held } if org_graph_writable?
       return false
     end
     counts = { would_leave: vanished + inactive, missing: vanished, inactive:, employed: of }
@@ -240,7 +257,7 @@ class Hris::BaseAdapter
     people_digest = HrisLeavingsConfirmation.people_digest(tenant, provider_name, vanished_ids + turning_inactive.map(&:id))
     return false if let_confirmed_leavings_through?(counts, people_digest, missing: vanished_ids, inactive: turning_inactive.map(&:id))
 
-    HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, people_digest:, syncing_as: @began_as)
+    while_syncing_as_began { HrisSyncIssue.record_leavings_held(provider: provider_name, **counts, people_digest:, syncing_as: @began_as) }
     result[:leavings_held_while_rebuilding] = vanished + inactive unless org_graph_writable?
     message = "#{vanished + inactive} of #{of} employed people would leave at once (#{vanished} missing from " \
       "#{provider_label}, #{inactive} marked inactive), more than #{(ABSENCE_BRAKE[:share] * 100).round}% and " \
@@ -256,7 +273,7 @@ class Hris::BaseAdapter
   # leaving written.
   def let_leavings_through(counts, result, person_ids)
     held = nil
-    void_pending_confirmation(counts) { held = HrisSyncIssue.leavings_held_seen }
+    void_pending_confirmation(counts) { held = HrisSyncIssue.leavings_held_seen } or return
     @leavings_to_write = [ result, person_ids.to_set, held ]
   end
 
@@ -268,12 +285,14 @@ class Hris::BaseAdapter
   # one that can, unless its own hold, recorded again, no longer reads as the
   # confirmed one, and still voids one this hold no longer matches.
   def let_confirmed_leavings_through?(counts, people_digest, missing:, inactive:)
-    confirmation = HrisLeavingsConfirmation.transaction do
+    confirmation = nil
+    while_syncing_as_began do
       taken = HrisLeavingsConfirmation.take_for(hold_id: HrisSyncIssue.leavings_held&.id, provider: provider_name, counts:,
-                                                people_digest:)
+                                                people_digest:, connection_digest: tenant.hris_connection_digest(account_of: @began_as),
+                                                syncing_as: @began_as)
       next unless taken && org_graph_writable?
 
-      taken if taken.record_attempt!(correlation_id: sync_correlation_id)
+      confirmation = taken if taken.record_attempt!(correlation_id: sync_correlation_id)
     end
     return false unless confirmation
 
@@ -310,9 +329,8 @@ class Hris::BaseAdapter
 
     left = false
     written = Person.transaction(requires_new: true) do
-      Tenant.where(id: tenant.id).lock("FOR KEY SHARE").pick(:id)
       confirmation, counts, people = @confirmed_leavings
-      unless HrisLeavingsConfirmation.pending.where(id: confirmation.id).lock("FOR NO KEY UPDATE").pick(:id)
+      unless syncing_as_began? && HrisLeavingsConfirmation.pending.where(id: confirmation.id).lock("FOR NO KEY UPDATE").pick(:id)
         @confirmation_withdrawn = true
         next 0
       end
@@ -391,16 +409,20 @@ class Hris::BaseAdapter
   # hold only as it read it when it decided, so one a later run recorded stays.
   def clear_hold_once_leavings_written(result)
     run, unwritten, held = @leavings_to_write
-    HrisSyncIssue.clear_leavings_held(as_seen: held) if run.equal?(result) && unwritten.empty?
+    while_syncing_as_began { HrisSyncIssue.clear_leavings_held(as_seen: held) } if run.equal?(result) && unwritten.empty?
   end
 
-  # @return [Boolean] false when the confirmation was settled meanwhile
+  # @return [Boolean] false when the confirmation was settled meanwhile, or the run is stale
   def settle_confirmed_leavings(confirmation, counts, written)
-    if written == counts
-      confirmation.apply!(correlation_id: sync_correlation_id, counts:)
-    else
-      confirmation.fall_short!(correlation_id: sync_correlation_id, counts: written)
+    settled = false
+    while_syncing_as_began do
+      settled = if written == counts
+        confirmation.apply!(correlation_id: sync_correlation_id, counts:)
+      else
+        confirmation.fall_short!(correlation_id: sync_correlation_id, counts: written)
+      end
     end
+    settled
   end
 
   def written_leavings(counts, people, written = leavings_written)
