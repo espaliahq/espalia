@@ -6,7 +6,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
   COUNTS = { "would_leave" => 7, "missing" => 7, "inactive" => 0, "employed" => 12 }.freeze
 
   setup do
-    @tenant = create(:tenant)
+    @tenant = create(:tenant, :with_hibob_config)
     ActsAsTenant.current_tenant = @tenant
     @confirmation = create(:hris_leavings_confirmation, counts: COUNTS)
   end
@@ -21,7 +21,8 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
 
   def take(**changes)
     HrisLeavingsConfirmation.take_for(hold_id: @confirmation.hold_id, provider: "hibob", counts: COUNTS,
-                                      people_digest: @confirmation.people_digest, connection_digest: @tenant.hris_connection_digest, **changes)
+                                      people_digest: @confirmation.people_digest, connection_digest: @tenant.hris_connection_digest,
+                                      syncing_as: Tenant.find(@tenant.id), **changes)
   end
 
   context "validations" do
@@ -178,6 +179,14 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
         assert_nil run.(), key
         assert_equal %w[voided hold_changed], @confirmation.reload.values_at(:outcome, :void_reason), key
       end
+    end
+
+    should "give nothing, and void nothing, to a run the settings it began with no longer drive" do
+      stale = Tenant.find(@tenant.id)
+      @tenant.update_columns(hris_settings_generation: @tenant.hris_settings_generation + 1)
+
+      assert_nil take(syncing_as: stale, people_digest: "e" * 64)
+      assert @confirmation.reload.pending?
     end
 
     should "settle it attempted, not voided, when a run had set out to apply it and anything differs" do
