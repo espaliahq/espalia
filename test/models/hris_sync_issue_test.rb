@@ -831,6 +831,16 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
                    HrisSyncIssue.leavings_held.reload.leavings_held_message)
     end
 
+    should "still offer the remedy while the pending confirmation was given under another HRIS account" do
+      record_held(today: Date.new(2026, 12, 1), missing: 4, inactive: 3, people_digest: "e" * 64)
+      confirmation, = HrisLeavingsConfirmation.confirm!(HrisSyncIssue.leavings_held, user_id: create(:user).id)
+
+      confirmation.update_columns(connection_digest: nil)
+
+      assert_match(/If this is a real change, an admin can let these leavings through once from the HRIS page\.\z/,
+                   HrisSyncIssue.leavings_held.reload.leavings_held_message)
+    end
+
     should "say the provider returned nobody when a response held nobody" do
       record_held(today: Date.new(2026, 12, 1), missing: 3, employed: 3, returned_nobody: true)
 

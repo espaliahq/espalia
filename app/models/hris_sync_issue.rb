@@ -288,6 +288,7 @@ class HrisSyncIssue < ApplicationRecord
     when "leavings_held" then HrisLeavingsHeldNotifier.notify(self, enqueue_job: false)
     when "one_admin"
       user = User.find_by(id: user_id) if user_id
+      # tenant_name is for a release still reading it; this one reads tenant_id.
       SoleAdminNotifier.with(tenant_id:, tenant_name: tenant.name).deliver(user, enqueue_job: false) if user
     end
   end
@@ -663,10 +664,11 @@ class HrisSyncIssue < ApplicationRecord
     end
   end
 
-  # Whether an admin has confirmed this hold and no sync has settled it yet.
+  # Whether an admin has confirmed this hold and no sync has settled it yet,
+  # by the test the HRIS page reads ({HrisLeavingsConfirmation#stands_for?}).
   #
   # @return [Boolean]
-  def confirmation_pending? = HrisLeavingsConfirmation.pending.exists?(tenant_id:, hold_id: id)
+  def confirmation_pending? = HrisLeavingsConfirmation.pending.find_by(tenant_id:)&.stands_for?(self) || false
 
   # Confirming starts a sync, which a refused sync would turn away.
   #

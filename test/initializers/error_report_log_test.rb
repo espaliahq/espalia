@@ -203,6 +203,18 @@ class ErrorReportLogTest < ActiveSupport::TestCase
       end
     end
 
+    should "give a refusal's fixed line in place of its message while it is off, and its message while it is on" do
+      refused = Class.new(RuntimeError) do
+        include ErrorReportLog::Refusal
+
+        const_set(:REFUSAL, "Nothing was changed")
+        def self.name = "Refused"
+      end.new("Ada Quill changed")
+
+      with_log_error_messages(false) { assert_equal "Refused: Nothing was changed", ErrorReportLog.describe(refused) }
+      with_log_error_messages(true) { assert_equal "Refused: Ada Quill changed", ErrorReportLog.describe(refused) }
+    end
+
     should "keep the whole message, however long" do
       long = "x" * 10_000
       with_log_error_messages(true) { assert_equal "RuntimeError: #{long}", ErrorReportLog.describe(RuntimeError.new(long)) }

@@ -126,7 +126,7 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
   def team_note(membership)
     since = "Since #{day(membership.member_since)}." if membership.member_since
     change = @profile.last_change_to(membership.unit_id)
-    set_by = "Set by #{change.actor.name} on #{day(change.learned_at.to_date)}." if change&.actor
+    set_by = "Set by #{change.actor.name} on #{day(Tenant.current!.day_then(change.learned_at))}." if change&.actor
     unless membership.provider == ESPALIA
       provider = HrisConfig.provider_label(membership.provider)
       held = "Change it in #{provider}, which confirms it every sync."
@@ -292,7 +292,7 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
   end
 
   def origin(change)
-    learned = "learned #{day(change.learned_at.to_date)}"
+    learned = "learned #{day(Tenant.current!.day_then(change.learned_at))}"
     by = change.actor ? "#{change.actor.name}, #{learned}" : learned.upcase_first
     "#{HrisConfig.provider_label(change.provider)}. #{by}"
   end
