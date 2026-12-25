@@ -472,24 +472,25 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
         @waiting = sole_admin_events.sole
       end
 
-      should "queue it when a second admin clears the row, and send the old admin nothing in Slack" do
+      should "drop it when a second admin clears the row, so the old admin gets no Slack" do
         @member.update!(role: :admin)
         enqueued = []
         Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) { HrisSyncIssue.check_one_admin }
 
-        assert_equal [ @waiting ], enqueued
+        assert_empty enqueued
         assert_not HrisSyncIssue.exists?(kind: "one_admin")
+        assert Noticed::Event.exists?(@waiting.id), "the notice stays in the inbox it reached"
         assert_not @waiting.notifications.sole.still_sole_admin?
       end
 
-      should "queue it when the row moves to another admin, who gets a notice of their own" do
+      should "drop it when the row moves to another admin, who gets a notice of their own" do
         @member.update!(role: :admin)
         @admin.update!(role: :member)
         enqueued = []
         Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) { HrisSyncIssue.check_one_admin }
 
         moved = sole_admin_events.where.not(id: @waiting.id).sole
-        assert_equal [ @waiting, moved ], enqueued
+        assert_equal [ moved ], enqueued
         assert_equal [ @member.user ], moved.notifications.map(&:recipient)
         assert_not @waiting.notifications.sole.still_sole_admin?
         assert moved.notifications.sole.still_sole_admin?
@@ -688,12 +689,13 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
         assert_equal [ @first ], Noticed::Event.where(type: "HrisLeavingsHeldNotifier").to_a
       end
 
-      should "queue the waiting job when the hold clears, and send nothing to Slack for a hold that is gone" do
+      should "drop the waiting job when the hold clears, so no Slack goes out for a hold that is gone" do
         enqueued = []
         Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) { HrisSyncIssue.clear_leavings_held }
 
-        assert_equal [ @first ], enqueued
+        assert_empty enqueued
         assert_not HrisSyncIssue.exists?(kind: "leavings_held")
+        assert Noticed::Event.exists?(@first.id), "the notice stays in the inbox it reached"
         @first.notifications.each { assert_not it.still_held? }
       end
 
