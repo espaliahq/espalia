@@ -36,6 +36,28 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
     assert_raises(Operations::Base::ParameterError, match: /started_on must be a date/) { correct("soon") }
   end
 
+  should "refuse a start after the day they left" do
+    call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-03-01" })
+
+    assert_refused "They left on 2026-03-01, so their start date can't be after it", "2026-03-10"
+    assert correct("2026-02-01")[:changed]
+  end
+
+  should "refuse a hire who left before starting" do
+    hire = in_tenant do
+      create(:person, tenant: @tenant).tap do |person|
+        system_handler.record_person(person.id, provider: "espalia", effective_on: "2026-01-01", employment_status: "pending",
+                                                started_on: (@tenant.today + 30).iso8601)
+        system_handler.leave(person.id, provider: "espalia", effective_on: "2026-01-02")
+      end
+    end
+
+    error = assert_raises(Operations::Base::ParameterError) do
+      call(Operations::OrgGraph::CorrectStartDate, { person_id: hire.id, started_on: "2026-01-05" })
+    end
+    assert_equal "They left before starting; record them again as a hire", error.message
+  end
+
   context "once a corrected return stands" do
     setup do
       call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-04-30" })

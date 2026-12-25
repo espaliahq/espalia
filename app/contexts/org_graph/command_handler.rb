@@ -299,7 +299,11 @@ class OrgGraph::CommandHandler
     marking(person_id, yourself:) do |person, row|
       ensure_not_yourself!(row, yourself)
       raise "They aren't held in the Org Graph yet, so their start date can't be changed here" unless person.recorded?
+      raise "They left before starting; record them again as a hire" if person.left_before_starting?
       raise "A start date can't be after today, #{today.iso8601}, for someone who has started" if started_on > today && !person.pending?
+      if person.left? && !person.left_before_held_start? && person.left_on && started_on > person.left_on
+        raise "They left on #{person.left_on.iso8601}, so their start date can't be after it"
+      end
 
       before = person.started_on
       person.change_start_date(started_on, provider: ESPALIA, today:)
