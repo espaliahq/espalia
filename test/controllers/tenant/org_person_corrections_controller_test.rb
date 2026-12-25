@@ -95,6 +95,10 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
       patch tenant_org_person_start_date_path(@org[:brook]), params: { started_on: (@tenant.today + 1).iso8601 }
       follow_redirect!
       assert_match(/A start date can't be after today/, page.at_css("#org-person-alert").text)
+
+      patch tenant_org_person_start_date_path(@org[:brook]), params: { started_on: "" }
+      follow_redirect!
+      assert_match(/Give a date, like/, page.at_css("#org-person-alert").text)
     end
 
     should "offer neither correction for themselves" do

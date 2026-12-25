@@ -35,11 +35,13 @@ module OrgPersonDrawer
 
   # The person and one date field, for an operation that takes it as `as`.
   # A nested, repeated or empty structured date gets a plain refusal, not a
-  # type error or today's date.
-  def dated(name, as: :effective_on)
+  # type error or today's date. A correction refuses a blank date too, which
+  # would otherwise move the date to today.
+  def dated(name, as: :effective_on, required: false)
     unless params[name].nil? || params[name].is_a?(String)
       raise Operations::Base::ParameterError, "Give one date, like 2026-11-13."
     end
+    raise Operations::Base::ParameterError, "Give a date, like 2026-11-13." if required && plain_param(name).blank?
 
     { person_id: @person.id, as => plain_param(name) }.compact
   end
