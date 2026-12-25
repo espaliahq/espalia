@@ -30,6 +30,16 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
     assert_equal Date.new(2026, 4, 20), person.returned_on
   end
 
+  should "let a sync move the leaving it reported after its return before a leaving still ahead" do
+    as_tenant do
+      @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-04-20", employment_status: "employed")
+      @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-04-25", employment_status: "left", left_on: "2026-04-25")
+      @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-04-26", employment_status: "left", left_on: "2026-04-26")
+    end
+
+    assert_equal Date.new(2026, 4, 26), person.left_on
+  end
+
   context "a leaving after a return" do
     setup { as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01") } }
 
