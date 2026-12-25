@@ -281,6 +281,21 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     assert_equal "app/example.rb:3", ActionDispatch::DebugExceptions.new(->(_env) { }).send(:syntax_error_location, error)
   end
 
+  should "find a parsed SyntaxError's location as UTF-8 when its path is in another encoding" do
+    path = "app/caf\u00e9.rb".encode(Encoding::ISO_8859_1)
+    error = begin
+      eval("x = 1 +\n  def (", binding, path, 1) # rubocop:disable Security/Eval
+    rescue SyntaxError => e
+      e
+    end
+
+    location = ActionDispatch::DebugExceptions.new(->(_env) { }).send(:syntax_error_location, error)
+
+    assert_equal Encoding::UTF_8, location.encoding
+    assert location.valid_encoding?
+    assert_match(/\Aapp\/caf.+\.rb(:2)?\z/, location)
+  end
+
   should "keep a SyntaxError's message out of a failed job's trace while the switch is off" do
     failing = -> { job_log { assert_raises(SyntaxError) { SyntaxErrorJob.perform_now } } }
     log = with_log_error_messages(false, &failing)

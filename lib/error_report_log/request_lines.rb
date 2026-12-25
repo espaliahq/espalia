@@ -48,12 +48,14 @@ module ErrorReportLog::RequestLines
   end
 
   # The parser sets the path. The message gives only the line number, and only from a line naming that path.
-  # It quotes the source as it found it, so it may not be valid UTF-8.
+  # The message quotes the source as found and the path keeps the encoding it was given, so both are read as UTF-8.
   def syntax_error_location(error)
-    path = error.path or return
-    line = error.message.scrub[/^#{Regexp.escape(path.scrub)}:(\d+)(?=:|$)/, 1]
+    path = utf8(error.path) or return
+    line = utf8(error.message)[/^#{Regexp.escape(path)}:(\d+)(?=:|$)/, 1]
     line ? "#{path}:#{line}" : path
   end
+
+  def utf8(text) = text&.dup&.force_encoding(Encoding::UTF_8)&.scrub
 
   # A template error takes its backtrace from its cause, so a SyntaxError behind one fills its trace too.
   def syntax_error_proxy(error)
