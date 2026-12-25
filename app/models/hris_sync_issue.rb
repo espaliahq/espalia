@@ -179,11 +179,14 @@ class HrisSyncIssue < ApplicationRecord
         if issue.user_id == sole.user_id
           issue.update!(last_seen_on: today) unless issue.previously_new_record?
         else
-          issue.update!(user_id: sole.user_id, first_seen_on: today, last_seen_on: today, notified_at: nil)
+          hand_over_waiting([ issue.notice_event_id ])
+          issue.update!(user_id: sole.user_id, first_seen_on: today, last_seen_on: today, notified_at: nil, notice_event: nil)
         end
         send_notice(issue)
       else
-        where(kind: "one_admin").delete_all
+        gone = where(kind: "one_admin")
+        hand_over_waiting(gone.pluck(:notice_event_id))
+        gone.delete_all
       end
     end
   rescue ActsAsTenant::Errors::NoTenantSet
@@ -208,14 +211,14 @@ class HrisSyncIssue < ApplicationRecord
   # notice for the next sighting to send. Its delivery job is queued only
   # after that commits, and +notice_event_id+ clears once the queue takes it.
   # A sighting that finds the row told with +notice_event_id+ still set, a
-  # {HAND_OVER_GRACE} after the send, queues that job instead. It moves
-  # +notified_at+ on under the lock, so the next sighting gives this hand-over
-  # its own grace, and leaves +updated_at+ alone, as a sync reads it to tell a
-  # changed hold. A stop after the queue took the job but before the clear
-  # queues it twice. The hand-over is at least once only while the row stands
-  # and names the login it told: a row that clears, or moves to another admin,
-  # before the queue takes the job drops it, and its notice stays in the app
-  # alone.
+  # {HAND_OVER_GRACE} after the send, queues that job instead ({#late_notice}).
+  # It moves +notified_at+ on under the lock, so the next sighting gives this
+  # hand-over its own grace, and leaves +updated_at+ alone, as a sync reads it
+  # to tell a changed hold. A stop after the queue took the job but before the
+  # clear queues it twice. A row that clears, or moves to another admin, before
+  # the queue takes the job queues it then ({.hand_over_waiting}), and the
+  # notifier's own check sends nothing for a hold that is gone or to a reader
+  # no longer its admin.
   #
   # @param issue [HrisSyncIssue] a leavings_held or one_admin issue
   # @return [void]
@@ -233,8 +236,8 @@ class HrisSyncIssue < ApplicationRecord
           if held.told?
             next unless held.notified_at.before?(HAND_OVER_GRACE.ago)
 
-            event = held.notice_event
-            held.update_columns(notified_at: Time.current) if event
+            event = held.late_notice
+            held.update_columns(notified_at: Time.current, notice_event_id: event&.id) if event
           else
             event = held.deliver_notice
             held.update!(notified_at: Time.current, notified_user_id: user_id, notice_event: event)
@@ -248,12 +251,33 @@ class HrisSyncIssue < ApplicationRecord
   end
   private_class_method :send_notice
 
+  # Queues the delivery jobs still waiting on rows about to clear or move to
+  # another admin, after the caller commits. The notifiers check the hold and
+  # the reader as the job runs, so these send nothing a cleared or moved row
+  # no longer stands for.
+  #
+  # @param event_ids [Array<String>] the rows' +notice_event_id+s, nils allowed
+  # @return [void]
+  def self.hand_over_waiting(event_ids)
+    events = Noticed::Event.where(id: event_ids.compact).to_a
+    return if events.empty?
+
+    ActiveRecord.after_all_transactions_commit do
+      events.each do |event|
+        hand_over(nil, event)
+      rescue => e
+        Rails.error.report(e, handled: true, context: { notice_event_id: event.id })
+      end
+    end
+  end
+  private_class_method :hand_over_waiting
+
   # Queues a notice's delivery job, then clears the row's mark that it waits,
   # unless another notice has taken its place since. Runs after the row's lock
   # is released, as the jobs' database is not this one.
   def self.hand_over(id, event)
     Noticed::EventJob.perform_later(event) { |job| raise job.enqueue_error if job.enqueue_error }
-    unscoped.where(id:, notice_event_id: event.id).update_all(notice_event_id: nil)
+    unscoped.where(id:, notice_event_id: event.id).update_all(notice_event_id: nil) if id
   end
   private_class_method :hand_over
 
@@ -265,6 +289,20 @@ class HrisSyncIssue < ApplicationRecord
   #
   # @return [Boolean]
   def told? = notified_at.present? && (notified_user_id.nil? || notified_user_id == user_id)
+
+  # The notice a late hand-over queues. A hold's is built again from the row
+  # as it stands, for its admins as they are now, and the one it replaces goes
+  # with its inbox entries, so the inbox and Slack say the same of the hold and
+  # an admin removed since hears nothing more. A one_admin notice names one
+  # login and nothing that changes, so it goes as it was built.
+  #
+  # @return [Noticed::Event, nil] nil when there is nothing to queue
+  def late_notice
+    return notice_event unless kind == "leavings_held"
+
+    replaced = notice_event
+    deliver_notice.tap { replaced&.destroy! }
+  end
 
   # @return [Noticed::Event, nil] the notice, saved without its delivery job, even when it reaches no one; nil only when a one_admin row's login is gone
   def deliver_notice
@@ -374,6 +412,7 @@ class HrisSyncIssue < ApplicationRecord
       next if as_seen && held.empty?
 
       HrisLeavingsConfirmation.void_pending!
+      hand_over_waiting(held.map(&:notice_event_id))
       # By id, as a hold another sync recorded after the read above is one this clear never saw.
       where(id: held.map(&:id)).delete_all
     end
