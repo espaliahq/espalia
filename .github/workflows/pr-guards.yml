@@ -100,8 +100,22 @@ jobs:
           # The live text, not the event's copy, so a queued PR edited since it joined is read as it is now.
           gh api "repos/$REPO/pulls/$number" --jq '.title + "\n" + (.body // "")' > "$RUNNER_TEMP/text"
           # Bots write their summaries into the body, and may quote the phrase; only people's words count.
-          sed -e '/<!-- This is an auto-generated comment:/,/<!-- end of auto-generated comment:/d' \
-              -e '/<!-- codesmith:footer -->/,/<!-- \/codesmith:footer -->/d' "$RUNNER_TEMP/text" > "$RUNNER_TEMP/written"
+          # A block is left out only from a marker alone on its line to its own closing marker; one that
+          # never closes is kept.
+          awk '
+            function trim(s) { gsub(/^[ \t\r]+|[ \t\r]+$/, "", s); return s }
+            BEGIN {
+              close_of["<!-- This is an auto-generated comment: release notes by coderabbit.ai -->"] = "<!-- end of auto-generated comment: release notes by coderabbit.ai -->"
+              close_of["<!-- codesmith:footer -->"] = "<!-- /codesmith:footer -->"
+            }
+            {
+              line = trim($0)
+              if (want != "") { held = held $0 "\n"; if (line == want) { want = ""; held = "" }; next }
+              if (line in close_of) { want = close_of[line]; held = $0 "\n"; next }
+              print
+            }
+            END { printf "%s", held }
+          ' "$RUNNER_TEMP/text" > "$RUNNER_TEMP/written"
           if grep -qi 'do not merge' "$RUNNER_TEMP/written"; then
             echo "::error::PR #$number's title or description says DO NOT MERGE. Take it out when the PR is ready."
             exit 1

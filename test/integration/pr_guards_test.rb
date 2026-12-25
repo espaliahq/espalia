@@ -150,6 +150,17 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_not do_not_merge("#{text}DO NOT MERGE\n").last.success?, "the author's own words after the summary still count"
     end
 
+    should "keep the author's words around a bot's marker that never closes or shares their line" do
+      [
+        "Guard\n<!-- This is an auto-generated comment: release notes by coderabbit.ai -->\nsummary\nDO NOT MERGE until #12 lands\n",
+        "Guard\n<!-- codesmith:footer -->\nfooter\n<!-- /codesmith:footer --> DO NOT MERGE\n",
+        "Guard\nDO NOT MERGE <!-- codesmith:footer -->\nfooter\n<!-- /codesmith:footer -->\n",
+        "Guard\n<!-- This is an auto-generated comment: x -->\nDO NOT MERGE\n<!-- end of auto-generated comment: x -->\n"
+      ].each do |text|
+        assert_not do_not_merge(text).last.success?, text
+      end
+    end
+
     should "pass a PR whose body doesn't" do
       log, status = do_not_merge("Ready to merge.")
 
