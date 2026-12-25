@@ -572,9 +572,16 @@ module RuboCop
           name = var.children.first
           block = var.each_ancestor(*BLOCKS).find { params(it).include?(name) && inside_body?(var, it) }
           return unless block && params(block).first == name && ITERATES.include?(block.send_node.method_name)
+          return if rebound?(name, block, var)
           return if block.send_node.method?(:each_slice)
 
           block.send_node.receiver
+        end
+
+        # A parameter assigned in the block before this use no longer names
+        # the collection's element.
+        def rebound?(name, block, var)
+          block.body.each_node(:lvasgn).any? { it.name == name && it.source_range.end_pos <= var.source_range.begin_pos }
         end
 
         # Whether a node sits in a block's body, where its parameters are

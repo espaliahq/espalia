@@ -790,6 +790,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(source)
     end
 
+    should "accept a collection after a write into a block parameter rebound to a copy" do
+      source = %(def run(lines, e)\n  lines.each { |l| l = l.dup; l << e.message; send_alert(l) }\n  puts lines.join\nend\n)
+      assert_empty offenses_for(source)
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
