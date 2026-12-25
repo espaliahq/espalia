@@ -141,7 +141,7 @@ class OrgGraph::PersonAggregate
   #   before {#refuse_early_leaving!} allows
   def leave(provider:, effective_on:, **marker)
     refuse_early_leaving!(normalize_date(effective_on, :effective_on).to_date)
-    write_leaving(provider:, effective_on:, **marker)
+    move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:, **marker)
   end
 
   # A leaving takes effect the next day, so one dated the day before a return
@@ -175,7 +175,7 @@ class OrgGraph::PersonAggregate
   # @param marker [Hash] who marked them as left, as for {#leave}
   # @raise [RuntimeError] unless the person has been recorded
   def mark_leaving(provider:, effective_on:, **marker)
-    return write_leaving(provider:, effective_on:, **marker) unless left?
+    return leave(provider:, effective_on:, **marker) unless left?
 
     correct_leaving_date(effective_on, provider, **marker)
   end
@@ -822,15 +822,12 @@ class OrgGraph::PersonAggregate
     data = provenance(provider, left_on)
     return if data[:effective_on] == @left_on
 
+    refuse_early_leaving!(data[:effective_on].to_date)
     ensure_leaves_after_start!(data[:effective_on])
     apply(OrgGraph::Events::PersonLeft.new(data: data.merge(marked(**marker))))
   end
 
   def marked(marked_by_id: nil, marked_by_user_id: nil) = { marked_by_id:, marked_by_user_id: }.compact
-
-  def write_leaving(provider:, effective_on:, **marker)
-    move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:, **marker)
-  end
 
   def write_return(replacing, provider:, effective_on:, **marker)
     replaced = @return_id
