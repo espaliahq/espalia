@@ -1,7 +1,8 @@
 # Team Planning — data design
 
-> Status: proposal. Nothing here is built. [The index](README.md) lists the companion
-> designs, the mockups and the plan.
+> Status: partly built, in `app/contexts/team_planning/`. A section headed *as built*
+> describes the code; *Approval and carrying a plan out* and *Kept possible, not built* are
+> still design. [The index](README.md) lists the companion designs, the mockups and the plan.
 >
 > Read [the module description](team-planning.md) first: it says what a planner
 > can do. This page says how the data is held. It depends on two other designs:
@@ -66,9 +67,9 @@ Story 3.1 ([#208](https://github.com/espaliahq/espalia/issues/208)) built the tr
 - A move that would leave a later step ending before it starts is refused, and the
   refusal names that step.
 - A scenario others fork from can't be removed. Ids are never reused.
-- Scenario names are plain text in the event, as plan names are. Until
-  [#209](https://github.com/espaliahq/espalia/issues/209) shreds them, the name parameter
-  asks callers to leave people's names out.
+- Scenario and plan names are sealed under the plan's key
+  ([#209](https://github.com/espaliahq/espalia/issues/209)), so forgetting the plan's key
+  forgets them.
 - `team_planning_scenarios` holds one row per scenario, with the period the tree gives it.
 
 ### Scenario dates
@@ -154,7 +155,8 @@ Every change event has the same shape:
 | Structure | `UnitSet` (name, parent), `UnitRetired`, `UnitSuccessionSet` (which units carry on from which), `PositionSet`, `PositionClosed` |
 | People | `AssignmentSet` (person, position or unit, allocation), `ReportingLineSet` (person, a person or a position), `DepartureSet` (person, linked position, optional leaving date), `DepartureWithdrawn`, `LevelSet` (person, level: a planned promotion) |
 | Budget | `BudgetLineSet`, `BudgetLineCut`, `PositionFundingSet` (position draws on budget lines) |
-| Plan data | `PlanDataSet` (person, field, value), `PlaceholderSet` (a hire the HRIS doesn't know: label, level, FTE) |
+| Plan data | `PlanDataSet` (person, field, value), `PlaceholderSet` (a hire the HRIS doesn't know: label, level, FTE), `CapacitySet` (what a person delivers in one place, over the capacity model) |
+| Seeing pay | `SeePayGranted`, `SeePayWithdrawn` |
 | Rules | `RuleSet` (configuration, capacity model, budget strictness, guardrail, assumption) |
 | Clearing | `ChangeCleared` (scenario, subject, facet): the item follows its parent again |
 | Pinning | `ChangePinned`: an inherited item made explicit as it stands |
@@ -162,7 +164,7 @@ Every change event has the same shape:
 | Moving | `ChangeMoved`: a place, position or departure moved to the step before or after |
 | Notes | `ChangeNoted`: a change's or pin's note written, rewritten or cleared |
 | The Org Graph | `PlanRebased` (the date the plan now stands on, the one before, and the conflicts it carries) |
-| Reality | `StepClosed`, `PlanApproved`, `ChangeRaised`, `ChangeApplied` |
+| Reality | `StepClosed`, `StepReopened`; not built: `PlanApproved`, `ChangeRaised`, `ChangeApplied` (see *Approval and carrying a plan out*) |
 
 Subjects the plan creates (a position, a unit, a placeholder hire, a budget line) get an id
 minted by the plan. Subjects from the Org Graph are referred to by the Org Graph's id. A change
@@ -1508,11 +1510,12 @@ Each planned change is compared with the Org Graph as it stands now:
 |---|---|
 | Done | The Org Graph matches the change. |
 | Pending | The Org Graph does not match yet. |
-| Raised | Pending, and someone has recorded that the upstream change was asked for. |
+| Raised | Pending, and someone has recorded that the upstream change was asked for. Not built. |
 | Conflicting | The Org Graph went somewhere else. |
 
-Only `Raised` rests on an event (`ChangeRaised`). The rest are read by comparison, so
-they can never disagree with the Org Graph.
+Only `Raised` would rest on an event (`ChangeRaised`), and it waits on approval. The rest
+are read by comparison, so they can never disagree with the Org Graph. *The status reader*
+below lists the statuses built, including those for a change the Org Graph never holds.
 
 ### The status reader
 
@@ -2206,6 +2209,9 @@ unsaid. The Hiring dialog that sets both fields from the map follows in
 
 ## Approval and carrying a plan out
 
+> Not built. No approval event, permission or change list exists yet; this section is the
+> design for them.
+
 Approval is the one process this module owns.
 
 - `PlanApproved` names a scenario and pins a point in the plan stream. What was
@@ -2363,7 +2369,8 @@ values leave the read models.
 - A plan is private to its members, each an editor or a viewer.
 - Seeing pay is a separate permission. Without it a member sees band midpoints. See
   [The see-pay right as built](#the-see-pay-right-as-built).
-- Approving, and applying changes to the Org Graph, are each their own permission.
+- Approving, and applying changes to the Org Graph, are each to be their own permission,
+  once approval is built.
 - Every read and write is an Operation, so the web and an MCP client pass the same
   checks.
 
