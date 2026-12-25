@@ -306,7 +306,7 @@ class HrisSyncIssue < ApplicationRecord
     return notice_event unless kind == "leavings_held"
 
     replaced = notice_event
-    deliver_notice.tap { replaced&.destroy! }
+    deliver_notice.tap { ApplicationNotifier.withdraw(replaced) }
   end
 
   # @return [Noticed::Event, nil] the notice, saved without its delivery job, even when it reaches no one; nil only when a one_admin row's login is gone

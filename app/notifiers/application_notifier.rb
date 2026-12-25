@@ -44,6 +44,15 @@ class ApplicationNotifier < Noticed::Event
     end
   end
 
+  # Takes back a notice whose delivery job the queue has not taken: the
+  # event and its inbox entries go together.
+  #
+  # @param event [ApplicationNotifier, nil]
+  # @return [void]
+  def self.withdraw(event)
+    event&.destroy!
+  end
+
   # Bind this notifier to a NotificationType.
   #
   # @param type_key [Symbol, String]
