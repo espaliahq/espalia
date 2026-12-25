@@ -177,7 +177,9 @@ class OrgGraph::PersonAggregate
   def mark_leaving(provider:, effective_on:, **marker)
     return leave(provider:, effective_on:, **marker) unless left?
 
-    correct_leaving_date(effective_on, provider, floored: true, **marker)
+    left_on = normalize_date(effective_on, :effective_on)
+    refuse_early_leaving!(left_on.to_date) unless left_on == @left_on
+    correct_leaving_date(left_on, provider, **marker)
   end
 
   # A person the provider stopped returning has left, from the first sync
@@ -818,13 +820,12 @@ class OrgGraph::PersonAggregate
     apply(event_class.new(data: data.merge(marked(**marker))))
   end
 
-  # A sync writes the leaving date it holds, as {#leave_on_sync} does, so only
-  # a marking is floored.
-  def correct_leaving_date(left_on, provider, floored: false, **marker)
+  # Unfloored: a sync moves its leaving no earlier than the return
+  # ({#before_return?}), and {#mark_leaving} floors its own.
+  def correct_leaving_date(left_on, provider, **marker)
     data = provenance(provider, left_on)
     return if data[:effective_on] == @left_on
 
-    refuse_early_leaving!(data[:effective_on].to_date) if floored
     ensure_leaves_after_start!(data[:effective_on])
     apply(OrgGraph::Events::PersonLeft.new(data: data.merge(marked(**marker))))
   end
