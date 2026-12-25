@@ -449,6 +449,50 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     assert_empty confirmation.attempts
   end
 
+  should "write nothing to the hold or a confirmation, whatever its response, in a run the stored settings no longer drive" do
+    outcomes = {
+      "confirmed" => -> { absent(%w[syn-0 syn-1 syn-2 syn-3]) && settle },
+      "under the brake" => -> { absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6 syn-7 syn-8]) && settle },
+      "empty with people employed" => -> { absent([]) },
+      "empty with nobody employed" => lambda {
+        ActsAsTenant.with_tenant(@tenant) { Person.update_all(status: "inactive") }
+        absent([])
+      },
+      "stopped, as its HRIS no longer holds employment status" => -> { @adapter.stub(:writes_leavings?, false) { absent(%w[syn-0]) } },
+      "an unwritable Org Graph" => lambda {
+        @adapter.stub(:org_graph_writable?, false) { absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6 syn-7 syn-8]) && absent(%w[syn-0]) }
+      }
+    }
+    changes = { "another account" => -> { @tenant.update_hris!(api_token: "another-token") },
+                "the sync turned off and on" => lambda {
+                  @tenant.update_hris!(settings: { sync_enabled: false })
+                  @tenant.update_hris!(settings: { sync_enabled: true })
+                } }
+
+    changes.each do |change, make|
+      outcomes.each do |outcome, run|
+        @tenant = create(:tenant, :with_hibob_config)
+        ActsAsTenant.with_tenant(@tenant) do
+          10.times { |i| create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-#{i}", status: "active") }
+        end
+        stale = AbsenceOnlyAdapter.new(@tenant)
+        make.call
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        hold = held_issue
+        confirmation, = ActsAsTenant.with_tenant(@tenant) { HrisLeavingsConfirmation.confirm!(hold, user_id: create(:user).id) }
+
+        @adapter = stale
+        @result = { errors: [] }
+        run.call
+
+        assert_equal [ hold.id, hold.updated_at ], [ held_issue.id, held_issue.updated_at ], "#{change}, #{outcome}: the hold changed"
+        assert confirmation.reload.pending?, "#{change}, #{outcome}: the confirmation was settled"
+        assert_empty confirmation.attempts, "#{change}, #{outcome}: the confirmation was attempted"
+      end
+    end
+  end
+
   context "a confirmed hold" do
     setup do
       ActsAsTenant.with_tenant(@tenant) do
