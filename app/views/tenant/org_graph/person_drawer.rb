@@ -238,7 +238,8 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
       max: [ Tenant.today, @rights.returned_on ].max,
       explanation: "Moves the day #{@person.name} came back. It can't go before the leaving it followed" \
                    "#{" on #{day(@rights.return_followed)}" if @rights.return_followed}: to undo that leaving, change " \
-                   "the leaving back. Their start date moves with the return."
+                   "the leaving back. A start date after that leaving moves with the return. A return on the " \
+                   "leaving's day undoes the leaving instead, and keeps their first start date."
     )
   end
 
