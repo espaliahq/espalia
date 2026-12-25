@@ -121,8 +121,11 @@ class HrisLeavingsHeldNotifierTest < ActiveSupport::TestCase
     record_held
     notice = notices_for(@admin).first
     notice.event
+    notice.recipient
 
-    assert_queries_count(1) { assert_equal "The HRIS sync held back leavers in Acme Robotics", notice.slack_title }
+    ActsAsTenant.with_tenant(create(:tenant)) do
+      ActiveRecord::Base.uncached { assert_queries_count(1) { assert_match "Switch to Acme Robotics", notice.inbox_body } }
+    end
   end
 
   should "give no switch hint, and so no name, to a reader the organisation no longer admits" do

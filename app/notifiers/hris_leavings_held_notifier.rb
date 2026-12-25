@@ -82,7 +82,9 @@ class HrisLeavingsHeldNotifier < ApplicationNotifier
     end
 
     def tenant_name
-      Tenant.name_admitting(params[:tenant_id], recipient)
+      return @tenant_name if defined?(@tenant_name)
+
+      @tenant_name = Tenant.name_admitting(params[:tenant_id], recipient)
     end
   end
 end

@@ -78,7 +78,7 @@ class SoleAdminNotifierTest < ActiveSupport::TestCase
     notice.event
     notice.recipient
 
-    assert_queries_count(1) { notice.inbox_title }
+    ActiveRecord::Base.uncached { assert_queries_count(1) { notice.inbox_title } }
   end
 
   should "name no organisation once it is gone" do
