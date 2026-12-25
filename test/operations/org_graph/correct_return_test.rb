@@ -82,6 +82,19 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
       assert_equal [ Date.new(2026, 6, 5), Date.new(2026, 6, 5) ], rehire_aggregate.then { [ it.returned_on, it.started_on ] }
     end
 
+    should "leave a start from before the leaving where it is, when their HR system sent it last" do
+      in_tenant do
+        structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        structure.set_fact_provider("employment_status", "hibob", effective_on: "2026-06-03")
+        system_handler.sync_person(@rehire.id, provider: "hibob", effective_on: "2026-06-03", employment_status: "employed",
+                                               started_on: "2025-01-01")
+        structure.set_fact_provider("employment_status", "espalia", effective_on: "2026-06-04")
+      end
+
+      assert_nil correct_rehire("2026-06-10")[:started_on]
+      assert_equal [ Date.new(2026, 6, 10), Date.new(2025, 1, 1) ], rehire_aggregate.then { [ it.returned_on, it.started_on ] }
+    end
+
     should "keep the first start when the corrected return cancels the leaving" do
       result = correct_rehire("2026-04-30")
       assert_equal "2026-05-01", result[:effective_on]

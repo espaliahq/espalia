@@ -841,8 +841,8 @@ class OrgGraph::PersonAggregate
   # Each start is sorted against the leaving the return follows, as the stream
   # now holds it. A return that cancels the leaving goes back to the latest
   # start dated by it, or to the one History reads if none was. Otherwise the
-  # spell starts on the latest start recorded since the leaving and dated
-  # after it. With none, the start held stays if History shows it, and the
+  # spell starts on the latest start recorded since the leaving, when that is
+  # dated after it. With none, the start held stays if History shows it, and the
   # spell starts on its return if not. None starts after the return, nor
   # before an absence History still reads, since History would not move it.
   def settled_start
@@ -902,8 +902,11 @@ class OrgGraph::PersonAggregate
   def first_spell_start = recorded_starts.select { |on, _| on <= return_followed.iso8601 }.last
 
   # A leaving with no date has no first spell, so every start since it counts.
+  # A provider's latest word wins: a start it sends again from before the
+  # leaving means the spell has no start of its own.
   def spell_start
-    recorded_starts(@status_events.drop(absence_began.to_i + 1)).select { |on, _| return_followed.nil? || on > return_followed.iso8601 }.last
+    latest = recorded_starts(@status_events.drop(absence_began.to_i + 1)).last
+    latest if latest && (return_followed.nil? || latest.first > return_followed.iso8601)
   end
 
   # A leaving corrected while the person is away keeps the starts recorded since the first one.
