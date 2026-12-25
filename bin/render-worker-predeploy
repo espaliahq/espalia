@@ -33,6 +33,12 @@ give_up() {
   exit 1
 }
 
+if command -v timeout >/dev/null; then
+  log "each check is cut off at the time left ($(timeout --version | head -n 1))"
+else
+  log "no timeout command here, so a check that hangs runs until the platform's cap"
+fi
+
 started=$SECONDS
 while true; do
   left=$((limit - (SECONDS - started)))

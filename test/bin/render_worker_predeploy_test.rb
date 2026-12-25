@@ -28,6 +28,7 @@ class RenderWorkerPredeployTest < ActiveSupport::TestCase
 
     assert status.success?, out
     assert_equal [ "exec bin/rails deploy:abort_if_pending_migrations" ], File.readlines(@calls, chomp: true)
+    assert_match(/each check is cut off at the time left|no timeout command here/, out)
   end
 
   should "wait until the web pre-deploy has run the release's migrations, and run none itself" do
