@@ -468,8 +468,8 @@ module RuboCop
 
           carried = carried_at(node)
           return if through_element && !APPENDS.include?(name) && !followed?(node, key, carried)
+          return mapped(node, key, events) if IN_PLACE_MAPS.include?(name) && remaps_to_messages?(node)
           return through_field(node, key, carried, events) unless root.equal?(node.receiver)
-          return mapped(node, key, carried, events) if IN_PLACE_MAPS.include?(name) && carried[key]
 
           fields = carried[[ :fields, *key ]]
           keyed = node.method?(:[]=) || node.method?(:store)
@@ -506,12 +506,14 @@ module RuboCop
         end
 
         # `map!` through `&:message`, or with a block that writes a message,
-        # turns each element into what it says.
-        def mapped(node, key, carried, events)
+        # turns each element into what it says, whatever the collection held.
+        def remaps_to_messages?(node)
           body = node.block_node&.body
-          reveals = through_message?(node, IN_PLACE_MAPS) || (body && revealing?(body, carried_at(body)))
-          kind = reveals ? :text : carried_by(node.arguments, carried, key)
-          events << { key:, at: node.source_range.begin_pos, kind:, node:, adds: true }
+          through_message?(node, IN_PLACE_MAPS) || (body && revealing?(body, carried_at(body))) || false
+        end
+
+        def mapped(node, key, events)
+          events << { key:, at: node.source_range.begin_pos, kind: :text, node:, adds: true }
         end
 
         # A write to a field of a local by `a[:k], b = ...` or `rescue =>

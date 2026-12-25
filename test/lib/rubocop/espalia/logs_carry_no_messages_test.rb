@@ -599,6 +599,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "flag an in-place map to messages on a field or on a collection of unknown kind" do
+      [ %(def run(e)\n  ctx = { list: [e] }\n  ctx[:list].map!(&:message)\n  Rails.logger.warn(ctx[:list].first.truncate(80))\nend\n),
+        %(def run(failures)\n  failures.map!(&:message)\n  Rails.logger.warn(failures.join)\nend\n),
+        %(def run(e)\n  names = fetch_names\n  names.map! { |n| "\#{n}: \#{e.message}" }\n  puts names.join\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
