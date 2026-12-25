@@ -35,7 +35,36 @@
       "Bash(coderabbit --version)",
       "Bash(coderabbit auth *)",
       "Bash(coderabbit review *)",
-      "Bash(bin/pr-screenshots *)"
+      "Bash(bin/pr-screenshots *)",
+      "Bash(gh pr comment * --body \"@coderabbitai resolve\")",
+      "Bash(gh pr comment * --body '@coderabbitai resolve')",
+      "Bash(gh pr comment * --body \"@coderabbitai approve\")",
+      "Bash(gh pr comment * --body '@coderabbitai approve')",
+      "Bash(npx -y @politburo/cli@0.4.1 listen)",
+      "Bash(npx -y @politburo/cli@0.4.1 listen *)",
+      "Bash(npx -y @politburo/cli@0.4.1 read)",
+      "Bash(npx -y @politburo/cli@0.4.1 read *)",
+      "Bash(npx -y @politburo/cli@0.4.1 ack)",
+      "Bash(npx -y @politburo/cli@0.4.1 ack *)",
+      "Bash(npx -y @politburo/cli@0.4.1 inbox)",
+      "Bash(npx -y @politburo/cli@0.4.1 inbox *)",
+      "Bash(npx -y @politburo/cli@0.4.1 send *)",
+      "Bash(npx -y @politburo/cli@0.8.0 listen)",
+      "Bash(npx -y @politburo/cli@0.8.0 listen *)",
+      "Bash(npx -y @politburo/cli@0.8.0 read)",
+      "Bash(npx -y @politburo/cli@0.8.0 read *)",
+      "Bash(npx -y @politburo/cli@0.8.0 ack)",
+      "Bash(npx -y @politburo/cli@0.8.0 ack *)",
+      "Bash(npx -y @politburo/cli@0.8.0 inbox)",
+      "Bash(npx -y @politburo/cli@0.8.0 inbox *)",
+      "Bash(npx -y @politburo/cli@0.8.0 send *)"
+    ],
+    "ask": [
+      "Bash(gh pr comment *-* --body *)",
+      "Bash(gh pr comment --edit-last*)",
+      "Bash(gh pr comment * --edit-last*)",
+      "Bash(gh pr comment --delete-last*)",
+      "Bash(gh pr comment * --delete-last*)"
     ]
   },
   "hooks": {
