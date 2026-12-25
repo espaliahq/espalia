@@ -4,8 +4,8 @@ module RuboCop
   module Cop
     module Espalia
       # Flags a log or console line that writes what a value says rather than
-      # what it is. An exception's message (also written by `"#{e}"`, `e.to_s`
-      # or a bare `e`), a backtrace or `inspect` output can carry a name, an
+      # what it is. An exception's message (also written by `"#{e}"`, `e.to_s`,
+      # `format("%s", e)`, `"%s" % e` or a bare `e`), a backtrace or `inspect` output can carry a name, an
       # email, pay or a peer's raw data. Write the class and ids, and name the
       # error with `ErrorReportLog.describe(e)`: the one route by which a
       # message reaches a log line, written on one line and only while
@@ -75,6 +75,7 @@ module RuboCop
         # Calls that write each element of a collection by what it says.
         SPILLS = %i[join to_s inspect].freeze
         MAPS = %i[map collect filter_map flat_map].freeze
+        FORMATS = %i[format sprintf].freeze
         ARGUMENTS = %i[arg optarg restarg kwarg kwoptarg kwrestarg blockarg shadowarg].freeze
 
         # @return [void]
@@ -131,7 +132,8 @@ module RuboCop
 
           node.each_descendant(:send, :csend).any? { REVEALING.include?(it.method_name) } ||
             node.each_descendant(:lvar, :ivar).any? do
-              text?(it, carried) || (exception?(it, carried) && (written_through_to_s?(it) || spilled?(it)))
+              text?(it, carried) ||
+                (exception?(it, carried) && (written_through_to_s?(it) || formatted?(it) || spilled?(it)))
             end
         end
 
@@ -155,6 +157,20 @@ module RuboCop
           return parent.parent&.dstr_type? if parent&.begin_type?
 
           parent&.call_type? && parent.method?(:to_s) && parent.receiver.equal?(lvar)
+        end
+
+        # An exception handed to `format`, `sprintf` or `String#%`, alone or in
+        # the array or hash of values, which a `%s` writes through to_s.
+        def formatted?(var)
+          value = var
+          value = value.parent if value.parent&.pair_type? && value.parent.value.equal?(value)
+          value = value.parent if value.parent&.type?(:array, :hash)
+          call = value.parent
+          return false unless call&.call_type?
+          return call.first_argument.equal?(value) if call.method?(:%)
+
+          FORMATS.include?(call.method_name) && (call.receiver.nil? || kernel?(call.receiver)) &&
+            call.arguments.drop(1).any? { it.equal?(value) }
         end
 
         # A collection of exceptions written by their messages: joined, or

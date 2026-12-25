@@ -76,6 +76,30 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(%(Rails.logger.log(Logger::WARN, "x \#{e.message}")\n)).size
     end
 
+    should "flag an exception written through format, sprintf or String#%" do
+      [ %(e = nil\nRails.logger.warn("failed: %s" % e)\n),
+        %(e = nil\nRails.logger.warn("failed: %s %s" % [e, id])\n),
+        %(e = nil\nRails.logger.warn("failed: %<m>s" % { m: e })\n),
+        %(e = nil\nRails.logger.warn(format("failed: %s", e))\n),
+        %(e = nil\nRails.logger.warn(sprintf("failed: %s", e))\n),
+        %(e = nil\nRails.logger.warn(Kernel.format("failed: %<m>s", m: e))\n),
+        %(e = nil\nwarn format("failed: %s", e)\n),
+        %(def run(e)\n  line = "failed: %s" % e\n  Rails.logger.warn(line)\nend\n),
+        %(def run(e)\n  last_error = e\n  Rails.logger.warn(format("failed: %s", last_error))\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "accept ErrorReportLog.describe and classes inside a format string" do
+      [ %(e = nil\nRails.logger.warn("failed: %s" % ErrorReportLog.describe(e))\n),
+        %(e = nil\nRails.logger.warn(format("failed: %s tenant=%s", ErrorReportLog.describe(e), tenant.id))\n),
+        %(e = nil\nRails.logger.warn("failed: %s" % [e.class])\n),
+        %(e = nil\nRails.logger.warn(format("failed: %s", e.class.name))\n),
+        %(e = nil\nRails.logger.warn("x %d" % (e ? 1 : 0))\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
     should "flag a message written beside ErrorReportLog.describe" do
       source = %(e = nil\nRails.logger.warn("x \#{ErrorReportLog.describe(e)} \#{e.message}")\n)
       assert_equal 1, offenses_for(source).size
