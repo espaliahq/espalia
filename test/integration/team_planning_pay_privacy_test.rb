@@ -932,7 +932,7 @@ class TeamPlanningPayPrivacyTest < ActiveSupport::TestCase
     controller = ApplicationController.new
     controller.request = ActionDispatch::TestRequest.create
     Nokogiri::HTML5.fragment(controller.view_context.render(Views::Plans::ChangesTab.new(plan:, scenarios:, **reads, can_edit: policy.update?,
-                                                                                        see_pay: policy.see_pay?)))
+                                                                                        tenant: Tenant.current!, see_pay: policy.see_pay?)))
   end
 
   def changes_tab(account) = changes_tab_html(account).to_html

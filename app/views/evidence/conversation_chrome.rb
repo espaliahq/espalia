@@ -35,12 +35,15 @@ module Views::Evidence::ConversationChrome
     end
   end
 
-  # "Today", or "3 Nov" (with the year once it isn't this year).
+  # "Today", or "3 Nov" (with the year once it isn't this year), on the tenant's calendar.
   def short_date(time)
     return "" if time.nil?
-    return "Today" if time.to_date == Time.zone.today
 
-    time.year == Time.zone.today.year ? time.strftime("%-d %b") : time.strftime("%-d %b %Y")
+    tenant = Tenant.current!
+    day, today = tenant.today(at: time), tenant.today
+    return "Today" if day == today
+
+    day.year == today.year ? day.strftime("%-d %b") : day.strftime("%-d %b %Y")
   end
 
   # The thread for one person in a group.
