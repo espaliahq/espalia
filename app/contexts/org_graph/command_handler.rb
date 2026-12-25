@@ -195,6 +195,9 @@ class OrgGraph::CommandHandler
   # {#mark_returned}: its date, and whether the call wrote it.
   Marked = Data.define(:on, :changed)
 
+  # A return as {#correct_return} leaves it, with the start date it moved, if any.
+  ReturnCorrected = Data.define(:on, :changed, :started_on)
+
   # Marks someone whose employment status Espalia holds as having left, for
   # an admin or Org Graph editor. It writes the same PersonLeft a sync does,
   # so the same handlers end their access, memberships and cycles. Someone
@@ -260,11 +263,12 @@ class OrgGraph::CommandHandler
   # Moves the return of someone back at work whose status Espalia holds. It
   # can't go before the leaving it followed, as a correction doesn't cancel a
   # leaving, and the aggregate refuses one that would leave a fact recorded
-  # under the return it replaces outside employment.
+  # under the return it replaces outside employment. A start held after that
+  # leaving is the day they came back, so it moves with the return.
   #
   # @param person_id [String]
   # @param effective_on [Date] the corrected return date
-  # @return [Marked] the return date now held
+  # @return [ReturnCorrected] the return date now held, and the start date it moved
   # @raise [OrgGraph::Authorization::Refused] for an actor without the right
   # @raise [RuntimeError] with the reason, for anything else it refuses
   def correct_return(person_id, effective_on:)
@@ -277,11 +281,15 @@ class OrgGraph::CommandHandler
       raise "They left on #{followed.iso8601}, the earliest return date" if followed && effective_on < followed
 
       effective_on = followed + 1 if effective_on == followed
-      next Marked.new(on: person.returned_on, changed: false) if effective_on == person.returned_on
+      next ReturnCorrected.new(on: person.returned_on, changed: false, started_on: nil) if effective_on == person.returned_on
       raise "A return date can't be after today, #{today.iso8601}" if effective_on > today
 
+      start = person.started_on
       person.return_to_work(provider: ESPALIA, effective_on:, **marker)
-      Marked.new(on: person.status_changed_on, changed: true)
+      returned_on = person.status_changed_on
+      moves_start = followed && start && start > followed && start != returned_on
+      person.change_start_date(returned_on, provider: ESPALIA, today:) if moves_start
+      ReturnCorrected.new(on: returned_on, changed: true, started_on: (person.started_on if moves_start))
     end
   end
 

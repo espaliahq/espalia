@@ -11,7 +11,8 @@ class Operations::OrgGraph::CorrectReturn < Operations::Base
               "or before the leaving the return followed; a date on that leaving is recorded for the next day, " \
               "when the leaving took effect, and effective_on in the result is the date recorded. Also refused " \
               "when a fact recorded under the current return would fall in their time away, naming the fact " \
-              "and its day. Their start date is settled against the new return. Refused for someone who " \
+              "and its day. A start date after the leaving moves to the new return, and started_on in the result " \
+              "says so; otherwise started_on is null. Refused for someone who " \
               "hasn't returned, for yourself, and for someone forgotten. Admins and Org Graph editors only, " \
               "and only an admin for someone with admin access."
   approval :in_app
@@ -25,11 +26,12 @@ class Operations::OrgGraph::CorrectReturn < Operations::Base
     person_handler.check_marking!(person_id!(:person_id))
   end
 
-  # @return [Hash] `{ person_id, status, effective_on, changed }`, read back from the Org Graph after the write
+  # @return [Hash] `{ person_id, status, effective_on, changed, started_on }`, read back from the Org Graph after the write
   def perform
     person_id = person_id!(:person_id)
     on = Date.iso8601(effective_on)
     marked = refusing_as_parameter_errors { person_handler.correct_return(person_id, effective_on: on) }
-    { person_id:, status: "returned", effective_on: marked.on&.iso8601, changed: marked.changed }
+    { person_id:, status: "returned", effective_on: marked.on&.iso8601, changed: marked.changed,
+      started_on: marked.started_on&.iso8601 }
   end
 end

@@ -17,7 +17,10 @@ class Tenant::OrgPersonReturnsController < ApplicationController
   private
 
   def notice(marked)
-    return "Moved #{@person.name}'s return to #{day(marked[:effective_on])}." if marked[:changed]
+    if marked[:changed]
+      moved = " Their start date moved with it, to #{day(marked[:started_on])}." if marked[:started_on]
+      return "Moved #{@person.name}'s return to #{day(marked[:effective_on])}.#{moved}"
+    end
 
     "#{@person.name}'s return was already #{day(marked[:effective_on])}; nothing changed."
   end

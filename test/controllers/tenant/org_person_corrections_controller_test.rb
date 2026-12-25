@@ -53,6 +53,25 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
       assert_equal "Brook Tamsin's return was already #{fmt(@tenant.today - 3)}; nothing changed.", flash[:notice]
     end
 
+    should "say a rehire's start moved with their return" do
+      rehire = ActsAsTenant.with_tenant(@tenant) do
+        create(:person, tenant: @tenant, name: "Iris Vale", hris_source: "hibob", external_id: "hb-iris").tap do |person|
+          structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          structure.claim_facts(OrgGraph::StructureAggregate::FACTS, "hibob", effective_on: (@tenant.today - 400).iso8601)
+          handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          sync = ->(on, status, **dates) { handler.sync_person(person.id, provider: "hibob", effective_on: on.iso8601, employment_status: status, **dates) }
+          sync.(@tenant.today - 400, "employed", started_on: (@tenant.today - 400).iso8601)
+          sync.(@tenant.today - 30, "left", started_on: (@tenant.today - 400).iso8601, left_on: (@tenant.today - 30).iso8601)
+          sync.(@tenant.today - 10, "employed", started_on: (@tenant.today - 10).iso8601)
+          structure.set_fact_provider("employment_status", "espalia", effective_on: (@tenant.today - 9).iso8601)
+        end
+      end
+
+      patch tenant_org_person_return_path(rehire), params: { returned_on: (@tenant.today - 5).iso8601 }
+      assert_equal "Moved Iris Vale's return to #{fmt(@tenant.today - 5)}. Their start date moved with it, to #{fmt(@tenant.today - 5)}.",
+                   flash[:notice]
+    end
+
     should "offer a return recorded for tomorrow as a value the form accepts, and keep it" do
       post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: @tenant.today.iso8601 }
       delete tenant_org_person_leaving_path(@org[:brook]), params: { returned_on: @tenant.today.iso8601 }

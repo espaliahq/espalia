@@ -20,7 +20,7 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
   end
 
   should "move the return, and settle the start against it" do
-    assert_equal({ person_id: @ada.id, status: "returned", effective_on: "2026-06-10", changed: true },
+    assert_equal({ person_id: @ada.id, status: "returned", effective_on: "2026-06-10", changed: true, started_on: nil },
                  correct("2026-06-10"))
 
     assert_equal Date.new(2026, 6, 10), aggregate.returned_on
@@ -37,6 +37,41 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
 
   should "record a return on the leaving date for the next day" do
     assert_equal "2026-05-01", correct("2026-04-30")[:effective_on]
+  end
+
+  should "leave a start on or before the leaving where it is" do
+    assert_nil correct("2026-06-10")[:started_on]
+    assert_equal Date.new(2025, 6, 1), aggregate.started_on
+  end
+
+  context "rehired by their HR system with a start after the leaving" do
+    setup do
+      in_tenant do
+        @rehire = create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-rehire")
+        structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        structure.claim_facts(OrgGraph::StructureAggregate::FACTS, "hibob", effective_on: "2025-01-01")
+        sync = ->(on, status, **dates) { system_handler.sync_person(@rehire.id, provider: "hibob", effective_on: on, employment_status: status, **dates) }
+        sync.("2025-01-01", "employed", started_on: "2025-01-01")
+        sync.("2026-04-30", "left", started_on: "2025-01-01", left_on: "2026-04-30")
+        sync.("2026-06-01", "employed", started_on: "2026-06-01")
+        structure.set_fact_provider("employment_status", "espalia", effective_on: "2026-06-02")
+      end
+      @before = dated_history
+    end
+
+    should "move the start with the return, and say so" do
+      assert_equal({ effective_on: "2026-06-05", changed: true, started_on: "2026-06-05" },
+                   correct_rehire("2026-06-05").slice(:effective_on, :changed, :started_on))
+      assert_equal [ Date.new(2026, 6, 5), Date.new(2026, 6, 5) ], rehire_aggregate.then { [ it.returned_on, it.started_on ] }
+    end
+
+    should "put the start and dated History back when the return goes back to its first date" do
+      correct_rehire("2026-06-05")
+      assert_equal "2026-06-01", correct_rehire("2026-06-01")[:started_on]
+
+      assert_equal Date.new(2026, 6, 1), rehire_aggregate.started_on
+      assert_equal @before, dated_history
+    end
   end
 
   should "refuse a return before the leaving it followed, or after today" do
@@ -76,6 +111,17 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
   private
 
   def in_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
+
+  def rehire_aggregate = in_tenant { OrgGraph::Repository.new.load_person(@rehire.id) }
+
+  def correct_rehire(on) = call(Operations::OrgGraph::CorrectReturn, { person_id: @rehire.id, effective_on: on })
+
+  def dated_history
+    in_tenant do
+      events = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@rehire.id)).to_a
+      OrgGraph::Projections::History.employment_status(events)
+    end
+  end
 
   def system_handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
 
