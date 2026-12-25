@@ -766,6 +766,19 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "flag a stored message read back through anything but an id, another field or a shape" do
+      [ %(def run(params, e)\n  params[:error] = e.message\n  params.each { |k, v| Rails.logger.info("\#{k}=\#{v}") }\nend\n),
+        %(def run(e)\n  ctx = params\n  ctx[:error] = e.message\n  Rails.logger.warn(ctx.compact)\nend\n),
+        %(def run(e, keys)\n  ctx = params\n  ctx[:error] = e.message\n  keys.each { |k| Rails.logger.info("\#{k}=\#{ctx[k]}") }\nend\n),
+        %(def run(record, e)\n  record[:last_error] = e.message\n  Rails.logger.warn(record.attributes)\nend\n),
+        %(def run(e)\n  ctx = params\n  ctx[:error] = { msg: e.message }\n  Rails.logger.warn(ctx.dig(:error, :msg))\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+      [ "run.id", "run.tenant_id", "run[:status]", "run.size" ].each do |read|
+        assert_empty offenses_for(%(def run(run, e)\n  run[:last_error] = e.message\n  Rails.logger.warn("x=\#{#{read}}")\nend\n)), read
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

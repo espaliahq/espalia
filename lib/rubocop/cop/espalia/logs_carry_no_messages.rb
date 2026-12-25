@@ -77,12 +77,10 @@ module RuboCop
         # Calls whose block's first parameter is an element of the collection.
         ITERATES = %i[each each_with_index each_with_object reverse_each each_entry map collect map! collect! flat_map filter_map
                       select filter find_all reject find detect each_slice sort_by min_by max_by sum].freeze
-        # What these answer about a value never includes what it says.
         # Calls whose block, over a hash, takes each key and value.
         PAIRS = %i[each each_pair map collect flat_map filter_map select filter find_all reject find detect sort_by min_by
                    max_by sum].freeze
-        WRITES_WHOLE = %i[to_s to_str to_json as_json to_h to_hash to_a to_yaml values join inspect merge except slice
-                          compact values_at transform_values select filter reject to_param to_query dup].freeze
+        # What these answer about a value never includes what it says.
         SHAPE = %i[class size length count empty? any? none? nil? present? blank?].freeze
         SCOPES = %i[def defs class module sclass].freeze
         BLOCKS = %i[block numblock itblock].freeze
@@ -158,7 +156,7 @@ module RuboCop
         def revealing?(node, carried = {})
           return false unless node.is_a?(RuboCop::AST::Node)
           return true if node.call_type? && REVEALING.include?(node.method_name)
-          return true if %i[exception text].include?(with_inner(held(node, carried), node, carried))
+          return true if %i[exception text].include?(held(node, carried))
 
           node.each_descendant(:send, :csend).any? { REVEALING.include?(it.method_name) } ||
             node.each_descendant(:lvar, :ivar).any? { carries_out?(it, carried) }
@@ -169,7 +167,6 @@ module RuboCop
         def carries_out?(var, carried)
           value = outermost(var)
           holds = held(value, carried)
-          holds = with_inner(holds, value, carried) if value.equal?(var) && read_whole?(var, carried)
           case holds
           when :text then !shape?(value)
           when :exception then written_through_to_s?(value) || formatted?(value) || spilled?(value)
@@ -182,13 +179,25 @@ module RuboCop
           variable(var) && carried.key?(inner) ? join(holds, carried[inner]) : holds
         end
 
-        # A local used as itself, or written whole, rather than one of its
-        # attributes read off it.
-        def read_whole?(var, carried)
+        # A read that cannot return a message stored into one of the local's
+        # fields: its id, a field it was not written to, its shape, its ids.
+        def clean_read?(var, carried)
           use = var.parent
-          return true unless use&.call_type? && use.receiver.equal?(var)
+          return false unless use&.call_type? && use.receiver.equal?(var)
+          return true if SHAPE.include?(use.method_name) || (id_like?(use.method_name) && !use.arguments?)
+          return !written_names(var, carried).include?(use.first_argument.value.to_sym) if field_read?(use)
 
-          WRITES_WHOLE.include?(use.method_name) || written_names(var, carried).include?(use.method_name)
+          ids_of?(use)
+        end
+
+        def id_like?(name) = %i[id uuid].include?(name) || name.end_with?("_id")
+
+        def ids_of?(use)
+          return false unless %i[map collect pluck].include?(use.method_name) && use.arguments.one?
+
+          read = use.first_argument
+          read = read.children.first if read.block_pass_type?
+          read&.sym_type? && id_like?(read.value)
         end
 
         def written_names(var, carried) = carried[[ :inner_names, *variable(var) ]] || []
@@ -219,7 +228,8 @@ module RuboCop
           return unless node.is_a?(RuboCop::AST::Node)
 
           if (key = variable(node))
-            return carried[key] || (:exception if named && exception_named?(key))
+            own = carried[key] || (:exception if named && exception_named?(key))
+            return clean_read?(node, carried) ? own : with_inner(own, node, carried)
           end
 
           node = node.send_node if BLOCKS.include?(node.type)
@@ -229,7 +239,6 @@ module RuboCop
           return fields[node.first_argument.value] if fields.is_a?(Hash)
 
           inside = held(node.receiver, carried, named: false)
-          inside = with_inner(inside, node.receiver, carried) if field_read?(node)
           if KEEPS.include?(node.method_name) || field_read?(node) || element_read?(node) then inside
           elsif through_message?(node) && %i[exception text].include?(inside) then :text
           end
