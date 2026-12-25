@@ -655,6 +655,19 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
         assert_nil HrisSyncIssue.leavings_held.notice_event_id
       end
 
+      should "build no second notice when the queue took the job while a later sighting waited for the lock" do
+        stale = HrisSyncIssue.leavings_held
+        HrisSyncIssue.where(id: stale.id).update_all(notice_event_id: nil)
+        enqueued = []
+        Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) do
+          travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second) { HrisSyncIssue.send(:send_notice, stale) }
+        end
+
+        assert_equal stale.notice_event_id, @first.id, "the sighting read the row before the hand-over cleared it"
+        assert_empty enqueued
+        assert_equal [ @first ], Noticed::Event.where(type: "HrisLeavingsHeldNotifier").to_a
+      end
+
       should "queue the waiting job when the hold clears, and send nothing to Slack for a hold that is gone" do
         enqueued = []
         Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) { HrisSyncIssue.clear_leavings_held }

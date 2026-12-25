@@ -296,8 +296,13 @@ class HrisSyncIssue < ApplicationRecord
   # an admin removed since hears nothing more. A one_admin notice names one
   # login and nothing that changes, so it goes as it was built.
   #
+  # A row whose job the queue already took has nothing waiting, so it gets
+  # nothing: two sightings past the grace each pass the unlocked check, and
+  # the second must not tell the hold's admins again.
+  #
   # @return [Noticed::Event, nil] nil when there is nothing to queue
   def late_notice
+    return unless notice_event_id
     return notice_event unless kind == "leavings_held"
 
     replaced = notice_event
