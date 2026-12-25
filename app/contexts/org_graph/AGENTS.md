@@ -1,3 +1,22 @@
 Read the following guidelines before working in this directory:
 
 @../../../docs/guidelines/event-sourcing.md
+
+## What the Org Graph commits to
+
+Each line holds in the code today; break one only with a design change. The link goes to where the rule is argued.
+
+- An aggregate's `on` handlers read the event alone: no clock, database, config or projection ([event-sourcing](../../../docs/guidelines/event-sourcing.md#aggregate-on-handler--payload-key-drift)).
+- A write that decides from a read model refuses while that projection rebuilds, through `ProjectionVersion.unless_rebuilding` ([rebuild runbook](../../../docs/runbooks/projection-rebuild.md#writes-that-refuse-during-a-rebuild)).
+- A refusal folds through History's own functions, never a copy of its rule ([how the sync writes](../../../docs/team-planning/org-graph-design.md#how-the-sync-writes)).
+- A change back that dated History can't undo exactly is refused, never written ([what changed in a unit](../../../docs/team-planning/org-graph-design.md#what-changed-in-a-unit)).
+- A typed date is refused or kept; a date the Org Graph records instead goes back to the caller ([how the sync writes](../../../docs/team-planning/org-graph-design.md#how-the-sync-writes)).
+- Every marked leaving passes `ensure_leaving_date!`; a sync's leaving before the latest return takes the sync's day ([how the sync writes](../../../docs/team-planning/org-graph-design.md#how-the-sync-writes)).
+- A marking checks the caller's right over the person before any refusal reveals one of their dates ([how the sync writes](../../../docs/team-planning/org-graph-design.md#how-the-sync-writes)).
+- A row's write guard asks the same question whose change clears that row ([HRIS conventions](../../../docs/guidelines/hris-integration.md#key-conventions)).
+- A sync run the stored settings no longer drive writes nothing to the leavings hold or a confirmation ([HRIS conventions](../../../docs/guidelines/hris-integration.md#key-conventions)).
+- Events hold a person by reference only: no name, email or external id ([three kinds of fact](../../../docs/team-planning/org-graph-design.md#three-kinds-of-fact)).
+- A command takes its locks before any check, and checks the actor's rights again under them ([what changed in a unit](../../../docs/team-planning/org-graph-design.md#what-changed-in-a-unit)).
+- Who supplies a membership comes from the person's stream, never `org_memberships`, which a rebuild empties ([applying a change](../../../docs/team-planning/org-graph-design.md#applying-a-change-r6)).
+- A person command is refused unless its provider holds the fact it writes ([applying a change](../../../docs/team-planning/org-graph-design.md#applying-a-change-r6)).
+- After merging main, set a changed projection's `CODE_VERSION` one above main's, or its rebuild never runs ([event-sourcing](../../../docs/guidelines/event-sourcing.md#code_version-bump-rules)).
