@@ -34,8 +34,10 @@ class Views::Plans::ChangesTab < Views::Base
   # @param attention [Hash] from `team_planning_attention`, for the same scenario
   # @param can_edit [Boolean] whether the viewer may note a change or settle a conflict
   # @param see_pay [Boolean] whether the viewer holds the see-pay right, without which a pay change takes no note from them
-  def initialize(plan:, scenarios:, drift:, status:, attention:, can_edit: false, see_pay: false)
+  # @param tenant [Tenant] whose calendar names the day each change was learned
+  def initialize(plan:, scenarios:, drift:, status:, attention:, tenant:, can_edit: false, see_pay: false)
     @plan = plan
+    @tenant = tenant
     @can_edit = can_edit
     @see_pay = see_pay
     @scenarios = scenarios
@@ -106,7 +108,7 @@ class Views::Plans::ChangesTab < Views::Base
   end
 
   def drift_meta(change)
-    learned = change[:learned_at] && Time.iso8601(change[:learned_at]).to_date
+    learned = change[:learned_at] && @tenant.day_then(Time.iso8601(change[:learned_at]))
     takes = "Takes effect #{day(change[:effective_on])}"
     learned && learned.iso8601 != change[:effective_on] ? "#{takes} · learned #{day(learned)}" : takes
   end
