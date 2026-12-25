@@ -422,7 +422,8 @@ module RuboCop
             if target.type?(:lvasgn, :ivasgn)
               events << event(target, carries).merge(adds: true)
             elsif target.call_type? && field_read?(target) && (key = variable(target.receiver))
-              events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true }
+              events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true,
+                          inner: !hash_followed?(node, key) }
             end
           when :resbody
             rescued = node.children[1]

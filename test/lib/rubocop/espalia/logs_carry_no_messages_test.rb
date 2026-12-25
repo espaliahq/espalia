@@ -680,6 +680,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "accept a record's id after a compound write to one of its fields" do
+      source = %(def run(record, e)\n  record[:last_error] ||= e.message\n  Rails.logger.warn("sync failed run=\#{record.id}")\nend\n)
+      assert_empty offenses_for(source)
+      field = %(def run(record, e)\n  record[:last_error] ||= e.message\n  Rails.logger.warn(record[:last_error])\nend\n)
+      assert_equal 1, offenses_for(field).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
