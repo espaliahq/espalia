@@ -10,7 +10,7 @@ class Tenant::OrgPersonReturnsController < ApplicationController
   def update
     authorize :org_graph, :edit_structure?
     write(notice: ->(marked) { notice(marked) }, status: :see_other) do
-      Operations::OrgGraph::CorrectReturn.call(context: pundit_user, params: dated(:returned_on, required: true))
+      Operations::OrgGraph::CorrectReturn.call(context: pundit_user, params: dated(:returned_on, required: true).merge(read_back(:current_returned_on)))
     end
   end
 

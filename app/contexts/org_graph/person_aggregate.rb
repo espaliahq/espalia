@@ -643,6 +643,11 @@ class OrgGraph::PersonAggregate
   # @return [Boolean] whether they are back at work on a return, which a later return would replace
   def since_return? = @employment_status == "employed" && @last_status_change&.first == OrgGraph::Events::PersonReturned
 
+  # @return [Boolean] whether History reads the start this stream holds: a
+  #   hire's from the day they join, and the start of someone at work who has
+  #   never left. Anyone else's is an earlier spell's, which History never reads.
+  def start_correctable? = pending? || (@employment_status == "employed" && !since_return? && times_away.empty?)
+
   # @return [Date, nil] their start date, as the stream holds it
   def started_on = @started_on&.then { it.to_date }
 
@@ -805,7 +810,7 @@ class OrgGraph::PersonAggregate
   # Already in the target status, the call writes nothing, unless it repeats the
   # last status event with a different date or provider: a corrected date or a
   # handover, written as a new event rather than lost.
-  def move_status(event_class, to:, from:, provider:, effective_on:, after_start: true, **marker)
+  def move_status(event_class, to:, from:, provider:, effective_on:, after_start: true, extra: {}, **marker)
     ensure_recorded!
     data = provenance(provider, effective_on)
 
@@ -817,7 +822,7 @@ class OrgGraph::PersonAggregate
     end
     ensure_leaves_after_start!(data[:effective_on]) if to == "left" && after_start
 
-    apply(event_class.new(data: data.merge(marked(**marker))))
+    apply(event_class.new(data: data.merge(marked(**marker), extra)))
   end
 
   # Unfloored: a sync moves its leaving no earlier than the return
@@ -834,7 +839,8 @@ class OrgGraph::PersonAggregate
 
   def write_return(replacing, provider:, effective_on:, **marker)
     replaced = @return_id
-    move_status(OrgGraph::Events::PersonReturned, to: "employed", from: %w[left], provider:, effective_on:, **marker)
+    extra = replacing ? { replaces_return: replaced } : {}
+    move_status(OrgGraph::Events::PersonReturned, to: "employed", from: %w[left], provider:, effective_on:, extra:, **marker)
     settle_start(provider) if replacing && @return_id != replaced
   end
 

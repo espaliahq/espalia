@@ -10,7 +10,7 @@ class Tenant::OrgPersonStartDatesController < ApplicationController
   def update
     authorize :org_graph, :edit_structure?
     write(notice: ->(marked) { notice(marked) }, status: :see_other) do
-      Operations::OrgGraph::CorrectStartDate.call(context: pundit_user, params: dated(:started_on, as: :started_on, required: true))
+      Operations::OrgGraph::CorrectStartDate.call(context: pundit_user, params: dated(:started_on, as: :started_on, required: true).merge(read_back(:current_started_on)))
     end
   end
 

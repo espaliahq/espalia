@@ -20,16 +20,16 @@ class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
 
   def held = ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.load_person(@org[:brook].id) }
 
-  def open_brook
-    sign_in_as(@admin_user)
+  def open_person(name)
     visit tenant_org_graph_path(unit: @org[:checkout])
     assert_selector "#org-graph-unit", text: "Checkout"
-    click_link_with_js_fallback "Brook Tamsin", expect_selector: "#org-graph-drawer-title"
+    click_link_with_js_fallback name, expect_selector: "#org-graph-drawer-title"
     wait_for_stimulus "effective-date"
   end
 
   def correct_both
-    open_brook
+    sign_in_as(@admin_user)
+    open_person("Brook Tamsin")
     find("#org-person-return summary", text: "Correct the return date…").click
     within("#org-person-return") { assert_text "It can't go before the leaving it followed" }
     screenshot("return_correction_open")
@@ -37,19 +37,22 @@ class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
     click_button_with_js_fallback "Correct Brook Tamsin's return", expect_text: "Moved Brook Tamsin's return to"
     assert_equal @tenant.today - 3, held.returned_on
 
+    assert_no_selector "#org-person-start"
+
+    open_person("Cyril Moss")
     find("#org-person-start summary", text: "Correct the start date…").click
-    within("#org-person-start") { assert_text "Corrects the day Brook Tamsin started" }
+    within("#org-person-start") { assert_text "Corrects the day Cyril Moss started." }
     screenshot("start_correction_open")
     js_fill_in "Start date", with: (@tenant.today - 20).iso8601
-    click_button_with_js_fallback "Correct Brook Tamsin's start date", expect_text: "comes before their time away"
-    screenshot("start_correction_refused")
-    assert_nil held.started_on
+    click_button_with_js_fallback "Correct Cyril Moss's start date", expect_text: "Changed Cyril Moss's start date to"
+    screenshot("start_corrected")
+    assert_equal @tenant.today - 20, ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.load_person(@org[:cyril].id) }.started_on
   end
 
   context "at desktop width" do
     setup { resize_page_to(*DESKTOP_SIZE) }
 
-    should "correct the return, then refuse a start before the time away with the reason" do
+    should "correct a return, offer no start correction after it, and correct a start for someone never away" do
       correct_both
     end
   end
@@ -57,7 +60,7 @@ class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
   context "at phone width" do
     setup { resize_page_to(*MOBILE_SIZE) }
 
-    should "correct the return, then refuse a start before the time away with the reason" do
+    should "correct a return, offer no start correction after it, and correct a start for someone never away" do
       correct_both
     end
   end

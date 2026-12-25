@@ -27,6 +27,12 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
 
   def fmt(date) = I18n.l(date, format: "%-d %b %Y")
 
+  # The dates the drawer reads back to the server, as it would show them now.
+  def read_of(who)
+    person = ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.load_person(who.try(:id) || who) }
+    { current_returned_on: person.returned_on&.iso8601.to_s, current_started_on: person.started_on&.iso8601.to_s }
+  end
+
   context "an admin" do
     setup { sign_in @admin_user }
 
@@ -42,14 +48,14 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
       assert_equal "Correct the return date…", return_control.at_css("summary").text.strip
       assert_equal [ left_on.iso8601, (@tenant.today - 5).iso8601, @tenant.today.iso8601 ],
                    return_control.at_css("input#org-person-corrected-return").then { [ it["min"], it["value"], it["max"] ] }
-      assert_equal left_on.iso8601, start_control.at_css("input#org-person-started-on")["max"]
+      assert_nil start_control, "History reads no start for someone back on a return"
 
-      patch tenant_org_person_return_path(@org[:brook]), params: { returned_on: (@tenant.today - 3).iso8601 }
+      patch tenant_org_person_return_path(@org[:brook]), params: { **read_of(@org[:brook]), returned_on: (@tenant.today - 3).iso8601 }
       assert_response :see_other
       assert_equal "Moved Brook Tamsin's return to #{fmt(@tenant.today - 3)}.", flash[:notice]
       assert_equal @tenant.today - 3, held.returned_on
 
-      patch tenant_org_person_return_path(@org[:brook]), params: { returned_on: (@tenant.today - 3).iso8601 }
+      patch tenant_org_person_return_path(@org[:brook]), params: { **read_of(@org[:brook]), returned_on: (@tenant.today - 3).iso8601 }
       assert_equal "Brook Tamsin's return was already #{fmt(@tenant.today - 3)}; nothing changed.", flash[:notice]
     end
 
@@ -67,7 +73,7 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
         end
       end
 
-      patch tenant_org_person_return_path(rehire), params: { returned_on: (@tenant.today - 5).iso8601 }
+      patch tenant_org_person_return_path(rehire), params: { **read_of(rehire), returned_on: (@tenant.today - 5).iso8601 }
       assert_equal "Moved Iris Vale's return to #{fmt(@tenant.today - 5)}. Their start date moved with it, to #{fmt(@tenant.today - 5)}.",
                    flash[:notice]
     end
@@ -80,7 +86,7 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
       tomorrow = (@tenant.today + 1).iso8601
       assert_equal [ tomorrow, tomorrow ], return_control.at_css("input#org-person-corrected-return").then { [ it["value"], it["max"] ] }
 
-      patch tenant_org_person_return_path(@org[:brook]), params: { returned_on: tomorrow }
+      patch tenant_org_person_return_path(@org[:brook]), params: { **read_of(@org[:brook]), returned_on: tomorrow }
       assert_equal "Brook Tamsin's return was already #{fmt(@tenant.today + 1)}; nothing changed.", flash[:notice]
     end
 
@@ -88,9 +94,25 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
       post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: (@tenant.today - 10).iso8601 }
       delete tenant_org_person_leaving_path(@org[:brook]), params: { returned_on: (@tenant.today - 5).iso8601 }
 
-      patch tenant_org_person_return_path(@org[:brook]), params: { returned_on: (@tenant.today - 20).iso8601 }
+      patch tenant_org_person_return_path(@org[:brook]), params: { **read_of(@org[:brook]), returned_on: (@tenant.today - 20).iso8601 }
       follow_redirect!
       assert_equal "They left on #{(@tenant.today - 10).iso8601}, the earliest return date", page.at_css("#org-person-alert").text.strip
+    end
+
+    should "send back the dates the drawer showed, and refuse a correction once they have changed" do
+      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: (@tenant.today - 10).iso8601 }
+      delete tenant_org_person_leaving_path(@org[:brook]), params: { returned_on: (@tenant.today - 5).iso8601 }
+      get tenant_org_person_path(@org[:brook])
+      assert_equal (@tenant.today - 5).iso8601, return_control.at_css("input[type=hidden][name=current_returned_on]")["value"]
+
+      patch tenant_org_person_return_path(@org[:brook]), params: { returned_on: (@tenant.today - 4).iso8601,
+                                                                   current_returned_on: (@tenant.today - 5).iso8601 }
+      patch tenant_org_person_return_path(@org[:brook]), params: { returned_on: (@tenant.today - 3).iso8601,
+                                                                   current_returned_on: (@tenant.today - 5).iso8601 }
+      follow_redirect!
+      assert_equal "Their return is now on #{(@tenant.today - 4).iso8601}; read it again before correcting it",
+                   page.at_css("#org-person-alert").text.strip
+      assert_equal @tenant.today - 4, held.returned_on
     end
 
     should "correct a start date, and say when nothing changed" do
@@ -98,13 +120,14 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
       assert_equal "Correct the start date…", start_control.at_css("summary").text.strip
       assert_equal [ "2026-01-05", @tenant.today.iso8601 ],
                    start_control.at_css("input#org-person-started-on").then { [ it["value"], it["max"] ] }
+      assert_equal "", start_control.at_css("input[type=hidden][name=current_started_on]")["value"], "no start date is held yet"
 
-      patch tenant_org_person_start_date_path(@org[:brook]), params: { started_on: "2025-03-03" }
+      patch tenant_org_person_start_date_path(@org[:brook]), params: { **read_of(@org[:brook]), started_on: "2025-03-03" }
       assert_response :see_other
       assert_equal "Changed Brook Tamsin's start date to 3 Mar 2025.", flash[:notice]
       assert_equal Date.new(2025, 3, 3), held.started_on
 
-      patch tenant_org_person_start_date_path(@org[:brook]), params: { started_on: "2025-03-03" }
+      patch tenant_org_person_start_date_path(@org[:brook]), params: { **read_of(@org[:brook]), started_on: "2025-03-03" }
       assert_equal "Brook Tamsin's start date was already 3 Mar 2025; nothing changed.", flash[:notice]
     end
 
@@ -122,25 +145,23 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
                    start_control.at_css("input#org-person-started-on").then { [ it["value"], it["max"] ] }
     end
 
-    should "offer a leaver no start after the day they left" do
-      left_on = @tenant.today - 10
-      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: left_on.iso8601 }
+    should "offer a leaver no start correction" do
+      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: (@tenant.today - 10).iso8601 }
 
       get tenant_org_person_path(@org[:brook])
-      assert_equal [ left_on.iso8601, left_on.iso8601 ],
-                   start_control.at_css("input#org-person-started-on").then { [ it["value"], it["max"] ] }
+      assert_nil start_control
     end
 
     should "refuse a start date sent as a list, or after today, in plain words" do
-      patch tenant_org_person_start_date_path(@org[:brook]), params: { started_on: [ "2025-03-03" ] }
+      patch tenant_org_person_start_date_path(@org[:brook]), params: { **read_of(@org[:brook]), started_on: [ "2025-03-03" ] }
       follow_redirect!
       assert_match(/Give one date, like/, page.at_css("#org-person-alert").text)
 
-      patch tenant_org_person_start_date_path(@org[:brook]), params: { started_on: (@tenant.today + 1).iso8601 }
+      patch tenant_org_person_start_date_path(@org[:brook]), params: { **read_of(@org[:brook]), started_on: (@tenant.today + 1).iso8601 }
       follow_redirect!
       assert_match(/A start date can't be after today/, page.at_css("#org-person-alert").text)
 
-      patch tenant_org_person_start_date_path(@org[:brook]), params: { started_on: "" }
+      patch tenant_org_person_start_date_path(@org[:brook]), params: { **read_of(@org[:brook]), started_on: "" }
       follow_redirect!
       assert_match(/Give a date, like/, page.at_css("#org-person-alert").text)
     end
@@ -175,9 +196,9 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
       assert_nil start_control
 
       responses = [ @org[:brook].id, SecureRandom.uuid_v7 ].flat_map do |id|
-        patch tenant_org_person_start_date_path(id), params: { started_on: "2025-03-03" }
+        patch tenant_org_person_start_date_path(id), params: { **read_of(id), started_on: "2025-03-03" }
         started = [ response.status, response.location, flash[:alert] ]
-        patch tenant_org_person_return_path(id), params: { returned_on: @tenant.today.iso8601 }
+        patch tenant_org_person_return_path(id), params: { **read_of(id), returned_on: @tenant.today.iso8601 }
         [ started, [ response.status, response.location, flash[:alert] ] ]
       end
       assert_equal 1, responses.uniq.size, responses.inspect

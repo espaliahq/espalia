@@ -27,6 +27,23 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
     assert_equal "active", @ada.reload.status
   end
 
+  should "mark the return it writes as replacing the one before" do
+    first = returns.last
+    correct("2026-06-10")
+
+    assert_equal [ nil, first.event_id ], returns.map { it.data[:replaces_return] }
+  end
+
+  should "refuse a correction made from a return date that has changed since" do
+    correct("2026-06-05")
+
+    error = assert_raises(Operations::Base::ParameterError) do
+      call(Operations::OrgGraph::CorrectReturn, { person_id: @ada.id, effective_on: "2026-06-10", current_returned_on: "2026-06-01" })
+    end
+    assert_equal "Their return is now on 2026-06-05; read it again before correcting it", error.message
+    assert_equal Date.new(2026, 6, 5), aggregate.returned_on
+  end
+
   should "let an Org Graph editor correct a return" do
     assert correct("2026-06-05", as: @editor)[:changed]
   end
@@ -98,7 +115,7 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
 
   should "refuse someone who hasn't returned" do
     error = assert_raises(Operations::Base::ParameterError) do
-      call(Operations::OrgGraph::CorrectReturn, { person_id: @org[:brook].id, effective_on: "2026-06-10" })
+      call(Operations::OrgGraph::CorrectReturn, { person_id: @org[:brook].id, effective_on: "2026-06-10", current_returned_on: "2026-06-01" })
     end
 
     assert_equal "They haven't returned, so there's no return to correct", error.message
@@ -122,7 +139,7 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
 
   def rehire_aggregate = in_tenant { OrgGraph::Repository.new.load_person(@rehire.id) }
 
-  def correct_rehire(on) = call(Operations::OrgGraph::CorrectReturn, { person_id: @rehire.id, effective_on: on })
+  def correct_rehire(on) = call(Operations::OrgGraph::CorrectReturn, { person_id: @rehire.id, effective_on: on, current_returned_on: held_return(rehire_aggregate) })
 
   def dated_history
     in_tenant do
@@ -133,13 +150,17 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
 
   def system_handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
 
+  def returns = Rails.configuration.event_store.read.stream(in_tenant { EventStreamNaming.person_stream(@ada.id) }).of_type(OrgGraph::Events::PersonReturned).to_a
+
   def aggregate = in_tenant { OrgGraph::Repository.new.load_person(@ada.id) }
 
   def context_for(tenant_user) = AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: tenant_user.person)
 
   def call(operation, params, as: @admin) = in_tenant { operation.call(context: context_for(as), params:) }
 
-  def correct(on, as: @admin) = call(Operations::OrgGraph::CorrectReturn, { person_id: @ada.id, effective_on: on }, as:)
+  def correct(on, as: @admin) = call(Operations::OrgGraph::CorrectReturn, { person_id: @ada.id, effective_on: on, current_returned_on: held_return(aggregate) }, as:)
+
+  def held_return(person) = person.returned_on&.iso8601.to_s
 
   def assert_refused(words, on)
     error = assert_raises(Operations::Base::ParameterError) { correct(on) }

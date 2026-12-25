@@ -269,6 +269,17 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
       assert_not_predicate token_for(@account), :revoked?
     end
 
+    should "keep the access given since a return when the return's date is corrected" do
+      today = in_tenant { Tenant.today }
+      record(Operations::OrgGraph::RecordLeaving, effective_on: (today - 10).iso8601)
+      record(Operations::OrgGraph::RecordReturn, effective_on: (today - 5).iso8601)
+      token = token_for(@account)
+
+      assert record(Operations::OrgGraph::CorrectReturn, effective_on: (today - 3).iso8601, current_returned_on: (today - 5).iso8601)[:changed]
+
+      assert_not_predicate token.reload, :revoked?
+    end
+
     should "undo a leaving marked today by a return marked today, recorded for tomorrow, without restoring access" do
       token = token_for(@account)
       today = @tenant.today
@@ -372,9 +383,9 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
 
   def employ = sync_person("employed")
 
-  def record(operation)
+  def record(operation, **params)
     context = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)
-    in_tenant { operation.call(context:, params: { person_id: @person.id }) }
+    in_tenant { operation.call(context:, params: { person_id: @person.id, **params }) }
   end
 
   def sync_person(status, effective_on: PROVENANCE[:effective_on], **dates)
