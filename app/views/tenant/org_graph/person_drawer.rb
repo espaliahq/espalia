@@ -250,7 +250,7 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
     status_form(
       summary: "Correct the start date…", field: :started_on, label: "Start date", submit: "Correct #{@person.name}'s start date",
       tone: :brand, method: "patch", path: tenant_org_person_start_date_path(@person), details_id: "org-person-start",
-      value: started_on, max: (Tenant.today unless @rights.pending?), read: { current_started_on: @rights.started_on },
+      value: started_on, max: ([ Tenant.today, @rights.started_on ].compact.max unless @rights.pending?), read: { current_started_on: @rights.started_on },
       explanation: @rights.pending? ? "Corrects the day #{@person.name} is due to start." : "Corrects the day #{@person.name} started."
     )
   end

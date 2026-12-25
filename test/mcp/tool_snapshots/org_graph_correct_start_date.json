@@ -1,6 +1,6 @@
 {
   "name": "org_graph_correct_start_date",
-  "description": "Correct the start date of someone whose employment status Espalia holds, to started_on. Only for a hire yet to start, or someone at work who has never left: anyone who has left, or is back on a return, is refused. Refused after today for someone who has started. current_started_on is the start date you read from org_graph_person_get's held_dates, blank for none; refused, naming the start now held, when it has changed since, so read it again. Refused for yourself and for someone forgotten. Admins and Org Graph editors only, and only an admin for someone with admin access.",
+  "description": "Correct the start date of someone whose employment status Espalia holds, to started_on. Only for a hire yet to start, or someone at work who has never left: anyone who has left, or is back on a return, is refused. Refused after today for someone who has started, and for someone at work when a fact recorded under the current start would fall before the new one, naming the fact and its day. current_started_on is the start date you read from org_graph_person_get's held_dates, blank for none; refused, naming the start now held, when it has changed since, so read it again. Refused for yourself and for someone forgotten. Admins and Org Graph editors only, and only an admin for someone with admin access.",
   "inputSchema": {
     "type": "object",
     "properties": {

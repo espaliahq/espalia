@@ -43,10 +43,10 @@ class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
     find("#org-person-start summary", text: "Correct the start date…").click
     within("#org-person-start") { assert_text "Corrects the day Cyril Moss started." }
     screenshot("start_correction_open")
-    js_fill_in "Start date", with: (@tenant.today - 20).iso8601
+    js_fill_in "Start date", with: "2025-12-01"
     click_button_with_js_fallback "Correct Cyril Moss's start date", expect_text: "Changed Cyril Moss's start date to"
     screenshot("start_corrected")
-    assert_equal @tenant.today - 20, ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.load_person(@org[:cyril].id) }.started_on
+    assert_equal Date.new(2025, 12, 1), ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.load_person(@org[:cyril].id) }.started_on
   end
 
   context "at desktop width" do

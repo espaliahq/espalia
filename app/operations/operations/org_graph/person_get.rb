@@ -13,7 +13,8 @@ class Operations::OrgGraph::PersonGet < Operations::Base
               "Espalia holds that nobody has changed or confirmed within the tenant's threshold carries " \
               "stale: when it was last checked and by whom. held_dates gives the return date they are back " \
               "at work on and the start date the Org Graph holds, each null for none or when you may not " \
-              "correct it: send them back as current_returned_on and current_started_on to correct either. A forgotten person " \
+              "correct it: send them back as current_returned_on and current_started_on to correct either, a null " \
+              "as a blank string. A forgotten person " \
               "reads as \"Former member\". Admins and Org Graph editors only."
   category :read
   approval :none

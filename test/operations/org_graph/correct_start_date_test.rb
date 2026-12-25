@@ -76,6 +76,35 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
     end
   end
 
+  should "refuse a later start over a fact recorded under the current one, and allow one up to that fact" do
+    in_tenant { system_handler.change_title(@ada.id, "Lead", provider: "espalia", effective_on: "2025-07-01") }
+
+    assert_refused "Can't change the start date to 2025-08-01: a title change on 2025-07-01 was recorded under the current start",
+                   "2025-08-01"
+    assert_equal Date.new(2025, 6, 1), aggregate.started_on
+    assert correct("2025-07-01")[:changed]
+  end
+
+  should "refuse a later start over a fact they were recorded with" do
+    lead = in_tenant do
+      create(:person, tenant: @tenant).tap do |person|
+        system_handler.record_person(person.id, provider: "espalia", effective_on: "2025-07-01", employment_status: "employed",
+                                                started_on: "2025-06-01", title: "Lead")
+      end
+    end
+
+    error = assert_raises(Operations::Base::ParameterError) { correct("2025-08-01", person: lead) }
+    assert_equal "Can't change the start date to 2025-08-01: a title on 2025-07-01 was recorded under the current start", error.message
+  end
+
+  should "move a hire's start past the facts recorded before it" do
+    hire = recorded("pending", started_on: (@tenant.today + 30).iso8601)
+    in_tenant { system_handler.change_title(hire.id, "Lead", provider: "espalia", effective_on: (@tenant.today + 1).iso8601) }
+
+    assert correct((@tenant.today + 40).iso8601, person: hire)[:changed]
+    assert_equal @tenant.today + 40, aggregate(hire).started_on
+  end
+
   should "refuse anyone who has left, or is back on a return" do
     away = lambda do |*spells|
       recorded("employed").tap do |person|
