@@ -243,7 +243,7 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
   end
 
   def start_correction
-    started_on = @rights.started_on || Tenant.today
+    started_on = @rights.started_on || @profile.employment.find { it.fact == "started" }&.since || Tenant.today
     status_form(
       summary: "Correct the start date…", field: :started_on, label: "Start date", submit: "Correct #{@person.name}'s start date",
       tone: :brand, method: "patch", path: tenant_org_person_start_date_path(@person), details_id: "org-person-start",

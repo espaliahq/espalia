@@ -76,7 +76,8 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
     should "correct a start date, and say when nothing changed" do
       get tenant_org_person_path(@org[:brook])
       assert_equal "Correct the start date…", start_control.at_css("summary").text.strip
-      assert_equal @tenant.today.iso8601, start_control.at_css("input#org-person-started-on")["max"]
+      assert_equal [ "2026-01-05", @tenant.today.iso8601 ],
+                   start_control.at_css("input#org-person-started-on").then { [ it["value"], it["max"] ] }
 
       patch tenant_org_person_start_date_path(@org[:brook]), params: { started_on: "2025-03-03" }
       assert_response :see_other
