@@ -264,7 +264,8 @@ class OrgGraph::CommandHandler
   # can't go before the leaving it followed, as a correction doesn't cancel a
   # leaving, and the aggregate refuses one that would leave a fact recorded
   # under the return it replaces outside employment. A start held after that
-  # leaving is the day they came back, so it moves with the return.
+  # leaving is the day they came back, so it moves with the return, unless the
+  # return now cancels the leaving and the settle puts back the first start.
   #
   # @param person_id [String]
   # @param effective_on [Date] the corrected return date
@@ -287,9 +288,11 @@ class OrgGraph::CommandHandler
       start = person.started_on
       person.return_to_work(provider: ESPALIA, effective_on:, **marker)
       returned_on = person.status_changed_on
-      moves_start = followed && start && start > followed && start != returned_on
-      person.change_start_date(returned_on, provider: ESPALIA, today:) if moves_start
-      ReturnCorrected.new(on: returned_on, changed: true, started_on: (person.started_on if moves_start))
+      cancels_leaving = followed && returned_on <= followed + 1
+      if followed && !cancels_leaving && start && start > followed && person.started_on != returned_on
+        person.change_start_date(returned_on, provider: ESPALIA, today:)
+      end
+      ReturnCorrected.new(on: returned_on, changed: true, started_on: (person.started_on if person.started_on != start))
     end
   end
 

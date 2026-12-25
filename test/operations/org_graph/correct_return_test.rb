@@ -65,6 +65,13 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
       assert_equal [ Date.new(2026, 6, 5), Date.new(2026, 6, 5) ], rehire_aggregate.then { [ it.returned_on, it.started_on ] }
     end
 
+    should "keep the first start when the corrected return cancels the leaving" do
+      result = correct_rehire("2026-04-30")
+      assert_equal "2026-05-01", result[:effective_on]
+      assert_equal rehire_aggregate.started_on&.iso8601, result[:started_on]
+      assert_equal Date.new(2025, 1, 1), rehire_aggregate.started_on
+    end
+
     should "put the start and dated History back when the return goes back to its first date" do
       correct_rehire("2026-06-05")
       assert_equal "2026-06-01", correct_rehire("2026-06-01")[:started_on]
