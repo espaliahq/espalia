@@ -18,7 +18,6 @@ class TenantTodayGuardTest < ActiveSupport::TestCase
   PENDING = %w[
     app/queries/team_planning/attention.rb
     app/views/evidence/conversation_chrome.rb
-    app/views/tenant/org_graph/activity_sidebar.rb
   ].freeze
 
   test "no business date reads the server's clock outside Tenant#today" do
