@@ -24,6 +24,8 @@ class OrgGraph::ChangeBackHandler
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
   LATER = "A later change has replaced this one; change that back first"
+  WITHDREW_RESTORED = "This change withdrew a part that was restored on a later day, so it can't be changed back; " \
+                      "make the change again instead"
   RESHAPES = %w[UnitMoved UnitKindChanged].freeze
   LATER_SHAPES = %w[UnitMoved UnitKindChanged UnitRetired UnitCreated].freeze
   # A trial's reasons that name a rule or a date, not the change that stands in the way.
@@ -333,6 +335,7 @@ class OrgGraph::ChangeBackHandler
     if apart_from && entries.any? { changed_back_still?(it) }
       raise "Part of this change has already been changed back; change the rest back one entry at a time"
     end
+    raise WITHDREW_RESTORED if entries.any? { withdrew_later_restoration?(it) }
 
     causes = OrgUnitActivity.where(cause_id: entries.map(&:cause_id))
     move_causes = causes.where(event_type: "UnitMoved").where("after ? 'conversion'").distinct.pluck(:cause_id)
@@ -365,6 +368,7 @@ class OrgGraph::ChangeBackHandler
       raise whole_structure_refusal(entry.cause_id) if !structure && structure_causes.include?(entry.cause_id)
       raise whole_refusal(entry.cause_id, WHOLE_MOVE) if !move && move_causes.include?(entry.cause_id)
       raise GRANT if entry.grant?
+      raise created_with_refusal(entry) if entry.event_type == "UnitKindChanged" && recorded(entry).data[:created_id]
       raise STATUS if entry.status? || status_causes.include?(entry.cause_id)
       raise "#{part_name(entry)} can't be changed back" unless withdrawn.include?(entry) || entry.reversible?
       if entry.changed_back? && !(apart_from && entry.redone?)
@@ -387,6 +391,7 @@ class OrgGraph::ChangeBackHandler
       raise whole_refusal(creation.cause_id, WHOLE_CREATION)
     end
     name = unit_name(unit_for(creation.unit_id))
+    raise "#{name} was created across a withdrawal, which can't be changed back yet" if recorded(creation).data[:structure_held_across_id]
     if retirements.any? { it.unit_id == creation.unit_id }
       raise "#{name} was created and retired in the same change, which can't be changed back yet"
     end
@@ -414,12 +419,15 @@ class OrgGraph::ChangeBackHandler
 
   # No earlier than the last inverse that touches the unit, the retirement of a sub-unit the request created,
   # or a part of the request already changed back on its own, whose change back the unit keeps as its last change.
+  # A dated-apart owner part's inverse withdraws its restoration, which the unit still keeps as its last change.
   def creation_retired_on(creation, entries, apart_from:)
     unit_id = creation.unit_id
     touches = ->(row) { [ row.unit_id, row.other_unit_id, row.before&.dig("parent_id"), row.after&.dig("parent_id") ].include?(unit_id) }
     children = entries.select { it.event_type == "UnitCreated" && it.after&.dig("parent_id") == unit_id }
     done = OrgUnitActivity.caused_by(creation.cause_id).select(&touches).map(&:event_id) - entries.map(&:event_id)
+    restorations = entries.select(&touches).select { apart_from && it.subject.to_s.start_with?("owner:") && it.dated_apart? }
     [ *entries.select(&touches).map { inverse_on(it, apart_from:) },
+      *restorations.flat_map { it.change_backs.map(&:effective_on) },
       *OrgUnitActivity.where(event_id: OrgUnitActivity.change_backs_of(done)).map(&:effective_on),
       *children.map { creation_retired_on(it, entries, apart_from:) } ].max
   end
@@ -727,9 +735,22 @@ class OrgGraph::ChangeBackHandler
 
   def changed_back_still?(entry) = entry.changed_back? && !entry.redone?
 
+  # Dated history drops a withdrawn part's steps, and nothing yet brings back one that stood among them (#1045).
+  def withdrew_later_restoration?(entry)
+    target = entry.changes_back_id && OrgUnitActivity.find_by(event_id: entry.changes_back_id)
+    return false unless target&.effective_on == entry.effective_on
+
+    ids = [ target.event_id, *OrgUnitActivity.change_backs_of([ target.event_id ]) ] -
+          [ entry.event_id, *OrgUnitActivity.change_backs_of([ entry.event_id ]) ]
+    log = OrgUnitActivity.where(event_id: ids).order(:position).map { [ it.event_id, it.effective_on, it.changes_back_id ] }.uniq
+    (ids - [ target.event_id ] - OrgGraph::Withdrawal.withdrawn(log).to_a).any?
+  end
+
   # A redone part's inverse takes effect from the first day its value is in force again, so no step outlasts it.
+  # One dated apart from its change back can't be matched on any later day, so its inverse withdraws it, and the
+  # change backs traced to it, on its own day.
   def inverse_on(entry, apart_from:)
-    return entry.effective_on unless apart_from && entry.redone?
+    return entry.effective_on unless apart_from && entry.redone? && !entry.dated_apart?
 
     entry.in_force_from
   end
@@ -753,40 +774,45 @@ class OrgGraph::ChangeBackHandler
   def ensure_redone_reversible!(entries, named_day:)
     entries.select(&:redone?).each do |entry|
       raise out_of_force_refusal(entry) if out_of_force_for?(entry, named_day)
-      raise dated_apart_refusal(entry) if entry.dated_apart?
       raise redone_earlier_refusal(entry) if redone_earlier?(entry)
       raise redone_later_refusal(entry) if redone_later_beside?(entry, entries)
 
       restored_on = restored_after_inverse(entry, named_day)
-      raise restored_after_refusal(entry, restored_on, named_day) if restored_on
+      raise restored_after_refusal(entry, restored_on) if restored_on
     end
   end
 
-  # A unit's parent and type keep every change on its own day, so an inverse dated before a later step in the
-  # part's chain leaves that step's value standing, or, for a type, is refused when written with a date
-  # a request's change back can't move.
+  # Dated on its own day, named or not, a move's or type change's inverse withdraws it and every step traced to it.
+  # Any other named day withdraws nothing, so a step in the part's chain dated after that day would stay standing.
   def restored_after_inverse(entry, named_day)
-    return unless %w[UnitMoved UnitKindChanged].include?(entry.event_type)
+    return unless named_day && %w[UnitMoved UnitKindChanged].include?(entry.event_type)
+    return if withdrawn_on_own_day?(entry, named_day)
 
     latest = entry.change_backs.map(&:effective_on).max
-    latest if latest > (named_day&.to_date || entry.in_force_from)
+    latest if latest > named_day.to_date
+  end
+
+  def withdrawn_on_own_day?(entry, named_day)
+    %w[UnitMoved UnitKindChanged].include?(entry.event_type) && named_day.to_date == entry.effective_on
   end
 
   def ensure_on_or_after_restorations!(entries, effective_on)
-    restored = entries.select { it.redone? && it.in_force_again_from }.max_by(&:in_force_again_from)
-    return unless restored && effective_on.to_date < restored.in_force_again_from
+    restored = entries.select { it.redone? && it.in_force_again_from && !withdrawn_on_own_day?(it, effective_on) }
+                      .max_by { counted_again_from(it) }
+    return unless restored && effective_on.to_date < counted_again_from(restored)
 
     raise "A change to #{unit_name(unit_for(restored.unit_id))} is in force again from " \
-          "#{restored.in_force_again_from.iso8601}, so change this back on that day or later"
+          "#{counted_again_from(restored).iso8601}, so change this back on that day or later"
+  end
+
+  # Dated history counts an ending or a removal restored on a later day from the day after its restoration.
+  def counted_again_from(entry)
+    next_day = entry.dated_apart? && OrgUnitActivity::DATED_NEXT_DAY.include?(entry.event_type)
+    next_day ? entry.in_force_again_from + 1 : entry.in_force_again_from
   end
 
   def same_fact?(entry, other)
     entry.subject == other.subject && [ entry.unit_id, entry.other_unit_id ].compact.intersect?([ other.unit_id, other.other_unit_id ].compact)
-  end
-
-  def dated_apart_refusal(entry)
-    "A change to #{unit_name(unit_for(entry.unit_id))} was changed back and restored on a later day, which dated " \
-      "history counts from the day after, so one change back can't undo it; change its restoration back first"
   end
 
   def out_of_force_refusal(entry)
@@ -804,10 +830,9 @@ class OrgGraph::ChangeBackHandler
       "another part of this change made the same change; change that back first"
   end
 
-  def restored_after_refusal(entry, restored_on, named_day)
-    outcome = named_day ? "so change this back on that day or later" : "so this change can't be changed back as a whole"
+  def restored_after_refusal(entry, restored_on)
     "A change to #{unit_name(unit_for(entry.unit_id))} was changed back and restored on #{restored_on.iso8601}, " \
-      "after the day this would change it back on, #{outcome}"
+      "after the day this would change it back on, so change this back on that day or later, or with no day named"
   end
 
   def trial_structure_back(trial, entry, options, kinds)
@@ -923,21 +948,31 @@ class OrgGraph::ChangeBackHandler
     raise "A change to a structure's unit types can't be changed back yet"
   end
 
-  # A move held across the change was written after it, so it comes back first, as every later change does.
+  # A move or a creation held across the change was written after it, so it comes back first, as every later change does.
   def crossed_by_held_move(structure)
-    held = OrgUnitActivity.where(event_type: "UnitKindChanged", effective_on: structure.effective_on, changed_back_by_id: nil)
-                          .order(:position).to_a.uniq(&:event_id).filter_map do |kind|
-      move_id = recorded(kind).data[:move_id]
-      next unless move_id
-      next unless Rails.configuration.event_store.read.event(move_id).data[:structure_joined_id] == structure.unit_id
+    kinds = OrgUnitActivity.where(event_type: "UnitKindChanged", effective_on: structure.effective_on, changed_back_by_id: nil)
+                           .order(:position).to_a.uniq(&:event_id).map { [ it, recorded(it).data ] }
+    held = kinds.filter_map do |kind, data|
+      next unless data[:move_id]
+      next unless Rails.configuration.event_store.read.event(data[:move_id]).data[:structure_joined_id] == structure.unit_id
 
-      [ kind, move_id ]
+      [ kind, data[:move_id] ]
     end
-    return if held.empty?
+    created = kinds.select { |_, data| data[:created_id] && created_across?(data[:created_id], structure.unit_id) }
+    owner = unit_name(unit_for(structure.unit_id))
+    if held.any?
+      names = held.map { |kind, _| unit_name(unit_for(kind.unit_id)) }.uniq.sort.to_sentence
+      moves = held.map(&:last).uniq.one? ? "that move" : "those moves"
+      "#{names} moved into #{owner}'s structure across this change, so change #{moves} back first"
+    elsif created.any?
+      names = created.map { |kind, _| unit_name(unit_for(kind.unit_id)) }.uniq.sort.to_sentence
+      verb = created.map { |kind, _| kind.unit_id }.uniq.one? ? "was" : "were"
+      "#{names} #{verb} created beneath #{owner}'s structure across this change, so it can't be changed back"
+    end
+  end
 
-    names = held.map { |kind, _| unit_name(unit_for(kind.unit_id)) }.uniq.sort.to_sentence
-    moves = held.map(&:last).uniq.one? ? "that move" : "those moves"
-    "#{names} moved into #{unit_name(unit_for(structure.unit_id))}'s structure across this change, so change #{moves} back first"
+  def created_across?(created_id, structure_unit_id)
+    Rails.configuration.event_store.read.event(created_id).data[:structure_held_across_id] == structure_unit_id
   end
 
   # A type change the structure's conversion made, on a unit that has since left it, has nowhere to go back to.
@@ -998,6 +1033,12 @@ class OrgGraph::ChangeBackHandler
   def whole_structure_refusal(cause_id) = whole_refusal(cause_id, WHOLE_STRUCTURE)
 
   def whole_refusal(cause_id, refusal) = cause_refusal(cause_id) || refusal
+
+  # The creation can't be changed back, and without the type change it would
+  # hold a type its rules didn't on those days.
+  def created_with_refusal(entry)
+    "This came with creating #{unit_name(unit_for(entry.unit_id))} across a withdrawal, so it can't be changed back alone"
+  end
 
   # A set dated before the membership it changed gave that membership an
   # earlier start. No command withdraws those days

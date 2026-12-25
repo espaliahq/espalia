@@ -3,7 +3,8 @@
 require "test_helper"
 
 # A cap names its retirement on MembershipEndMoved. No projection reads those
-# fields, so every end moved projects as it did before they existed.
+# fields, so every end moved projects as it did before they existed. An end
+# move written before it named its period projects as one that names it.
 class OrgGraph::Projections::EndMovedShapeTest < ActiveSupport::TestCase
   CAP_FIELDS = %i[capped_by_id uncapped_on].freeze
   UUID = /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/
@@ -15,6 +16,15 @@ class OrgGraph::Projections::EndMovedShapeTest < ActiveSupport::TestCase
     assert(with_fields[:moves].any? { it.data.key?(:capped_by_id) })
     assert(without[:moves].none? { it.data.key?(:capped_by_id) })
     assert_equal with_fields.except(:moves), without.except(:moves)
+  end
+
+  should "project an end move that names no period as one that names the period ending on the day it moves from" do
+    with_period = rows_after_caps
+    without = strip_cap_fields(%i[period_entered_by]) { rows_after_caps }
+
+    assert(with_period[:moves].all? { it.data.key?(:period_entered_by) })
+    assert(without[:moves].none? { it.data.key?(:period_entered_by) })
+    assert_equal with_period.except(:moves), without.except(:moves)
   end
 
   private
@@ -65,9 +75,9 @@ class OrgGraph::Projections::EndMovedShapeTest < ActiveSupport::TestCase
     JSON.parse(attributes.to_json.gsub(UUID) { labels.fetch(it, "<id>") })
   end
 
-  def strip_cap_fields(&block)
+  def strip_cap_fields(fields = CAP_FIELDS, &block)
     original = OrgGraph::Events::MembershipEndMoved.method(:new)
-    stripped = ->(data:, **rest) { original.call(data: data.except(*CAP_FIELDS), **rest) }
+    stripped = ->(data:, **rest) { original.call(data: data.except(*fields), **rest) }
     OrgGraph::Events::MembershipEndMoved.stub(:new, stripped, &block)
   end
 end

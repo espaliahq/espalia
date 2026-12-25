@@ -150,10 +150,11 @@ from a backdated retirement or a leaving corrected past one, is held back to the
 retirement date. Its `MembershipEndMoved` names the retirement (`capped_by_id`) and the
 day it asked for (`uncapped_on`). Each of a person's periods in the unit that ends after
 the retirement is held back, each by its own `MembershipEndMoved`, and changing the
-retirement back lifts each one no later than two days before the person's next period in
-the unit began. A cap never gives two periods the same last day: when a person rejoins on
-the day their earlier period ended, and the retirement falls on or before that day, the
-later period keeps its end ([#1009](https://github.com/espaliahq/espalia/issues/1009)). A unit with live sub-units still can't be retired, so its members stay where they are.
+retirement back lifts each one no later than the day the person's next period in the unit
+began. Every end move names its period (`period_entered_by`, the event that began it), so
+two periods that end on one day stay apart. An end move written before it carried that
+names the period its cap moved, when it changes a cap back, and otherwise the period
+ending on the day it moves from. A unit with live sub-units still can't be retired, so its members stay where they are.
 
 Units carry their provider too: a unit mirrored from an HRIS team is read-only in
 Espalia, and units Espalia holds can hang beneath it. A mirrored unit also carries the
@@ -196,6 +197,16 @@ lists the people with no membership of a live unit, for the "in no team" tray.
   covers, so a back-dated move can't loop on a day between other moves. A unit with live sub-units can't be
   retired, and a succession retires the deepest units first. A back-dated move must
   fit its kind's rules on every day it holds, not only today's.
+- **A unit Espalia holds can be created from the web and over MCP**
+  ([#1015](https://github.com/espaliahq/espalia/issues/1015)). `Operations::OrgGraph::CreateUnit`
+  (MCP: `org_graph_create_unit`) creates one beneath a parent, or at the top when the parent is
+  left out. "New unit" on the Units view opens the step for the top, and "Add a unit beneath"
+  in a unit's drawer opens it for that unit. The step asks for a name, a type and a date, and
+  offers only the types that may sit there. A date across a withdrawal of the parent's
+  structure also asks for the type on the withdrawn days, which needs the right to change the
+  structure above. Creating beneath a unit needs the right to change it; at the top, the
+  right to change the structure. A parent the viewer may not create beneath is refused as one
+  that isn't there.
 - **A unit's type can change in place** ([#401](https://github.com/espaliahq/espalia/issues/401)).
   `change_unit_kind` (MCP: `org_graph_change_unit_kind`, and the unit drawer's type
   select) writes `UnitKindChanged` with the new and old type. Only a tenant admin or an Org
@@ -357,6 +368,20 @@ structures the move recorded leaving and joining, and the one above that it held
 withdrawal or declaration again that such a move crossed changes back only once the move has:
 the refusal names the units that moved into the structure across it.
 
+A unit created beneath a structure can be dated across its withdrawal, or a declaration again,
+in the same way, given a `withdrawn_level_id`; one without keeps the refusal it has today.
+`level_id` is then its type while the structure stood declared, and `withdrawn_level_id` its
+type while it stood withdrawn, each of which that side's rules must hold and the parent must
+take on every day. The creation writes its `UnitCreated` at the first day's type, then a
+`UnitKindChanged` naming the creation (`created_id`) for each day its type changes, all as one
+change. It needs the right to change both structures, as the held move does. The activity shows
+it as one change, and so does a plan's drift: the drift result names the units it changed but
+leaves out the type changes' dates and types, which the Org Graph's history keeps. Its type change can't be
+changed back alone. The creation itself can't be
+changed back yet. A change of type needs no
+such date: a withdrawal gives every unit it governs a new type, so one dated before it is
+refused at the withdrawal day.
+
 A move across structures changes back as one group, needing the same rights. The unit goes
 back beneath its old parent, and it and each unit that moved with it go back to the type its
 own entry says it held, even where the conversion made two types one. A change back is
@@ -482,9 +507,11 @@ change back can't undo it on every day. An ending or a removal in its chain coun
 day after its own, as dated history records it, and a change back on the part's own day
 withdraws the part with its whole chain
 ([#1005](https://github.com/espaliahq/espalia/issues/1005)). Where the part and its change back
-are dated a day apart, as a membership's start and its ending are, it goes back only when it is in
-force again from its own day; restored on a later day, no single day for its change back fits, so
-it is refused. A change alone in its request that was
+are dated a day apart, as a membership's start and its ending are, no later day for its change back
+fits, so its change back withdraws it on its own day, restoration and all
+([#1026](https://github.com/espaliahq/espalia/issues/1026)). That change back can't itself be
+changed back, alone or with its group, since dated history doesn't yet bring the withdrawn
+restoration back ([#1045](https://github.com/espaliahq/espalia/issues/1045)). A change alone in its request that was
 restored this way goes back through its request too.
 A unit's feed shows only that unit's parts of a cause, but changing the group
 back reverses the cause in every unit it touched, so the sidebar (5.4) must say so. An approved succession is always refused, since it retires a unit. The
@@ -500,10 +527,9 @@ reads as never retired. The withdrawn structure is declared again with the same 
 Then the members come back on their earlier terms.
 
 Each last day the retirement held back moves first to the day it asked for. It goes no later
-than the day before a return, or two days before the person joined the unit again. A last day
+than the day before a return, or the day the person joined the unit again. A last day
 a leaving set also goes no later than the leaving date now held. A last day set by hand goes
-back to where it stood, as a later leaving never moves it. Two, because the history ends a period the day after its last day, which would
-take the first day of a period starting then. A last day that moved since, or that would not move
+back to where it stood, as a later leaving never moves it. A last day that moved since, or that would not move
 later, stays. The change back still runs, and both its preview and the unit's activity say how
 many stayed, as a count with no names. `org_graph_change_back_group` returns that count as
 `ends_kept`, and `org_graph_activity` previews it as `ends_kept_on_change_back`. The unit's
@@ -819,7 +845,15 @@ it is ignored; only a marking may be dated the day before it. A hire who left be
 Once an HRIS adopts their row and holds the fact, its sync overrules the marked status. It
 doesn't date that leaving before a standing return: the leaving takes the sync's day.
 
-A return recorded while the person is already back replaces the one before it. History then reads as if the earlier return was never recorded, so a start date that arrived under it doesn't move the new return. A return holds the person employed on every day from its date, so it also erases any leaving, or pending record, dated after it.
+A return recorded while the person is already back replaces the one before it. History then reads as if the earlier return was never recorded. A return holds the person employed on every day from its date, so it also erases any leaving, or pending record, dated after it.
+
+The person aggregate settles the start date in the same command, so History and the aggregate agree on it. It sorts each start when the return settles it, against the leaving as the stream then holds it, so a corrected leaving re-sorts every start recorded before it. A start dated on or before the leaving corrects the first spell, and a later one starts the new spell. A return dated by the day after the leaving cancels that leaving, and the start goes back to the first spell's, with any correction made since. If no start was held then, it goes to the start History reads. A later return takes the latest start recorded since the leaving and dated after it. After a leaving recorded with no date there is no first spell, so every start since the leaving counts. The settled start is never later than the return, and never before an absence History still reads: either gives way to the return's own date. With no start to settle on, the start held stays if History shows it.
+
+The settle is a `StartDateChanged` marked `settles_return`, and it keeps the provider that set the date. History drops a start recorded under the return it replaces, or while the person was away, so the aggregate folds the person's status events as History does and writes the settle unless History already reads the start the aggregate holds. A stream recorded before this keeps its earlier reading until its next corrected return.
+
+Once a corrected return stands, no start change may leave a day that holds a fact recorded under the return outside employment in History: the aggregate writes the start on a copy and folds it, as it does for a later return. A start dated before an absence History still reads, or after the return, is held off even when it strands no fact, since either would move the settled start off the return. Every HRIS sync resends its start, so from an HRIS a held-off start writes nothing, and from Espalia it is refused, naming the absence, the return or the fact. The HRIS's start is then held nowhere until [#1028](https://github.com/espaliahq/espalia/issues/1028) decides where it goes.
+
+A corrected return is refused when a membership or fact recorded under the returns since the leaving would fall out of employment. The aggregate writes the return and its settle on a copy of itself and folds the result as History does, so the refusal follows History rather than a rule of its own. A fact on a day History read as employed must still read so. Only facts History still holds count: a membership changed back on its own date is withdrawn, and an end the system moved was never recorded by anyone. The refusal names the earliest such fact and writes nothing. `OrgGraph::PersonStatusSequencesTest` tries every sequence of three status commands over six dates and holds each accepted step to History. If change back ever learns to undo a return, it must undo the settle with it.
 
 The first sync after this ships writes `PersonRecorded` for everyone. Nothing earlier can
 be reconstructed.

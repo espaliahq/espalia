@@ -134,6 +134,23 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     end
   end
 
+  should "refuse a move's change back given as the withdrawal" do
+    declare_group(@checkout)
+    hub = create_unit("Hub", @tribe)
+    pod = create_unit("Pod", @squad, parent_id: @payments)
+    as_tenant { @system.move_unit(pod, hub, effective_on: @start + 1) }
+    moved = structure_events.of_type([ OrgGraph::Events::UnitMoved ]).last
+    as_tenant { @system.move_unit(pod, @payments, effective_on: @start + 1, changed_back_id: moved.event_id) }
+    move_back = structure_events.of_type([ OrgGraph::Events::UnitMoved ]).last
+    unlinked { as_tenant { @system.retire_unit(@checkout, effective_on: @retired_on) } }
+    retirement_id = latest_retirement_id
+    levels = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last.data[:previous_levels]
+
+    assert_refused("That isn't a withdrawal of Checkout's structure") do
+      change_back(@checkout, retirement_id, levels:, withdrawal_id: move_back.event_id)
+    end
+  end
+
   should "still refuse to change a withdrawal back after today on its own" do
     declare_group(@checkout)
     as_tenant { @admin.withdraw_structure(@checkout, conversion: {}, effective_on: @today) }
@@ -738,7 +755,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement isn't known to have been employed on every day since, so the retirement can't be changed back")
     end
 
-    should "refuse a retirement whose member, first recorded as left with no date, had their return replaced by one after it" do
+    should "refuse a later return for a member, first recorded as left with no date, whose membership the retirement ended" do
       lin = as_tenant { create(:person, tenant: @tenant) }
       as_tenant do
         @people.record_person(lin.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "left")
@@ -746,10 +763,15 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         @people.set_membership(lin.id, @checkout, provider: "espalia", effective_on: (@start + 1).iso8601, allocation: 0.5)
       end
       cause_id = retirement_cause(@checkout)
-      as_tenant { @people.return_to_work(lin.id, provider: "espalia", effective_on: @today.iso8601) }
 
-      assert_equal [ [ @start, "left" ], [ @today, "employed" ] ], as_tenant { OrgGraph::Repository.new.employment_timeline(lin.id) }
-      assert_change_back_refused(cause_id, "Someone Checkout lost in its retirement isn't known to have been employed on every day since, so the retirement can't be changed back")
+      error = assert_raises(RuntimeError) do
+        as_tenant { @people.return_to_work(lin.id, provider: "espalia", effective_on: @today.iso8601) }
+      end
+
+      assert_equal "Can't move the return to #{@today.iso8601}: a membership on #{(@start + 1).iso8601} was recorded under the return it replaces",
+                   error.message
+      assert_equal [ [ @start, "left" ], [ @start + 1, "employed" ] ], as_tenant { OrgGraph::Repository.new.employment_timeline(lin.id) }
+      assert_brought_back(cause_id, lin)
     end
 
     should "bring back a member who was away only within their membership, returning the day after the retirement" do

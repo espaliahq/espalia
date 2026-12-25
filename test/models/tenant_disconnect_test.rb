@@ -46,6 +46,58 @@ class TenantDisconnectTest < ActiveSupport::TestCase
       assert_equal 0, held.()
     end
 
+    should "clear the held leavings, voiding a pending confirmation, when the sync is turned off or back on" do
+      tenant = create(:tenant)
+      tenant.update_hris!(settings: { provider: "hibob", sync_enabled: true }, service_user_id: "svc-1", api_token: "tok-secret")
+      hold = -> { ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.leavings_held } }
+      record = lambda do
+        ActsAsTenant.with_tenant(tenant) do
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 6, inactive: 0, employed: 10, people_digest: "d")
+          create(:hris_leavings_confirmation, hold_id: hold.().id, provider: "hibob", counts: hold.().counts.slice(*HrisSyncIssue::HELD_COUNTS),
+                                              people_digest: "d", hold_first_seen_on: hold.().first_seen_on)
+        end
+      end
+
+      record.()
+      tenant.update_hris!(settings: { sync_enabled: false })
+      assert_nil hold.()
+      assert_equal "voided", HrisLeavingsConfirmation.unscoped.where(tenant:).sole.outcome
+
+      ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 6, inactive: 0, employed: 10) }
+      tenant.update_hris!(settings: { sync_enabled: true })
+      assert_nil hold.()
+    end
+
+    should "clear everything held, voiding a pending confirmation, when the tenant changes provider" do
+      tenant = create(:tenant)
+      tenant.update_hris!(settings: { provider: "hibob", sync_enabled: true }, service_user_id: "svc-1", api_token: "tok-secret")
+      tenant.update_columns(hris_config: tenant.hris_config.attributes.merge("provider" => "an_earlier_hris"))
+      ActsAsTenant.with_tenant(tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 6, inactive: 0, employed: 10, people_digest: "d")
+        hold = HrisSyncIssue.leavings_held
+        create(:hris_leavings_confirmation, hold_id: hold.id, provider: "hibob", counts: hold.counts.slice(*HrisSyncIssue::HELD_COUNTS),
+                                            people_digest: "d", hold_first_seen_on: hold.first_seen_on)
+        HrisSyncIssue.record_leaving_date_held(person_id: create(:person, tenant:).id, provider: "hibob",
+                                               hris_left_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1))
+      end
+
+      tenant.reload.update_hris!(settings: { provider: "hibob" })
+
+      assert_equal "hibob", tenant.reload.hris_config.provider
+      assert_empty HrisSyncIssue.unscoped.where(tenant:, kind: %w[leavings_held leaving_date_held])
+      assert_equal "voided", HrisLeavingsConfirmation.unscoped.where(tenant:).sole.outcome
+    end
+
+    should "keep the held leavings for a save that changes neither the account nor the sync switch" do
+      tenant = create(:tenant)
+      tenant.update_hris!(settings: { provider: "hibob", sync_enabled: true }, service_user_id: "svc-1", api_token: "tok-secret")
+      ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 6, inactive: 0, employed: 10) }
+
+      tenant.update_hris!(settings: { sync_enabled: true }, service_user_id: "svc-1")
+
+      assert ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.leavings_held }
+    end
+
     should "sever even when the stored config no longer validates" do
       tenant = create(:tenant, :with_hibob_config)
       tenant.update_columns(hris_config: HrisConfig.new(provider: "bamboohr", sync_enabled: true))

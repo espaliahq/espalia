@@ -10,7 +10,8 @@
 # - +leavings_held+: the absence brake held a sync, so nobody was marked as
 #   left ({Hris::BaseAdapter::ABSENCE_BRAKE}). It names no one: one row per
 #   tenant, with the brake's counts, cleared by the next sync the brake lets
-#   through, an empty response when nobody is employed, or disconnecting. An
+#   through (unless a sync recorded it again meanwhile), an empty response
+#   when nobody is employed, or disconnecting. An
 #   admin's confirmation binds to the row's id ({HrisLeavingsConfirmation}).
 #   A confirmed sync that writes only some leavings leaves the row, marked
 #   with that confirmation's id (+shortfall_of+), and it can't be confirmed
@@ -276,19 +277,25 @@ class HrisSyncIssue < ApplicationRecord
   # @param people_digest [String, nil] {HrisLeavingsConfirmation.people_digest} of the people counted; nil for an empty response
   # @param returned_nobody [Boolean] whether the response held nobody, which no confirmation lets through
   # @param today [Date, nil] the tenant's today when nil
-  # @return [HrisSyncIssue]
+  # @param syncing_as [Tenant, nil] the tenant as the sync read it when it began;
+  #   when given, nothing is recorded once the sync was turned off or another
+  #   account saved since
+  # @return [HrisSyncIssue, nil] nil when nothing was recorded
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.record_leavings_held(provider:, would_leave:, missing:, inactive:, employed:, people_digest: nil, returned_nobody: false,
-                                today: nil)
+                                today: nil, syncing_as: nil)
     tenant = Tenant.current!
     today ||= tenant.today
     counts = { "would_leave" => would_leave, "missing" => missing, "inactive" => inactive, "employed" => employed,
                "people_digest" => people_digest, "returned_nobody" => (true if returned_nobody) }.compact
     transaction do
+      next unless still_syncing_as?(syncing_as)
+
       issue = create_or_find_by!(kind: "leavings_held") do
         it.assign_attributes(provider:, counts:, first_seen_on: today, last_seen_on: today)
       end
-      issue.lock!.update!(provider:, counts:, last_seen_on: today) unless issue.previously_new_record?
+      # Touched even when nothing changed, so a run that read the hold before can tell it was recorded since.
+      issue.lock!.update!(provider:, counts:, last_seen_on: today, updated_at: Time.current) unless issue.previously_new_record?
       send_notice(issue)
       void_unanswering_confirmation(issue)
       issue
@@ -309,18 +316,31 @@ class HrisSyncIssue < ApplicationRecord
   # sync that writes its leavings, or the HRIS disconnected. A confirmation
   # still pending answered a hold that is gone, so it is settled with it.
   #
+  # @param as_seen [Array<Array(String, Time)>, nil] a {.leavings_held_seen}
+  #   read; when given, the hold clears only if it still reads so, and a hold
+  #   recorded or changed since is kept; one that read no hold settles nothing
   # @return [void]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
-  def self.clear_leavings_held
+  def self.clear_leavings_held(as_seen: nil)
     tenant = Tenant.current!
     transaction do
       # The hold before the confirmation, as a confirming admin takes them.
       held = where(tenant:, kind: "leavings_held").lock
       held.load
+      next if as_seen && held.map { [ it.id, it.updated_at ] } != as_seen
+      # A pending confirmation then answers a hold another sync recorded since.
+      next if as_seen && held.empty?
+
       HrisLeavingsConfirmation.void_pending!
-      held.delete_all
+      # By id, as a hold another sync recorded after the read above is one this clear never saw.
+      where(id: held.map(&:id)).delete_all
     end
   end
+
+  # The current tenant's hold as it reads now, for {.clear_leavings_held}'s as_seen.
+  #
+  # @return [Array<Array(String, Time)>]
+  def self.leavings_held_seen = where(tenant: Tenant.current!, kind: "leavings_held").order(:id).pluck(:id, :updated_at)
 
   # The digest of the people a leavings_held issue counted. Read it only
   # here: it never leaves the server, so no reader of the counts returns it.
@@ -432,19 +452,47 @@ class HrisSyncIssue < ApplicationRecord
   # @param hris_left_on [Date] the leaving date the HRIS sent
   # @param held_left_on [Date] the later leaving date the Org Graph holds
   # @param today [Date]
+  # @param syncing_as [Tenant, nil] the tenant as the sync read it when it
+  #   began; when given, nothing is recorded once another account was saved or
+  #   the HRIS disconnected since. Turning the sync off clears no leaving date,
+  #   so it stops none either.
   # @return [void]
-  def self.record_leaving_date_held(person_id:, provider:, hris_left_on:, held_left_on:, today: ActsAsTenant.current_tenant.today)
-    issue = find_or_initialize_by(kind: "leaving_date_held", person_id:)
-    issue.first_seen_on ||= today
-    issue.update!(provider:, hris_left_on:, held_left_on:, last_seen_on: today)
+  def self.record_leaving_date_held(person_id:, provider:, hris_left_on:, held_left_on:, today: ActsAsTenant.current_tenant.today,
+                                    syncing_as: nil)
+    transaction do
+      next unless still_syncing_as?(syncing_as, :hris_account_as?)
+
+      issue = find_or_initialize_by(kind: "leaving_date_held", person_id:)
+      issue.first_seen_on ||= today
+      issue.update!(provider:, hris_left_on:, held_left_on:, last_seen_on: today)
+    end
   end
 
   # @param person_id [String] a person whose leaving the HRIS and the Org
   #   Graph now agree on, or who is being forgotten
+  # @param syncing_as [Tenant, nil] as for {.record_leaving_date_held}: when
+  #   given, a row another account's sync recorded is never cleared
   # @return [void]
-  def self.clear_leaving_date_held(person_id)
-    where(kind: "leaving_date_held", person_id:).delete_all
+  def self.clear_leaving_date_held(person_id, syncing_as: nil)
+    transaction do
+      next unless still_syncing_as?(syncing_as, :hris_account_as?)
+
+      where(kind: "leaving_date_held", person_id:).delete_all
+    end
   end
+
+  # Whether a row the sync read under +began+ may still be written. Each kind
+  # asks the question whose answer changing clears it: the hold goes when the
+  # switch flips or the account changes (+:hris_syncs_as?+), a leaving date
+  # only with the account (+:hris_account_as?+). It takes the tenant row as
+  # saving or disconnecting the HRIS does, so a save in flight commits,
+  # clearing what it clears, before the write goes on.
+  def self.still_syncing_as?(began, still = :hris_syncs_as?)
+    return true unless began
+
+    Tenant.where(id: Tenant.current!.id).lock("FOR KEY SHARE").first.public_send(still, began)
+  end
+  private_class_method :still_syncing_as?
 
   # Clears the issues that speak for the HRIS connected until now: the hold
   # on its leavings, and each leaving date it sent.
