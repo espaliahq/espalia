@@ -272,13 +272,13 @@ class OrgGraph::CommandHandler
     marking(person_id, yourself:) do |person, row|
       ensure_not_yourself!(row, yourself)
       raise "They haven't returned, so there's no return to correct" unless person.recorded? && person.since_return?
-      raise "A return date can't be after today, #{today.iso8601}" if effective_on > today
 
       followed = person.return_followed
       raise "They left on #{followed.iso8601}, the earliest return date" if followed && effective_on < followed
 
       effective_on = followed + 1 if effective_on == followed
       next Marked.new(on: person.returned_on, changed: false) if effective_on == person.returned_on
+      raise "A return date can't be after today, #{today.iso8601}" if effective_on > today
 
       person.return_to_work(provider: ESPALIA, effective_on:, **marker)
       Marked.new(on: person.status_changed_on, changed: true)

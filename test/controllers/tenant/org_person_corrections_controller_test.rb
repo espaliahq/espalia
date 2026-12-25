@@ -52,6 +52,18 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
       assert_equal "Brook Tamsin's return was already #{fmt(@tenant.today - 3)}; nothing changed.", flash[:notice]
     end
 
+    should "offer a return recorded for tomorrow as a value the form accepts, and keep it" do
+      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: @tenant.today.iso8601 }
+      delete tenant_org_person_leaving_path(@org[:brook]), params: { returned_on: @tenant.today.iso8601 }
+
+      get tenant_org_person_path(@org[:brook])
+      tomorrow = (@tenant.today + 1).iso8601
+      assert_equal [ tomorrow, tomorrow ], return_control.at_css("input#org-person-corrected-return").then { [ it["value"], it["max"] ] }
+
+      patch tenant_org_person_return_path(@org[:brook]), params: { returned_on: tomorrow }
+      assert_equal "Brook Tamsin's return was already #{fmt(@tenant.today + 1)}; nothing changed.", flash[:notice]
+    end
+
     should "come back to the drawer with the reason a return correction is refused" do
       post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: (@tenant.today - 10).iso8601 }
       delete tenant_org_person_leaving_path(@org[:brook]), params: { returned_on: (@tenant.today - 5).iso8601 }

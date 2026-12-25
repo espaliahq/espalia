@@ -235,6 +235,7 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
       summary: "Correct the return date…", field: :returned_on, label: "Return date", submit: "Correct #{@person.name}'s return",
       tone: :brand, method: "patch", path: tenant_org_person_return_path(@person), details_id: "org-person-return",
       input_id: "org-person-corrected-return", value: @rights.returned_on, min: @rights.return_followed,
+      max: [ Tenant.today, @rights.returned_on ].max,
       explanation: "Moves the day #{@person.name} came back. It can't go before the leaving it followed" \
                    "#{" on #{day(@rights.return_followed)}" if @rights.return_followed}: to undo that leaving, change " \
                    "the leaving back. Their start date moves with the return."
@@ -242,10 +243,11 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
   end
 
   def start_correction
+    started_on = @rights.started_on || Tenant.today
     status_form(
       summary: "Correct the start date…", field: :started_on, label: "Start date", submit: "Correct #{@person.name}'s start date",
       tone: :brand, method: "patch", path: tenant_org_person_start_date_path(@person), details_id: "org-person-start",
-      value: @rights.started_on || Tenant.today, max: (Tenant.today unless @rights.pending?),
+      value: started_on, max: ([ Tenant.today, started_on ].max unless @rights.pending?),
       explanation: "Corrects the day #{@person.name} started. Once a corrected return stands, the start can't go " \
                    "before a time away or after the return."
     )
