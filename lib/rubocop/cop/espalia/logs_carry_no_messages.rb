@@ -461,7 +461,10 @@ module RuboCop
           return if node.parent&.mlhs_type? || (node.parent&.resbody_type? && node.parent.children[1].equal?(node))
 
           root = root_of(node.receiver)
-          root = root_of(element_source(root)) if (through_element = element_source(root))
+          through_element = element_source(root)
+          while (source = element_source(root))
+            root = root_of(source)
+          end
           key = variable(root)
           name = node.method_name
           return unless key && (APPENDS.include?(name) || STORES.include?(name) || mutates?(node))

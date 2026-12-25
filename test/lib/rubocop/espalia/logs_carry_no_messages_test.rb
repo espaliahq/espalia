@@ -621,6 +621,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(plain).size
     end
 
+    should "flag a message written through an element of a nested loop" do
+      source = %(def run(e)\n  groups = [[+""]]\n  groups.each { |g| g.each { |l| l << e.message } }\n  puts groups.flatten.join\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
