@@ -919,8 +919,10 @@ provider. Two windows place it:
 - `effective_from` to `effective_to`, the days the value held. The end is exclusive, and
   open while the value still holds.
 - `learned_at` to `superseded_at`, the time the Org Graph believed the row. An event that
-  changes a period supersedes it at the event's time and adds its replacement. Rows are
-  never edited, so `known_at(instant)` and `in_effect_on(date)` are plain range checks.
+  changes a period supersedes it at the event's time and adds its replacement. A row is
+  edited only to close it, by setting `superseded_at` and the superseding event; its value
+  and dates never change, so `known_at(instant)` and `in_effect_on(date)` are plain range
+  checks.
 
 The dates follow the events:
 
