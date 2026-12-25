@@ -15,9 +15,9 @@ class Operations::OrgGraph::CorrectReturn < Operations::Base
               "and its day. A start date after the leaving moves to the new return, and started_on in the result " \
               "says so; otherwise started_on is null. Refused for someone who " \
               "hasn't returned, for yourself, and for someone forgotten. current_returned_on is the return date " \
-              "you read, from org_graph_person_get; refused, naming the return now held, when it has changed " \
-              "since, so read it again. Admins and Org Graph editors only, " \
-              "and only an admin for someone with admin access."
+              "you read from org_graph_person_get's held_dates; refused, naming the return now held, when it " \
+              "has changed since, so read it again. Admins and Org Graph editors only, and only an admin for " \
+              "someone with admin access."
   approval :in_app
 
   parameter :person_id, String, required: true

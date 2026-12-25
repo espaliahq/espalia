@@ -34,6 +34,18 @@ class Operations::OrgGraph::PersonGetTest < ActiveSupport::TestCase
     assert result[:history].all? { |change| change[:learned_at].is_a?(String) && change.key?(:actor) }
   end
 
+  should "give the return and start dates the corrections take back, which History may not show" do
+    assert_equal({ returned_on: nil, started_on: nil }, call(person_id: @org[:brook].id)[:held_dates])
+
+    ActsAsTenant.with_tenant(@tenant) do
+      handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      handler.leave(@org[:brook].id, provider: "espalia", effective_on: "2026-04-30")
+      handler.return_to_work(@org[:brook].id, provider: "espalia", effective_on: "2026-05-01")
+    end
+
+    assert_equal({ returned_on: Date.new(2026, 5, 1), started_on: nil }, call(person_id: @org[:brook].id)[:held_dates])
+  end
+
   should "say when a membership was last checked once it goes stale" do
     travel 91.days
     checkout = call(person_id: @org[:brook].id)[:memberships].first

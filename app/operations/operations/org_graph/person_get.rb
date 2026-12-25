@@ -11,7 +11,9 @@ class Operations::OrgGraph::PersonGet < Operations::Base
               "with its provider and since when, and their history newest first: each change with the day it " \
               "took effect, when the Org Graph learned it, its provider and who made it. A membership or fact " \
               "Espalia holds that nobody has changed or confirmed within the tenant's threshold carries " \
-              "stale: when it was last checked and by whom. A forgotten person " \
+              "stale: when it was last checked and by whom. held_dates gives the return date they are back " \
+              "at work on and the start date the Org Graph holds, each null for none: send them back as " \
+              "current_returned_on and current_started_on to correct either. A forgotten person " \
               "reads as \"Former member\". Admins and Org Graph editors only."
   category :read
   approval :none
@@ -28,7 +30,7 @@ class Operations::OrgGraph::PersonGet < Operations::Base
   # @return [OrgGraph::PersonProfile, nil] nil until {#call} has run
   attr_reader :profile, :stale
 
-  # @return [Hash] `{ person, memberships, employment, history }`
+  # @return [Hash] `{ person, memberships, employment, history, held_dates }`
   def perform
     person = ::Person.find_by(id: params[:person_id].to_s.downcase) or
       raise Operations::Base::ParameterError, "person_id names no person in this tenant"
@@ -39,11 +41,19 @@ class Operations::OrgGraph::PersonGet < Operations::Base
       person: { id: person.id, name: person.name, status: person.status, forgotten: person.forgotten? },
       memberships: profile.memberships.map { |membership| membership_payload(membership) },
       employment: profile.employment.map { |fact| employment_payload(person, fact) },
-      history: profile.history.map { |change| change_payload(change) }
+      history: profile.history.map { |change| change_payload(change) },
+      held_dates: held_dates(person)
     }
   end
 
   private
+
+  # The dates the corrections check a caller read, which History may show
+  # differently or not at all.
+  def held_dates(person)
+    held = ::OrgGraph::Repository.new.load_person(person.id)
+    { returned_on: (held.returned_on if held.since_return?), started_on: held.started_on }
+  end
 
   def membership_payload(membership)
     { unit_id: membership.unit_id, unit_name: membership.unit.name, role: membership.role,
