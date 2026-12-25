@@ -471,8 +471,8 @@ module RuboCop
           return unless key && (APPENDS.include?(name) || STORES.include?(name) || mutates?(node))
 
           carried = carried_at(node)
+          return mapped(node, key, events) if IN_PLACE_MAPS.include?(name) && remaps_to_messages?(node, carried)
           return if through_element && record_write?(node) && !followed?(node, key, carried)
-          return mapped(node, key, events) if IN_PLACE_MAPS.include?(name) && remaps_to_messages?(node)
           return through_field(node, key, carried, events) unless root.equal?(node.receiver)
 
           fields = carried[[ :fields, *key ]]
@@ -522,9 +522,14 @@ module RuboCop
 
         # `map!` through `&:message`, or with a block that writes a message,
         # turns each element into what it says, whatever the collection held.
-        def remaps_to_messages?(node)
+        # `&:to_s` does so only on a collection known to hold exceptions.
+        def remaps_to_messages?(node, carried)
           body = node.block_node&.body
-          through_message?(node, IN_PLACE_MAPS) || (body && revealing?(body, carried_at(body))) || false
+          return revealing?(body, carried_at(body)) if body
+          return false unless through_message?(node, IN_PLACE_MAPS)
+
+          REVEALING.include?(node.last_argument.children.first.value) ||
+            %i[exception text].include?(held(node.receiver, carried, named: false))
         end
 
         def mapped(node, key, events)

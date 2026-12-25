@@ -641,6 +641,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag an in-place map to messages on an element, and accept ids mapped to strings" do
+      source = %(def run(batches)\n  batches.each { |b| b.map!(&:message) }\n  puts batches.flatten.join\nend\n)
+      assert_equal 1, offenses_for(source).size
+      assert_empty offenses_for(%(def run(ids)\n  ids.map!(&:to_s)\n  Rails.logger.info("ids=\#{ids.join(',')}")\nend\n))
+      assert_equal 1, offenses_for(%(def run(e)\n  failures = [e]\n  failures.map!(&:to_s)\n  Rails.logger.warn(failures.join)\nend\n)).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
