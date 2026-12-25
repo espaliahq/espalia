@@ -19,6 +19,8 @@ for commit in "$@"; do
     < <(git diff --name-only -G '^[[:space:]]*CODE_VERSION = ' "$commit^" "$commit" -- app/contexts)
 done
 
+[ "${#files[@]}" -gt 0 ] || exit 0
+
 status=0
 for file in $(printf '%s\n' "${files[@]}" | sort -u); do
   git cat-file -e "$base:$file" 2> /dev/null || continue
