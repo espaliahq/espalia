@@ -101,6 +101,12 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       @confirmation.update_columns(hold_id: @hold.id)
     end
 
+    should "give it still while the tenant in memory holds an account a refused save left typed" do
+      @tenant.assign_attributes(hris_credentials: { "service_user_id" => "svc-2", "api_token" => "typed-token" })
+
+      assert_equal @confirmation, HrisLeavingsConfirmation.pending_for(@hold)
+    end
+
     should "give nothing, and settle nothing, once another account is saved or for one with no account digest" do
       @tenant.update_columns(hris_credentials: { "service_user_id" => "svc-2", "api_token" => "another-token" })
       assert_nil HrisLeavingsConfirmation.pending_for(@hold), "another account"

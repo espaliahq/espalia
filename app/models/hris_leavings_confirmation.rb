@@ -86,6 +86,15 @@ class HrisLeavingsConfirmation < ApplicationRecord
     answers?(hold_id: hold.id, provider: hold.provider, counts: hold.counts, people_digest: hold.held_people_digest)
   end
 
+  # Whether it answers this hold under the HRIS account as stored: the test
+  # the HRIS page and the hold's message both read ({.pending_for},
+  # {HrisSyncIssue#confirmation_pending?}). It reads the stored row, as a
+  # refused save leaves what was typed on the tenant in memory.
+  #
+  # @param hold [HrisSyncIssue]
+  # @return [Boolean]
+  def stands_for?(hold) = answers_hold?(hold) && given_under?(Tenant.find(tenant_id).hris_connection_digest)
+
   # A keyed digest of the people a hold counts. It names no one, and needs no
   # credential beyond the app's own key, so the brake never waits on one.
   #
@@ -180,14 +189,13 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.pending_one = pending.find_by(tenant: Tenant.current!)
 
-  # The current tenant's pending confirmation, only when it answers this hold
-  # and the HRIS account as they read now.
+  # The current tenant's pending confirmation, only when it {#stands_for?} this hold.
   #
   # @param hold [HrisSyncIssue, nil] the leavings_held row
   # @return [HrisLeavingsConfirmation, nil]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.pending_for(hold)
-    pending_one&.then { it if hold && it.answers_hold?(hold) && it.given_under?(Tenant.current!.hris_connection_digest) }
+    pending_one&.then { it if hold && it.stands_for?(hold) }
   end
 
   # The current tenant's latest confirmation that is no longer pending.
