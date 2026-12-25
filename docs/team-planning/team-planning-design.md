@@ -1,8 +1,9 @@
 # Team Planning — data design
 
 > Status: partly built, in `app/contexts/team_planning/`. A section headed *as built*
-> describes the code; *Approval and carrying a plan out* and *Kept possible, not built* are
-> still design. [The index](README.md) lists the companion designs, the mockups and the plan.
+> describes the code. What is still design says so: *Approval and carrying a plan out*,
+> the rows marked in *Projections*, and *Kept possible, not built*.
+> [The index](README.md) lists the companion designs, the mockups and the plan.
 >
 > Read [the module description](team-planning.md) first: it says what a planner
 > can do. This page says how the data is held. It depends on two other designs:
@@ -1513,8 +1514,10 @@ Each planned change is compared with the Org Graph as it stands now:
 | Raised | Pending, and someone has recorded that the upstream change was asked for. Not built. |
 | Conflicting | The Org Graph went somewhere else. |
 
-Only `Raised` would rest on an event (`ChangeRaised`), and it waits on approval. The rest
-are read by comparison, so they can never disagree with the Org Graph. *The status reader*
+Only `Raised` would rest on an event (`ChangeRaised`), and it waits on approval. One built
+status rests on an event too: a conflict an update to today carries forward reads
+conflicting from `PlanRebased` while the scenario still resolves to the same change. The
+rest are read by comparison, so they can never disagree with the Org Graph. *The status reader*
 below lists the statuses built, including those for a change the Org Graph never holds.
 
 ### The status reader
@@ -2354,12 +2357,12 @@ Known limits, each its own issue:
 | Overrides | Everything a scenario sets, what it replaced, and where that came from. |
 | Cost and budget | Approved, funded, remaining and unfunded, per unit and cost centre. |
 | Capacity | Per model, per unit, with each person's working. |
-| Capability profile | Per unit and per position, under the existing cohort rule. |
+| Capability profile | Per unit and per position, under the existing cohort rule. Not built. |
 | Timeline | One path through the scenario tree, with lanes and moves. Read on demand by `TeamPlanning::Timeline`, not stored. |
 | Headcount walk | Per step and unit: opening, hires, known and expected departures, transfers, closing. Drawn as a lane of the timeline. |
 | Timeline figures | Per step: cost, budget and unfunded, and capacity per model, from the step's own reads. Read on demand by `TeamPlanning::TimelineFigures`, not stored. |
 | Checks | Every warning, with guardrail checks marked. |
-| Change list | The approved changes with their derived status. |
+| Change list | The approved changes with their derived status. Not built; it waits on approval. |
 
 Projections must rebuild with every key forgotten. That rebuild is how a deleted plan's
 values leave the read models.

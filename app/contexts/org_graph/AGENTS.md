@@ -16,7 +16,7 @@ Each line holds in the code today; break one only with a design change. The link
 - A row's write guard asks the same question whose change clears that row ([HRIS conventions](../../../docs/guidelines/hris-integration.md#key-conventions)).
 - A sync run the stored settings no longer drive writes nothing to the leavings hold or a confirmation ([HRIS conventions](../../../docs/guidelines/hris-integration.md#key-conventions)).
 - Events hold a person by reference only: no name, email or external id ([three kinds of fact](../../../docs/team-planning/org-graph-design.md#three-kinds-of-fact)).
-- A command takes its locks before any check, and checks the actor's rights again under them ([what changed in a unit](../../../docs/team-planning/org-graph-design.md#what-changed-in-a-unit)).
-- Who supplies a membership comes from the person's stream, never `org_memberships`, which a rebuild empties ([applying a change](../../../docs/team-planning/org-graph-design.md#applying-a-change-r6)).
+- A change back takes the structure lock, then each person's in id order, before any check; every command checks the actor's rights again under its lock ([what changed in a unit](../../../docs/team-planning/org-graph-design.md#what-changed-in-a-unit)).
+- The check of who supplies a membership reads the person's stream, never `org_memberships`, which a rebuild empties ([applying a change](../../../docs/team-planning/org-graph-design.md#applying-a-change-r6)).
 - A person command is refused unless its provider holds the fact it writes ([applying a change](../../../docs/team-planning/org-graph-design.md#applying-a-change-r6)).
 - After merging main, set a changed projection's `CODE_VERSION` one above main's, or its rebuild never runs ([event-sourcing](../../../docs/guidelines/event-sourcing.md#code_version-bump-rules)).
