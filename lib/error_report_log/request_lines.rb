@@ -26,8 +26,13 @@ module ErrorReportLog::RequestLines
     lines
   end
 
-  # Rails swaps a SyntaxError for a proxy, and records the class it replaced.
-  def label(wrapper) = ErrorReportLog.describe(wrapper.exception, name: wrapper.exception_class_name)
+  # Rails swaps a SyntaxError for a proxy. A template error swaps its cause before the wrapper sees it, so
+  # the wrapper records the proxy's class; the proxied error holds the real one.
+  def label(wrapper)
+    error = wrapper.exception
+    name = ActiveSupport::SyntaxErrorProxy === error ? error.__getobj__.class.name : wrapper.exception_class_name
+    ErrorReportLog.describe(error, name:)
+  end
 
   # The proxy also reads each line of the message that names a file into the trace. The error's own
   # backtrace holds none of the message, so it stands in while the message is left out.

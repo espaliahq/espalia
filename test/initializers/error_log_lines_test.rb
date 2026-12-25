@@ -250,6 +250,11 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     assert_includes with_log_error_messages(true) { syntax_error_lines(in_template: true) }, "\n#{FILE_LINE_SECRET}"
   end
 
+  should "name a SyntaxError behind a template error as SyntaxError, with the switch off and on" do
+    assert_includes with_log_error_messages(false) { syntax_error_lines(in_template: true) }, "\nCaused by: SyntaxError\n"
+    assert_includes with_log_error_messages(true) { syntax_error_lines(in_template: true) }, "\nCaused by: SyntaxError: "
+  end
+
   should "keep a SyntaxError's message out of a failed job's trace while the switch is off" do
     failing = -> { job_log { assert_raises(SyntaxError) { SyntaxErrorJob.perform_now } } }
     log = with_log_error_messages(false, &failing)
