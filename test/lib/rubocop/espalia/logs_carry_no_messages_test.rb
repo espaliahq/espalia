@@ -648,6 +648,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(%(def run(e)\n  failures = [e]\n  failures.map!(&:to_s)\n  Rails.logger.warn(failures.join)\nend\n)).size
     end
 
+    should "accept an ids-only line after any record call on each element" do
+      [ %(def run(deliveries)\n  work\nrescue => e\n  deliveries.each { |d| d.update(error: e.message) }\n  Rails.logger.info("failed=\#{deliveries.map(&:id)}")\nend\n),
+        %(def run(deliveries)\n  work\nrescue => e\n  attrs = { status: "failed", error: e.message }\n  deliveries.each { |d| d.update!(attrs) }\n  Rails.logger.info("ids=\#{deliveries.map(&:id).join(',')}")\nend\n),
+        %(def run(jobs)\n  work\nrescue => e\n  jobs.each { |j| j.fail!(e.message) }\n  Rails.logger.info("ids=\#{jobs.map(&:id).join(',')}")\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

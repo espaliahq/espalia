@@ -98,6 +98,7 @@ module RuboCop
         FIELD_READS = %i[[] fetch dig].freeze
         ELEMENT_READS = %i[[] fetch dig at].freeze
         IN_PLACE_MAPS = %i[map! collect!].freeze
+        ELEMENT_EDITS = %i[[]= store sub! gsub! tr! replace].freeze
         # What ErrorReportLog writes only when config.x.log_error_messages allows it.
         SAFE_LOGS = %i[describe message_of text_of location_of].freeze
         ARGUMENTS = %i[arg optarg restarg kwarg kwoptarg kwrestarg blockarg shadowarg].freeze
@@ -472,7 +473,7 @@ module RuboCop
 
           carried = carried_at(node)
           return mapped(node, key, events) if IN_PLACE_MAPS.include?(name) && remaps_to_messages?(node, carried)
-          return if through_element && record_write?(node) && !followed?(node, key, carried)
+          return if through_element && !element_edit?(node) && !followed?(node, key, carried)
           return through_field(node, key, carried, events) unless root.equal?(node.receiver)
 
           fields = carried[[ :fields, *key ]]
@@ -557,11 +558,11 @@ module RuboCop
 
         def followed?(node, key, carried) = carried.key?(key) || hash_keys.include?(scoped(node, key))
 
-        # A record's `update!(field: value)` and the like, which save the value
-        # rather than change what the collection holds.
-        def record_write?(call)
-          !APPENDS.include?(call.method_name) && !STORES.include?(call.method_name) &&
-            call.arguments.any? { it.type?(:hash, :kwargs) }
+        # A write that puts its value into an element itself. Any other call
+        # on an element, such as a record's `update!` or `fail!`, may only
+        # save it, so a collection the cop does not follow stays as it was.
+        def element_edit?(call)
+          APPENDS.include?(call.method_name) || ELEMENT_EDITS.include?(call.method_name)
         end
 
         # A call that changes in place a local the cop follows, such as
