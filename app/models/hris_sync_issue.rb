@@ -237,7 +237,7 @@ class HrisSyncIssue < ApplicationRecord
             next unless held.notified_at.before?(HAND_OVER_GRACE.ago)
 
             event = held.late_notice
-            held.update_columns(notified_at: Time.current, notice_event_id: event&.id) if event
+            held.update_columns(notified_at: Time.current) if event
           else
             event = held.deliver_notice
             held.update!(notified_at: Time.current, notified_user_id: user_id, notice_event: event)
@@ -290,23 +290,20 @@ class HrisSyncIssue < ApplicationRecord
   # @return [Boolean]
   def told? = notified_at.present? && (notified_user_id.nil? || notified_user_id == user_id)
 
-  # The notice a late hand-over queues. A hold's is built again from the row
-  # as it stands, for its admins as they are now, and the one it replaces goes
-  # with its inbox entries, so the inbox and Slack say the same of the hold and
-  # an admin removed since hears nothing more. A one_admin notice names one
-  # login and nothing that changes, so it goes as it was built.
+  # The notice a late hand-over queues: the one still waiting, and nil when
+  # the queue already took it, as two sightings past the grace each pass the
+  # unlocked check and the second must not tell anyone again. A hold's is
+  # brought up to the hold as it stands and its admins now, so the inbox and
+  # Slack say the same of it and an admin removed since hears nothing more. A
+  # one_admin notice names one login and nothing that changes, so it goes as
+  # it was built.
   #
-  # A row whose job the queue already took has nothing waiting, so it gets
-  # nothing: two sightings past the grace each pass the unlocked check, and
-  # the second must not tell the hold's admins again.
-  #
-  # @return [Noticed::Event, nil] nil when there is nothing to queue
+  # @return [Noticed::Event, nil]
   def late_notice
-    return unless notice_event_id
-    return notice_event unless kind == "leavings_held"
+    return unless (event = notice_event)
+    return event unless kind == "leavings_held"
 
-    replaced = notice_event
-    deliver_notice.tap { ApplicationNotifier.withdraw(replaced) }
+    HrisLeavingsHeldNotifier.refresh_for(event, self)
   end
 
   # @return [Noticed::Event, nil] the notice, saved without its delivery job, even when it reaches no one; nil only when a one_admin row's login is gone

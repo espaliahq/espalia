@@ -616,9 +616,8 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
         end
       end
 
-      late = Noticed::Event.find_by!(type: "HrisLeavingsHeldNotifier")
-      assert_equal [ late ], enqueued
-      assert_not_equal event.id, late.id, "a late hand-over builds the hold's notice again"
+      assert_equal [ event ], enqueued
+      assert_equal [ event ], Noticed::Event.where(type: "HrisLeavingsHeldNotifier").to_a, "a job the queue already holds still finds its event"
       assert_nil HrisSyncIssue.leavings_held.notice_event_id
     end
 
@@ -641,8 +640,9 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
         end
 
         late = enqueued.sole
-        assert_not Noticed::Event.exists?(@first.id), "the notice it replaces goes, inbox entries and all"
-        assert_equal 9, late.params[:counts]["missing"]
+        assert_equal @first.id, late.id
+        assert_equal 9, late.reload.params[:counts]["missing"]
+        assert_equal 2, late.notifications_count
         assert_equal [ @kept.user, @added.user ].sort_by(&:id), late.notifications.map(&:recipient).sort_by(&:id)
         assert_empty @removed.user.notifications.joins(:event).where(noticed_events: { type: "HrisLeavingsHeldNotifier" })
 
@@ -653,6 +653,26 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
           assert notification.still_held? && notification.still_admin?
         end
         assert_nil HrisSyncIssue.leavings_held.notice_event_id
+      end
+
+      should "keep a read entry read when the counts change, so its reader gets no Slack for it" do
+        read = @first.notifications.find_by!(recipient: @kept.user)
+        read.mark_as_read!
+        read_at = read.reload.read_at
+
+        Noticed::EventJob.stub(:perform_later, ->(*) { raise "queue unreachable" }) do
+          Rails.error.stub(:report, ->(*, **) { }) do
+            travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second) { record_held(missing: 9) }
+            travel(2 * (HrisSyncIssue::HAND_OVER_GRACE + 1.second)) { record_held(missing: 11) }
+          end
+        end
+
+        kept = @first.reload.notifications.find_by!(recipient: @kept.user)
+        assert_equal read.id, kept.id
+        assert_equal read_at, kept.read_at, "later sightings while the queue is down never bring it back unread"
+        assert_includes kept.inbox_body, HrisSyncIssue.leavings_held.held_counts_sentence, "its text follows the hold"
+        assert_not kept.escalate_external?(:slack)
+        assert_nil @first.notifications.find_by!(recipient: @added.user).read_at
       end
 
       should "build no second notice when the queue took the job while a later sighting waited for the lock" do
