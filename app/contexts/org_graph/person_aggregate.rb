@@ -615,6 +615,11 @@ class OrgGraph::PersonAggregate
   # @return [Boolean] whether they are back at work on a return, which a later return would replace
   def since_return? = @employment_status == "employed" && @last_status_change&.first == OrgGraph::Events::PersonReturned
 
+  # @return [Boolean] whether History reads the start this stream holds: a
+  #   hire's from the day they join, and the start of someone at work who has
+  #   never left. Anyone else's is an earlier spell's, which History never reads.
+  def start_correctable? = pending? || (@employment_status == "employed" && !since_return? && times_away.empty?)
+
   # @return [Date, nil] their start date, as the stream holds it
   def started_on = @started_on&.then { it.to_date }
 

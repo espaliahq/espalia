@@ -298,11 +298,9 @@ class OrgGraph::CommandHandler
     end
   end
 
-  # Corrects the start date of someone whose status Espalia holds. A start
-  # never falls in a time away, and never passes the leaving they are away on
-  # or last came back from: the day they came back is the return's to move.
-  # Once a corrected return stands, the aggregate also refuses a start History
-  # would move off it.
+  # Corrects the start date of a hire yet to start, or of someone at work who
+  # has never left, when Espalia holds their status. History reads no one
+  # else's start, so every start this accepts is the start History then shows.
   #
   # @param person_id [String]
   # @param started_on [Date]
@@ -316,16 +314,12 @@ class OrgGraph::CommandHandler
       ensure_not_yourself!(row, yourself)
       raise "They aren't held in the Org Graph yet, so their start date can't be changed here" unless person.recorded?
       raise "They left before starting; record them again as a hire" if person.left_before_starting?
+      raise "A start date can be corrected only for a hire yet to start, or someone at work who has never left" unless person.start_correctable?
+
       ensure_start_read!(person, current)
       next Marked.new(on: started_on, changed: false) if started_on == person.started_on
 
       raise "A start date can't be after today, #{today.iso8601}, for someone who has started" if started_on > today && !person.pending?
-      if (left_on = latest_start(person)) && started_on > left_on
-        raise "They left on #{left_on.iso8601}, so their start date can't be after it#{"; to move the day they came back, correct the return" if person.since_return?}"
-      end
-      if (left, back = person.times_away.find { |left, back| started_on > left && started_on < back })
-        raise "They were away from #{left.iso8601} to #{back.iso8601}, so their start date can't fall in that time"
-      end
 
       before = person.started_on
       person.change_start_date(started_on, provider: ESPALIA, today:)
@@ -631,14 +625,6 @@ class OrgGraph::CommandHandler
     raise "They no longer have a start date; read it again before correcting it" unless person.started_on
 
     raise "Their start date is now #{person.started_on.iso8601}; read it again before correcting it"
-  end
-
-  def latest_start(person)
-    if person.left?
-      person.left_on unless person.left_before_held_start?
-    elsif person.since_return?
-      person.return_followed
-    end
   end
 
   # Yourself is the actor's own person, or anyone whose reached logins

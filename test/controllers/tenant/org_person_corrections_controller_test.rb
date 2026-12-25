@@ -48,7 +48,7 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
       assert_equal "Correct the return date…", return_control.at_css("summary").text.strip
       assert_equal [ left_on.iso8601, (@tenant.today - 5).iso8601, @tenant.today.iso8601 ],
                    return_control.at_css("input#org-person-corrected-return").then { [ it["min"], it["value"], it["max"] ] }
-      assert_equal left_on.iso8601, start_control.at_css("input#org-person-started-on")["max"]
+      assert_nil start_control, "History reads no start for someone back on a return"
 
       patch tenant_org_person_return_path(@org[:brook]), params: { **read_of(@org[:brook]), returned_on: (@tenant.today - 3).iso8601 }
       assert_response :see_other
@@ -145,13 +145,11 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
                    start_control.at_css("input#org-person-started-on").then { [ it["value"], it["max"] ] }
     end
 
-    should "offer a leaver no start after the day they left" do
-      left_on = @tenant.today - 10
-      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: left_on.iso8601 }
+    should "offer a leaver no start correction" do
+      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: (@tenant.today - 10).iso8601 }
 
       get tenant_org_person_path(@org[:brook])
-      assert_equal [ left_on.iso8601, left_on.iso8601 ],
-                   start_control.at_css("input#org-person-started-on").then { [ it["value"], it["max"] ] }
+      assert_nil start_control
     end
 
     should "refuse a start date sent as a list, or after today, in plain words" do

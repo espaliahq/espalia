@@ -46,13 +46,6 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
     assert_raises(Operations::Base::ParameterError, match: /started_on must be a date/) { correct("soon") }
   end
 
-  should "refuse a start after the day they left" do
-    call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-03-01" })
-
-    assert_refused "They left on 2026-03-01, so their start date can't be after it", "2026-03-10"
-    assert correct("2026-02-01")[:changed]
-  end
-
   should "refuse a hire who left before starting" do
     hire = in_tenant do
       create(:person, tenant: @tenant).tap do |person|
@@ -68,67 +61,42 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
     assert_equal "They left before starting; record them again as a hire", error.message
   end
 
-  context "back at work on a return nobody corrected" do
-    setup do
-      call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-04-30" })
-      call(Operations::OrgGraph::RecordReturn, { person_id: @ada.id, effective_on: "2026-06-01" })
-    end
+  should "correct only a start History then reads as the start" do
+    shapes = {
+      "someone at work with a start held" => [ @ada, "2025-05-01" ],
+      "someone at work with no start held" => [ recorded("employed"), "2025-05-01" ],
+      "a hire yet to start" => [ recorded("pending", started_on: (@tenant.today + 30).iso8601), (@tenant.today + 20).iso8601 ]
+    }
+    shapes.each do |shape, (person, on)|
+      assert correct(on, person:)[:changed], shape
+      in_tenant { system_handler.join(person.id, provider: "espalia", effective_on: on) } if shape.include?("hire")
 
-    should "refuse a start during their time away, or after their return" do
-      %w[2026-05-15 2026-06-10].each do |on|
-        assert_refused "They left on 2026-04-30, so their start date can't be after it; to move the day they came back, correct the return", on
+      assert_equal [ Date.iso8601(on), "employed" ], employment(person).last, shape
+      assert_equal Date.iso8601(on), aggregate(person).started_on, shape
+    end
+  end
+
+  should "refuse anyone who has left, or is back on a return" do
+    away = lambda do |*spells|
+      recorded("employed").tap do |person|
+        spells.each_slice(2) do |left, back|
+          call(Operations::OrgGraph::RecordLeaving, { person_id: person.id, effective_on: left })
+          call(Operations::OrgGraph::RecordReturn, { person_id: person.id, effective_on: back }) if back
+        end
       end
     end
-
-    should "correct a start on or before the leaving" do
-      assert correct("2026-04-30")[:changed]
-      assert correct("2025-03-01")[:changed]
+    corrected_return = away.("2026-04-30", "2026-06-01").tap do |person|
+      call(Operations::OrgGraph::CorrectReturn, { person_id: person.id, effective_on: "2026-06-05", current_returned_on: "2026-06-01" })
     end
-  end
-
-  context "back at work after two times away" do
-    setup do
-      call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2025-09-30" })
-      call(Operations::OrgGraph::RecordReturn, { person_id: @ada.id, effective_on: "2025-12-01" })
-      call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-04-30" })
-      call(Operations::OrgGraph::RecordReturn, { person_id: @ada.id, effective_on: "2026-06-01" })
+    {
+      "a leaver" => away.("2026-03-01"),
+      "a leaver with an earlier time away" => away.("2025-09-30", "2025-12-01", "2026-04-30"),
+      "someone back on a return" => away.("2026-04-30", "2026-06-01"),
+      "someone back on a corrected return" => corrected_return
+    }.each do |shape, person|
+      error = assert_raises(Operations::Base::ParameterError, shape) { correct("2025-05-01", person:) }
+      assert_equal "A start date can be corrected only for a hire yet to start, or someone at work who has never left", error.message, shape
     end
-
-    should "refuse a start in the earlier time away" do
-      assert_refused "They were away from 2025-09-30 to 2025-12-01, so their start date can't fall in that time", "2025-10-15"
-    end
-
-    should "correct a start between the two times away" do
-      assert correct("2025-12-01")[:changed]
-      assert correct("2026-02-01")[:changed]
-    end
-  end
-
-  context "once a corrected return stands" do
-    setup do
-      call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-04-30" })
-      call(Operations::OrgGraph::RecordReturn, { person_id: @ada.id, effective_on: "2026-06-01" })
-      call(Operations::OrgGraph::CorrectReturn, { person_id: @ada.id, effective_on: "2026-06-05", current_returned_on: "2026-06-01" })
-    end
-
-    should "refuse a start before their time away" do
-      assert_refused "Can't change the start date to 2026-04-01: it comes before their time away from 2026-05-01", "2026-04-01"
-    end
-
-    should "refuse a start after the leaving their return followed" do
-      assert_refused "They left on 2026-04-30, so their start date can't be after it; to move the day they came back, correct the return",
-                     "2026-06-20"
-    end
-  end
-
-  should "refuse a start that would put a fact recorded under a corrected return before employment" do
-    correct("2026-01-01")
-    call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-02-01" })
-    call(Operations::OrgGraph::RecordReturn, { person_id: @ada.id, effective_on: "2026-03-01" })
-    in_tenant { system_handler.set_membership(@ada.id, @org[:payments], provider: "espalia", effective_on: "2026-01-15", allocation: 1.0) }
-    call(Operations::OrgGraph::CorrectReturn, { person_id: @ada.id, effective_on: "2026-02-01", current_returned_on: "2026-03-01" })
-
-    assert_refused "Can't change the start date to 2026-01-20: a membership on 2026-01-15 was recorded under the return", "2026-01-20"
   end
 
   should "refuse changing your own start date" do
@@ -149,15 +117,30 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
 
   def system_handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
 
-  def aggregate = in_tenant { OrgGraph::Repository.new.load_person(@ada.id) }
+  def aggregate(person = @ada) = in_tenant { OrgGraph::Repository.new.load_person(person.id) }
+
+  def recorded(status, **dates)
+    in_tenant do
+      create(:person, tenant: @tenant).tap do |person|
+        system_handler.record_person(person.id, provider: "espalia", effective_on: "2025-06-01", employment_status: status, **dates)
+      end
+    end
+  end
+
+  def employment(person)
+    events = Rails.configuration.event_store.read.stream(in_tenant { EventStreamNaming.person_stream(person.id) }).to_a
+    in_tenant { OrgGraph::Projections::History.employment_status(events) }.map { |from, status| [ from.to_date, status ] }
+  end
 
   def context_for(tenant_user) = AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: tenant_user.person)
 
   def call(operation, params, as: @admin) = in_tenant { operation.call(context: context_for(as), params:) }
 
-  def correct(on, as: @admin) = call(Operations::OrgGraph::CorrectStartDate, { person_id: @ada.id, started_on: on, current_started_on: held_start }, as:)
+  def correct(on, as: @admin, person: @ada)
+    call(Operations::OrgGraph::CorrectStartDate, { person_id: person.id, started_on: on, current_started_on: held_start(person) }, as:)
+  end
 
-  def held_start = aggregate.started_on&.iso8601.to_s
+  def held_start(person) = aggregate(person).started_on&.iso8601.to_s
 
   def assert_refused(words, on)
     error = assert_raises(Operations::Base::ParameterError) { correct(on) }

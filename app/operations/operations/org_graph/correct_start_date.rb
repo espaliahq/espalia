@@ -8,10 +8,9 @@ class Operations::OrgGraph::CorrectStartDate < Operations::Base
   include Operations::OrgGraph::DateParameter
 
   description "Correct the start date of someone whose employment status Espalia holds, to started_on. " \
-              "Refused after today for someone who has started. Once a corrected return stands, also refused " \
-              "for a start before a time away, a start after the return (correct the return instead), or a " \
-              "start that would put a fact recorded under the return before their employment, naming the " \
-              "fact and its day. current_started_on is the start date you read, blank for none; refused, naming " \
+              "Only for a hire yet to start, or someone at work who has never left: anyone who has left, or " \
+              "is back on a return, is refused. Refused after today for someone who has started. " \
+              "current_started_on is the start date you read, blank for none; refused, naming " \
               "the start now held, when it has changed since, so read it again. Refused for yourself and for " \
               "someone forgotten. Admins and Org Graph editors only, and only an admin for someone with admin access."
   approval :in_app
