@@ -223,9 +223,14 @@ class Hris::BaseAdapter
   # FOR KEY SHARE, before the hold and the confirmation, as saving the HRIS
   # settings takes it FOR UPDATE before it clears them.
   #
-  # @return [Object, nil] the block's value, or nil when the run is stale
+  # @return [Boolean] whether it ran the block: false when the run is stale
   def while_syncing_as_began
-    HrisSyncIssue.transaction { yield if syncing_as_began? }
+    HrisSyncIssue.transaction do
+      next false unless syncing_as_began?
+
+      yield
+      true
+    end
   end
 
   def syncing_as_began? = Tenant.where(id: tenant.id).lock("FOR KEY SHARE").first.hris_syncs_as?(@began_as)
@@ -280,13 +285,14 @@ class Hris::BaseAdapter
   # one that can, unless its own hold, recorded again, no longer reads as the
   # confirmed one, and still voids one this hold no longer matches.
   def let_confirmed_leavings_through?(counts, people_digest, missing:, inactive:)
-    confirmation = while_syncing_as_began do
+    confirmation = nil
+    while_syncing_as_began do
       taken = HrisLeavingsConfirmation.take_for(hold_id: HrisSyncIssue.leavings_held&.id, provider: provider_name, counts:,
                                                 people_digest:, connection_digest: tenant.hris_connection_digest(account_of: @began_as),
                                                 syncing_as: @began_as)
       next unless taken && org_graph_writable?
 
-      taken if taken.record_attempt!(correlation_id: sync_correlation_id)
+      confirmation = taken if taken.record_attempt!(correlation_id: sync_correlation_id)
     end
     return false unless confirmation
 
@@ -406,15 +412,17 @@ class Hris::BaseAdapter
     while_syncing_as_began { HrisSyncIssue.clear_leavings_held(as_seen: held) } if run.equal?(result) && unwritten.empty?
   end
 
-  # @return [Boolean] false when the confirmation was settled meanwhile
+  # @return [Boolean] false when the confirmation was settled meanwhile, or the run is stale
   def settle_confirmed_leavings(confirmation, counts, written)
+    settled = false
     while_syncing_as_began do
-      if written == counts
+      settled = if written == counts
         confirmation.apply!(correlation_id: sync_correlation_id, counts:)
       else
         confirmation.fall_short!(correlation_id: sync_correlation_id, counts: written)
       end
     end
+    settled
   end
 
   def written_leavings(counts, people, written = leavings_written)

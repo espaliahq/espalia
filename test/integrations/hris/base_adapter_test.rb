@@ -449,6 +449,34 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     assert_empty confirmation.attempts
   end
 
+  context "a run under the brake that the stored settings still drive" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        10.times { |i| create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-#{i}", status: "active") }
+      end
+      next_sync
+    end
+
+    should "clear nothing at its end while no hold stands" do
+      assert_equal %w[syn-9], absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6 syn-7 syn-8])
+      assert_equal [], @adapter.instance_variable_get(:@leavings_to_write).last
+      settle
+
+      assert_nil ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.leavings_held }
+    end
+
+    should "clear the hold it weighed at its end" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      hold = held_issue
+      next_sync
+      assert_equal %w[syn-9], absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6 syn-7 syn-8])
+      assert_equal [ [ hold.id, hold.updated_at ] ], @adapter.instance_variable_get(:@leavings_to_write).last
+      settle
+
+      assert_nil ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.leavings_held }
+    end
+  end
+
   should "write nothing to the hold or a confirmation, whatever its response, in a run the stored settings no longer drive" do
     outcomes = {
       "confirmed" => -> { absent(%w[syn-0 syn-1 syn-2 syn-3]) && settle },
