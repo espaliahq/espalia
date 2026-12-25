@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "open3"
 require "test_helper"
 
 # Pins the guards on the workflow that merges Dependabot's PRs unreviewed.
@@ -9,6 +10,36 @@ class CiWorkflowTest < ActiveSupport::TestCase
   AUTO_MERGE_JOB = "dependabot-auto-merge"
 
   def ci_jobs = YAML.load_file(Rails.root.join(".github/workflows/ci.yml")).fetch("jobs")
+
+  # YAML 1.1 reads a bare `on` key as the boolean true; a quoted one stays a string.
+  def triggers(file)
+    doc = YAML.load_file(Rails.root.join(".github/workflows", file))
+    on = doc.fetch(true) { doc.fetch("on") }
+    on.is_a?(Hash) ? on.keys : Array(on)
+  end
+
+  # Runs the token gate's script as a merge group would, with `gh api` answering from `compare`
+  # (a Hash for GitHub's compare response, or nil for a failed call). Returns [outputs, log, status].
+  def run_token_gate(compare)
+    gate, = ci_jobs.dig("mcp-cli-test", "steps")
+    Dir.mktmpdir do |dir|
+      File.write("#{dir}/compare.json", compare.to_json) if compare
+      File.write("#{dir}/gh", compare ? "#!/bin/sh\ncat '#{dir}/compare.json'\n" : "#!/bin/sh\nexit 1\n")
+      File.chmod(0o755, "#{dir}/gh")
+      env = {
+        "PATH" => "#{dir}:#{ENV.fetch('PATH')}", "GITHUB_OUTPUT" => "#{dir}/output", "RUNNER_TEMP" => dir,
+        "HAS_TOKEN" => "true", "IS_FORK_PR" => "false", "IS_DEPENDABOT_PR" => "false", "IS_MERGE_GROUP" => "true",
+        "BASE_SHA" => "base", "HEAD_SHA" => "head", "REPO" => "example/repo"
+      }
+      log, status = Open3.capture2e(env, "bash", "-e", "-c", gate["run"])
+      [ File.exist?("#{dir}/output") ? File.read("#{dir}/output") : "", log, status ]
+    end
+  end
+
+  def group(files: [ "app/models/person.rb" ], authors: [ "octocat" ], total: authors.length)
+    { total_commits: total, commits: authors.map { |login| { author: login && { login: } } },
+      files: files.map { |name| name.is_a?(Hash) ? name : { filename: name } } }
+  end
 
   context "the Dependabot auto-merge job" do
     should "wait for every other CI job" do
@@ -85,12 +116,64 @@ class CiWorkflowTest < ActiveSupport::TestCase
         "to the freshly bumped dependency's own code"
     end
 
+    should "read the merge group's base and head from its event" do
+      gate, = ci_jobs.dig("mcp-cli-test", "steps")
+
+      assert_equal "${{ github.event_name == 'merge_group' }}", gate.dig("env", "IS_MERGE_GROUP")
+      assert_equal "${{ github.event.merge_group.base_sha }}", gate.dig("env", "BASE_SHA")
+      assert_equal "${{ github.event.merge_group.head_sha }}", gate.dig("env", "HEAD_SHA")
+    end
+
+    should "pass the token to a merge group that changes no dependency" do
+      outputs, log, status = run_token_gate(group)
+
+      assert status.success?, log
+      assert_includes outputs, "present=true"
+    end
+
+    should "withhold the token from a merge group that holds a dependency change, and say why" do
+      {
+        "it holds a Dependabot commit" => group(authors: [ "octocat", "dependabot[bot]" ]),
+        "it changes a dependency file" => group(files: [ "app/models/person.rb", "Gemfile.lock" ]),
+        "it changes a dependency file " => group(files: [ { filename: "vendored.rb", previous_filename: "vendor/javascript/x.js" } ]),
+        "it changes a dependency file  " => group(files: [ ".github/workflows/ci.yml" ]),
+        "the group is too large" => group(authors: [ "octocat" ], total: 251),
+        "the group is too large " => group(files: Array.new(300) { |i| "app/#{i}.rb" }),
+        "GitHub could not compare" => nil
+      }.each do |reason, compare|
+        outputs, log, status = run_token_gate(compare)
+
+        assert status.success?, "#{reason}: a withheld group skips and passes\n#{log}"
+        assert_includes outputs, "present=false", reason
+        assert_includes log, "the Claude token is withheld because #{reason.strip}", reason
+      end
+    end
+
     should "withhold the token from every step the gate skips" do
       _gate, *rest = ci_jobs.dig("mcp-cli-test", "steps")
 
       rest.each do |step|
         assert_equal "steps.token.outputs.present == 'true'", step["if"], step["name"] || step["run"]
       end
+    end
+  end
+
+  context "a merge queue" do
+    should "start the workflows whose checks a queued group must report" do
+      %w[ci.yml contract.yml].each { |file| assert_includes triggers(file), "merge_group", file }
+    end
+
+    should "run the nightly contract verification only on its schedule or by hand" do
+      nightly = YAML.load_file(Rails.root.join(".github/workflows/contract.yml")).dig("jobs", "nightly")
+
+      assert_equal "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'", nightly["if"]
+    end
+
+    should "skip the jobs that read a pull request" do
+      contract_change = YAML.load_file(Rails.root.join(".github/workflows/contract.yml")).dig("jobs", "contract-change")
+
+      assert_equal "github.event_name == 'pull_request'", contract_change["if"]
+      assert ci_jobs.dig(AUTO_MERGE_JOB, "if").start_with?("github.event_name == 'pull_request' &&")
     end
   end
 
@@ -131,15 +214,10 @@ class CiWorkflowTest < ActiveSupport::TestCase
     end
 
     should "avoid triggers that run with write access on untrusted input" do
-      triggers = WORKFLOWS.to_h do |path|
-        # YAML 1.1 reads a bare `on` key as the boolean true; a quoted one stays a string.
-        doc = YAML.load_file(path)
-        on = doc.fetch(true) { doc.fetch("on") }
-        [ path.basename.to_s, on.is_a?(Hash) ? on.keys : Array(on) ]
-      end
+      by_file = WORKFLOWS.to_h { |path| [ path.basename.to_s, triggers(path.basename.to_s) ] }
 
-      triggers.each { |file, names| assert_not_empty names, "#{file} declares no triggers" }
-      assert_empty triggers.values.flatten & %w[workflow_run pull_request_target issue_comment]
+      by_file.each { |file, names| assert_not_empty names, "#{file} declares no triggers" }
+      assert_empty by_file.values.flatten & %w[workflow_run pull_request_target issue_comment]
     end
   end
 end
