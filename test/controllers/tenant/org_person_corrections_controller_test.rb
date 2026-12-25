@@ -145,6 +145,23 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
                    start_control.at_css("input#org-person-started-on").then { [ it["value"], it["max"] ] }
     end
 
+    should "let a held start after today be sent back unchanged" do
+      hire = ActsAsTenant.with_tenant(@tenant) do
+        FactoryBot.create(:person, tenant: @tenant, name: "Iris Vale").tap do |person|
+          OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+            .record_person(person.id, provider: "espalia", effective_on: @tenant.today.iso8601, employment_status: "employed",
+                                      started_on: (@tenant.today + 5).iso8601)
+        end
+      end
+
+      get tenant_org_person_path(hire)
+      assert_equal [ (@tenant.today + 5).iso8601 ] * 2,
+                   start_control.at_css("input#org-person-started-on").then { [ it["value"], it["max"] ] }
+
+      patch tenant_org_person_start_date_path(hire), params: { **read_of(hire), started_on: (@tenant.today + 5).iso8601 }
+      assert_match(/start date was already/, flash[:notice])
+    end
+
     should "offer a leaver no start correction" do
       post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: (@tenant.today - 10).iso8601 }
 
