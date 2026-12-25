@@ -165,7 +165,7 @@ module RuboCop
         def carries_out?(var, carried)
           value = outermost(var)
           holds = held(value, carried)
-          holds = with_inner(holds, value, carried) if value.equal?(var) && read_whole?(var)
+          holds = with_inner(holds, value, carried) if value.equal?(var) && read_whole?(var, carried)
           case holds
           when :text then !shape?(value)
           when :exception then written_through_to_s?(value) || formatted?(value) || spilled?(value)
@@ -180,10 +180,14 @@ module RuboCop
 
         # A local used as itself, or written whole, rather than one of its
         # attributes read off it.
-        def read_whole?(var)
+        def read_whole?(var, carried)
           use = var.parent
-          !(use&.call_type? && use.receiver.equal?(var)) || WRITES_WHOLE.include?(use.method_name)
+          return true unless use&.call_type? && use.receiver.equal?(var)
+
+          WRITES_WHOLE.include?(use.method_name) || written_names(var, carried).include?(use.method_name)
         end
+
+        def written_names(var, carried) = carried[[ :inner_names, *variable(var) ]] || []
 
         def outermost(node)
           loop do
@@ -321,6 +325,7 @@ module RuboCop
         def add(carried, event)
           key = event[:key]
           carried[slot(event)] = join(carried[slot(event)], event[:kind])
+          carried[[ :inner_names, *key ]] = (carried[[ :inner_names, *key ]] || []) | [ event[:field] ] if event[:field]
           fields = [ :fields, *key ]
           added = event[:fields] || :unknown
           carried[fields] = carried.key?(fields) ? merged(carried[fields], added) : added
@@ -423,7 +428,7 @@ module RuboCop
               events << event(target, carries).merge(adds: true)
             elsif target.call_type? && field_read?(target) && (key = variable(target.receiver))
               events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true,
-                          inner: !hash_followed?(node, key) }
+                          inner: !hash_followed?(node, key), field: field_name(target) }
             end
           when :resbody
             rescued = node.children[1]
@@ -512,7 +517,10 @@ module RuboCop
 
           event = { key:, at: node.source_range.begin_pos, kind: carries, node: }
           event[:fields] = fields.is_a?(Hash) ? stored(node, carried, fields) : :unknown if store
-          event.merge!(adds: true, inner: true, kind: carried_by(node.arguments.drop(1), carried, nil)) if keyed && !fields.is_a?(Hash) && !hash_followed?(node, key)
+          if keyed && !fields.is_a?(Hash) && !hash_followed?(node, key)
+            event.merge!(adds: true, inner: true, kind: carried_by(node.arguments.drop(1), carried, nil),
+                         field: field_name(node))
+          end
           events << event
         end
 
@@ -571,7 +579,7 @@ module RuboCop
           return unless key
 
           events << { key:, at: target.source_range.begin_pos, kind: carries, node: target, adds: true,
-                      inner: !hash_followed?(target, key) }
+                      inner: !hash_followed?(target, key), field: field_name(target) }
         end
 
         def carried_by(values, carried, key) = values.map { kind(it, carried) }.reduce(carried[key]) { join(_1, _2) }
@@ -591,6 +599,14 @@ module RuboCop
         def param_written(node, key, carried, events)
           events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
                       adds: true }
+        end
+
+        # The attribute a write names: `last_error` for `run[:last_error] =`
+        # or `record.last_error =`, so reading it back reads the message.
+        def field_name(call)
+          return call.method_name.to_s.delete_suffix("=").to_sym unless FIELD_READS.include?(call.method_name) || call.method?(:[]=)
+
+          call.first_argument.value.to_sym if call.first_argument&.type?(:sym, :str)
         end
 
         def hash_followed?(node, key) = hash_keys.include?(scoped(node, key))
