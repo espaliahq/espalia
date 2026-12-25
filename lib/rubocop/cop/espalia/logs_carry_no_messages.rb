@@ -580,7 +580,8 @@ module RuboCop
         # `&:to_s` does so only on a collection known to hold exceptions.
         def remaps_to_messages?(node, carried)
           body = node.block_node&.body
-          return revealing?(body, carried_at(body)) if body
+          returned = body&.begin_type? ? body.children.last : body
+          return revealing?(returned, carried_at(returned)) if returned
           return false unless through_message?(node, IN_PLACE_MAPS)
 
           REVEALING.include?(node.last_argument.children.first.value) ||

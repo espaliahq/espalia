@@ -756,6 +756,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "accept an in-place map whose block mentions a message but returns something else" do
+      source = %(def run(e)\n  names = fetch_names\n  names.map! { |n| ErrorReport.note(e.message); n.upcase }\n  Rails.logger.info(names.join)\nend\n)
+      assert_empty offenses_for(source)
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
