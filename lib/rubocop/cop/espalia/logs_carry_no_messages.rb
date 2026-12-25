@@ -98,7 +98,7 @@ module RuboCop
         FIELD_READS = %i[[] fetch dig].freeze
         ELEMENT_READS = %i[[] fetch dig at].freeze
         IN_PLACE_MAPS = %i[map! collect!].freeze
-        ELEMENT_EDITS = %i[[]= store sub! gsub! tr! replace].freeze
+        ELEMENT_EDITS = %i[[]= store merge! deep_merge! reverse_merge! sub! gsub! tr! replace].freeze
         # What ErrorReportLog writes only when config.x.log_error_messages allows it.
         SAFE_LOGS = %i[describe message_of text_of location_of].freeze
         ARGUMENTS = %i[arg optarg restarg kwarg kwoptarg kwrestarg blockarg shadowarg].freeze

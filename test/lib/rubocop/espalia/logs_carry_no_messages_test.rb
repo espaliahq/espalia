@@ -656,6 +656,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag a message merged into each hash of a collection it does not follow" do
+      [ %(def run(contexts)\n  work\nrescue => e\n  contexts.each { |c| c.merge!(error: e.message) }\n  Rails.logger.info(contexts.to_json)\nend\n),
+        %(def run(contexts)\n  work\nrescue => e\n  contexts.each { |c| c.deep_merge!(error: e.message) }\n  Rails.logger.info(contexts.to_json)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
