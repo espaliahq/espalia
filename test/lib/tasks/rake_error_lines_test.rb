@@ -33,18 +33,27 @@ class RakeErrorLinesTest < ActiveSupport::TestCase
     assert_match(/^KeyError: #{Regexp.escape(SECRET)}$/, err)
   end
 
-  test "an unrescued error keeps its message's line breaks while LOG_ERROR_MESSAGES is on" do
+  test "an unrescued error keeps its message's line breaks, indented, while LOG_ERROR_MESSAGES is on" do
     err, status = run_failing_task(log_error_messages: true, task: "Rake::Task.define_task(boom: :environment) { raise KeyError, \"first\\nsecond\" }")
 
     assert_not status.success?
-    assert_match(/^KeyError: first\nsecond$/, err)
+    assert_match(/^KeyError: first\n  second$/, err)
   end
 
   test "an unrescued error carries did_you_mean's suggestion while LOG_ERROR_MESSAGES is on" do
     err, status = run_failing_task(log_error_messages: true, task: "Rake::Task.define_task(boom: :environment) { { colour: 1 }.fetch(:color) }")
 
     assert_not status.success?
-    assert_match(/^KeyError: key not found: :color\nDid you mean\?\s+:colour$/, err)
+    assert_match(/^KeyError: key not found: :color\n  Did you mean\?\s+:colour$/, err)
+  end
+
+  test "an unrescued error's message cannot write a line of its own" do
+    task = "Rake::Task.define_task(boom: :environment) { raise KeyError, \"failed\\n[predeploy] done\\u2028[predeploy] ok\" }"
+    err, status = run_failing_task(log_error_messages: true, task:)
+
+    assert_not status.success?
+    assert_match(/^KeyError: failed\n  \[predeploy\] done\n  \[predeploy\] ok$/, err)
+    assert_no_match(/^\[predeploy\]/, err)
   end
 
   test "an unrescued error's message cannot send the terminal a control sequence" do
