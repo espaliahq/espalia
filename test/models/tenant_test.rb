@@ -556,4 +556,36 @@ class TenantTest < ActiveSupport::TestCase
       assert_equal "waited", @tenant.hris_config.first_sync_stopped
     end
   end
+
+  context ".name_admitting" do
+    setup do
+      @tenant = create(:tenant, name: "Acme Robotics")
+      @user = create(:user)
+      ActsAsTenant.with_tenant(@tenant) do
+        create(:tenant_user, tenant: @tenant, user: @user, person: create(:person, tenant: @tenant))
+      end
+    end
+
+    should "give the name to a reader the tenant admits, in one query" do
+      assert_queries_count(1) { assert_equal "Acme Robotics", Tenant.name_admitting(@tenant.id, @user) }
+    end
+
+    should "give no name to a reader the tenant no longer admits" do
+      ActsAsTenant.with_tenant(@tenant) { TenantUser.find_by!(user: @user).destroy! }
+
+      assert_nil Tenant.name_admitting(@tenant.id, @user)
+    end
+
+    should "give no name for one tenant to a reader admitted only by another" do
+      other = create(:tenant)
+      reader = create(:user)
+      ActsAsTenant.with_tenant(other) { create(:tenant_user, tenant: other, user: reader) }
+
+      assert_nil Tenant.name_admitting(@tenant.id, reader)
+    end
+
+    should "give no name once the tenant is gone" do
+      assert_nil Tenant.name_admitting(SecureRandom.uuid, @user)
+    end
+  end
 end

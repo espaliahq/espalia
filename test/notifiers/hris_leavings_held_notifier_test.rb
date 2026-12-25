@@ -117,6 +117,14 @@ class HrisLeavingsHeldNotifierTest < ActiveSupport::TestCase
     end
   end
 
+  should "read the name and the reader's admission in one query" do
+    record_held
+    notice = notices_for(@admin).first
+    notice.event
+
+    assert_queries_count(1) { assert_equal "The HRIS sync held back leavers in Acme Robotics", notice.slack_title }
+  end
+
   should "give no switch hint, and so no name, to a reader the organisation no longer admits" do
     record_held
     notice = notices_for(@admin).first

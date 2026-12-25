@@ -71,6 +71,16 @@ class SoleAdminNotifierTest < ActiveSupport::TestCase
     assert_equal "You're the only admin of Acme Labs", Noticed::Notification.where(recipient: @user).sole.inbox_title
   end
 
+  should "read the name and the reader's admission in one query" do
+    @user.update_notification_preference(:sole_admin, in_app: true, slack: false)
+    ActsAsTenant.with_tenant(@tenant) { SoleAdminNotifier.with(tenant_id: @tenant.id).deliver(@user) }
+    notice = Noticed::Notification.where(recipient: @user).sole
+    notice.event
+    notice.recipient
+
+    assert_queries_count(1) { notice.inbox_title }
+  end
+
   should "name no organisation once it is gone" do
     @user.update_notification_preference(:sole_admin, in_app: true, slack: false)
     SoleAdminNotifier.with(tenant_id: SecureRandom.uuid).deliver(@user, enqueue_job: false)
