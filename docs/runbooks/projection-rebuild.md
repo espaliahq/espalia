@@ -26,7 +26,15 @@ Just before `verify`, `events:projections:stamp_if_no_events` resets and stamps 
 
 Earlier, at step 2b, `events:reconcile` adopts a projection whose table a release used to write directly: once its reconciler has made the stream hold what the table holds, for every tenant, the projection is stamped without a reset. Like `stamp_if_no_events`, it stamps only a projection with no stamp at all. See [event-sourcing.md](../guidelines/event-sourcing.md#moving-a-plain-table-onto-a-tenant-stream).
 
-**A failed predeploy stops only the service that runs it.** In the shipped `render.yaml` only the web service has a `preDeployCommand`, so the worker goes live on the new commit while web stays on the old one. Each later commit retries and fails the same way until the stamp is fixed. Migrations have run by then, so the old web release must work against the new schema, which an additive migration allows.
+**A failed predeploy stops only the service that runs it.** The web service's predeploy runs the migrations and the steps above. The worker's, [bin/render-worker-predeploy](../../bin/render-worker-predeploy), only waits until no migration is pending, so a worker release never runs against a schema it predates. Render may start the two deploys in either order, so the worker checks every 15 seconds for up to 25 minutes, under Render's 30-minute pre-deploy cap. Migrations land at step 2, before any rebuild, so a long rebuild never makes the worker wait longer. On a deploy with no migrations the check passes at once.
+
+If web's verify fails after its migrations, the worker goes live on the new commit while web stays on the old one. Each later commit retries and fails the same way until the stamp is fixed. Migrations have run by then, so the old web release must work against the new schema, which an additive migration allows.
+
+**When the worker's wait runs out**, its deploy fails and the worker keeps running its last good release. Its log names the databases with migrations still pending. To recover:
+
+1. Find out why web's migrations didn't land: its deploy failed before step 2, it is still queued behind another deploy, or step 1 or 2 ran long.
+2. Fix web's deploy and let it finish.
+3. Redeploy the worker on the same commit from the Render dashboard, or let the next commit deploy it.
 
 The version is a human-decided signal: bump it when handler logic or `reset!` semantics change in a way that requires reprocessing past events. See [event-sourcing.md](../guidelines/event-sourcing.md) for bump rules.
 

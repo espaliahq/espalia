@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -o errexit -o nounset -o pipefail
+
+# The worker's pre-deploy. The web service's pre-deploy runs this release's
+# migrations, and the platform may start the two services' deploys in either
+# order, so the worker waits until none is pending before its release goes
+# live. It runs no migrations itself. The platform stops a pre-deploy at 30
+# minutes; the default limit stays under that.
+
+limit="${WORKER_MIGRATION_WAIT_SECONDS:-1500}"
+interval="${WORKER_MIGRATION_POLL_SECONDS:-15}"
+
+log() { echo "[worker predeploy $(date -u +%H:%M:%S)] $*"; }
+
+started=$SECONDS
+while true; do
+  if output=$(bundle exec bin/rails db:abort_if_pending_migrations 2>&1); then
+    log "no migrations pending after $((SECONDS - started))s"
+    exit 0
+  fi
+
+  waited=$((SECONDS - started))
+  if [ "$waited" -ge "$limit" ]; then
+    log "migrations still pending after ${waited}s; this release stays off and the previous one keeps running"
+    echo "$output" | tail -n 20
+    exit 1
+  fi
+
+  log "migrations pending, waiting for the web pre-deploy (${waited}s of ${limit}s)"
+  echo "$output" | tail -n 3
+  sleep "$interval"
+done
