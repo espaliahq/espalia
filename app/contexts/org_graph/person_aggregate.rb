@@ -609,6 +609,12 @@ class OrgGraph::PersonAggregate
     @employment_status == "left"
   end
 
+  # @return [Boolean] whether they are a hire yet to start
+  def pending? = @employment_status == "pending"
+
+  # @return [Boolean] whether they are back at work on a return, which a later return would replace
+  def since_return? = @employment_status == "employed" && @last_status_change&.first == OrgGraph::Events::PersonReturned
+
   # @return [Date, nil] their start date, as the stream holds it
   def started_on = @started_on&.then { it.to_date }
 
@@ -792,8 +798,6 @@ class OrgGraph::PersonAggregate
   end
 
   def marked(marked_by_id: nil, marked_by_user_id: nil) = { marked_by_id:, marked_by_user_id: }.compact
-
-  def since_return? = @employment_status == "employed" && @last_status_change&.first == OrgGraph::Events::PersonReturned
 
   def write_return(replacing, provider:, effective_on:, **marker)
     replaced = @return_id

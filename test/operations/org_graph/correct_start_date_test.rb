@@ -1,0 +1,96 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
+  include OrgGraphFixture
+
+  setup do
+    @tenant = create(:tenant, org_graph_people_projected_at: Time.current)
+    @org = build_org_graph(@tenant)
+    in_tenant do
+      @admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant))
+      @editor = create(:tenant_user, tenant: @tenant, org_graph_editor: true, person: create(:person, tenant: @tenant))
+      @ada = create(:person, tenant: @tenant)
+      system_handler.record_person(@ada.id, provider: "espalia", effective_on: "2025-06-01", employment_status: "employed",
+                                            started_on: "2025-06-01")
+    end
+  end
+
+  should "correct the start date" do
+    assert_equal({ person_id: @ada.id, started_on: "2025-05-01", changed: true }, correct("2025-05-01"))
+    assert_equal Date.new(2025, 5, 1), aggregate.started_on
+  end
+
+  should "let an Org Graph editor correct a start date, and change nothing for the date already held" do
+    assert correct("2025-05-01", as: @editor)[:changed]
+    assert_equal({ started_on: "2025-05-01", changed: false }, correct("2025-05-01").slice(:started_on, :changed))
+  end
+
+  should "refuse a start after today for someone who has started" do
+    assert_refused "A start date can't be after today, #{@tenant.today.iso8601}, for someone who has started",
+                   (@tenant.today + 1).iso8601
+  end
+
+  should "refuse a date that isn't one" do
+    assert_raises(Operations::Base::ParameterError, match: /started_on must be a date/) { correct("soon") }
+  end
+
+  context "once a corrected return stands" do
+    setup do
+      call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-04-30" })
+      call(Operations::OrgGraph::RecordReturn, { person_id: @ada.id, effective_on: "2026-06-01" })
+      call(Operations::OrgGraph::CorrectReturn, { person_id: @ada.id, effective_on: "2026-06-05" })
+    end
+
+    should "refuse a start before their time away" do
+      assert_refused "Can't change the start date to 2026-04-01: it comes before their time away from 2026-05-01", "2026-04-01"
+    end
+
+    should "refuse a start after the return" do
+      assert_refused "Can't change the start date to 2026-06-20: it comes after their return on 2026-06-05, so correct the return instead",
+                     "2026-06-20"
+    end
+  end
+
+  should "refuse a start that would put a fact recorded under a corrected return before employment" do
+    call(Operations::OrgGraph::CorrectStartDate, { person_id: @ada.id, started_on: "2026-01-01" })
+    call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-02-01" })
+    call(Operations::OrgGraph::RecordReturn, { person_id: @ada.id, effective_on: "2026-03-01" })
+    in_tenant { system_handler.set_membership(@ada.id, @org[:payments], provider: "espalia", effective_on: "2026-01-15", allocation: 1.0) }
+    call(Operations::OrgGraph::CorrectReturn, { person_id: @ada.id, effective_on: "2026-02-01" })
+
+    assert_refused "Can't change the start date to 2026-01-20: a membership on 2026-01-15 was recorded under the return", "2026-01-20"
+  end
+
+  should "refuse changing your own start date" do
+    in_tenant { @admin.update!(person: @ada) }
+
+    assert_refused "You can't change your own start date", "2025-05-01"
+  end
+
+  should "refuse someone with neither the admin nor the editor right" do
+    stranger = in_tenant { create(:tenant_user, tenant: @tenant, person: create(:person, tenant: @tenant)) }
+
+    assert_raises(Pundit::NotAuthorizedError) { correct("2025-05-01", as: stranger) }
+  end
+
+  private
+
+  def in_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
+
+  def system_handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+
+  def aggregate = in_tenant { OrgGraph::Repository.new.load_person(@ada.id) }
+
+  def context_for(tenant_user) = AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: tenant_user.person)
+
+  def call(operation, params, as: @admin) = in_tenant { operation.call(context: context_for(as), params:) }
+
+  def correct(on, as: @admin) = call(Operations::OrgGraph::CorrectStartDate, { person_id: @ada.id, started_on: on }, as:)
+
+  def assert_refused(words, on)
+    error = assert_raises(Operations::Base::ParameterError) { correct(on) }
+    assert_equal words, error.message
+  end
+end
