@@ -12,8 +12,8 @@ class Operations::OrgGraph::PersonGet < Operations::Base
               "took effect, when the Org Graph learned it, its provider and who made it. A membership or fact " \
               "Espalia holds that nobody has changed or confirmed within the tenant's threshold carries " \
               "stale: when it was last checked and by whom. held_dates gives the return date they are back " \
-              "at work on and the start date the Org Graph holds, each null for none: send them back as " \
-              "current_returned_on and current_started_on to correct either. A forgotten person " \
+              "at work on and the start date the Org Graph holds, each null for none or when you may not " \
+              "correct it: send them back as current_returned_on and current_started_on to correct either. A forgotten person " \
               "reads as \"Former member\". Admins and Org Graph editors only."
   category :read
   approval :none
@@ -49,10 +49,11 @@ class Operations::OrgGraph::PersonGet < Operations::Base
   private
 
   # The dates the corrections check a caller read, which History may show
-  # differently or not at all.
+  # differently or not at all, so each goes only to a caller the drawer would
+  # let correct it.
   def held_dates(person)
-    held = ::OrgGraph::Repository.new.load_person(person.id)
-    { returned_on: (held.returned_on if held.since_return?), started_on: held.started_on }
+    rights = ::OrgGraphPolicy::PersonRights.new(::Pundit.policy!(context, :org_graph), person, nil, [])
+    { returned_on: rights.returned_on, started_on: (rights.started_on if rights.start_date?) }
   end
 
   def membership_payload(membership)

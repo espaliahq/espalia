@@ -34,16 +34,44 @@ class Operations::OrgGraph::PersonGetTest < ActiveSupport::TestCase
     assert result[:history].all? { |change| change[:learned_at].is_a?(String) && change.key?(:actor) }
   end
 
-  should "give the return and start dates the corrections take back, which History may not show" do
-    assert_equal({ returned_on: nil, started_on: nil }, call(person_id: @org[:brook].id)[:held_dates])
-
-    ActsAsTenant.with_tenant(@tenant) do
-      handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-      handler.leave(@org[:brook].id, provider: "espalia", effective_on: "2026-04-30")
-      handler.return_to_work(@org[:brook].id, provider: "espalia", effective_on: "2026-05-01")
+  context "held_dates" do
+    setup do
+      @tenant.update!(org_graph_people_projected_at: Time.current)
+      ActsAsTenant.with_tenant(@tenant) do
+        @ada = create(:person, tenant: @tenant)
+        @cyril = create(:person, tenant: @tenant)
+        @admin_self = create(:tenant_user, tenant: @tenant, role: :admin, person: @ada)
+        handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        handler.record_person(@ada.id, provider: "espalia", effective_on: "2025-06-01", employment_status: "employed",
+                                       started_on: "2025-06-01")
+        handler.record_person(@cyril.id, provider: "espalia", effective_on: "2025-06-01", employment_status: "employed",
+                                         started_on: "2025-06-01")
+        handler.leave(@cyril.id, provider: "espalia", effective_on: "2026-04-30")
+        handler.return_to_work(@cyril.id, provider: "espalia", effective_on: "2026-06-01")
+      end
     end
 
-    assert_equal({ returned_on: Date.new(2026, 5, 1), started_on: nil }, call(person_id: @org[:brook].id)[:held_dates])
+    should "give the dates the corrections take back to a caller who may correct them" do
+      assert_equal({ returned_on: nil, started_on: Date.new(2025, 6, 1) }, call(person_id: @ada.id)[:held_dates])
+      assert_equal({ returned_on: Date.new(2026, 6, 1), started_on: nil }, call(person_id: @cyril.id)[:held_dates])
+      assert_equal({ returned_on: Date.new(2026, 6, 1), started_on: nil }, call(as: @editor, person_id: @cyril.id)[:held_dates])
+    end
+
+    should "give none to the person themselves, who may not correct their own" do
+      assert_equal({ returned_on: nil, started_on: nil }, call(as: @admin_self, person_id: @ada.id)[:held_dates])
+    end
+
+    should "give none while the Org Graph does not hold people's status" do
+      @tenant.update!(org_graph_people_projected_at: nil)
+
+      assert_equal({ returned_on: nil, started_on: nil }, call(person_id: @cyril.id)[:held_dates])
+    end
+
+    should "give none for a forgotten person" do
+      ActsAsTenant.with_tenant(@tenant) { @cyril.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current) }
+
+      assert_equal({ returned_on: nil, started_on: nil }, call(person_id: @cyril.id)[:held_dates])
+    end
   end
 
   should "say when a membership was last checked once it goes stale" do
