@@ -331,8 +331,10 @@ module RuboCop
         end
 
         def replace(carried, event)
-          carried.delete([ :inner, *event[:key] ])
-          carried.delete([ :inner_names, *event[:key] ])
+          unless event[:keeps_inner]
+            carried.delete([ :inner, *event[:key] ])
+            carried.delete([ :inner_names, *event[:key] ])
+          end
           carried[slot(event)] = event[:kind]
           carried[[ :fields, *event[:key] ]] = event[:fields] || :unknown
         end
@@ -549,6 +551,7 @@ module RuboCop
 
           event = { key:, at: node.source_range.begin_pos, kind: carries, node: }
           event[:fields] = fields.is_a?(Hash) ? stored(node, carried, fields) : :unknown if store
+          event[:keeps_inner] = true if store
           if keyed && node.first_argument&.type?(:sym, :str) && !fields.is_a?(Hash) && !hash_followed?(node, key)
             event.merge!(adds: true, inner: true, kind: carried_by(node.arguments.drop(1), carried, nil),
                          field: field_name(node))

@@ -827,6 +827,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "keep a message nested in one field when another field is written" do
+      source = %(def run(e)\n  ctx = { a: {} }\n  ctx[:a][:b] = e.message\n  ctx[:status] = "done"\n  warn ctx[:a]\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
