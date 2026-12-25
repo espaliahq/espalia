@@ -815,7 +815,10 @@ class OrgGraph::PersonAggregate
     trial = Marshal.load(Marshal.dump(self)).tap { it.version = version }
     trial.send(:write_return, true, **return_args)
     on, fact = stranded_fact(OrgGraph::Projections::History.employment_status(trial.status_events))
-    raise "Can't move the return to #{normalize_date(return_args[:effective_on], :effective_on)}: #{fact} on #{on} was recorded under the return it replaces" if fact
+    return unless fact
+
+    latest = ", so the latest return date is #{on}" if return_followed.nil? || on.to_date > return_followed
+    raise "Can't move the return to #{normalize_date(return_args[:effective_on], :effective_on)}: #{fact} on #{on} was recorded under the return it replaces#{latest}"
   end
 
   # History drops a start date recorded under a replaced return, or while the
