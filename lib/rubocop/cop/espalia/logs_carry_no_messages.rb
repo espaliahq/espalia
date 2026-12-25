@@ -371,8 +371,8 @@ module RuboCop
             target = node.children.first
             carries = kind(node.children.last, carried_at(node))
             if target.type?(:lvasgn, :ivasgn)
-              events << event(target, carries).merge(adds: true) if carries
-            elsif target.call_type? && (key = variable(target.receiver)) && carries
+              events << event(target, carries).merge(adds: true)
+            elsif target.call_type? && (key = variable(target.receiver))
               events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true }
             end
           when :resbody
@@ -405,11 +405,19 @@ module RuboCop
           slots.each_with_index do |slot, index|
             target = slot.splat_type? ? slot.children.first : slot
             carries = spread_kind(values, value, index, splat, extra, carried)
-            if target&.type?(:lvasgn, :ivasgn)
-              events << event(target, carries)
-            elsif target&.send_type?
-              field_written(target, carries, events)
-            end
+            written(target, carries, events)
+          end
+        end
+
+        # A nested `(a, b)` takes a part of its value the cop does not split
+        # further, so each of its targets takes the kind of the whole.
+        def written(target, carries, events)
+          if target&.type?(:lvasgn, :ivasgn)
+            events << event(target, carries)
+          elsif target&.send_type?
+            field_written(target, carries, events)
+          elsif target&.mlhs_type?
+            target.children.each { written(it.splat_type? ? it.children.first : it, carries, events) }
           end
         end
 

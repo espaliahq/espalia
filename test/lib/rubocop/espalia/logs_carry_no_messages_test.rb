@@ -539,6 +539,16 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag a compound assignment of a value the cop cannot read to a local it held safe" do
+      source = %(def report(failure)\n  error = "Sync failed: "\n  error += failure.to_s\n  Rails.logger.warn(error)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag a message taken by a nested target in a multiple assignment" do
+      source = %(def run\n  msg = "x"\n  (msg, code), other = [e.message, 1], 2\n  Rails.logger.warn(msg)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
