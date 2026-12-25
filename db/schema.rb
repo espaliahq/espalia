@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_25_050824) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_051214) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -704,6 +704,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_050824) do
     t.datetime "updated_at", null: false
     t.boolean "confirmed_as_platform_admin", default: false, null: false
     t.string "void_reason"
+    t.string "connection_digest"
     t.index ["tenant_id"], name: "index_hris_leavings_confirmations_on_tenant_id"
     t.index ["tenant_id"], name: "index_hris_leavings_confirmations_one_pending_per_tenant", unique: true, where: "((outcome)::text = 'pending'::text)"
     t.check_constraint "(outcome::text = 'pending'::text) = (settled_at IS NULL)", name: "hris_leavings_confirmations_settled_unless_pending"

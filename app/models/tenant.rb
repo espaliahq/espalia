@@ -599,6 +599,17 @@ class Tenant < ApplicationRecord
   # @return [Boolean]
   def hris_account_as?(began) = hris_account == began.hris_account
 
+  # A keyed digest of this tenant's HRIS account, for a leavings confirmation
+  # to carry. It never leaves the server and can't yield the token.
+  #
+  # @param account_of [Tenant] whose account: this tenant as a sync read it
+  #   when it began, which a dup carries without an id
+  # @return [String]
+  def hris_connection_digest(account_of: self)
+    key = Rails.application.key_generator.generate_key("hris-leavings-connection")
+    OpenSSL::HMAC.hexdigest("SHA256", key, [ id, *account_of.hris_account ].map(&:to_s).join("\0"))
+  end
+
   protected
 
   # @return [Array<String, nil>] what names the account the HRIS sync reads

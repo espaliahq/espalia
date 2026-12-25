@@ -21,7 +21,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
 
   def take(**changes)
     HrisLeavingsConfirmation.take_for(hold_id: @confirmation.hold_id, provider: "hibob", counts: COUNTS,
-                                      people_digest: @confirmation.people_digest, **changes)
+                                      people_digest: @confirmation.people_digest, connection_digest: @tenant.hris_connection_digest, **changes)
   end
 
   context "validations" do
@@ -95,6 +95,44 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
     end
   end
 
+  context ".pending_for under another HRIS account" do
+    setup do
+      @hold = held(COUNTS.merge("people_digest" => "d" * 64))
+      @confirmation.update_columns(hold_id: @hold.id)
+    end
+
+    should "give nothing, and settle nothing, once another account is saved or for one with no account digest" do
+      @tenant.update_columns(hris_credentials: { "service_user_id" => "svc-2", "api_token" => "another-token" })
+      assert_nil HrisLeavingsConfirmation.pending_for(@hold), "another account"
+
+      @confirmation.update_columns(connection_digest: nil)
+      assert_nil HrisLeavingsConfirmation.pending_for(@hold), "no account digest"
+      assert @confirmation.reload.pending?
+    end
+  end
+
+  context ".confirm!" do
+    setup do
+      @hold = held(COUNTS.merge("people_digest" => "d" * 64))
+      @confirmation.update_columns(hold_id: @hold.id, hold_first_seen_on: @hold.first_seen_on)
+    end
+
+    should "keep the pending confirmation given under the account as it reads now" do
+      assert_equal [ @confirmation, false ], HrisLeavingsConfirmation.confirm!(@hold, user_id: SecureRandom.uuid_v7)
+    end
+
+    should "void one given under another account, and confirm again under the account as it reads now" do
+      Tenant.find(@tenant.id).update_columns(hris_credentials: { "service_user_id" => "svc-2", "api_token" => "another-token" })
+
+      confirmation, created = HrisLeavingsConfirmation.confirm!(@hold, user_id: SecureRandom.uuid_v7)
+
+      assert created
+      assert @confirmation.reload.voided?
+      assert_equal Tenant.find(@tenant.id).hris_connection_digest, confirmation.connection_digest
+      assert_not_equal @confirmation.connection_digest, confirmation.connection_digest
+    end
+  end
+
   context ".take_for" do
     should "give the pending confirmation when hold, provider, counts and people all match, and write nothing" do
       assert_equal @confirmation, take
@@ -121,6 +159,18 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
         assert @confirmation.voided?, key
         assert @confirmation.settled_at, key
         assert_equal(key == :counts ? value : COUNTS, @confirmation.settled_counts, key)
+      end
+    end
+
+    should "void it when the run reads another HRIS account, or it was given before confirmations carried one" do
+      {
+        "another account" => -> { take(connection_digest: "f" * 64) },
+        "no account digest" => -> { @confirmation.update_columns(connection_digest: nil) && take }
+      }.each do |key, run|
+        @confirmation.update_columns(outcome: "pending", void_reason: nil, settled_at: nil, settled_counts: nil)
+
+        assert_nil run.(), key
+        assert_equal %w[voided hold_changed], @confirmation.reload.values_at(:outcome, :void_reason), key
       end
     end
 

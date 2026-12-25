@@ -420,6 +420,15 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       next_sync
     end
 
+    should "let nobody leave, and void it, once a release from before confirmations saved another account" do
+      @tenant.update_columns(hris_credentials: { "service_user_id" => "svc-2", "api_token" => "another-token" })
+      next_sync
+
+      assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3])
+      assert_equal [ "voided", 0 ], [ @confirmation.reload.outcome, @confirmation.attempts.size ]
+      assert held_issue, "the run holds them again, for the account it read"
+    end
+
     should "let the same people leave, recording the attempt, and settle it applied with the run's counts" do
       assert_equal %w[syn-4 syn-5 syn-6 syn-7 syn-8 syn-9], absent(%w[syn-0 syn-1 syn-2 syn-3]).sort
       assert_empty @result[:errors]

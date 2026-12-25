@@ -3,7 +3,9 @@
 # An admin's word that one held HRIS sync may mark its people as left
 # ({Hris::BaseAdapter::ABSENCE_BRAKE}). It binds to the hold the admin saw:
 # its row, provider, counts and a keyed digest of the people counted, so the
-# same counts with one person swapped don't match.
+# same counts with one person swapped don't match. It binds to the HRIS account
+# it was given under too ({Tenant#hris_connection_digest}), so a sync under any
+# other account voids it, even one a release from before this saved.
 #
 # The next sync that reaches the brake settles it. If the row, provider, people
 # and leaving counts match ({#answers_run?}), the run records an attempt and
@@ -58,17 +60,25 @@ class HrisLeavingsConfirmation < ApplicationRecord
       self.class.held_counts(self.counts) == self.class.held_counts(counts) && self.people_digest == people_digest
   end
 
-  # Whether a run may apply this confirmation: the same row, provider, people
-  # and leaving counts. The employed total isn't compared, as a returner the
-  # held run wrote raises it. Leaving it out can't widen what is let through:
-  # a run lets through only the people its own lists still show leaving, among
-  # those confirmed, and the people digest pins who they are.
+  # Whether a run may apply this confirmation: the same row, provider, people,
+  # leaving counts and HRIS account. The employed total isn't compared, as a
+  # returner the held run wrote raises it. Leaving it out can't widen what is
+  # let through: a run lets through only the people its own lists still show
+  # leaving, among those confirmed, and the people digest pins who they are.
+  # One with no account digest, given before confirmations carried one,
+  # answers no run.
   #
   # @return [Boolean]
-  def answers_run?(hold_id:, provider:, counts:, people_digest:)
+  def answers_run?(hold_id:, provider:, counts:, people_digest:, connection_digest:)
     self.hold_id == hold_id && self.provider == provider && self.people_digest == people_digest &&
-      self.class.leaving_counts(self.counts) == self.class.leaving_counts(counts)
+      self.class.leaving_counts(self.counts) == self.class.leaving_counts(counts) && given_under?(connection_digest)
   end
+
+  # Whether it was given under the HRIS account with this digest.
+  #
+  # @param connection_digest [String] a {Tenant#hris_connection_digest}
+  # @return [Boolean]
+  def given_under?(connection_digest) = self.connection_digest.present? && self.connection_digest == connection_digest
 
   # @param hold [HrisSyncIssue]
   # @return [Boolean]
@@ -97,19 +107,22 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @param provider [String]
   # @param counts [Hash{String => Integer}] the run's {HrisSyncIssue::HELD_COUNTS}
   # @param people_digest [String]
+  # @param connection_digest [String] the account the run read, as {Tenant#hris_connection_digest}
   # @return [HrisLeavingsConfirmation, nil]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
-  def self.take_for(hold_id:, provider:, counts:, people_digest:)
+  def self.take_for(hold_id:, provider:, counts:, people_digest:, connection_digest:)
     pending = self.pending.where(tenant: Tenant.current!).lock.first or return
-    return pending if pending.answers_run?(hold_id:, provider:, counts:, people_digest:)
+    return pending if pending.answers_run?(hold_id:, provider:, counts:, people_digest:, connection_digest:)
 
     void_pending!(counts: held_counts(counts))
     nil
   end
 
-  # Records a confirmation of the hold, or returns the pending one that already
-  # answers it. Any other pending one is settled by {.void_pending!}. Call it
-  # inside the transaction that locked the hold.
+  # Records a confirmation of the hold under the HRIS account as it reads now,
+  # or returns the pending one that already answers both. Any other pending one
+  # is settled by {.void_pending!}. Call it inside the transaction that locked
+  # the hold: a save that changes the account clears the hold first, so once
+  # the hold is locked the account read here is the one it was recorded under.
   #
   # @param hold [HrisSyncIssue] the leavings_held row the admin read
   # @param user_id [String] the confirmer's
@@ -117,12 +130,14 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @return [Array(HrisLeavingsConfirmation, Boolean)] the confirmation, and whether it is new
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.confirm!(hold, user_id:, as_platform_admin: false)
-    pending = self.pending.where(tenant: Tenant.current!).lock.first
-    return [ pending, false ] if pending&.answers_hold?(hold)
+    tenant = Tenant.current!
+    connection_digest = Tenant.find(tenant.id).hris_connection_digest
+    pending = self.pending.where(tenant:).lock.first
+    return [ pending, false ] if pending&.answers_hold?(hold) && pending.given_under?(connection_digest)
 
     void_pending! if pending
     [ create!(hold_id: hold.id, provider: hold.provider, counts: held_counts(hold.counts), people_digest: hold.held_people_digest,
-              hold_first_seen_on: hold.first_seen_on, confirmed_by_user_id: user_id,
+              connection_digest:, hold_first_seen_on: hold.first_seen_on, confirmed_by_user_id: user_id,
               confirmed_as_platform_admin: as_platform_admin, confirmed_at: Time.current), true ]
   end
 
@@ -161,13 +176,13 @@ class HrisLeavingsConfirmation < ApplicationRecord
   def self.pending_one = pending.find_by(tenant: Tenant.current!)
 
   # The current tenant's pending confirmation, only when it answers this hold
-  # as it reads now.
+  # and the HRIS account as they read now.
   #
   # @param hold [HrisSyncIssue, nil] the leavings_held row
   # @return [HrisLeavingsConfirmation, nil]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.pending_for(hold)
-    pending_one&.then { it if hold && it.answers_hold?(hold) }
+    pending_one&.then { it if hold && it.answers_hold?(hold) && it.given_under?(Tenant.current!.hris_connection_digest) }
   end
 
   # The current tenant's latest confirmation that is no longer pending.
