@@ -409,6 +409,29 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     end
   end
 
+  context "a hold that stands while a release from before confirmations saves another account" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        10.times { |i| create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-#{i}", status: "active") }
+      end
+      next_sync
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      @tenant.update_columns(hris_credentials: { "service_user_id" => "svc-2", "api_token" => "another-token" })
+      @confirmation, = ActsAsTenant.with_tenant(@tenant) { HrisLeavingsConfirmation.confirm!(held_issue, user_id: create(:user).id) }
+      next_sync
+    end
+
+    should "let through, under the account confirmed, only the people its own lists show leaving" do
+      assert_equal %w[syn-4 syn-5 syn-6 syn-7 syn-8 syn-9], absent(%w[syn-0 syn-1 syn-2 syn-3]).sort
+      assert_equal 1, @confirmation.reload.attempts.size
+    end
+
+    should "let nobody leave, and void it, once that account's lists show anyone else leaving" do
+      assert_empty absent(%w[syn-0 syn-1 syn-2])
+      assert @confirmation.reload.voided?
+    end
+  end
+
   context "a confirmed hold" do
     setup do
       ActsAsTenant.with_tenant(@tenant) do
