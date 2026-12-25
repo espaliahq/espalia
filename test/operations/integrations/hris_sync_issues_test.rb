@@ -132,6 +132,12 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
         assert_nil call[:leavings_held][:confirmation]
       end
 
+      should "show no confirmation given under another HRIS account" do
+        @confirmation.update_columns(connection_digest: "e" * 64)
+
+        assert_nil call[:leavings_held][:confirmation]
+      end
+
       should "say who confirmed the hold, and when, while it waits for a sync" do
         assert_equal({ confirmed_at: "2026-12-02T09:00:00Z", confirmed_by: { id: @admin.user_id, name: "Ada Admin" } },
                      call[:leavings_held][:confirmation])
