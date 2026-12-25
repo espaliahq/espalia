@@ -459,12 +459,13 @@ module RuboCop
           return if node.parent&.mlhs_type? || (node.parent&.resbody_type? && node.parent.children[1].equal?(node))
 
           root = root_of(node.receiver)
-          root = root_of(element_source(root)) if element_source(root)
+          root = root_of(element_source(root)) if (through_element = element_source(root))
           key = variable(root)
           name = node.method_name
           return unless key && (APPENDS.include?(name) || STORES.include?(name) || mutates?(node))
 
           carried = carried_at(node)
+          return if through_element && !APPENDS.include?(name) && !followed?(node, key, carried)
           return through_field(node, key, carried, events) unless root.equal?(node.receiver)
           return mapped(node, key, carried, events) if IN_PLACE_MAPS.include?(name) && carried[key]
 
@@ -530,11 +531,13 @@ module RuboCop
                       adds: true }
         end
 
+        def followed?(node, key, carried) = carried.key?(key) || hash_keys.include?(scoped(node, key))
+
         # A call that changes in place a local the cop follows, such as
         # `deep_merge!` or `replace`. A local it does not follow, such as a
         # record, stays as it was.
         def changed(node, key, carried, events)
-          return unless mutates?(node) && (carried.key?(key) || hash_keys.include?(scoped(node, key)))
+          return unless mutates?(node) && followed?(node, key, carried)
 
           events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
                       adds: true }

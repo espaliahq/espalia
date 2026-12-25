@@ -589,6 +589,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(loop_while).size
     end
 
+    should "accept an ids-only line after saving an error onto each record" do
+      source = %(def run(batch)\n  work\nrescue => e\n  batch.each { |row| row.update!(sync_error: e.message) }\n  Rails.logger.info("failed ids=\#{batch.map(&:id).join(',')}")\nend\n)
+      assert_empty offenses_for(source)
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
