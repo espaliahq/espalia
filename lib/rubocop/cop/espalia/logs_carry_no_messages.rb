@@ -78,6 +78,7 @@ module RuboCop
         ITERATES = %i[each each_with_index each_with_object reverse_each each_entry map collect map! collect! flat_map filter_map
                       select filter find_all reject find detect each_slice sort_by min_by max_by sum].freeze
         # What these answer about a value never includes what it says.
+        WRITES_WHOLE = %i[to_s to_str to_json as_json to_h to_hash to_a to_yaml values join].freeze
         SHAPE = %i[class size length count empty? any? none? nil? present? blank?].freeze
         SCOPES = %i[def defs class module sclass].freeze
         BLOCKS = %i[block numblock itblock].freeze
@@ -153,7 +154,7 @@ module RuboCop
         def revealing?(node, carried = {})
           return false unless node.is_a?(RuboCop::AST::Node)
           return true if node.call_type? && REVEALING.include?(node.method_name)
-          return true if %i[exception text].include?(held(node, carried))
+          return true if %i[exception text].include?(with_inner(held(node, carried), node, carried))
 
           node.each_descendant(:send, :csend).any? { REVEALING.include?(it.method_name) } ||
             node.each_descendant(:lvar, :ivar).any? { carries_out?(it, carried) }
@@ -163,11 +164,25 @@ module RuboCop
         # holds, writes what a value says.
         def carries_out?(var, carried)
           value = outermost(var)
-          case held(value, carried)
+          holds = held(value, carried)
+          holds = with_inner(holds, value, carried) if value.equal?(var) && read_whole?(var)
+          case holds
           when :text then !shape?(value)
           when :exception then written_through_to_s?(value) || formatted?(value) || spilled?(value)
           else false
           end
+        end
+
+        def with_inner(holds, var, carried)
+          inner = [ :inner, *variable(var) ]
+          variable(var) && carried.key?(inner) ? join(holds, carried[inner]) : holds
+        end
+
+        # A local used as itself, or written whole, rather than one of its
+        # attributes read off it.
+        def read_whole?(var)
+          use = var.parent
+          !(use&.call_type? && use.receiver.equal?(var)) || WRITES_WHOLE.include?(use.method_name)
         end
 
         def outermost(node)
@@ -206,6 +221,7 @@ module RuboCop
           return fields[node.first_argument.value] if fields.is_a?(Hash)
 
           inside = held(node.receiver, carried, named: false)
+          inside = with_inner(inside, node.receiver, carried) if field_read?(node)
           if KEEPS.include?(node.method_name) || field_read?(node) || element_read?(node) then inside
           elsif through_message?(node) && %i[exception text].include?(inside) then :text
           end
@@ -298,17 +314,22 @@ module RuboCop
         end
 
         def replace(carried, event)
-          carried[event[:key]] = event[:kind]
+          carried[slot(event)] = event[:kind]
           carried[[ :fields, *event[:key] ]] = event[:fields] || :unknown
         end
 
         def add(carried, event)
           key = event[:key]
-          carried[key] = join(carried[key], event[:kind])
+          carried[slot(event)] = join(carried[slot(event)], event[:kind])
           fields = [ :fields, *key ]
           added = event[:fields] || :unknown
           carried[fields] = carried.key?(fields) ? merged(carried[fields], added) : added
         end
+
+        # A write into a field of a local the cop does not follow as a hash,
+        # such as a record, is kept apart from the local itself: it reaches a
+        # field read or the whole local, never another attribute such as `id`.
+        def slot(event) = event[:inner] ? [ :inner, *event[:key] ] : event[:key]
 
         def merged(one, other)
           return :unknown unless one.is_a?(Hash) && other.is_a?(Hash)
@@ -486,6 +507,7 @@ module RuboCop
 
           event = { key:, at: node.source_range.begin_pos, kind: carries, node: }
           event[:fields] = fields.is_a?(Hash) ? stored(node, carried, fields) : :unknown if store
+          event.merge!(adds: true, inner: true, kind: carried_by(node.arguments.drop(1), carried, nil)) if keyed && !fields.is_a?(Hash) && !hash_followed?(node, key)
           events << event
         end
 
@@ -555,6 +577,8 @@ module RuboCop
           events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
                       adds: true }
         end
+
+        def hash_followed?(node, key) = hash_keys.include?(scoped(node, key))
 
         def followed?(node, key, carried) = carried.key?(key) || hash_keys.include?(scoped(node, key))
 
