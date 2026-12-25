@@ -35,14 +35,23 @@ module ErrorReportLog::RequestLines
   end
 
   # The proxy also reads each line of the message that names a file into the trace. The error's own
-  # backtrace holds none of the message, so it stands in while the message is left out.
+  # backtrace holds none of the message, so it stands in while the message is left out, led by the
+  # place the parser found the error.
   def trace(wrapper)
     proxy = syntax_error_proxy(wrapper.exception)
     return wrapper.exception_trace unless proxy && !ErrorReportLog.message_of(proxy)
 
-    backtrace = proxy.__getobj__.backtrace || []
+    error = proxy.__getobj__
+    backtrace = [ *syntax_error_location(error), *error.backtrace ]
     cleaner = wrapper.backtrace_cleaner
     cleaner ? cleaner.clean(backtrace, :silent).presence || cleaner.clean(backtrace, :noise) : backtrace
+  end
+
+  # The parser sets the path. The message gives only the line number, and only from a line naming that path.
+  def syntax_error_location(error)
+    path = error.path or return
+    line = error.message.each_line.filter_map { it[/\A#{Regexp.escape(path)}:(\d+)(?=:|$)/, 1] }.first
+    line ? "#{path}:#{line}" : path
   end
 
   # A template error takes its backtrace from its cause, so a SyntaxError behind one fills its trace too.

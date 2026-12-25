@@ -7,6 +7,8 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
 
   SECRET = "fixture-person@example.test"
   FILE_LINE_SECRET = "app/example.rb:1: #{SECRET}"
+  # The parser's message quotes these lines and names the second.
+  UNPARSABLE = "x = %q(#{SECRET}) +\n  def ("
   WRITES_AN_ERROR = /\.message\b|enqueue_error/
   WATCHED_GEMS = (Gem.loaded_specs.fetch("rails").dependencies.map(&:name) - [ "bundler" ] + [ "solid_queue" ]).freeze
   HOOKS = {
@@ -104,10 +106,10 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     end
   end
 
-  def syntax_error_lines(as_cause: false, in_template: false)
+  def syntax_error_lines(as_cause: false, in_template: false, parsed: false)
     error = begin
       begin
-        raise SyntaxError, FILE_LINE_SECRET
+        parsed ? eval(UNPARSABLE, binding, "app/example.rb", 1) : raise(SyntaxError, FILE_LINE_SECRET) # rubocop:disable Security/Eval
       rescue SyntaxError
         raise ActionView::Template::Error, fixture_template if in_template
         as_cause ? raise(ArgumentError, "fixture") : raise
@@ -253,6 +255,17 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
   should "name a SyntaxError behind a template error as SyntaxError, with the switch off and on" do
     assert_includes with_log_error_messages(false) { syntax_error_lines(in_template: true) }, "\nCaused by: SyntaxError\n"
     assert_includes with_log_error_messages(true) { syntax_error_lines(in_template: true) }, "\nCaused by: SyntaxError: "
+  end
+
+  should "lead a parsed SyntaxError's trace with the file and line the parser named, and no other message text, while the switch is off" do
+    [ {}, { as_cause: true }, { in_template: true } ].each do |placement|
+      log = with_log_error_messages(false) { syntax_error_lines(parsed: true, **placement) }
+
+      assert_match %r{^app/example\.rb:2$}, log, placement
+      assert_match %r{^test/initializers/error_log_lines_test\.rb:\d+:in }, log, placement
+      assert_not_includes log, SECRET, placement
+      assert_not_includes log, "syntax error", placement
+    end
   end
 
   should "keep a SyntaxError's message out of a failed job's trace while the switch is off" do
