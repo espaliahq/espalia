@@ -387,7 +387,9 @@ class Tenant < ApplicationRecord
   # service user or token) voids a pending leavings confirmation and clears
   # the hold, as {#disconnect_hris!} does, so a run in flight writes no more
   # confirmed leavings. Turning the sync on or off clears the hold too, so a
-  # sync turned back on never shows an old one.
+  # sync turned back on never shows an old one. Each of those saves moves
+  # +hris_settings_generation+ on, so a run that began before it records no
+  # hold ({#hris_syncs_as?}), even once the same account is back on.
   #
   # @param settings [Hash] HrisConfig attributes to change
   # @param service_user_id [String, nil]
@@ -398,7 +400,7 @@ class Tenant < ApplicationRecord
   def update_hris!(settings: {}, service_user_id: nil, api_token: nil, webhook_secret: nil)
     # A save that failed validation leaves its assignments behind, and a locked
     # reload refuses unsaved changes: start from what is stored.
-    restore_attributes(%w[hris_config hris_credentials])
+    restore_attributes(%w[hris_config hris_credentials hris_settings_generation])
     with_lock do
       account = hris_account
       sync_was_enabled = hris_config.sync_enabled?
@@ -413,6 +415,7 @@ class Tenant < ApplicationRecord
         hris_config: HrisConfig.new(hris_config.attributes.merge(settings.stringify_keys)),
         hris_credentials: credentials.presence
       )
+      self.hris_settings_generation += 1 if hris_account != account || hris_config.sync_enabled? != sync_was_enabled
       save!
       ActsAsTenant.with_tenant(self) do
         if hris_account != account
@@ -450,11 +453,12 @@ class Tenant < ApplicationRecord
   #
   # @return [Boolean]
   def disconnect_hris!
-    restore_attributes(%w[hris_config hris_credentials])
+    restore_attributes(%w[hris_config hris_credentials hris_settings_generation])
     with_lock do
       update_columns(
         hris_config: HrisConfig.new(hris_config.attributes.merge("sync_enabled" => false)),
         hris_credentials: nil,
+        hris_settings_generation: hris_settings_generation + 1,
         updated_at: Time.current
       )
       ActsAsTenant.with_tenant(self) { HrisSyncIssue.clear_held_by_hris }
@@ -591,11 +595,16 @@ class Tenant < ApplicationRecord
     hosts.compact.map(&:downcase).uniq
   end
 
-  # Whether the HRIS sync is still on, for the account +began+ read.
+  # Whether the HRIS sync is still on, for the account +began+ read, with no
+  # save since that turned it off or on or changed the account. Those saves
+  # are the ones that clear a hold, so a run records one only while the hold
+  # it would replace still stands.
   #
   # @param began [Tenant] this tenant as a sync read it when it began
   # @return [Boolean]
-  def hris_syncs_as?(began) = hris_config.sync_enabled? && hris_account_as?(began)
+  def hris_syncs_as?(began)
+    hris_config.sync_enabled? && hris_account_as?(began) && hris_settings_generation == began.hris_settings_generation
+  end
 
   # Whether the HRIS account is still the one +began+ read, whether or not
   # the sync is on.
@@ -603,6 +612,17 @@ class Tenant < ApplicationRecord
   # @param began [Tenant] this tenant as a sync read it when it began
   # @return [Boolean]
   def hris_account_as?(began) = hris_account == began.hris_account
+
+  # A keyed digest of this tenant's HRIS account, for a leavings confirmation
+  # to carry. It never leaves the server and can't yield the token.
+  #
+  # @param account_of [Tenant] whose account: this tenant as a sync read it
+  #   when it began, which a dup carries without an id
+  # @return [String]
+  def hris_connection_digest(account_of: self)
+    key = Rails.application.key_generator.generate_key("hris-leavings-connection")
+    OpenSSL::HMAC.hexdigest("SHA256", key, [ id, *account_of.hris_account ].map(&:to_s).join("\0"))
+  end
 
   protected
 
