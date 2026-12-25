@@ -75,6 +75,29 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
     ActsAsTenant.with_tenant(@tenant) { assert HrisSyncIssue.exists?(kind: "leaving_date_held", person_id:) }
   end
 
+  should "record no hold, and send no notice, once the sync is turned off and on again for the same account while a run records one" do
+    off_and_on = lambda do
+      Tenant.find(@tenant.id).update_hris!(settings: { sync_enabled: false })
+      Tenant.find(@tenant.id).update_hris!(settings: { sync_enabled: true })
+    end
+
+    outcomes = race(first: off_and_on, second: -> { Adapter.new(@began).send(:record_empty_response) })
+
+    assert_equal %i[committed committed], outcomes
+    assert Tenant.find(@tenant.id).hris_syncs_as?(Tenant.find(@tenant.id)), "the sync is on again for the same account"
+    assert_nothing_held
+  end
+
+  should "record no hold for a run that began before the sync was turned off and on again" do
+    adapter = Adapter.new(Tenant.find(@tenant.id))
+    Tenant.find(@tenant.id).update_hris!(settings: { sync_enabled: false })
+    Tenant.find(@tenant.id).update_hris!(settings: { sync_enabled: true })
+    adapter.send(:tenant).reload
+    ActsAsTenant.with_tenant(@tenant) { adapter.send(:record_empty_response) }
+
+    assert_nothing_held
+  end
+
   should "record the hold for a run whose account still stands" do
     ActsAsTenant.with_tenant(@tenant) { Adapter.new(@began).send(:record_empty_response) }
 

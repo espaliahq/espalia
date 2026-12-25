@@ -98,6 +98,38 @@ class TenantDisconnectTest < ActiveSupport::TestCase
       assert ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.leavings_held }
     end
 
+    should "move the settings generation on for exactly the saves that clear the held leavings" do
+      tenant = create(:tenant)
+      tenant.update_hris!(settings: { provider: "hibob", sync_enabled: true }, service_user_id: "svc-1", api_token: "tok-secret")
+      saves = { "the same account and switch" => -> { tenant.update_hris!(settings: { sync_enabled: true }, service_user_id: "svc-1") },
+                "the sync turned off" => -> { tenant.update_hris!(settings: { sync_enabled: false }) },
+                "the sync turned back on" => -> { tenant.update_hris!(settings: { sync_enabled: true }) },
+                "another account" => -> { tenant.update_hris!(api_token: "tok-other") },
+                "a disconnect" => -> { tenant.disconnect_hris! } }
+
+      saves.each do |save, run|
+        ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 6, inactive: 0, employed: 10) }
+        before = tenant.reload.hris_settings_generation
+
+        run.()
+
+        cleared = ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.leavings_held }.nil?
+        assert_equal cleared, tenant.reload.hris_settings_generation == before + 1, save
+      end
+    end
+
+    should "save, and sever, on an instance a refused save left with the generation moved on" do
+      tenant = create(:tenant, :with_hibob_config)
+      assert_raises(ActiveRecord::RecordInvalid) { tenant.update_hris!(settings: { provider: "nope" }, api_token: "tok-other") }
+
+      tenant.update_hris!(api_token: "tok-other")
+      assert_equal 1, tenant.reload.hris_settings_generation
+
+      assert_raises(ActiveRecord::RecordInvalid) { tenant.update_hris!(settings: { provider: "nope" }, api_token: "tok-third") }
+      tenant.disconnect_hris!
+      assert_equal 2, tenant.reload.hris_settings_generation
+    end
+
     should "sever even when the stored config no longer validates" do
       tenant = create(:tenant, :with_hibob_config)
       tenant.update_columns(hris_config: HrisConfig.new(provider: "bamboohr", sync_enabled: true))
