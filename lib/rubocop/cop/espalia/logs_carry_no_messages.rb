@@ -631,8 +631,9 @@ module RuboCop
           key = variable(target.receiver)
           return unless key
 
+          field = field_name(target)
           events << { key:, at: target.source_range.begin_pos, kind: carries, node: target, adds: true,
-                      inner: !hash_followed?(target, key), field: field_name(target) }
+                      inner: !field.nil? && !hash_followed?(target, key), field: }
         end
 
         def carried_by(values, carried, key) = values.map { kind(it, carried) }.reduce(carried[key]) { join(_1, _2) }

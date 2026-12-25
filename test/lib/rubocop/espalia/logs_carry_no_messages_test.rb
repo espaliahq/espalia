@@ -820,6 +820,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag a message rescued or spread into a field with a key that is not a literal" do
+      [ %(def run(ctx, key)\n  work\nrescue => ctx[key]\n  Rails.logger.warn("failed: \#{ctx[:error]}")\nend\n),
+        %(def run(ctx, key, e)\n  ctx[key], ok = e.message, false\n  Rails.logger.warn("failed: \#{ctx[:error]}")\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
