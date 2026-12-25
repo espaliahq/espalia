@@ -624,7 +624,8 @@ module RuboCop
         # The attribute a write names: `last_error` for `run[:last_error] =`
         # or `record.last_error =`, so reading it back reads the message.
         def field_name(call)
-          return call.method_name.to_s.delete_suffix("=").to_sym unless FIELD_READS.include?(call.method_name) || call.method?(:[]=)
+          return call.method_name.to_s.delete_suffix("=").to_sym unless FIELD_READS.include?(call.method_name) ||
+                                                                        call.method?(:[]=) || call.method?(:store)
 
           call.first_argument.value.to_sym if call.first_argument&.type?(:sym, :str)
         end
