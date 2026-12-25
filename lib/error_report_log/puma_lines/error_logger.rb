@@ -12,7 +12,8 @@ module ErrorReportLog::PumaLines::ErrorLogger
     string_block = [ Time.now.to_s ]
     string_block << " #{text}" if text
     string_block << ": #{ErrorReportLog::PumaLines.describe(error)}" if error
-    string_block.join
+    hex = ->(str) { str.bytes.map { |byte| "\\x%02X" % byte }.join }
+    string_block.join.dup.force_encoding(Encoding::UTF_8).scrub(&hex).gsub(/[\p{Cc}\u2028\u2029]/, &hex)
   end
 
   # @param options [Hash] Puma's :error, :req and :text
