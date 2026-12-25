@@ -22,7 +22,8 @@ class CiWorkflowTest < ActiveSupport::TestCase
         "  *'#{pattern}'*) #{answer.nil? ? 'exit 1' : "cat '#{dir}/#{pattern.hash.abs}'"} ;;"
       end
       File.write("#{dir}/gh", "#!/bin/bash\ncase \"$*\" in\n#{cases.join("\n")}\n  *) exit 0 ;;\nesac\n")
-      File.chmod(0o755, "#{dir}/gh")
+      File.write("#{dir}/sleep", "#!/bin/sh\n")
+      [ "gh", "sleep" ].each { |name| File.chmod(0o755, "#{dir}/#{name}") }
       env = { "PATH" => "#{dir}:#{ENV.fetch('PATH')}", "GITHUB_OUTPUT" => "#{dir}/output",
               "REPO" => "example/repo", "PR_NUMBER" => "7", "HEAD_SHA" => "abc" }
       log, status = Open3.capture2e(env, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", auto_merge_step(id)["run"])
@@ -81,8 +82,8 @@ class CiWorkflowTest < ActiveSupport::TestCase
       steps = ci_jobs.dig(AUTO_MERGE_JOB, "steps")
       merge = steps.find { |step| step["id"] == "merge" }
       assert merge, "the merge step must carry id: merge for the dispatch guard to read"
-      assert_match(/if gh pr merge .*; then\n(.*\n)*?\s*if \[ .*= "MERGED" \]; then\n\s*echo "merged=true"/, merge["run"],
-        "merged=true must be written on the success branch, and only once the PR reads as merged")
+      assert_match(/if gh pr merge .*; then\n(.*\n)*?\s*if \[ "\$state" = "MERGED" \] \|\| \[ -z "\$state" \] \|\| \[ "\$state" = "UNKNOWN" \]; then\n\s*echo "merged=true"/,
+        merge["run"], "merged=true must be written on the success branch, and only unless the PR reads as queued")
       assert_includes merge["run"], '[ "$state" = "MERGED" ] && echo "merged=true"',
         "a merge that landed but exited non-zero is still owed its parity run"
       assert_match(/if \[ "\$state" = "MERGED" \]; then\n(.*\n)*?\s*echo "merged=true"/, merge["run"],
@@ -104,7 +105,7 @@ class CiWorkflowTest < ActiveSupport::TestCase
     end
 
     should "leave the PR for a person when main merges through a queue" do
-      outputs, log, status = run_auto_merge_step("queue", "rules/branches/main" => "1")
+      outputs, log, status = run_auto_merge_step("queue", "rules/branches/main" => "merge_queue\n")
 
       assert status.success?, log
       assert_not_includes outputs, "direct=true"
@@ -120,7 +121,7 @@ class CiWorkflowTest < ActiveSupport::TestCase
     end
 
     should "merge directly when main has no queue" do
-      outputs, log, status = run_auto_merge_step("queue", "rules/branches/main" => "0")
+      outputs, log, status = run_auto_merge_step("queue", "rules/branches/main" => "")
 
       assert status.success?, log
       assert_includes outputs, "direct=true"
@@ -134,11 +135,17 @@ class CiWorkflowTest < ActiveSupport::TestCase
       assert_includes log, "likely queued"
     end
 
-    should "owe the parity run once the PR reads as merged" do
-      outputs, log, status = run_auto_merge_step("merge", "--json state,headRefOid" => "OPEN abc", "--json state " => "MERGED")
+    should "owe the parity run once the PR reads as merged, or can't be read after the merge" do
+      [ "MERGED", nil ].each do |state|
+        outputs, log, status = run_auto_merge_step("merge", "--json state,headRefOid" => "OPEN abc", "--json state " => state)
 
-      assert status.success?, log
-      assert_includes outputs, "merged=true"
+        assert status.success?, log
+        assert_includes outputs, "merged=true", state.inspect
+      end
+    end
+
+    should "read every page of main's rules" do
+      assert_includes auto_merge_step("queue")["run"], 'gh api --paginate "repos/$REPO/rules/branches/main?per_page=100"'
     end
   end
 
