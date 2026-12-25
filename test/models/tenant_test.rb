@@ -470,6 +470,17 @@ class TenantTest < ActiveSupport::TestCase
       assert_equal "America/Los_Angeles", tenant.zone_then(Time.utc(2026, 11, 22))
     end
 
+    should "find the zone that showed the day when it changed more than once that day" do
+      tenant = travel_to(Time.utc(2026, 11, 1)) { create(:tenant, time_zone: "Pacific/Auckland") }
+      travel_to(Time.utc(2026, 11, 20, 23, 57)) { tenant.update!(time_zone: "Asia/Kolkata") }
+      travel_to(Time.utc(2026, 11, 21, 4, 42)) { tenant.update!(time_zone: "Pacific/Auckland") }
+      travel_to(Time.utc(2026, 11, 21, 8, 4)) { tenant.update!(time_zone: "Etc/GMT+12") }
+      at = Time.utc(2026, 11, 21, 11)
+
+      assert_equal Date.new(2026, 11, 21), tenant.reload.day_then(at)
+      assert_equal "Asia/Kolkata", tenant.zone_then(at)
+    end
+
     should "fall back to the zone in force when zones more than a day apart leave none showing the day" do
       tenant = travel_to(Time.utc(2026, 11, 1)) { create(:tenant, time_zone: "Pacific/Kiritimati") }
       travel_to(Time.utc(2026, 12, 10)) { tenant.update!(time_zone: "Etc/GMT+12") }

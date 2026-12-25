@@ -293,14 +293,14 @@ class Tenant < ApplicationRecord
   # time beside a day_then label agrees with it. Usually the zone in force
   # then; on the day of a change, the zone it replaced while that zone's day
   # is still open. A change between zones more than a day apart can leave
-  # neither showing that day; then the zone in force, and the clock's date differs.
+  # none showing that day; then the zone in force, and the clock's date differs.
   #
   # @param at [Time]
   # @return [String]
   def zone_then(at)
     day = day_then(at)
-    in_force = zone_at(at)
-    [ in_force, zone_at(end_of_day_then(day.prev_day)) ].find { |zone| at.in_time_zone(zone).to_date == day } || in_force
+    zones = zones_during(end_of_day_then(day.prev_day), at)
+    zones.find { |zone| at.in_time_zone(zone).to_date == day } || zones.first
   end
 
   # Drops the setting history read before, so the next read sees changes made since.
@@ -656,9 +656,12 @@ class Tenant < ApplicationRecord
 
   def known_zone(name) = self.class.time_zone_known?(name) ? name : "UTC"
 
-  def zone_at(at)
+  # Newest first: the zone in force at `to`, back to the one in force at `from`.
+  def zones_during(from, to)
     first, *later = setting_history.fetch("time_zone", [])
-    known_zone(later.take_while { |row| row.changed_at <= at }.last&.value || first&.value || time_zone)
+    changes = later.take_while { |row| row.changed_at <= to }
+    opened = changes.take_while { |row| row.changed_at <= from }.last&.value || first&.value || time_zone
+    [ opened, *changes.select { |row| row.changed_at > from }.map(&:value) ].map { known_zone(it) }.reverse
   end
 
   # Checked only when the zone changes, so a zone stored before an upgrade
