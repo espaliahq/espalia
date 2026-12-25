@@ -372,7 +372,7 @@ module RuboCop
             carries = kind(node.children.last, carried_at(node))
             if target.type?(:lvasgn, :ivasgn)
               events << event(target, carries).merge(adds: true)
-            elsif target.call_type? && (key = variable(target.receiver))
+            elsif target.call_type? && field_read?(target) && (key = variable(target.receiver))
               events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true }
             end
           when :resbody
