@@ -221,7 +221,7 @@ jobs:
             withheld=""
             if ! gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/group.json"; then
               withheld="GitHub could not compare the group with its base"
-            elif ! jq -e '.total_commits == (.commits | length) and (.files | length) < 300' "$RUNNER_TEMP/group.json" > /dev/null; then
+            elif ! jq -e '(.commits | type) == "array" and (.files | type) == "array" and .total_commits == (.commits | length) and (.files | length) < 300' "$RUNNER_TEMP/group.json" > /dev/null; then
               withheld="the group is too large for GitHub to list in full"
             elif jq -r '.commits[] | .author.login // ""' "$RUNNER_TEMP/group.json" | grep -qx 'dependabot\[bot\]'; then
               withheld="it holds a Dependabot commit"

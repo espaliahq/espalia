@@ -139,6 +139,8 @@ class CiWorkflowTest < ActiveSupport::TestCase
         "it changes a dependency file  " => group(files: [ ".github/workflows/ci.yml" ]),
         "the group is too large" => group(authors: [ "octocat" ], total: 251),
         "the group is too large " => group(files: Array.new(300) { |i| "app/#{i}.rb" }),
+        "the group is too large  " => group.except(:files),
+        "the group is too large   " => group.except(:commits),
         "GitHub could not compare" => nil
       }.each do |reason, compare|
         outputs, log, status = run_token_gate(compare)
