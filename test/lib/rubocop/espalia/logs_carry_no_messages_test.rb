@@ -634,6 +634,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag a message stored or written into each element of a collection it does not follow" do
+      [ %(def run(results, e)\n  results.each { |r| r[:error] = e.message }\n  Rails.logger.info("results=\#{results.to_json}")\nend\n),
+        %(def run(lines, e)\n  lines.each { |l| l.sub!("ERR", e.message) }\n  puts lines.join\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

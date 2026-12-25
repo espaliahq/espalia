@@ -471,7 +471,7 @@ module RuboCop
           return unless key && (APPENDS.include?(name) || STORES.include?(name) || mutates?(node))
 
           carried = carried_at(node)
-          return if through_element && !APPENDS.include?(name) && !followed?(node, key, carried)
+          return if through_element && record_write?(node) && !followed?(node, key, carried)
           return mapped(node, key, events) if IN_PLACE_MAPS.include?(name) && remaps_to_messages?(node)
           return through_field(node, key, carried, events) unless root.equal?(node.receiver)
 
@@ -551,6 +551,13 @@ module RuboCop
         end
 
         def followed?(node, key, carried) = carried.key?(key) || hash_keys.include?(scoped(node, key))
+
+        # A record's `update!(field: value)` and the like, which save the value
+        # rather than change what the collection holds.
+        def record_write?(call)
+          !APPENDS.include?(call.method_name) && !STORES.include?(call.method_name) &&
+            call.arguments.any? { it.type?(:hash, :kwargs) }
+        end
 
         # A call that changes in place a local the cop follows, such as
         # `deep_merge!` or `replace`. A local it does not follow, such as a
