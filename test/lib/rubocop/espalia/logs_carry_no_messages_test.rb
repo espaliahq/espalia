@@ -800,6 +800,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "flag a message written two fields deep when the outer field is read" do
+      [ %(def run(ctx, e)\n  ctx[:a][:b] = e.message\n  Rails.logger.info(ctx[:a])\nend\n),
+        %(def run(ctx, e)\n  ctx[:a][:b] = e.message\n  Rails.logger.info(ctx[:a][:b])\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+      assert_empty offenses_for(%(def run(ctx, e)\n  ctx[:a][:b] = e.message\n  Rails.logger.info(ctx[:tenant_id])\nend\n))
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

@@ -535,7 +535,7 @@ module RuboCop
 
           return mapped(node, key, events) if IN_PLACE_MAPS.include?(name) && remaps_to_messages?(node, carried)
           return if through_element && !element_edit?(node) && !followed?(node, key, carried)
-          return through_field(node, key, carried, events) unless root.equal?(node.receiver)
+          return through_field(node, key, carried, events, root) unless root.equal?(node.receiver)
 
           fields = carried[[ :fields, *key ]]
           keyed = node.method?(:[]=) || node.method?(:store)
@@ -640,12 +640,24 @@ module RuboCop
         # A write into a field or an element of a local, such as
         # `ctx[:notes] << x`. Two fields may share one object, so every
         # field of a literal hash becomes unknown.
-        def through_field(node, key, carried, events)
+        def through_field(node, key, carried, events, root)
           event = { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:, adds: true }
-          if (node.method?(:[]=) || node.method?(:store)) && node.first_argument&.type?(:sym, :str)
-            event.merge!(inner: true, kind: carried_by(node.arguments.drop(1), carried, nil), field: field_name(node))
+          if (node.method?(:[]=) || node.method?(:store)) && node.first_argument&.type?(:sym, :str) &&
+             (field = written_field(node, root))
+            event.merge!(inner: true, kind: carried_by(node.arguments.drop(1), carried, nil), field:)
           end
           events << event
+        end
+
+        # The field of the local a write lands in: the key it names when it
+        # writes a block parameter, or the first field read off the local
+        # when it writes deeper, as `ctx[:a]` in `ctx[:a][:b] =`.
+        def written_field(node, root)
+          return field_name(node) unless node.receiver.call_type?
+
+          top = node.receiver
+          top = top.receiver while top.receiver&.call_type?
+          top.first_argument.value.to_sym if top.receiver.equal?(root) && field_read?(top)
         end
 
         # A write into a block parameter also reaches the parameter itself,
