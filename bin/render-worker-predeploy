@@ -12,21 +12,40 @@ interval="${WORKER_MIGRATION_POLL_SECONDS:-15}"
 
 log() { echo "[worker predeploy $(date -u +%H:%M:%S)] $*"; }
 
+# A check that hangs, on a database that never answers, is cut off at the
+# time left. Without coreutils timeout (a macOS host) the check runs unbounded,
+# and the platform's cap is all that stops it.
+check() {
+  if command -v timeout >/dev/null; then
+    timeout --kill-after=10 "$1" bundle exec bin/rails deploy:abort_if_pending_migrations
+  else
+    bundle exec bin/rails deploy:abort_if_pending_migrations
+  fi
+}
+
 started=$SECONDS
 while true; do
-  if output=$(bundle exec bin/rails deploy:abort_if_pending_migrations 2>&1); then
+  left=$((limit - (SECONDS - started)))
+  status=0
+  output=$(check "$((left > 0 ? left : 1))" 2>&1) || status=$?
+  if [ "$status" -eq 0 ]; then
     log "no migrations pending after $((SECONDS - started))s"
     exit 0
   fi
 
   waited=$((SECONDS - started))
   if [ "$waited" -ge "$limit" ]; then
-    log "migrations still pending after ${waited}s; this release stays off and the previous one keeps running"
+    if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+      log "the check was still running after ${waited}s; this release stays off and the previous one keeps running"
+    else
+      log "migrations still pending after ${waited}s; this release stays off and the previous one keeps running"
+    fi
     echo "$output" | tail -n 20
     exit 1
   fi
 
   log "migrations pending, waiting for the web pre-deploy (${waited}s of ${limit}s)"
   echo "$output" | tail -n 3
-  sleep "$interval"
+  left=$((limit - waited))
+  sleep "$((interval < left ? interval : left))"
 done

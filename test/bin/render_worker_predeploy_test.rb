@@ -12,6 +12,7 @@ class RenderWorkerPredeployTest < ActiveSupport::TestCase
     File.write(File.join(@dir, "bundle"), <<~SH)
       #!/usr/bin/env bash
       echo "$*" >> "#{@calls}"
+      if [ -n "${STALL_CHECK:-}" ]; then sleep 60; fi
       n=$(wc -l < "#{@calls}")
       if [ "$n" -gt "${PENDING_CHECKS:-0}" ]; then exit 0; fi
       echo "You have 1 pending migration"
@@ -46,6 +47,17 @@ class RenderWorkerPredeployTest < ActiveSupport::TestCase
     assert_match(/pending migration/, out)
   end
 
+  should "cut off a check that hangs at its own limit, so the platform's cap never has to" do
+    skip "needs coreutils timeout, which Linux and the platform have" unless system("command -v timeout > /dev/null")
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+    out, status = run_script(pending_checks: 0, limit: 2, stall: true)
+
+    assert_not status.success?
+    assert_match(/check was still running/, out)
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 30
+  end
+
   should "stay under the platform's 30-minute pre-deploy cap by default" do
     assert_operator File.read(SCRIPT)[/WORKER_MIGRATION_WAIT_SECONDS:-(\d+)/, 1].to_i, :<, 30 * 60
   end
@@ -58,9 +70,10 @@ class RenderWorkerPredeployTest < ActiveSupport::TestCase
 
   private
 
-  def run_script(pending_checks:, limit: 60)
+  def run_script(pending_checks:, limit: 60, stall: false)
     env = { "PATH" => "#{@dir}:#{ENV.fetch("PATH")}", "PENDING_CHECKS" => pending_checks.to_s,
-            "WORKER_MIGRATION_WAIT_SECONDS" => limit.to_s, "WORKER_MIGRATION_POLL_SECONDS" => "0" }
+            "WORKER_MIGRATION_WAIT_SECONDS" => limit.to_s, "WORKER_MIGRATION_POLL_SECONDS" => "0",
+            "STALL_CHECK" => (stall ? "1" : nil) }
     out, status = Open3.capture2e(env, SCRIPT, chdir: @dir)
     [ out, status ]
   end
