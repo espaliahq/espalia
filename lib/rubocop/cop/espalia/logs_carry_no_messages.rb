@@ -490,7 +490,7 @@ module RuboCop
           return if node.parent&.mlhs_type? || (node.parent&.resbody_type? && node.parent.children[1].equal?(node))
 
           root = root_of(node.receiver)
-          through_element = element_source(root)
+          through_element = element_source(root) || picked?(node.receiver)
           own = through_element && variable(root)
           seen = Set.new
           while (source = element_source(root)) && seen.add?(source.object_id)
@@ -535,6 +535,16 @@ module RuboCop
 
             node = node.receiver
           end
+        end
+
+        # Whether a value is one element picked out of a collection, by
+        # position or by search.
+        def picked?(node)
+          node = node.send_node if node && BLOCKS.include?(node.type)
+          return false unless node&.call_type?
+          return true if element_read?(node) || ELEMENTS.include?(node.method_name)
+
+          field_read?(node) && picked?(node.receiver)
         end
 
         # Where a block parameter's value comes from when the block iterates

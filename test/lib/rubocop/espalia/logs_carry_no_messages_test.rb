@@ -731,6 +731,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "accept an ids-only line after a record call on an element picked out of a collection" do
+      [ %(def run(records, e)\n  records.first.update!(error: e.message)\n  Rails.logger.info("ids=\#{records.map(&:id)}")\nend\n),
+        %(def run(jobs, id, e)\n  jobs.find { |j| j.id == id }.fail!(e.message)\n  Rails.logger.info("ids=\#{jobs.map(&:id)}")\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
