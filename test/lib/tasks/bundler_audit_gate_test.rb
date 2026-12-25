@@ -146,6 +146,31 @@ class BundlerAuditGateTest < ActiveSupport::TestCase
       assert_equal 1, Bundler::Audit::Scanner.new(@dir, "Gemfile.lock", database, "none.yml").scan.to_a.size
     end
 
+    should "scan without updating when the advisory database is not a git checkout" do
+      out = StringIO.new
+      database = Bundler::Audit::Database.new(File.join(@dir, "db"))
+
+      Bundler::Audit::Database.stub(:exists?, true) do
+        Bundler::Audit::Database.stub(:new, database) do
+          assert_same database, BundlerAuditGate.database(update: true, out:)
+        end
+      end
+      assert_match(/Skipping update/, out.string)
+    end
+
+    should "fail when the advisory database cannot be updated" do
+      out = StringIO.new
+      failing = Object.new
+      def failing.update!(**) = raise(Bundler::Audit::Database::UpdateFailed, "pull failed")
+
+      Bundler::Audit::Database.stub(:exists?, true) do
+        Bundler::Audit::Database.stub(:new, failing) do
+          assert_equal 1, BundlerAuditGate.run(%w[--update], out:)
+        end
+      end
+      assert_match(/could not finish: Bundler::Audit::Database::UpdateFailed/, out.string)
+    end
+
     should "refuse arguments it does not understand, rather than ignore them" do
       out = StringIO.new
 

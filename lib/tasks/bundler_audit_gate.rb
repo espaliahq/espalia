@@ -26,7 +26,7 @@ class BundlerAuditGate
       return 1
     end
 
-    results = Bundler::Audit::Scanner.new(Dir.pwd, "Gemfile.lock", database(update: args.include?("--update")), CONFIG_FILE).scan.to_a
+    results = Bundler::Audit::Scanner.new(Dir.pwd, "Gemfile.lock", database(update: args.include?("--update"), out:), CONFIG_FILE).scan.to_a
     new(results:, dev_only: dev_only_gems(out:), out:, annotate: ENV["GITHUB_ACTIONS"] == "true").call
   rescue StandardError => e
     out.puts "bundler-audit could not finish: #{e.class}"
@@ -34,12 +34,13 @@ class BundlerAuditGate
   end
 
   # @param update [Boolean] whether to refresh a database that is already downloaded
+  # @param out [IO] where to say an update was skipped
   # @return [Bundler::Audit::Database]
-  def self.database(update:)
+  def self.database(update:, out: $stdout)
     if !Bundler::Audit::Database.exists?
       Bundler::Audit::Database.download(quiet: true)
-    elsif update && !Bundler::Audit::Database.new.update!(quiet: true)
-      raise "could not update the advisory database"
+    elsif update && Bundler::Audit::Database.new.update!(quiet: true).nil?
+      out.puts "Skipping update, the advisory database is not a git checkout"
     end
     Bundler::Audit::Database.new
   end
