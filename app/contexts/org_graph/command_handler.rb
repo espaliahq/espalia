@@ -303,8 +303,8 @@ class OrgGraph::CommandHandler
       next Marked.new(on: started_on, changed: false) if started_on == person.started_on
 
       raise "A start date can't be after today, #{today.iso8601}, for someone who has started" if started_on > today && !person.pending?
-      if person.left? && !person.left_before_held_start? && person.left_on && started_on > person.left_on
-        raise "They left on #{person.left_on.iso8601}, so their start date can't be after it"
+      if (left_on = latest_start(person)) && started_on > left_on
+        raise "They left on #{left_on.iso8601}, so their start date can't be after it#{"; to move the day they came back, correct the return" if person.since_return?}"
       end
 
       before = person.started_on
@@ -604,6 +604,15 @@ class OrgGraph::CommandHandler
 
   # Who marked a leaving or return: their person, or their account when they have none.
   def marker = @actor.person ? { marked_by_id: @actor.person.id } : { marked_by_user_id: @actor.user&.id }
+
+  # @return [Date, nil] the leaving a start date can't pass: the one they are away on, or the one their return followed
+  def latest_start(person)
+    if person.left?
+      person.left_on unless person.left_before_held_start?
+    elsif person.since_return?
+      person.return_followed
+    end
+  end
 
   # Yourself is the actor's own person, or anyone whose reached logins
   # include the actor's, so a login with no person carrying their address counts.

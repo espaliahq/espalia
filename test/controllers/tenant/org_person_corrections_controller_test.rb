@@ -42,6 +42,7 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
       assert_equal "Correct the return date…", return_control.at_css("summary").text.strip
       assert_equal [ left_on.iso8601, (@tenant.today - 5).iso8601, @tenant.today.iso8601 ],
                    return_control.at_css("input#org-person-corrected-return").then { [ it["min"], it["value"], it["max"] ] }
+      assert_equal left_on.iso8601, start_control.at_css("input#org-person-started-on")["max"]
 
       patch tenant_org_person_return_path(@org[:brook]), params: { returned_on: (@tenant.today - 3).iso8601 }
       assert_response :see_other

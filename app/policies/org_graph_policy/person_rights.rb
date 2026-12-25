@@ -68,8 +68,14 @@ class OrgGraphPolicy::PersonRights
   # @return [Boolean] whether the viewer may correct their start date
   def start_date? = status? && recorded?
 
-  # @return [Date, nil] the leaving date, the latest a leaver's start can take; nil for a hire who left before a held start
-  def latest_start = (left_on if left? && !aggregate.left_before_held_start?)
+  # @return [Date, nil] the latest start the handler takes: the leaving they are away on, or the one their return followed
+  def latest_start
+    if left?
+      left_on unless aggregate.left_before_held_start?
+    elsif recorded? && aggregate.since_return?
+      aggregate.return_followed
+    end
+  end
 
   # @return [Date, nil] the start date the Org Graph holds
   def started_on = recorded? ? aggregate.started_on : nil

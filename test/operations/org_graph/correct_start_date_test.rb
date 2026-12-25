@@ -58,6 +58,24 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
     assert_equal "They left before starting; record them again as a hire", error.message
   end
 
+  context "back at work on a return nobody corrected" do
+    setup do
+      call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-04-30" })
+      call(Operations::OrgGraph::RecordReturn, { person_id: @ada.id, effective_on: "2026-06-01" })
+    end
+
+    should "refuse a start during their time away, or after their return" do
+      %w[2026-05-15 2026-06-10].each do |on|
+        assert_refused "They left on 2026-04-30, so their start date can't be after it; to move the day they came back, correct the return", on
+      end
+    end
+
+    should "correct a start on or before the leaving" do
+      assert correct("2026-04-30")[:changed]
+      assert correct("2025-03-01")[:changed]
+    end
+  end
+
   context "once a corrected return stands" do
     setup do
       call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-04-30" })
@@ -69,8 +87,8 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
       assert_refused "Can't change the start date to 2026-04-01: it comes before their time away from 2026-05-01", "2026-04-01"
     end
 
-    should "refuse a start after the return" do
-      assert_refused "Can't change the start date to 2026-06-20: it comes after their return on 2026-06-05, so correct the return instead",
+    should "refuse a start after the leaving their return followed" do
+      assert_refused "They left on 2026-04-30, so their start date can't be after it; to move the day they came back, correct the return",
                      "2026-06-20"
     end
   end

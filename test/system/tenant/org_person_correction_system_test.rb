@@ -40,8 +40,8 @@ class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
     find("#org-person-start summary", text: "Correct the start date…").click
     within("#org-person-start") { assert_text "Corrects the day Brook Tamsin started" }
     screenshot("start_correction_open")
-    js_fill_in "Start date", with: (@tenant.today - 1).iso8601
-    click_button_with_js_fallback "Correct Brook Tamsin's start date", expect_text: "comes after their return"
+    js_fill_in "Start date", with: (@tenant.today - 20).iso8601
+    click_button_with_js_fallback "Correct Brook Tamsin's start date", expect_text: "comes before their time away"
     screenshot("start_correction_refused")
     assert_nil held.started_on
   end
@@ -49,7 +49,7 @@ class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
   context "at desktop width" do
     setup { resize_page_to(*DESKTOP_SIZE) }
 
-    should "correct the return, then refuse a start after it with the reason" do
+    should "correct the return, then refuse a start before the time away with the reason" do
       correct_both
     end
   end
@@ -57,7 +57,7 @@ class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
   context "at phone width" do
     setup { resize_page_to(*MOBILE_SIZE) }
 
-    should "correct the return, then refuse a start after it with the reason" do
+    should "correct the return, then refuse a start before the time away with the reason" do
       correct_both
     end
   end
