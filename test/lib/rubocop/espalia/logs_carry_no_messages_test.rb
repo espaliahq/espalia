@@ -744,6 +744,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(%(def run(items)\n#{build}  failures.each_with_index { |pair, i| Rails.logger.warn("n=\#{i}") }\nend\n))
     end
 
+    should "accept a local assigned afresh after a message was stored into its old value" do
+      source = %(def run(tenant, e)\n  run = Run.find(1)\n  run[:last_error] = e.message\n  run = Run.new(tenant:)\n  Rails.logger.info(run.to_json)\nend\n)
+      assert_empty offenses_for(source)
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

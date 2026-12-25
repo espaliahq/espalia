@@ -322,6 +322,8 @@ module RuboCop
         end
 
         def replace(carried, event)
+          carried.delete([ :inner, *event[:key] ])
+          carried.delete([ :inner_names, *event[:key] ])
           carried[slot(event)] = event[:kind]
           carried[[ :fields, *event[:key] ]] = event[:fields] || :unknown
         end
