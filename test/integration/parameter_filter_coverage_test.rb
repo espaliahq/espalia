@@ -32,7 +32,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     period person person_action person_level perspective pins pivot place placement plan planned_end_at planning_rules
     plans position primary_cell provider rater rating reach redirect_uris reference_currency relation removed_page
     reorder retention return_to returned_on role_family roles rule scenario scenarios scheme scope scope_type settings
-    settlement share shown sidebar since snapshot_every_months stage staleness_days start starts_on state status step
+    settlement share shown sidebar since snapshot_every_months stage staleness_days start started_on starts_on state status step
     suggestion suggestions suggestions_enabled sync_enabled system tab target target_entity_type target_start
     team_compare team_level team_people team_ratings team_role tenant tenant_slug tenant_user theme time_zone
     to_currency top track type underperforming_threshold unit until valence version view wall_level wall_rater
