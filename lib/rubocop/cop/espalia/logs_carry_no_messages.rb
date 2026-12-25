@@ -784,20 +784,21 @@ module RuboCop
         # Whether a message went into a hash as one of its keys, as in
         # `seen.merge!(e.message => 1)`.
         def keys_carry?(hash)
-          name = hash.children.first
+          key = variable(hash)
           around = hash.each_ancestor.to_set { it.object_id }
-          (scope_of(hash) || processed_source.ast).each_node(:send, :csend, :lvasgn).any? do |node|
+          (scope_of(hash) || processed_source.ast).each_node(:send, :csend, :lvasgn, :ivasgn).any? do |node|
             next false unless scope_of(node).equal?(scope_of(hash))
             next false unless node.source_range.begin_pos < hash.source_range.begin_pos || loop_around(node, around)
 
-            hash_keys_of(node, name).any? { revealing?(it, carried_at(it)) }
+            hash_keys_of(node, key).any? { revealing?(it, carried_at(it)) }
           end
         end
 
-        def hash_keys_of(node, name)
-          if node.lvasgn_type?
-            node.name == name && node.expression&.hash_type? ? node.expression.pairs.map(&:key) : []
-          elsif !(node.receiver&.lvar_type? && node.receiver.children.first == name) then []
+        def hash_keys_of(node, key)
+          if node.type?(:lvasgn, :ivasgn)
+            assigned = [ node.lvasgn_type? ? :lvar : :ivar, node.name ]
+            assigned == key && node.expression&.hash_type? ? node.expression.pairs.map(&:key) : []
+          elsif variable(node.receiver) != key then []
           elsif node.method?(:[]=) || node.method?(:store) then [ node.first_argument ].compact
           elsif %i[merge! update].include?(node.method_name)
             node.arguments.select(&:hash_type?).flat_map { it.pairs.map(&:key) }
