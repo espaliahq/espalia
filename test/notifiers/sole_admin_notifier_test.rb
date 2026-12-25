@@ -61,14 +61,14 @@ class SoleAdminNotifierTest < ActiveSupport::TestCase
     assert_empty fake.posted
   end
 
-  should "store only the organisation, and show the name it has when read" do
+  should "show the name the organisation has when read, not one stored with the notice" do
     @user.update_notification_preference(:sole_admin, in_app: true, slack: false)
-    ActsAsTenant.with_tenant(@tenant) { SoleAdminNotifier.with(tenant_id: @tenant.id).deliver(@user) }
+    ActsAsTenant.with_tenant(@tenant) do
+      SoleAdminNotifier.with(tenant_id: @tenant.id, tenant_name: @tenant.name).deliver(@user)
+    end
     @tenant.update!(name: "Acme Labs")
 
-    notification = Noticed::Notification.where(recipient: @user).sole
-    assert_equal({ tenant_id: @tenant.id }, notification.event.params)
-    assert_equal "You're the only admin of Acme Labs", notification.inbox_title
+    assert_equal "You're the only admin of Acme Labs", Noticed::Notification.where(recipient: @user).sole.inbox_title
   end
 
   should "name no organisation once it is gone" do

@@ -288,7 +288,7 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_equal "You're the only admin of Acme", notification.inbox_title
       assert_equal "While you're away, no one else can manage its members or settings. Make another member an admin.",
                    notification.inbox_body
-      assert_equal %i[tenant_id], sole_admin_events.sole.params.keys
+      assert_equal %i[tenant_id tenant_name], sole_admin_events.sole.params.keys.sort
     end
 
     should "tell no one when the check's transaction rolls back" do
