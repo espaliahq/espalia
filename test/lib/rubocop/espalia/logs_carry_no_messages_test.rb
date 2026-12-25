@@ -813,6 +813,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "flag a message written into a block parameter through a field or a bang call" do
+      [ %(def run(jobs, e)\n  jobs.each do |job|\n    job[:meta].update(error: e.message)\n    Rails.logger.info("meta=\#{job[:meta]}")\n  end\nend\n),
+        %(def run(e)\n  rows = [{}]\n  rows.each { |row| row.with_defaults!(note: e.message); Rails.logger.info(row) }\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

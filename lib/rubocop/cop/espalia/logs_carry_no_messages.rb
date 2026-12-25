@@ -518,7 +518,7 @@ module RuboCop
         def appended(node, events)
           return if node.parent&.mlhs_type? || (node.parent&.resbody_type? && node.parent.children[1].equal?(node))
 
-          root = root_of(node.receiver)
+          root = start = root_of(node.receiver)
           through_element = element_source(root) || picked?(node.receiver)
           own = through_element && variable(root)
           seen = Set.new
@@ -530,11 +530,13 @@ module RuboCop
           return unless (key || own) && (APPENDS.include?(name) || STORES.include?(name) || mutates?(node))
 
           carried = carried_at(node)
-          param_written(node, own, carried, events) if own && element_edit?(node)
+          param = element_source(start)
+          via_field = param && !node.receiver.equal?(start)
+          param_written(node, own, carried, events) if own && (element_edit?(node) || (param && (mutates?(node) || via_field)))
           return unless key
 
           return mapped(node, key, events) if IN_PLACE_MAPS.include?(name) && remaps_to_messages?(node, carried)
-          return if through_element && !element_edit?(node) && !followed?(node, key, carried)
+          return if through_element && !element_edit?(node) && !via_field && !followed?(node, key, carried)
           return through_field(node, key, carried, events, root) unless root.equal?(node.receiver)
 
           fields = carried[[ :fields, *key ]]
