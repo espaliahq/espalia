@@ -76,6 +76,24 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
     end
   end
 
+  context "back at work after two times away" do
+    setup do
+      call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2025-09-30" })
+      call(Operations::OrgGraph::RecordReturn, { person_id: @ada.id, effective_on: "2025-12-01" })
+      call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-04-30" })
+      call(Operations::OrgGraph::RecordReturn, { person_id: @ada.id, effective_on: "2026-06-01" })
+    end
+
+    should "refuse a start in the earlier time away" do
+      assert_refused "They were away from 2025-09-30 to 2025-12-01, so their start date can't fall in that time", "2025-10-15"
+    end
+
+    should "correct a start between the two times away" do
+      assert correct("2025-12-01")[:changed]
+      assert correct("2026-02-01")[:changed]
+    end
+  end
+
   context "once a corrected return stands" do
     setup do
       call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-04-30" })

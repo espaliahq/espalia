@@ -285,9 +285,11 @@ class OrgGraph::CommandHandler
     end
   end
 
-  # Corrects the start date of someone whose status Espalia holds. Once a
-  # corrected return stands, the aggregate refuses a start History would move
-  # off it.
+  # Corrects the start date of someone whose status Espalia holds. A start
+  # never falls in a time away, and never passes the leaving they are away on
+  # or last came back from: the day they came back is the return's to move.
+  # Once a corrected return stands, the aggregate also refuses a start History
+  # would move off it.
   #
   # @param person_id [String]
   # @param started_on [Date]
@@ -305,6 +307,9 @@ class OrgGraph::CommandHandler
       raise "A start date can't be after today, #{today.iso8601}, for someone who has started" if started_on > today && !person.pending?
       if (left_on = latest_start(person)) && started_on > left_on
         raise "They left on #{left_on.iso8601}, so their start date can't be after it#{"; to move the day they came back, correct the return" if person.since_return?}"
+      end
+      if (left, back = person.times_away.find { |left, back| started_on > left && started_on < back })
+        raise "They were away from #{left.iso8601} to #{back.iso8601}, so their start date can't fall in that time"
       end
 
       before = person.started_on

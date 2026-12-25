@@ -662,6 +662,9 @@ class OrgGraph::PersonAggregate
   # @return [Date, nil] the leaving their latest standing return followed, which a correction can't go before
   def return_followed = @returns.last&.last&.then { it.to_date }
 
+  # @return [Array<Array(Date, Date)>] each standing return's time away, as [leaving, return], oldest first
+  def times_away = @returns.filter_map { |on, left| [ left.to_date, on.to_date ] if left }
+
   # @return [Date, nil] the date of their latest leaving or return
   def status_changed_on = @last_status_change&.last&.first&.then { it.to_date }
 
