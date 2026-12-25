@@ -82,7 +82,7 @@ module RuboCop
         BRANCHES = %i[if case case_match when in_pattern rescue resbody ensure and or while until while_post until_post
                       for block numblock itblock].freeze
         # A write in the first part of these runs before any other part.
-        HEADED = %i[if case case_match and or while until].freeze
+        HEADED = %i[if case case_match and or while until for].freeze
         LOOPS = %i[while until while_post until_post for].freeze
         # Blocks that run once. Any other block may be a loop.
         ONCE = %i[task namespace with_tenant transaction tap then yield_self synchronize with_lock instance_eval
@@ -287,8 +287,7 @@ module RuboCop
 
         def add(carried, event)
           key = event[:key]
-          named = (:exception if exception_named?(key))
-          carried[key] = join(carried[key] || named, event[:kind] || named)
+          carried[key] = join(carried[key], event[:kind])
           fields = [ :fields, *key ]
           added = event[:fields] || :unknown
           carried[fields] = carried.key?(fields) ? merged(carried[fields], added) : added
@@ -309,12 +308,18 @@ module RuboCop
         end
 
         def always?(node, around)
-          path = node.each_ancestor.take_while { !around.include?(it.object_id) }
-          return false if path.any? { BRANCHES.include?(it.type) }
+          chain = [ node, *node.each_ancestor.take_while { !around.include?(it.object_id) } ]
+          meet = chain.last.parent
+          chain.push(meet) if meet
+          chain.each_cons(2).all? { |child, parent| !BRANCHES.include?(parent.type) || runs_first?(parent, child) }
+        end
 
-          side = path.last || node
-          meet = side.parent
-          !BRANCHES.include?(meet&.type) || (HEADED.include?(meet.type) && meet.children.first.equal?(side))
+        # Whether code in this part of a branch always runs before what
+        # follows it: the head of an `if`, a loop or a `for` target, or an
+        # `ensure` clause.
+        def runs_first?(parent, child)
+          (HEADED.include?(parent.type) && parent.children.first.equal?(child)) ||
+            (parent.ensure_type? && parent.children.last.equal?(child))
         end
 
         def loop_around(node, around)
@@ -404,7 +409,7 @@ module RuboCop
           return kind(value, carried) unless values
           return (values[index, extra + 1] || []).map { kind(it, carried) }.reduce(:none) { join(_1, _2) } if index == splat
 
-          part = values[splat && index > splat ? index + extra : index]
+          part = values[splat && index > splat ? index + [ extra, -1 ].max : index]
           part && kind(part, carried)
         end
 
@@ -476,10 +481,19 @@ module RuboCop
           use = var.parent
           if use&.call_type? && use.receiver.equal?(var)
             return if STORES.include?(use.method_name) || SHAPE.include?(use.method_name)
-            return if field_read?(use) && !(use.parent&.type?(:or_asgn, :and_asgn, :op_asgn) &&
-                                             use.parent.children.first.equal?(use))
+            return if field_read?(use) && read_in_place?(use)
           end
           events << { key:, at: var.source_range.begin_pos, kind: nil, node: var, adds: true }
+        end
+
+        # A field read whose value is only written, or read further, so no
+        # second name for it can change it.
+        def read_in_place?(read)
+          use = read.parent
+          return true if use.nil? || use.dstr_type? || (use.begin_type? && use.parent&.dstr_type?)
+          return true if use.call_type? && (use.receiver.equal?(read) || log_call?(use) || console_call?(use))
+
+          false
         end
 
         def hash_keys
@@ -513,7 +527,9 @@ module RuboCop
           return :text if revealing?(value, carried)
           return :exception if values_of(value).any? { held(it, carried) == :exception }
 
-          :none if holds == :none || safe?(value) || literal_of_safe_values?(value, carried)
+          return :none if value.call_type? && SHAPE.include?(value.method_name)
+
+          :none if holds == :none || safe?(value, carried) || literal_of_safe_values?(value, carried)
         end
 
         def literal_of_safe_values?(value, carried)
@@ -531,7 +547,14 @@ module RuboCop
 
         # A string with nothing revealing in it, or what ErrorReportLog writes
         # under the logging flag.
-        def safe?(value) = value.type?(:str, :dstr, :sym) || SAFE_LOGS.any? { error_report_log?(value, it) }
+        def safe?(value, carried = {})
+          value.type?(:str, :sym) || SAFE_LOGS.any? { error_report_log?(value, it) } ||
+            (value.dstr_type? && value.children.all? { it.str_type? || safe_part?(it, carried) })
+        end
+
+        def safe_part?(part, carried)
+          part.begin_type? && part.children.all? { kind(it, carried) == :none }
+        end
 
         def error_report_log?(call, name)
           call.send_type? && call.method?(name) && call.receiver&.const_type? && call.receiver.short_name == :ErrorReportLog

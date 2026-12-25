@@ -483,6 +483,36 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "keep the name rule to a bare read when a branch or a second use clears nothing" do
+      [ %(def run\n  error = response.fetch(:error) if failed\n  Rails.logger.warn("code=\#{error['code']}")\nend\n),
+        %(def run\n  error = { code: "x" }\n  notify(error)\n  Rails.logger.warn(error[:code])\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "flag a name like an exception holding a string that interpolates a value the cop cannot read" do
+      source = %(def report(failure)\n  error = "Sync failed: \#{failure}"\n  Rails.logger.warn(error)\nend\n)
+      assert_equal 1, offenses_for(source).size
+      assert_empty offenses_for(%(def report(failure)\n  error = "Sync failed: \#{failure.class}"\n  Rails.logger.warn(error)\nend\n))
+    end
+
+    should "flag a field changed through a second name for it" do
+      source = %(def run\n  ctx = { notes: [], error: e.message }\n  notes = ctx[:notes]\n  notes << e.message\n  Rails.logger.info(ctx[:notes])\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "map a splat with too few values as Ruby does" do
+      assert_equal 1, offenses_for(%(def run\n  a, *rest, code, msg = id, e.message\n  warn code\nend\n)).size
+      assert_empty offenses_for(%(def run\n  a, *rest, code, msg = id, e.message\n  warn msg\nend\n))
+    end
+
+    should "accept a write in a for target or an ensure clause that replaces a message" do
+      [ %(def run\n  msg = e.message\n  report(msg)\n  for msg in names\n    puts msg\n  end\nend\n),
+        %(def run\n  begin\n    msg = e.message\n    work\n  ensure\n    msg = "done"\n  end\n  Rails.logger.info(msg)\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
