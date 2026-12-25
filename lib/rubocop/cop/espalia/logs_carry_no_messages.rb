@@ -571,7 +571,7 @@ module RuboCop
         end
 
         # `first` or `min_by` given a count returns a new array, not an element.
-        def one_element?(call) = ELEMENTS.include?(call.method_name) && call.arguments.empty?
+        def one_element?(call) = ELEMENTS.include?(call.method_name) && call.arguments.all?(&:block_pass_type?)
 
         # Whether a value is one element picked out of a collection, by
         # position or by search.

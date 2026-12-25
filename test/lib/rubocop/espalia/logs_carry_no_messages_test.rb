@@ -832,6 +832,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "flag a message written into an element found by a block-pass search" do
+      source = %(def run(rows, e)\n  rows.find(&:open?)[:error] = e.message\n  Rails.logger.warn(rows)\nend\n)
+      assert_equal 1, offenses_for(source).size
+      assert_empty offenses_for(%(def run(rows, e)\n  rows.first(2)[0] = e.message\n  Rails.logger.warn(rows.size)\nend\n))
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
