@@ -450,6 +450,15 @@ class TenantTest < ActiveSupport::TestCase
       assert_equal Date.new(2026, 11, 16), tenant.today
       assert_equal Time.utc(2026, 11, 16).end_of_day, tenant.end_of_day_then(Date.new(2026, 11, 16))
     end
+
+    should "name the zone it worked in at an instant, before and after a change of zone" do
+      tenant = travel_to(Time.utc(2026, 11, 1)) { create(:tenant, time_zone: "UTC") }
+      travel_to(Time.utc(2026, 11, 20, 3)) { tenant.update!(time_zone: "Asia/Tokyo") }
+
+      assert_equal "UTC", tenant.reload.zone_then(Time.utc(2026, 11, 19, 15, 5))
+      assert_equal "Asia/Tokyo", tenant.zone_then(Time.utc(2026, 11, 20, 3))
+      assert_equal "Asia/Tokyo", tenant.zone_then(Time.utc(2026, 11, 21))
+    end
   end
 
   context "#hris_first_sync?" do

@@ -289,6 +289,19 @@ class Tenant < ApplicationRecord
     day
   end
 
+  # The zone the tenant worked in at an instant, so a clock time beside a
+  # day_then label reads in the zone that named the day.
+  #
+  # @param at [Time]
+  # @return [String]
+  def zone_then(at)
+    first, *later = setting_history.fetch("time_zone", [])
+    later.reduce(known_zone(first&.value || time_zone)) do |zone, row|
+      break zone if row.changed_at > at
+      known_zone(row.value)
+    end
+  end
+
   # Drops the setting history read before, so the next read sees changes made since.
   #
   # @return [Tenant]

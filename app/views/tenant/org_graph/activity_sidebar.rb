@@ -252,7 +252,7 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
 
   def day(date) = date.year == tenant.today.year ? date.strftime("%-d %b") : date.strftime("%-d %b %Y")
 
-  def clock(at) = at.in_time_zone(tenant.working_zone).strftime("%H:%M")
+  def clock(at) = at.in_time_zone(tenant.zone_then(at)).strftime("%H:%M")
 
   def tenant = @tenant ||= Tenant.current!
 end
