@@ -785,10 +785,8 @@ module RuboCop
         # `seen.merge!(e.message => 1)`.
         def keys_carry?(hash)
           name = hash.children.first
-          scope = scope_of(hash)
-          return false unless scope
-
-          scope.each_node(:send, :csend, :lvasgn).any? do |node|
+          (scope_of(hash) || processed_source.ast).each_node(:send, :csend, :lvasgn).any? do |node|
+            next false unless scope_of(node).equal?(scope_of(hash))
             next false unless node.source_range.begin_pos < hash.source_range.begin_pos
 
             hash_keys_of(node, name).any? { revealing?(it, carried_at(it)) }

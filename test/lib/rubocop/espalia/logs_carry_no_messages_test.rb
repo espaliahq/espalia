@@ -838,6 +838,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(%(def run(rows, e)\n  rows.first(2)[0] = e.message\n  Rails.logger.warn(rows.size)\nend\n))
     end
 
+    should "flag a message key of a hash built outside any method" do
+      source = %(e = StandardError.new("private")\nseen = {}\nseen.merge!(e.message => 1)\nseen.each { |key, _| warn key }\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
