@@ -779,6 +779,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "accept the ids of a collection after a message is stored into a field of each element" do
+      source = %(def run(rows)\n  work\nrescue => e\n  rows.each { |row| row[:last_error] = e.message }\n  Rails.logger.info("failed ids=\#{rows.map(&:id).join(',')}")\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("rows.map(&:id).join(',')", "rows")).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

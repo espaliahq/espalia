@@ -619,8 +619,11 @@ module RuboCop
         # `ctx[:notes] << x`. Two fields may share one object, so every
         # field of a literal hash becomes unknown.
         def through_field(node, key, carried, events)
-          events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
-                      adds: true }
+          event = { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:, adds: true }
+          if (node.method?(:[]=) || node.method?(:store)) && node.first_argument&.type?(:sym, :str)
+            event.merge!(inner: true, kind: carried_by(node.arguments.drop(1), carried, nil), field: field_name(node))
+          end
+          events << event
         end
 
         # A write into a block parameter also reaches the parameter itself,
