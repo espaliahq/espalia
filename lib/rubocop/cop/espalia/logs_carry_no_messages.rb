@@ -462,7 +462,8 @@ module RuboCop
 
           root = root_of(node.receiver)
           through_element = element_source(root)
-          while (source = element_source(root))
+          seen = Set.new
+          while (source = element_source(root)) && seen.add?(source.object_id)
             root = root_of(source)
           end
           key = variable(root)
@@ -506,10 +507,17 @@ module RuboCop
           return unless var&.lvar_type?
 
           name = var.children.first
-          block = var.each_ancestor(*BLOCKS).find { params(it).include?(name) }
+          block = var.each_ancestor(*BLOCKS).find { params(it).include?(name) && inside_body?(var, it) }
           return unless block && params(block).first == name && ITERATES.include?(block.send_node.method_name)
 
           block.send_node.receiver
+        end
+
+        # Whether a node sits in a block's body, where its parameters are
+        # in scope, rather than in the call the block is given to.
+        def inside_body?(node, block)
+          child = [ node, *node.each_ancestor ].find { it.parent.equal?(block) }
+          child.equal?(block.body)
         end
 
         # `map!` through `&:message`, or with a block that writes a message,

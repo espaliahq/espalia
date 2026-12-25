@@ -626,6 +626,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "finish on a block whose parameter shadows the collection it iterates" do
+      [ %(def run(list)\n  list.each { |list| list << list.size }\nend\n),
+        %(def run(groups)\n  groups.each { it.each { it << 1 } }\nend\n),
+        %(def run(list, e)\n  list.each { |list| list << e.message }\n  puts list.join\nend\n) ].each do |source|
+        Timeout.timeout(5) { offenses_for(source) }
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
