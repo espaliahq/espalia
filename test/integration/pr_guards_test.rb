@@ -140,6 +140,16 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_includes jobs.dig("do-not-merge", "steps").first["run"], %q(--jq '.title + "\n" + (.body // "")')
     end
 
+    should "ignore the phrase inside a bot's summary of the PR" do
+      text = "Guard\nReady.\n<!-- This is an auto-generated comment: release notes by coderabbit.ai -->\n" \
+             "A PR saying DO NOT MERGE now fails.\n<!-- end of auto-generated comment: release notes by coderabbit.ai -->\n" \
+             "<!-- codesmith:footer -->\ndo not merge\n<!-- /codesmith:footer -->\n"
+      log, status = do_not_merge(text)
+
+      assert status.success?, log
+      assert_not do_not_merge("#{text}DO NOT MERGE\n").last.success?, "the author's own words after the summary still count"
+    end
+
     should "pass a PR whose body doesn't" do
       log, status = do_not_merge("Ready to merge.")
 
