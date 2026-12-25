@@ -409,6 +409,118 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     end
   end
 
+  context "a hold that stands while a release from before confirmations saves another account" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        10.times { |i| create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-#{i}", status: "active") }
+      end
+      next_sync
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      @tenant.update_columns(hris_credentials: { "service_user_id" => "svc-2", "api_token" => "another-token" })
+      @confirmation, = ActsAsTenant.with_tenant(@tenant) { HrisLeavingsConfirmation.confirm!(held_issue, user_id: create(:user).id) }
+      next_sync
+    end
+
+    should "let through, under the account confirmed, only the people its own lists show leaving" do
+      assert_equal %w[syn-4 syn-5 syn-6 syn-7 syn-8 syn-9], absent(%w[syn-0 syn-1 syn-2 syn-3]).sort
+      assert_equal 1, @confirmation.reload.attempts.size
+    end
+
+    should "let nobody leave, and void it, once that account's lists show anyone else leaving" do
+      assert_empty absent(%w[syn-0 syn-1 syn-2])
+      assert @confirmation.reload.voided?
+    end
+  end
+
+  should "take nothing and void nothing in a run that began under an account since replaced" do
+    ActsAsTenant.with_tenant(@tenant) do
+      10.times { |i| create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-#{i}", status: "active") }
+    end
+    stale = AbsenceOnlyAdapter.new(@tenant)
+    @tenant.update_hris!(api_token: "another-token")
+    next_sync
+    absent(%w[syn-0 syn-1 syn-2 syn-3])
+    confirmation, = ActsAsTenant.with_tenant(@tenant) { HrisLeavingsConfirmation.confirm!(held_issue, user_id: create(:user).id) }
+
+    @adapter = stale
+    assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3])
+
+    assert confirmation.reload.pending?
+    assert_empty confirmation.attempts
+  end
+
+  context "a run under the brake that the stored settings still drive" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        10.times { |i| create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-#{i}", status: "active") }
+      end
+      next_sync
+    end
+
+    should "clear nothing at its end while no hold stands" do
+      assert_equal %w[syn-9], absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6 syn-7 syn-8])
+      assert_equal [], @adapter.instance_variable_get(:@leavings_to_write).last
+      settle
+
+      assert_nil ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.leavings_held }
+    end
+
+    should "clear the hold it weighed at its end" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      hold = held_issue
+      next_sync
+      assert_equal %w[syn-9], absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6 syn-7 syn-8])
+      assert_equal [ [ hold.id, hold.updated_at ] ], @adapter.instance_variable_get(:@leavings_to_write).last
+      settle
+
+      assert_nil ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.leavings_held }
+    end
+  end
+
+  should "write nothing to the hold or a confirmation, whatever its response, in a run the stored settings no longer drive" do
+    outcomes = {
+      "confirmed" => -> { absent(%w[syn-0 syn-1 syn-2 syn-3]) && settle },
+      "under the brake" => -> { absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6 syn-7 syn-8]) && settle },
+      "empty with people employed" => -> { absent([]) },
+      "empty with nobody employed" => lambda {
+        ActsAsTenant.with_tenant(@tenant) { Person.update_all(status: "inactive") }
+        absent([])
+      },
+      "stopped, as its HRIS no longer holds employment status" => -> { @adapter.stub(:writes_leavings?, false) { absent(%w[syn-0]) } },
+      "an unwritable Org Graph" => lambda {
+        @adapter.stub(:org_graph_writable?, false) { absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6 syn-7 syn-8]) && absent(%w[syn-0]) }
+      }
+    }
+    changes = { "another account" => -> { @tenant.update_hris!(api_token: "another-token") },
+                "the sync turned off and on" => lambda {
+                  @tenant.update_hris!(settings: { sync_enabled: false })
+                  @tenant.update_hris!(settings: { sync_enabled: true })
+                } }
+
+    changes.each do |change, make|
+      outcomes.each do |outcome, run|
+        @tenant = create(:tenant, :with_hibob_config)
+        ActsAsTenant.with_tenant(@tenant) do
+          10.times { |i| create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-#{i}", status: "active") }
+        end
+        stale = AbsenceOnlyAdapter.new(@tenant)
+        make.call
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        hold = held_issue
+        confirmation, = ActsAsTenant.with_tenant(@tenant) { HrisLeavingsConfirmation.confirm!(hold, user_id: create(:user).id) }
+
+        @adapter = stale
+        @result = { errors: [] }
+        run.call
+
+        assert_equal [ hold.id, hold.updated_at ], [ held_issue.id, held_issue.updated_at ], "#{change}, #{outcome}: the hold changed"
+        assert confirmation.reload.pending?, "#{change}, #{outcome}: the confirmation was settled"
+        assert_empty confirmation.attempts, "#{change}, #{outcome}: the confirmation was attempted"
+      end
+    end
+  end
+
   context "a confirmed hold" do
     setup do
       ActsAsTenant.with_tenant(@tenant) do
@@ -418,6 +530,15 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       absent(%w[syn-0 syn-1 syn-2 syn-3])
       @confirmation = confirm_hold
       next_sync
+    end
+
+    should "let nobody leave, and void it, once a release from before confirmations saved another account" do
+      @tenant.update_columns(hris_credentials: { "service_user_id" => "svc-2", "api_token" => "another-token" })
+      next_sync
+
+      assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3])
+      assert_equal [ "voided", 0 ], [ @confirmation.reload.outcome, @confirmation.attempts.size ]
+      assert held_issue, "the run holds them again, for the account it read"
     end
 
     should "let the same people leave, recording the attempt, and settle it applied with the run's counts" do

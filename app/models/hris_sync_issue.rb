@@ -647,10 +647,11 @@ class HrisSyncIssue < ApplicationRecord
     end
   end
 
-  # Whether an admin has confirmed this hold and no sync has settled it yet.
+  # Whether an admin has confirmed this hold and no sync has settled it yet,
+  # by the test the HRIS page reads ({HrisLeavingsConfirmation#stands_for?}).
   #
   # @return [Boolean]
-  def confirmation_pending? = HrisLeavingsConfirmation.pending.exists?(tenant_id:, hold_id: id)
+  def confirmation_pending? = HrisLeavingsConfirmation.pending.find_by(tenant_id:)&.stands_for?(self) || false
 
   # Confirming starts a sync, which a refused sync would turn away.
   #
