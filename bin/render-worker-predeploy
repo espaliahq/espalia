@@ -14,7 +14,7 @@ log() { echo "[worker predeploy $(date -u +%H:%M:%S)] $*"; }
 
 started=$SECONDS
 while true; do
-  if output=$(bundle exec bin/rails db:abort_if_pending_migrations 2>&1); then
+  if output=$(bundle exec bin/rails deploy:abort_if_pending_migrations 2>&1); then
     log "no migrations pending after $((SECONDS - started))s"
     exit 0
   fi
