@@ -9,8 +9,9 @@ require "test_helper"
 # Two seeds open with a return and with a start dated in the absence, so their
 # walks reach a fourth command. An HRIS resends the start it last sent, as
 # every sync does, and either source can send a start a month after the latest
-# return. About 27,600 steps in five seconds;
-# ORG_GRAPH_SEQUENCE_LENGTH=4 walks about 560,000 in two minutes.
+# return. Espalia's correction of the start of someone who has never left is
+# held to the facts recorded under it, as a corrected return is. About 55,900
+# steps in fifteen seconds; ORG_GRAPH_SEQUENCE_LENGTH=4 walks many more.
 class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
   Events = OrgGraph::Events
   History = OrgGraph::Projections::History
@@ -20,7 +21,7 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
   SEEDS = [ [ "employed", nil, nil ], [ "left", DATES[1], nil ], [ "left", nil, nil ],
             [ "left", DATES[1], [ :return, DATES[3] ] ], [ "left", DATES[1], [ :start, DATES[1] ] ] ].freeze
   UNIT_ID = "0193a4c2-0000-7000-8000-000000000002"
-  COMMANDS = (DATES.flat_map { |on| %i[leave return start fact membership].map { [ it, on ] } } +
+  COMMANDS = (DATES.flat_map { |on| %i[leave return start correct_start fact membership].map { [ it, on ] } } +
               [ [ :resend, nil ], [ :start_after_return, "hibob" ], [ :start_after_return, "espalia" ] ]).freeze
   FACTS = %i[fact membership].freeze
   START_CHANGES = %i[start resend start_after_return].freeze
@@ -30,6 +31,7 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
     when :leave then person.mark_leaving(provider: "espalia", effective_on: on)
     when :return then person.return_to_work(provider: "espalia", effective_on: on)
     when :start then person.change_start_date(on, provider: "espalia", today: "2027-01-01")
+    when :correct_start then person.correct_start(on, today: "2027-01-01")
     when :fact then person.change_title("Title #{on}", provider: "espalia", effective_on: on)
     when :membership then person.set_membership(UNIT_ID, provider: "espalia", effective_on: on, allocation: 1.0)
     when :resend then person.change_start_date(sent_start(person), provider: "hibob", today: "2027-01-01")
@@ -71,10 +73,12 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
     return if depth == LENGTH
 
     under_return = last_status_change(person).is_a?(Events::PersonReturned)
+    correctable = person.start_correctable?
     before = fold(person)
     dump = Marshal.dump(person)
     COMMANDS.each do |step|
-      next if FACTS.include?(step.first) && !under_return
+      next if FACTS.include?(step.first) && !under_return && !correctable
+      next if step.first == :correct_start && !correctable
 
       after = copy(person, dump)
       replacing = step.first == :return && under_return
@@ -88,16 +92,18 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
 
       corrected = replacing && after.unpublished_events.to_a[count].is_a?(Events::PersonReturned)
       now_settled = corrected || (settled && (FACTS + START_CHANGES).include?(step.first))
-      checked = corrected || (settled && START_CHANGES.include?(step.first))
+      checked = corrected || step.first == :correct_start || (settled && START_CHANGES.include?(step.first))
       yield after, sequence + [ step ], before, (count if checked), now_settled
       walk(after, sequence + [ step ], now_settled, depth + 1, &)
     end
   end
 
-  # A fact recorded since the first of a run of returns, where the run's latest return is replaced.
-  def facts_under_return(events)
+  # A fact recorded since the first of a run of returns, where the run's latest
+  # return is replaced, or since the record of someone who has never left.
+  def facts_in_spell(events)
     leaving = events.rindex { it.is_a?(Events::PersonLeft) || it.is_a?(Events::PersonRecorded) }
     first_return = events.each_index.find { |i| i > leaving && events[i].is_a?(Events::PersonReturned) }
+    first_return ||= leaving if events[leaving].is_a?(Events::PersonRecorded)
     return [] unless first_return
 
     events.drop(first_return).select { [ Events::TitleChanged, Events::MembershipSet ].include?(it.class) }.map { it.data[:effective_on] }
@@ -125,13 +131,13 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
         end
         next unless checked_at
 
-        facts_under_return(events.take(checked_at)).each do |on|
+        facts_in_spell(events.take(checked_at)).each do |on|
           breaks[:fact_left_out_of_employment] << sequence if status_on(before, on) == "employed" && status_on(points, on) != "employed"
         end
       end
     end
 
-    assert_operator walked, :>, 20_000
+    assert_operator walked, :>, 50_000
     assert_empty breaks.transform_values { it.min_by(&:size) }
   end
 end

@@ -54,7 +54,7 @@ class OrgGraph::PersonAggregate
     @withdrawn_from = nil
     @started_on = nil
     @status_events = []
-    @facts_under_return = []
+    @facts_in_spell = []
     @return_id = nil
     @left_on = nil
     @left_on_before = nil
@@ -673,6 +673,24 @@ class OrgGraph::PersonAggregate
   # @return [Date, nil] the date of their latest leaving or return
   def status_changed_on = @last_status_change&.last&.first&.then { it.to_date }
 
+  # Espalia's correction of a start History reads ({#start_correctable?}). A
+  # later start can't leave a fact recorded under the current one outside
+  # employment, as a corrected return can't. A hire yet to start is not
+  # checked: facts before their start are what a pending hire is.
+  #
+  # @param started_on [Date, String]
+  # @param today [Date, String]
+  # @raise [RuntimeError] naming the earliest fact the start would leave out
+  def correct_start(started_on, today:)
+    start = OrgGraph::Events::StartDateChanged.new(data: provenance(OrgGraph::StructureAggregate::ESPALIA, started_on).merge(
+      started_on: normalize_date(started_on, :started_on)
+    ))
+    on, fact = fact_stranded_by(start) unless pending?
+    raise "Can't change the start date to #{start.data[:started_on]}: #{fact} on #{on} was recorded under the current start" if fact
+
+    change_start_date(started_on, provider: OrgGraph::StructureAggregate::ESPALIA, today:)
+  end
+
   # Supplies or corrects the start date of someone already recorded. Blank or
   # unchanged writes nothing, nor does a start after `today` for someone
   # employed or reported employed: a hire yet to start may have one, but not
@@ -869,7 +887,7 @@ class OrgGraph::PersonAggregate
 
   def stranded_fact(after)
     before = OrgGraph::Projections::History.employment_status(@status_events)
-    @facts_under_return.select { |on, _| employed_on?(before, on) && !employed_on?(after, on) }.min_by(&:first)&.first(2)
+    @facts_in_spell.select { |on, _| employed_on?(before, on) && !employed_on?(after, on) }.min_by(&:first)&.first(2)
   end
 
   # A provider's start writes nothing, since every sync sends it again. One
@@ -1096,7 +1114,7 @@ class OrgGraph::PersonAggregate
         @returns << [ event.data[:effective_on], @left_on ]
         @withdrawn_from = nil
         @return_id = event.event_id
-        @facts_under_return = [] unless replaces_return
+        @facts_in_spell = [] unless replaces_return
       end
       @leaving_ends.clear if event_class == OrgGraph::Events::PersonReturned
     end
@@ -1105,7 +1123,7 @@ class OrgGraph::PersonAggregate
   FACT_CHANGES.each do |event_class|
     on event_class do |event|
       hold_facts(event.data, event.data.keys & FACT_KEYS)
-      note_fact_under_return(event)
+      note_fact_in_spell(event)
     end
   end
 
@@ -1123,28 +1141,29 @@ class OrgGraph::PersonAggregate
       held = @memberships[event.data[:unit_id]]
       moved = moved_period(event)
       @membership_fold.apply(event)
-      note_fact_under_return(event)
+      note_fact_in_spell(event)
       note_cap(event, moved)
       note_leaving_end(event, held)
     end
   end
 
+  # The facts recorded under the start or return a correction could move.
   # Only what someone recorded counts, as History keeps it: a move of an end
   # is the system's and carries the end it moved to its new day, and a change
   # back on the same day withdraws the change.
-  def note_fact_under_return(event)
-    return unless since_return?
+  def note_fact_in_spell(event)
+    return unless since_return? || start_correctable?
     return follow_moved_end(event) if event.is_a?(OrgGraph::Events::MembershipEndMoved)
 
     on = event.data[:effective_on]
-    withdrawn = @facts_under_return.index { |day, _, id| id == event.data[:changed_back_id] && day == on }
-    return @facts_under_return.delete_at(withdrawn) if withdrawn
+    withdrawn = @facts_in_spell.index { |day, _, id| id == event.data[:changed_back_id] && day == on }
+    return @facts_in_spell.delete_at(withdrawn) if withdrawn
 
-    @facts_under_return << [ on, FACT_NOUNS.fetch(event.class), event.event_id, event.data[:unit_id] ]
+    @facts_in_spell << [ on, FACT_NOUNS.fetch(event.class), event.event_id, event.data[:unit_id] ]
   end
 
   def follow_moved_end(event)
-    moved = @facts_under_return.find do |day, noun, _, unit_id|
+    moved = @facts_in_spell.find do |day, noun, _, unit_id|
       noun == FACT_NOUNS[OrgGraph::Events::MembershipEnded] && unit_id == event.data[:unit_id] && day.to_s == event.data[:was_on].to_s
     end
     moved[0] = event.data[:effective_on] if moved

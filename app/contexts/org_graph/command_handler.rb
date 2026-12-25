@@ -322,7 +322,7 @@ class OrgGraph::CommandHandler
       raise "A start date can't be after today, #{today.iso8601}, for someone who has started" if started_on > today && !person.pending?
 
       before = person.started_on
-      person.change_start_date(started_on, provider: ESPALIA, today:)
+      person.correct_start(started_on, today:)
       Marked.new(on: person.started_on, changed: person.started_on != before)
     end
   end
