@@ -564,7 +564,10 @@ module RuboCop
         # a[:k]`, whose value the call itself does not hold.
         def field_written(target, carries, events)
           key = variable(target.receiver)
-          events << { key:, at: target.source_range.begin_pos, kind: carries, node: target, adds: true } if key
+          return unless key
+
+          events << { key:, at: target.source_range.begin_pos, kind: carries, node: target, adds: true,
+                      inner: !hash_followed?(target, key) }
         end
 
         def carried_by(values, carried, key) = values.map { kind(it, carried) }.reduce(carried[key]) { join(_1, _2) }

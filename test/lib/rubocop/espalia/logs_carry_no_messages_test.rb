@@ -687,6 +687,15 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(field).size
     end
 
+    should "accept a record's id after a message is spread or rescued into one of its attributes" do
+      [ %(def run(record, e)\n  record.last_error, status = e.message, :failed\n  Rails.logger.warn("sync failed run=\#{record.id} \#{status}")\nend\n),
+        %(def run(record)\n  work\nrescue => record.error\n  Rails.logger.warn("sync failed run=\#{record.id}")\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+      hash = %(def run(e)\n  ctx = {}\n  ctx[:error], status = e.message, :failed\n  Rails.logger.warn(ctx[:error])\nend\n)
+      assert_equal 1, offenses_for(hash).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
