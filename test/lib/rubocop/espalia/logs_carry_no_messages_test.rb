@@ -438,6 +438,51 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag a message a splat takes in a multiple assignment" do
+      [ %(def run\n  a, *rest = id, code, e.message\n  warn rest\nend\n),
+        %(def run\n  *rest, last = e.message, code, id\n  warn rest\nend\n),
+        %(def run\n  a, *rest, b = id, e.message, code, more\n  warn rest\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+      assert_empty offenses_for(%(def run\n  a, *rest, b = id, code, e.message\n  warn rest\nend\n))
+    end
+
+    should "flag a message stored into a hash the cop cannot see built" do
+      [ %(def run\n  ctx = build_context\n  ctx[:error] = e.message\n  Rails.logger.info(ctx)\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  other = ctx\n  other[:error] = e.message\n  Rails.logger.info(other)\nend\n),
+        %(def run\n  ctx = build_context\n  ctx.store(:error, e.message)\n  Rails.logger.info(ctx[:error])\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a message written through a field or changed into a local the cop follows" do
+      [ %(def run\n  error = { notes: [] }\n  error[:notes] << e.message\n  Rails.logger.info(error)\nend\n),
+        %(def run\n  ctx = { notes: [] }\n  ctx[:notes] << e.message\n  Rails.logger.info(ctx[:notes])\nend\n),
+        %(def run\n  error = []\n  error.insert(0, e.message)\n  Rails.logger.info(error)\nend\n),
+        %(def run\n  notes = []\n  notes.replace([e.message])\n  Rails.logger.info(notes)\nend\n),
+        %(def run\n  error = "pending"\n  error.replace(result.text)\n  Rails.logger.info(error)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "keep a hash in one method from changing a name in another" do
+      source = %(def a\n  error = { code: 1 }\n  error\nend\n\ndef b(e)\n  error = ErrorReportLog.describe(e)\n  notify(error)\n  Rails.logger.warn(error)\nend\n)
+      assert_empty offenses_for(source)
+    end
+
+    should "count only ErrorReportLog's flag-gated methods as safe" do
+      [ %(def run(e)\n  error = ErrorReportLog.capped(e)\n  Rails.logger.warn(error)\nend\n),
+        %(def run(e)\n  Rails.logger.warn(ErrorReportLog.capped(e))\nend\n),
+        %(def run(e)\n  line = ErrorReportLog.capped(e.message)\n  Rails.logger.warn(line)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+      [ %(def run(e)\n  Rails.logger.warn(ErrorReportLog.capped(ErrorReportLog.describe(e)))\nend\n),
+        %(def run(e)\n  error = ErrorReportLog.message_of(e)\n  Rails.logger.warn(error)\nend\n),
+        %(def run(e)\n  error = ErrorReportLog.location_of(e)\n  Rails.logger.warn(error)\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

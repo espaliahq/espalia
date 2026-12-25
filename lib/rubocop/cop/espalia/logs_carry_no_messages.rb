@@ -64,7 +64,7 @@ module RuboCop
         REVEALING = %i[message full_message detailed_message backtrace inspect].freeze
         # An exception written whole goes through to_s, which returns its message.
         EXCEPTION_NAMES = %i[e ex err error exception].freeze
-        APPENDS = %i[<< push append unshift prepend concat].freeze
+        APPENDS = %i[<< push append unshift prepend concat insert].freeze
         # Writes to a hash's fields, followed only on a hash built as a literal.
         STORES = %i[[]= store merge! update].freeze
         # Calls that hand on a collection's elements, so a block over their
@@ -92,6 +92,8 @@ module RuboCop
         MAPS = %i[map collect filter_map flat_map].freeze
         FORMATS = %i[format sprintf].freeze
         FIELD_READS = %i[[] fetch dig].freeze
+        # What ErrorReportLog writes only when config.x.log_error_messages allows it.
+        SAFE_LOGS = %i[describe message_of text_of location_of].freeze
         ARGUMENTS = %i[arg optarg restarg kwarg kwoptarg kwrestarg blockarg shadowarg].freeze
 
         # @return [void]
@@ -225,6 +227,8 @@ module RuboCop
         def written_through_to_s?(value)
           parent = value.parent
           return parent.parent&.dstr_type? if parent&.begin_type?
+
+          return parent.first_argument.equal?(value) if parent && error_report_log?(parent, :capped)
 
           parent&.call_type? && parent.method?(:to_s) && parent.receiver.equal?(value)
         end
@@ -384,43 +388,69 @@ module RuboCop
           targets, value = *node
           carried = carried_at(node)
           values = value.children if value.array_type? && value.children.none?(&:splat_type?)
-          targets.children.each_with_index do |target, index|
-            target = target.children.first if target.splat_type?
+          slots = targets.children
+          splat = slots.index(&:splat_type?)
+          extra = values && splat ? values.size - slots.size : 0
+          slots.each_with_index do |slot, index|
+            target = slot.splat_type? ? slot.children.first : slot
             next unless target&.type?(:lvasgn, :ivasgn)
 
-            part = values ? values[index] : value
-            events << event(target, part && kind(part, carried))
+            events << event(target, spread_kind(values, value, index, splat, extra, carried))
           end
         end
 
+        # What one target takes: its own value, or every value a `*rest` takes.
+        def spread_kind(values, value, index, splat, extra, carried)
+          return kind(value, carried) unless values
+          return (values[index, extra + 1] || []).map { kind(it, carried) }.reduce(:none) { join(_1, _2) } if index == splat
+
+          part = values[splat && index > splat ? index + extra : index]
+          part && kind(part, carried)
+        end
+
         def appended(node, events)
-          key = variable(node.receiver)
+          root = node.receiver
+          root = root.receiver while root&.call_type? && field_read?(root)
+          key = variable(root)
           return unless key
 
           carried = carried_at(node)
-          return changed(node, key, carried, events) unless APPENDS.include?(node.method_name) ||
-                                                           (STORES.include?(node.method_name) &&
-                                                            carried[[ :fields, *key ]].is_a?(Hash))
+          return through_field(node, key, carried, events) unless root.equal?(node.receiver)
 
-          store = STORES.include?(node.method_name)
-          values = store && node.method?(:[]=) ? node.arguments.drop(1) : node.arguments
-          carries = values.map { kind(it, carried) }.reduce(carried[key]) { |all, one| join(all, one) }
+          fields = carried[[ :fields, *key ]]
+          keyed = node.method?(:[]=) || node.method?(:store)
+          store = STORES.include?(node.method_name) && (keyed || fields.is_a?(Hash))
+          return changed(node, key, carried, events) unless APPENDS.include?(node.method_name) || store
+
+          carries = carried_by(keyed ? node.arguments.drop(1) : node.arguments, carried, key)
           return unless carries || carried.key?(key) || store
 
           event = { key:, at: node.source_range.begin_pos, kind: carries, node: }
-          event[:fields] = stored(node, carried, carried[[ :fields, *key ]]) if store
+          event[:fields] = fields.is_a?(Hash) ? stored(node, carried, fields) : :unknown if store
           events << event
         end
 
-        # A call that changes a literal hash in place, such as `deep_merge!`
-        # or `replace`, given a value that carries a message.
+        def carried_by(values, carried, key) = values.map { kind(it, carried) }.reduce(carried[key]) { join(_1, _2) }
+
+        def mutates?(call) = call.method_name.end_with?("!") || call.method?(:replace)
+
+        # A write into a field of a local, such as `ctx[:notes] << x`.
+        def through_field(node, key, carried, events)
+          name = node.method_name
+          return unless APPENDS.include?(name) || STORES.include?(name) || mutates?(node)
+
+          events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
+                      adds: true }
+        end
+
+        # A call that changes in place a local the cop follows, such as
+        # `deep_merge!` or `replace`. A local it does not follow, such as a
+        # record, stays as it was.
         def changed(node, key, carried, events)
-          return unless hash_keys.include?(key) && (node.method_name.end_with?("!") || node.method?(:replace))
+          return unless mutates?(node) && (carried.key?(key) || hash_keys.include?(scoped(node, key)))
 
-          carries = node.arguments.map { kind(it, carried) }.compact.max_by { CARRIES[it] }
-          return unless %i[exception text].include?(carries)
-
-          events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true }
+          events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
+                      adds: true }
         end
 
         # A literal hash's fields after a write to them.
@@ -441,7 +471,7 @@ module RuboCop
         # mutating call, or a second name, so its fields are no longer known.
         def escaped(var, events)
           key = variable(var)
-          return unless hash_keys.include?(key)
+          return unless hash_keys.include?(scoped(var, key))
 
           use = var.parent
           if use&.call_type? && use.receiver.equal?(var)
@@ -454,8 +484,10 @@ module RuboCop
 
         def hash_keys
           (@hash_keys ||= {})[[ @events.object_id, @events.size ]] ||=
-            @events.filter_map { it[:key] if it[:fields].is_a?(Hash) }.to_set
+            @events.filter_map { scoped(it[:node], it[:key]) if it[:fields].is_a?(Hash) }.to_set
         end
+
+        def scoped(node, key) = [ scope_of(node)&.object_id, key ]
 
         # A block over a collection that holds a message carries it into its
         # first parameter, inside that block only.
@@ -471,6 +503,11 @@ module RuboCop
         end
 
         def kind(value, carried)
+          if error_report_log?(value, :capped)
+            given = value.first_argument && kind(value.first_argument, carried)
+            return given == :exception ? :text : given
+          end
+
           holds = held(value, carried)
           return holds if %i[exception text].include?(holds)
           return :text if revealing?(value, carried)
@@ -492,10 +529,12 @@ module RuboCop
           []
         end
 
-        # A string with nothing revealing in it, or what ErrorReportLog writes.
-        def safe?(value)
-          value.type?(:str, :dstr, :sym) ||
-            (value.send_type? && value.receiver&.const_type? && value.receiver.short_name == :ErrorReportLog)
+        # A string with nothing revealing in it, or what ErrorReportLog writes
+        # under the logging flag.
+        def safe?(value) = value.type?(:str, :dstr, :sym) || SAFE_LOGS.any? { error_report_log?(value, it) }
+
+        def error_report_log?(call, name)
+          call.send_type? && call.method?(name) && call.receiver&.const_type? && call.receiver.short_name == :ErrorReportLog
         end
 
         # What each field of a hash built with literal keys holds.
