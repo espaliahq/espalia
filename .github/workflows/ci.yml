@@ -443,9 +443,24 @@ jobs:
           fi
           gh api --method POST "repos/$REPO/pulls/$PR_NUMBER/reviews" -f event=APPROVE -f commit_id="$HEAD_SHA"
 
+      - name: Leave the PR for a person if main merges through a queue
+        id: queue
+        if: steps.commits.outputs.trusted == 'true'
+        run: |
+          # This job's GITHUB_TOKEN events may start no merge_group run, which would strand the PR in the queue.
+          if ! rules=$(gh api "repos/$REPO/rules/branches/main" --jq '[.[] | select(.type == "merge_queue")] | length'); then
+            echo "::notice::Approved PR #$PR_NUMBER and left it for a person to merge: could not read main's rules to see whether it merges through a queue."
+            exit 0
+          fi
+          if [ "$rules" -gt 0 ]; then
+            echo "::notice::Approved PR #$PR_NUMBER. Main merges through a queue, so a person adds it to the queue."
+            exit 0
+          fi
+          echo "direct=true" >> "$GITHUB_OUTPUT"
+
       - name: Merge the head CI tested
         id: merge
-        if: steps.commits.outputs.trusted == 'true'
+        if: steps.queue.outputs.direct == 'true'
         run: |
           # Retry to absorb the brief mergeability recompute after approval.
           for attempt in 1 2 3 4 5; do
@@ -467,8 +482,13 @@ jobs:
               exit 0
             fi
             if gh pr merge "$PR_NUMBER" --repo "$REPO" --squash --delete-branch --match-head-commit "$HEAD_SHA"; then
-              echo "merged=true" >> "$GITHUB_OUTPUT"
-              echo "Merged on attempt $attempt"
+              # Under a queue the rules didn't show, gh pr merge only queues the PR, and main doesn't have the bump yet.
+              if [ "$(gh pr view "$PR_NUMBER" --repo "$REPO" --json state --jq .state || echo UNKNOWN)" = "MERGED" ]; then
+                echo "merged=true" >> "$GITHUB_OUTPUT"
+                echo "Merged on attempt $attempt"
+              else
+                echo "::notice::PR #$PR_NUMBER was accepted but has not merged, so it is likely queued. The parity run waits for its merge into main."
+              fi
               exit 0
             fi
             echo "Merge not ready (attempt $attempt); sleeping 10s…"
