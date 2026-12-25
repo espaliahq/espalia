@@ -465,7 +465,7 @@ module RuboCop
           return unless key && (APPENDS.include?(name) || STORES.include?(name) || mutates?(node))
 
           carried = carried_at(node)
-          return through_field(node, root, key, carried, events) unless root.equal?(node.receiver)
+          return through_field(node, key, carried, events) unless root.equal?(node.receiver)
           return mapped(node, key, carried, events) if IN_PLACE_MAPS.include?(name) && carried[key]
 
           fields = carried[[ :fields, *key ]]
@@ -523,18 +523,11 @@ module RuboCop
         def mutates?(call) = call.method_name.end_with?("!") || call.method?(:replace)
 
         # A write into a field or an element of a local, such as
-        # `ctx[:notes] << x`. A literal hash's other fields keep what they held.
-        def through_field(node, root, key, carried, events)
-          kind = carried_by(node.arguments, carried, key)
-          event = { key:, at: node.source_range.begin_pos, kind:, node:, adds: true }
-          fields = carried[[ :fields, *key ]]
-          read = node.receiver
-          read = read.receiver until read.nil? || read.receiver.equal?(root)
-          if fields.is_a?(Hash) && read && field_read?(read)
-            name = read.first_argument.value
-            event[:fields] = fields.merge(name => node.arguments.map { kind(it, carried) }.reduce(fields[name]) { join(_1, _2) })
-          end
-          events << event
+        # `ctx[:notes] << x`. Two fields may share one object, so every
+        # field of a literal hash becomes unknown.
+        def through_field(node, key, carried, events)
+          events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
+                      adds: true }
         end
 
         # A call that changes in place a local the cop follows, such as

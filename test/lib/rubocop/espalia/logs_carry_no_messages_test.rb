@@ -576,7 +576,8 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
         %(def run(e)\n  lines = [+""]\n  lines.each { |l| l << e.message }\n  puts lines.join\nend\n) ].each do |source|
         assert_equal 1, offenses_for(source).size, source
       end
-      assert_empty offenses_for(%(def run(e)\n  ctx = { list: [+""], error: e.message }\n  ctx[:list].first << "ok"\n  Rails.logger.info(ctx[:list].join)\nend\n))
+      shared = %(def run(e)\n  s = +""\n  ctx = { list: [s], copy: s }\n  ctx[:list].first << e.message\n  Rails.logger.info(ctx[:copy])\nend\n)
+      assert_equal 1, offenses_for(shared).size
     end
 
     should "accept a local first set inside a loop block, which each pass starts afresh" do
