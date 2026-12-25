@@ -40,8 +40,13 @@ else
 fi
 
 started=$SECONDS
+status=0
+output=""
+tried=""
 while true; do
   left=$((limit - (SECONDS - started)))
+  [ "$left" -le 0 ] && [ -n "$tried" ] && give_up "$status"
+  tried=1
   status=0
   output=$(check "$((left > 0 ? left : 1))" 2>&1) || status=$?
   if [ "$status" -eq 0 ]; then
@@ -56,5 +61,4 @@ while true; do
   echo "$output" | tail -n 3
   left=$((limit - waited))
   sleep "$((interval < left ? interval : left))"
-  [ $((SECONDS - started)) -ge "$limit" ] && give_up "$status"
 done
