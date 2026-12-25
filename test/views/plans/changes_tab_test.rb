@@ -22,7 +22,7 @@ class Views::Plans::ChangesTabTest < ActiveSupport::TestCase
       withdrawn: false, from_plan: false, meets: [], sources: %w[espalia], **fields }
   end
 
-  def render_tab(changes: [], statuses: [], items: [], scenario_id: Q1, can_edit: false, scenarios: SCENARIOS)
+  def render_tab(changes: [], statuses: [], items: [], scenario_id: Q1, can_edit: false, scenarios: SCENARIOS, time_zone: "UTC")
     drift = { plan_id: PLAN, from: "2026-11-14", to: "2026-11-30", changes:,
               names: { ADA => "Ada Quill", BO => "Bo Reyes", PAYMENTS => "Payments", GROWTH => "Growth" } }
     status = { plan_id: PLAN, scenario_id:, on: "2026-11-30", statuses:, names: { BO => "Bo Reyes" } }
@@ -31,7 +31,7 @@ class Views::Plans::ChangesTabTest < ActiveSupport::TestCase
     controller = ApplicationController.new
     controller.request = ActionDispatch::TestRequest.create
     Nokogiri::HTML5.fragment(controller.view_context.render(Views::Plans::ChangesTab.new(plan:, scenarios:, drift:, status:, attention:,
-                                                                                                                can_edit:)))
+                                                                                                                can_edit:, tenant: build(:tenant, time_zone:))))
   end
 
   def noted(note, scenario_id: Q1, change_id: "c1")
@@ -64,6 +64,14 @@ class Views::Plans::ChangesTabTest < ActiveSupport::TestCase
       assert_includes rows[3], "Withdrawn"
       assert html.at_css("[data-drift-change='left'] .line-through")
       assert_includes rows[4], "Ada Quill joined #{TeamPlanning::Attention::REMOVED_UNIT}"
+    end
+
+    should "name the day a change was learned on the tenant's calendar, ahead of UTC and behind it" do
+      change = drift_change("fact_changed", person_id: ADA, fact: "title", after: { "title" => "Staff Engineer" },
+                                            effective_on: "2026-11-01", learned_at: "2026-11-20T15:05:00Z")
+
+      assert_includes texts(render_tab(changes: [ change ], time_zone: "Asia/Tokyo"), "[data-drift-change]").first, "learned 21 Nov"
+      assert_includes texts(render_tab(changes: [ change ], time_zone: "America/Los_Angeles"), "[data-drift-change]").first, "learned 20 Nov"
     end
 
     should "say which structures a move between them crossed, naming only those the plan covers" do
