@@ -50,7 +50,7 @@ class NotificationsSystemTest < ApplicationSystemTestCase
     setup do
       other = create(:tenant, name: "Elsewhere")
       ActsAsTenant.with_tenant(other) { create(:tenant_user, tenant: other, user: @user, role: :admin) }
-      SoleAdminNotifier.with(tenant_id: other.id, tenant_name: other.name).deliver(@user)
+      SoleAdminNotifier.with(tenant_id: other.id).deliver(@user)
     end
 
     should "mark it read and stay in the inbox at desktop width" do
