@@ -766,10 +766,38 @@ module RuboCop
           names = params(block)
           pairs = names.size > 1 && PAIRS.include?(call.method_name) && (key = variable(call.receiver)) &&
                   hash_followed?(call.receiver, key)
-          name = pairs ? names[1] : names.first
-          return unless carries && name
+          targets = pairs ? [ names[1] ] : [ names.first ]
+          targets.unshift(names.first) if pairs && keys_carry?(call.receiver)
+          return unless carries
 
-          events << { key: [ :lvar, name ], at: block.source_range.begin_pos, kind: carries, node: block, inside: block }
+          targets.compact.each do |name|
+            events << { key: [ :lvar, name ], at: block.source_range.begin_pos, kind: carries, node: block, inside: block }
+          end
+        end
+
+        # Whether a message went into a hash as one of its keys, as in
+        # `seen.merge!(e.message => 1)`.
+        def keys_carry?(hash)
+          name = hash.children.first
+          scope = scope_of(hash)
+          return false unless scope
+
+          scope.each_node(:send, :csend, :lvasgn).any? do |node|
+            next false unless node.source_range.begin_pos < hash.source_range.begin_pos
+
+            hash_keys_of(node, name).any? { revealing?(it, carried_at(it)) }
+          end
+        end
+
+        def hash_keys_of(node, name)
+          if node.lvasgn_type?
+            node.name == name && node.expression&.hash_type? ? node.expression.pairs.map(&:key) : []
+          elsif !(node.receiver&.lvar_type? && node.receiver.children.first == name) then []
+          elsif node.method?(:[]=) || node.method?(:store) then [ node.first_argument ].compact
+          elsif %i[merge! update].include?(node.method_name)
+            node.arguments.select(&:hash_type?).flat_map { it.pairs.map(&:key) }
+          else []
+          end
         end
 
         def kind(value, carried)

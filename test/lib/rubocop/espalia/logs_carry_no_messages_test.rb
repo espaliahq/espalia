@@ -808,6 +808,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(%(def run(ctx, e)\n  ctx[:a][:b] = e.message\n  Rails.logger.info(ctx[:tenant_id])\nend\n))
     end
 
+    should "flag a message a hash holds as a key when a block over the hash logs the key" do
+      source = %(def run(e)\n  seen = {}\n  seen.merge!(e.message => 1)\n  seen.each { |msg, n| Rails.logger.warn(msg) }\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
