@@ -400,6 +400,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(source)
     end
 
+    should "read a value mapped through a block" do
+      assert_empty offenses_for(%(def run\n  names = items.map { |i| i.name }\n  puts names.size\nend\n))
+      assert_equal 1, offenses_for(%(def run(failures)\n  lines = failures.map { |f| f.message }\n  puts lines\nend\n)).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

@@ -210,7 +210,9 @@ module RuboCop
 
         # A collection of exceptions mapped through `&:message`.
         def through_message?(call)
-          passed = call.block_argument? && call.last_argument.children.first
+          return false unless call.block_argument?
+
+          passed = call.last_argument.children.first
           MAPS.include?(call.method_name) && passed&.sym_type? &&
             (REVEALING.include?(passed.value) || SPILLS.include?(passed.value))
         end
