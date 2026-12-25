@@ -428,7 +428,8 @@ module RuboCop
           root = node.receiver
           root = root.receiver while root&.call_type? && field_read?(root)
           key = variable(root)
-          return unless key
+          name = node.method_name
+          return unless key && (APPENDS.include?(name) || STORES.include?(name) || mutates?(node))
 
           carried = carried_at(node)
           return through_field(node, key, carried, events) unless root.equal?(node.receiver)
@@ -459,9 +460,6 @@ module RuboCop
 
         # A write into a field of a local, such as `ctx[:notes] << x`.
         def through_field(node, key, carried, events)
-          name = node.method_name
-          return unless APPENDS.include?(name) || STORES.include?(name) || mutates?(node)
-
           events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
                       adds: true }
         end
