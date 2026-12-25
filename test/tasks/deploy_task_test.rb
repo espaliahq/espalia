@@ -20,8 +20,28 @@ class DeployTaskTest < ActiveSupport::TestCase
     out, status = check
 
     assert_not status.success?, out
-    assert_match(/pending/, out)
+    assert_match(/no schema loaded yet/, out)
     assert_empty tables_in_probe, "web's db:prepare must still find the database empty and load its schema"
+  end
+
+  should "count an empty database with no migrations, like the queue's, as not ready" do
+    admin { it.exec("CREATE DATABASE #{@probe}") }
+
+    out, status = check(migrations_paths: Dir.mktmpdir)
+
+    assert_equal 1, status.exitstatus, out
+    assert_match(/no schema loaded yet/, out)
+    assert_empty tables_in_probe
+  end
+
+  should "count a loaded schema with migrations still to run as pending" do
+    admin { it.exec("CREATE DATABASE #{@probe}") }
+    PG.connect(**pg_params(@probe)).tap { it.exec("CREATE TABLE schema_migrations (version varchar PRIMARY KEY)") }.close
+
+    out, status = check
+
+    assert_equal 1, status.exitstatus, out
+    assert_match(/pending, first \d+/, out)
   end
 
   should "count a database not created yet as not ready, so the wait goes on" do
@@ -40,8 +60,10 @@ class DeployTaskTest < ActiveSupport::TestCase
 
   private
 
-  def check(database = @probe)
-    Open3.capture2e({ "RAILS_ENV" => "test", "DATABASE_URL" => url(database) },
+  def check(database = @probe, migrations_paths: nil)
+    url = url(database)
+    url += "?migrations_paths=#{migrations_paths}" if migrations_paths
+    Open3.capture2e({ "RAILS_ENV" => "test", "DATABASE_URL" => url },
       "bin/rails", "deploy:abort_if_pending_migrations", chdir: Rails.root.to_s)
   end
 
