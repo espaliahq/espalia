@@ -10,6 +10,8 @@ class ErrorReportLog
   LEVELS = { error: :error, warning: :warn, info: :info }.freeze
   # A line break or other control character in a message would end the log line or forge the next one.
   LINE_BREAKING = /[[:cntrl:]\u2028\u2029]+/
+  # What a message could use to rewrite the terminal it is printed to; a line break only starts a new line.
+  TERMINAL_CONTROL = /[[:cntrl:]&&[^\n\t]]+/
   # Nothing else bounds what a client sends, so a line that quotes it stops here.
   CLIENT_TEXT_LIMIT = 300
 
@@ -27,6 +29,19 @@ class ErrorReportLog
   # @return [String, nil] the message on one line, or nil when config.x.log_error_messages is off or it is blank
   def self.message_of(error)
     text_of(error.message) if Rails.configuration.x.log_error_messages
+  rescue StandardError
+    nil
+  end
+
+  # @param error [Exception]
+  # @return [String, nil] the message as Ruby shows it, with its line breaks and did_you_mean's suggestions but not
+  #   the class Ruby adds, for a terminal rather than a log line; nil when config.x.log_error_messages is off, it is
+  #   blank or it cannot be read
+  def self.detailed_message_of(error)
+    return unless message_of(error)
+
+    detailed = error.detailed_message(highlight: false).to_s.sub(/ \(#{Regexp.escape(error.class.name.to_s)}\)$/, "")
+    detailed.gsub(TERMINAL_CONTROL, " ").strip.presence
   rescue StandardError
     nil
   end

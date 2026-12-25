@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Rake prints the error that stops a task as ErrorReportLog prints any other: its class, its message only while
+# Rake prints the error that stops a task by its class, with its message as Ruby shows it only while
 # config.x.log_error_messages is on, and the project's own frames (db/, bin/ and script/ as well as those Rails'
 # cleaner keeps), or the frame that raised it when there are none. Rake still exits non-zero.
 # Lives under lib/tasks, which Zeitwerk ignores, because the Rakefile loads it before Rails has initialised.
@@ -40,6 +40,7 @@ module RakeErrorLines
   # A task without :environment never sets up the autoloader, so ErrorReportLog is loaded by hand; rake exits next.
   def described(ex)
     require_relative "../error_report_log" unless defined?(ErrorReportLog)
-    ErrorReportLog.describe(ex)
+    message = ErrorReportLog.detailed_message_of(ex)
+    message ? "#{ex.class.name}: #{message}" : ErrorReportLog.describe(ex)
   end
 end

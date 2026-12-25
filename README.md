@@ -178,7 +178,9 @@ names. A message can include values from the record
 that failed, such as an email address in a database uniqueness error. Set
 `LOG_ERROR_MESSAGES` to any value other than `true` to leave the message out
 of all those lines; it is read at boot, and the log says at boot whether
-messages are on. While they are off, a recurring task's enqueue line leaves
+messages are on. A rake task that fails prints its error's class and where
+it was raised; while messages are on, it adds the message as Ruby shows it,
+with its line breaks and any "Did you mean?" suggestion. While they are off, a recurring task's enqueue line leaves
 out its error entirely, class included. At the debug level, Rails also logs
 each mail it sends in full, recipients included.
 
