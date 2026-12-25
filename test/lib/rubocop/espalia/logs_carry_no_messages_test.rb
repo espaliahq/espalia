@@ -549,6 +549,45 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "flag an exception read off a collection by position or by search" do
+      [ %(def run(e)\n  failures = [e]\n  Rails.logger.warn("failed: \#{failures[0]}")\nend\n),
+        %(def run(e)\n  failures = [e]\n  Rails.logger.warn("failed: \#{failures.fetch(0)}")\nend\n),
+        %(def run(e)\n  failures = [e]\n  Rails.logger.warn("failed: \#{failures.at(i)}")\nend\n),
+        %(def run(e)\n  failures = [e]\n  last = failures.find { |f| f.fatal? }\n  Rails.logger.warn("x \#{last}")\nend\n),
+        %(def run(e)\n  failures = [e]\n  Rails.logger.warn("x \#{failures.detect(&:fatal?)}")\nend\n),
+        %(def run(e)\n  failures = [e]\n  Rails.logger.warn("x \#{failures.max_by(&:at)}")\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+      assert_empty offenses_for(%(def run(e)\n  failures = [e]\n  Rails.logger.warn("x \#{failures[0].class}")\nend\n))
+    end
+
+    should "flag a collection mapped in place to the messages it holds" do
+      [ %(def run(e)\n  failures = [e]\n  failures.map!(&:message)\n  Rails.logger.warn(failures.first.truncate(80))\nend\n),
+        %(def run(e)\n  failures = [e]\n  failures.collect! { |f| f.message }\n  Rails.logger.warn(failures.first.truncate(80))\nend\n),
+        %(def run(e)\n  names = ["a"]\n  names.map! { |n| "\#{n}: \#{e.message}" }\n  Rails.logger.warn(names.join)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+      assert_empty offenses_for(%(def run(e)\n  names = ["a"]\n  names.map! { |n| n.upcase }\n  Rails.logger.warn(names.join)\nend\n))
+    end
+
+    should "flag a message written through an element of a collection or a field" do
+      [ %(def run(e)\n  ctx = { list: [+""] }\n  ctx[:list].first << e.message\n  Rails.logger.info(ctx[:list].join)\nend\n),
+        %(def run(e)\n  ctx = { list: [+""] }\n  ctx[:list].each { |l| l << e.message }\n  Rails.logger.info(ctx[:list].join)\nend\n),
+        %(def run(e)\n  lines = [+""]\n  lines.each { |l| l << e.message }\n  puts lines.join\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+      assert_empty offenses_for(%(def run(e)\n  ctx = { list: [+""], error: e.message }\n  ctx[:list].first << "ok"\n  Rails.logger.info(ctx[:list].join)\nend\n))
+    end
+
+    should "accept a local first set inside a loop block, which each pass starts afresh" do
+      source = %(def run\n  items.each do |i|\n    msg = "start" if verbose\n    puts msg if msg\n    work(i)\n  rescue => e\n    msg = e.message\n  end\nend\n)
+      assert_empty offenses_for(source)
+      outside = %(def run\n  msg = nil\n  items.each do |i|\n    puts msg if msg\n    work(i)\n  rescue => e\n    msg = e.message\n  end\nend\n)
+      assert_equal 1, offenses_for(outside).size
+      loop_while = %(def run\n  msg = nil\n  while more?\n    puts msg if msg\n    msg = e.message\n  end\nend\n)
+      assert_equal 1, offenses_for(loop_while).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

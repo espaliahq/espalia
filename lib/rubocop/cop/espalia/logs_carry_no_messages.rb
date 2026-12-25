@@ -69,7 +69,11 @@ module RuboCop
         STORES = %i[[]= store merge! update].freeze
         # Calls that hand on a collection's elements, so a block over their
         # result still sees what it holds.
-        KEEPS = %i[first last take drop sort uniq compact reverse select filter reject flatten to_a lazy].freeze
+        KEEPS = %i[first last take drop sort uniq compact reverse select filter reject flatten to_a lazy find detect
+                   sample min_by max_by].freeze
+        # Calls that return the same objects a collection holds, so a change
+        # to what they return changes the collection.
+        ELEMENTS = %i[first last find detect sample min_by max_by].freeze
         # Calls whose block's first parameter is an element of the collection.
         ITERATES = %i[each each_with_index each_with_object reverse_each each_entry map collect flat_map filter_map
                       select filter find_all reject find detect each_slice sort_by min_by max_by sum].freeze
@@ -92,6 +96,8 @@ module RuboCop
         MAPS = %i[map collect filter_map flat_map].freeze
         FORMATS = %i[format sprintf].freeze
         FIELD_READS = %i[[] fetch dig].freeze
+        ELEMENT_READS = %i[[] fetch dig at].freeze
+        IN_PLACE_MAPS = %i[map! collect!].freeze
         # What ErrorReportLog writes only when config.x.log_error_messages allows it.
         SAFE_LOGS = %i[describe message_of text_of location_of].freeze
         ARGUMENTS = %i[arg optarg restarg kwarg kwoptarg kwrestarg blockarg shadowarg].freeze
@@ -177,7 +183,9 @@ module RuboCop
           end
         end
 
-        def passes_on?(call) = KEEPS.include?(call.method_name) || field_read?(call) || through_message?(call)
+        def passes_on?(call)
+          KEEPS.include?(call.method_name) || field_read?(call) || element_read?(call) || through_message?(call)
+        end
 
         # What a variable, a call that hands on its elements, or a field read
         # off a hash holds: :exception, :text, :none, or nil when unknown. A
@@ -197,7 +205,7 @@ module RuboCop
           return fields[node.first_argument.value] if fields.is_a?(Hash)
 
           inside = held(node.receiver, carried, named: false)
-          if KEEPS.include?(node.method_name) || field_read?(node) then inside
+          if KEEPS.include?(node.method_name) || field_read?(node) || element_read?(node) then inside
           elsif through_message?(node) && %i[exception text].include?(inside) then :text
           end
         end
@@ -210,12 +218,20 @@ module RuboCop
           call.arguments.size <= (call.method?(:fetch) ? 2 : 1)
         end
 
+        # An element read by position or by a key that is not a literal, which
+        # holds what the collection holds.
+        def element_read?(call)
+          return false unless ELEMENT_READS.include?(call.method_name) && call.arguments.any? && !field_read?(call)
+
+          call.arguments.size <= (call.method?(:fetch) ? 2 : 1)
+        end
+
         # A collection of exceptions mapped through `&:message`.
-        def through_message?(call)
+        def through_message?(call, maps = MAPS)
           return false unless call.block_argument?
 
           passed = call.last_argument.children.first
-          MAPS.include?(call.method_name) && passed&.sym_type? &&
+          maps.include?(call.method_name) && passed&.sym_type? &&
             (REVEALING.include?(passed.value) || SPILLS.include?(passed.value))
         end
 
@@ -268,7 +284,7 @@ module RuboCop
             next [ event, event[:at] ] if event[:at] < from
 
             round = loop_around(event[:node], around)
-            [ event, round.source_range.begin_pos ] if round
+            [ event, round.source_range.begin_pos ] if round && !fresh_each_pass?(event, round)
           end
           reached.each_with_index.sort_by { |(_, at), index| [ at, index ] }
                  .each_with_object({}) do |((event, _), _), carried|
@@ -333,6 +349,15 @@ module RuboCop
 
             loop?(ancestor) && around.include?(ancestor.object_id)
           end
+        end
+
+        # A local first declared inside a block is a new one each time the
+        # block runs, so a write later in it never reaches an earlier line.
+        def fresh_each_pass?(event, round)
+          return false unless BLOCKS.include?(round.type)
+
+          home = event[:inside] || declared_in(event)
+          home && (home.equal?(round) || home.each_ancestor(*BLOCKS).any? { it.equal?(round) })
         end
 
         def loop?(node)
@@ -433,14 +458,15 @@ module RuboCop
         def appended(node, events)
           return if node.parent&.mlhs_type? || (node.parent&.resbody_type? && node.parent.children[1].equal?(node))
 
-          root = node.receiver
-          root = root.receiver while root&.call_type? && field_read?(root)
+          root = root_of(node.receiver)
+          root = root_of(element_source(root)) if element_source(root)
           key = variable(root)
           name = node.method_name
           return unless key && (APPENDS.include?(name) || STORES.include?(name) || mutates?(node))
 
           carried = carried_at(node)
-          return through_field(node, key, carried, events) unless root.equal?(node.receiver)
+          return through_field(node, root, key, carried, events) unless root.equal?(node.receiver)
+          return mapped(node, key, carried, events) if IN_PLACE_MAPS.include?(name) && carried[key]
 
           fields = carried[[ :fields, *key ]]
           keyed = node.method?(:[]=) || node.method?(:store)
@@ -455,6 +481,36 @@ module RuboCop
           events << event
         end
 
+        # The local a value was read off, through field reads and the calls
+        # that return its elements: `ctx[:list].first` is read off `ctx`.
+        def root_of(node)
+          node = node.receiver while node&.call_type? && (field_read?(node) || element_read?(node) ||
+                                                          ELEMENTS.include?(node.method_name))
+          node
+        end
+
+        # Where a block parameter's value comes from when the block iterates
+        # over a collection: `l` in `list.each { |l| ... }` is an element of
+        # `list`, so a change to `l` changes it.
+        def element_source(var)
+          return unless var&.lvar_type?
+
+          name = var.children.first
+          block = var.each_ancestor(*BLOCKS).find { params(it).include?(name) }
+          return unless block && params(block).first == name && ITERATES.include?(block.send_node.method_name)
+
+          block.send_node.receiver
+        end
+
+        # `map!` through `&:message`, or with a block that writes a message,
+        # turns each element into what it says.
+        def mapped(node, key, carried, events)
+          body = node.block_node&.body
+          reveals = through_message?(node, IN_PLACE_MAPS) || (body && revealing?(body, carried_at(body)))
+          kind = reveals ? :text : carried_by(node.arguments, carried, key)
+          events << { key:, at: node.source_range.begin_pos, kind:, node:, adds: true }
+        end
+
         # A write to a field of a local by `a[:k], b = ...` or `rescue =>
         # a[:k]`, whose value the call itself does not hold.
         def field_written(target, carries, events)
@@ -466,10 +522,19 @@ module RuboCop
 
         def mutates?(call) = call.method_name.end_with?("!") || call.method?(:replace)
 
-        # A write into a field of a local, such as `ctx[:notes] << x`.
-        def through_field(node, key, carried, events)
-          events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
-                      adds: true }
+        # A write into a field or an element of a local, such as
+        # `ctx[:notes] << x`. A literal hash's other fields keep what they held.
+        def through_field(node, root, key, carried, events)
+          kind = carried_by(node.arguments, carried, key)
+          event = { key:, at: node.source_range.begin_pos, kind:, node:, adds: true }
+          fields = carried[[ :fields, *key ]]
+          read = node.receiver
+          read = read.receiver until read.nil? || read.receiver.equal?(root)
+          if fields.is_a?(Hash) && read && field_read?(read)
+            name = read.first_argument.value
+            event[:fields] = fields.merge(name => node.arguments.map { kind(it, carried) }.reduce(fields[name]) { join(_1, _2) })
+          end
+          events << event
         end
 
         # A call that changes in place a local the cop follows, such as
@@ -515,7 +580,10 @@ module RuboCop
         def read_in_place?(read)
           use = read.parent
           return true if use.nil? || use.dstr_type? || (use.begin_type? && use.parent&.dstr_type?)
-          return true if use.call_type? && (use.receiver.equal?(read) || log_call?(use) || console_call?(use))
+          if use.call_type? && use.receiver.equal?(read)
+            return ELEMENTS.include?(use.method_name) || element_read?(use) ? read_in_place?(use) : true
+          end
+          return true if use.call_type? && (log_call?(use) || console_call?(use))
 
           false
         end
