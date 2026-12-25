@@ -3,7 +3,7 @@ name: PR guards
 # Checks a pull request must pass before it merges, run on the PR and again in a merge
 # queue group:
 # - code-version: a projection CODE_VERSION the PR changes ends above the one it merges into.
-# - do-not-merge: a PR whose body says "do not merge" fails. It re-runs when the body is edited.
+# - do-not-merge: a PR whose title or body says "do not merge" fails. It re-runs when either is edited.
 # Both fail on anything they cannot read.
 
 on:
@@ -56,7 +56,7 @@ jobs:
             method=$(gh api "repos/$REPO/rules/branches/${BASE_REF#refs/heads/}" \
               --jq '[.[] | select(.type == "merge_queue") | .parameters.merge_method][0] // ""')
             if [ "$method" != "MERGE" ] && [ "$method" != "SQUASH" ]; then
-              echo "::error::The merge queue's merge method is '$method'. This check needs MERGE or SQUASH, which add each PR as one commit."
+              echo "::error::The merge queue's merge method is '$method'. This check needs MERGE or SQUASH, which add each PR as one commit, read from the branch's rulesets; a queue set in classic branch protection reads as ''."
               exit 1
             fi
             count=$(gh api "repos/$REPO/pulls/$number" --jq '.commits')
@@ -65,7 +65,7 @@ jobs:
               exit 1
             fi
             git fetch --quiet origin "refs/pull/$number/head"
-            gh api "repos/$REPO/pulls/$number/commits?per_page=250" --jq '.[] | select(.parents | length == 1) | .sha' > "$RUNNER_TEMP/commits"
+            gh api --paginate "repos/$REPO/pulls/$number/commits?per_page=100" --jq '.[] | select(.parents | length == 1) | .sha' > "$RUNNER_TEMP/commits"
             base=$(git rev-parse "$HEAD_SHA^1")
           fi
           echo "base=$base" >> "$GITHUB_OUTPUT"
@@ -80,7 +80,7 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
 
     steps:
-      - name: Fail a PR whose body says DO NOT MERGE
+      - name: Fail a PR whose title or body says DO NOT MERGE
         env:
           EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -97,9 +97,9 @@ jobs:
             echo "::error::Could not tell which PR this run is for."
             exit 1
           fi
-          # The live body, not the event's copy, so a queued PR edited since it joined is read as it is now.
-          gh api "repos/$REPO/pulls/$number" --jq '.body // ""' > "$RUNNER_TEMP/body"
-          if grep -qi 'do not merge' "$RUNNER_TEMP/body"; then
-            echo "::error::PR #$number's description says DO NOT MERGE. Take it out of the description when the PR is ready."
+          # The live text, not the event's copy, so a queued PR edited since it joined is read as it is now.
+          gh api "repos/$REPO/pulls/$number" --jq '.title + "\n" + (.body // "")' > "$RUNNER_TEMP/text"
+          if grep -qi 'do not merge' "$RUNNER_TEMP/text"; then
+            echo "::error::PR #$number's title or description says DO NOT MERGE. Take it out when the PR is ready."
             exit 1
           fi

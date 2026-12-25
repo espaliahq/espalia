@@ -91,6 +91,10 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert status.success?, log
     end
 
+    should "list every commit of a long PR in a group" do
+      assert_includes jobs.dig("code-version", "steps")[1]["run"], 'gh api --paginate "repos/$REPO/pulls/$number/commits?per_page=100"'
+    end
+
     should "fail on a revision it cannot read" do
       assert_not check("0" * 40, @root, @root).last.success?
     end
@@ -123,13 +127,17 @@ class PrGuardsTest < ActiveSupport::TestCase
   end
 
   context "the do-not-merge job" do
-    should "fail a PR whose body says do not merge, in any case" do
-      [ "DO NOT MERGE", "Do not merge until #12 lands" ].each do |body|
-        log, status = do_not_merge(body)
+    should "fail a PR whose title or body says do not merge, in any case" do
+      [ "[DO NOT MERGE] Spike\nNotes.", "Spike\nDo not merge until #12 lands" ].each do |text|
+        log, status = do_not_merge(text)
 
-        assert_not status.success?, body
-        assert_includes log, "PR #7's description says DO NOT MERGE"
+        assert_not status.success?, text
+        assert_includes log, "PR #7's title or description says DO NOT MERGE"
       end
+    end
+
+    should "ask GitHub for the title and the body" do
+      assert_includes jobs.dig("do-not-merge", "steps").first["run"], %q(--jq '.title + "\n" + (.body // "")')
     end
 
     should "pass a PR whose body doesn't" do
@@ -142,7 +150,7 @@ class PrGuardsTest < ActiveSupport::TestCase
       log, status = do_not_merge("DO NOT MERGE", { "EVENT" => "merge_group", "HEAD_REF" => QUEUE_REF })
 
       assert_not status.success?
-      assert_includes log, "PR #42's description"
+      assert_includes log, "PR #42's title or description"
     end
 
     should "fail when it cannot read the PR" do
@@ -158,8 +166,9 @@ class PrGuardsTest < ActiveSupport::TestCase
     end
   end
 
-  def do_not_merge(body, env = {})
-    run_step(jobs.dig("do-not-merge", "steps").first, { "EVENT" => "pull_request", "PR_NUMBER" => "7" }.merge(env), gh: body)
+  # `gh` answers with the text the step's jq would build, title then body; nil makes `gh` fail.
+  def do_not_merge(text, env = {})
+    run_step(jobs.dig("do-not-merge", "steps").first, { "EVENT" => "pull_request", "PR_NUMBER" => "7" }.merge(env), gh: text)
   end
 
   # Runs a workflow step's script under bash as GitHub does, with `gh` printing `gh` (or failing on nil).
