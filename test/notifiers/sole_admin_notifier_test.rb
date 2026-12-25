@@ -88,4 +88,15 @@ class SoleAdminNotifierTest < ActiveSupport::TestCase
     assert_equal "You're the only admin of an organisation",
                  Noticed::Notification.where(recipient: @user).sole.inbox_title
   end
+
+  should "send no Slack message, and raise nothing, once the organisation is gone" do
+    fake = FakeSlack.new
+    Slack::Client.stub(:new, fake) do
+      perform_enqueued_jobs do
+        SoleAdminNotifier.with(tenant_id: SecureRandom.uuid).deliver(@user)
+      end
+    end
+
+    assert_empty fake.posted
+  end
 end

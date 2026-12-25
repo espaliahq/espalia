@@ -37,9 +37,11 @@ class SoleAdminNotifier < ApplicationNotifier
     # @return [Boolean]
     def escalate_external?(channel) = super && still_sole_admin?
 
-    # @return [Boolean] whether the reader is still this organisation's only admitted admin
+    # @return [Boolean] whether the reader is still this organisation's only
+    #   admitted admin; false once the organisation is gone
     def still_sole_admin?
-      ActsAsTenant.with_tenant(Tenant.find(params[:tenant_id])) { TenantUser.sole_admin&.user_id == recipient.id }
+      tenant = ActsAsTenant.without_tenant { Tenant.find_by(id: params[:tenant_id]) }
+      tenant.present? && ActsAsTenant.with_tenant(tenant) { TenantUser.sole_admin&.user_id == recipient.id }
     end
 
     # A reader the organisation no longer admits doesn't learn its name, nor
