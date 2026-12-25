@@ -719,6 +719,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(%(def run(run, e)\n  run[:last_error] = e.message\n  Rails.logger.warn("run=\#{run.id}")\nend\n))
     end
 
+    should "flag a hash it does not follow written through a call that returns its contents" do
+      [ %(def run(e)\n  ctx = params\n  ctx[:error] = e.message\n  Rails.logger.warn(ctx.merge(id: 1))\nend\n),
+        %(def run(e)\n  ctx = params\n  ctx[:error] = e.message\n  Rails.logger.warn(ctx.except(:token))\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

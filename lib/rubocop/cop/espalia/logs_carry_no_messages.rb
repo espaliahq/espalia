@@ -78,7 +78,8 @@ module RuboCop
         ITERATES = %i[each each_with_index each_with_object reverse_each each_entry map collect map! collect! flat_map filter_map
                       select filter find_all reject find detect each_slice sort_by min_by max_by sum].freeze
         # What these answer about a value never includes what it says.
-        WRITES_WHOLE = %i[to_s to_str to_json as_json to_h to_hash to_a to_yaml values join].freeze
+        WRITES_WHOLE = %i[to_s to_str to_json as_json to_h to_hash to_a to_yaml values join inspect merge except slice
+                          compact values_at transform_values select filter reject to_param to_query dup].freeze
         SHAPE = %i[class size length count empty? any? none? nil? present? blank?].freeze
         SCOPES = %i[def defs class module sclass].freeze
         BLOCKS = %i[block numblock itblock].freeze
