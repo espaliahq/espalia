@@ -48,9 +48,10 @@ module ErrorReportLog::RequestLines
   end
 
   # The parser sets the path. The message gives only the line number, and only from a line naming that path.
+  # It quotes the source as it found it, so it may not be valid UTF-8.
   def syntax_error_location(error)
     path = error.path or return
-    line = error.message.each_line.filter_map { it[/\A#{Regexp.escape(path)}:(\d+)(?=:|$)/, 1] }.first
+    line = error.message.scrub[/^#{Regexp.escape(path.scrub)}:(\d+)(?=:|$)/, 1]
     line ? "#{path}:#{line}" : path
   end
 
