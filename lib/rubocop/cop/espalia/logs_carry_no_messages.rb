@@ -697,11 +697,22 @@ module RuboCop
           use = read.parent
           return true if use.nil? || use.dstr_type? || (use.begin_type? && use.parent&.dstr_type?)
           if use.call_type? && use.receiver.equal?(read)
-            return ELEMENTS.include?(use.method_name) || element_read?(use) ? read_in_place?(use) : true
+            return true unless ELEMENTS.include?(use.method_name) || element_read?(use)
+
+            return !edited?(use)
           end
           return true if use.call_type? && (log_call?(use) || console_call?(use))
 
           false
+        end
+
+        # Whether an element picked out of a field is written through.
+        def edited?(pick)
+          use = pick.parent
+          return false unless use&.call_type? && use.receiver.equal?(pick)
+          return edited?(use) if ELEMENTS.include?(use.method_name) || element_read?(use)
+
+          APPENDS.include?(use.method_name) || ELEMENT_EDITS.include?(use.method_name) || mutates?(use)
         end
 
         def hash_keys

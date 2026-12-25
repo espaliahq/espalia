@@ -785,6 +785,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub("rows.map(&:id).join(',')", "rows")).size
     end
 
+    should "keep a literal hash's fields known after one element is read out of a field" do
+      source = %(def run(job, ids, e)\n  result = { id: job.id, error: e.message, ids: ids }\n  first_id = result[:ids].first\n  Rails.logger.info("job \#{result[:id]} first=\#{first_id}")\nend\n)
+      assert_empty offenses_for(source)
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
