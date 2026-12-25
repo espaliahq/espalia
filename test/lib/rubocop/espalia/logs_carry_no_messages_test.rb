@@ -795,6 +795,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(source)
     end
 
+    should "flag a message appended to a memo and logged on a later pass" do
+      source = %(def run(items, e)\n  items.each_with_object([]) do |item, acc|\n    Rails.logger.info(acc.last) if acc.any?\n    acc << e.message\n  end\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

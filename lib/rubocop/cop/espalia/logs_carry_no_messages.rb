@@ -397,11 +397,26 @@ module RuboCop
         # block runs, so a write later in it never reaches an earlier line.
         def fresh_each_pass?(event, round)
           return false unless BLOCKS.include?(round.type)
+          return false if memo?(event)
 
           return false if round.each_descendant(:retry, :redo).any?
 
           home = event[:inside] || declared_in(event)
           home && (home.equal?(round) || home.each_ancestor(*BLOCKS).any? { it.equal?(round) })
+        end
+
+        # The memo of `each_with_object` or `inject` is the same object on
+        # every pass, so a write on one pass reaches the next.
+        def memo?(event)
+          name = event[:key].last
+          event[:node].each_ancestor(*BLOCKS).any? do |block|
+            names = params(block)
+            case block.send_node.method_name
+            when :each_with_object then names[1] == name
+            when :inject, :reduce then names[0] == name
+            else false
+            end
+          end
         end
 
         def loop?(node)
