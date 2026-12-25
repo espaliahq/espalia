@@ -75,7 +75,7 @@ module RuboCop
         # to what they return changes the collection.
         ELEMENTS = %i[first last find detect sample min_by max_by].freeze
         # Calls whose block's first parameter is an element of the collection.
-        ITERATES = %i[each each_with_index each_with_object reverse_each each_entry map collect flat_map filter_map
+        ITERATES = %i[each each_with_index each_with_object reverse_each each_entry map collect map! collect! flat_map filter_map
                       select filter find_all reject find detect each_slice sort_by min_by max_by sum].freeze
         # What these answer about a value never includes what it says.
         SHAPE = %i[class size length count empty? any? none? nil? present? blank?].freeze

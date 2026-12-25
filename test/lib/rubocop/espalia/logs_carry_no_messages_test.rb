@@ -607,6 +607,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag an in-place map whose block writes each exception through to_s" do
+      [ %(def run(e)\n  failures = [e]\n  failures.map! { |f| f.to_s }\n  Rails.logger.warn(failures.first.truncate(80))\nend\n),
+        %(def run(e)\n  failures = [e]\n  failures.map! { |f| "\#{f.class}: \#{f}" }\n  Rails.logger.warn(failures.first.truncate(80))\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
