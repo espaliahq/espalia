@@ -34,6 +34,16 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
     assert_equal [ nil, first.event_id ], returns.map { it.data[:replaces_return] }
   end
 
+  should "refuse a correction made from a return date that has changed since" do
+    correct("2026-06-05")
+
+    error = assert_raises(Operations::Base::ParameterError) do
+      call(Operations::OrgGraph::CorrectReturn, { person_id: @ada.id, effective_on: "2026-06-10", current_returned_on: "2026-06-01" })
+    end
+    assert_equal "Their return is now on 2026-06-05; read it again before correcting it", error.message
+    assert_equal Date.new(2026, 6, 5), aggregate.returned_on
+  end
+
   should "let an Org Graph editor correct a return" do
     assert correct("2026-06-05", as: @editor)[:changed]
   end
@@ -104,7 +114,7 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
 
   should "refuse someone who hasn't returned" do
     error = assert_raises(Operations::Base::ParameterError) do
-      call(Operations::OrgGraph::CorrectReturn, { person_id: @org[:brook].id, effective_on: "2026-06-10" })
+      call(Operations::OrgGraph::CorrectReturn, { person_id: @org[:brook].id, effective_on: "2026-06-10", current_returned_on: "2026-06-01" })
     end
 
     assert_equal "They haven't returned, so there's no return to correct", error.message
@@ -128,7 +138,7 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
 
   def rehire_aggregate = in_tenant { OrgGraph::Repository.new.load_person(@rehire.id) }
 
-  def correct_rehire(on) = call(Operations::OrgGraph::CorrectReturn, { person_id: @rehire.id, effective_on: on })
+  def correct_rehire(on) = call(Operations::OrgGraph::CorrectReturn, { person_id: @rehire.id, effective_on: on, current_returned_on: held_return(rehire_aggregate) })
 
   def dated_history
     in_tenant do
@@ -147,7 +157,9 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
 
   def call(operation, params, as: @admin) = in_tenant { operation.call(context: context_for(as), params:) }
 
-  def correct(on, as: @admin) = call(Operations::OrgGraph::CorrectReturn, { person_id: @ada.id, effective_on: on }, as:)
+  def correct(on, as: @admin) = call(Operations::OrgGraph::CorrectReturn, { person_id: @ada.id, effective_on: on, current_returned_on: held_return(aggregate) }, as:)
+
+  def held_return(person) = person.returned_on&.iso8601.to_s
 
   def assert_refused(words, on)
     error = assert_raises(Operations::Base::ParameterError) { correct(on) }

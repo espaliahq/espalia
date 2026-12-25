@@ -269,14 +269,16 @@ class OrgGraph::CommandHandler
   #
   # @param person_id [String]
   # @param effective_on [Date] the corrected return date
+  # @param current [Date] the return date the caller read, so a correction made from an older read is refused
   # @return [ReturnCorrected] the return date now held, and the start date it moved
   # @raise [OrgGraph::Authorization::Refused] for an actor without the right
   # @raise [RuntimeError] with the reason, for anything else it refuses
-  def correct_return(person_id, effective_on:)
+  def correct_return(person_id, effective_on:, current:)
     yourself = "You can't correct your own return"
     marking(person_id, yourself:) do |person, row|
       ensure_not_yourself!(row, yourself)
       raise "They haven't returned, so there's no return to correct" unless person.recorded? && person.since_return?
+      raise "Their return is now on #{person.returned_on.iso8601}; read it again before correcting it" if person.returned_on != current
 
       followed = person.return_followed
       raise "They left on #{followed.iso8601}, the earliest return date" if followed && effective_on < followed
@@ -304,15 +306,17 @@ class OrgGraph::CommandHandler
   #
   # @param person_id [String]
   # @param started_on [Date]
+  # @param current [Date, nil] the start date the caller read, nil for none, so a correction made from an older read is refused
   # @return [Marked] the start date now held
   # @raise [OrgGraph::Authorization::Refused] for an actor without the right
   # @raise [RuntimeError] with the reason, for anything else it refuses
-  def correct_start_date(person_id, started_on:)
+  def correct_start_date(person_id, started_on:, current:)
     yourself = "You can't change your own start date"
     marking(person_id, yourself:) do |person, row|
       ensure_not_yourself!(row, yourself)
       raise "They aren't held in the Org Graph yet, so their start date can't be changed here" unless person.recorded?
       raise "They left before starting; record them again as a hire" if person.left_before_starting?
+      ensure_start_read!(person, current)
       next Marked.new(on: started_on, changed: false) if started_on == person.started_on
 
       raise "A start date can't be after today, #{today.iso8601}, for someone who has started" if started_on > today && !person.pending?
@@ -622,6 +626,13 @@ class OrgGraph::CommandHandler
   def marker = @actor.person ? { marked_by_id: @actor.person.id } : { marked_by_user_id: @actor.user&.id }
 
   # @return [Date, nil] the leaving a start date can't pass: the one they are away on, or the one their return followed
+  def ensure_start_read!(person, current)
+    return if person.started_on == current
+    raise "They no longer have a start date; read it again before correcting it" unless person.started_on
+
+    raise "Their start date is now #{person.started_on.iso8601}; read it again before correcting it"
+  end
+
   def latest_start(person)
     if person.left?
       person.left_on unless person.left_before_held_start?

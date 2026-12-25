@@ -275,7 +275,7 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
       record(Operations::OrgGraph::RecordReturn, effective_on: (today - 5).iso8601)
       token = token_for(@account)
 
-      assert record(Operations::OrgGraph::CorrectReturn, effective_on: (today - 3).iso8601)[:changed]
+      assert record(Operations::OrgGraph::CorrectReturn, effective_on: (today - 3).iso8601, current_returned_on: (today - 5).iso8601)[:changed]
 
       assert_not_predicate token.reload, :revoked?
     end

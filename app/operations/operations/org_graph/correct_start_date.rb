@@ -11,13 +11,15 @@ class Operations::OrgGraph::CorrectStartDate < Operations::Base
               "Refused after today for someone who has started. Once a corrected return stands, also refused " \
               "for a start before a time away, a start after the return (correct the return instead), or a " \
               "start that would put a fact recorded under the return before their employment, naming the " \
-              "fact and its day. Refused for yourself and for someone forgotten. Admins and Org Graph editors " \
-              "only, and only an admin for someone with admin access."
+              "fact and its day. current_started_on is the start date you read, blank for none; refused, naming " \
+              "the start now held, when it has changed since, so read it again. Refused for yourself and for " \
+              "someone forgotten. Admins and Org Graph editors only, and only an admin for someone with admin access."
   approval :in_app
 
   parameters.delete(:effective_on)
   parameter :person_id, String, required: true
   parameter :started_on, String, required: true, allow_blank: false, schema: DATE_SCHEMA
+  parameter :current_started_on, String, required: true, schema: DATE_OR_BLANK_SCHEMA
 
   # The base right is checked before the person is read, so a refusal says
   # nothing of whether the id names anyone.
@@ -30,7 +32,8 @@ class Operations::OrgGraph::CorrectStartDate < Operations::Base
   def perform
     person_id = person_id!(:person_id)
     started_on = parse_date(:started_on)
-    marked = refusing_as_parameter_errors { person_handler.correct_start_date(person_id, started_on:) }
+    current = parse_date(:current_started_on)
+    marked = refusing_as_parameter_errors { person_handler.correct_start_date(person_id, started_on:, current:) }
     { person_id:, started_on: marked.on&.iso8601, changed: marked.changed }
   end
 end

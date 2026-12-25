@@ -46,6 +46,10 @@ module OrgPersonDrawer
     { person_id: @person.id, as => plain_param(name) }.compact
   end
 
+  # The value the drawer showed when it was opened, sent back so the write is
+  # refused if someone changed it since.
+  def read_back(name) = { name => (params[name] if params[name].is_a?(String)) }.compact
+
   # The unit open behind the drawer, kept so closing returns to it.
   def unit_param = plain_param(:unit)
 

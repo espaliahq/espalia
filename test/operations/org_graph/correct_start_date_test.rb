@@ -32,6 +32,16 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
                    (@tenant.today + 1).iso8601
   end
 
+  should "refuse a correction made from a start date that has changed since" do
+    correct("2025-05-01")
+
+    error = assert_raises(Operations::Base::ParameterError) do
+      call(Operations::OrgGraph::CorrectStartDate, { person_id: @ada.id, started_on: "2025-04-01", current_started_on: "2025-06-01" })
+    end
+    assert_equal "Their start date is now 2025-05-01; read it again before correcting it", error.message
+    assert_equal Date.new(2025, 5, 1), aggregate.started_on
+  end
+
   should "refuse a date that isn't one" do
     assert_raises(Operations::Base::ParameterError, match: /started_on must be a date/) { correct("soon") }
   end
@@ -53,7 +63,7 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
     end
 
     error = assert_raises(Operations::Base::ParameterError) do
-      call(Operations::OrgGraph::CorrectStartDate, { person_id: hire.id, started_on: "2026-01-05" })
+      call(Operations::OrgGraph::CorrectStartDate, { person_id: hire.id, started_on: "2026-01-05", current_started_on: "" })
     end
     assert_equal "They left before starting; record them again as a hire", error.message
   end
@@ -98,7 +108,7 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
     setup do
       call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-04-30" })
       call(Operations::OrgGraph::RecordReturn, { person_id: @ada.id, effective_on: "2026-06-01" })
-      call(Operations::OrgGraph::CorrectReturn, { person_id: @ada.id, effective_on: "2026-06-05" })
+      call(Operations::OrgGraph::CorrectReturn, { person_id: @ada.id, effective_on: "2026-06-05", current_returned_on: "2026-06-01" })
     end
 
     should "refuse a start before their time away" do
@@ -112,11 +122,11 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
   end
 
   should "refuse a start that would put a fact recorded under a corrected return before employment" do
-    call(Operations::OrgGraph::CorrectStartDate, { person_id: @ada.id, started_on: "2026-01-01" })
+    correct("2026-01-01")
     call(Operations::OrgGraph::RecordLeaving, { person_id: @ada.id, effective_on: "2026-02-01" })
     call(Operations::OrgGraph::RecordReturn, { person_id: @ada.id, effective_on: "2026-03-01" })
     in_tenant { system_handler.set_membership(@ada.id, @org[:payments], provider: "espalia", effective_on: "2026-01-15", allocation: 1.0) }
-    call(Operations::OrgGraph::CorrectReturn, { person_id: @ada.id, effective_on: "2026-02-01" })
+    call(Operations::OrgGraph::CorrectReturn, { person_id: @ada.id, effective_on: "2026-02-01", current_returned_on: "2026-03-01" })
 
     assert_refused "Can't change the start date to 2026-01-20: a membership on 2026-01-15 was recorded under the return", "2026-01-20"
   end
@@ -145,7 +155,9 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
 
   def call(operation, params, as: @admin) = in_tenant { operation.call(context: context_for(as), params:) }
 
-  def correct(on, as: @admin) = call(Operations::OrgGraph::CorrectStartDate, { person_id: @ada.id, started_on: on }, as:)
+  def correct(on, as: @admin) = call(Operations::OrgGraph::CorrectStartDate, { person_id: @ada.id, started_on: on, current_started_on: held_start }, as:)
+
+  def held_start = aggregate.started_on&.iso8601.to_s
 
   def assert_refused(words, on)
     error = assert_raises(Operations::Base::ParameterError) { correct(on) }
