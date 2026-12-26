@@ -51,7 +51,11 @@ module Operations::OrgGraph::UnitWrite
   # @raise [Operations::Base::ParameterError]
   def live_unit!(name)
     unit = OrgUnit.find_by(id: uuid!(name).downcase)
-    raise Operations::Base::ParameterError, "#{name} names no unit in the Org Graph" unless unit
+    unless unit
+      # A structure rebuild empties the units first, so a missing one may only be not yet replayed.
+      ProjectionVersion.unless_rebuilding(::OrgGraph::Projections::Structure::PROJECTION_NAME) { nil }
+      raise Operations::Base::ParameterError, "#{name} names no unit in the Org Graph"
+    end
     raise Operations::Base::ParameterError, "#{unit.name} is retired" if unit.retired?
 
     unit

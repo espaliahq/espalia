@@ -1,0 +1,76 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require_relative "../../support/rebuild_lock"
+
+# Membership writes read `org_units`, which a structure rebuild replays, so
+# each refuses until the rebuild ends.
+class Operations::OrgGraph::MembershipRebuildTest < ActiveSupport::TestCase
+  include OrgGraphFixture
+  include RebuildLock
+
+  REBUILDING = ProjectionVersion::Rebuilding.new.message
+
+  setup do
+    @tenant = create(:tenant)
+    @org = build_org_graph(@tenant)
+    ActsAsTenant.with_tenant(@tenant) do
+      @admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant))
+    end
+  end
+
+  def call(operation, **params)
+    ActsAsTenant.with_tenant(@tenant) do
+      operation.call(context: AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person), params:)
+    end
+  end
+
+  def handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+
+  def membership(person, key)
+    ActsAsTenant.with_tenant(@tenant) { OrgMembership.find_by(person_id: @org[person].id, unit_id: @org[key]) }
+  end
+
+  # The rebuild's lock, held before it has reset anything, so every unit still reads as before.
+  def holding_structure_lock
+    rebuild = rebuild_connection
+    rebuild.exec("SELECT pg_advisory_lock(#{ProjectionVersion.lock_key(OrgGraph::Projections::Structure::PROJECTION_NAME)})")
+    yield
+  ensure
+    finish_rebuild(rebuild, nil)
+  end
+
+  should "refuse adding, removing or moving a member while the structure is rebuilt, then allow each" do
+    while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+      writes = [
+        -> { call(Operations::OrgGraph::AddMember, unit_id: @org[:platform], person_id: @org[:ezra].id) },
+        -> { call(Operations::OrgGraph::RemoveMember, person_id: @org[:cyril].id, unit_id: @org[:checkout]) },
+        -> { call(Operations::OrgGraph::MoveMember, person_id: @org[:cyril].id, from_unit_id: @org[:checkout], unit_id: @org[:platform]) }
+      ]
+      writes.each do |write|
+        assert_equal REBUILDING, assert_raises(Operations::Base::ParameterError) { write.call }.message
+      end
+    end
+    replay(@tenant, OrgGraph::Projections::Structure)
+
+    call(Operations::OrgGraph::AddMember, unit_id: @org[:platform], person_id: @org[:ezra].id)
+    assert membership(:ezra, :platform)
+  end
+
+  should "refuse each membership write under the person's lock, where the unit's row may not be replayed yet" do
+    holding_structure_lock do
+      writes = [
+        -> { handler.set_membership(@org[:ezra].id, @org[:platform], provider: "espalia", effective_on: "2026-01-05") },
+        -> { handler.end_membership(@org[:cyril].id, @org[:checkout], provider: "espalia", effective_on: "2026-01-05") },
+        -> { handler.move_membership(@org[:cyril].id, @org[:checkout], @org[:platform], effective_on: "2026-01-05") },
+        -> { handler.confirm_fact(@org[:cyril].id, OrgGraph::FactConfirmation::MEMBERSHIP, unit_id: @org[:checkout]) }
+      ]
+      writes.each do |write|
+        assert_raises(ProjectionVersion::Rebuilding) { ActsAsTenant.with_tenant(@tenant) { write.call } }
+      end
+    end
+
+    assert_nil membership(:ezra, :platform)
+    assert membership(:cyril, :checkout)
+  end
+end

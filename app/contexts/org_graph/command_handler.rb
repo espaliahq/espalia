@@ -404,9 +404,10 @@ class OrgGraph::CommandHandler
   def end_membership(person_id, unit_id, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
     authorize_membership!(person_id, unit_id)
-    unit = find_unit(unit_id) or raise "Unit not found"
+    find_unit(unit_id) or raise "Unit not found"
     with_person(person_id, plan) do |person|
       with_actor_reread { authorize_membership!(person_id, unit_id) }
+      unit = unit_under_lock!(unit_id)
       ensure_provides_unit!(unit, options[:provider], person_id, held: person.membership_provider(unit.id))
       person.end_membership(unit_id, **attributed(options, :ended_by_id))
     end
@@ -482,10 +483,11 @@ class OrgGraph::CommandHandler
     plan, options = OrgGraph::PlanReference.extract(options)
     authorize_move_membership!(person_id, from_unit_id, unit_id)
     ensure_live_unit!(unit_id)
-    from = find_unit(from_unit_id) or raise "Unit not found"
+    find_unit(from_unit_id) or raise "Unit not found"
     with_person(person_id, plan) do |person|
       with_actor_reread { authorize_move_membership!(person_id, from_unit_id, unit_id) }
       unit = live_unit_under_lock!(unit_id)
+      from = unit_under_lock!(from_unit_id)
       provider = person.membership_provider(from.id) or raise "Not a member of this unit"
       # Espalia keeps a membership it holds as it moves between one provider's units.
       unless provider == OrgGraph::StructureAggregate::ESPALIA && from.provider == unit.provider
@@ -685,20 +687,29 @@ class OrgGraph::CommandHandler
   # A retire that committed before the shared lock was granted shows here, so
   # no membership lands in a unit it has already emptied. Uncached, as the
   # check before the lock may have read the row.
-  def live_unit_under_lock!(unit_id) = ActiveRecord::Base.uncached { ensure_live_unit!(unit_id) }
+  def live_unit_under_lock!(unit_id) = structure_under_lock { ensure_live_unit!(unit_id) }
+
+  def unit_under_lock!(unit_id) = structure_under_lock { find_unit(unit_id) or raise "Unit not found" }
+
+  # A structure rebuild replays `org_units`, so a unit can read missing or not
+  # yet retired meanwhile. The guard only tries the lock, so it can't wait on a
+  # rebuild while holding the person.
+  def structure_under_lock(&)
+    ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME) do
+      ActiveRecord::Base.uncached(&)
+    end
+  end
 
   # Read as {#live_unit_under_lock!} reads a unit, so a retirement that
   # committed before the lock was granted caps the move. The rebuild guard
   # sits inside the person's lock, where a first leaving never reaches it; it
   # only tries the lock, so it can't wait on a rebuild while holding the person.
   def retirements_under_lock(unit_ids)
-    ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME) do
-      ActiveRecord::Base.uncached do
-        structure = @repository.load_structure
-        unit_ids.to_h do |unit_id|
-          retired_on = (find_unit(unit_id) or raise "Unit not found").retired_on
-          [ unit_id, retired_on && { on: retired_on, event_id: structure.retirement_id(unit_id) } ]
-        end
+    structure_under_lock do
+      structure = @repository.load_structure
+      unit_ids.to_h do |unit_id|
+        retired_on = (find_unit(unit_id) or raise "Unit not found").retired_on
+        [ unit_id, retired_on && { on: retired_on, event_id: structure.retirement_id(unit_id) } ]
       end
     end
   end
