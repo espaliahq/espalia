@@ -85,7 +85,7 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     end
 
     should "refuse a second cut-over" do
-      assert_raises(ArgumentError) { @cutover.run(apply: true) }
+      assert_raises(OrgGraph::PeopleCutover::AlreadyCutOver) { @cutover.run(apply: true) }
     end
   end
 
@@ -179,14 +179,14 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     should "say a tenant is already cut over" do
       @cutover.run(apply: true)
 
-      assert_raises(ArgumentError, match: /already cut over/) { @cutover.failure_for(@by_hand.id) }
+      assert_raises(OrgGraph::PeopleCutover::AlreadyCutOver) { @cutover.failure_for(@by_hand.id) }
     end
 
     should "refuse while a sync runs, before it waits for the structure's lock" do
       syncing = held_off_on_another_connection
 
       taken = locks_taken do
-        assert_raises(RuntimeError, match: /sync is running/) { @cutover.failure_for(@by_hand.id) }
+        assert_raises(OrgGraph::PeopleCutover::SyncRunning) { @cutover.failure_for(@by_hand.id) }
       end
 
       assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ] ], taken
@@ -240,7 +240,7 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
   should "wait for a running sync, then cut over once it ends" do
     syncing = held_off_on_another_connection
 
-    error = assert_raises(RuntimeError) { @cutover.run(apply: true) }
+    error = assert_raises(OrgGraph::PeopleCutover::SyncRunning) { @cutover.run(apply: true) }
     assert_match(/sync is running/, error.message)
 
     release(syncing)
@@ -251,7 +251,7 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     syncing = held_off_on_another_connection
 
     taken = locks_taken do
-      assert_raises(RuntimeError) { @cutover.run(apply: true) }
+      assert_raises(OrgGraph::PeopleCutover::SyncRunning) { @cutover.run(apply: true) }
     end
 
     assert_equal [ [ :try_key, OrgGraph::PeopleCutover.lock_key(@tenant) ] ], taken
@@ -263,7 +263,7 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
     @cutover.run(apply: true)
     @cutover.define_singleton_method(:exclusive_lock) { false }
 
-    assert_raises(ArgumentError, match: /already cut over/) { @cutover.run(apply: true) }
+    assert_raises(OrgGraph::PeopleCutover::AlreadyCutOver) { @cutover.run(apply: true) }
   end
 
   context "a leaver recorded from their row" do

@@ -47,7 +47,7 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
     syncing = PG.connect(**config.slice(:host, :port, :password).compact, user: config[:username], dbname: config[:database])
     syncing.exec_params("SELECT pg_advisory_lock_shared($1)", [ key ])
 
-    taken = locks_taken { assert_raises(RuntimeError) { @cutover.run(apply: true) } }
+    taken = locks_taken { assert_raises(OrgGraph::PeopleCutover::SyncRunning) { @cutover.run(apply: true) } }
 
     assert_equal [ [ :try_key, key ] ], taken
   ensure
@@ -57,10 +57,10 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
 
   should "refuse a tenant whose people are not cut over, or that is already fed" do
     @tenant.update!(org_graph_people_projected_at: nil)
-    assert_raises(ArgumentError) { @cutover.run(apply: false) }
+    assert_raises(OrgGraph::PersonDevelopmentCutover::PeopleNotCutOver) { @cutover.run(apply: false) }
 
     @tenant.update!(org_graph_people_projected_at: Time.current, person_development_fed_at: Time.current)
-    assert_raises(ArgumentError) { @cutover.run(apply: false) }
+    assert_raises(OrgGraph::PersonDevelopmentCutover::AlreadyFed) { @cutover.run(apply: false) }
   end
 
   should "try its key, then hold the structure's lock, then the tenant's row, when it applies" do
@@ -81,7 +81,7 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
     @tenant.update!(person_development_fed_at: Time.current)
     @cutover.define_singleton_method(:exclusive_lock) { false }
 
-    assert_raises(ArgumentError, match: /already fed/) { @cutover.run(apply: true) }
+    assert_raises(OrgGraph::PersonDevelopmentCutover::AlreadyFed) { @cutover.run(apply: true) }
   end
 
   should "refuse while a projection the feed reads is rebuilt" do
@@ -368,7 +368,7 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
         feed.call(report)
       end
 
-      error = assert_raises(RuntimeError) { @cutover.run(apply: true, confirmation:, accept_feed: true) }
+      error = assert_raises(OrgGraph::PersonDevelopmentCutover::ChangedSinceDryRun) { @cutover.run(apply: true, confirmation:, accept_feed: true) }
 
       assert_match "#{@ada.id} changed since the dry run", error.message
       assert_not @tenant.reload.person_development_fed?
@@ -386,7 +386,7 @@ class OrgGraph::PersonDevelopmentCutoverTest < ActiveSupport::TestCase
         feed.call(report)
       end
 
-      error = assert_raises(RuntimeError) { @cutover.run(apply: true, confirmation:, accept_feed: true) }
+      error = assert_raises(OrgGraph::PersonDevelopmentCutover::ChangedSinceDryRun) { @cutover.run(apply: true, confirmation:, accept_feed: true) }
 
       assert_match "#{@ada.id} changed since the dry run", error.message
       assert_not @tenant.reload.person_development_fed?

@@ -24,6 +24,24 @@ class OrgGraph::PeopleCutover
   #   from their row took their leaving date from each source
   Report = Data.define(:recorded, :failed, :differences, :applied, :left_on_sources)
 
+  # The tenant's people are already cut over.
+  class AlreadyCutOver < ArgumentError
+    include ErrorReportLog::Refusal
+
+    REFUSAL = "Tenant is already cut over"
+
+    def initialize(msg = REFUSAL) = super
+  end
+
+  # A sync holds the tenant's cut-over lock.
+  class SyncRunning < RuntimeError
+    include ErrorReportLog::Refusal
+
+    REFUSAL = "A sync is running for this tenant; try again once it ends"
+
+    def initialize(msg = REFUSAL) = super
+  end
+
   # The kinds of fact {row_facts} records.
   RECORDED_FACTS = %w[employment_status title manager].freeze
 
@@ -116,17 +134,17 @@ class OrgGraph::PeopleCutover
   # @param accept_stream [Boolean] commit even when a column differs, taking the stream's value
   # @return [Report]
   def run(apply:, accept_stream: false)
-    raise ArgumentError, "Tenant is already cut over" if @tenant.reload.org_graph_people_projected?
+    raise AlreadyCutOver if @tenant.reload.org_graph_people_projected?
 
     report = nil
     ActiveRecord::Base.transaction do
-      raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
+      raise SyncRunning unless exclusive_lock
 
       # Held until the cut-over commits, so no write to anyone's stream
       # lands while the columns are folded from them.
       lock_structure
       @tenant.lock!("FOR NO KEY UPDATE")
-      raise ArgumentError, "Tenant is already cut over" if @tenant.org_graph_people_projected?
+      raise AlreadyCutOver if @tenant.org_graph_people_projected?
 
       ActsAsTenant.with_tenant(@tenant) do
         before = snapshot
@@ -150,14 +168,14 @@ class OrgGraph::PeopleCutover
   #
   # @param person_id [String] an id the report listed under could not be recorded
   # @return [Exception, nil] the error that stopped them, or nil when they record cleanly
-  # @raise [ArgumentError] if the tenant is already cut over
-  # @raise [RuntimeError] while a sync runs for the tenant
+  # @raise [AlreadyCutOver] if the tenant is already cut over
+  # @raise [SyncRunning] while a sync runs for the tenant
   def failure_for(person_id)
-    raise ArgumentError, "Tenant is already cut over" if @tenant.reload.org_graph_people_projected?
+    raise AlreadyCutOver if @tenant.reload.org_graph_people_projected?
 
     failure = nil
     ActiveRecord::Base.transaction do
-      raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
+      raise SyncRunning unless exclusive_lock
 
       lock_structure
       ActsAsTenant.with_tenant(@tenant) do

@@ -77,8 +77,25 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
     end
   end
 
+  def work_in_tokyo
+    @tenant.update!(time_zone: "Asia/Tokyo")
+    learned = ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).rename_unit(@org[:platform], "Platform in Tokyo", effective_on: Date.current)
+      OrgUnitActivity.for_unit(@org[:platform]).maximum(:learned_at)
+    end.in_time_zone("Asia/Tokyo")
+    "learned #{learned.strftime('%-d %b')} at #{learned.strftime('%H:%M')}"
+  end
+
   context "at desktop width" do
     setup { resize_page_to(*DESKTOP_SIZE) }
+
+    should "say when a change was learned in the tenant's own day and time (#939)" do
+      learned = work_in_tokyo
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+
+      within(SIDEBAR) { assert_text learned }
+    end
 
     should "show the opened unit's activity beside it, open a group's parts and change one back" do
       sign_in_as(@admin_user)
@@ -301,6 +318,17 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
 
   context "at phone width" do
     setup { resize_page_to(*MOBILE_SIZE) }
+
+    should "say when a change was learned in the tenant's own day and time, with no sideways scroll (#939)" do
+      learned = work_in_tokyo
+      sign_in_as(@admin_user)
+      visit tenant_org_graph_path(unit: @org[:platform])
+      assert_selector "#org-graph-unit", text: "Platform"
+      toggle_activity_panel
+
+      assert_selector SIDEBAR, visible: true, text: learned
+      assert_no_sideways_overflow
+    end
 
     should "show a reporting-line change in the panel with no sideways scroll" do
       change_brooks_line
