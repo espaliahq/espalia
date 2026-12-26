@@ -1067,14 +1067,14 @@ module RuboCop
         # but not the index or memo `each_with_index` and `each_with_object`
         # add.
         def unpacked(block)
-          first = block.arguments.first if block.block_type?
-          return first.each_descendant(:arg, :restarg).map(&:name).compact if first&.mlhs_type?
-          return [ params(block).first ] if %i[each_with_index each_with_object].include?(block.send_node.method_name)
+          extra = %i[each_with_index each_with_object].include?(block.send_node.method_name)
+          return extra ? %i[_1] : (1..block.children[1]).map { :"_#{it}" } if block.numblock_type?
           return params(block) unless block.block_type?
 
-          block.arguments.reject(&:shadowarg_type?).flat_map do
+          names = block.arguments.reject(&:shadowarg_type?).map do
             it.mlhs_type? ? it.each_descendant(:arg, :restarg).map(&:name).compact : [ it.name ]
           end
+          extra ? names.first.to_a : names.flatten
         end
 
         # Whether a message went into a hash as one of its keys, as in
@@ -1191,7 +1191,7 @@ module RuboCop
             assigned == key && node.expression&.hash_type? ? node.expression.pairs.map(&:key) : []
           elsif variable(node.receiver) != key then []
           elsif node.method?(:[]=) || node.method?(:store) then [ node.first_argument ].compact
-          elsif %i[merge! update].include?(node.method_name)
+          elsif (STORES + KEYED_MERGES).include?(node.method_name)
             node.arguments.select(&:hash_type?).flat_map { it.pairs.map(&:key) }
           else []
           end

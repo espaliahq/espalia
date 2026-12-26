@@ -1052,6 +1052,20 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(nested.sub("READ", "allowed"))
     end
 
+    should "follow every item a block unpacks, after a tuple or by number" do
+      start = %(def run(r, e)\n  failures = []\n  failures << [ [ r.id, r.name ], e.message ]\n)
+      assert_equal 1, offenses_for(%(#{start}  failures.each { |(id, name), msg| Rails.logger.warn(msg) }\nend\n)).size
+      numbered = %(def run(r, e)\n  failures = []\n  failures << [ r.id, e.message ]\n  failures.each { Rails.logger.warn(_2) }\nend\n)
+      assert_equal 1, offenses_for(numbered).size
+    end
+
+    should "flag a key deep_merge! or reverse_merge! put a message in" do
+      %w[merge! deep_merge! reverse_merge!].each do |merge|
+        source = %(def run(e)\n  seen = {}\n  seen.#{merge}(e.message => 1)\n  seen.each { |k, n| Rails.logger.warn(k) }\nend\n)
+        assert_equal 1, offenses_for(source).size, merge
+      end
+    end
+
     should "flag a field's to_s used as a second name for it" do
       source = %(def run(e, id)\n  ctx = { a: {}, c: nil }\n  ctx[:c] = "seed \#{id}"\n  same = ctx[:c].to_s\n) +
                %(  ctx[:a][:b] = e.message\n  ctx[:a] = "done"\n  same << e.message\n  Rails.logger.warn(ctx.to_s)\nend\n)
