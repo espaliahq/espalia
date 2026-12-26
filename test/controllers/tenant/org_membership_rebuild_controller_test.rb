@@ -104,6 +104,27 @@ class Tenant::OrgMembershipRebuildControllerTest < ActionDispatch::IntegrationTe
     assert_equal REBUILDING, flash[:alert]
   end
 
+  should "keep how many of a batch were saved when the drawer can't open mid-rebuild" do
+    sign_in @admin_user
+    add = Operations::OrgGraph::AddMember.method(:call)
+    calls = 0
+    once = lambda do |**args|
+      calls += 1
+      raise Operations::Base::RebuildingError, REBUILDING if calls > 1
+
+      add.call(**args)
+    end
+
+    Operations::OrgGraph::AddMember.stub(:call, once) do
+      post tenant_org_unit_members_path(@org[:payments]), params: { person_ids: [ @org[:ezra].id, @org[:cyril].id ] }
+    end
+    while_rebuilding(@tenant, OrgGraph::Projections::Structure) { follow_redirect! }
+
+    assert_response :see_other
+    assert_equal "Saved 1 of 2. #{REBUILDING}", flash[:alert]
+    assert membership(:ezra, @org[:payments])
+  end
+
   should "land a refused unit owner on the rebuild's message, not a refusal or a loop back to the drawer" do
     sign_in @owner_user
     drawer = edit_tenant_org_unit_url(@org[:payments])
