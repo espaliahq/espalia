@@ -1011,7 +1011,7 @@ module RuboCop
         def values_carry?(hash)
           hash_writes(hash).any? do |node|
             values = hash_values_of(node, variable(hash))
-            values.nil? || values.any? { revealing?(it, carried_at(it)) }
+            values.nil? || values.any? { revealing?(it, carried_at(it)) || %i[exception text].include?(kind(it, carried_at(it))) }
           end
         end
 

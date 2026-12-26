@@ -1130,6 +1130,10 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(%(def run(ctx, e)\n  ctx[:run].update(last_error: e.message)\n  Rails.logger.info("x \#{ctx[:job]}")\nend\n)).size
     end
 
+    should "follow a value parameter once the keys carry a message and a value holds an error" do
+      assert_equal 1, offenses_for(%(def run(e)\n  seen = {}\n  seen[e.message] = [ e ]\n  seen.each { |_k, errs| Rails.logger.warn(errs.join(", ")) }\nend\n)).size
+    end
+
     should "keep the reads that stay clean after an unnamed merge to a short list" do
       assert_equal %i[id uuid class size length count empty? any? none? nil? present? blank?],
                    RuboCop::Cop::Espalia::LogsCarryNoMessages::UNNAMED_SAFE_READS
