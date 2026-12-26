@@ -178,9 +178,15 @@ class OrgGraph::PersonAggregate
     return leave(provider:, effective_on:, **marker) unless left?
 
     left_on = provenance(provider, effective_on)[:effective_on]
-    refuse_early_leaving!(left_on.to_date) unless left_on == @left_on
+    refuse_early_leaving!(left_on.to_date) unless repeats_marked_leaving?(left_on.to_date)
     correct_leaving_date(left_on, provider, **marker)
   end
+
+  # A marking on the date already held writes nothing, so no floor applies to it.
+  #
+  # @param left_on [Date]
+  # @return [Boolean] whether a marking on that date repeats the leaving held
+  def repeats_marked_leaving?(left_on) = left? && left_on == self.left_on
 
   # A person the provider stopped returning has left, from the first sync
   # that missed them. Someone already left, or never recorded, is left alone,
