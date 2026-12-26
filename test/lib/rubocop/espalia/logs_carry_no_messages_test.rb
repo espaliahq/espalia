@@ -956,6 +956,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "flag a message key stored after a callback that reads the hash" do
+      source = %(def run(e)\n  seen = {}\n  after_commit { seen.each { |key, _| Rails.logger.info(key) } }\n  seen.merge!(e.message => 1)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

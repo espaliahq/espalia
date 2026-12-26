@@ -907,8 +907,9 @@ module RuboCop
         end
 
         # The writes that may run before a read of a hash: to the same local,
-        # earlier in its scope, or later in a loop around the read that keeps
-        # the local from one pass to the next.
+        # earlier in its scope, after a callback the read sits in, or later in
+        # a loop around the read that keeps the local from one pass to the
+        # next.
         def hash_writes(hash)
           around = hash.each_ancestor.to_set { it.object_id }
           home = declared_in({ key: variable(hash), node: hash })
@@ -919,7 +920,7 @@ module RuboCop
               next true if node.source_range.begin_pos < hash.source_range.begin_pos
 
               round = loop_around(node, around)
-              round && !fresh_each_pass?(write, round)
+              (round && !fresh_each_pass?(write, round)) || deferred_around(hash, { at: node.source_range.begin_pos })
             end
         end
 
