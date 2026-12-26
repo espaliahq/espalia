@@ -88,6 +88,7 @@ So the writers that plan from those tables refuse while the projection they read
 So:
 
 - a write during a rebuild refuses at once. A person sees "The Org Graph is being rebuilt; try again in a minute." over the web or MCP.
+- during a structure rebuild, the Units view, each of its drawers and the unit and structure write tools give everyone but an admin or an Org Graph editor that message, since an owner's or a manager's rights read the owners and units the rebuild replays.
 - a refused write answers 503 with `Retry-After: 60` to a JSON request, a Turbo Frame or a rating cell, which says why in place. A full page goes back with the message as an alert. MCP answers with the message as a parameter error.
 - a framework page still loads while a rebuild holds its stream: building a missing explorer graph only reads the framework's events.
 - an HRIS sync during a rebuild still updates people's rows, and counts what it held back apart from the errors: `levels_skipped_while_rebuilding` for a mirror refused by a members rebuild, `people_skipped_while_rebuilding` for the people it wrote nothing for during a structure rebuild, and `leavings_held_while_rebuilding` for the leavers the absence brake held back meanwhile. A leaver HiBob holds keeps their assignment until the next sync writes `PersonLeft` and the feed offboards them.
