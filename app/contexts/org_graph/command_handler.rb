@@ -195,6 +195,9 @@ class OrgGraph::CommandHandler
   # {#mark_returned}: its date, and whether the call wrote it.
   Marked = Data.define(:on, :changed)
 
+  # A return as {#correct_return} leaves it, with the start date it moved, if any.
+  ReturnCorrected = Data.define(:on, :changed, :started_on)
+
   # Marks someone whose employment status Espalia holds as having left, for
   # an admin or Org Graph editor. It writes the same PersonLeft a sync does,
   # so the same handlers end their access, memberships and cycles. Someone
@@ -219,7 +222,7 @@ class OrgGraph::CommandHandler
         ensure_provides!(person_id, facts[:provider], *facts.keys)
         person.record(person_id, **facts)
       end
-      ensure_not_yourself!(row, "left")
+      ensure_not_yourself!(row, "You can't mark yourself as left")
 
       ensure_leaving_date!(person, effective_on)
       # Stands in case the actor's recheck under the lock changes: only that recheck keeps a marking tenant admin admitted.
@@ -241,7 +244,7 @@ class OrgGraph::CommandHandler
   # @raise [RuntimeError] with the reason, for anything else it refuses
   def mark_returned(person_id, effective_on:)
     marking(person_id) do |person, row|
-      ensure_not_yourself!(row, "returned")
+      ensure_not_yourself!(row, "You can't mark yourself as returned")
       if !person.recorded? && row.status != "active"
         raise "Their leaving isn't held in the Org Graph, so it can't be undone here"
       end
@@ -254,6 +257,73 @@ class OrgGraph::CommandHandler
       effective_on = person.left_on + 1 if effective_on == person.left_on
       person.return_to_work(provider: ESPALIA, effective_on:, **marker)
       Marked.new(on: person.status_changed_on, changed: true)
+    end
+  end
+
+  # Moves the return of someone back at work whose status Espalia holds. It
+  # can't go before the leaving it followed, as a correction doesn't cancel a
+  # leaving, and the aggregate refuses one that would leave a fact recorded
+  # under the return it replaces outside employment. A start held after that
+  # leaving is the day they came back, so it moves with the return, unless the
+  # return now cancels the leaving and the settle puts back the first start.
+  #
+  # @param person_id [String]
+  # @param effective_on [Date] the corrected return date
+  # @param current [Date] the return date the caller read, so a correction made from an older read is refused
+  # @return [ReturnCorrected] the return date now held, and the start date it moved
+  # @raise [OrgGraph::Authorization::Refused] for an actor without the right
+  # @raise [RuntimeError] with the reason, for anything else it refuses
+  def correct_return(person_id, effective_on:, current:)
+    yourself = "You can't correct your own return"
+    marking(person_id, yourself:) do |person, row|
+      ensure_not_yourself!(row, yourself)
+      raise "They haven't returned, so there's no return to correct" unless person.recorded? && person.since_return?
+      raise "Their return is now on #{person.returned_on.iso8601}; read it again before correcting it" if person.returned_on != current
+
+      followed = person.return_followed
+      raise "They left on #{followed.iso8601}, the earliest return date" if followed && effective_on < followed
+
+      effective_on = followed + 1 if effective_on == followed
+      next ReturnCorrected.new(on: person.returned_on, changed: false, started_on: nil) if effective_on == person.returned_on
+      raise "A return date can't be after today, #{today.iso8601}" if effective_on > today
+
+      start = person.started_on
+      person.return_to_work(provider: ESPALIA, effective_on:, **marker)
+      returned_on = person.status_changed_on
+      cancels_leaving = followed && returned_on <= followed + 1
+      if followed && !cancels_leaving && start && start > followed && person.started_on != returned_on
+        person.change_start_date(returned_on, provider: ESPALIA, today:)
+      end
+      ReturnCorrected.new(on: returned_on, changed: true, started_on: (person.started_on if person.started_on != start))
+    end
+  end
+
+  # Corrects the start date of a hire yet to start, or of someone at work who
+  # has never left, when Espalia holds their status. History reads no one
+  # else's start, so every start this accepts is the start History then shows.
+  #
+  # @param person_id [String]
+  # @param started_on [Date]
+  # @param current [Date, nil] the start date the caller read, nil for none, so a correction made from an older read is refused
+  # @return [Marked] the start date now held
+  # @raise [OrgGraph::Authorization::Refused] for an actor without the right
+  # @raise [RuntimeError] with the reason, for anything else it refuses
+  def correct_start_date(person_id, started_on:, current:)
+    yourself = "You can't change your own start date"
+    marking(person_id, yourself:) do |person, row|
+      ensure_not_yourself!(row, yourself)
+      raise "They aren't held in the Org Graph yet, so their start date can't be changed here" unless person.recorded?
+      raise "They left before starting; record them again as a hire" if person.left_before_starting?
+      raise "A start date can be corrected only for a hire yet to start, or someone at work who has never left" unless person.start_correctable?
+
+      ensure_start_read!(person, current)
+      next Marked.new(on: started_on, changed: false) if started_on == person.started_on
+
+      raise "A start date can't be after today, #{today.iso8601}, for someone who has started" if started_on > today && !person.pending?
+
+      before = person.started_on
+      person.correct_start(started_on, today:)
+      Marked.new(on: person.started_on, changed: person.started_on != before)
     end
   end
 
@@ -497,7 +567,7 @@ class OrgGraph::CommandHandler
   # queueing behind another, and it holds until the commit.
   #
   # @raise [ProjectionVersion::Rebuilding] while the people columns are rebuilt
-  def marking(person_id, leaving: false)
+  def marking(person_id, leaving: false, yourself: "You can't mark yourself as #{leaving ? "left" : "returned"}")
     authorize_structure!
     raise "This organisation's people aren't held in the Org Graph yet" unless ActsAsTenant.current_tenant.org_graph_people_projected?
 
@@ -514,7 +584,7 @@ class OrgGraph::CommandHandler
           was_active = row.status == "active"
           marked = yield person, row
         end
-        recheck_under_grants!(person_id, as: leaving ? "left" : "returned", leaving: leaving && was_active)
+        recheck_under_grants!(person_id, yourself:, leaving: leaving && was_active)
         HrisSyncIssue.check_no_admin
         marked
       end
@@ -536,10 +606,10 @@ class OrgGraph::CommandHandler
   # never reads the person's status, so the write doesn't change its answer.
   # The self check comes first, as it does before the write. A tenant a sync
   # has already left with no admin can still mark its members as left.
-  def recheck_under_grants!(person_id, as:, leaving:)
+  def recheck_under_grants!(person_id, yourself:, leaving:)
     AccountGrants::Repository.new.hold
     row = Person.uncached { Person.find(person_id) }
-    ensure_not_yourself!(row, as)
+    ensure_not_yourself!(row, yourself)
     with_actor_reread { authorize_marking!(row) }
     return unless leaving && row.reaches_admin?
 
@@ -549,10 +619,18 @@ class OrgGraph::CommandHandler
   # Who marked a leaving or return: their person, or their account when they have none.
   def marker = @actor.person ? { marked_by_id: @actor.person.id } : { marked_by_user_id: @actor.user&.id }
 
+  # @return [Date, nil] the leaving a start date can't pass: the one they are away on, or the one their return followed
+  def ensure_start_read!(person, current)
+    return if person.started_on == current
+    raise "They no longer have a start date; read it again before correcting it" unless person.started_on
+
+    raise "Their start date is now #{person.started_on.iso8601}; read it again before correcting it"
+  end
+
   # Yourself is the actor's own person, or anyone whose reached logins
   # include the actor's, so a login with no person carrying their address counts.
-  def ensure_not_yourself!(row, as)
-    raise "You can't mark yourself as #{as}" if row.id == @actor.person&.id || row.reaches_login?(@actor.user)
+  def ensure_not_yourself!(row, refusal)
+    raise refusal if row.id == @actor.person&.id || row.reaches_login?(@actor.user)
   end
 
   def ensure_leaving_date!(person, left_on)

@@ -17,7 +17,7 @@ class Tenant::OrgPersonLeavingsController < ApplicationController
   # DELETE /tenant/org_graph/people/:org_person_id/leaving
   def destroy
     authorize :org_graph, :edit_structure?
-    write(notice: ->(marked) { "Marked #{@person.name} as returned on #{day(marked)}." }, status: :see_other) do
+    write(notice: ->(marked) { "Marked #{@person.name} as returned on #{day(marked[:effective_on])}." }, status: :see_other) do
       Operations::OrgGraph::RecordReturn.call(context: pundit_user, params: dated(:returned_on))
     end
   end
@@ -25,21 +25,8 @@ class Tenant::OrgPersonLeavingsController < ApplicationController
   private
 
   def left_notice(marked)
-    return "Marked #{@person.name} as left on #{day(marked)}." if marked[:changed]
+    return "Marked #{@person.name} as left on #{day(marked[:effective_on])}." if marked[:changed]
 
-    "#{@person.name} was already marked as left on #{day(marked)}; nothing changed."
-  end
-
-  # The date the Org Graph recorded, which for a return on the leaving date is the next day.
-  def day(marked) = I18n.l(Date.iso8601(marked[:effective_on]), format: "%-d %b %Y")
-
-  # A nested, repeated or empty structured date gets a plain refusal, not a
-  # type error or today's date.
-  def dated(name)
-    unless params[name].nil? || params[name].is_a?(String)
-      raise Operations::Base::ParameterError, "Give one date, like 2026-11-13."
-    end
-
-    { person_id: @person.id, effective_on: plain_param(name) }.compact
+    "#{@person.name} was already marked as left on #{day(marked[:effective_on])}; nothing changed."
   end
 end

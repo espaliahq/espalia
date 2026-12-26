@@ -42,9 +42,13 @@ module ErrorReportLog::RequestLines
     return wrapper.exception_trace unless proxy && !ErrorReportLog.message_of(proxy)
 
     error = proxy.__getobj__
-    backtrace = [ *syntax_error_location(error), *error.backtrace ]
+    backtrace = error.backtrace || []
+    location = syntax_error_location(error)
     cleaner = wrapper.backtrace_cleaner
-    cleaner ? cleaner.clean(backtrace, :silent).presence || cleaner.clean(backtrace, :noise) : backtrace
+    return [ *location, *backtrace ] unless cleaner
+
+    # The location leads whatever the silencers say, and the frames fall back to the noise on their own.
+    [ *cleaner.clean(Array(location), :all), *(cleaner.clean(backtrace, :silent).presence || cleaner.clean(backtrace, :noise)) ]
   end
 
   # The parser sets the path. The message gives only the line number, and only from a line naming that path.
