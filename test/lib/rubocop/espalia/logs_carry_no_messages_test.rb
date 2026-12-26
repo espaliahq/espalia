@@ -1091,6 +1091,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "pass an error read back out of an unnamed merge to describe" do
+      source = %(def run(failures, key, e)\n  failures.update(key => e)\n  READ\nend\n)
+      [ %(Rails.logger.warn(ErrorReportLog.describe(failures.values.first))),
+        %(err = failures.values.first\n  Rails.logger.warn("x \#{ErrorReportLog.describe(err)}")) ].each do |read|
+        assert_empty offenses_for(source.sub("READ", read)), read
+      end
+    end
+
     should "keep the reads that stay clean after an unnamed merge to a short list" do
       assert_equal %i[id uuid class size length count empty? any? none? nil? present? blank?],
                    RuboCop::Cop::Espalia::LogsCarryNoMessages::UNNAMED_SAFE_READS

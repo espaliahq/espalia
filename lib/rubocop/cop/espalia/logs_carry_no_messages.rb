@@ -110,6 +110,8 @@ module RuboCop
         # store what it is given anywhere.
         HASH_MERGES = %i[merge! deep_merge! reverse_merge! update].freeze
         MERGES = (HASH_MERGES + %i[update! assign_attributes]).freeze
+        # Reads that give back what was stored, not a string made from it.
+        HANDS_BACK = (KEEPS + ELEMENTS + %i[values]).freeze
         MAPS = %i[map collect filter_map flat_map].freeze
         FORMATS = %i[format sprintf].freeze
         FIELD_READS = %i[[] fetch dig].freeze
@@ -287,7 +289,8 @@ module RuboCop
           return unless node.call_type? && node.receiver
           if written_back?(node, carried)
             both = join(carried[[ :inner, *variable(node.receiver) ]], carried[variable(node.receiver)])
-            unnamed = any_field?(node.receiver, carried) && !written_names(node.receiver, carried).include?(node.method_name)
+            unnamed = any_field?(node.receiver, carried) && !HANDS_BACK.include?(node.method_name) &&
+                      !written_names(node.receiver, carried).include?(node.method_name)
             return both == :exception && (SPILLS.include?(node.method_name) || unnamed) ? :text : both
           end
 
