@@ -117,7 +117,9 @@ module RuboCop
                                                  errors changes previous_changes saved_changes changed_attributes
                                                  reload dup clone itself presence to_yaml to_xml pretty_inspect
                                                  changes_to_save attributes_in_database values deconstruct
-                                                 deconstruct_keys to_query to_param]).freeze
+                                                 deconstruct_keys to_query to_param with_indifferent_access
+                                                 symbolize_keys stringify_keys deep_symbolize_keys deep_stringify_keys
+                                                 deep_dup compact_blank]).freeze
         FRESH_READS = (SHAPE + SPILLS + RENDERS + %i[== != key? include? to_s]).freeze
         # Calls whose one hash names the fields they write; any other call may
         # store what it is given anywhere.
@@ -218,7 +220,7 @@ module RuboCop
         def clean_read?(var, carried)
           use = var.parent
           return false unless use&.call_type? && use.receiver.equal?(var)
-          return UNNAMED_SAFE_READS.include?(use.method_name) && !use.arguments? if any_field?(var, carried)
+          return unnamed_safe?(use) if any_field?(var, carried)
           return true if SHAPE.include?(use.method_name) || (id_like?(use.method_name) && !use.arguments?)
           return true if other_attribute?(use, var, carried)
           return !written_names(var, carried).include?(use.first_argument.value.to_sym) if field_read?(use)
@@ -297,7 +299,12 @@ module RuboCop
           return false if call.arguments? || !variable(call.receiver)
 
           written_names(call.receiver, carried).include?(call.method_name) ||
-            (any_field?(call.receiver, carried) && !UNNAMED_SAFE_READS.include?(call.method_name))
+            (any_field?(call.receiver, carried) && !unnamed_safe?(call))
+        end
+
+        def unnamed_safe?(call)
+          name = call.method_name
+          !call.arguments? && !call.block_node && (UNNAMED_SAFE_READS.include?(name) || name.end_with?("?"))
         end
 
         def passes_on?(call)
@@ -938,10 +945,17 @@ module RuboCop
         # names hold it, or any field when the keys are not literal.
         def merged_into(node, key, carried, events)
           carries = carried_by(node.arguments, carried, nil)
-          return unless (mutates?(node) || STORES.include?(node.method_name)) && carries && carries != :none
+          return unless stores_into?(node) && carries && carries != :none
 
           events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true, inner: true,
                       field: named_keys(node, carried) || ANY_FIELD, attribute: node.method?(:update!) || node.method?(:update) }
+        end
+
+        # A bang call given only a message sends it; one given a hash of
+        # attributes, as `job.fail!(reason: e.message)`, may keep them.
+        def stores_into?(call)
+          MERGES.include?(call.method_name) || STORES.include?(call.method_name) || call.method?(:replace) ||
+            (mutates?(call) && call.arguments.any?(&:hash_type?))
         end
 
         # The literal keys of the one hash a call is given whose values may

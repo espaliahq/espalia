@@ -1030,8 +1030,22 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "keep a local clean after a bang call only sends a message" do
+      [ %(  client.post!(e.message)\n  Rails.logger.warn("posted to \#{client.host}")\n),
+        %(  job.fail!(e.message)\n  Rails.logger.error("job \#{job.id} tenant=\#{job.tenant_id}")\n) ].each do |body|
+        assert_empty offenses_for(%(def run(client, job, e)\n#{body}end\n)), body
+      end
+    end
+
+    should "keep a predicate clean once a merge's keys cannot be named" do
+      source = %(def run(run, e)\n  attrs = { error_message: e.message }\n  run.update!(attrs)\n  Rails.logger.info(run.persisted?)\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("run.persisted?", "run.error_message")).size
+    end
+
     should "flag a hash handed in read whole after update merges a message into it" do
-      %w[payload.entries payload.to_query payload.values payload.invert].each do |read|
+      %w[payload.entries payload.to_query payload.values payload.invert payload.with_indifferent_access
+         payload.deep_symbolize_keys].each do |read|
         assert_equal 1, offenses_for(%(def run(payload, e)\n  payload.update(error: e.message)\n  Rails.logger.info("x=\#{#{read}}")\nend\n)).size, read
       end
     end
