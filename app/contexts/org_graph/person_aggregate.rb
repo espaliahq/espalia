@@ -142,9 +142,25 @@ class OrgGraph::PersonAggregate
   # @param provider [String] one of {PROVIDERS}
   # @param effective_on [Date, String] their leaving date
   # @param marker [Hash] who marked them as left in Espalia: :marked_by_id, or :marked_by_user_id for an account with no person
-  # @raise [RuntimeError] unless the person has been recorded
+  # @raise [RuntimeError] unless the person has been recorded, or for a date
+  #   before {#refuse_early_leaving!} allows, unless it repeats the leaving held
   def leave(provider:, effective_on:, **marker)
+    data = provenance(provider, effective_on)
+    refuse_early_leaving!(data[:effective_on].to_date) unless repeats_leaving?(data)
     move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:, **marker)
+  end
+
+  # A leaving takes effect the next day, so one dated the day before a return
+  # replaces it. A sync's return can fall on its own leaving's day, when that
+  # leaving is the later floor. The refusal names the latest floor that
+  # applies, so the date it names is one the same marking then accepts.
+  #
+  # @param left_on [Date]
+  # @param floors [Array<Array(Date, String), nil>] the caller's own floors, each a date and the refusal naming it
+  # @raise [RuntimeError] naming the earliest leaving date, for one before it
+  def refuse_early_leaving!(left_on, *floors)
+    floor = [ *leaving_floors, *floors ].compact.max_by(&:first)
+    raise floor.last if floor && left_on < floor.first
   end
 
   # Marks a leaving in Espalia. For someone already left it writes the new
@@ -157,7 +173,9 @@ class OrgGraph::PersonAggregate
   def mark_leaving(provider:, effective_on:, **marker)
     return leave(provider:, effective_on:, **marker) unless left?
 
-    correct_leaving_date(effective_on, provider, **marker)
+    left_on = provenance(provider, effective_on)[:effective_on]
+    refuse_early_leaving!(left_on.to_date) unless left_on == @left_on
+    correct_leaving_date(left_on, provider, **marker)
   end
 
   # A person the provider stopped returning has left, from the first sync
@@ -214,6 +232,7 @@ class OrgGraph::PersonAggregate
   #   later return would leave facts recorded under the one it replaces in a
   #   time the person was away
   def return_to_work(provider:, effective_on:, **marker)
+    # No floor here: a sync's return before a leaving still ahead cancels it. Marking and corrections hold theirs in the handler.
     replacing = since_return?
     refuse_stranding_facts!(provider:, effective_on:, **marker) if replacing
     write_return(replacing, provider:, effective_on:, **marker)
@@ -637,6 +656,9 @@ class OrgGraph::PersonAggregate
   #   Someone first recorded as left counts as having started.
   def leaves_after_start? = @employment_status != "pending" && !left_before_starting? && !left_before_held_start?
 
+  # @return [Date, nil] the start date no leaving may fall before, for anyone who {#leaves_after_start?}
+  def start_floor = (started_on if leaves_after_start?)
+
   # @return [Boolean] whether they left as a hire who never started
   def left_before_starting? = left? && @left_from == "pending"
 
@@ -802,6 +824,12 @@ class OrgGraph::PersonAggregate
     raise "This person has been forgotten" if forgotten?
   end
 
+  # A sync can hold a leaving below a marking's floors, so a call repeating
+  # it must reach {#move_status}'s no-op rather than be refused.
+  def repeats_leaving?(data)
+    left? && @last_status_change == [ OrgGraph::Events::PersonLeft, data.values_at(:effective_on, :provider) ]
+  end
+
   # Already in the target status, the call writes nothing, unless it repeats the
   # last status event with a different date or provider: a corrected date or a
   # handover, written as a new event rather than lost.
@@ -820,6 +848,8 @@ class OrgGraph::PersonAggregate
     apply(event_class.new(data: data.merge(marked(**marker), extra)))
   end
 
+  # Unfloored: a sync moves its leaving no earlier than the return
+  # ({#before_return?}), and {#mark_leaving} floors its own.
   def correct_leaving_date(left_on, provider, **marker)
     data = provenance(provider, left_on)
     return if data[:effective_on] == @left_on
@@ -844,7 +874,10 @@ class OrgGraph::PersonAggregate
     trial = Marshal.load(Marshal.dump(self)).tap { it.version = version }
     trial.send(:write_return, true, **return_args)
     on, fact = stranded_fact(OrgGraph::Projections::History.employment_status(trial.status_events))
-    raise "Can't move the return to #{normalize_date(return_args[:effective_on], :effective_on)}: #{fact} on #{on} was recorded under the return it replaces" if fact
+    return unless fact
+
+    latest = ", so the latest return date is #{on}" if return_followed.nil? || on.to_date > return_followed
+    raise "Can't move the return to #{normalize_date(return_args[:effective_on], :effective_on)}: #{fact} on #{on} was recorded under the return it replaces#{latest}"
   end
 
   # History drops a start date recorded under a replaced return, or while the
@@ -976,7 +1009,8 @@ class OrgGraph::PersonAggregate
   # leaving falls before their start or their latest return leaves on the
   # sync's date, even before a start still ahead: a stream written before
   # starts were held to the sync's date can hold one, and the leaving must
-  # still end their access.
+  # still end their access. It keeps its own start check, since left_on and
+  # today here are the stream's ISO strings and start_floor is a Date.
   def leave_on_sync(left_on, provider:, today:)
     start = @started_on if @employment_status == "employed"
     effective_on = (start && left_on < start) || before_return?(left_on) ? today : [ left_on, today ].min
@@ -984,7 +1018,7 @@ class OrgGraph::PersonAggregate
                                               after_start: !(start && start > effective_on))
   end
 
-  def before_start?(left_on) = started? && !left_before_held_start? && @started_on && normalize_date(left_on, :left_on) < @started_on
+  def before_start?(left_on) = start_floor.present? && normalize_date(left_on, :left_on).to_date < start_floor
 
   # A sync's floor is the return itself, or the leaving a withdrawn return had followed:
   # only a marking may replace a return with the day before it.
@@ -994,7 +1028,21 @@ class OrgGraph::PersonAggregate
 
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)
-    raise "A person can't leave before they start" if started? && !left_before_held_start? && @started_on && left_on < @started_on
+    raise "A person can't leave before they start" if before_start?(left_on)
+  end
+
+  # The start, a withdrawn return's leaving and the latest return, each a date
+  # and the refusal naming it. A leaving the day before a return replaces it,
+  # unless the leaving that return followed is later.
+  def leaving_floors
+    return_floor = if returned_on && return_followed && return_followed >= returned_on - 1
+      [ return_followed, "They left on #{return_followed.iso8601} before returning on #{returned_on.iso8601}, the earliest leaving date" ]
+    elsif returned_on
+      [ returned_on - 1, "They returned on #{returned_on.iso8601}, so the earliest leaving date is #{(returned_on - 1).iso8601}" ]
+    end
+    [ start_floor && [ start_floor, "They started on #{start_floor.iso8601}, the earliest leaving date" ],
+      withdrawn_from && [ withdrawn_from, "They left on #{withdrawn_from.iso8601} before the return this leaving replaced, the earliest leaving date" ],
+      return_floor ]
   end
 
 
