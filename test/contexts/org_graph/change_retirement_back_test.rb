@@ -145,6 +145,22 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_refused("That isn't the structure Checkout's retirement withdrew") { change_back(@checkout, retirement_id) }
   end
 
+  should "refuse a type id another structure held after the withdrawal, though none holds it now (#815)" do
+    declare_group(@checkout)
+    hub = create_unit("Hub", @tribe)
+    declare_group(hub, level_id: SecureRandom.uuid_v7)
+    retirement_id = retire(@checkout)
+    withdrawal = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    as_tenant do
+      @admin.add_level(@group, "Band", effective_on: @retired_on + 1, structure_unit_id: hub)
+      @admin.remove_level(@group, effective_on: @today, structure_unit_id: hub)
+    end
+
+    assert_refused("Group was a type of Hub's structure after Checkout's structure was withdrawn, so Checkout's structure can't come back with it") do
+      change_back(@checkout, retirement_id, levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id)
+    end
+  end
+
   should "name no withdrawal when the unit had no structure of its own" do
     retire(@checkout)
 
