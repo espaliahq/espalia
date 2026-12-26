@@ -106,6 +106,8 @@ module RuboCop
                   instance_exec class_eval module_eval].freeze
         # Calls that write each element of a collection by what it says.
         SPILLS = %i[join to_s inspect].freeze
+        # Calls that write each error they are given as its message.
+        RENDERS = %i[to_sentence to_json as_json to_formatted_s to_fs].freeze
         # Calls whose one hash names the fields they write; any other call may
         # store what it is given anywhere.
         HASH_MERGES = %i[merge! deep_merge! reverse_merge! update].freeze
@@ -180,8 +182,6 @@ module RuboCop
         # holds, writes what a value says.
         def carries_out?(var, carried)
           value = outermost(var, carried)
-          return false if described?(value) && unnamed_read?(value, carried)
-
           holds = held(value, carried)
           case holds
           when :text then !shape?(value)
@@ -289,8 +289,7 @@ module RuboCop
           return unless node.call_type? && node.receiver
           if written_back?(node, carried)
             both = join(carried[[ :inner, *variable(node.receiver) ]], carried[variable(node.receiver)])
-            unnamed = any_field?(node.receiver, carried) && !written_names(node.receiver, carried).include?(node.method_name)
-            return both == :exception && (SPILLS.include?(node.method_name) || unnamed) ? :text : both
+            return (SPILLS + RENDERS).include?(node.method_name) && both == :exception ? :text : both
           end
 
           fields = carried[[ :fields, *variable(node.receiver) ]] if field_read?(node)
@@ -358,7 +357,7 @@ module RuboCop
         # A collection of exceptions joined, so each is written by its message.
         def spilled?(value)
           call = value.parent
-          call&.call_type? && call.receiver.equal?(value) && SPILLS.include?(call.method_name)
+          call&.call_type? && call.receiver.equal?(value) && (SPILLS + RENDERS).include?(call.method_name)
         end
 
         # What each local, block parameter and collection the line can see
@@ -1120,25 +1119,6 @@ module RuboCop
 
         def safe_part?(part, carried)
           part.begin_type? && part.children.all? { kind(it, carried) == :none }
-        end
-
-        # Handed straight to ErrorReportLog.describe, which writes no message
-        # whatever it is given.
-        def described?(value)
-          call = value.parent
-          call&.send_type? && error_report_log?(call, :describe) && call.first_argument.equal?(value)
-        end
-
-        # A read back of a local some merge wrote to under keys the cop cannot
-        # name, where it cannot tell an error from its message.
-        def unnamed_read?(value, carried)
-          node = value
-          while node&.call_type?
-            return true if node.receiver && written_back?(node, carried) && any_field?(node.receiver, carried)
-
-            node = node.receiver
-          end
-          false
         end
 
         def error_report_log?(call, name)
