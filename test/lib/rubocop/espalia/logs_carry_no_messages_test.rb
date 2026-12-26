@@ -920,6 +920,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub("record.id", "record[:errors]")).size
     end
 
+    should "forget a message nested in a field once the field is written over" do
+      source = %(def run(e)\n  ctx = { a: {} }\n  ctx[:a][:b] = e.message\n  ctx[:a] = "done"\n  warn ctx[:a]\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub(%(  ctx[:a] = "done"\n), %(  ctx[:a] = "done" if ok\n))).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
