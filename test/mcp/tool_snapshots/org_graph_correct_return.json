@@ -1,0 +1,33 @@
+{
+  "name": "org_graph_correct_return",
+  "description": "Correct the return date of someone who left and came back, to effective_on (today by default). Only for someone whose employment status Espalia holds. Refused when the date is after today, or before the leaving the return followed; a date on that leaving is recorded for the next day, when the leaving took effect, and effective_on in the result is the date recorded. Also refused when a fact recorded under the current return would fall in their time away, naming the fact and its day. A start date after the leaving moves to the new return, and started_on in the result says so; otherwise started_on is null. Refused for someone who hasn't returned, for yourself, and for someone forgotten. current_returned_on is the return date you read from org_graph_person_get's held_dates; refused, naming the return now held, when it has changed since, so read it again. Admins and Org Graph editors only, and only an admin for someone with admin access.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "effective_on": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "person_id": {
+        "type": "string"
+      },
+      "current_returned_on": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+      }
+    },
+    "required": [
+      "person_id",
+      "current_returned_on"
+    ],
+    "additionalProperties": false
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false
+  },
+  "approval": "in_app"
+}

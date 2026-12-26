@@ -16,7 +16,7 @@ class Tenant::OrgUnitStructureWithdrawalsController < ApplicationController
 
   # POST /tenant/org_graph/units/:org_unit_id/structure_withdrawal
   def create
-    authorize :org_graph, :show_units?
+    authorize_units!
     Operations::OrgGraph::WithdrawStructure.call(context: pundit_user, params: with_date(unit_id: @unit.id, conversion:))
     redirect_to tenant_org_graph_path(unit: @unit.id, **comparison_params), status: :see_other,
                 notice: "Withdrew #{@unit.name}'s structure."

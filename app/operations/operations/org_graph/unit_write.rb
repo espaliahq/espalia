@@ -25,7 +25,7 @@ module Operations::OrgGraph::UnitWrite
   # @raise [OrgGraph::Authorization::Refused] with one sentence for every write, which names no unit
   def policy_check
     authorize :org_graph, :show?
-    return if Pundit.policy!(context, :org_graph).show_units?
+    return if structure_read { Pundit.policy!(context, :org_graph).show_units? }
 
     raise ::OrgGraph::Authorization::Refused, ::OrgGraph::Authorization::UNITS_REFUSAL
   end
@@ -50,7 +50,9 @@ module Operations::OrgGraph::UnitWrite
   # @return [OrgUnit] a live unit
   # @raise [Operations::Base::ParameterError]
   def live_unit!(name)
-    unit = OrgUnit.find_by(id: uuid!(name).downcase)
+    id = uuid!(name).downcase
+    # A structure rebuild replays the units, so one can read missing or retired meanwhile.
+    unit = structure_read { OrgUnit.find_by(id:) }
     raise Operations::Base::ParameterError, "#{name} names no unit in the Org Graph" unless unit
     raise Operations::Base::ParameterError, "#{unit.name} is retired" if unit.retired?
 
@@ -129,4 +131,6 @@ module Operations::OrgGraph::UnitWrite
   def structure_handler(cause_id: nil) = ::OrgGraph::StructureCommandHandler.new(actor: context, cause_id: cause_id)
 
   def person_handler(cause_id: nil) = ::OrgGraph::CommandHandler.new(actor: context, cause_id: cause_id)
+
+  def structure_read(&) = ::OrgGraph::Projections::Structure.read(&)
 end

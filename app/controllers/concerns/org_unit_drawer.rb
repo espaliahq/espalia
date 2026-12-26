@@ -13,10 +13,14 @@ module OrgUnitDrawer
 
   private
 
+  # A unit not yet replayed by a structure rebuild is looked for again under
+  # the guard, so it reads as the rebuild rather than as missing.
   def set_unit
-    @unit = OrgUnit.live.find(params[:org_unit_id] || params[:id])
-  rescue ActiveRecord::RecordNotFound
-    authorize :org_graph, :show_units?
+    id = params[:org_unit_id] || params[:id]
+    @unit = OrgUnit.live.find_by(id:) || structure_read { OrgUnit.live.find_by(id:) }
+    return if @unit
+
+    authorize_units!
     redirect_to tenant_org_graph_path(**comparison_params), alert: "That unit isn't in the Org Graph."
   end
 

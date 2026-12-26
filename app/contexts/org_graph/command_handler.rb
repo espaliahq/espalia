@@ -195,6 +195,9 @@ class OrgGraph::CommandHandler
   # {#mark_returned}: its date, and whether the call wrote it.
   Marked = Data.define(:on, :changed)
 
+  # A return as {#correct_return} leaves it, with the start date it moved, if any.
+  ReturnCorrected = Data.define(:on, :changed, :started_on)
+
   # Marks someone whose employment status Espalia holds as having left, for
   # an admin or Org Graph editor. It writes the same PersonLeft a sync does,
   # so the same handlers end their access, memberships and cycles. Someone
@@ -219,7 +222,7 @@ class OrgGraph::CommandHandler
         ensure_provides!(person_id, facts[:provider], *facts.keys)
         person.record(person_id, **facts)
       end
-      ensure_not_yourself!(row, "left")
+      ensure_not_yourself!(row, "You can't mark yourself as left")
 
       ensure_leaving_date!(person, effective_on)
       # Stands in case the actor's recheck under the lock changes: only that recheck keeps a marking tenant admin admitted.
@@ -241,7 +244,7 @@ class OrgGraph::CommandHandler
   # @raise [RuntimeError] with the reason, for anything else it refuses
   def mark_returned(person_id, effective_on:)
     marking(person_id) do |person, row|
-      ensure_not_yourself!(row, "returned")
+      ensure_not_yourself!(row, "You can't mark yourself as returned")
       if !person.recorded? && row.status != "active"
         raise "Their leaving isn't held in the Org Graph, so it can't be undone here"
       end
@@ -254,6 +257,73 @@ class OrgGraph::CommandHandler
       effective_on = person.left_on + 1 if effective_on == person.left_on
       person.return_to_work(provider: ESPALIA, effective_on:, **marker)
       Marked.new(on: person.status_changed_on, changed: true)
+    end
+  end
+
+  # Moves the return of someone back at work whose status Espalia holds. It
+  # can't go before the leaving it followed, as a correction doesn't cancel a
+  # leaving, and the aggregate refuses one that would leave a fact recorded
+  # under the return it replaces outside employment. A start held after that
+  # leaving is the day they came back, so it moves with the return, unless the
+  # return now cancels the leaving and the settle puts back the first start.
+  #
+  # @param person_id [String]
+  # @param effective_on [Date] the corrected return date
+  # @param current [Date] the return date the caller read, so a correction made from an older read is refused
+  # @return [ReturnCorrected] the return date now held, and the start date it moved
+  # @raise [OrgGraph::Authorization::Refused] for an actor without the right
+  # @raise [RuntimeError] with the reason, for anything else it refuses
+  def correct_return(person_id, effective_on:, current:)
+    yourself = "You can't correct your own return"
+    marking(person_id, yourself:) do |person, row|
+      ensure_not_yourself!(row, yourself)
+      raise "They haven't returned, so there's no return to correct" unless person.recorded? && person.since_return?
+      raise "Their return is now on #{person.returned_on.iso8601}; read it again before correcting it" if person.returned_on != current
+
+      followed = person.return_followed
+      raise "They left on #{followed.iso8601}, the earliest return date" if followed && effective_on < followed
+
+      effective_on = followed + 1 if effective_on == followed
+      next ReturnCorrected.new(on: person.returned_on, changed: false, started_on: nil) if effective_on == person.returned_on
+      raise "A return date can't be after today, #{today.iso8601}" if effective_on > today
+
+      start = person.started_on
+      person.return_to_work(provider: ESPALIA, effective_on:, **marker)
+      returned_on = person.status_changed_on
+      cancels_leaving = followed && returned_on <= followed + 1
+      if followed && !cancels_leaving && start && start > followed && person.started_on != returned_on
+        person.change_start_date(returned_on, provider: ESPALIA, today:)
+      end
+      ReturnCorrected.new(on: returned_on, changed: true, started_on: (person.started_on if person.started_on != start))
+    end
+  end
+
+  # Corrects the start date of a hire yet to start, or of someone at work who
+  # has never left, when Espalia holds their status. History reads no one
+  # else's start, so every start this accepts is the start History then shows.
+  #
+  # @param person_id [String]
+  # @param started_on [Date]
+  # @param current [Date, nil] the start date the caller read, nil for none, so a correction made from an older read is refused
+  # @return [Marked] the start date now held
+  # @raise [OrgGraph::Authorization::Refused] for an actor without the right
+  # @raise [RuntimeError] with the reason, for anything else it refuses
+  def correct_start_date(person_id, started_on:, current:)
+    yourself = "You can't change your own start date"
+    marking(person_id, yourself:) do |person, row|
+      ensure_not_yourself!(row, yourself)
+      raise "They aren't held in the Org Graph yet, so their start date can't be changed here" unless person.recorded?
+      raise "They left before starting; record them again as a hire" if person.left_before_starting?
+      raise "A start date can be corrected only for a hire yet to start, or someone at work who has never left" unless person.start_correctable?
+
+      ensure_start_read!(person, current)
+      next Marked.new(on: started_on, changed: false) if started_on == person.started_on
+
+      raise "A start date can't be after today, #{today.iso8601}, for someone who has started" if started_on > today && !person.pending?
+
+      before = person.started_on
+      person.correct_start(started_on, today:)
+      Marked.new(on: person.started_on, changed: person.started_on != before)
     end
   end
 
@@ -312,12 +382,16 @@ class OrgGraph::CommandHandler
   #   provider supplies it
   def set_membership(person_id, unit_id, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
-    authorize_membership!(person_id, unit_id)
-    ensure_live_unit!(unit_id)
+    structure_read do
+      authorize_membership!(person_id, unit_id)
+      ensure_live_unit!(unit_id)
+    end
     with_person(person_id, plan) do |person|
-      # Again under the member's lock, as their manager may have changed meanwhile.
-      with_actor_reread { authorize_membership!(person_id, unit_id) }
-      unit = live_unit_under_lock!(unit_id)
+      unit = structure_under_lock do
+        # Again under the member's lock, as their manager may have changed meanwhile.
+        with_actor_reread { authorize_membership!(person_id, unit_id) }
+        ensure_live_unit!(unit_id)
+      end
       ensure_provides_unit!(unit, options[:provider], person_id, held: person.membership_provider(unit.id))
       person.set_membership(unit_id, **attributed(options, :set_by_id))
     end
@@ -333,10 +407,15 @@ class OrgGraph::CommandHandler
   #   provider supplies it than the one ending the membership
   def end_membership(person_id, unit_id, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
-    authorize_membership!(person_id, unit_id)
-    unit = find_unit(unit_id) or raise "Unit not found"
+    structure_read do
+      authorize_membership!(person_id, unit_id)
+      existing_unit!(unit_id)
+    end
     with_person(person_id, plan) do |person|
-      with_actor_reread { authorize_membership!(person_id, unit_id) }
+      unit = structure_under_lock do
+        with_actor_reread { authorize_membership!(person_id, unit_id) }
+        existing_unit!(unit_id)
+      end
       ensure_provides_unit!(unit, options[:provider], person_id, held: person.membership_provider(unit.id))
       person.end_membership(unit_id, **attributed(options, :ended_by_id))
     end
@@ -410,12 +489,16 @@ class OrgGraph::CommandHandler
   #   supplied the membership
   def move_membership(person_id, from_unit_id, unit_id, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
-    authorize_move_membership!(person_id, from_unit_id, unit_id)
-    ensure_live_unit!(unit_id)
-    from = find_unit(from_unit_id) or raise "Unit not found"
+    structure_read do
+      authorize_move_membership!(person_id, from_unit_id, unit_id)
+      ensure_live_unit!(unit_id)
+      existing_unit!(from_unit_id)
+    end
     with_person(person_id, plan) do |person|
-      with_actor_reread { authorize_move_membership!(person_id, from_unit_id, unit_id) }
-      unit = live_unit_under_lock!(unit_id)
+      unit, from = structure_under_lock do
+        with_actor_reread { authorize_move_membership!(person_id, from_unit_id, unit_id) }
+        [ ensure_live_unit!(unit_id), existing_unit!(from_unit_id) ]
+      end
       provider = person.membership_provider(from.id) or raise "Not a member of this unit"
       # Espalia keeps a membership it holds as it moves between one provider's units.
       unless provider == OrgGraph::StructureAggregate::ESPALIA && from.provider == unit.provider
@@ -438,17 +521,22 @@ class OrgGraph::CommandHandler
     plan, options = OrgGraph::PlanReference.extract(options)
     membership = fact.to_s == OrgGraph::FactConfirmation::MEMBERSHIP
     if membership
-      authorize_membership!(person_id, options[:unit_id])
-      unit = ensure_live_unit!(options[:unit_id])
+      unit = structure_read do
+        authorize_membership!(person_id, options[:unit_id])
+        ensure_live_unit!(options[:unit_id])
+      end
     else
       authorize_structure!
     end
     with_person(person_id, plan) do |person|
-      with_actor_reread { membership ? authorize_membership!(person_id, unit.id) : authorize_structure! }
       if membership
-        unit = live_unit_under_lock!(unit.id)
+        unit = structure_under_lock do
+          with_actor_reread { authorize_membership!(person_id, unit.id) }
+          ensure_live_unit!(unit.id)
+        end
         ensure_provides_unit!(unit, OrgGraph::StructureAggregate::ESPALIA, person_id, held: person.membership_provider(unit.id))
       else
+        with_actor_reread { authorize_structure! }
         ensure_provides!(person_id, OrgGraph::StructureAggregate::ESPALIA, fact.to_sym)
       end
       person.confirm_fact(fact, **attributed(options, :confirmed_by_id))
@@ -497,7 +585,7 @@ class OrgGraph::CommandHandler
   # queueing behind another, and it holds until the commit.
   #
   # @raise [ProjectionVersion::Rebuilding] while the people columns are rebuilt
-  def marking(person_id, leaving: false)
+  def marking(person_id, leaving: false, yourself: "You can't mark yourself as #{leaving ? "left" : "returned"}")
     authorize_structure!
     raise "This organisation's people aren't held in the Org Graph yet" unless ActsAsTenant.current_tenant.org_graph_people_projected?
 
@@ -514,7 +602,7 @@ class OrgGraph::CommandHandler
           was_active = row.status == "active"
           marked = yield person, row
         end
-        recheck_under_grants!(person_id, as: leaving ? "left" : "returned", leaving: leaving && was_active)
+        recheck_under_grants!(person_id, yourself:, leaving: leaving && was_active)
         HrisSyncIssue.check_no_admin
         marked
       end
@@ -536,10 +624,10 @@ class OrgGraph::CommandHandler
   # never reads the person's status, so the write doesn't change its answer.
   # The self check comes first, as it does before the write. A tenant a sync
   # has already left with no admin can still mark its members as left.
-  def recheck_under_grants!(person_id, as:, leaving:)
+  def recheck_under_grants!(person_id, yourself:, leaving:)
     AccountGrants::Repository.new.hold
     row = Person.uncached { Person.find(person_id) }
-    ensure_not_yourself!(row, as)
+    ensure_not_yourself!(row, yourself)
     with_actor_reread { authorize_marking!(row) }
     return unless leaving && row.reaches_admin?
 
@@ -549,41 +637,32 @@ class OrgGraph::CommandHandler
   # Who marked a leaving or return: their person, or their account when they have none.
   def marker = @actor.person ? { marked_by_id: @actor.person.id } : { marked_by_user_id: @actor.user&.id }
 
+  # @return [Date, nil] the leaving a start date can't pass: the one they are away on, or the one their return followed
+  def ensure_start_read!(person, current)
+    return if person.started_on == current
+    raise "They no longer have a start date; read it again before correcting it" unless person.started_on
+
+    raise "Their start date is now #{person.started_on.iso8601}; read it again before correcting it"
+  end
+
   # Yourself is the actor's own person, or anyone whose reached logins
   # include the actor's, so a login with no person carrying their address counts.
-  def ensure_not_yourself!(row, as)
-    raise "You can't mark yourself as #{as}" if row.id == @actor.person&.id || row.reaches_login?(@actor.user)
+  def ensure_not_yourself!(row, refusal)
+    raise refusal if row.id == @actor.person&.id || row.reaches_login?(@actor.user)
   end
 
+  # A floor ahead of today leaves no date to send yet, so the refusal names the
+  # day a marking can first succeed rather than a date the after-today check refuses.
   def ensure_leaving_date!(person, left_on)
-    raise "A leaving date can't be after today, #{today.iso8601}" if left_on > today
-    if person.leaves_after_start? && person.started_on && left_on < person.started_on
-      raise "They started on #{person.started_on.iso8601}, the earliest leaving date"
-    end
-    # Checked strictest first, so the date a refusal names is one the next check accepts.
-    if person.withdrawn_from && left_on < person.withdrawn_from
-      raise "They left on #{person.withdrawn_from.iso8601} before the return this leaving replaced, the earliest leaving date"
-    end
-    ensure_after_return!(person, left_on) if person.returned_on
+    return if person.repeats_marked_leaving?(left_on)
 
     forgotten_through = TenantRetentionSetting.forget_left_on_or_before(ActsAsTenant.current_tenant, OrgGraph::Forgetting.run_on(ActsAsTenant.current_tenant))
-    return unless forgotten_through && left_on <= forgotten_through
+    forgetting = forgotten_through && [ forgotten_through + 1, "A leaving that early would be forgotten at once; the earliest leaving date is #{(forgotten_through + 1).iso8601}" ]
+    floor = person.latest_leaving_floor(forgetting)&.first
+    raise "No leaving can be recorded until #{floor.iso8601}, the earliest leaving date" if floor && floor > today
+    raise "A leaving date can't be after today, #{today.iso8601}" if left_on > today
 
-    raise "A leaving that early would be forgotten at once; the earliest leaving date is #{(forgotten_through + 1).iso8601}"
-  end
-
-  # A leaving takes effect the next day, so one dated the day before a return
-  # replaces it. A sync's return can fall on its own leaving's day, when that
-  # leaving is the later floor.
-  def ensure_after_return!(person, left_on)
-    if person.return_followed && person.return_followed >= person.returned_on - 1
-      return unless left_on < person.return_followed
-
-      raise "They left on #{person.return_followed.iso8601} before returning on #{person.returned_on.iso8601}, the earliest leaving date"
-    end
-    return unless left_on + 1 < person.returned_on
-
-    raise "They returned on #{person.returned_on.iso8601}, so the earliest leaving date is #{(person.returned_on - 1).iso8601}"
+    person.refuse_early_leaving!(left_on, forgetting)
   end
 
   def today = ActsAsTenant.current_tenant.today
@@ -604,23 +683,22 @@ class OrgGraph::CommandHandler
     unit
   end
 
-  # A retire that committed before the shared lock was granted shows here, so
-  # no membership lands in a unit it has already emptied. Uncached, as the
-  # check before the lock may have read the row.
-  def live_unit_under_lock!(unit_id) = ActiveRecord::Base.uncached { ensure_live_unit!(unit_id) }
+  def existing_unit!(unit_id) = find_unit(unit_id) || raise("Unit not found")
 
-  # Read as {#live_unit_under_lock!} reads a unit, so a retirement that
+  # A retire that committed before the shared lock was granted shows here, so
+  # no membership lands in a unit it has already emptied.
+  def structure_under_lock(&) = structure_read(&)
+
+  # Read as {#structure_under_lock} reads a unit, so a retirement that
   # committed before the lock was granted caps the move. The rebuild guard
   # sits inside the person's lock, where a first leaving never reaches it; it
   # only tries the lock, so it can't wait on a rebuild while holding the person.
   def retirements_under_lock(unit_ids)
-    ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME) do
-      ActiveRecord::Base.uncached do
-        structure = @repository.load_structure
-        unit_ids.to_h do |unit_id|
-          retired_on = (find_unit(unit_id) or raise "Unit not found").retired_on
-          [ unit_id, retired_on && { on: retired_on, event_id: structure.retirement_id(unit_id) } ]
-        end
+    structure_under_lock do
+      structure = @repository.load_structure
+      unit_ids.to_h do |unit_id|
+        retired_on = (find_unit(unit_id) or raise "Unit not found").retired_on
+        [ unit_id, retired_on && { on: retired_on, event_id: structure.retirement_id(unit_id) } ]
       end
     end
   end
