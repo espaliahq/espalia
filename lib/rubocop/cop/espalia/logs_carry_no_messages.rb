@@ -1072,7 +1072,9 @@ module RuboCop
           return [ params(block).first ] if %i[each_with_index each_with_object].include?(block.send_node.method_name)
           return params(block) unless block.block_type?
 
-          block.arguments.reject(&:shadowarg_type?).map(&:name)
+          block.arguments.reject(&:shadowarg_type?).flat_map do
+            it.mlhs_type? ? it.each_descendant(:arg, :restarg).map(&:name).compact : [ it.name ]
+          end
         end
 
         # Whether a message went into a hash as one of its keys, as in
