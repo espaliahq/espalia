@@ -993,6 +993,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(source.sub("warn k", "warn n"))
     end
 
+    should "flag an attribute read back after a setter wrote a message to it" do
+      source = %(def run(record, e)\n  record.last_error = e.message\n  Rails.logger.warn(record.last_error)\nend\n)
+      assert_equal 1, offenses_for(source).size
+      assert_empty offenses_for(source.sub("warn(record.last_error)", "warn(record.id)"))
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

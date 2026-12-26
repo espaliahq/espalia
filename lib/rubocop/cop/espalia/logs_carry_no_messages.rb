@@ -539,7 +539,7 @@ module RuboCop
             target = node.children.first
             events << event(target, held(node.children[1], carried_at(node), named: false)) if target.type?(:lvasgn, :ivasgn)
           when :send, :csend
-            appended(node, events)
+            set(node, events) || appended(node, events)
           when :lvar, :ivar
             escaped(node, events)
           when *BLOCKS
@@ -584,6 +584,17 @@ module RuboCop
 
           part = values[splat && index > splat ? index + [ extra, -1 ].max : index]
           part && kind(part, carried)
+        end
+
+        # An attribute a setter writes on a local, as `record.last_error =`,
+        # which a read of that attribute gives back.
+        def set(node, events)
+          return unless node.setter_method? && !node.method?(:[]=) && node.arguments.one? && variable(node.receiver)
+          return if node.parent&.mlhs_type? || node.parent&.op_asgn_type? || node.parent&.or_asgn_type? || node.parent&.and_asgn_type?
+
+          carries = kind(node.first_argument, carried_at(node))
+          field_written(node, carries, events) if carries
+          true
         end
 
         def appended(node, events)
