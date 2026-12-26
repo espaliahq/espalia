@@ -1065,6 +1065,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "flag any item of a tuple a block unpacks however deep" do
+      source = %(def run(rows)\n  rows.each_with_index { |(a, (b, (c, d))), i| Rails.logger.warn(d) }\nend\n)
+      assert_equal 1, offenses_for(source.sub("def run(rows)\n", "def run(rows, e)\n  rows = [ [ 1, [ 2, [ 3, e.message ] ] ] ]\n")).size
+    end
+
     should "keep the reads that stay clean after an unnamed merge to a short list" do
       assert_equal %i[id uuid class size length count empty? any? none? nil? present? blank?],
                    RuboCop::Cop::Espalia::LogsCarryNoMessages::UNNAMED_SAFE_READS

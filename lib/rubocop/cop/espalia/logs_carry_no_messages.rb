@@ -979,7 +979,7 @@ module RuboCop
         # add.
         def unpacked(block)
           first = block.arguments.first if block.block_type?
-          return first.to_a.flat_map { it.mlhs_type? ? it.to_a : [ it ] }.map(&:name) if first&.mlhs_type?
+          return first.each_descendant(:arg, :restarg).map(&:name).compact if first&.mlhs_type?
           return [ params(block).first ] if %i[each_with_index each_with_object].include?(block.send_node.method_name)
 
           params(block)
