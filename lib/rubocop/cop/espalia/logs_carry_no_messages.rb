@@ -205,7 +205,8 @@ module RuboCop
 
           read = block.body
           param = params(block).first
-          read.call_type? && field_read?(read) && read.receiver.lvar_type? && read.receiver.children.first == param &&
+          read.call_type? && field_read?(read) && read.arguments.one? && read.receiver.lvar_type? &&
+            read.receiver.children.first == param &&
             !written_names(var, carried).include?(read.first_argument.value.to_sym)
         end
 
