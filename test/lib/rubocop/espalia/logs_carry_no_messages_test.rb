@@ -1016,23 +1016,32 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(indexed)
     end
 
-    should "flag what any of the last readings gave when the readings never settle" do
-      flipping = Class.new(RuboCop::Cop::Espalia::LogsCarryNoMessages) do
+    should "flag what any reading gave when the readings never settle" do
+      cycling = Class.new(RuboCop::Cop::Espalia::LogsCarryNoMessages) do
         def self.name = RuboCop::Cop::Espalia::LogsCarryNoMessages.name
+
+        def settled(list)
+          @settling = true
+          super
+        end
 
         def record(node, events)
           @reading = @reading.to_i + 1 if node.equal?(processed_source.ast)
-          return super unless @reading.even? && node.lvasgn_type? && node.name == :note
+          return super if @settling || (@reading % 3).zero?
 
-          events << event(node, nil)
+          weak = @reading % 3 == 1 ? nil : :none
+          super(node, found = [])
+          events.concat(found.map { it.merge(kind: weak, fields: it[:fields].is_a?(Hash) ? it[:fields].transform_values { weak } : it[:fields]) })
         end
       end
-      [ 0, 1 ].each do |pad|
-        source = %(def run(e)\n#{"  pad = 1\n" * pad}  note = e.message\n  Rails.logger.info(note)\nend\n)
-        processed = RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f)
-        report = RuboCop::Cop::Commissioner.new([ flipping.new ]).investigate(processed)
+      sources = [ %(  note = e.message\n  Rails.logger.info(note)\n),
+                  %(  h = { a: e.message }\n  Rails.logger.info(h[:a])\n),
+                  %(  seen = {}\n  seen[e.message] ||= 1\n  seen.each { |k, _| warn k }\n) ]
+      sources.product([ 0, 1, 2 ]).each do |body, pad|
+        source = %(def run(e)\n#{"  pad = 1\n" * pad}#{body}end\n)
+        report = RuboCop::Cop::Commissioner.new([ cycling.new ]).investigate(RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f))
         assert_empty report.errors
-        assert_equal 1, report.offenses.size, "with #{pad} more writes"
+        assert_equal 1, report.offenses.size, source
       end
     end
 

@@ -508,26 +508,44 @@ module RuboCop
           @events ||= begin
             @events = list = []
             processed_source.ast&.each_node { record(it, list) }
-            readings = 0
-            while (readings += 1) <= list.size + 2
+            readings = [ list ]
+            while readings.size <= list.size + 2
               @events = list
               again = []
               processed_source.ast&.each_node { record(it, again) }
               break if summary(again) == summary(list)
 
-              previous, list = list, again
+              readings << (list = again)
             end
-            readings > list.size + 2 && previous ? either(previous, list) : list
+            readings.size > list.size + 2 ? settled(strongest(readings)) : list
           end
         end
 
-        # The writes of two readings that never agreed, each holding what
-        # either reading gave it, as the cop cannot tell which is right.
-        def either(one, other)
-          id = ->(event) { event.values_at(:key, :at, :inner, :field) }
-          firsts = one.to_h { [ id.(it), it ] }
-          joined = other.map { (first = firsts.delete(id.(it))) ? it.merge(kind: join(first[:kind], it[:kind])) : it }
-          joined + firsts.values
+        # Readings that never agreed go on from here only by adding to what
+        # some reading gave, so they must settle, on the strongest of each.
+        def settled(list)
+          (4 * list.size + 4).times do
+            @events = list
+            again = []
+            processed_source.ast&.each_node { record(it, again) }
+            joined = strongest([ list, again ])
+            break if summary(joined) == summary(list)
+
+            list = joined
+          end
+          list
+        end
+
+        # Each write of the readings given, holding the strongest of what any
+        # of them gave it.
+        def strongest(readings)
+          readings.flatten.group_by { it.values_at(:node, :key, :inner, :field).tap { |id| id[0] = id[0].object_id } }
+                  .map do |_, writes|
+                    writes.reduce do |one, other|
+                      fields = one[:fields] && other[:fields] ? merged(one[:fields], other[:fields]) : one[:fields] || other[:fields]
+                      one.merge(kind: join(one[:kind], other[:kind]), fields:)
+                    end
+                  end
         end
 
         def summary(list) = list.map { it.except(:node, :inside) }
