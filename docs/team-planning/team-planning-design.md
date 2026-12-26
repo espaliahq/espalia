@@ -1517,7 +1517,8 @@ Each planned change is compared with the Org Graph as it stands now:
 
 Only `Raised` would rest on an event (`ChangeRaised`), and it waits on approval. One built
 status rests on an event too: a conflict an update to today carries forward reads
-conflicting from `PlanRebased` while the scenario still resolves to the same change. The
+conflicting from `PlanRebased` while the scenario still resolves to the same change, unless
+the Org Graph has since reached its end state, when it reads done. The
 rest are read by comparison, so they can never disagree with the Org Graph. *The status reader*
 below lists the statuses built, including those for a change the Org Graph never holds.
 
