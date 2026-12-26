@@ -40,6 +40,19 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
     assert_equal Date.new(2026, 4, 26), person.left_on
   end
 
+  should "let a leave repeating a sync's leaving below the marking floor write nothing" do
+    as_tenant do
+      @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-04-20", employment_status: "employed")
+      @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-04-25", employment_status: "left", left_on: "2026-04-25")
+    end
+    aggregate = person
+    assert_raises(RuntimeError) { aggregate.leave(**ESPALIA, effective_on: "2026-04-24") }
+
+    aggregate.leave(**ESPALIA, effective_on: "2026-04-25")
+
+    assert_empty aggregate.unpublished_events.to_a
+  end
+
   should "let a sync resend a leaving before the start of someone first recorded as left, on every run" do
     grace = as_tenant { create(:person, tenant: @tenant) }
     as_tenant do
