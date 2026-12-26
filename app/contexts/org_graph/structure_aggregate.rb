@@ -725,7 +725,7 @@ class OrgGraph::StructureAggregate
 
     moved = @structures.key?(unit.unit_id) ? [ unit ] : [ unit, *governed_by(unit.unit_id) ]
     if (supplied = moved.find { it.provider != ESPALIA })
-      raise "#{HrisConfig.provider_label(supplied.provider)} supplies #{supplied.name}; change it there"
+      raise supplied_elsewhere_refusal(supplied)
     end
     kind_of = restored_kinds!(moved, kinds, unit)
     on = moved_across_dated!(moved, parent_id, from, into, effective_on)
@@ -770,7 +770,7 @@ class OrgGraph::StructureAggregate
 
     moved = @structures.key?(unit.unit_id) ? [ unit ] : [ unit, *governed_by(unit.unit_id) ]
     if (supplied = moved.find { it.provider != ESPALIA })
-      raise "#{HrisConfig.provider_label(supplied.provider)} supplies #{supplied.name}; change it there"
+      raise supplied_elsewhere_refusal(supplied)
     end
     kinds = held_kinds!(moved, kinds, unit)
     kind_of = ->(child) { kinds.dig(child.unit_id, 0, :level_id) || child.level_id }
@@ -2175,10 +2175,12 @@ class OrgGraph::StructureAggregate
     unit
   end
 
+  def supplied_elsewhere_refusal(unit) = "#{HrisConfig.provider_label(unit.provider)} supplies #{unit.name}; change it there"
+
   def editable_unit!(unit_id, provider)
     unit = live_unit!(unit_id)
     unless require_provider(provider) == unit.provider
-      raise "#{HrisConfig.provider_label(unit.provider)} supplies #{unit.name}; change it there"
+      raise supplied_elsewhere_refusal(unit)
     end
 
     unit
@@ -2208,7 +2210,7 @@ class OrgGraph::StructureAggregate
     raise "#{unit.name} isn't retired" unless unit.retired
     raise "This isn't #{unit.name}'s latest retirement" unless @retirements.dig(unit.unit_id, :event_id) == retirement_id
     raise "#{unit.name} was retired through a succession, so it can't come back" if @retirements.dig(unit.unit_id, :succession_id)
-    raise "#{HrisConfig.provider_label(unit.provider)} supplies #{unit.name}; change it there" unless unit.provider == ESPALIA
+    raise supplied_elsewhere_refusal(unit) unless unit.provider == ESPALIA
     if (refusal = supplied_since_retirement_refusal(unit.unit_id))
       raise refusal
     end
