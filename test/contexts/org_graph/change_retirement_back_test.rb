@@ -115,6 +115,26 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     end
   end
 
+  should "refuse to change a withdrawal back from one that isn't its own, whoever asks (#815)" do
+    hub = create_unit("Hub", @tribe)
+    declare_group(hub, level_id: SecureRandom.uuid_v7)
+    as_tenant { @admin.withdraw_structure(hub, conversion: {}, effective_on: @today) }
+    hubs = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    declare_group(@checkout)
+    as_tenant { @admin.withdraw_structure(@checkout, conversion: {}, effective_on: @today) }
+    own = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+
+    [ hubs.event_id, SecureRandom.uuid_v7 ].each do |changed_back_id|
+      assert_refused("That isn't a withdrawal of Checkout's structure") do
+        as_tenant do
+          OrgGraph::Repository.new.load_structure.change_withdrawal_back(
+            @checkout, levels: own.data[:previous_levels], kinds: {}, changed_back_id:, effective_on: @today
+          )
+        end
+      end
+    end
+  end
+
   should "still refuse to change a withdrawal back after today on its own" do
     declare_group(@checkout)
     as_tenant { @admin.withdraw_structure(@checkout, conversion: {}, effective_on: @today) }
