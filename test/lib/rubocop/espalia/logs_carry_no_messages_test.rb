@@ -1007,6 +1007,15 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag any item of a tuple a block unpacks from a collection holding a message" do
+      [ %(def run(record, e)\n  failures = []\n  failures << [record.id, e.message]\n  failures.each { |id, msg| Rails.logger.warn(msg) }\nend\n),
+        %(def run(record, e)\n  failures = []\n  failures << [record.id, e.message]\n  failures.each_with_index { |(id, msg), i| Rails.logger.warn(msg) }\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+      indexed = %(def run(e)\n  failures = [e.message]\n  failures.each_with_index { |msg, i| Rails.logger.warn(i) }\nend\n)
+      assert_empty offenses_for(indexed)
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

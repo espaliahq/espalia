@@ -913,13 +913,25 @@ module RuboCop
                   hash_followed?(call.receiver, key)
           keyed = pairs && keys_carry?(call.receiver)
           targets = pairs && (!keyed || values_carry?(call.receiver)) ? [ names[1] ] : []
-          targets = [ names.first ] unless pairs
+          targets = unpacked(block) unless pairs
           targets.unshift(names.first) if keyed
           return unless carries
 
           targets.compact.each do |name|
             events << { key: [ :lvar, name ], at: block.source_range.begin_pos, kind: carries, node: block, inside: block }
           end
+        end
+
+        # The parameters that take each element: every one of a tuple the
+        # block unpacks, as the cop cannot tell which item holds the message,
+        # but not the index or memo `each_with_index` and `each_with_object`
+        # add.
+        def unpacked(block)
+          first = block.arguments.first if block.block_type?
+          return first.to_a.flat_map { it.mlhs_type? ? it.to_a : [ it ] }.map(&:name) if first&.mlhs_type?
+          return [ params(block).first ] if %i[each_with_index each_with_object].include?(block.send_node.method_name)
+
+          params(block)
         end
 
         # Whether a message went into a hash as one of its keys, as in
