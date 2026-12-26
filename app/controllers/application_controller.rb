@@ -192,9 +192,10 @@ class ApplicationController < ActionController::Base
   end
 
   # A drawer that can't open mid-rebuild would drop what the write before it
-  # left to say, such as how many of a batch were saved, so it comes along.
+  # left to say, such as how many of a batch were saved, so it comes along,
+  # and again from the alert of a refusal that sent the browser on once already.
   def rebuild_message(exception)
-    carried = flash[:drawer_alert].presence or return exception.message
+    carried = (flash[:drawer_alert].presence || flash[:alert].presence) or return exception.message
     carried.include?(exception.message) ? carried : "#{carried} #{exception.message}"
   end
 

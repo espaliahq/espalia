@@ -125,6 +125,34 @@ class Tenant::OrgMembershipRebuildControllerTest < ActionDispatch::IntegrationTe
     assert membership(:ezra, @org[:payments])
   end
 
+  should "keep how many of a batch were saved when the refusal sends a unit owner back twice" do
+    sign_in @owner_user
+    units_view = tenant_org_graph_url(unit: @org[:payments])
+    add = Operations::OrgGraph::AddMember.method(:call)
+    calls = 0
+    once = lambda do |**args|
+      calls += 1
+      raise Operations::Base::RebuildingError, REBUILDING if calls > 1
+
+      add.call(**args)
+    end
+
+    Operations::OrgGraph::AddMember.stub(:call, once) do
+      post tenant_org_unit_members_path(@org[:payments]), params: { person_ids: [ @org[:ezra].id, @org[:cyril].id ] }
+    end
+    drawer = response.location
+
+    holding_structure_lock do
+      ActsAsTenant.with_tenant(@tenant) { OrgUnitOwner.where(unit_id: [ @org[:payments], @ledger ]).delete_all }
+      get drawer, headers: { "Referer" => units_view }
+      assert_redirected_to units_view
+
+      get units_view, headers: { "Referer" => units_view }
+      assert_redirected_to root_path
+      assert_equal "Saved 1 of 2. #{REBUILDING}", flash[:alert]
+    end
+  end
+
   should "land a refused unit owner on the rebuild's message, not a refusal or a loop back to the drawer" do
     sign_in @owner_user
     drawer = edit_tenant_org_unit_url(@org[:payments])
