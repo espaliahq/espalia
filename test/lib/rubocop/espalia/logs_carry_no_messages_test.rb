@@ -1072,7 +1072,8 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
 
     should "flag a spilled or kept read of a local an unnamed merge wrote to" do
       [ %(ctx.update(key => e)\n  Rails.logger.info("failed: " + ctx.to_s)),
-        %(ctx.update(key => e)\n  ctx << e.message\n  Rails.logger.info(ctx.to_sentence.upcase)) ].each do |body|
+        %(ctx.update(key => e)\n  ctx << e.message\n  Rails.logger.info(ctx.to_sentence.upcase)),
+        %(ctx.update(key => e)\n  Rails.logger.info(ctx.to_sentence.upcase)) ].each do |body|
         assert_equal 1, offenses_for(%(def run(ctx, key, e)\n  #{body}\nend\n)).size, body
       end
     end

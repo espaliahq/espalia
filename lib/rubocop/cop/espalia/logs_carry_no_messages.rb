@@ -286,7 +286,8 @@ module RuboCop
           return unless node.call_type? && node.receiver
           if written_back?(node, carried)
             both = join(carried[[ :inner, *variable(node.receiver) ]], carried[variable(node.receiver)])
-            return SPILLS.include?(node.method_name) && both == :exception ? :text : both
+            unnamed = any_field?(node.receiver, carried) && !written_names(node.receiver, carried).include?(node.method_name)
+            return both == :exception && (SPILLS.include?(node.method_name) || unnamed) ? :text : both
           end
 
           fields = carried[[ :fields, *variable(node.receiver) ]] if field_read?(node)
