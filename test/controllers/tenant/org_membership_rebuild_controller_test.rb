@@ -1,0 +1,94 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require_relative "../../support/rebuild_lock"
+
+# The unit drawer reads its unit, and an owner's right to open it, from the
+# tables a structure rebuild replays, so a membership write there says the
+# Org Graph is being rebuilt, never that the unit is missing or not allowed.
+class Tenant::OrgMembershipRebuildControllerTest < ActionDispatch::IntegrationTest
+  include Devise::Test::IntegrationHelpers
+  include OrgGraphFixture
+  include RebuildLock
+
+  REBUILDING = ProjectionVersion::Rebuilding.new.message
+
+  setup do
+    @tenant = create(:tenant)
+    @org = build_org_graph(@tenant)
+    @admin_user = create(:user)
+    @owner_user = create(:user)
+    ActsAsTenant.with_tenant(@tenant) do
+      create(:tenant_user, tenant: @tenant, user: @admin_user, role: :admin)
+      owner = create(:tenant_user, tenant: @tenant, user: @owner_user, role: :member, person: create(:person, tenant: @tenant))
+      @ledger = own_two_squads(@tenant, @org, owner.person)
+    end
+  end
+
+  def membership(person, key)
+    ActsAsTenant.with_tenant(@tenant) { OrgMembership.find_by(person_id: @org[person].id, unit_id: key) }
+  end
+
+  # The rebuild's lock, held before it has reset anything, so every unit still reads as before.
+  def holding_structure_lock
+    rebuild = rebuild_connection
+    rebuild.exec("SELECT pg_advisory_lock(#{ProjectionVersion.lock_key(OrgGraph::Projections::Structure::PROJECTION_NAME)})")
+    yield
+  ensure
+    finish_rebuild(rebuild, nil)
+  end
+
+  def unit_drawer_writes
+    [
+      -> { post tenant_org_unit_members_path(@org[:payments]), params: { person_ids: [ @org[:ezra].id ] } },
+      -> { patch tenant_org_unit_member_path(@org[:payments], @org[:dot]), params: { unit_id: @ledger } },
+      -> { delete tenant_org_unit_member_path(@org[:payments], @org[:dot]) }
+    ]
+  end
+
+  should "tell an admin the Org Graph is being rebuilt, not that the unit is missing" do
+    sign_in @admin_user
+
+    while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+      unit_drawer_writes.each do |write|
+        write.call
+        assert_equal REBUILDING, flash[:alert]
+      end
+    end
+    assert membership(:dot, @org[:payments])
+  end
+
+  should "tell a unit owner the Org Graph is being rebuilt while their units are not replayed" do
+    sign_in @owner_user
+
+    while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+      unit_drawer_writes.each do |write|
+        write.call
+        assert_equal REBUILDING, flash[:alert]
+      end
+    end
+  end
+
+  should "tell a unit owner the Org Graph is being rebuilt while their unit is back but its owners are not" do
+    sign_in @owner_user
+
+    holding_structure_lock do
+      ActsAsTenant.with_tenant(@tenant) { OrgUnitOwner.where(unit_id: [ @org[:payments], @ledger ]).delete_all }
+      unit_drawer_writes.each do |write|
+        write.call
+        assert_equal REBUILDING, flash[:alert]
+      end
+    end
+    assert_nil membership(:ezra, @org[:payments])
+  end
+
+  should "let a unit owner add a member once a rebuild has ended" do
+    sign_in @owner_user
+    while_rebuilding(@tenant, OrgGraph::Projections::Structure) { nil }
+    replay(@tenant, OrgGraph::Projections::Structure)
+
+    post tenant_org_unit_members_path(@org[:payments]), params: { person_ids: [ @org[:ezra].id ] }
+
+    assert membership(:ezra, @org[:payments])
+  end
+end

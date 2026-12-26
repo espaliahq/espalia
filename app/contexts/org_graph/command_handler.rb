@@ -703,9 +703,8 @@ class OrgGraph::CommandHandler
   def existing_unit!(unit_id) = find_unit(unit_id) || raise("Unit not found")
 
   # A retire that committed before the shared lock was granted shows here, so
-  # no membership lands in a unit it has already emptied. Uncached, as the
-  # check before the lock may have read the row.
-  def structure_under_lock(&) = structure_read { ActiveRecord::Base.uncached(&) }
+  # no membership lands in a unit it has already emptied.
+  def structure_under_lock(&) = structure_read(&)
 
   # Read as {#structure_under_lock} reads a unit, so a retirement that
   # committed before the lock was granted caps the move. The rebuild guard

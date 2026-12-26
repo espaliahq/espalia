@@ -28,9 +28,7 @@ module Operations::OrgGraph::UnitWrite
     return if Pundit.policy!(context, :org_graph).show_units?
     # An owner's units read unowned until a structure rebuild replays them, so
     # a refusal is asked again under the guard.
-    return if ProjectionVersion.unless_rebuilding(::OrgGraph::Projections::Structure::PROJECTION_NAME) do
-      Pundit.policy!(context, :org_graph).show_units?
-    end
+    return if structure_read { Pundit.policy!(context, :org_graph).show_units? }
 
     raise ::OrgGraph::Authorization::Refused, ::OrgGraph::Authorization::UNITS_REFUSAL
   end
@@ -57,7 +55,7 @@ module Operations::OrgGraph::UnitWrite
   def live_unit!(name)
     id = uuid!(name).downcase
     # A structure rebuild replays the units, so one can read missing or retired meanwhile.
-    unit = ProjectionVersion.unless_rebuilding(::OrgGraph::Projections::Structure::PROJECTION_NAME) { OrgUnit.find_by(id:) }
+    unit = structure_read { OrgUnit.find_by(id:) }
     raise Operations::Base::ParameterError, "#{name} names no unit in the Org Graph" unless unit
     raise Operations::Base::ParameterError, "#{unit.name} is retired" if unit.retired?
 
@@ -136,4 +134,9 @@ module Operations::OrgGraph::UnitWrite
   def structure_handler(cause_id: nil) = ::OrgGraph::StructureCommandHandler.new(actor: context, cause_id: cause_id)
 
   def person_handler(cause_id: nil) = ::OrgGraph::CommandHandler.new(actor: context, cause_id: cause_id)
+
+  # Uncached, so a read the request made during a rebuild doesn't answer here.
+  def structure_read(&)
+    ProjectionVersion.unless_rebuilding(::OrgGraph::Projections::Structure::PROJECTION_NAME) { ActiveRecord::Base.uncached(&) }
+  end
 end
