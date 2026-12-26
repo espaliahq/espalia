@@ -117,6 +117,17 @@ class HrisLeavingsHeldNotifierTest < ActiveSupport::TestCase
     end
   end
 
+  should "read the name and the reader's admission in one query" do
+    record_held
+    notice = notices_for(@admin).first
+    notice.event
+    notice.recipient
+
+    ActsAsTenant.with_tenant(create(:tenant)) do
+      ActiveRecord::Base.uncached { assert_queries_count(1) { assert_match "Switch to Acme Robotics", notice.inbox_body } }
+    end
+  end
+
   should "give no switch hint, and so no name, to a reader the organisation no longer admits" do
     record_held
     notice = notices_for(@admin).first

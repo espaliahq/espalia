@@ -49,9 +49,9 @@ class SoleAdminNotifier < ApplicationNotifier
     #
     # @return [String, nil] nil once the organisation is gone or no longer admits the reader
     def tenant_name
-      ActsAsTenant.without_tenant do
-        Tenant.find_by(id: params[:tenant_id])&.name if TenantUser.admitted.exists?(tenant_id: params[:tenant_id], user_id: recipient.id)
-      end
+      return @tenant_name if defined?(@tenant_name)
+
+      @tenant_name = Tenant.name_admitting(params[:tenant_id], recipient)
     end
   end
 end
