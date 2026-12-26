@@ -82,6 +82,21 @@ class Tenant::OrgMembershipRebuildControllerTest < ActionDispatch::IntegrationTe
     assert_nil membership(:ezra, @org[:payments])
   end
 
+  should "land a refused unit owner on the rebuild's message, not a refusal or a loop back to the drawer" do
+    sign_in @owner_user
+    drawer = edit_tenant_org_unit_url(@org[:payments])
+
+    holding_structure_lock do
+      ActsAsTenant.with_tenant(@tenant) { OrgUnitOwner.where(unit_id: [ @org[:payments], @ledger ]).delete_all }
+      post tenant_org_unit_members_path(@org[:payments]), params: { person_ids: [ @org[:ezra].id ] }, headers: { "Referer" => drawer }
+      assert_redirected_to drawer
+
+      get drawer, headers: { "Referer" => drawer }
+      assert_redirected_to root_path
+      assert_equal REBUILDING, flash[:alert]
+    end
+  end
+
   should "let a unit owner add a member once a rebuild has ended" do
     sign_in @owner_user
     while_rebuilding(@tenant, OrgGraph::Projections::Structure) { nil }

@@ -183,6 +183,9 @@ class ApplicationController < ActionController::Base
     elsif turbo_frame_request?
       response.set_header("Retry-After", REBUILD_RETRY_AFTER.to_i.to_s)
       render_turbo_frame_recovery(exception.message, status: :service_unavailable)
+    elsif request.get? && request.referer == request.url
+      # Sent back, the page would refuse again and send the browser round in a loop.
+      redirect_to root_path, alert: exception.message, status: :see_other
     else
       redirect_back fallback_location: root_path, alert: exception.message, status: :see_other
     end
