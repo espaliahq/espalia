@@ -145,8 +145,8 @@ class OrgGraph::PersonAggregate
   # @raise [RuntimeError] unless the person has been recorded, or for a date
   #   before {#refuse_early_leaving!} allows, unless it repeats the leaving held
   def leave(provider:, effective_on:, **marker)
-    left_on = provenance(provider, effective_on)[:effective_on]
-    refuse_early_leaving!(left_on.to_date) unless repeats_leaving?(left_on, provider)
+    data = provenance(provider, effective_on)
+    refuse_early_leaving!(data[:effective_on].to_date) unless repeats_leaving?(data)
     move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:, **marker)
   end
 
@@ -824,15 +824,15 @@ class OrgGraph::PersonAggregate
     raise "This person has been forgotten" if forgotten?
   end
 
+  # A sync can hold a leaving below a marking's floors, so a call repeating
+  # it must reach {#move_status}'s no-op rather than be refused.
+  def repeats_leaving?(data)
+    left? && @last_status_change == [ OrgGraph::Events::PersonLeft, data.values_at(:effective_on, :provider) ]
+  end
+
   # Already in the target status, the call writes nothing, unless it repeats the
   # last status event with a different date or provider: a corrected date or a
   # handover, written as a new event rather than lost.
-  # A sync can hold a leaving below a marking's floors, so a call repeating
-  # it must reach {#move_status}'s no-op rather than be refused.
-  def repeats_leaving?(left_on, provider)
-    left? && @last_status_change == [ OrgGraph::Events::PersonLeft, [ left_on, provider ] ]
-  end
-
   def move_status(event_class, to:, from:, provider:, effective_on:, after_start: true, extra: {}, **marker)
     ensure_recorded!
     data = provenance(provider, effective_on)
