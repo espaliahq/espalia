@@ -83,6 +83,12 @@ class Operations::OrgGraph::MembershipRebuildTest < ActiveSupport::TestCase
     end
   end
 
+  should "let an admin confirm a fact that reads no unit while the structure is rebuilt" do
+    while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+      call(Operations::OrgGraph::ConfirmFact, person_id: @org[:ezra].id, fact: "level")
+    end
+  end
+
   should "refuse each membership write under the person's lock, where the unit's row may not be replayed yet" do
     holding_structure_lock do
       writes = [
