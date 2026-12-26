@@ -806,8 +806,10 @@ module RuboCop
           event = { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:, adds: true }
           keyed = (node.method?(:[]=) || node.method?(:store)) && node.first_argument&.type?(:sym, :str)
           merged = merged_keys(node, IN_PLACE_MERGES)
-          merged = nil if merged && root_field(node.receiver, root) && !every_write_seen?(node, key)
-          if (keyed || merged) && (top = root_field(node.receiver, root))
+          top = root_field(node.receiver, root)
+          return events << event if top && (merged || through_picked?(node.receiver, root)) && !every_write_seen?(node, key)
+
+          if (keyed || merged) && top
             event.merge!(inner: true, kind: carried_by(keyed ? node.arguments.drop(1) : node.arguments, carried, nil), field: top)
           elsif keyed && (field = written_field(node, root))
             event.merge!(inner: true, kind: carried_by(node.arguments.drop(1), carried, nil), field:)
@@ -815,6 +817,11 @@ module RuboCop
             event.merge!(inner: true, field: merged)
           end
           events << event
+        end
+
+        def through_picked?(node, root)
+          node = node.receiver while node.call_type? && !node.equal?(root) && field_read?(node)
+          node.call_type? && !node.equal?(root)
         end
 
         # The keys a merge writes, from one literal hash with literal keys.

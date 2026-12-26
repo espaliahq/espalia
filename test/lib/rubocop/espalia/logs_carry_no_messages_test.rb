@@ -888,10 +888,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub("seen.merge!(e.message => 1)", "seen.merge!(e.message => 1)\n  seen.merge!(other)")).size
     end
 
-    should "mark only the field an element was picked from when the element is written" do
-      source = %(def run(e, ctx)\n  ctx[:list].first[:msg] = e.message\n  Rails.logger.info(ctx[:tenant_id])\nend\n)
+    should "mark only the field an element was picked from when the element is written, on a hash whose every write the method holds" do
+      source = %(def run(e)\n  ctx = { list: [ {} ], tenant_id: 1 }\n  ctx[:list].first[:msg] = e.message\n  Rails.logger.info(ctx[:tenant_id])\nend\n)
       assert_empty offenses_for(source)
       assert_equal 1, offenses_for(source.sub("ctx[:tenant_id]", "ctx[:list]")).size
+      handed_in = %(def run(e, ctx)\n  ctx[:list].first[:msg] = e.message\n  Rails.logger.info(ctx[:job].to_json)\nend\n)
+      assert_equal 1, offenses_for(handed_in).size
     end
 
     should "keep a field each element was not written to clean when mapped out" do
