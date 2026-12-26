@@ -943,12 +943,36 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
     end
 
     should "mark the field a collection sits in when its elements are written" do
-      [ %(def run(ctx, e)\n  ctx[:list].each { |c| c.merge!(error: e.message) }\n  Rails.logger.info(ctx[:list].to_json)\nend\n),
-        %(def run(ctx, e)\n  ctx[:list].first.merge!(error: e.message)\n  Rails.logger.info(ctx[:list].to_json)\nend\n),
-        %(def run(ctx, e)\n  ctx[:list].each { |c| c[:error] = e.message }\n  Rails.logger.info(ctx[:list].to_json)\nend\n) ].each do |source|
+      [ %(  ctx[:list].each { |c| c.merge!(error: e.message) }\n),
+        %(  ctx[:list].first.merge!(error: e.message)\n),
+        %(  ctx[:list].each { |c| c[:error] = e.message }\n) ].each do |write|
+        source = %(def run(e)\n  ctx = { list: [ {} ], tenant_id: 1 }\n#{write}  Rails.logger.info(ctx[:list].to_json)\nend\n)
         assert_equal 1, offenses_for(source).size, source
         assert_empty offenses_for(source.sub("ctx[:list].to_json", "ctx[:tenant_id]")), source
       end
+    end
+
+    should "flag every field of a hash handed in once a merge goes through one of its fields" do
+      [ %(ctx[:list].each { |c| c.merge!(error: e.message) }), %(ctx[:list].first.merge!(error: e.message)),
+        %(ctx[:run].merge!(error: e.message)) ].each do |write|
+        assert_equal 1, offenses_for(%(def run(ctx, e)\n  #{write}\n  Rails.logger.info(ctx[:job].to_json)\nend\n)).size, write
+      end
+    end
+
+    should "follow fields and values apart only for a hash whose every write the method holds" do
+      clears = %(  ctx[:a][:b] = e.message\n  ctx[:a] = "done"\n  warn ctx.to_s\n)
+      values = %(  seen.merge!(e.message => Job.new)\n  seen.each { |_k, job| Rails.logger.info(job.error) }\n)
+      { %(  fill(ctx, e)\n#{clears}) => "ctx = { a: {} }",
+        %(  ctx[:c] = ctx[:a]\n#{clears}) => "ctx = { a: {}, c: nil }",
+        %(  ctx["a"]["b"] = e.message\n  ctx[:a] = "done"\n  warn ctx.to_s\n) => %(ctx = { "a" => {} }),
+        %(  fill(seen, e)\n#{values}) => "seen = {}",
+        %(  same = seen\n  same.each { |_k, job| job.error = e.message }\n#{values}) => "seen = {}",
+        %(  seen.each { |_k, job| job.update(error: e.message) }\n#{values}) => "seen = {}",
+        %(  seen.each { |_k, job| job.error = e.message }\n#{values}) => "seen = {}" }.each do |body, start|
+        assert_equal 1, offenses_for(%(def run(e)\n  #{start}\n#{body}end\n)).size, body
+      end
+      assert_empty offenses_for(%(def run(e)\n  ctx = { a: {} }\n#{clears}end\n))
+      assert_empty offenses_for(%(def run(e)\n  seen = {}\n  seen.merge!(e.message => 1)\n  seen.each { |_k, n| Rails.logger.info(n) }\nend\n))
     end
 
     should "flag a hash's values written through a field once its keys carry a message" do
