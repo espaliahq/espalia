@@ -6,6 +6,7 @@
 module OrgGraphDrawer
   extend ActiveSupport::Concern
   include PlainParam
+  include OrgUnitsGate
 
   # SourceSupport::Refusal matches by exact class, so a subclass such as FrozenError
   # surfaces as the bug it is. The other two rescue their subclasses too.

@@ -82,11 +82,15 @@ So the writers that plan from those tables refuse while the projection they read
 | Any change to the unit types: adding, renaming or removing one, saying where it can sit, or changing its provider | `org_graph/history` or `org_graph/structure` |
 | Giving a unit its own structure, withdrawing it, changing either back, or moving a unit into one | `org_graph/history` or `org_graph/structure` |
 | Changing a plan's unit: its name, type or place (`team_planning_set_unit`) | `org_graph/structure` |
+| Adding, ending or moving a membership, or confirming one | `org_graph/structure` |
 | Feeding Person Development from the Org Graph: each reconcile, the sweep, the cut-over | `person_development/current_assessment`, `assessment_cycles/current_state` or `frameworks/published_state` |
 
 So:
 
 - a write during a rebuild refuses at once. A person sees "The Org Graph is being rebuilt; try again in a minute." over the web or MCP.
+- during a structure rebuild, the Units view, each of its drawers and the unit and structure write tools give everyone that message, admins and Org Graph editors included, since the view and the rights it checks read the owners and units the rebuild replays. A rebuild that starts after that check can still refuse a later step of the same request; trying again once it ends succeeds.
+- during a structure rebuild, an admin or an Org Graph editor can still confirm a person fact that reads no unit, such as a level. Anyone else, a unit owner included, gets the message, since their right to confirm reads the owners the rebuild replays. Confirming a membership gives everyone the message.
+- a tool that needs approval in the app, such as `org_graph_add_level`, still returns its review link during a rebuild. The refusal comes when the person approves it, and the approval stays pending, to approve again once the rebuild ends.
 - a refused write answers 503 with `Retry-After: 60` to a JSON request, a Turbo Frame or a rating cell, which says why in place. A full page goes back with the message as an alert. MCP answers with the message as a parameter error.
 - a framework page still loads while a rebuild holds its stream: building a missing explorer graph only reads the framework's events.
 - an HRIS sync during a rebuild still updates people's rows, and counts what it held back apart from the errors: `levels_skipped_while_rebuilding` for a mirror refused by a members rebuild, `people_skipped_while_rebuilding` for the people it wrote nothing for during a structure rebuild, and `leavings_held_while_rebuilding` for the leavers the absence brake held back meanwhile. A leaver HiBob holds keeps their assignment until the next sync writes `PersonLeft` and the feed offboards them.

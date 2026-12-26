@@ -119,10 +119,11 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
     assert_equal Date.new(2026, 6, 1), aggregate.returned_on
   end
 
-  should "refuse a return that would leave a membership recorded under the current one in their time away" do
+  should "refuse a return after a placement made between two returns, naming the latest date allowed" do
     in_tenant { system_handler.set_membership(@ada.id, @org[:payments], provider: "espalia", effective_on: "2026-06-02", allocation: 0.5) }
 
-    assert_refused "Can't move the return to 2026-06-10: a membership on 2026-06-02 was recorded under the return it replaces", "2026-06-10"
+    assert_refused "Can't move the return to 2026-06-10: a membership on 2026-06-02 was recorded under the return it replaces, so the latest return date is 2026-06-02", "2026-06-10"
+    assert correct("2026-06-02")[:changed]
   end
 
   should "refuse someone who hasn't returned" do
