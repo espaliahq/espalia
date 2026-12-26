@@ -241,6 +241,18 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
       assert_equal [ "2026-11-30", "2026-12-15" ], events.drop(1).map { |e| e.data[:effective_on] }
     end
 
+    should "refuse a blank leaving date, whether leaving or correcting one" do
+      record
+      assert_raises(RuntimeError, match: /Effective date can't be blank/) do
+        @aggregate.leave(provider: "hibob", effective_on: nil)
+      end
+
+      @aggregate.leave(provider: "hibob", effective_on: "2026-11-30")
+      assert_raises(RuntimeError, match: /Effective date can't be blank/) do
+        @aggregate.mark_leaving(provider: "espalia", effective_on: "")
+      end
+    end
+
     should "refuse an employed person leaving before their start date" do
       record(started_on: "2026-11-10")
       assert_raises(RuntimeError, match: /leave before they start/) do

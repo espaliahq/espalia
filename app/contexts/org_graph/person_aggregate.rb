@@ -145,7 +145,7 @@ class OrgGraph::PersonAggregate
   # @raise [RuntimeError] unless the person has been recorded, or for a date
   #   before {#refuse_early_leaving!} allows
   def leave(provider:, effective_on:, **marker)
-    refuse_early_leaving!(normalize_date(effective_on, :effective_on).to_date)
+    refuse_early_leaving!(provenance(provider, effective_on)[:effective_on].to_date)
     move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:, **marker)
   end
 
@@ -182,7 +182,7 @@ class OrgGraph::PersonAggregate
   def mark_leaving(provider:, effective_on:, **marker)
     return leave(provider:, effective_on:, **marker) unless left?
 
-    left_on = normalize_date(effective_on, :effective_on)
+    left_on = provenance(provider, effective_on)[:effective_on]
     refuse_early_leaving!(left_on.to_date) unless left_on == @left_on
     correct_leaving_date(left_on, provider, **marker)
   end
