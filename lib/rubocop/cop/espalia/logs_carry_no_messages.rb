@@ -121,7 +121,7 @@ module RuboCop
         # Merges a record has none of, so a value reached through a field that
         # takes one is a hash.
         IN_PLACE_MERGES = %i[merge! deep_merge! reverse_merge!].freeze
-        MERGES = (HASH_MERGES + %i[update! assign_attributes]).freeze
+        MERGES = (HASH_MERGES + %i[update!]).freeze
         MAPS = %i[map collect filter_map flat_map].freeze
         FORMATS = %i[format sprintf].freeze
         FIELD_READS = %i[[] fetch dig].freeze
