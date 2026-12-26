@@ -17,9 +17,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
     authorize_units!
     @unit = live_unit(params[:org_unit_id])
     return set_unit if @unit.nil? && policy(:org_graph).edit_structure?
-    asked_again_under_guard do
-      next if @unit && policy(:org_graph).edit_unit?(@unit)
-
+    unless @unit && policy(:org_graph).edit_unit?(@unit)
       raise Pundit::NotAuthorizedError, query: :edit_unit?, record: :org_graph, policy: policy(:org_graph)
     end
 

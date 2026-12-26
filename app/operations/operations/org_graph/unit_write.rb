@@ -25,21 +25,16 @@ module Operations::OrgGraph::UnitWrite
   # @raise [OrgGraph::Authorization::Refused] with one sentence for every write, which names no unit
   def policy_check
     authorize :org_graph, :show?
-    return if granted_under_guard?(&:show_units?)
+    return if units_read { Pundit.policy!(context, :org_graph).show_units? }
 
     raise ::OrgGraph::Authorization::Refused, ::OrgGraph::Authorization::UNITS_REFUSAL
   end
 
   private
 
-  # An owner's units read unowned until a structure rebuild replays them, so
-  # a refusal is asked again under the guard, of a policy built afresh there.
-  #
-  # @yieldparam policy [OrgGraphPolicy]
-  # @return [Boolean]
-  def granted_under_guard?
-    yield(Pundit.policy!(context, :org_graph)) || structure_read { yield(Pundit.policy!(context, :org_graph)) }
-  end
+  # Everyone but an admin or an editor reads their rights from the owners and
+  # units a structure rebuild replays, so they wait for it to end.
+  def units_read(&) = Pundit.policy!(context, :org_graph).edit_structure? ? yield : structure_read(&)
 
   # @return [String] ISO date, today unless the caller named one
   # @raise [Operations::Base::ParameterError]

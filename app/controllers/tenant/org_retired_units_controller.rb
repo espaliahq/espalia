@@ -56,7 +56,6 @@ class Tenant::OrgRetiredUnitsController < ApplicationController
   def retired_unit(id)
     OrgGraph::RetiredUnits.new(policy(:org_graph)).find(id)
   rescue ActiveRecord::RecordNotFound
-    pundit_reset!
     structure_read { OrgGraph::RetiredUnits.new(policy(:org_graph)).find(id) }
   end
 end
