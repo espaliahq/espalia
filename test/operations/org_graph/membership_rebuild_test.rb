@@ -89,7 +89,39 @@ class Operations::OrgGraph::MembershipRebuildTest < ActiveSupport::TestCase
     end
   end
 
-  should "refuse each membership write under the person's lock, where the unit's row may not be replayed yet" do
+  # A rebuild that starts once the first read has passed, as the person's lock is taken.
+  class RebuildAtPersonLock < SimpleDelegator
+    def initialize(repository, &start) = super(repository).tap { @start = start }
+
+    def with_person(...)
+      @start.call
+      __getobj__.with_person(...)
+    end
+  end
+
+  should "refuse each membership write under the person's lock when a rebuild starts after the first read" do
+    rebuild = rebuild_connection
+    key = ProjectionVersion.lock_key(OrgGraph::Projections::Structure::PROJECTION_NAME)
+    started = RebuildAtPersonLock.new(OrgGraph::Repository.new) { rebuild.exec("SELECT pg_advisory_lock(#{key})") }
+    late = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, repository: started)
+    writes = [
+      -> { late.set_membership(@org[:ezra].id, @org[:platform], provider: "espalia", effective_on: "2026-01-05") },
+      -> { late.end_membership(@org[:cyril].id, @org[:checkout], provider: "espalia", effective_on: "2026-01-05") },
+      -> { late.move_membership(@org[:cyril].id, @org[:checkout], @org[:platform], effective_on: "2026-01-05") },
+      -> { late.confirm_fact(@org[:cyril].id, OrgGraph::FactConfirmation::MEMBERSHIP, unit_id: @org[:checkout]) }
+    ]
+    writes.each do |write|
+      assert_raises(ProjectionVersion::Rebuilding) { ActsAsTenant.with_tenant(@tenant) { write.call } }
+      rebuild.exec("SELECT pg_advisory_unlock(#{key})")
+    end
+
+    assert_nil membership(:ezra, :platform)
+    assert membership(:cyril, :checkout)
+  ensure
+    finish_rebuild(rebuild, nil)
+  end
+
+  should "refuse each membership write before the person's lock while a rebuild holds the structure" do
     holding_structure_lock do
       writes = [
         -> { handler.set_membership(@org[:ezra].id, @org[:platform], provider: "espalia", effective_on: "2026-01-05") },
