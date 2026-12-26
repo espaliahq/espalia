@@ -1036,6 +1036,26 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag only the fields a merge names on a record the cop does not follow" do
+      source = %(def run(publication, e)\n  publication.update!(status: :failed, error_message: e.message)\n  Rails.logger.error("x \#{publication.id}")\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("publication.id", "publication.error_message")).size
+      assert_equal 1, offenses_for(source.sub("publication.id", "publication.inspect")).size
+    end
+
+    should "flag any read but an id or a shape once a merge's keys cannot be named" do
+      source = %(def run(ctx, key, e)\n  ctx.update(key => e.message)\n  Rails.logger.info(READ)\nend\n)
+      %w[ctx.id ctx.uuid ctx.size ctx.empty?].each { assert_empty offenses_for(source.sub("READ", it)), it }
+      %w[ctx[:tenant_id] ctx.tenant_id ctx.to_json ctx.fetch(:id)].each do |read|
+        assert_equal 1, offenses_for(source.sub("READ", read)).size, read
+      end
+    end
+
+    should "keep the reads that stay clean after an unnamed merge to a short list" do
+      assert_equal %i[id uuid class size length count empty? any? none? nil? present? blank?],
+                   RuboCop::Cop::Espalia::LogsCarryNoMessages::UNNAMED_SAFE_READS
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

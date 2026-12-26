@@ -87,6 +87,11 @@ module RuboCop
                    max_by sum].freeze
         # What these answer about a value never includes what it says.
         SHAPE = %i[class size length count empty? any? none? nil? present? blank?].freeze
+        # All a read can still answer once a message went into fields the cop
+        # cannot name.
+        UNNAMED_SAFE_READS = (%i[id uuid] + SHAPE).freeze
+        # The field name a write records when its keys are not literal.
+        ANY_FIELD = :*
         SCOPES = %i[def defs class module sclass].freeze
         BLOCKS = %i[block numblock itblock].freeze
         CARRIES = { none: 0, exception: 1, text: 2 }.freeze
@@ -189,6 +194,7 @@ module RuboCop
         def clean_read?(var, carried)
           use = var.parent
           return false unless use&.call_type? && use.receiver.equal?(var)
+          return UNNAMED_SAFE_READS.include?(use.method_name) && !use.arguments? if any_field?(var, carried)
           return true if SHAPE.include?(use.method_name) || (id_like?(use.method_name) && !use.arguments?)
           return !written_names(var, carried).include?(use.first_argument.value.to_sym) if field_read?(use)
           read = picked_field(use)
@@ -232,6 +238,8 @@ module RuboCop
 
         def written_names(var, carried) = carried[[ :inner_names, *variable(var) ]] || []
 
+        def any_field?(var, carried) = written_names(var, carried).include?(ANY_FIELD)
+
         def outermost(node, carried = {})
           loop do
             parent = node.parent
@@ -249,7 +257,10 @@ module RuboCop
         # An attribute read back after a write to it, as `record.error`
         # after `rescue => record.error`.
         def written_back?(call, carried)
-          !call.arguments? && variable(call.receiver) && written_names(call.receiver, carried).include?(call.method_name)
+          return false if call.arguments? || !variable(call.receiver)
+
+          written_names(call.receiver, carried).include?(call.method_name) ||
+            (any_field?(call.receiver, carried) && !UNNAMED_SAFE_READS.include?(call.method_name))
         end
 
         def passes_on?(call)
@@ -840,15 +851,25 @@ module RuboCop
         end
 
         # A merge into a local the cop does not follow, such as a hash handed
-        # in: once a message goes in, the cop cannot tell what the local
-        # holds, apart from the fields a literal hash names.
+        # in or a record: once a message goes in, the fields a literal hash
+        # names hold it, or any field when the keys are not literal.
         def merged_into(node, key, carried, events)
           carries = carried_by(node.arguments, carried, nil)
           return unless (mutates?(node) || STORES.include?(node.method_name)) && carries && carries != :none
 
-          event = { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true }
-          event.merge!(inner: true, field: merged_keys(node)) if merged_keys(node) && !hash_followed?(node, key)
-          events << event
+          events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true, inner: true,
+                      field: named_keys(node, carried) || ANY_FIELD }
+        end
+
+        # The literal keys of the one hash a call is given whose values may
+        # hold a message: `error_message`, not `status`, in
+        # `update!(status: :failed, error_message: e.message)`.
+        def named_keys(call, carried)
+          hash = call.arguments.one? && call.first_argument
+          return unless hash&.hash_type? && hash.children.all? { it.pair_type? && it.key.type?(:sym, :str) }
+
+          hash.pairs.select { revealing?(it.value, carried) || %i[exception text].include?(kind(it.value, carried)) }
+              .map { it.key.value.to_sym }
         end
 
         # A literal hash's fields after a write to them.
