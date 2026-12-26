@@ -69,6 +69,14 @@ class OrgGraph::StrandedMembershipsTest < ActiveSupport::TestCase
       end
       assert_empty events(:ada).grep(OrgGraph::Events::MembershipEnded)
     end
+
+    should "refuse to count or close while the structure is rebuilt, and write nothing" do
+      while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+        assert_raises(ProjectionVersion::Rebuilding) { stranded.count }
+        assert_raises(ProjectionVersion::Rebuilding) { stranded.close! }
+      end
+      assert_empty events(:ada).grep(OrgGraph::Events::MembershipEnded)
+    end
   end
 
   context "a unit retired into a single successor" do
