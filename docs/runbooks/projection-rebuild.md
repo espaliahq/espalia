@@ -89,6 +89,7 @@ So:
 
 - a write during a rebuild refuses at once. A person sees "The Org Graph is being rebuilt; try again in a minute." over the web or MCP.
 - during a structure rebuild, the Units view, each of its drawers and the unit and structure write tools give everyone that message, admins and Org Graph editors included, since the view and the rights it checks read the owners and units the rebuild replays. A rebuild that starts after that check can still refuse a later step of the same request; trying again once it ends succeeds.
+- during a structure rebuild, an admin or an Org Graph editor can still confirm a person fact that reads no unit, such as a level. Anyone else, a unit owner included, gets the message, since their right to confirm reads the owners the rebuild replays. Confirming a membership gives everyone the message.
 - a tool that needs approval in the app, such as `org_graph_add_level`, still returns its review link during a rebuild. The refusal comes when the person approves it, and the approval stays pending, to approve again once the rebuild ends.
 - a refused write answers 503 with `Retry-After: 60` to a JSON request, a Turbo Frame or a rating cell, which says why in place. A full page goes back with the message as an alert. MCP answers with the message as a parameter error.
 - a framework page still loads while a rebuild holds its stream: building a missing explorer graph only reads the framework's events.
