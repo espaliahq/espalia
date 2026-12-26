@@ -607,7 +607,7 @@ DEPENDENCIES
   phlex (~> 2.4, >= 2.4.2)
   phlex-rails (~> 2.4.0)
   propshaft (~> 1.3)
-  puma
+  puma (>= 8.1.3)
   pundit (~> 2.4)
   rack-attack (~> 6.7)
   rails (~> 8.1.0)
