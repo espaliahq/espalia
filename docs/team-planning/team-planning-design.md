@@ -1536,6 +1536,8 @@ reads its end state off both with `read_from`.
   own step plans: once Q1's move lands, Q2's next move for the same person waits its turn.
   So is a subject only the plan holds, such as a new unit: neither map has it.
 - **Conflicting**: today reads none of these, as when someone the plan moves has left.
+- **Unknown**: the plan's value is sealed and its key is gone, as for a planned level
+  once its subject is forgotten, so nobody can say what it planned.
 - **Plan only**: the Org Graph never holds what the change plans, so it is never compared
   and counts as no Org Graph work: a rule, a position, a capacity, a budget line, a hire
   the plan adds, or a person's pay. It still shows, so an editor sees the change exists.
