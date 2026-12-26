@@ -63,6 +63,7 @@ services:
     branch: main
     autoDeploy: true
     buildCommand: ./bin/render-build
+    preDeployCommand: ./bin/render-worker-predeploy
     startCommand: bundle exec bin/jobs
     envVars:
       - fromGroup: espalia-shared
