@@ -926,6 +926,17 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub(%(  ctx[:a] = "done"\n), %(  ctx[:a] = "done" if ok\n))).size
     end
 
+    should "keep a message key in one block from reaching a same-named hash in another" do
+      source = %(task :a do\n  seen = {}\n  begin\n    work\n  rescue => e\n    seen.merge!(e.message => 1)\n  end\nend\n\ntask :b do |t, e|\n  seen = { "x" => e.message }\n  seen.each { |key, _| puts key }\nend\n)
+      assert_empty offenses_for(source)
+    end
+
+    should "keep a message key stored later in a block that builds its hash afresh" do
+      source = %(def run(items)\n  items.each do |item|\n    seen = { "x" => item.error.message }\n    seen.each { |key, _| warn key }\n    seen.merge!(item.error.message => 1)\n  end\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub(%(    seen = { "x" => item.error.message }\n), "").sub("  items.each", "  seen = {}\n  items.each")).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
