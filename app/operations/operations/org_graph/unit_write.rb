@@ -25,10 +25,11 @@ module Operations::OrgGraph::UnitWrite
   # @raise [OrgGraph::Authorization::Refused] with one sentence for every write, which names no unit
   def policy_check
     authorize :org_graph, :show?
-    return if Pundit.policy!(context, :org_graph).show_units?
-
     # An owner's units read unowned until a structure rebuild replays them.
-    ProjectionVersion.unless_rebuilding(::OrgGraph::Projections::Structure::PROJECTION_NAME) { nil }
+    return if ProjectionVersion.unless_rebuilding(::OrgGraph::Projections::Structure::PROJECTION_NAME) do
+      Pundit.policy!(context, :org_graph).show_units?
+    end
+
     raise ::OrgGraph::Authorization::Refused, ::OrgGraph::Authorization::UNITS_REFUSAL
   end
 
