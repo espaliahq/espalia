@@ -108,7 +108,8 @@ module RuboCop
         SPILLS = %i[join to_s inspect].freeze
         # Calls whose one hash names the fields they write; any other call may
         # store what it is given anywhere.
-        MERGES = %i[merge! deep_merge! reverse_merge! update update! assign_attributes].freeze
+        HASH_MERGES = %i[merge! deep_merge! reverse_merge! update].freeze
+        MERGES = (HASH_MERGES + %i[update! assign_attributes]).freeze
         MAPS = %i[map collect filter_map flat_map].freeze
         FORMATS = %i[format sprintf].freeze
         FIELD_READS = %i[[] fetch dig].freeze
@@ -792,7 +793,7 @@ module RuboCop
 
         # The keys a merge writes, from one literal hash with literal keys.
         def merged_keys(call)
-          return unless MERGES.include?(call.method_name) && call.arguments.one?
+          return unless HASH_MERGES.include?(call.method_name) && call.arguments.one?
 
           hash = call.first_argument
           hash.pairs.map { it.key.value.to_sym } if hash.hash_type? && hash.children.all? { it.pair_type? && it.key.type?(:sym, :str) }

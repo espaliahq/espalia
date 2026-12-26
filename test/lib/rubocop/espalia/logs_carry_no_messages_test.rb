@@ -1086,6 +1086,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(source.sub("READ", "job.id"))
     end
 
+    should "flag another field of a hash once a record in it takes a message" do
+      source = %(def run(ctx, e)\n  ctx[:run].update!(last_error: e.message)\n  Rails.logger.info("x \#{ctx[:job]}")\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "keep the reads that stay clean after an unnamed merge to a short list" do
       assert_equal %i[id uuid class size length count empty? any? none? nil? present? blank?],
                    RuboCop::Cop::Espalia::LogsCarryNoMessages::UNNAMED_SAFE_READS
