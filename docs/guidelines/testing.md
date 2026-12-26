@@ -699,10 +699,10 @@ teardown step, so a run that stops in between makes the next one rebuild the
 database. A test that migrates inside its transaction needs nothing: the
 rollback undoes the schema change too.
 
-**To rebuild a database you suspect is stale**, withdraw its hash and run again:
+**To rebuild a database you suspect is stale**, withdraw its hash and run again. The command logs in as `config/database.yml` does, from `DB_HOST`, `DB_USERNAME` and `DB_PASSWORD`:
 
 ```bash
-export PGPASSWORD=postgres; for db in $(psql -h "${DB_HOST:-localhost}" -U postgres -Atc "SELECT datname FROM pg_database WHERE datname ~ '_test([-_][0-9]+)?$'" </dev/null); do psql -h "${DB_HOST:-localhost}" -U postgres -d "$db" -c "UPDATE ar_internal_metadata SET value = 'stale' WHERE key = 'schema_sha1'" </dev/null; done
+for db in $(PGPASSWORD="${DB_PASSWORD:-postgres}" psql -h "${DB_HOST:-localhost}" -U "${DB_USERNAME:-postgres}" -Atc "SELECT datname FROM pg_database WHERE datname ~ '_test([-_][0-9]+)?$'" </dev/null); do PGPASSWORD="${DB_PASSWORD:-postgres}" psql -h "${DB_HOST:-localhost}" -U "${DB_USERNAME:-postgres}" -d "$db" -c "UPDATE ar_internal_metadata SET value = 'stale' WHERE key = 'schema_sha1'" </dev/null; done
 ```
 
 ## Read Database State Twice Outside the Query Cache
