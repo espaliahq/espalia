@@ -76,11 +76,11 @@ module OrgGraph::Authorization
   # the id names someone, someone they can't see, or no one.
   #
   # @raise [Refused]
-  def check_membership!(person_id, unit_id) = authorize_membership!(person_id, unit_id)
+  def check_membership!(person_id, unit_id) = structure_read { authorize_membership!(person_id, unit_id) }
 
   # @see #check_membership!
   def check_move_membership!(person_id, from_unit_id, to_unit_id)
-    authorize_move_membership!(person_id, from_unit_id, to_unit_id)
+    structure_read { authorize_move_membership!(person_id, from_unit_id, to_unit_id) }
   end
 
   # @see #check_membership!
@@ -307,6 +307,11 @@ module OrgGraph::Authorization
   def unit_for(unit_id)
     OrgUnit.find_by(id: unit_id.to_s.downcase)
   end
+
+  # A structure rebuild replays `org_units` and its owners, so a unit can read
+  # missing, unowned or not yet retired meanwhile. Taken before any read, the
+  # guard only tries the lock, so it can't wait on a rebuild while holding the person.
+  def structure_read(&) = OrgGraph::Projections::Structure.read(&)
 
   def cannot_place_beneath(parent_id, parent)
     return "Only a tenant admin or an Org Graph editor can place a unit at the root" unless parent_id

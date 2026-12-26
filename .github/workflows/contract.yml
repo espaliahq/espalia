@@ -12,6 +12,8 @@ name: Contract
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
+  # Only so the contract-change check reports in a merge queue; it skips there, as the label was checked on the PR.
+  merge_group:
   schedule:
     # About 3am Melbourne, twenty minutes after Chip's own nightly run.
     - cron: "57 16 * * *"
@@ -49,7 +51,7 @@ jobs:
         run: bin/rails contract:check_change
 
   nightly:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
 
     services:

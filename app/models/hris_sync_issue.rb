@@ -272,8 +272,7 @@ class HrisSyncIssue < ApplicationRecord
     when "leavings_held" then HrisLeavingsHeldNotifier.notify(self, enqueue_job: false)
     when "one_admin"
       user = User.find_by(id: user_id) if user_id
-      # tenant_name is for a release still reading it; this one reads tenant_id.
-      SoleAdminNotifier.with(tenant_id:, tenant_name: tenant.name).deliver(user, enqueue_job: false) if user
+      SoleAdminNotifier.with(tenant_id:).deliver(user, enqueue_job: false) if user
     end
   end
 
