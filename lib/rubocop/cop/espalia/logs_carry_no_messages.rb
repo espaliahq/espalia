@@ -76,6 +76,9 @@ module RuboCop
         APPENDS = %i[<< push append unshift prepend concat insert].freeze
         # Writes to a hash's fields, followed only on a hash built as a literal.
         STORES = %i[[]= store merge! update].freeze
+        # Merges whose keys join what a field held: one recurses into it, the
+        # other keeps it.
+        KEYED_MERGES = %i[deep_merge! reverse_merge!].freeze
         # Calls that hand on a collection's elements, so a block over their
         # result still sees what it holds.
         KEEPS = %i[first last take drop sort uniq compact reverse select filter reject flatten to_a lazy find detect
@@ -123,7 +126,8 @@ module RuboCop
                                                  to_unsafe_h attributes_for_database entries keys invert sort min max
                                                  minmax sum tally to_set uniq compact flatten default hash members
                                                  freeze]).freeze
-        FRESH_READS = (SHAPE + SPILLS + RENDERS + %i[== != key? include? to_s]).freeze
+        # A field's to_s is not here: a String's returns the String itself.
+        FRESH_READS = (SHAPE + RENDERS + %i[join inspect == != key? include?]).freeze
         # Calls whose one hash names the fields they write; any other call may
         # store what it is given anywhere.
         # Readings of the method before the cop stops following it.
@@ -593,7 +597,7 @@ module RuboCop
         end
 
         def method_of(node)
-          node.each_ancestor(:def, :defs).to_a.last ||
+          node.each_ancestor(:def, :defs).first ||
             [ node, *node.each_ancestor ].find { it.parent.nil? || (it.parent.begin_type? && it.parent.parent.nil?) }
         end
 
@@ -692,7 +696,7 @@ module RuboCop
           return if node.parent&.mlhs_type? || node.parent&.op_asgn_type? || node.parent&.or_asgn_type? || node.parent&.and_asgn_type?
 
           carries = kind(node.first_argument, carried_at(node))
-          field_written(node, carries, events, attribute: true) if carries && carries != :none
+          field_written(node, carries, events, attribute: true, at: node.source_range.end_pos) if carries && carries != :none
           true
         end
 
@@ -723,7 +727,8 @@ module RuboCop
 
           fields = carried[[ :fields, *key ]]
           keyed = node.method?(:[]=) || node.method?(:store)
-          store = STORES.include?(node.method_name) && (keyed || node.method?(:merge!) || fields.is_a?(Hash))
+          store = (STORES.include?(name) && (keyed || node.method?(:merge!) || fields.is_a?(Hash))) ||
+                  (KEYED_MERGES.include?(name) && fields.is_a?(Hash))
           return changed(node, key, carried, events) unless APPENDS.include?(node.method_name) || store
 
           carries = carried_by(keyed ? node.arguments.drop(1) : node.arguments, carried, key)
@@ -816,12 +821,12 @@ module RuboCop
 
         # A write to a field of a local by `a[:k], b = ...` or `rescue =>
         # a[:k]`, whose value the call itself does not hold.
-        def field_written(target, carries, events, attribute: false)
+        def field_written(target, carries, events, attribute: false, at: target.source_range.begin_pos)
           key = variable(target.receiver)
           return unless key
 
           field = field_name(target)
-          events << { key:, at: target.source_range.begin_pos, kind: carries, node: target, adds: true,
+          events << { key:, at:, kind: carries, node: target, adds: true,
                       inner: !field.nil? && !hash_followed?(target, key), field:, attribute: }
         end
 
@@ -980,6 +985,10 @@ module RuboCop
             added = node.arguments.one? && fields(node.first_argument, carried)
             return added ? current.merge(added) : :unknown
           end
+          if KEYED_MERGES.include?(node.method_name)
+            added = node.arguments.one? && fields(node.first_argument, carried)
+            return added ? current.merge(added) { |_, held, given| join(held, given) } : :unknown
+          end
 
           field = node.first_argument
           return :unknown unless node.arguments.size == 2 && field.type?(:sym, :str)
@@ -996,7 +1005,8 @@ module RuboCop
 
           use = var.parent
           if use&.call_type? && use.receiver.equal?(var)
-            return if STORES.include?(use.method_name) || SHAPE.include?(use.method_name)
+            return if STORES.include?(use.method_name) || KEYED_MERGES.include?(use.method_name) ||
+                      SHAPE.include?(use.method_name)
             return if field_read?(use) && read_in_place?(use)
           end
           events << { key:, at: var.source_range.begin_pos, kind: nil, node: var, adds: true }
@@ -1060,8 +1070,9 @@ module RuboCop
           first = block.arguments.first if block.block_type?
           return first.each_descendant(:arg, :restarg).map(&:name).compact if first&.mlhs_type?
           return [ params(block).first ] if %i[each_with_index each_with_object].include?(block.send_node.method_name)
+          return params(block) unless block.block_type?
 
-          params(block)
+          block.arguments.reject(&:shadowarg_type?).map(&:name)
         end
 
         # Whether a message went into a hash as one of its keys, as in
@@ -1106,7 +1117,8 @@ module RuboCop
             top = call
           end
           use = top.parent
-          return true if use&.call_type? && use.receiver.equal?(top) && FRESH_READS.include?(use.method_name)
+          return true if use&.call_type? && use.receiver.equal?(top) &&
+                         (FRESH_READS.include?(use.method_name) || (use.method?(:to_s) && top.equal?(read)))
           return discarded?(use) if use&.call_type? && use.receiver.equal?(top) && recorded_write?(use, top.equal?(read))
 
           ends_here?(top)

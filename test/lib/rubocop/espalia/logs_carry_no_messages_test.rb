@@ -1043,6 +1043,40 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub("run.persisted?", "run.error_message")).size
     end
 
+    should "give a block-local variable none of the collection's elements" do
+      source = %(def run(e)\n  lines = [ e.message ]\n  lines.each { |line; scratch| Rails.logger.info(READ) }\nend\n)
+      assert_empty offenses_for(source.sub("READ", "scratch"))
+      assert_equal 1, offenses_for(source.sub("READ", "line")).size
+    end
+
+    should "flag a field's to_s used as a second name for it" do
+      source = %(def run(e, id)\n  ctx = { a: {}, c: nil }\n  ctx[:c] = "seed \#{id}"\n  same = ctx[:c].to_s\n) +
+               %(  ctx[:a][:b] = e.message\n  ctx[:a] = "done"\n  same << e.message\n  Rails.logger.warn(ctx.to_s)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "keep a method defined beside one whose readings never settle as it is" do
+      source = %(def build\n  Class.new do\n    def bad(e)\n      x = [ e.message ]\n      x.each { |l| x << l }\n) +
+               %(      Rails.logger.info(x)\n    end\n\n    def good\n      n = 1\n      Rails.logger.info("n=\#{n}")\n    end\n  end\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "read what an attribute held while its setter's right-hand side runs" do
+      source = %(def run(record, e)\n  record.last_error = "ready"\n  record.last_error = begin\n) +
+               %(    Rails.logger.info(record.last_error)\n    e.message\n  end\n  Rails.logger.info(READ)\nend\n)
+      assert_equal 1, offenses_for(source.sub("READ", "record.last_error")).size
+    end
+
+    should "follow each key of deep_merge! and reverse_merge! on a local hash" do
+      %w[deep_merge! reverse_merge!].each do |merge|
+        source = %(def run(e)\n  ctx = { id: 1 }\n  ctx.#{merge}(error: e.message)\n  Rails.logger.warn(READ)\nend\n)
+        assert_empty offenses_for(source.sub("READ", "ctx[:id]")), merge
+        %w[ctx[:error] ctx.to_json].each { assert_equal 1, offenses_for(source.sub("READ", it)).size, "#{merge} #{it}" }
+      end
+      kept = %(def run(e)\n  ctx = { error: e.message }\n  ctx.reverse_merge!(error: "x")\n  Rails.logger.warn(ctx[:error])\nend\n)
+      assert_equal 1, offenses_for(kept).size
+    end
+
     should "flag a hash handed in read whole after update merges a message into it" do
       %w[payload.entries payload.to_query payload.values payload.invert payload.with_indifferent_access
          payload.deep_symbolize_keys].each do |read|
