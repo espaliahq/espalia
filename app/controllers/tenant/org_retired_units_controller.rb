@@ -14,8 +14,8 @@ class Tenant::OrgRetiredUnitsController < ApplicationController
   # GET /tenant/org_graph/retired_units/:id
   def show
     authorize_units!
+    unit = retired_unit(params.expect(:id))
     retired = OrgGraph::RetiredUnits.new(policy(:org_graph))
-    unit = retired.find(params.expect(:id))
     overview = OrgGraph::UnitsOverview.new(selected_unit_id: live_parent(unit)&.id, fallback: false)
     render Views::Tenant::OrgGraph::ShowView.new(
       overview:,
@@ -49,5 +49,14 @@ class Tenant::OrgRetiredUnitsController < ApplicationController
     raise ActionController::BadRequest, "activity_page must be at most #{OrgGraph::ActivityFeed::MAX_PAGE}" if page > OrgGraph::ActivityFeed::MAX_PAGE
 
     OrgGraph::ActivityFeed.new(unit:, actor: pundit_user, page:)
+  end
+
+  # A retired unit not yet replayed by a structure rebuild is looked for
+  # again under the guard, so it reads as the rebuild rather than as missing.
+  def retired_unit(id)
+    OrgGraph::RetiredUnits.new(policy(:org_graph)).find(id)
+  rescue ActiveRecord::RecordNotFound
+    pundit_reset!
+    structure_read { OrgGraph::RetiredUnits.new(policy(:org_graph)).find(id) }
   end
 end

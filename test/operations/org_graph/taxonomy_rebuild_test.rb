@@ -35,6 +35,7 @@ class Operations::OrgGraph::TaxonomyRebuildTest < ActiveSupport::TestCase
     writes = {
       "add a level" => -> { call(Operations::OrgGraph::AddLevel, name: "Pod", structure_unit_id: @org[:payments]) },
       "retire" => -> { call(Operations::OrgGraph::RetireUnit, unit_id: @ledger) },
+      "create a unit" => -> { call(Operations::OrgGraph::CreateUnit, name: "Pod", level_id: @org[:squad], parent_id: @org[:payments]) },
       "rename" => -> { call(Operations::OrgGraph::RenameUnit, unit_id: @ledger, name: "Books") }
     }
     refused = writes.filter_map do |name, write|

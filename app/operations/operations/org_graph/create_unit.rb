@@ -32,6 +32,8 @@ class Operations::OrgGraph::CreateUnit < Operations::Base
     created = { unit_id: SecureRandom.uuid_v7, name:, parent_id: params[:parent_id] && uuid!(:parent_id).downcase,
                 level_id: uuid!(:level_id).downcase, effective_on: }
     created[:withdrawn_level_id] = uuid!(:withdrawn_level_id).downcase if params[:withdrawn_level_id]
+    # Asked first, so mid-rebuild the caller hears that rather than the handler's refusal.
+    granted_under_guard? { it.create_unit?(OrgUnit.live.find_by(id: created[:parent_id])) } if created[:parent_id]
     refusing_as_parameter_errors do
       structure_handler.create_unit(created[:unit_id], name, **created.except(:unit_id, :name), **plan)
     rescue OrgGraph::StructureAggregate::UnitUnavailable => e

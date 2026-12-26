@@ -20,6 +20,10 @@ class Tenant::OrgUnitsGateRebuildControllerTest < ActionDispatch::IntegrationTes
     ActsAsTenant.with_tenant(@tenant) do
       @owner = create(:tenant_user, tenant: @tenant, user: @owner_user, role: :member, person: create(:person, tenant: @tenant)).person
       @ledger = own_two_squads(@tenant, @org, @owner)
+      @archive = SecureRandom.uuid_v7
+      structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      structure.create_unit(@archive, "Archive", level_id: @org[:squad], parent_id: @org[:platform], effective_on: Date.current)
+      structure.retire_unit(@archive, effective_on: Date.current)
     end
   end
 
@@ -27,7 +31,10 @@ class Tenant::OrgUnitsGateRebuildControllerTest < ActionDispatch::IntegrationTes
   def while_owners_unreplayed
     rebuild = rebuild_connection
     rebuild.exec("SELECT pg_advisory_lock(#{ProjectionVersion.lock_key(OrgGraph::Projections::Structure::PROJECTION_NAME)})")
-    ActsAsTenant.with_tenant(@tenant) { OrgUnitOwner.where(unit_id: [ @org[:payments], @ledger ]).delete_all }
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgUnitOwner.where(unit_id: [ @org[:payments], @ledger ]).delete_all
+      OrgUnit.where(id: @archive).delete_all
+    end
     yield
   ensure
     finish_rebuild(rebuild, nil)
@@ -49,7 +56,7 @@ class Tenant::OrgUnitsGateRebuildControllerTest < ActionDispatch::IntegrationTes
       "move a structure" => -> { get new_tenant_org_unit_structure_move_path(unit) },
       "create a unit" => -> { get new_tenant_org_unit_creation_path(parent_id: unit) },
       "edit a structure" => -> { get edit_tenant_org_structure_path(unit) },
-      "a retired unit" => -> { get tenant_org_retired_unit_path(SecureRandom.uuid_v7) },
+      "a retired unit" => -> { get tenant_org_retired_unit_path(@archive) },
       "save a retirement" => -> { post tenant_org_unit_retirement_path(unit) },
       "save a merge" => -> { post tenant_org_unit_merge_path(unit), params: { into_unit_id: @ledger } },
       "save a new unit" => -> { post tenant_org_unit_creation_path, params: { parent_id: unit, name: "Pod", level_id: @org[:squad] } }
@@ -67,11 +74,17 @@ class Tenant::OrgUnitsGateRebuildControllerTest < ActionDispatch::IntegrationTes
     assert_drawers_say_rebuilding
   end
 
+  # Read from the session, which holds only what this request set: the flash
+  # also holds the last request's alert, unread since no redirect was followed.
+  def answered_rebuilding?
+    response.redirect? && session.dig("flash", "flashes").to_h.values_at("alert", "drawer_alert").include?(REBUILDING)
+  end
+
   def assert_drawers_say_rebuilding
     refused = while_owners_unreplayed do
       drawers.filter_map do |name, request|
         request.call
-        name unless (flash[:alert] || flash[:drawer_alert]) == REBUILDING
+        name unless answered_rebuilding?
       end
     end
     assert_empty refused
