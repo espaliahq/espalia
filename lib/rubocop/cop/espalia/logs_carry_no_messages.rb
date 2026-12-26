@@ -213,7 +213,7 @@ module RuboCop
         # A field read off one element picked out of a collection, as
         # `rows.first[:id]`, which reads what each element holds there.
         def picked_field(use)
-          return unless one_element?(use) || element_read?(use)
+          return unless one_element?(use)
 
           pick = use.parent && BLOCKS.include?(use.parent.type) && use.parent.send_node.equal?(use) ? use.parent : use
           read = pick.parent
