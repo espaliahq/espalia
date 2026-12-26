@@ -165,7 +165,7 @@ module RuboCop
         # Whether a variable, read as far as the calls that hand on what it
         # holds, writes what a value says.
         def carries_out?(var, carried)
-          value = outermost(var)
+          value = outermost(var, carried)
           holds = held(value, carried)
           case holds
           when :text then !shape?(value)
@@ -214,10 +214,10 @@ module RuboCop
 
         def written_names(var, carried) = carried[[ :inner_names, *variable(var) ]] || []
 
-        def outermost(node)
+        def outermost(node, carried = {})
           loop do
             parent = node.parent
-            if parent&.call_type? && parent.receiver.equal?(node) && passes_on?(parent)
+            if parent&.call_type? && parent.receiver.equal?(node) && (passes_on?(parent) || written_back?(parent, carried))
               node = parent
             elsif parent && BLOCKS.include?(parent.type) && parent.send_node.equal?(node) &&
                   KEEPS.include?(node.method_name)
@@ -226,6 +226,12 @@ module RuboCop
               return node
             end
           end
+        end
+
+        # An attribute read back after a write to it, as `record.error`
+        # after `rescue => record.error`.
+        def written_back?(call, carried)
+          !call.arguments? && variable(call.receiver) && written_names(call.receiver, carried).include?(call.method_name)
         end
 
         def passes_on?(call)
@@ -246,6 +252,7 @@ module RuboCop
 
           node = node.send_node if BLOCKS.include?(node.type)
           return unless node.call_type? && node.receiver
+          return carried[[ :inner, *variable(node.receiver) ]] if written_back?(node, carried)
 
           fields = carried[[ :fields, *variable(node.receiver) ]] if field_read?(node)
           return fields[node.first_argument.value] if fields.is_a?(Hash)
