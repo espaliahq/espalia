@@ -119,7 +119,10 @@ module RuboCop
                                                  changes_to_save attributes_in_database values deconstruct
                                                  deconstruct_keys to_query to_param with_indifferent_access
                                                  symbolize_keys stringify_keys deep_symbolize_keys deep_stringify_keys
-                                                 deep_dup compact_blank]).freeze
+                                                 deep_dup compact_blank instance_values instance_variables to_options
+                                                 to_unsafe_h attributes_for_database entries keys invert sort min max
+                                                 minmax sum tally to_set uniq compact flatten default hash members
+                                                 freeze]).freeze
         FRESH_READS = (SHAPE + SPILLS + RENDERS + %i[== != key? include? to_s]).freeze
         # Calls whose one hash names the fields they write; any other call may
         # store what it is given anywhere.
@@ -261,7 +264,7 @@ module RuboCop
           name = use.method_name
           names.any? && (names - (carried[[ :attribute_names, *variable(var) ]] || [])).empty? && !use.arguments? &&
             !use.block_node && names.none? { name.to_s.include?(it.to_s) || it.to_s.include?(name.to_s) } &&
-            !WHOLE_READS.include?(name) && !Hash.method_defined?(name) && !Struct.method_defined?(name) &&
+            !WHOLE_READS.include?(name) && !KEEPS.include?(name) &&
             !name.end_with?("=", "!", "?") && name.match?(/\A[a-z_][a-z0-9_]*\z/)
         end
 

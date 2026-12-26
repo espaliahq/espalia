@@ -1059,7 +1059,8 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
         assert_empty offenses_for(source.sub("publication.status}", "publication.tenant.id}")), write
         %w[publication.error_message publication.to_json publication.attributes publication publication.reload.error_message
            publication.dup publication.error_message_in_database publication.saved_change_to_error_message
-           publication.changes_to_save publication.pretty_inspect].each do |read|
+           publication.changes_to_save publication.pretty_inspect publication.instance_values
+           publication.to_options].each do |read|
           assert_equal 1, offenses_for(source.sub("publication.status}", "#{read}}")).size, "#{write} #{read}"
         end
       end
