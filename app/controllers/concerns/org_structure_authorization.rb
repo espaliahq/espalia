@@ -11,7 +11,7 @@ module OrgStructureAuthorization
   # @param unit [OrgUnit, nil] the declaring unit, nil for the organisation's structure
   # @raise [Pundit::NotAuthorizedError] unless the caller may change that structure
   def authorize_structure_of!(unit)
-    units_read do
+    structure_read do
       authorize :org_graph, :show?
       next if policy(:org_graph).edit_structure_of?(unit)
 
