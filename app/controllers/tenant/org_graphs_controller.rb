@@ -10,10 +10,11 @@
 class Tenant::OrgGraphsController < ApplicationController
   include OrgGraphComparison
   include PlainParam
+  include OrgUnitsGate
 
   # GET /tenant/org_graph
   def show
-    authorize :org_graph, :show_units?
+    authorize_units!
     unit_id = plain_param(:unit)
     overview = OrgGraph::UnitsOverview.new(selected_unit_id: unit_id)
     render Views::Tenant::OrgGraph::ShowView.new(
