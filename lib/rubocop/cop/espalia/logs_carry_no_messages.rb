@@ -115,7 +115,9 @@ module RuboCop
         # Reads that answer with a record's whole state, not one attribute.
         WHOLE_READS = (REVEALING + RENDERS + %i[attributes attributes_before_type_cast serializable_hash to_h to_hash to_s
                                                  errors changes previous_changes saved_changes changed_attributes
-                                                 reload dup clone itself presence to_yaml to_xml]).freeze
+                                                 reload dup clone itself presence to_yaml to_xml pretty_inspect
+                                                 changes_to_save attributes_in_database values deconstruct
+                                                 deconstruct_keys]).freeze
         FRESH_READS = (SHAPE + SPILLS + RENDERS + %i[== != key? include? to_s]).freeze
         # Calls whose one hash names the fields they write; any other call may
         # store what it is given anywhere.
@@ -939,7 +941,7 @@ module RuboCop
           return unless (mutates?(node) || STORES.include?(node.method_name)) && carries && carries != :none
 
           events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true, inner: true,
-                      field: named_keys(node, carried) || ANY_FIELD, attribute: node.method?(:update!) }
+                      field: named_keys(node, carried) || ANY_FIELD, attribute: node.method?(:update!) || node.method?(:update) }
         end
 
         # The literal keys of the one hash a call is given whose values may
@@ -1095,9 +1097,19 @@ module RuboCop
 
         def recorded_write?(call, own)
           return false if call.first_argument&.str_type?
-          return true if call.method?(:[]=) || call.method?(:store) || (own && MERGES.include?(call.method_name))
+          return stores_own?(call.arguments.drop(1)) if call.method?(:[]=) || call.method?(:store)
+          return stores_own?(call.arguments) if own && MERGES.include?(call.method_name)
 
-          TRACKED_EDITS.include?(call.method_name) && !call.block_node
+          TRACKED_EDITS.include?(call.method_name) && !call.block_node && stores_own?(call.arguments)
+        end
+
+        # Values no other code can hold, so two fields never share one.
+        def stores_own?(values)
+          values.all? do |value|
+            held_literal?(value) || value.type?(:str, :dstr) || (value.send_type? && REVEALING.include?(value.method_name)) ||
+              (value.block_pass_type? && value.children.first&.sym_type?) ||
+              (value.hash_type? && value.pairs.all? { stores_own?([ it.value ]) })
+          end
         end
 
         def discarded?(call)
