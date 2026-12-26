@@ -1,8 +1,9 @@
 # Team Planning — data design
 
 > Status: partly built, in `app/contexts/team_planning/`. A section headed *as built*
-> describes the code. What is still design is marked not built where it appears, and two
-> sections are design throughout: *Approval and carrying a plan out* and *Kept possible, not built*.
+> describes the code. The rest is design, built in part: a part marked not built is
+> design only, and an unmarked part may be too, so check the code before relying on it.
+> *Approval and carrying a plan out* and *Kept possible, not built* are design throughout.
 > [The index](README.md) lists the companion designs, the mockups and the plan.
 >
 > Read [the module description](team-planning.md) first: it says what a planner
@@ -1992,10 +1993,10 @@ The assumptions in a first version:
 | Assumption | Forecasts | Fed by |
 |---|---|---|
 | Attrition rate | Departures per unit and step, with backfills open for the time to hire. | The rate. |
-| Promotion timing | Promotions per unit, level and step, with their cost and capacity. | Promotion readiness (A2). |
-| Pay increase | Added pay per unit and step: a flat rate, or movement toward each person's place in band. | Ratings against level (A1). |
+| Promotion timing (not built) | Promotions per unit, level and step, with their cost and capacity. | Promotion readiness (A2). |
+| Pay increase (not built) | Added pay per unit and step: a flat rate, or movement toward each person's place in band. | Ratings against level (A1). |
 | Time to hire | A start date for an open position that has none. | The tenant's figure. |
-| Ramp | A new hire's capacity in their first steps. A parameter of the capacity model. | The capacity model. |
+| Ramp (not built) | A new hire's capacity in their first steps. A parameter of the capacity model. | The capacity model. |
 
 What stays planned: `PositionSet` carries a hiring status and a target start date,
 plan-held until a hiring system is the provider of open positions. `LevelSet` is a
@@ -2003,7 +2004,7 @@ planned promotion for a named person. Its level is shreddable under that person'
 in the plan, because it is the plan's statement about them. A pay figure typed into the plan is a
 `PlanDataSet`, as before.
 
-Forecast promotions and pay increases draw on a pool: a budget line approved for
+Forecast promotions and pay increases, once built, draw on a pool: a budget line approved for
 promotions and increases, matched by cost centre and period like any other.
 
 ### Actual, planned and forecast as built
