@@ -169,6 +169,8 @@ Rails.application.routes.draw do
       resources :memberships, only: [ :create, :update, :destroy ], controller: "org_person_memberships"
       resources :confirmations, only: :create, controller: "org_fact_confirmations"
       resource :leaving, only: [ :create, :destroy ], controller: "org_person_leavings"
+      resource :return, only: :update, controller: "org_person_returns"
+      resource :start_date, only: :update, controller: "org_person_start_dates"
     end
 
     # Feedback export for monthly reporting (#458): `new` is the picker,
