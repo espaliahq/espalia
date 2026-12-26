@@ -25,6 +25,10 @@ class Operations::OrgGraph::MembershipRebuildTest < ActiveSupport::TestCase
     end
   end
 
+  def as(context, operation, **params)
+    ActsAsTenant.with_tenant(@tenant) { operation.call(context:, params:) }
+  end
+
   def handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
 
   def membership(person, key)
@@ -55,6 +59,28 @@ class Operations::OrgGraph::MembershipRebuildTest < ActiveSupport::TestCase
 
     call(Operations::OrgGraph::AddMember, unit_id: @org[:platform], person_id: @org[:ezra].id)
     assert membership(:ezra, :platform)
+  end
+
+  should "refuse a member write as the rebuild while a unit reads as retired or unowned, part replayed" do
+    owner = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant)) }
+    ledger = own_two_squads(@tenant, @org, owner.person)
+    as_owner = AuthorizationContext.new(user: owner.user, tenant_user: owner, person: owner.person)
+
+    holding_structure_lock do
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgUnitOwner.where(unit_id: [ @org[:payments], ledger ]).delete_all
+        OrgUnit.where(id: @org[:platform]).update_all(retired_on: Date.current)
+      end
+      writes = [
+        -> { call(Operations::OrgGraph::AddMember, unit_id: @org[:platform], person_id: @org[:ezra].id) },
+        -> { as(as_owner, Operations::OrgGraph::AddMember, unit_id: @org[:payments], person_id: @org[:ezra].id) },
+        -> { as(as_owner, Operations::OrgGraph::RemoveMember, person_id: @org[:dot].id, unit_id: @org[:payments]) },
+        -> { as(as_owner, Operations::OrgGraph::MoveMember, person_id: @org[:dot].id, from_unit_id: @org[:payments], unit_id: ledger) }
+      ]
+      writes.each do |write|
+        assert_equal REBUILDING, assert_raises(Operations::Base::ParameterError) { write.call }.message
+      end
+    end
   end
 
   should "refuse each membership write under the person's lock, where the unit's row may not be replayed yet" do

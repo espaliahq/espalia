@@ -27,6 +27,8 @@ module Operations::OrgGraph::UnitWrite
     authorize :org_graph, :show?
     return if Pundit.policy!(context, :org_graph).show_units?
 
+    # An owner's units read unowned until a structure rebuild replays them.
+    ProjectionVersion.unless_rebuilding(::OrgGraph::Projections::Structure::PROJECTION_NAME) { nil }
     raise ::OrgGraph::Authorization::Refused, ::OrgGraph::Authorization::UNITS_REFUSAL
   end
 
@@ -50,12 +52,10 @@ module Operations::OrgGraph::UnitWrite
   # @return [OrgUnit] a live unit
   # @raise [Operations::Base::ParameterError]
   def live_unit!(name)
-    unit = OrgUnit.find_by(id: uuid!(name).downcase)
-    unless unit
-      # A structure rebuild empties the units first, so a missing one may only be not yet replayed.
-      ProjectionVersion.unless_rebuilding(::OrgGraph::Projections::Structure::PROJECTION_NAME) { nil }
-      raise Operations::Base::ParameterError, "#{name} names no unit in the Org Graph"
-    end
+    id = uuid!(name).downcase
+    # A structure rebuild replays the units, so one can read missing or retired meanwhile.
+    unit = ProjectionVersion.unless_rebuilding(::OrgGraph::Projections::Structure::PROJECTION_NAME) { OrgUnit.find_by(id:) }
+    raise Operations::Base::ParameterError, "#{name} names no unit in the Org Graph" unless unit
     raise Operations::Base::ParameterError, "#{unit.name} is retired" if unit.retired?
 
     unit

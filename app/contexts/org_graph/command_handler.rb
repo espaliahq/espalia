@@ -702,11 +702,6 @@ class OrgGraph::CommandHandler
 
   def existing_unit!(unit_id) = find_unit(unit_id) || raise("Unit not found")
 
-  # A structure rebuild replays `org_units` and its owners, so a unit can read
-  # missing, unowned or not yet retired meanwhile. Taken before any read, the
-  # guard only tries the lock, so it can't wait on a rebuild while holding the person.
-  def structure_read(&) = ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME, &)
-
   # A retire that committed before the shared lock was granted shows here, so
   # no membership lands in a unit it has already emptied. Uncached, as the
   # check before the lock may have read the row.
