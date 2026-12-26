@@ -46,7 +46,7 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "the counts it recorded. When a run finished but could not write every leaving, it gives that run and the " \
               "counts it wrote instead. voided says nothing was let through, and void_reason why: hold_changed when the " \
               "hold changed or cleared first, below_brake when the next sync read too few leavings for the brake to " \
-              "hold, so it handled them by its ordinary rule and counts gives the leavings it read, operator when an " \
+              "hold, so its ordinary rule decided them and counts gives the leavings it read, operator when an " \
               "operator voided it, or null when the reason wasn't recorded; leavings_held says whether the hold can be confirmed again and whether it has been. sync_refused is null unless the sync is off " \
               "for this organisation; then it holds why, and the runbooks that turn it back on, in order. " \
               "Admins only."
@@ -65,15 +65,17 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
            "If the hold still shows, leavings_held says whether it can be confirmed again and whether it has been."
   }.freeze
 
-  # The rule that wrote the departures, never the confirmation. With none to write, it says no one left.
+  # Names the rule that decides the leavings, never the confirmation. It promises no write and no cleared
+  # hold, since the run voids before it writes; leavings_held says whether the hold still stands.
   #
   # @param would_leave [Integer] the leavings the sync read
   # @return [String]
   def self.below_brake_message(would_leave)
-    return "The next sync found no one leaving, so the hold cleared and this confirmation let nobody through." if would_leave.zero?
+    return "The next sync found no one leaving, so this confirmation let nobody through." if would_leave.zero?
 
     "The next sync found #{would_leave} #{would_leave == 1 ? 'person' : 'people'} leaving, too few for the brake " \
-      "to hold, so the sync's ordinary rule marks them as left. This confirmation let nobody through."
+      "to hold, so the sync's ordinary rule decides their leaving, not this confirmation, which let nobody " \
+      "through. If the hold still shows, leavings_held says whether it still stands."
   end
 
   def policy_check
@@ -146,7 +148,7 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
   end
 
   def voided_payload(confirmation)
-    return { void_reason: confirmation.void_reason, message: VOIDED.fetch(confirmation.void_reason) } unless confirmation.void_reason == "below_brake"
+    return { void_reason: confirmation.void_reason, message: VOIDED.fetch(confirmation.void_reason, VOIDED[nil]) } unless confirmation.void_reason == "below_brake"
 
     counts = confirmation.settled_counts.to_h
     { void_reason: "below_brake", counts: counts.symbolize_keys, message: self.class.below_brake_message(counts["would_leave"].to_i) }
