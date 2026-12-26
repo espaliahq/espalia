@@ -1058,7 +1058,7 @@ module RuboCop
           return unless ITERATES.include?(call.method_name)
 
           carries = held(call.receiver, carried_at(block), named: false)
-          names = params(block)
+          names = block.block_type? ? block.argument_list.reject(&:shadowarg_type?).map(&:name) : params(block)
           pairs = names.size > 1 && PAIRS.include?(call.method_name) && (key = variable(call.receiver)) &&
                   hash_followed?(call.receiver, key)
           targets = pairs ? [ names[1] ] : unpacked(block)

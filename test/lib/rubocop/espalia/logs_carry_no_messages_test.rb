@@ -1047,6 +1047,9 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       source = %(def run(e)\n  lines = [ e.message ]\n  lines.each { |line; scratch| Rails.logger.info(READ) }\nend\n)
       assert_empty offenses_for(source.sub("READ", "scratch"))
       assert_equal 1, offenses_for(source.sub("READ", "line")).size
+      pairs = %(def run(e)\n  lines = { error: e.message }\n  lines.each { |line; scratch| Rails.logger.info(READ) }\nend\n)
+      assert_empty offenses_for(pairs.sub("READ", "scratch"))
+      assert_equal 1, offenses_for(pairs.sub("READ", "line")).size
       nested = %(def run(e)\n  rules = { a: [ [ e.message ], 1 ] }\n  rules.each { |name, (kinds, allowed)| Rails.logger.info(READ) }\nend\n)
       assert_equal 1, offenses_for(nested.sub("READ", "kinds")).size
       assert_empty offenses_for(nested.sub("READ", "allowed"))
