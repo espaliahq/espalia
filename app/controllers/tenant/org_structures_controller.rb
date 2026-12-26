@@ -4,11 +4,12 @@
 # so the owner who may change it needn't reach Settings: its unit types, and
 # where each can sit. The panel's writes land back here.
 class Tenant::OrgStructuresController < ApplicationController
+  include OrgUnitsGate
   include OrgStructureAuthorization
 
   # GET /tenant/org_graph/structures/:unit_id/edit
   def edit
-    authorize :org_graph, :show_units?
+    authorize_units!
     unit = OrgUnit.live.find_by(id: params[:unit_id].to_s.downcase)
     raise ActiveRecord::RecordNotFound if unit.nil? && policy(:org_graph).edit_structure?
 

@@ -7,12 +7,13 @@
 class Tenant::OrgRetiredUnitsController < ApplicationController
   include OrgGraphComparison
   include PlainParam
+  include OrgUnitsGate
 
   SIDEBAR = Views::Tenant::OrgGraph::ShowView::SIDEBAR_URL_KEY
 
   # GET /tenant/org_graph/retired_units/:id
   def show
-    authorize :org_graph, :show_units?
+    authorize_units!
     retired = OrgGraph::RetiredUnits.new(policy(:org_graph))
     unit = retired.find(params.expect(:id))
     overview = OrgGraph::UnitsOverview.new(selected_unit_id: live_parent(unit)&.id, fallback: false)

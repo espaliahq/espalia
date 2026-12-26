@@ -10,11 +10,14 @@ module OrgUnitsGate
   # so an owner reads refused meanwhile: a refusal is asked again under the
   # guard, which turns it into the rebuild's message. The policy is built
   # afresh there, so the action reads the owners the retry read.
-  def authorize_units!
-    authorize :org_graph, :show_units?
+  def authorize_units! = asked_again_under_guard { authorize :org_graph, :show_units? }
+
+  # @yield a check that raises Pundit::NotAuthorizedError to refuse
+  def asked_again_under_guard
+    yield
   rescue Pundit::NotAuthorizedError
     pundit_reset!
-    structure_read { authorize :org_graph, :show_units? }
+    structure_read { yield }
   end
 
   def structure_read(&) = OrgGraph::Projections::Structure.read(&)
