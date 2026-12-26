@@ -382,12 +382,16 @@ class OrgGraph::CommandHandler
   #   provider supplies it
   def set_membership(person_id, unit_id, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
-    authorize_membership!(person_id, unit_id)
-    ensure_live_unit!(unit_id)
+    structure_read do
+      authorize_membership!(person_id, unit_id)
+      ensure_live_unit!(unit_id)
+    end
     with_person(person_id, plan) do |person|
-      # Again under the member's lock, as their manager may have changed meanwhile.
-      with_actor_reread { authorize_membership!(person_id, unit_id) }
-      unit = live_unit_under_lock!(unit_id)
+      unit = structure_under_lock do
+        # Again under the member's lock, as their manager may have changed meanwhile.
+        with_actor_reread { authorize_membership!(person_id, unit_id) }
+        ensure_live_unit!(unit_id)
+      end
       ensure_provides_unit!(unit, options[:provider], person_id, held: person.membership_provider(unit.id))
       person.set_membership(unit_id, **attributed(options, :set_by_id))
     end
@@ -403,11 +407,15 @@ class OrgGraph::CommandHandler
   #   provider supplies it than the one ending the membership
   def end_membership(person_id, unit_id, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
-    authorize_membership!(person_id, unit_id)
-    find_unit(unit_id) or raise "Unit not found"
+    structure_read do
+      authorize_membership!(person_id, unit_id)
+      existing_unit!(unit_id)
+    end
     with_person(person_id, plan) do |person|
-      with_actor_reread { authorize_membership!(person_id, unit_id) }
-      unit = unit_under_lock!(unit_id)
+      unit = structure_under_lock do
+        with_actor_reread { authorize_membership!(person_id, unit_id) }
+        existing_unit!(unit_id)
+      end
       ensure_provides_unit!(unit, options[:provider], person_id, held: person.membership_provider(unit.id))
       person.end_membership(unit_id, **attributed(options, :ended_by_id))
     end
@@ -481,13 +489,16 @@ class OrgGraph::CommandHandler
   #   supplied the membership
   def move_membership(person_id, from_unit_id, unit_id, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
-    authorize_move_membership!(person_id, from_unit_id, unit_id)
-    ensure_live_unit!(unit_id)
-    find_unit(from_unit_id) or raise "Unit not found"
+    structure_read do
+      authorize_move_membership!(person_id, from_unit_id, unit_id)
+      ensure_live_unit!(unit_id)
+      existing_unit!(from_unit_id)
+    end
     with_person(person_id, plan) do |person|
-      with_actor_reread { authorize_move_membership!(person_id, from_unit_id, unit_id) }
-      unit = live_unit_under_lock!(unit_id)
-      from = unit_under_lock!(from_unit_id)
+      unit, from = structure_under_lock do
+        with_actor_reread { authorize_move_membership!(person_id, from_unit_id, unit_id) }
+        [ ensure_live_unit!(unit_id), existing_unit!(from_unit_id) ]
+      end
       provider = person.membership_provider(from.id) or raise "Not a member of this unit"
       # Espalia keeps a membership it holds as it moves between one provider's units.
       unless provider == OrgGraph::StructureAggregate::ESPALIA && from.provider == unit.provider
@@ -510,17 +521,22 @@ class OrgGraph::CommandHandler
     plan, options = OrgGraph::PlanReference.extract(options)
     membership = fact.to_s == OrgGraph::FactConfirmation::MEMBERSHIP
     if membership
-      authorize_membership!(person_id, options[:unit_id])
-      unit = ensure_live_unit!(options[:unit_id])
+      unit = structure_read do
+        authorize_membership!(person_id, options[:unit_id])
+        ensure_live_unit!(options[:unit_id])
+      end
     else
       authorize_structure!
     end
     with_person(person_id, plan) do |person|
-      with_actor_reread { membership ? authorize_membership!(person_id, unit.id) : authorize_structure! }
       if membership
-        unit = live_unit_under_lock!(unit.id)
+        unit = structure_under_lock do
+          with_actor_reread { authorize_membership!(person_id, unit.id) }
+          ensure_live_unit!(unit.id)
+        end
         ensure_provides_unit!(unit, OrgGraph::StructureAggregate::ESPALIA, person_id, held: person.membership_provider(unit.id))
       else
+        with_actor_reread { authorize_structure! }
         ensure_provides!(person_id, OrgGraph::StructureAggregate::ESPALIA, fact.to_sym)
       end
       person.confirm_fact(fact, **attributed(options, :confirmed_by_id))
@@ -684,23 +700,19 @@ class OrgGraph::CommandHandler
     unit
   end
 
+  def existing_unit!(unit_id) = find_unit(unit_id) || raise("Unit not found")
+
+  # A structure rebuild replays `org_units` and its owners, so a unit can read
+  # missing, unowned or not yet retired meanwhile. Taken before any read, the
+  # guard only tries the lock, so it can't wait on a rebuild while holding the person.
+  def structure_read(&) = ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME, &)
+
   # A retire that committed before the shared lock was granted shows here, so
   # no membership lands in a unit it has already emptied. Uncached, as the
   # check before the lock may have read the row.
-  def live_unit_under_lock!(unit_id) = structure_under_lock { ensure_live_unit!(unit_id) }
+  def structure_under_lock(&) = structure_read { ActiveRecord::Base.uncached(&) }
 
-  def unit_under_lock!(unit_id) = structure_under_lock { find_unit(unit_id) or raise "Unit not found" }
-
-  # A structure rebuild replays `org_units`, so a unit can read missing or not
-  # yet retired meanwhile. The guard only tries the lock, so it can't wait on a
-  # rebuild while holding the person.
-  def structure_under_lock(&)
-    ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME) do
-      ActiveRecord::Base.uncached(&)
-    end
-  end
-
-  # Read as {#live_unit_under_lock!} reads a unit, so a retirement that
+  # Read as {#structure_under_lock} reads a unit, so a retirement that
   # committed before the lock was granted caps the move. The rebuild guard
   # sits inside the person's lock, where a first leaving never reaches it; it
   # only tries the lock, so it can't wait on a rebuild while holding the person.
@@ -730,7 +742,9 @@ class OrgGraph::CommandHandler
     end
   end
 
-  def find_unit(unit_id) = membership_unit(unit_id)
+  def find_unit(unit_id)
+    OrgUnit.find_by(id: unit_id.to_s.downcase)
+  end
 
   # A unit keeps the provider it was created with, which was its level's then,
   # so a retired unit's members can still be ended after its level changes hands.

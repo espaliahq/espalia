@@ -88,6 +88,24 @@ class Operations::OrgGraph::MembershipRebuildTest < ActiveSupport::TestCase
     end
   end
 
+  should "refuse a unit owner's membership write as the rebuild while the unit is back but its owners are not" do
+    owner = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant)) }
+    ledger = own_two_squads(@tenant, @org, owner.person)
+    as_owner = OrgGraph::CommandHandler.new(actor: AuthorizationContext.new(user: owner.user, tenant_user: owner, person: owner.person))
+
+    holding_structure_lock do
+      ActsAsTenant.with_tenant(@tenant) { OrgUnitOwner.where(unit_id: [ @org[:payments], ledger ]).delete_all }
+      writes = [
+        -> { as_owner.set_membership(@org[:ezra].id, @org[:payments], provider: "espalia", effective_on: Date.current) },
+        -> { as_owner.end_membership(@org[:dot].id, @org[:payments], provider: "espalia", effective_on: Date.current) },
+        -> { as_owner.move_membership(@org[:dot].id, @org[:payments], ledger, effective_on: Date.current) }
+      ]
+      writes.each do |write|
+        assert_raises(ProjectionVersion::Rebuilding) { ActsAsTenant.with_tenant(@tenant) { write.call } }
+      end
+    end
+  end
+
   should "refuse a unit owner's membership write as the rebuild, never as not allowed" do
     owner = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant)) }
     ledger = own_two_squads(@tenant, @org, owner.person)
