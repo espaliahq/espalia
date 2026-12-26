@@ -938,6 +938,13 @@ module RuboCop
           end
         end
 
+        # A write into one of a hash's values, as `seen[k] << x`, which the
+        # cop cannot list.
+        def through_value(node, key)
+          inside = node.receiver && variable(root_of(node.receiver)) == key
+          inside && (element_edit?(node) || mutates?(node)) ? nil : []
+        end
+
         # The values a write puts into a hash, or nil when the cop cannot
         # list them.
         def hash_values_of(node, key)
@@ -948,9 +955,11 @@ module RuboCop
             node.expression&.hash_type? && node.expression.children.all?(&:pair_type?) ? node.expression.pairs.map(&:value) : nil
           when :or_asgn, :and_asgn, :op_asgn
             target = node.children.first
+            return if target.type?(:lvasgn, :ivasgn) && target.children.first == key.last
+
             target.call_type? && variable(target.receiver) == key ? [ node.children.last ] : []
           else
-            return [] unless variable(node.receiver) == key
+            return through_value(node, key) unless variable(node.receiver) == key
             return node.arguments.drop(1) if node.method?(:[]=) || node.method?(:store)
             return node.arguments.flat_map { it.pairs.map(&:value) } if %i[merge! update].include?(node.method_name) &&
                                                                          node.arguments.all? { it.hash_type? && it.children.all?(&:pair_type?) }

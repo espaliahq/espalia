@@ -951,6 +951,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag a hash's values written through a field once its keys carry a message" do
+      source = %(def run(e)\n  by_msg = {}\n  by_msg[e.message] ||= []\n  by_msg[e.message] << e.backtrace.first\n  by_msg.each { |msg, traces| Rails.logger.info(traces) }\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
