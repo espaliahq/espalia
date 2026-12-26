@@ -747,7 +747,7 @@ class OrgGraph::PersonAggregate
     return if started_on.nil? || started_on == @started_on
     return if [ @employment_status, reported_status ].include?("employed") && started_on > normalize_date(today, :today)
     start = OrgGraph::Events::StartDateChanged.new(data: provenance(provider, started_on).merge(started_on:))
-    held = settled_return? && (!in_spell?(started_on.to_s) || started_on.to_s > @returns.last.first)
+    held = since_return? && (!in_spell?(started_on.to_s) || (settled_return? && started_on.to_s > @returns.last.first))
     stranded = fact_stranded_by(start) if settled_return? && !held
     return refuse_start!(start, stranded) if held || stranded
 
