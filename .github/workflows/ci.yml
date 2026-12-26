@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [ main ]
+  # A merge queue reports required checks only from runs on this event.
+  merge_group:
   # Fired by dependabot-auto-merge after its GITHUB_TOKEN merge, which GitHub's
   # recursion guard stops from triggering the push run above.
   workflow_dispatch:
@@ -202,11 +204,20 @@ jobs:
           HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
           IS_DEPENDABOT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
+          IS_MERGE_GROUP: ${{ github.event_name == 'merge_group' }}
         run: |
           if [ "$IS_DEPENDABOT_PR" = "true" ]; then
             echo "present=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Dependabot PR — the CLI parity test runs on main after the merge, so the token is never exposed to just-bumped dependency code."
-          elif [ "$HAS_TOKEN" != "true" ]; then
+            exit 0
+          fi
+          # A queued group holds code that has not merged, possibly from a fork, so it never gets the token.
+          if [ "$IS_MERGE_GROUP" = "true" ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Merge group — the Claude token is withheld from code that has not merged. The CLI parity test runs on main after the merge, if the queue's merge starts the push run there (to confirm on the first queue run)."
+            exit 0
+          fi
+          if [ "$HAS_TOKEN" != "true" ]; then
             echo "present=false" >> "$GITHUB_OUTPUT"
             if [ "$IS_FORK_PR" = "true" ]; then
               echo "::notice::Fork PR without CLAUDE_CODE_OAUTH_TOKEN — skipping the CLI parity test; it runs on the upstream repository."
