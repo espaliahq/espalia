@@ -889,6 +889,8 @@ module RuboCop
         # hold a message: `error_message`, not `status`, in
         # `update!(status: :failed, error_message: e.message)`.
         def named_keys(call, carried)
+          return unless MERGES.include?(call.method_name)
+
           hash = call.arguments.one? && call.first_argument
           return unless hash&.hash_type? && hash.children.all? { it.pair_type? && it.key.type?(:sym, :str) }
 

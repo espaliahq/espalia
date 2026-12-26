@@ -1077,6 +1077,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag any field once a call that is no merge takes a message" do
+      source = %(def run(job, e)\n  job.fail!(reason: e.message)\n  Rails.logger.error("x \#{READ}")\nend\n)
+      %w[job[:last_error] job.fetch(:error) job.dig(:error) job.last_error].each do |read|
+        assert_equal 1, offenses_for(source.sub("READ", read)).size, read
+      end
+      assert_empty offenses_for(source.sub("READ", "job.id"))
+    end
+
     should "keep the reads that stay clean after an unnamed merge to a short list" do
       assert_equal %i[id uuid class size length count empty? any? none? nil? present? blank?],
                    RuboCop::Cop::Espalia::LogsCarryNoMessages::UNNAMED_SAFE_READS
