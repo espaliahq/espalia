@@ -111,6 +111,9 @@ module RuboCop
         # Calls whose one hash names the fields they write; any other call may
         # store what it is given anywhere.
         HASH_MERGES = %i[merge! deep_merge! reverse_merge! update].freeze
+        # Merges a record has none of, so a value reached through a field that
+        # takes one is a hash.
+        IN_PLACE_MERGES = %i[merge! deep_merge! reverse_merge!].freeze
         MERGES = (HASH_MERGES + %i[update! assign_attributes]).freeze
         MAPS = %i[map collect filter_map flat_map].freeze
         FORMATS = %i[format sprintf].freeze
@@ -782,19 +785,20 @@ module RuboCop
         def through_field(node, key, carried, events, root)
           event = { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:, adds: true }
           keyed = (node.method?(:[]=) || node.method?(:store)) && node.first_argument&.type?(:sym, :str)
-          if (keyed || merged_keys(node)) && (top = root_field(node.receiver, root))
+          merged = merged_keys(node, IN_PLACE_MERGES)
+          if (keyed || merged) && (top = root_field(node.receiver, root))
             event.merge!(inner: true, kind: carried_by(keyed ? node.arguments.drop(1) : node.arguments, carried, nil), field: top)
           elsif keyed && (field = written_field(node, root))
             event.merge!(inner: true, kind: carried_by(node.arguments.drop(1), carried, nil), field:)
-          elsif (merged = merged_keys(node)) && element_of?(node.receiver, root)
+          elsif merged && element_of?(node.receiver, root)
             event.merge!(inner: true, field: merged)
           end
           events << event
         end
 
         # The keys a merge writes, from one literal hash with literal keys.
-        def merged_keys(call)
-          return unless HASH_MERGES.include?(call.method_name) && call.arguments.one?
+        def merged_keys(call, names = HASH_MERGES)
+          return unless names.include?(call.method_name) && call.arguments.one?
 
           hash = call.first_argument
           hash.pairs.map { it.key.value.to_sym } if hash.hash_type? && hash.children.all? { it.pair_type? && it.key.type?(:sym, :str) }
