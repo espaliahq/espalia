@@ -1091,11 +1091,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
-    should "pass an error read back out of an unnamed merge to describe" do
+    should "pass to describe, and only to describe, an error read back out of an unnamed merge" do
       source = %(def run(failures, key, e)\n  failures.update(key => e)\n  READ\nend\n)
       [ %(Rails.logger.warn(ErrorReportLog.describe(failures.values.first))),
         %(err = failures.values.first\n  Rails.logger.warn("x \#{ErrorReportLog.describe(err)}")) ].each do |read|
         assert_empty offenses_for(source.sub("READ", read)), read
+      end
+      %w[failures.values.to_sentence failures.values.to_json failures.to_a.to_sentence].each do |read|
+        assert_equal 1, offenses_for(source.sub("READ", "Rails.logger.warn(#{read})")).size, read
       end
     end
 
