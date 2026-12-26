@@ -9,7 +9,7 @@ class Tenant::OrgUnitMembersController < ApplicationController
   #
   # Only an admin or editor sets an allocation, since nobody else can read one back.
   def create
-    authorize :org_graph, :show_units?
+    authorize_units!
     person_ids = Array(params[:person_ids]).compact_blank
     return redirect_to(drawer_path, flash: { drawer_alert: "Choose someone to add to #{@unit.name}." }) if person_ids.empty?
 
@@ -22,7 +22,7 @@ class Tenant::OrgUnitMembersController < ApplicationController
 
   # PATCH /tenant/org_graph/units/:org_unit_id/members/:id
   def update
-    authorize :org_graph, :show_units?
+    authorize_units!
     write(notice: "Moved.") do
       Operations::OrgGraph::MoveMember.call(
         context: pundit_user,
@@ -33,7 +33,7 @@ class Tenant::OrgUnitMembersController < ApplicationController
 
   # DELETE /tenant/org_graph/units/:org_unit_id/members/:id
   def destroy
-    authorize :org_graph, :show_units?
+    authorize_units!
     write(notice: "Removed from #{@unit.name}.", status: :see_other) do
       Operations::OrgGraph::RemoveMember.call(context: pundit_user, params: with_date(person_id: params[:id], unit_id: @unit.id))
     end
