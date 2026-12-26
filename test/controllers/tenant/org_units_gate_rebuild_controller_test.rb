@@ -36,6 +36,9 @@ class Tenant::OrgUnitsGateRebuildControllerTest < ActionDispatch::IntegrationTes
   def drawers
     unit = @org[:payments]
     {
+      "open the unit" => -> { get edit_tenant_org_unit_path(unit) },
+      "move the unit" => -> { patch tenant_org_unit_path(unit), params: { org_unit: { parent_id: @org[:platform] } } },
+      "pick an owner" => -> { get candidates_tenant_org_unit_path(unit, frame: "owner-candidates") },
       "add an owner" => -> { post tenant_org_unit_owners_path(unit), params: { person_ids: [ @org[:ezra].id ] } },
       "remove an owner" => -> { delete tenant_org_unit_owner_path(unit, @owner.id) },
       "retire" => -> { get new_tenant_org_unit_retirement_path(unit) },

@@ -9,6 +9,7 @@ class Tenant::OrgUnitsController < ApplicationController
   def edit
     authorize_units!
     overview = OrgGraph::UnitsOverview.new(selected_unit_id: @unit.id)
+    rights = unit_rights(overview)
     confirmations = OrgGraphPolicy::Confirmations.for_cards(policy(:org_graph), overview)
     render Views::Tenant::OrgGraph::ShowView.new(
       overview:,
@@ -20,7 +21,7 @@ class Tenant::OrgUnitsController < ApplicationController
       drawer: Views::Tenant::OrgGraph::UnitDrawer.new(
         unit: @unit,
         overview:,
-        rights: OrgGraphPolicy::UnitRights.new(policy(:org_graph), @unit, overview),
+        rights:,
         confirmations:,
         effective_on: plain_param(:on) || Tenant.today.iso8601,
         alert: flash[:drawer_alert],
@@ -39,7 +40,7 @@ class Tenant::OrgUnitsController < ApplicationController
   def candidates
     authorize_units!
     org_graph = policy(:org_graph)
-    among = if org_graph.edit_unit?(@unit) then Person.all
+    among = if may_edit_unit? then Person.all
     elsif org_graph.manages_someone? then pundit_user.person.all_reports.remembered
     else Person.none
     end
@@ -67,7 +68,7 @@ class Tenant::OrgUnitsController < ApplicationController
       write(notice: "Renamed.") do
         Operations::OrgGraph::RenameUnit.call(context: pundit_user, params: with_date(unit_id: @unit.id, name: attrs[:name]))
       end
-    elsif policy(:org_graph).edit_unit?(@unit) && OrgGraph::StructureCrossing.new(@unit, attrs[:parent_id]).crosses?
+    elsif may_edit_unit? && OrgGraph::StructureCrossing.new(@unit, attrs[:parent_id]).crosses?
       redirect_to new_tenant_org_unit_structure_move_path(@unit, parent_id: attrs[:parent_id]&.downcase, on: drawer_on, **comparison_params),
                   status: :see_other
     else

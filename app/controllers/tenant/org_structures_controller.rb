@@ -10,7 +10,7 @@ class Tenant::OrgStructuresController < ApplicationController
   # GET /tenant/org_graph/structures/:unit_id/edit
   def edit
     authorize_units!
-    unit = OrgUnit.live.find_by(id: params[:unit_id].to_s.downcase)
+    unit = live_unit(params[:unit_id].to_s.downcase)
     raise ActiveRecord::RecordNotFound if unit.nil? && policy(:org_graph).edit_structure?
 
     authorize_structure_of!(unit)

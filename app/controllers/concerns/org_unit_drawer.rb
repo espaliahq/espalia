@@ -13,11 +13,8 @@ module OrgUnitDrawer
 
   private
 
-  # A unit not yet replayed by a structure rebuild is looked for again under
-  # the guard, so it reads as the rebuild rather than as missing.
   def set_unit
-    id = params[:org_unit_id] || params[:id]
-    @unit = OrgUnit.live.find_by(id:) || structure_read { OrgUnit.live.find_by(id:) }
+    @unit = live_unit(params[:org_unit_id] || params[:id])
     return if @unit
 
     authorize_units!
@@ -85,10 +82,14 @@ module OrgUnitDrawer
   # which a structure rebuild replays, so a unit they can't edit is asked
   # again under the guard.
   def unit_rights(overview)
-    unless policy(:org_graph).edit_unit?(@unit)
-      pundit_reset!
-      structure_read { policy(:org_graph).edit_unit?(@unit) }
-    end
+    may_edit_unit?
     OrgGraphPolicy::UnitRights.new(policy(:org_graph), @unit, overview)
+  end
+
+  def may_edit_unit?
+    return true if policy(:org_graph).edit_unit?(@unit)
+
+    pundit_reset!
+    structure_read { policy(:org_graph).edit_unit?(@unit) }
   end
 end

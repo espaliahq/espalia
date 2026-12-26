@@ -15,7 +15,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   # made up, so the step doesn't say which units exist.
   def new
     authorize_units!
-    @unit = OrgUnit.live.find_by(id: params[:org_unit_id])
+    @unit = live_unit(params[:org_unit_id])
     return set_unit if @unit.nil? && policy(:org_graph).edit_structure?
     asked_again_under_guard do
       next if @unit && policy(:org_graph).edit_unit?(@unit)
