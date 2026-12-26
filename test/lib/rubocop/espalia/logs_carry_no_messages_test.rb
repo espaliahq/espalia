@@ -981,6 +981,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "keep a field read off an element picked by index clean" do
+      source = %(def run(rows, e)\n  rows.each { |r| r[:error] = e.message }\n  Rails.logger.info(rows[0][:id])\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("rows[0][:id]", "rows[0][:error]")).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
