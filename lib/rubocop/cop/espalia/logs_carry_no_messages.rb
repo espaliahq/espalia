@@ -757,7 +757,7 @@ module RuboCop
 
         def mapped(node, key, events, root)
           event = { key:, at: node.source_range.begin_pos, kind: :text, node:, adds: true }
-          field = written_field(node, root) unless root.equal?(node.receiver)
+          field = root_field(node.receiver, root) unless root.equal?(node.receiver)
           events << (field ? event.merge(inner: true, field:) : event)
         end
 

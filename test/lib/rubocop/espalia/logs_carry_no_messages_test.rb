@@ -1116,6 +1116,10 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag a field once the elements in it are mapped in place to messages" do
+      assert_equal 1, offenses_for(%(def run(ctx)\n  ctx[:list].each { |r| r.map!(&:message) }\n  Rails.logger.info(ctx[:list].to_json)\nend\n)).size
+    end
+
     should "keep the reads that stay clean after an unnamed merge to a short list" do
       assert_equal %i[id uuid class size length count empty? any? none? nil? present? blank?],
                    RuboCop::Cop::Espalia::LogsCarryNoMessages::UNNAMED_SAFE_READS
