@@ -544,8 +544,10 @@ module RuboCop
 
         # Readings that never agreed go on from here only by adding to what
         # some reading gave, so they settle on the strongest of each. Past the
-        # cap the cop cannot tell, so every write carries a message.
+        # cap the cop cannot tell, so every write in a method still changing
+        # carries a message.
         def settled(list)
+          before = list
           READINGS.times do
             @events = list
             again = []
@@ -553,10 +555,14 @@ module RuboCop
             joined = strongest([ list, again ])
             return list if summary(joined) == summary(list)
 
-            list = joined
+            before, list = list, joined
           end
-          list.map { it.merge(kind: :text, fields: it[:fields] && :unknown) }
+          seen = summary(before).to_set
+          unsettled = list.reject { seen.include?(it.except(:node, :inside)) }.to_set { method_of(it[:node]) }
+          list.map { unsettled.include?(method_of(it[:node])) ? it.merge(kind: :text, fields: it[:fields] && :unknown) : it }
         end
+
+        def method_of(node) = node.each_ancestor(:def, :defs).to_a.last || processed_source.ast
 
         # Each write of the readings given, holding the strongest of what any
         # of them gave it.

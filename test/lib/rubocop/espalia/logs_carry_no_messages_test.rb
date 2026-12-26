@@ -1096,6 +1096,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "keep the methods beside one whose readings never settle as they are" do
+      chain = (1..40).map { "    v#{it} = v#{it - 1}" }.join("\n")
+      hard = %(def run(items, e)\n#{(0..40).map { "  v#{it} = nil" }.join("\n")}\n  items.each do |i|\n    v0 = v40\n#{chain}\n    v40 = e.message if i\n  end\n  Rails.logger.info(v1)\nend\n)
+      ok = %(\ndef ok\n  n = 1\n  Rails.logger.info("n=\#{n}")\nend\n)
+      assert_equal 1, offenses_for(hard).size
+      assert_equal 1, offenses_for(hard + ok).size
+    end
+
     should "flag only the fields a merge names on a record the cop does not follow" do
       source = %(def run(publication, e)\n  publication.update!(status: :failed, error_message: e.message)\n  Rails.logger.error("x \#{publication.id}")\nend\n)
       assert_empty offenses_for(source)
