@@ -8,7 +8,7 @@ Each line holds in the code today; break one only with a design change. The link
 
 - An aggregate's `on` handlers read the event alone: no clock, database, config or projection ([event-sourcing](../../../docs/guidelines/event-sourcing.md#aggregate-on-handler--payload-key-drift)).
 - Each writer the rebuild runbook lists refuses while a projection it plans from rebuilds, through `ProjectionVersion.unless_rebuilding`; a new one joins the list ([rebuild runbook](../../../docs/runbooks/projection-rebuild.md#writes-that-refuse-during-a-rebuild)).
-- A refusal folds through History's own functions, never a copy of its rule ([how the sync writes](../../../docs/team-planning/org-graph-design.md#how-the-sync-writes)).
+- A refusal that must agree with History, such as a corrected return's, folds through History's own functions, never a copy of its rule ([how the sync writes](../../../docs/team-planning/org-graph-design.md#how-the-sync-writes)).
 - A change back that dated History can't undo exactly is refused, never written ([what changed in a unit](../../../docs/team-planning/org-graph-design.md#what-changed-in-a-unit)).
 - A typed date is refused or kept; a date the Org Graph records instead goes back to the caller ([how the sync writes](../../../docs/team-planning/org-graph-design.md#how-the-sync-writes)).
 - Every marked leaving passes `ensure_leaving_date!`; a sync's new leaving before the latest return takes the sync's day, and its correction to a date before that return is ignored ([how the sync writes](../../../docs/team-planning/org-graph-design.md#how-the-sync-writes)).
