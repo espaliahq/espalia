@@ -836,7 +836,7 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
       assert_no_selector "#role-edit-modal", visible: true
     end
 
-    should "manage levels via the editor: row save, entry flag, add, duplicate error" do
+    should "manage levels via the editor: row save, add, entry move, duplicate error" do
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       wait_for_stimulus "matrix"
@@ -855,14 +855,6 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
         page.execute_script("arguments[0].querySelector('form').requestSubmit();", row)
         assert_selector "input[name='level[code]'][value='ENG1']"
 
-        # Entry flag: set L1 as entry — badge appears.
-        assert_no_text "Entry", exact: true
-        page.execute_script(<<~JS)
-          const row = [...document.querySelectorAll('#level-editor-modal li')].find(li => li.textContent.includes('L1'));
-          [...row.querySelectorAll('form')].at(-1).requestSubmit();
-        JS
-        assert_selector "span", text: "Entry", exact_text: true
-
         # Add a level from the foot row (prefilled next ordinal = 2).
         assert_equal "2", find("#level-editor-add-ordinal").value
         js_set_field "#level-editor-add-title", "Engineer II"
@@ -872,6 +864,14 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
         JS
         assert_text "L2"
         assert_selector "input[name='level[title]'][value='Engineer II']"
+
+        # Entry flag moves: setup made L1 the entry, so L2 offers "Set as entry".
+        # Wait on L1 offering it back, which only the response can render.
+        within(find("li", text: "L1")) { assert_text "Entry" }
+        entry_button = within(find("li", text: "L2")) { find_button("Set as entry") }
+        page.execute_script("arguments[0].form.requestSubmit();", entry_button)
+        within(find("li", text: "L1")) { assert_button "Set as entry" }
+        within(find("li", text: "L2")) { assert_text "Entry" }
 
         # Duplicate ordinal → in-frame error, list intact.
         js_set_field "#level-editor-add-ordinal", "1"

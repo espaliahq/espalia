@@ -24,7 +24,7 @@ gem "propshaft", "~> 1.3"
 # Use postgresql as the database for Active Record
 gem "pg"
 # Use the Puma web server [https://github.com/puma/puma]
-gem "puma"
+gem "puma", ">= 8.1.3"
 # Use JavaScript with ESM import maps [https://github.com/rails/importmap-rails]
 gem "importmap-rails"
 # Hotwire's SPA-like page accelerator [https://turbo.hotwired.dev]
@@ -58,7 +58,7 @@ gem "typeid", "~> 0.2"
 gem "tailwindcss-rails", "~> 4.7"
 
 # Phlex - Object-oriented views for semantic components
-gem "phlex", "~> 2.4.1"
+gem "phlex", "~> 2.4", ">= 2.4.2"
 gem "phlex-rails", "~> 2.4.0"
 
 # Windows does not include zoneinfo files, so bundle the tzinfo-data gem
