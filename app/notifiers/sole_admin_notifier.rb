@@ -2,8 +2,7 @@
 
 # Tells an organisation's only admin that no one else can manage it, once
 # each time that becomes true ({HrisSyncIssue.check_one_admin}). It names the
-# organisation and no one else, and reads its name when shown: the
-# `tenant_name` param it still stores is for an earlier release.
+# organisation and no one else, and reads its name when shown.
 class SoleAdminNotifier < ApplicationNotifier
   notifies :sole_admin
 
