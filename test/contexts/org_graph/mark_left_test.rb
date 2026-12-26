@@ -157,6 +157,38 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal "left", employment(:brook)
     end
 
+    should "name the day a leaving can first be recorded when the earliest leaving date is after today (#1112)" do
+      start_ada_on(Date.current - 30)
+      ahead = Date.current + 8
+      travel_to(ahead + 2) do
+        sync_ada(ahead, employment_status: "left", left_on: ahead.iso8601)
+        sync_ada(ahead + 1, employment_status: "employed")
+      end
+
+      [ Date.current, ahead ].each do |on|
+        assert_raises(RuntimeError, match: "No leaving can be recorded until #{ahead.iso8601}, the earliest leaving date") do
+          mark_left(:ada, on:)
+        end
+      end
+      travel_to(ahead) { mark_left(:ada, on: ahead) }
+      assert_equal "left", employment(:ada)
+    end
+
+    should "write nothing for a marking that repeats the leaving held, though a floor is after today (#1112)" do
+      start_ada_on(Date.current - 30)
+      ahead = Date.current + 8
+      travel_to(ahead + 2) do
+        sync_ada(ahead, employment_status: "left", left_on: ahead.iso8601)
+        sync_ada(ahead + 1, employment_status: "employed")
+      end
+      sync_ada(Date.current, employment_status: "left", left_on: Date.current.iso8601)
+
+      assert_no_difference -> { status_events(:ada).count } do
+        mark_left(:ada, on: Date.current)
+      end
+      assert_equal "left", employment(:ada)
+    end
+
     should "name the latest floor when a start and a return both apply, and accept the date it names" do
       start_ada_on(Date.new(2026, 2, 1))
       mark_left(:ada, on: Date.current - 10)
