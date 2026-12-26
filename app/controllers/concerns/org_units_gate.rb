@@ -17,8 +17,11 @@ module OrgUnitsGate
     structure_read { authorize :org_graph, :show_units? }
   end
 
-  # Uncached, so a read this request made during a rebuild doesn't answer here.
+  # Uncached, and clearing what the request cached, so a read this request made during a rebuild doesn't answer here.
   def structure_read(&)
-    ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME) { ActiveRecord::Base.uncached(&) }
+    ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME) do
+      ActiveRecord::Base.connection.clear_query_cache
+      ActiveRecord::Base.uncached(&)
+    end
   end
 end
