@@ -1,8 +1,8 @@
 # Team Planning — data design
 
 > Status: partly built, in `app/contexts/team_planning/`. A section headed *as built*
-> describes the code. What is still design says so: *Approval and carrying a plan out*,
-> the rows marked in *Projections*, and *Kept possible, not built*.
+> describes the code. What is still design is marked not built where it appears, and two
+> sections are design throughout: *Approval and carrying a plan out* and *Kept possible, not built*.
 > [The index](README.md) lists the companion designs, the mockups and the plan.
 >
 > Read [the module description](team-planning.md) first: it says what a planner
@@ -158,7 +158,7 @@ Every change event has the same shape:
 | Budget | `BudgetLineSet`, `BudgetLineCut`, `PositionFundingSet` (position draws on budget lines) |
 | Plan data | `PlanDataSet` (person, field, value), `PlaceholderSet` (a hire the HRIS doesn't know: label, level, FTE), `CapacitySet` (what a person delivers in one place, over the capacity model) |
 | Seeing pay | `SeePayGranted`, `SeePayWithdrawn` |
-| Rules | `RuleSet` (configuration, capacity model, budget strictness, guardrail, assumption) |
+| Rules | `RuleSet` (configuration, capacity model, budget strictness, assumption); not built: guardrail |
 | Clearing | `ChangeCleared` (scenario, subject, facet): the item follows its parent again |
 | Pinning | `ChangePinned`: an inherited item made explicit as it stands |
 | Undo | `ChangeUndone`, `ChangeRedone`, each naming the event it reverses |
@@ -1650,7 +1650,7 @@ Two consequences of [the aggregate guard](shreddable-fields-design.md):
 
 - The aggregate cannot decide anything on a plan-held value. Checks that need the value,
   such as a salary outside its band, are projections. That matches the rule that
-  guardrails are shown and not enforced.
+  guardrails, once built, are shown and not enforced.
 - "Unchanged, so do nothing" cannot be checked in the aggregate for these fields. The
   Operation checks it against a projection.
 
@@ -2361,7 +2361,7 @@ Known limits, each its own issue:
 | Timeline | One path through the scenario tree, with lanes and moves. Read on demand by `TeamPlanning::Timeline`, not stored. |
 | Headcount walk | Per step and unit: opening, hires, known and expected departures, transfers, closing. Drawn as a lane of the timeline. |
 | Timeline figures | Per step: cost, budget and unfunded, and capacity per model, from the step's own reads. Read on demand by `TeamPlanning::TimelineFigures`, not stored. |
-| Checks | Every warning, with guardrail checks marked. |
+| Checks | Every warning. Marking guardrail checks is not built; it waits on guardrails. |
 | Change list | The approved changes with their derived status. Not built; it waits on approval. |
 
 Projections must rebuild with every key forgotten. That rebuild is how a deleted plan's
