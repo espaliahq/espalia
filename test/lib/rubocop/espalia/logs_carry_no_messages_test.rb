@@ -1120,6 +1120,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(%(def run(ctx)\n  ctx[:list].each { |r| r.map!(&:message) }\n  Rails.logger.info(ctx[:list].to_json)\nend\n)).size
     end
 
+    should "flag every field once a merge lands under a key that is not a literal" do
+      [ %(ctx[which].merge!(error: e.message)), %(ctx[which][:list].each { |c| c.merge!(error: e.message) }) ].each do |write|
+        assert_equal 1, offenses_for(%(def run(ctx, which, e)\n  #{write}\n  Rails.logger.info(ctx[:primary].to_json)\nend\n)).size, write
+      end
+    end
+
     should "keep the reads that stay clean after an unnamed merge to a short list" do
       assert_equal %i[id uuid class size length count empty? any? none? nil? present? blank?],
                    RuboCop::Cop::Espalia::LogsCarryNoMessages::UNNAMED_SAFE_READS

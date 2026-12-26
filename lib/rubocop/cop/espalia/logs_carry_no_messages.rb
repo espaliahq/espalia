@@ -786,7 +786,7 @@ module RuboCop
             event.merge!(inner: true, kind: carried_by(keyed ? node.arguments.drop(1) : node.arguments, carried, nil), field: top)
           elsif keyed && (field = written_field(node, root))
             event.merge!(inner: true, kind: carried_by(node.arguments.drop(1), carried, nil), field:)
-          elsif (merged = merged_keys(node)) && element_itself?(node.receiver)
+          elsif (merged = merged_keys(node)) && element_of?(node.receiver, root)
             event.merge!(inner: true, field: merged)
           end
           events << event
@@ -821,10 +821,14 @@ module RuboCop
           end
         end
 
-        # A block parameter over a collection, or one element picked out of it.
-        def element_itself?(node)
+        # An element taken straight from the root, by a block over it or by a
+        # literal index or key.
+        def element_of?(node, root)
           node = node.send_node if BLOCKS.include?(node.type)
-          node.lvar_type? || (node.call_type? && (one_element?(node) || element_read?(node)))
+          return variable(element_source(node)) == variable(root) if node.lvar_type?
+
+          node.call_type? && variable(node.receiver) == variable(root) &&
+            (one_element?(node) || (element_read?(node) && node.first_argument&.type?(:sym, :str, :int)))
         end
 
         # The field of the local a write lands in: the key it names when it
