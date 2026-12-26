@@ -252,6 +252,18 @@ class Tenant < ApplicationRecord
   # @return [Boolean] whether TZInfo knows it as an IANA identifier
   def self.time_zone_known?(name) = KNOWN_ZONES.include?(name)
 
+  # A tenant's name, read in the same query as whether it still admits the
+  # reader, so a reader it no longer admits never learns it.
+  #
+  # @param tenant_id [String]
+  # @param user [User] the reader
+  # @return [String, nil] nil once the tenant is gone or no longer admits the reader
+  def self.name_admitting(tenant_id, user)
+    ActsAsTenant.without_tenant do
+      where(id: tenant_id).where(id: TenantUser.admitted.where(user_id: user.id).select(:tenant_id)).pick(:name)
+    end
+  end
+
   # Today's date where the tenant works: the one answer to "what is today"
   # for a business date. Timestamps stay UTC; only the calendar day moves.
   #
