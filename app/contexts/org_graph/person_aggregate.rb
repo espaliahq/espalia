@@ -159,9 +159,13 @@ class OrgGraph::PersonAggregate
   # @param floors [Array<Array(Date, String), nil>] the caller's own floors, each a date and the refusal naming it
   # @raise [RuntimeError] naming the earliest leaving date, for one before it
   def refuse_early_leaving!(left_on, *floors)
-    floor = [ *leaving_floors, *floors ].compact.max_by(&:first)
+    floor = latest_leaving_floor(*floors)
     raise floor.last if floor && left_on < floor.first
   end
+
+  # @param floors [Array<Array(Date, String), nil>] the caller's own floors, as for {#refuse_early_leaving!}
+  # @return [Array(Date, String), nil] the floor a leaving date can't go below, and the refusal naming it
+  def latest_leaving_floor(*floors) = [ *leaving_floors, *floors ].compact.max_by(&:first)
 
   # Marks a leaving in Espalia. For someone already left it writes the new
   # date, whether the date held came from a leaving or from their record.
@@ -174,9 +178,15 @@ class OrgGraph::PersonAggregate
     return leave(provider:, effective_on:, **marker) unless left?
 
     left_on = provenance(provider, effective_on)[:effective_on]
-    refuse_early_leaving!(left_on.to_date) unless left_on == @left_on
+    refuse_early_leaving!(left_on.to_date) unless repeats_marked_leaving?(left_on.to_date)
     correct_leaving_date(left_on, provider, **marker)
   end
+
+  # A marking on the date already held writes nothing, so no floor applies to it.
+  #
+  # @param left_on [Date]
+  # @return [Boolean] whether a marking on that date repeats the leaving held
+  def repeats_marked_leaving?(left_on) = left? && left_on == self.left_on
 
   # A person the provider stopped returning has left, from the first sync
   # that missed them. Someone already left, or never recorded, is left alone,
