@@ -593,7 +593,7 @@ module RuboCop
           param_written(node, own, carried, events) if own && (element_edit?(node) || (param && (mutates?(node) || via_field)))
           return unless key
 
-          return mapped(node, key, events) if IN_PLACE_MAPS.include?(name) && remaps_to_messages?(node, carried)
+          return mapped(node, key, events, root) if IN_PLACE_MAPS.include?(name) && remaps_to_messages?(node, carried)
           return if through_element && !element_edit?(node) && !via_field && (!node.arguments? || !followed?(node, key, carried))
           return through_field(node, key, carried, events, root) unless root.equal?(node.receiver)
 
@@ -682,8 +682,10 @@ module RuboCop
             %i[exception text].include?(held(node.receiver, carried, named: false))
         end
 
-        def mapped(node, key, events)
-          events << { key:, at: node.source_range.begin_pos, kind: :text, node:, adds: true }
+        def mapped(node, key, events, root)
+          event = { key:, at: node.source_range.begin_pos, kind: :text, node:, adds: true }
+          field = written_field(node, root) unless root.equal?(node.receiver)
+          events << (field ? event.merge(inner: true, field:) : event)
         end
 
         # A write to a field of a local by `a[:k], b = ...` or `rescue =>

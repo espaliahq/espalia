@@ -914,6 +914,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(source.sub("after_commit {", "item.parts.each {"))
     end
 
+    should "mark only the field mapped in place to messages" do
+      source = %(def run(record)\n  record[:errors].map!(&:message)\n  Rails.logger.info(record.id)\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("record.id", "record[:errors]")).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
