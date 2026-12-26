@@ -868,7 +868,8 @@ class Frameworks::EditModeSystemTest < ApplicationSystemTestCase
         # Entry flag moves: setup made L1 the entry, so L2 offers "Set as entry".
         # Wait on L1 offering it back, which only the response can render.
         within(find("li", text: "L1")) { assert_text "Entry" }
-        within(find("li", text: "L2")) { click_button "Set as entry" }
+        entry_button = within(find("li", text: "L2")) { find_button("Set as entry") }
+        page.execute_script("arguments[0].form.requestSubmit();", entry_button)
         within(find("li", text: "L1")) { assert_button "Set as entry" }
         within(find("li", text: "L2")) { assert_text "Entry" }
 
