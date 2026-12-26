@@ -683,7 +683,7 @@ module RuboCop
           event = { key:, at: node.source_range.begin_pos, kind: carries, node: }
           event[:fields] = fields.is_a?(Hash) ? stored(node, carried, fields) : :unknown if store
           event[:keeps_inner] = true
-          event[:clears] = field_name(node) if keyed && node.first_argument&.type?(:sym, :str)
+          event[:clears] = field_name(node) if keyed && node.first_argument&.sym_type?
           if keyed && node.first_argument&.type?(:sym, :str) && !fields.is_a?(Hash) && !hash_followed?(node, key)
             event.merge!(adds: true, inner: true, kind: carried_by(node.arguments.drop(1), carried, nil),
                          field: field_name(node))

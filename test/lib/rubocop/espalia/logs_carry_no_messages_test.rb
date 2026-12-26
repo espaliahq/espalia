@@ -1134,6 +1134,10 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(%(def run(e)\n  seen = {}\n  seen[e.message] = [ e ]\n  seen.each { |_k, errs| Rails.logger.warn(errs.join(", ")) }\nend\n)).size
     end
 
+    should "keep a message under a symbol key when a string key of the same name is written over" do
+      assert_equal 1, offenses_for(%(def run(e)\n  ctx = { a: {} }\n  ctx[:a][:b] = e.message\n  ctx["a"] = "done"\n  warn ctx[:a].to_s\nend\n)).size
+    end
+
     should "keep the reads that stay clean after an unnamed merge to a short list" do
       assert_equal %i[id uuid class size length count empty? any? none? nil? present? blank?],
                    RuboCop::Cop::Espalia::LogsCarryNoMessages::UNNAMED_SAFE_READS
