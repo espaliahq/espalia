@@ -1416,6 +1416,28 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         assert_empty held.()
       end
 
+      should "raise a held leaving when HiBob dates it between an earlier spell's start and the rehire start the stream holds" do
+        on = ->(days) { (Date.current + days).iso8601 }
+        hired_on = with_employee("bob-001") { }.find { it["id"] == "bob-001" }["work"]["startDate"]
+        sync = lambda do |days, started: nil, terminated: nil|
+          employees = with_employee("bob-001") do |e|
+            e["work"]["startDate"] = on.(started) if started
+            e["isActive"] = !terminated
+            e["internal"] = { "terminationDate" => on.(terminated) } if terminated
+          end
+          travel_to((Date.current + days).noon) { build_adapter(employees).sync_people }
+        end
+        sync.(10, terminated: 10)
+        sync.(60, started: 60)
+
+        sync.(100, terminated: 40)
+
+        assert_equal on.(60), OrgGraph::Repository.new.load_person(@people["bob-001"].id).started_on.to_s
+        assert_not_equal on.(60), hired_on
+        assert_equal [ [ @people["bob-001"].id, Date.current + 40, Date.current + 100 ] ],
+          HrisSyncIssue.where(kind: "leaving_date_held").pluck(:person_id, :hris_left_on, :held_left_on)
+      end
+
       context "when the HRIS connection changes during a sync" do
         setup do
           today = Date.current
