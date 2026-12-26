@@ -180,7 +180,7 @@ module RuboCop
         # holds, writes what a value says.
         def carries_out?(var, carried)
           value = outermost(var, carried)
-          return false if described?(value)
+          return false if described?(value) && unnamed_read?(value, carried)
 
           holds = held(value, carried)
           case holds
@@ -1122,11 +1122,23 @@ module RuboCop
           part.begin_type? && part.children.all? { kind(it, carried) == :none }
         end
 
-        # Handed straight to ErrorReportLog, which writes no message whatever
-        # it is given.
+        # Handed straight to ErrorReportLog.describe, which writes no message
+        # whatever it is given.
         def described?(value)
           call = value.parent
-          call&.send_type? && SAFE_LOGS.any? { error_report_log?(call, it) } && call.arguments.any? { it.equal?(value) }
+          call&.send_type? && error_report_log?(call, :describe) && call.first_argument.equal?(value)
+        end
+
+        # A read back of a local some merge wrote to under keys the cop cannot
+        # name, where it cannot tell an error from its message.
+        def unnamed_read?(value, carried)
+          node = value
+          while node&.call_type?
+            return true if node.receiver && written_back?(node, carried) && any_field?(node.receiver, carried)
+
+            node = node.receiver
+          end
+          false
         end
 
         def error_report_log?(call, name)
