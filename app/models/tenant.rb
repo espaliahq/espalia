@@ -252,6 +252,18 @@ class Tenant < ApplicationRecord
   # @return [Boolean] whether TZInfo knows it as an IANA identifier
   def self.time_zone_known?(name) = KNOWN_ZONES.include?(name)
 
+  # A tenant's name, read in the same query as whether it still admits the
+  # reader, so a reader it no longer admits never learns it.
+  #
+  # @param tenant_id [String]
+  # @param user [User] the reader
+  # @return [String, nil] nil once the tenant is gone or no longer admits the reader
+  def self.name_admitting(tenant_id, user)
+    ActsAsTenant.without_tenant do
+      where(id: tenant_id).where(id: TenantUser.admitted.where(user_id: user.id).select(:tenant_id)).pick(:name)
+    end
+  end
+
   # Today's date where the tenant works: the one answer to "what is today"
   # for a business date. Timestamps stay UTC; only the calendar day moves.
   #
@@ -287,6 +299,20 @@ class Tenant < ApplicationRecord
     day = day.prev_day while at <= end_of_day_then(day.prev_day)
     day = day.next_day while at > end_of_day_then(day)
     day
+  end
+
+  # The zone whose calendar showed day_then(at) at that instant, so a clock
+  # time beside a day_then label agrees with it. Usually the zone in force
+  # then; on the day of a change, the zone it replaced while that zone's day
+  # is still open. A change between zones more than a day apart can leave
+  # none showing that day; then the zone in force, and the clock's date differs.
+  #
+  # @param at [Time]
+  # @return [String]
+  def zone_then(at)
+    day = day_then(at)
+    zones = zones_during(end_of_day_then(day.prev_day), at)
+    zones.find { |zone| at.in_time_zone(zone).to_date == day } || zones.first
   end
 
   # Drops the setting history read before, so the next read sees changes made since.
@@ -661,6 +687,14 @@ class Tenant < ApplicationRecord
   end
 
   def known_zone(name) = self.class.time_zone_known?(name) ? name : "UTC"
+
+  # Newest first: the zone in force at `to`, back to the one in force at `from`.
+  def zones_during(from, to)
+    first, *later = setting_history.fetch("time_zone", [])
+    changes = later.take_while { |row| row.changed_at <= to }
+    opened = changes.take_while { |row| row.changed_at <= from }.last&.value || first&.value || time_zone
+    [ opened, *changes.select { |row| row.changed_at > from }.map(&:value) ].map { known_zone(it) }.reverse
+  end
 
   # Checked only when the zone changes, so a zone stored before an upgrade
   # renamed it never blocks an unrelated save.

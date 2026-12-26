@@ -13,28 +13,14 @@ class TenantTodayGuardTest < ActiveSupport::TestCase
     \bTime\.(?:now|current)(?:\.utc)?\.to_date\b
   /x
 
-  # Files still to be routed through Tenant#today. This list only shrinks,
-  # and #469's last slice empties it.
-  PENDING = %w[
-    app/queries/team_planning/attention.rb
-    app/views/evidence/conversation_chrome.rb
-    app/views/tenant/org_graph/activity_sidebar.rb
-  ].freeze
-
   test "no business date reads the server's clock outside Tenant#today" do
-    offenders = files_reading_the_clock - PENDING
+    offenders = files_reading_the_clock
 
     assert_empty offenders, <<~MSG
       These files read today's date without the tenant's time zone:
         #{offenders.join("\n  ")}
       Use tenant.today (Tenant#today) instead, so a tenant ahead of or behind UTC gets its own day.
     MSG
-  end
-
-  test "the pending list holds only files that still read the clock" do
-    routed = PENDING - files_reading_the_clock
-
-    assert_empty routed, "Routed through Tenant#today, so take them off PENDING: #{routed.join(', ')}"
   end
 
   private

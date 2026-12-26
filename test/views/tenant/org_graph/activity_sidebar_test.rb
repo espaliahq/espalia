@@ -36,6 +36,26 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     assert_equal "2026-01-05", rows.first.at_css("time")["datetime"]
   end
 
+  should "say when a change was learned, in the tenant's day and time, ahead of UTC and behind it" do
+    { "Asia/Tokyo" => "learned 12 Dec at 00:05", "America/Los_Angeles" => "learned 11 Dec at 07:05" }.each do |zone, learned|
+      @tenant.update!(time_zone: zone)
+      travel_to Time.utc(2026, 12, 11, 15, 5) do
+        as_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).rename_unit(@org[:platform], "Platform #{zone}", effective_on: "2026-02-01") }
+        assert_includes render_sidebar(@org[:platform]).at_css("ol > li").css("p")[1].text, learned, zone
+      end
+    end
+  end
+
+  should "give the clock its own date when a change of zone across the date line leaves no zone showing the day" do
+    @tenant.update!(time_zone: "Pacific/Kiritimati")
+    travel_to(Time.utc(2026, 12, 10)) { @tenant.update!(time_zone: "Etc/GMT+12") }
+    @tenant.reload
+    travel_to Time.utc(2026, 12, 10, 10, 5) do
+      as_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).rename_unit(@org[:platform], "Platform across the line", effective_on: "2026-02-01") }
+      assert_includes render_sidebar(@org[:platform]).at_css("ol > li").css("p")[1].text, "learned 10 Dec (9 Dec at 22:05)"
+    end
+  end
+
   should "say a unit's type changed, from what to what, and offer to change it back" do
     pods = SecureRandom.uuid_v7
     as_tenant do

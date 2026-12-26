@@ -3,4 +3,3 @@
 
 ignore:
   - CVE-THAT-DOES-NOT-APPLY
-  - CVE-2026-152881 # css_parser: development only, reached through lookbook, no fixed release yet (#1058)

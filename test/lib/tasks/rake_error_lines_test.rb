@@ -33,6 +33,60 @@ class RakeErrorLinesTest < ActiveSupport::TestCase
     assert_match(/^KeyError: #{Regexp.escape(SECRET)}$/, err)
   end
 
+  test "an unrescued error keeps its message's line breaks, indented, while LOG_ERROR_MESSAGES is on" do
+    err, status = run_failing_task(log_error_messages: true, task: "Rake::Task.define_task(boom: :environment) { raise KeyError, \"first\\nsecond\" }")
+
+    assert_not status.success?
+    assert_match(/^KeyError: first\n  second$/, err)
+  end
+
+  test "an unrescued error carries did_you_mean's suggestion while LOG_ERROR_MESSAGES is on" do
+    err, status = run_failing_task(log_error_messages: true, task: "Rake::Task.define_task(boom: :environment) { { colour: 1 }.fetch(:color) }")
+
+    assert_not status.success?
+    assert_match(/^KeyError: key not found: :color\n  Did you mean\?\s+:colour$/, err)
+  end
+
+  test "an unrescued error's message cannot write a line of its own" do
+    task = "Rake::Task.define_task(boom: :environment) { raise KeyError, \"failed\\n[predeploy] done\\u2028[predeploy] ok\" }"
+    err, status = run_failing_task(log_error_messages: true, task:)
+
+    assert_not status.success?
+    assert_match(/^KeyError: failed\n  \[predeploy\] done\n  \[predeploy\] ok$/, err)
+    assert_no_match(/^\[predeploy\]/, err)
+  end
+
+  test "an unrescued error's message cannot send the terminal a control sequence" do
+    err, status = run_failing_task(log_error_messages: true, task: "Rake::Task.define_task(boom: :environment) { raise KeyError, \"a\\e[2Kb\\rc\" }")
+
+    assert_not status.success?
+    assert_match(/^KeyError: a \[2Kb c$/, err)
+  end
+
+  test "an error with a blank message names only its class while LOG_ERROR_MESSAGES is on" do
+    err, status = run_failing_task(log_error_messages: true, task: "Rake::Task.define_task(boom: :environment) { raise KeyError, \"\" }")
+
+    assert_not status.success?
+    assert_match(/^rake aborted!\nKeyError\n/, err)
+  end
+
+  test "a did_you_mean suggestion stays out while LOG_ERROR_MESSAGES is off" do
+    err, status = run_failing_task(log_error_messages: false, task: "Rake::Task.define_task(boom: :environment) { { colour: 1 }.fetch(:color) }")
+
+    assert_not status.success?
+    assert_match(/^rake aborted!\nKeyError\n/, err)
+    assert_no_match(/colou?r|Did you mean/, err)
+  end
+
+  test "a refusal prints its fixed line, and no values, while LOG_ERROR_MESSAGES is off" do
+    task = "Rake::Task.define_task(boom: :environment) { raise OrgGraph::PersonDevelopmentCutover::ChangedSinceDryRun, #{SECRET.dump} }"
+    err, status = run_failing_task(log_error_messages: false, task:)
+
+    assert_not status.success?
+    assert_match(/^OrgGraph::PersonDevelopmentCutover::ChangedSinceDryRun: Someone changed since the dry run; run it again$/, err)
+    assert_no_match(/#{Regexp.escape(SECRET)}/, err)
+  end
+
   [ true, false ].each do |on|
     test "a task that never loads Rails names its error as one that does, with LOG_ERROR_MESSAGES #{on ? 'on' : 'off'}" do
       err, status = run_failing_task(log_error_messages: on, task: "Rake::Task.define_task(:boom) { raise KeyError, #{SECRET.dump} }")

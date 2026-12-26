@@ -146,7 +146,7 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
         plain ", "
       end
       plain "learned "
-      time(datetime: entry.learned_at.iso8601) { "#{day(entry.learned_at)} at #{entry.learned_at.strftime('%H:%M')}" }
+      time(datetime: entry.learned_at.iso8601) { learned(entry.learned_at) }
     end
   end
 
@@ -250,5 +250,13 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
       class: "#{css} text-link hover:text-link-hover underline") { label }
   end
 
-  def day(date) = date.year == Date.current.year ? date.strftime("%-d %b") : date.strftime("%-d %b %Y")
+  def day(date) = date.year == tenant.today.year ? date.strftime("%-d %b") : date.strftime("%-d %b %Y")
+
+  def learned(at)
+    business_day, local = tenant.day_then(at), at.in_time_zone(tenant.zone_then(at))
+    clock = local.strftime("%H:%M")
+    local.to_date == business_day ? "#{day(business_day)} at #{clock}" : "#{day(business_day)} (#{day(local.to_date)} at #{clock})"
+  end
+
+  def tenant = @tenant ||= Tenant.current!
 end

@@ -152,6 +152,16 @@ class Tenant::OrgPeopleControllerTest < ActionDispatch::IntegrationTest
       assert_equal [ "Analyst", 0.4, Date.new(2026, 11, 2) ], [ added.role, added.allocation, added.member_since ]
     end
 
+    should "say who set a team, and when, on the tenant's calendar" do
+      travel_to(Time.utc(2026, 12, 1)) { @tenant.update!(time_zone: "Asia/Tokyo") }
+      travel_to Time.utc(2026, 12, 11, 15, 5) do
+        post tenant_org_person_memberships_path(@org[:ezra]), params: { unit_id: @org[:platform], effective_on: "2026-12-12" }
+        get tenant_org_person_path(@org[:ezra])
+      end
+
+      assert_includes drawer.at_css("#org-person-team-#{@org[:platform]}").text, "Set by Gil Ostrom on 12 Dec 2026."
+    end
+
     should "ask for a team when none is chosen" do
       post tenant_org_person_memberships_path(@org[:ezra]), params: { unit_id: "" }
 

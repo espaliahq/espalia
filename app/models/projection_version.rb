@@ -16,6 +16,10 @@ require "zlib"
 class ProjectionVersion < ApplicationRecord
   # A write refused by {.unless_rebuilding}. Operations show its message.
   class Rebuilding < StandardError
+    include ErrorReportLog::Refusal
+
+    REFUSAL = "A projection is being rebuilt; try again once the rebuild ends."
+
     def initialize(message = nil) = super(message || "The Org Graph is being rebuilt; try again in a minute.")
   end
 
