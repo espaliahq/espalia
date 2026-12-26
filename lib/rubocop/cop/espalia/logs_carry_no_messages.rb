@@ -527,6 +527,9 @@ module RuboCop
             elsif target.call_type? && field_read?(target) && (key = variable(target.receiver))
               events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true,
                           inner: !hash_followed?(node, key), field: field_name(target) }
+            elsif target.call_type? && element_read?(target) && (key = variable(target.receiver))
+              carries = target.arguments.map { kind(it, carried_at(node)) }.reduce(carries) { join(_1, _2) }
+              events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true }
             end
           when :resbody
             rescued = node.children[1]

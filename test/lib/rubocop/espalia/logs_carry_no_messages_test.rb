@@ -987,6 +987,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub("rows[0][:id]", "rows[0][:error]")).size
     end
 
+    should "flag a message stored as a hash key by ||= and read back over the pairs" do
+      source = %(def run(e)\n  seen = {}\n  seen[e.message] ||= 1\n  seen.each { |k, n| warn k }\nend\n)
+      assert_equal 1, offenses_for(source).size
+      assert_empty offenses_for(source.sub("warn k", "warn n"))
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
