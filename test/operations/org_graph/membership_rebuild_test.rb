@@ -85,7 +85,7 @@ class Operations::OrgGraph::MembershipRebuildTest < ActiveSupport::TestCase
 
   should "let an admin confirm a fact that reads no unit while the structure is rebuilt" do
     while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
-      call(Operations::OrgGraph::ConfirmFact, person_id: @org[:ezra].id, fact: "level")
+      assert_nothing_raised { call(Operations::OrgGraph::ConfirmFact, person_id: @org[:ezra].id, fact: "level") }
     end
   end
 
@@ -99,8 +99,8 @@ class Operations::OrgGraph::MembershipRebuildTest < ActiveSupport::TestCase
     end
     assert_equal REBUILDING, error.message
 
-    refusal = assert_raises(StandardError) { as(context, Operations::OrgGraph::ConfirmFact, person_id: @org[:ezra].id, fact: "level") }
-    assert_not_equal REBUILDING, refusal.message
+    refusal = assert_raises(OrgGraph::Authorization::Refused) { as(context, Operations::OrgGraph::ConfirmFact, person_id: @org[:ezra].id, fact: "level") }
+    assert_equal OrgGraph::Authorization::UNITS_REFUSAL, refusal.message
   end
 
   should "let an Org Graph editor confirm a person fact outside a rebuild, as before" do
