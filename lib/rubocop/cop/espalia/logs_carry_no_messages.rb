@@ -217,7 +217,7 @@ module RuboCop
 
           read = block.body
           param = params(block).first
-          read.call_type? && field_read?(read) && read.arguments.one? && read.receiver.lvar_type? &&
+          read.call_type? && field_read?(read) && read.arguments.one? && read.receiver&.lvar_type? &&
             read.receiver.children.first == param &&
             !written_names(var, carried).include?(read.first_argument.value.to_sym)
         end
@@ -894,7 +894,7 @@ module RuboCop
         def named_keys(call, carried)
           return unless MERGES.include?(call.method_name)
 
-          hash = call.arguments.one? && call.first_argument
+          hash = call.first_argument if call.arguments.one?
           return unless hash&.hash_type? && hash.children.all? { it.pair_type? && it.key.type?(:sym, :str) }
 
           hash.pairs.select { revealing?(it.value, carried) || %i[exception text].include?(kind(it.value, carried)) }

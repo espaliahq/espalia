@@ -1107,6 +1107,15 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(%(def run(e)\n  msg = e.message\n  Rails.logger.warn("x \#{ErrorReportLog.describe(msg)}")\nend\n)).size
     end
 
+    should "check a file whose merge takes two arguments or whose map block fetches with no receiver" do
+      [ %(def run(ctx, defaults, e)\n  ctx.update(defaults, error: e.message)\n  Rails.logger.info(ctx.to_json)\nend\n),
+        %(def run(e)\n  keys = [ e.message ]\n  keys.map { |k| fetch(:default) }\n  Rails.logger.info(keys.map { |k| fetch(:k) })\nend\n) ].each do |source|
+        report = RuboCop::Cop::Commissioner.new([ RuboCop::Cop::Espalia::LogsCarryNoMessages.new ], raise_error: true)
+                                           .investigate(RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f))
+        assert_equal 1, report.offenses.size, source
+      end
+    end
+
     should "keep the reads that stay clean after an unnamed merge to a short list" do
       assert_equal %i[id uuid class size length count empty? any? none? nil? present? blank?],
                    RuboCop::Cop::Espalia::LogsCarryNoMessages::UNNAMED_SAFE_READS
