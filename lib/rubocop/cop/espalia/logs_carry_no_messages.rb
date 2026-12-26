@@ -504,10 +504,19 @@ module RuboCop
               processed_source.ast&.each_node { record(it, again) }
               break if summary(again) == summary(list)
 
-              list = again
+              previous, list = list, again
             end
-            list
+            readings > list.size + 2 && previous ? either(previous, list) : list
           end
+        end
+
+        # The writes of two readings that never agreed, each holding what
+        # either reading gave it, as the cop cannot tell which is right.
+        def either(one, other)
+          id = ->(event) { event.values_at(:key, :at, :inner, :field) }
+          firsts = one.to_h { [ id.(it), it ] }
+          joined = other.map { (first = firsts.delete(id.(it))) ? it.merge(kind: join(first[:kind], it[:kind])) : it }
+          joined + firsts.values
         end
 
         def summary(list) = list.map { it.except(:node, :inside) }

@@ -1016,6 +1016,26 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(indexed)
     end
 
+    should "flag what any of the last readings gave when the readings never settle" do
+      flipping = Class.new(RuboCop::Cop::Espalia::LogsCarryNoMessages) do
+        def self.name = RuboCop::Cop::Espalia::LogsCarryNoMessages.name
+
+        def record(node, events)
+          @reading = @reading.to_i + 1 if node.equal?(processed_source.ast)
+          return super unless @reading.even? && node.lvasgn_type? && node.name == :note
+
+          events << event(node, nil)
+        end
+      end
+      [ 0, 1 ].each do |pad|
+        source = %(def run(e)\n#{"  pad = 1\n" * pad}  note = e.message\n  Rails.logger.info(note)\nend\n)
+        processed = RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f)
+        report = RuboCop::Cop::Commissioner.new([ flipping.new ]).investigate(processed)
+        assert_empty report.errors
+        assert_equal 1, report.offenses.size, "with #{pad} more writes"
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
