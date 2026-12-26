@@ -894,6 +894,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub("ctx[:tenant_id]", "ctx[:list]")).size
     end
 
+    should "keep a field each element was not written to clean when mapped out" do
+      source = %(def run(e, rows)\n  rows.each { |row| row[:error] = e.message }\n  Rails.logger.info(rows.map { |row| row[:id] })\n  Rails.logger.info(rows.first[:id])\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 2, offenses_for(source.gsub("[:id]", "[:error]")).size
+      assert_equal 1, offenses_for(source.sub("rows.map { |row| row[:id] }", "rows.map { |row| row[:id] + row[:error] }")).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

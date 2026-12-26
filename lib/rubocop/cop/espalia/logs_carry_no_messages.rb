@@ -189,7 +189,19 @@ module RuboCop
           read = picked_field(use)
           return !written_names(var, carried).include?(read.first_argument.value.to_sym) if read
 
-          ids_of?(use)
+          ids_of?(use) || mapped_field_clean?(use, var, carried)
+        end
+
+        # A map that reads from each element only a field the elements were
+        # not written to, as `rows.map { |row| row[:id] }`.
+        def mapped_field_clean?(use, var, carried)
+          block = use.block_node
+          return false unless block && MAPS.include?(use.method_name) && block.type?(:block) && !block.body.nil?
+
+          read = block.body
+          param = params(block).first
+          read.call_type? && field_read?(read) && read.receiver.lvar_type? && read.receiver.children.first == param &&
+            !written_names(var, carried).include?(read.first_argument.value.to_sym)
         end
 
         # A field read off one element picked out of a collection, as
