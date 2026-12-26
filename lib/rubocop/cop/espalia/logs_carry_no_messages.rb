@@ -815,8 +815,10 @@ module RuboCop
           names = params(block)
           pairs = names.size > 1 && PAIRS.include?(call.method_name) && (key = variable(call.receiver)) &&
                   hash_followed?(call.receiver, key)
-          targets = pairs ? [ names[1] ] : [ names.first ]
-          targets.unshift(names.first) if pairs && keys_carry?(call.receiver)
+          keyed = pairs && keys_carry?(call.receiver)
+          targets = pairs && (!keyed || values_carry?(call.receiver)) ? [ names[1] ] : []
+          targets = [ names.first ] unless pairs
+          targets.unshift(names.first) if keyed
           return unless carries
 
           targets.compact.each do |name|
@@ -827,18 +829,33 @@ module RuboCop
         # Whether a message went into a hash as one of its keys, as in
         # `seen.merge!(e.message => 1)`.
         def keys_carry?(hash)
-          key = variable(hash)
-          around = hash.each_ancestor.to_set { it.object_id }
-          (scope_of(hash) || processed_source.ast).each_node(:send, :csend, :lvasgn, :ivasgn).any? do |node|
-            next false unless scope_of(node).equal?(scope_of(hash))
-            next false unless node.source_range.begin_pos < hash.source_range.begin_pos || loop_around(node, around)
+          hash_writes(hash).any? { |node| hash_keys_of(node, variable(hash)).any? { revealing?(it, carried_at(it)) } }
+        end
 
-            hash_keys_of(node, key).any? { revealing?(it, carried_at(it)) }
+        # Whether a message may have gone into a hash as one of its values.
+        def values_carry?(hash)
+          hash_writes(hash).any? do |node|
+            values = hash_values_of(node, variable(hash))
+            values.nil? || values.any? { revealing?(it, carried_at(it)) }
           end
         end
 
+        # The writes that may run before a read of a hash: earlier in its
+        # scope, or later in a loop around the read.
+        def hash_writes(hash)
+          around = hash.each_ancestor.to_set { it.object_id }
+          (scope_of(hash) || processed_source.ast).each_node(:send, :csend, :lvasgn, :ivasgn, :or_asgn, :and_asgn, :op_asgn)
+            .select do |node|
+              scope_of(node).equal?(scope_of(hash)) &&
+                (node.source_range.begin_pos < hash.source_range.begin_pos || loop_around(node, around))
+            end
+        end
+
         def hash_keys_of(node, key)
-          if node.type?(:lvasgn, :ivasgn)
+          if node.type?(:or_asgn, :and_asgn, :op_asgn)
+            target = node.children.first
+            target.call_type? && variable(target.receiver) == key ? [ target.first_argument ].compact : []
+          elsif node.type?(:lvasgn, :ivasgn)
             assigned = [ node.lvasgn_type? ? :lvar : :ivar, node.name ]
             assigned == key && node.expression&.hash_type? ? node.expression.pairs.map(&:key) : []
           elsif variable(node.receiver) != key then []
@@ -846,6 +863,27 @@ module RuboCop
           elsif %i[merge! update].include?(node.method_name)
             node.arguments.select(&:hash_type?).flat_map { it.pairs.map(&:key) }
           else []
+          end
+        end
+
+        # The values a write puts into a hash, or nil when the cop cannot
+        # list them.
+        def hash_values_of(node, key)
+          case node.type
+          when :lvasgn, :ivasgn
+            return [] unless [ node.lvasgn_type? ? :lvar : :ivar, node.name ] == key
+
+            node.expression&.hash_type? && node.expression.children.all?(&:pair_type?) ? node.expression.pairs.map(&:value) : nil
+          when :or_asgn, :and_asgn, :op_asgn
+            target = node.children.first
+            target.call_type? && variable(target.receiver) == key ? [ node.children.last ] : []
+          else
+            return [] unless variable(node.receiver) == key
+            return node.arguments.drop(1) if node.method?(:[]=) || node.method?(:store)
+            return node.arguments.flat_map { it.pairs.map(&:value) } if %i[merge! update].include?(node.method_name) &&
+                                                                         node.arguments.all? { it.hash_type? && it.children.all?(&:pair_type?) }
+
+            mutates?(node) || %i[merge! update].include?(node.method_name) ? nil : []
           end
         end
 

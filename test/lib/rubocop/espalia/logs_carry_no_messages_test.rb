@@ -880,6 +880,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(%(def run(record, e)\n  record.last_error, status = e.message, :failed\n  Rails.logger.warn(record.id)\nend\n))
     end
 
+    should "keep the values of a hash clean when only its keys carry a message" do
+      source = %(def run(e)\n  seen = {}\n  seen.merge!(e.message => 1)\n  seen.each { |key, n| Rails.logger.info("count=\#{n}") }\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("count=\#{n}", "key=\#{key}")).size
+      assert_equal 1, offenses_for(source.sub("seen.merge!(e.message => 1)", "seen.merge!(e.message => e.message)")).size
+      assert_equal 1, offenses_for(source.sub("seen.merge!(e.message => 1)", "seen.merge!(e.message => 1)\n  seen.merge!(other)")).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
