@@ -867,6 +867,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub("ctx[:id]", "ctx[:error]")).size
     end
 
+    should "follow a message through any number of locals in a loop" do
+      source = %(def run(items)\n  a = b = c = d = f = nil\n  items.each do |i|\n    warn f if f\n    f = d\n    d = c\n    c = b\n    b = a\n    work(i)\n  rescue RuntimeError => e\n    a = e.message\n  end\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

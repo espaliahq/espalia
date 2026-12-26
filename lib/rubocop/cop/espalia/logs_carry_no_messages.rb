@@ -322,7 +322,11 @@ module RuboCop
         # branch adds. A write later in a loop around the line adds as the
         # loop starts, so a write that always runs between there and the
         # line still replaces it.
-        def carried_at(line)
+        def carried_at(line) = known_at(line).compact
+
+        # What carried_at gives, with a local whose kind is unknown kept as nil
+        # rather than left out.
+        def known_at(line)
           from = line.source_range.begin_pos
           around = line.each_ancestor.to_set { it.object_id }
           reached = events.filter_map do |event|
@@ -339,7 +343,7 @@ module RuboCop
             else
               add(carried, event)
             end
-          end.compact
+          end
         end
 
         def replace(carried, event)
@@ -439,12 +443,13 @@ module RuboCop
 
         # Every write in the file. A write later in a loop can reach a copy
         # made earlier in it, so the writes are read again with all of them
-        # in view, until what they carry settles.
+        # in view, until what they carry settles. It settles, as a kind only
+        # grows from one reading to the next.
         def events
           @events ||= begin
             @events = list = []
             processed_source.ast&.each_node { record(it, list) }
-            3.times do
+            loop do
               @events = list
               again = []
               processed_source.ast&.each_node { record(it, again) }
@@ -543,7 +548,8 @@ module RuboCop
           name = node.method_name
           return unless (key || own) && (APPENDS.include?(name) || STORES.include?(name) || mutates?(node))
 
-          carried = carried_at(node)
+          known = known_at(node)
+          carried = known.compact
           param = element_source(start)
           via_field = param && !node.receiver.equal?(start)
           param_written(node, own, carried, events) if own && (element_edit?(node) || (param && (mutates?(node) || via_field)))
@@ -559,7 +565,7 @@ module RuboCop
           return changed(node, key, carried, events) unless APPENDS.include?(node.method_name) || store
 
           carries = carried_by(keyed ? node.arguments.drop(1) : node.arguments, carried, key)
-          return unless carries || carried.key?(key) || store
+          return unless carries || known.key?(key) || store
 
           event = { key:, at: node.source_range.begin_pos, kind: carries, node: }
           event[:fields] = fields.is_a?(Hash) ? stored(node, carried, fields) : :unknown if store
