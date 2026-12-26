@@ -185,8 +185,11 @@ class ApplicationController < ActionController::Base
       render_turbo_frame_recovery(rebuild_message(exception), status: :service_unavailable)
     elsif request.get? && referred_by_itself?
       # Sent back, the page would refuse again and send the browser round in a loop.
+      flash.keep(:notice)
       redirect_to root_path, alert: rebuild_message(exception), status: :see_other
     else
+      # A write that went through says so, though the page after it can't open.
+      flash.keep(:notice)
       redirect_back fallback_location: root_path, alert: rebuild_message(exception), status: :see_other
     end
   end

@@ -153,6 +153,26 @@ class Tenant::OrgMembershipRebuildControllerTest < ActionDispatch::IntegrationTe
     end
   end
 
+  should "still say a removal went through when the drawer after it can't open mid-rebuild" do
+    sign_in @owner_user
+    units_view = tenant_org_graph_url(unit: @org[:payments])
+    delete tenant_org_unit_member_path(@org[:payments], @org[:dot].id)
+    drawer = response.location
+    notice = flash[:notice]
+
+    holding_structure_lock do
+      ActsAsTenant.with_tenant(@tenant) { OrgUnitOwner.where(unit_id: [ @org[:payments], @ledger ]).delete_all }
+      get drawer, headers: { "Referer" => units_view }
+      assert_redirected_to units_view
+
+      get units_view, headers: { "Referer" => units_view }
+      assert_redirected_to root_path
+      assert_equal notice, flash[:notice]
+      assert_equal REBUILDING, flash[:alert]
+    end
+    assert_match "Removed from", notice
+  end
+
   should "land a refused unit owner on the rebuild's message, not a refusal or a loop back to the drawer" do
     sign_in @owner_user
     drawer = edit_tenant_org_unit_url(@org[:payments])
