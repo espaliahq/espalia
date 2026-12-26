@@ -208,10 +208,10 @@ class Hris::BaseAdapter
   # Voids a pending confirmation with what the run read, then runs the
   # block, given the hold it locked, in the same transaction. The hold is
   # taken after the tenant, as a confirming admin takes it.
-  def void_pending_confirmation(counts)
+  def void_pending_confirmation(counts, reason: "hold_changed")
     while_syncing_as_began do
       held = HrisSyncIssue.where(tenant:, kind: "leavings_held").lock.to_a
-      HrisLeavingsConfirmation.void_pending!(counts: HrisLeavingsConfirmation.held_counts(counts))
+      HrisLeavingsConfirmation.void_pending!(counts: HrisLeavingsConfirmation.held_counts(counts), reason:)
       yield held if block_given?
     end
   end
@@ -268,12 +268,13 @@ class Hris::BaseAdapter
     true
   end
 
-  # A run under the brake voids a pending confirmation now, and clears the
-  # hold at its end once {#clear_hold_once_leavings_written} finds every
-  # leaving written.
+  # A run under the brake voids a pending confirmation now, as below_brake:
+  # the run writes its leavings by the ordinary rule, not the confirmation.
+  # It clears the hold at its end once {#clear_hold_once_leavings_written}
+  # finds every leaving written.
   def let_leavings_through(counts, result, person_ids)
     held = nil
-    void_pending_confirmation(counts) { held = HrisSyncIssue.leavings_held_seen } or return
+    void_pending_confirmation(counts, reason: "below_brake") { held = HrisSyncIssue.leavings_held_seen } or return
     @leavings_to_write = [ result, person_ids.to_set, held ]
   end
 

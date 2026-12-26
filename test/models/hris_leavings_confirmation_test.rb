@@ -373,6 +373,31 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       assert_equal [ COUNTS, "hold_changed" ], [ @confirmation.settled_counts, @confirmation.void_reason ]
     end
 
+    should "record the reason it is given, as below_brake for a run under the brake" do
+      HrisLeavingsConfirmation.void_pending!(counts: COUNTS, reason: "below_brake")
+
+      assert_equal [ "voided", "below_brake" ], @confirmation.reload.values_at(:outcome, :void_reason)
+    end
+
+    should "refuse a reason it doesn't know, and void nothing" do
+      assert_raises(ArgumentError) { HrisLeavingsConfirmation.void_pending!(reason: "tired") }
+      assert @confirmation.reload.pending?
+    end
+
+    should "keep no reason, below_brake or other, on a row a run attempted" do
+      @confirmation.record_attempt!(correlation_id: "run-1")
+
+      HrisLeavingsConfirmation.void_pending!(counts: COUNTS, reason: "below_brake")
+
+      assert_equal [ "attempted", nil ], @confirmation.reload.values_at(:outcome, :void_reason)
+    end
+
+    should "be held by the database to the reasons it knows" do
+      assert_raises(ActiveRecord::StatementInvalid) do
+        @confirmation.update_columns(outcome: "voided", void_reason: "tired", settled_at: Time.current)
+      end
+    end
+
     should "settle it attempted once a run set out to apply it" do
       @confirmation.record_attempt!(correlation_id: "run-1")
 

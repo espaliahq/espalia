@@ -629,6 +629,28 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
     end
 
+    should "void it as below_brake, with what the run read, and let the leavings through, once more people are employed" do
+      ActsAsTenant.with_tenant(@tenant) do
+        60.times { |i| create(:person, tenant: @tenant, hris_source: "hibob", external_id: "new-#{i}", status: "active") }
+      end
+      present = %w[syn-0 syn-1 syn-2 syn-3] + Array.new(60) { "new-#{it}" }
+
+      assert_equal %w[syn-4 syn-5 syn-6 syn-7 syn-8 syn-9], absent(present).sort
+
+      @confirmation.reload
+      assert_equal [ "voided", "below_brake" ], [ @confirmation.outcome, @confirmation.void_reason ]
+      assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 70 }, @confirmation.settled_counts)
+      assert_empty @confirmation.attempts
+    end
+
+    should "void it as below_brake, reading no one leaving, when every person returns" do
+      assert_empty absent(Array.new(10) { "syn-#{it}" })
+
+      @confirmation.reload
+      assert_equal [ "voided", "below_brake" ], [ @confirmation.outcome, @confirmation.void_reason ]
+      assert_equal 0, @confirmation.settled_counts["would_leave"]
+    end
+
     should "never let a later, different hold through" do
       absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
       assert_equal "voided", @confirmation.reload.outcome

@@ -14,8 +14,9 @@
 # leaves it pending, with the attempt on the row. Anything else settles it:
 # voided when no run set out to apply it, attempted when one did and didn't
 # finish, so some or all of its leavings may have been written. A voided row
-# says why ({VOID_REASONS}): the app voids one only as its hold changes or
-# clears, and an operator's console sweep marks its own. Rows are kept:
+# says why ({VOID_REASONS}): the app voids one as its hold changes or
+# clears, or as a sync reads too few leavings for the brake to hold and
+# writes them by its ordinary rule; an operator's console sweep marks its own. Rows are kept:
 # they answer who let leavings through, and which run wrote them.
 # Forgetting a person erases nothing here: confirmed_by_user_id stays, and a
 # reader names a confirmer with no membership left {Person::FORMER_MEMBER},
@@ -30,7 +31,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
 
   OUTCOMES = %w[pending applied attempted voided].freeze
   # Null on a row voided before reasons were recorded.
-  VOID_REASONS = %w[hold_changed operator].freeze
+  VOID_REASONS = %w[hold_changed operator below_brake].freeze
   PLATFORM_ADMIN = "A platform admin"
   AN_ADMIN = "An admin"
 
@@ -169,17 +170,20 @@ class HrisLeavingsConfirmation < ApplicationRecord
   def self.leaving_counts(counts) = held_counts(counts).except("employed")
 
   # Settles the pending confirmation, if any, that no run will apply: attempted
-  # when a run set out to apply it, voided when none did, as its hold changed
-  # or cleared.
+  # when a run set out to apply it, voided when none did, for `reason`.
   #
   # @param counts [Hash, nil] what the run that settled it read
+  # @param reason [String] one of {VOID_REASONS}, kept only on a voided row
   # @return [void]
+  # @raise [ArgumentError] for a reason outside {VOID_REASONS}
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
-  def self.void_pending!(counts: nil)
+  def self.void_pending!(counts: nil, reason: "hold_changed")
+    raise ArgumentError, "Unknown void reason #{reason.inspect}" unless VOID_REASONS.include?(reason)
+
     tenant = Tenant.current!
     now = Time.current
     outcome = Arel.sql("CASE WHEN jsonb_array_length(attempts) > 0 THEN 'attempted' ELSE 'voided' END")
-    void_reason = Arel.sql("CASE WHEN jsonb_array_length(attempts) > 0 THEN NULL ELSE 'hold_changed' END")
+    void_reason = Arel.sql("CASE WHEN jsonb_array_length(attempts) > 0 THEN NULL ELSE #{connection.quote(reason)} END")
     pending.where(tenant:).update_all(outcome:, void_reason:, settled_at: now, settled_counts: counts, updated_at: now)
   end
 
