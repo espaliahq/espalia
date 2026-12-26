@@ -35,8 +35,9 @@ module RuboCop
       #   on each element of a collection, apart from its other fields;
       # - a hash's keys apart from its values, in a block over its pairs.
       #
-      # It follows fields, values and overwrites apart only for a local whose
-      # every write it sees in the method; for any other, the whole local.
+      # It follows a field merged or mapped through another, and a field
+      # written over, apart only for a local whose every write it sees in the
+      # method; for any other, the whole local.
       #
       # What it doesn't follow:
       # - a value a method call returns (a call given such a value counts as
@@ -127,7 +128,7 @@ module RuboCop
         ELEMENT_READS = %i[[] fetch dig at].freeze
         IN_PLACE_MAPS = %i[map! collect!].freeze
         ELEMENT_EDITS = %i[[]= store merge! deep_merge! reverse_merge! sub! gsub! tr! replace].freeze
-        FOLLOWS = (FIELD_READS + ELEMENT_READS + KEEPS + ITERATES).uniq.freeze
+        LITERALS = %i[hash array sym str int float true false nil].freeze
         TRACKED_EDITS = (APPENDS + ELEMENT_EDITS + IN_PLACE_MAPS).uniq.freeze
         # What ErrorReportLog writes only when config.x.log_error_messages allows it.
         SAFE_LOGS = %i[describe message_of text_of location_of].freeze
@@ -770,6 +771,7 @@ module RuboCop
         def mapped(node, key, events, root)
           event = { key:, at: node.source_range.begin_pos, kind: :text, node:, adds: true }
           field = root_field(node.receiver, root) unless root.equal?(node.receiver)
+          field = nil unless field && every_write_seen?(node, key)
           events << (field ? event.merge(inner: true, field:) : event)
         end
 
@@ -988,10 +990,8 @@ module RuboCop
           names = params(block)
           pairs = names.size > 1 && PAIRS.include?(call.method_name) && (key = variable(call.receiver)) &&
                   hash_followed?(call.receiver, key)
-          keyed = pairs && keys_carry?(call.receiver)
-          targets = pairs && (!keyed || !every_write_seen?(call.receiver, key) || values_carry?(call.receiver)) ? [ names[1] ] : []
-          targets = unpacked(block) unless pairs
-          targets.unshift(names.first) if keyed
+          targets = pairs ? [ names[1] ] : unpacked(block)
+          targets.unshift(names.first) if pairs && keys_carry?(call.receiver)
           return unless carries
 
           targets.compact.each do |name|
@@ -1018,8 +1018,10 @@ module RuboCop
         end
 
         # Whether the method holds every write to what a local holds: the
-        # local is only ever assigned a literal, and each read of it, or of
-        # an element a block over it hands on, ends in the method.
+        # local is no parameter, is only ever assigned a literal of literals,
+        # and each read of it reaches only the fields and elements `root_of`
+        # walks back to it, then ends in a write the cop records or in a read
+        # that hands nothing on.
         def every_write_seen?(node, key)
           return false unless key&.first == :lvar && (scope = scope_of(node))
 
@@ -1027,7 +1029,8 @@ module RuboCop
             name = key.last
             assigns = scope.each_node(:lvasgn).select { it.name == name && scope_of(it).equal?(scope) }
             reads = scope.each_node(:lvar).select { it.children.first == name && scope_of(it).equal?(scope) }
-            assigns.any? && assigns.all? { held_literal?(assigned_value(it)) } && reads.all? { stays_in_method?(it) }
+            bound = scope.each_node(*ARGUMENTS, :match_var).any? { it.children.first == name }
+            !bound && assigns.any? && assigns.all? { held_literal?(assigned_value(it)) } && reads.all? { stays_in_method?(it) }
           end
         end
 
@@ -1038,58 +1041,50 @@ module RuboCop
         end
 
         def held_literal?(value)
-          return false unless value&.type?(:hash, :array, :nil)
-
-          value.each_descendant.none? { it.type?(:lvar, :ivar, :cvar, :gvar, :self, :splat, :kwsplat) }
+          value&.type?(*LITERALS) && value.each_descendant.all? { it.type?(*LITERALS, :pair) }
         end
 
-        # A read of the local itself, or of an element the cop follows, may
-        # take the writes the cop records; any other call given a value, or
-        # a setter, writes where the cop cannot see. Field names are kept as
-        # symbols, so a string key mixes two fields into one.
-        def stays_in_method?(read, followed: true, own: true)
+        # Field names are kept as symbols, so a string key mixes two fields.
+        def stays_in_method?(read)
           top = read
-          while (call = top.parent)&.call_type? && call.receiver.equal?(top)
-            return false unless own || (followed && TRACKED_EDITS.include?(call.method_name)) || !writes_unseen?(call)
-            return false if call.first_argument&.str_type? && (FIELD_READS + %i[[]= store]).include?(call.method_name)
+          while (call = top.parent)&.call_type? && call.receiver.equal?(top) && root_of(call).equal?(read)
+            return false if call.first_argument&.str_type?
 
-            followed &&= FOLLOWS.include?(call.method_name)
-            own = false
             top = call
           end
-          block = top.parent
-          return block_params_stay?(block, followed && ITERATES.include?(top.method_name)) if BLOCKS.include?(block&.type) && block.send_node.equal?(top)
+          use = top.parent
+          return true if use&.call_type? && use.receiver.equal?(top) && FRESH_READS.include?(use.method_name)
+          return discarded?(use) if use&.call_type? && use.receiver.equal?(top) && recorded_write?(use, top.equal?(read))
 
-          (top.call_type? && FRESH_READS.include?(top.method_name)) || ends_here?(top)
+          ends_here?(top)
         end
 
-        def writes_unseen?(call)
-          setter = call.method_name.end_with?("=") && !call.method?(:[]=) && !call.operator_method?
-          setter || MERGES.include?(call.method_name) ||
-            call.arguments.any? { !it.type?(:sym, :str, :int, :float, :true, :false, :nil, :block_pass) }
+        def recorded_write?(call, own)
+          return false if call.first_argument&.str_type?
+          return true if call.method?(:[]=) || call.method?(:store) || (own && MERGES.include?(call.method_name))
+
+          TRACKED_EDITS.include?(call.method_name) && !call.block_node
         end
 
-        def block_params_stay?(block, followed)
-          names = params(block)
-          block.each_node(:lvar).select { names.include?(it.children.first) }.all? { stays_in_method?(it, followed:, own: false) }
+        def discarded?(call)
+          return true if call.method?(:[]=) || call.method?(:store)
+
+          use = call.parent
+          return false unless use
+          return use.children.last != call if use.begin_type? || use.kwbegin_type?
+
+          (%i[def defs] + BLOCKS).include?(use.type) && use.body.equal?(call) &&
+            (!BLOCKS.include?(use.type) || %i[each each_with_index reverse_each times].include?(use.send_node.method_name))
         end
 
         def ends_here?(value)
           use = value.parent
-          return true if use.nil? || use.type?(:if, :while, :until, :and, :or, :dstr, :mlhs, :kwbegin, :rescue, :resbody, :ensure) || use.begin_type?
-          return true if (BLOCKS + %i[def defs]).include?(use.type) && use.body.equal?(value)
-          return true if use.type?(:or_asgn, :and_asgn, :op_asgn) && use.children.first.equal?(value)
-          return true if use.call_type? && (log_call?(use) || console_call?(use)) && use.arguments.include?(value)
+          return true if use&.type?(:if, :while, :until) && use.condition.equal?(value)
+          return true if use&.type?(:or_asgn, :and_asgn, :op_asgn) && use.children.first.equal?(value)
+          return true if use&.call_type? && (log_call?(use) || console_call?(use)) && use.arguments.include?(value)
+          return true if use&.begin_type? && use.parent&.dstr_type?
 
-          use.call_type? && use.receiver.equal?(value)
-        end
-
-        # Whether a message may have gone into a hash as one of its values.
-        def values_carry?(hash)
-          hash_writes(hash).any? do |node|
-            values = hash_values_of(node, variable(hash))
-            values.nil? || values.any? { revealing?(it, carried_at(it)) || %i[exception text].include?(kind(it, carried_at(it))) }
-          end
+          use&.dstr_type? || false
         end
 
         # The writes that may run before a read of a hash: to the same local,
@@ -1122,47 +1117,6 @@ module RuboCop
           elsif %i[merge! update].include?(node.method_name)
             node.arguments.select(&:hash_type?).flat_map { it.pairs.map(&:key) }
           else []
-          end
-        end
-
-        # A write into one of a hash's values, as `seen[k] << x`, which the
-        # cop cannot list.
-        def through_value(node, key)
-          inside = node.receiver && [ root_of(node.receiver), pair_source(root_of(node.receiver)) ].any? { variable(it) == key }
-          inside && (element_edit?(node) || mutates?(node)) ? nil : []
-        end
-
-        # The hash whose pairs a block's value parameter walks: `seen` for
-        # `list` in `seen.each { |_k, list| ... }`.
-        def pair_source(var)
-          return unless var&.lvar_type?
-
-          name = var.children.first
-          block = var.each_ancestor(*BLOCKS).find { params(it).include?(name) && inside_body?(var, it) }
-          block.send_node.receiver if block && params(block)[1] == name && PAIRS.include?(block.send_node.method_name) &&
-                                      !rebound?(name, block, var)
-        end
-
-        # The values a write puts into a hash, or nil when the cop cannot
-        # list them.
-        def hash_values_of(node, key)
-          case node.type
-          when :lvasgn, :ivasgn
-            return [] unless [ node.lvasgn_type? ? :lvar : :ivar, node.name ] == key
-
-            node.expression&.hash_type? && node.expression.children.all?(&:pair_type?) ? node.expression.pairs.map(&:value) : nil
-          when :or_asgn, :and_asgn, :op_asgn
-            target = node.children.first
-            return if target.type?(:lvasgn, :ivasgn) && target.children.first == key.last
-
-            target.call_type? && variable(target.receiver) == key ? [ node.children.last ] : []
-          else
-            return through_value(node, key) unless variable(node.receiver) == key
-            return node.arguments.drop(1) if node.method?(:[]=) || node.method?(:store)
-            return node.arguments.flat_map { it.pairs.map(&:value) } if %i[merge! update].include?(node.method_name) &&
-                                                                         node.arguments.all? { it.hash_type? && it.children.all?(&:pair_type?) }
-
-            mutates?(node) || %i[merge! update].include?(node.method_name) ? nil : []
           end
         end
 

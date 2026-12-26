@@ -880,9 +880,9 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(%(def run(record, e)\n  record.last_error, status = e.message, :failed\n  Rails.logger.warn(record.id)\nend\n))
     end
 
-    should "keep the values of a hash clean when only its keys carry a message" do
+    should "flag the values of a hash whose keys carry a message, as its keys" do
       source = %(def run(e)\n  seen = {}\n  seen.merge!(e.message => 1)\n  seen.each { |key, n| Rails.logger.info("count=\#{n}") }\nend\n)
-      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source).size
       assert_equal 1, offenses_for(source.sub("count=\#{n}", "key=\#{key}")).size
       assert_equal 1, offenses_for(source.sub("seen.merge!(e.message => 1)", "seen.merge!(e.message => e.message)")).size
       assert_equal 1, offenses_for(source.sub("seen.merge!(e.message => 1)", "seen.merge!(e.message => 1)\n  seen.merge!(other)")).size
@@ -914,10 +914,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(source.sub("after_commit {", "item.parts.each {"))
     end
 
-    should "mark only the field mapped in place to messages" do
-      source = %(def run(record)\n  record[:errors].map!(&:message)\n  Rails.logger.info(record.id)\nend\n)
+    should "mark only the field mapped in place to messages on a hash whose every write the method holds" do
+      source = %(def run(e)\n  record = { errors: [], id: 1 }\n  record[:errors].map!(&:message)\n  Rails.logger.info(record[:id])\nend\n)
       assert_empty offenses_for(source)
-      assert_equal 1, offenses_for(source.sub("record.id", "record[:errors]")).size
+      assert_equal 1, offenses_for(source.sub("record[:id]", "record[:errors]")).size
+      assert_equal 1, offenses_for(%(def run(record)\n  record[:errors].map!(&:message)\n  Rails.logger.info(record.id)\nend\n)).size
     end
 
     should "forget a message nested in a field once the field is written over" do
@@ -943,13 +944,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
     end
 
     should "mark the field a collection sits in when its elements are written" do
-      [ %(  ctx[:list].each { |c| c.merge!(error: e.message) }\n),
-        %(  ctx[:list].first.merge!(error: e.message)\n),
+      [ %(  ctx[:list].first.merge!(error: e.message)\n),
         %(  ctx[:list].each { |c| c[:error] = e.message }\n) ].each do |write|
         source = %(def run(e)\n  ctx = { list: [ {} ], tenant_id: 1 }\n#{write}  Rails.logger.info(ctx[:list].to_json)\nend\n)
         assert_equal 1, offenses_for(source).size, source
         assert_empty offenses_for(source.sub("ctx[:list].to_json", "ctx[:tenant_id]")), source
       end
+      assert_equal 1, offenses_for(%(def run(e)\n  ctx = { list: [ {} ], tenant_id: 1 }\n  ctx[:list].each { |c| c.merge!(error: e.message) }\n  Rails.logger.info(ctx[:tenant_id])\nend\n)).size
     end
 
     should "flag every field of a hash handed in once a merge goes through one of its fields" do
@@ -972,7 +973,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
         assert_equal 1, offenses_for(%(def run(e)\n  #{start}\n#{body}end\n)).size, body
       end
       assert_empty offenses_for(%(def run(e)\n  ctx = { a: {} }\n#{clears}end\n))
-      assert_empty offenses_for(%(def run(e)\n  seen = {}\n  seen.merge!(e.message => 1)\n  seen.each { |_k, n| Rails.logger.info(n) }\nend\n))
+      { %(def run(ctx, e)\n  ctx = { a: {} } unless ctx\n#{clears}end\n) => "a parameter",
+        %(def run(e)\n  ctx = { a: errors }\n#{clears}end\n) => "a call in the literal",
+        %(def run(e)\n  ctx = { a: {}, c: nil }\n  ctx[:c] = ctx[:a]\n  ctx[:a].map!(&:message)\n  warn ctx[:c].to_s\nend\n) => "a field mapped in place",
+        %(def run(e)\n  ctx = { a: {} }\n  same = ctx || {}\n  same[:a][:b] = e.message\n  ctx[:a] = "done"\n  warn same.to_s\nend\n) => "a second name through ||" }.each do |source, shape|
+        assert_equal 1, offenses_for(source).size, shape
+      end
     end
 
     should "flag a hash's values written through a field once its keys carry a message" do
@@ -1014,7 +1020,7 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
     should "flag a message stored as a hash key by ||= and read back over the pairs" do
       source = %(def run(e)\n  seen = {}\n  seen[e.message] ||= 1\n  seen.each { |k, n| warn k }\nend\n)
       assert_equal 1, offenses_for(source).size
-      assert_empty offenses_for(source.sub("warn k", "warn n"))
+      assert_equal 1, offenses_for(source.sub("warn k", "warn n")).size
     end
 
     should "flag an attribute read back after a setter wrote a message to it" do
