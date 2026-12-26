@@ -1416,6 +1416,27 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         assert_empty held.()
       end
 
+      should "keep a held leaving when HiBob repeats the termination with no start, after a return the stream holds a rehire start for" do
+        on = ->(days) { (Date.current + days).iso8601 }
+        sync = lambda do |days, started: nil, terminated: nil, no_start: false|
+          employees = with_employee("bob-001") do |e|
+            e["work"]["startDate"] = on.(started) if started
+            e["work"].delete("startDate") if no_start
+            e["isActive"] = !terminated
+            e["internal"] = { "terminationDate" => on.(terminated) } if terminated
+          end
+          travel_to((Date.current + days).noon) { build_adapter(employees).sync_people }
+        end
+        held = -> { HrisSyncIssue.where(kind: "leaving_date_held").pluck(:person_id, :hris_left_on, :held_left_on, :last_seen_on) }
+        sync.(10, terminated: 10)
+        sync.(60, started: 60)
+        sync.(100, terminated: 40)
+
+        sync.(107, terminated: 40, no_start: true)
+
+        assert_equal [ [ @people["bob-001"].id, *[ 40, 100, 107 ].map { Date.current + it } ] ], held.()
+      end
+
       should "raise a held leaving when HiBob dates it between an earlier spell's start and the rehire start the stream holds" do
         on = ->(days) { (Date.current + days).iso8601 }
         hired_on = with_employee("bob-001") { }.find { it["id"] == "bob-001" }["work"]["startDate"]
