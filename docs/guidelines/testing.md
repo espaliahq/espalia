@@ -704,7 +704,7 @@ rollback undoes the schema change too.
 ```bash
 (
   pg() { PGPASSWORD="${DB_PASSWORD:-postgres}" psql -h "${DB_HOST:-localhost}" -U "${DB_USERNAME:-postgres}" -At "$@" </dev/null; }
-  for db in $(pg -c "SELECT datname FROM pg_database WHERE datname ~ '_test([-_][0-9]+)?$'"); do
+  for db in $(pg -d postgres -c "SELECT datname FROM pg_database WHERE datname ~ '_test([-_][0-9]+)?$'"); do
     if [ "$(pg -d "$db" -c "SELECT to_regclass('ar_internal_metadata') IS NOT NULL AND to_regclass('framework_capabilities') IS NOT NULL")" = t ]; then
       echo "$db: $(pg -d "$db" -c "UPDATE ar_internal_metadata SET value = 'stale' WHERE key = 'schema_sha1'")"
     fi
