@@ -11,7 +11,7 @@ Each line holds in the code today; break one only with a design change. The link
 - A refusal folds through History's own functions, never a copy of its rule ([how the sync writes](../../../docs/team-planning/org-graph-design.md#how-the-sync-writes)).
 - A change back that dated History can't undo exactly is refused, never written ([what changed in a unit](../../../docs/team-planning/org-graph-design.md#what-changed-in-a-unit)).
 - A typed date is refused or kept; a date the Org Graph records instead goes back to the caller ([how the sync writes](../../../docs/team-planning/org-graph-design.md#how-the-sync-writes)).
-- Every marked leaving passes `ensure_leaving_date!`; a sync's leaving before the latest return takes the sync's day ([how the sync writes](../../../docs/team-planning/org-graph-design.md#how-the-sync-writes)).
+- Every marked leaving passes `ensure_leaving_date!`; a sync's new leaving before the latest return takes the sync's day, and its correction to a date before that return is ignored ([how the sync writes](../../../docs/team-planning/org-graph-design.md#how-the-sync-writes)).
 - A marking checks the caller's right over the person before any refusal reveals one of their dates ([how the sync writes](../../../docs/team-planning/org-graph-design.md#how-the-sync-writes)).
 - A row's write guard asks the same question whose change clears that row ([HRIS conventions](../../../docs/guidelines/hris-integration.md#key-conventions)).
 - A sync run the stored settings no longer drive writes nothing to the leavings hold or a confirmation ([HRIS conventions](../../../docs/guidelines/hris-integration.md#key-conventions)).
