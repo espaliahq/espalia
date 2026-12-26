@@ -1002,7 +1002,8 @@ class OrgGraph::PersonAggregate
   # leaving falls before their start or their latest return leaves on the
   # sync's date, even before a start still ahead: a stream written before
   # starts were held to the sync's date can hold one, and the leaving must
-  # still end their access.
+  # still end their access. It keeps its own start check, since left_on and
+  # today here are the stream's ISO strings and start_floor is a Date.
   def leave_on_sync(left_on, provider:, today:)
     start = @started_on if @employment_status == "employed"
     effective_on = (start && left_on < start) || before_return?(left_on) ? today : [ left_on, today ].min

@@ -40,6 +40,20 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
     assert_equal Date.new(2026, 4, 26), person.left_on
   end
 
+  should "let a sync resend a leaving before the start of someone first recorded as left, on every run" do
+    grace = as_tenant { create(:person, tenant: @tenant) }
+    as_tenant do
+      @handler.sync_person(grace.id, **ESPALIA, effective_on: "2026-04-30", employment_status: "left",
+                                                started_on: "2025-06-01", left_on: "2026-04-30")
+      2.times do
+        @handler.sync_person(grace.id, **ESPALIA, effective_on: "2026-05-04", employment_status: "left",
+                                                  started_on: "2025-06-01", left_on: "2025-05-01")
+      end
+    end
+
+    assert_equal Date.new(2026, 4, 30), as_tenant { OrgGraph::Repository.new.load_person(grace.id) }.left_on
+  end
+
   context "a leaving after a return" do
     setup { as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01") } }
 
