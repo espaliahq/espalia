@@ -203,6 +203,8 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
         p(class: "text-xs text-muted") { employment_note(facts) }
       end
       status_change if @rights.status?
+      return_correction if @rights.return?
+      start_correction if @rights.start_date?
     end
   end
 
@@ -228,18 +230,45 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
     end
   end
 
+  def return_correction
+    status_form(
+      summary: "Correct the return date…", field: :returned_on, label: "Return date", submit: "Correct #{@person.name}'s return",
+      tone: :brand, method: "patch", path: tenant_org_person_return_path(@person), details_id: "org-person-return",
+      input_id: "org-person-corrected-return", value: @rights.returned_on, min: @rights.return_followed,
+      read: { current_returned_on: @rights.returned_on },
+      max: [ Tenant.today, @rights.returned_on ].max,
+      explanation: "Moves the day #{@person.name} came back. It can't go before the leaving it followed" \
+                   "#{" on #{day(@rights.return_followed)}" if @rights.return_followed}: to undo that leaving, change " \
+                   "the leaving back. A start date after that leaving moves with the return. A return on the " \
+                   "leaving's day undoes the leaving instead, and keeps their first start date."
+    )
+  end
+
+  def start_correction
+    shown = @profile.employment.find { it.fact == "started" }&.since
+    started_on = @rights.started_on || shown || Tenant.today
+    status_form(
+      summary: "Correct the start date…", field: :started_on, label: "Start date", submit: "Correct #{@person.name}'s start date",
+      tone: :brand, method: "patch", path: tenant_org_person_start_date_path(@person), details_id: "org-person-start",
+      value: started_on, max: ([ Tenant.today, @rights.started_on ].compact.max unless @rights.pending?), read: { current_started_on: @rights.started_on },
+      explanation: @rights.pending? ? "Corrects the day #{@person.name} is due to start." : "Corrects the day #{@person.name} started."
+    )
+  end
+
   def pending_note = @profile.pending? ? "#{@person.name} hasn't started yet, so this marks them as left before starting. " : ""
 
-  def status_form(summary:, field:, label:, submit:, tone:, method:, explanation:, min: nil)
-    id = "org-person-#{field.to_s.dasherize}"
-    details(id: "org-person-status", class: "rounded-md border border-subtle p-3 text-sm") do
+  def status_form(summary:, field:, label:, submit:, tone:, method:, explanation:, min: nil, path: tenant_org_person_leaving_path(@person),
+                  details_id: "org-person-status", input_id: "org-person-#{field.to_s.dasherize}", value: Tenant.today, max: Tenant.today,
+                  read: {})
+    id = input_id
+    details(id: details_id, class: "rounded-md border border-subtle p-3 text-sm") do
       summary(class: "cursor-pointer font-medium text-link hover:text-link-hover") { summary }
-      drawer_form(tenant_org_person_leaving_path(@person), method:, class: "mt-3 space-y-3",
-                                                            data: { effective_date_skip: "" }) do
+      drawer_form(path, method:, class: "mt-3 space-y-3", data: { effective_date_skip: "" }) do
         p(id: "#{id}-hint", class: "text-muted") { explanation }
+        read.each { |name, on| input(type: "hidden", name: name.to_s, value: on&.iso8601.to_s) }
         div do
           label(for: id, class: "block text-xs text-muted") { label }
-          input(type: "date", id: id, name: field.to_s, value: Tenant.today.iso8601, min: min&.iso8601, max: Tenant.today.iso8601, required: true,
+          input(type: "date", id: id, name: field.to_s, value: value.iso8601, min: min&.iso8601, max: max&.iso8601, required: true,
                 class: "#{Components::Kit::Field::INPUT} mt-1 sm:w-48", aria: { describedby: "#{id}-hint" })
         end
         submit(submit, tone:)
