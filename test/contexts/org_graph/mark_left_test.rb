@@ -156,6 +156,29 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
 
       assert_equal "left", employment(:brook)
     end
+
+    should "name the latest floor when a start and a return both apply, and accept the date it names" do
+      start_ada_on(Date.new(2026, 2, 1))
+      mark_left(:ada, on: Date.current - 10)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 4)
+
+      assert_raises(RuntimeError, match: "They returned on #{(Date.current - 4).iso8601}, so the earliest leaving date is #{(Date.current - 5).iso8601}") do
+        mark_left(:ada, on: Date.new(2026, 1, 20))
+      end
+      mark_left(:ada, on: Date.current - 5)
+      assert_equal "left", employment(:ada)
+    end
+
+    should "name the forgetting line over an older start, and accept the date it names" do
+      start_ada_on(Date.current - 8.years)
+      earliest = Date.current - 7.years + 1
+
+      assert_raises(RuntimeError, match: "the earliest leaving date is #{earliest.iso8601}") do
+        mark_left(:ada, on: Date.current - 9.years)
+      end
+      mark_left(:ada, on: earliest)
+      assert_equal "left", employment(:ada)
+    end
   end
 
   should "let a hire who hasn't started yet be marked as left today, before their start" do
