@@ -699,10 +699,17 @@ teardown step, so a run that stops in between makes the next one rebuild the
 database. A test that migrates inside its transaction needs nothing: the
 rollback undoes the schema change too.
 
-**To rebuild a database you suspect is stale**, withdraw its hash and run again. The command logs in as `config/database.yml` does, from `DB_HOST`, `DB_USERNAME` and `DB_PASSWORD`:
+**To rebuild a database you suspect is stale**, withdraw its hash and run again. The command logs in as `config/database.yml` does, from `DB_HOST`, `DB_USERNAME` and `DB_PASSWORD`. A name ending in `_test` or `_test-N` can belong to another app on a shared server, so it marks only databases that hold this app's tables:
 
 ```bash
-for db in $(PGPASSWORD="${DB_PASSWORD:-postgres}" psql -h "${DB_HOST:-localhost}" -U "${DB_USERNAME:-postgres}" -Atc "SELECT datname FROM pg_database WHERE datname ~ '_test([-_][0-9]+)?$'" </dev/null); do PGPASSWORD="${DB_PASSWORD:-postgres}" psql -h "${DB_HOST:-localhost}" -U "${DB_USERNAME:-postgres}" -d "$db" -c "UPDATE ar_internal_metadata SET value = 'stale' WHERE key = 'schema_sha1'" </dev/null; done
+(
+  pg() { PGPASSWORD="${DB_PASSWORD:-postgres}" psql -h "${DB_HOST:-localhost}" -U "${DB_USERNAME:-postgres}" -At "$@" </dev/null; }
+  for db in $(pg -c "SELECT datname FROM pg_database WHERE datname ~ '_test([-_][0-9]+)?$'"); do
+    if [ "$(pg -d "$db" -c "SELECT to_regclass('ar_internal_metadata') IS NOT NULL AND to_regclass('framework_capabilities') IS NOT NULL")" = t ]; then
+      echo "$db: $(pg -d "$db" -c "UPDATE ar_internal_metadata SET value = 'stale' WHERE key = 'schema_sha1'")"
+    fi
+  done
+)
 ```
 
 ## Read Database State Twice Outside the Query Cache
