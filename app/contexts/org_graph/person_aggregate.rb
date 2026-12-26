@@ -665,6 +665,9 @@ class OrgGraph::PersonAggregate
   #   Someone first recorded as left counts as having started.
   def leaves_after_start? = @employment_status != "pending" && !left_before_starting? && !left_before_held_start?
 
+  # @return [Date, nil] the start date no leaving may fall before, for anyone who {#leaves_after_start?}
+  def start_floor = (started_on if leaves_after_start?)
+
   # @return [Boolean] whether they left as a hire who never started
   def left_before_starting? = left? && @left_from == "pending"
 
@@ -1017,7 +1020,7 @@ class OrgGraph::PersonAggregate
                                               after_start: !(start && start > effective_on))
   end
 
-  def before_start?(left_on) = started? && !left_before_held_start? && @started_on && normalize_date(left_on, :left_on) < @started_on
+  def before_start?(left_on) = start_floor.present? && normalize_date(left_on, :left_on).to_date < start_floor
 
   # A sync's floor is the return itself, or the leaving a withdrawn return had followed:
   # only a marking may replace a return with the day before it.
@@ -1027,7 +1030,7 @@ class OrgGraph::PersonAggregate
 
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)
-    raise "A person can't leave before they start" if started? && !left_before_held_start? && @started_on && left_on < @started_on
+    raise "A person can't leave before they start" if before_start?(left_on)
   end
 
 
