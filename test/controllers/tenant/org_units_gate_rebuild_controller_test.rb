@@ -3,9 +3,9 @@
 require "test_helper"
 require_relative "../../support/rebuild_lock"
 
-# Every Units-view drawer reads an owner's right to open it from the tables a
-# structure rebuild replays, so mid-rebuild it says the Org Graph is being
-# rebuilt, never that the owner isn't allowed.
+# Every Units-view drawer asks who may open it under the structure guard, so
+# mid-rebuild it says the Org Graph is being rebuilt to everyone, admins and
+# editors included, and never that an owner isn't allowed.
 class Tenant::OrgUnitsGateRebuildControllerTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
   include OrgGraphFixture
@@ -71,6 +71,20 @@ class Tenant::OrgUnitsGateRebuildControllerTest < ActionDispatch::IntegrationTes
   should "tell a unit owner who manages someone each Units-view drawer is being rebuilt, though the Units view opens" do
     ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, manager_id: @owner.id) }
     sign_in @owner_user
+    assert_drawers_say_rebuilding
+  end
+
+  should "tell an admin each Units-view drawer is being rebuilt" do
+    admin = create(:user)
+    ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: admin, role: :admin) }
+    sign_in admin
+    assert_drawers_say_rebuilding
+  end
+
+  should "tell an Org Graph editor each Units-view drawer is being rebuilt" do
+    editor = create(:user)
+    ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: editor, role: :member, org_graph_editor: true) }
+    sign_in editor
     assert_drawers_say_rebuilding
   end
 

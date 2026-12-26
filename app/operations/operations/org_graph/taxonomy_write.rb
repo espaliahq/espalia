@@ -17,7 +17,7 @@ module Operations::OrgGraph::TaxonomyWrite
   def policy_check
     authorize :org_graph, :show?
     policy = Pundit.policy!(context, :org_graph)
-    raise OrgGraph::Authorization::Refused, OrgGraph::Authorization::UNITS_REFUSAL unless units_read { policy.show_units? }
+    raise OrgGraph::Authorization::Refused, OrgGraph::Authorization::UNITS_REFUSAL unless structure_read { policy.show_units? }
     return if policy.edit_structure_of?(structure_unit)
 
     raise OrgGraph::Authorization::Refused, OrgGraph::Authorization.structure_refusal(structure_unit)
