@@ -575,7 +575,7 @@ module RuboCop
           return unless key
 
           return mapped(node, key, events) if IN_PLACE_MAPS.include?(name) && remaps_to_messages?(node, carried)
-          return if through_element && !element_edit?(node) && !via_field && !followed?(node, key, carried)
+          return if through_element && !element_edit?(node) && !via_field && (!node.arguments? || !followed?(node, key, carried))
           return through_field(node, key, carried, events, root) unless root.equal?(node.receiver)
 
           fields = carried[[ :fields, *key ]]
@@ -743,7 +743,8 @@ module RuboCop
 
         # A write that puts its value into an element itself. Any other call
         # on an element, such as a record's `update!` or `fail!`, may only
-        # save it, so a collection the cop does not follow stays as it was.
+        # save it, so a collection the cop does not follow stays as it was,
+        # as does any collection when the call is given no value.
         def element_edit?(call)
           APPENDS.include?(call.method_name) || ELEMENT_EDITS.include?(call.method_name)
         end

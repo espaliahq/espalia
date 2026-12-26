@@ -901,6 +901,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub("rows.map { |row| row[:id] }", "rows.map { |row| row[:id] + row[:error] }")).size
     end
 
+    should "keep a hash's other fields known after a call with no value on each element of one" do
+      source = %(def run(job, jobs)\n  work\nrescue => e\n  result = { id: job.id, error: e.message, jobs: jobs }\n  result[:jobs].each { |j| j.fail! }\n  Rails.logger.info(result[:id])\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("result[:id]", "result[:error]")).size
+      assert_equal 1, offenses_for(source.sub("j.fail!", "j.fail!(e.message)").sub("result[:id]", "result[:jobs]")).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
