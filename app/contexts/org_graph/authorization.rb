@@ -225,7 +225,7 @@ module OrgGraph::Authorization
     return if system?
 
     member = Person.find_by(id: person_id)
-    unit = unit_for(unit_id)
+    unit = membership_unit(unit_id)
     authorize!(:edit_membership?, member, unit) do |checked|
       "#{only_managers_of(member, checked)} or #{owners_of(unit)} can change this membership"
     end
@@ -235,8 +235,8 @@ module OrgGraph::Authorization
     return if system?
 
     member = Person.find_by(id: person_id)
-    from = unit_for(from_unit_id)
-    to = unit_for(to_unit_id)
+    from = membership_unit(from_unit_id)
+    to = membership_unit(to_unit_id)
     authorize!(:move_membership?, member, from, to) do |checked|
       "#{only_managers_of(member, checked)} or someone with rights over both #{unit_name(from)} and " \
         "#{unit_name(to)} can move this membership"
@@ -306,6 +306,13 @@ module OrgGraph::Authorization
 
   def unit_for(unit_id)
     OrgUnit.find_by(id: unit_id.to_s.downcase)
+  end
+
+  # A structure rebuild empties `org_units` first, so a unit missing from it
+  # may only be not yet replayed: that refuses as the rebuild, never as not
+  # found or not allowed.
+  def membership_unit(unit_id)
+    unit_for(unit_id) || ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME) { nil }
   end
 
   def cannot_place_beneath(parent_id, parent)

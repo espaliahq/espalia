@@ -73,4 +73,35 @@ class Operations::OrgGraph::MembershipRebuildTest < ActiveSupport::TestCase
     assert_nil membership(:ezra, :platform)
     assert membership(:cyril, :checkout)
   end
+
+  should "refuse each membership write reaching the handler without the operation while the units are not replayed" do
+    while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+      writes = [
+        -> { handler.set_membership(@org[:ezra].id, @org[:platform], provider: "espalia", effective_on: "2026-01-05") },
+        -> { handler.end_membership(@org[:cyril].id, @org[:checkout], provider: "espalia", effective_on: "2026-01-05") },
+        -> { handler.move_membership(@org[:cyril].id, @org[:checkout], @org[:platform], effective_on: "2026-01-05") },
+        -> { handler.confirm_fact(@org[:cyril].id, OrgGraph::FactConfirmation::MEMBERSHIP, unit_id: @org[:checkout]) }
+      ]
+      writes.each do |write|
+        assert_raises(ProjectionVersion::Rebuilding) { ActsAsTenant.with_tenant(@tenant) { write.call } }
+      end
+    end
+  end
+
+  should "refuse a unit owner's membership write as the rebuild, never as not allowed" do
+    owner = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant)) }
+    ledger = own_two_squads(@tenant, @org, owner.person)
+    as_owner = OrgGraph::CommandHandler.new(actor: AuthorizationContext.new(user: owner.user, tenant_user: owner, person: owner.person))
+
+    while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+      writes = [
+        -> { as_owner.set_membership(@org[:ezra].id, @org[:payments], provider: "espalia", effective_on: Date.current) },
+        -> { as_owner.end_membership(@org[:dot].id, @org[:payments], provider: "espalia", effective_on: Date.current) },
+        -> { as_owner.move_membership(@org[:dot].id, @org[:payments], ledger, effective_on: Date.current) }
+      ]
+      writes.each do |write|
+        assert_raises(ProjectionVersion::Rebuilding) { ActsAsTenant.with_tenant(@tenant) { write.call } }
+      end
+    end
+  end
 end
