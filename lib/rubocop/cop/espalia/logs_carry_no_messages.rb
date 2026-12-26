@@ -281,7 +281,10 @@ module RuboCop
 
           node = node.send_node if BLOCKS.include?(node.type)
           return unless node.call_type? && node.receiver
-          return carried[[ :inner, *variable(node.receiver) ]] if written_back?(node, carried)
+          if written_back?(node, carried)
+            inner = carried[[ :inner, *variable(node.receiver) ]]
+            return KEEPS.include?(node.method_name) ? join(inner, carried[variable(node.receiver)]) : inner
+          end
 
           fields = carried[[ :fields, *variable(node.receiver) ]] if field_read?(node)
           return fields[node.first_argument.value] if fields.is_a?(Hash)
