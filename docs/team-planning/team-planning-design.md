@@ -1,7 +1,10 @@
 # Team Planning — data design
 
-> Status: proposal. Nothing here is built. [The index](README.md) lists the companion
-> designs, the mockups and the plan.
+> Status: partly built, in `app/contexts/team_planning/`. A section headed *as built*
+> describes the code. The rest is design, built in part: a part marked not built is
+> design only, and an unmarked part may be too, so check the code before relying on it.
+> *Approval and carrying a plan out* and *Kept possible, not built* are design throughout.
+> [The index](README.md) lists the companion designs, the mockups and the plan.
 >
 > Read [the module description](team-planning.md) first: it says what a planner
 > can do. This page says how the data is held. It depends on two other designs:
@@ -66,9 +69,9 @@ Story 3.1 ([#208](https://github.com/espaliahq/espalia/issues/208)) built the tr
 - A move that would leave a later step ending before it starts is refused, and the
   refusal names that step.
 - A scenario others fork from can't be removed. Ids are never reused.
-- Scenario names are plain text in the event, as plan names are. Until
-  [#209](https://github.com/espaliahq/espalia/issues/209) shreds them, the name parameter
-  asks callers to leave people's names out.
+- Scenario and plan names are sealed under the plan's key
+  ([#209](https://github.com/espaliahq/espalia/issues/209)), so forgetting the plan's key
+  forgets them.
 - `team_planning_scenarios` holds one row per scenario, with the period the tree gives it.
 
 ### Scenario dates
@@ -154,15 +157,16 @@ Every change event has the same shape:
 | Structure | `UnitSet` (name, parent), `UnitRetired`, `UnitSuccessionSet` (which units carry on from which), `PositionSet`, `PositionClosed` |
 | People | `AssignmentSet` (person, position or unit, allocation), `ReportingLineSet` (person, a person or a position), `DepartureSet` (person, linked position, optional leaving date), `DepartureWithdrawn`, `LevelSet` (person, level: a planned promotion) |
 | Budget | `BudgetLineSet`, `BudgetLineCut`, `PositionFundingSet` (position draws on budget lines) |
-| Plan data | `PlanDataSet` (person, field, value), `PlaceholderSet` (a hire the HRIS doesn't know: label, level, FTE) |
-| Rules | `RuleSet` (configuration, capacity model, budget strictness, guardrail, assumption) |
+| Plan data | `PlanDataSet` (person, field, value), `PlaceholderSet` (a hire the HRIS doesn't know: label, level, FTE), `CapacitySet` (what a person delivers in one place, over the capacity model) |
+| Seeing pay | `SeePayGranted`, `SeePayWithdrawn` |
+| Rules | `RuleSet` (configuration, capacity model, budget strictness, assumption); not built: guardrail |
 | Clearing | `ChangeCleared` (scenario, subject, facet): the item follows its parent again |
 | Pinning | `ChangePinned`: an inherited item made explicit as it stands |
 | Undo | `ChangeUndone`, `ChangeRedone`, each naming the event it reverses |
 | Moving | `ChangeMoved`: a place, position or departure moved to the step before or after |
 | Notes | `ChangeNoted`: a change's or pin's note written, rewritten or cleared |
 | The Org Graph | `PlanRebased` (the date the plan now stands on, the one before, and the conflicts it carries) |
-| Reality | `StepClosed`, `PlanApproved`, `ChangeRaised`, `ChangeApplied` |
+| Reality | `StepClosed`, `StepReopened`; not built: `PlanApproved`, `ChangeRaised`, `ChangeApplied` (see *Approval and carrying a plan out*) |
 
 Subjects the plan creates (a position, a unit, a placeholder hire, a budget line) get an id
 minted by the plan. Subjects from the Org Graph are referred to by the Org Graph's id. A change
@@ -1508,11 +1512,15 @@ Each planned change is compared with the Org Graph as it stands now:
 |---|---|
 | Done | The Org Graph matches the change. |
 | Pending | The Org Graph does not match yet. |
-| Raised | Pending, and someone has recorded that the upstream change was asked for. |
+| Raised | Pending, and someone has recorded that the upstream change was asked for. Not built. |
 | Conflicting | The Org Graph went somewhere else. |
 
-Only `Raised` rests on an event (`ChangeRaised`). The rest are read by comparison, so
-they can never disagree with the Org Graph.
+Only `Raised` would rest on an event (`ChangeRaised`), and it waits on approval. One built
+status rests on an event too: a conflict an update to today carries forward reads
+conflicting from `PlanRebased` while the scenario still resolves to the same change, unless
+the Org Graph has since reached its end state, when it reads done. The
+rest are read by comparison, so they can never disagree with the Org Graph. *The status reader*
+below lists the statuses built, including those for a change the Org Graph never holds.
 
 ### The status reader
 
@@ -1528,6 +1536,8 @@ reads its end state off both with `read_from`.
   own step plans: once Q1's move lands, Q2's next move for the same person waits its turn.
   So is a subject only the plan holds, such as a new unit: neither map has it.
 - **Conflicting**: today reads none of these, as when someone the plan moves has left.
+- **Unknown**: the plan's value is sealed and its key is gone, as for a planned level
+  once its subject is forgotten, so nobody can say what it planned.
 - **Plan only**: the Org Graph never holds what the change plans, so it is never compared
   and counts as no Org Graph work: a rule, a position, a capacity, a budget line, a hire
   the plan adds, or a person's pay. It still shows, so an editor sees the change exists.
@@ -1644,7 +1654,7 @@ Two consequences of [the aggregate guard](shreddable-fields-design.md):
 
 - The aggregate cannot decide anything on a plan-held value. Checks that need the value,
   such as a salary outside its band, are projections. That matches the rule that
-  guardrails are shown and not enforced.
+  guardrails, once built, are shown and not enforced.
 - "Unchanged, so do nothing" cannot be checked in the aggregate for these fields. The
   Operation checks it against a projection.
 
@@ -1986,10 +1996,10 @@ The assumptions in a first version:
 | Assumption | Forecasts | Fed by |
 |---|---|---|
 | Attrition rate | Departures per unit and step, with backfills open for the time to hire. | The rate. |
-| Promotion timing | Promotions per unit, level and step, with their cost and capacity. | Promotion readiness (A2). |
-| Pay increase | Added pay per unit and step: a flat rate, or movement toward each person's place in band. | Ratings against level (A1). |
+| Promotion timing (not built) | Promotions per unit, level and step, with their cost and capacity. | Promotion readiness (A2). |
+| Pay increase (not built) | Added pay per unit and step: a flat rate, or movement toward each person's place in band. | Ratings against level (A1). |
 | Time to hire | A start date for an open position that has none. | The tenant's figure. |
-| Ramp | A new hire's capacity in their first steps. A parameter of the capacity model. | The capacity model. |
+| Ramp (not built) | A new hire's capacity in their first steps. A parameter of the capacity model. | The capacity model. |
 
 What stays planned: `PositionSet` carries a hiring status and a target start date,
 plan-held until a hiring system is the provider of open positions. `LevelSet` is a
@@ -1997,7 +2007,7 @@ planned promotion for a named person. Its level is shreddable under that person'
 in the plan, because it is the plan's statement about them. A pay figure typed into the plan is a
 `PlanDataSet`, as before.
 
-Forecast promotions and pay increases draw on a pool: a budget line approved for
+Forecast promotions and pay increases, once built, draw on a pool: a budget line approved for
 promotions and increases, matched by cost centre and period like any other.
 
 ### Actual, planned and forecast as built
@@ -2206,6 +2216,9 @@ unsaid. The Hiring dialog that sets both fields from the map follows in
 
 ## Approval and carrying a plan out
 
+> Not built. No approval event, permission or change list exists yet; this section is the
+> design for them.
+
 Approval is the one process this module owns.
 
 - `PlanApproved` names a scenario and pins a point in the plan stream. What was
@@ -2348,12 +2361,12 @@ Known limits, each its own issue:
 | Overrides | Everything a scenario sets, what it replaced, and where that came from. |
 | Cost and budget | Approved, funded, remaining and unfunded, per unit and cost centre. |
 | Capacity | Per model, per unit, with each person's working. |
-| Capability profile | Per unit and per position, under the existing cohort rule. |
+| Capability profile | Per unit and per position, under the existing cohort rule. Not built. |
 | Timeline | One path through the scenario tree, with lanes and moves. Read on demand by `TeamPlanning::Timeline`, not stored. |
 | Headcount walk | Per step and unit: opening, hires, known and expected departures, transfers, closing. Drawn as a lane of the timeline. |
 | Timeline figures | Per step: cost, budget and unfunded, and capacity per model, from the step's own reads. Read on demand by `TeamPlanning::TimelineFigures`, not stored. |
-| Checks | Every warning, with guardrail checks marked. |
-| Change list | The approved changes with their derived status. |
+| Checks | Every warning. Marking guardrail checks is not built; it waits on guardrails. |
+| Change list | The approved changes with their derived status. Not built; it waits on approval. |
 
 Projections must rebuild with every key forgotten. That rebuild is how a deleted plan's
 values leave the read models.
@@ -2363,7 +2376,8 @@ values leave the read models.
 - A plan is private to its members, each an editor or a viewer.
 - Seeing pay is a separate permission. Without it a member sees band midpoints. See
   [The see-pay right as built](#the-see-pay-right-as-built).
-- Approving, and applying changes to the Org Graph, are each their own permission.
+- Approving, and applying changes to the Org Graph, are each to be their own permission,
+  once approval is built.
 - Every read and write is an Operation, so the web and an MCP client pass the same
   checks.
 
