@@ -104,8 +104,11 @@ class OrgGraph::StructureAggregate
     @structure_levels = {}
     @structure_changed_on = {}
     @withdrawals = {}
-    # Each type id's structures, in the order they took it: :top or the declaring unit's id.
+    # Each type id's holdings, oldest first: [write, structure, from], the
+    # structure :top, a declaring unit's id, or nil once none held it.
     @kind_holders = {}
+    @home_kind_ids = {}
+    @kind_writes_seen = 0
     @changes = {}
     @changed_back = {}
     @written = {}
@@ -965,14 +968,12 @@ class OrgGraph::StructureAggregate
     levels = event.data[:levels].map { |level| level.to_h.symbolize_keys }
     if (structure_unit_id = event.data[:structure_unit_id])
       define_declared_structure(structure_unit_id, levels, event.data[:effective_on])
-      if levels.empty?
-        @withdrawals[event.event_id] = { unit_id: structure_unit_id, on: event.data[:effective_on].to_s,
-                                         holders_seen: level_ids(event.data[:previous_levels] || []).to_h { [ it, kind_holders(it).size ] } }
-      end
+      @withdrawals[event.event_id] = { unit_id: structure_unit_id, on: event.data[:effective_on].to_s } if levels.empty?
     else
       define_top_structure(levels, event)
     end
-    level_ids(levels).each { |id| kind_holders(id) << (structure_unit_id || :top) unless kind_holders(id).last == (structure_unit_id || :top) }
+    hold_kinds(structure_unit_id || :top, level_ids(levels), event.data[:effective_on].to_s.presence || "0000-01-01")
+    @withdrawals[event.event_id][:write] = @kind_writes_seen if structure_unit_id && levels.empty?
   end
 
   on OrgGraph::Events::LevelProviderSet do |event|
@@ -1399,18 +1400,30 @@ class OrgGraph::StructureAggregate
     restore_kinds(governed, kinds, effective_on, defined_by_id)
   end
 
-  # History keys a type by its id, so an id another structure took after the
-  # withdrawal would read as that structure's on the days between.
-  def ensure_kinds_unheld_since!(levels, unit, withdrawal_id)
-    seen = @withdrawals.dig(withdrawal_id, :holders_seen) or return
-    levels.each do |level|
-      other = kind_holders(level[:level_id]).drop(seen.fetch(level[:level_id], 0)).find { it != unit.unit_id } or next
-      raise "#{level[:name]} was a type of #{structure_label(other == :top ? nil : other)} after #{unit.name}'s structure was withdrawn, " \
-            "so #{unit.name}'s structure can't come back with it"
+  # A holding that a later write replaced on the same day held for no day, so it goes.
+  def hold_kinds(home, ids, from)
+    @kind_writes_seen += 1
+    ((@home_kind_ids[home] || []) | ids).each do |id|
+      holder = ids.include?(id) ? home : nil
+      holdings = (@kind_holders[id] ||= [])
+      holdings.pop if holdings.last && holdings.last.last == from && holdings.last[1] != holder
+      next if holdings.last&.[](1) == holder
+
+      holdings << [ @kind_writes_seen, holder, from ]
     end
+    @home_kind_ids[home] = ids
   end
 
-  def kind_holders(level_id) = (@kind_holders[level_id] ||= [])
+  # History keys a type by its id, so an id another structure held after the
+  # withdrawal would read as that structure's on the days it held it.
+  def ensure_kinds_unheld_since!(levels, unit, withdrawal_id)
+    written = @withdrawals.dig(withdrawal_id, :write) or return
+    levels.each do |level|
+      other = @kind_holders.fetch(level[:level_id], []).find { |write, home, _| write > written && home && home != unit.unit_id } or next
+      raise "#{level[:name]} was a type of #{structure_label(other[1] == :top ? nil : other[1])} after #{unit.name}'s structure " \
+            "was withdrawn, so #{unit.name}'s structure can't come back with it"
+    end
+  end
 
   # A structure changes on a day no later than today, unless it is the day a
   # withdrawal took that is going back. It changes no earlier than its own
