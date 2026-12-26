@@ -1096,6 +1096,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "keep the blocks beside one whose readings never settle as they are" do
+      chain = (1..40).map { "    v#{it} = v#{it - 1}" }.join("\n")
+      hard = %(task :a do\n#{(0..40).map { "  v#{it} = nil" }.join("\n")}\n  items.each do |i|\n    v0 = v40\n#{chain}\n    v40 = e.message if i\n  end\n  Rails.logger.info(v1)\nend\n)
+      ok = %(\ntask :b do\n  count = rows.size\n  puts count\nend\n)
+      assert_equal 1, offenses_for(hard + ok).size
+    end
+
     should "keep the methods beside one whose readings never settle as they are" do
       chain = (1..40).map { "    v#{it} = v#{it - 1}" }.join("\n")
       hard = %(def run(items, e)\n#{(0..40).map { "  v#{it} = nil" }.join("\n")}\n  items.each do |i|\n    v0 = v40\n#{chain}\n    v40 = e.message if i\n  end\n  Rails.logger.info(v1)\nend\n)

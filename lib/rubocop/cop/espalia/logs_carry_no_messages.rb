@@ -562,7 +562,10 @@ module RuboCop
           list.map { unsettled.include?(method_of(it[:node])) ? it.merge(kind: :text, fields: it[:fields] && :unknown) : it }
         end
 
-        def method_of(node) = node.each_ancestor(:def, :defs).to_a.last || processed_source.ast
+        def method_of(node)
+          node.each_ancestor(:def, :defs).to_a.last ||
+            [ node, *node.each_ancestor ].find { it.parent.nil? || (it.parent.begin_type? && it.parent.parent.nil?) }
+        end
 
         # Each write of the readings given, holding the strongest of what any
         # of them gave it.
