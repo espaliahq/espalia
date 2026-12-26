@@ -183,12 +183,21 @@ class ApplicationController < ActionController::Base
     elsif turbo_frame_request?
       response.set_header("Retry-After", REBUILD_RETRY_AFTER.to_i.to_s)
       render_turbo_frame_recovery(exception.message, status: :service_unavailable)
-    elsif request.get? && request.referer == request.url
+    elsif request.get? && referred_by_itself?
       # Sent back, the page would refuse again and send the browser round in a loop.
       redirect_to root_path, alert: exception.message, status: :see_other
     else
       redirect_back fallback_location: root_path, alert: exception.message, status: :see_other
     end
+  end
+
+  # By path and query alone, so a proxy that changes the scheme
+  # doesn't hide the loop.
+  def referred_by_itself?
+    referer = URI.parse(request.referer.to_s)
+    referer.is_a?(URI::HTTP) && referer.request_uri == request.fullpath
+  rescue URI::InvalidURIError
+    false
   end
 
   # Renders the requested Turbo Frame wrapping a recoverable message + a

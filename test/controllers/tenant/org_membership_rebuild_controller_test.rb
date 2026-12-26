@@ -83,6 +83,27 @@ class Tenant::OrgMembershipRebuildControllerTest < ActionDispatch::IntegrationTe
     assert_nil membership(:ezra, @org[:payments])
   end
 
+  should "tell a unit owner adding a team from the person drawer that the Org Graph is being rebuilt" do
+    sign_in @owner_user
+
+    while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+      post tenant_org_person_memberships_path(@org[:ezra]), params: { unit_id: @org[:payments] }
+      assert_equal REBUILDING, flash[:alert] || flash[:drawer_alert]
+    end
+    assert_nil membership(:ezra, @org[:payments])
+  end
+
+  should "send a page that refers to itself home, though a proxy changed its scheme" do
+    sign_in @owner_user
+    units_view = tenant_org_graph_path(unit: @org[:payments])
+
+    while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+      get units_view, headers: { "Referer" => "https://www.example.com#{units_view}" }
+    end
+    assert_redirected_to root_path
+    assert_equal REBUILDING, flash[:alert]
+  end
+
   should "land a refused unit owner on the rebuild's message, not a refusal or a loop back to the drawer" do
     sign_in @owner_user
     drawer = edit_tenant_org_unit_url(@org[:payments])

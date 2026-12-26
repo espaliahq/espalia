@@ -135,11 +135,5 @@ module Operations::OrgGraph::UnitWrite
 
   def person_handler(cause_id: nil) = ::OrgGraph::CommandHandler.new(actor: context, cause_id: cause_id)
 
-  # Uncached, and clearing what the request cached, so a read the request made during a rebuild doesn't answer here.
-  def structure_read(&)
-    ProjectionVersion.unless_rebuilding(::OrgGraph::Projections::Structure::PROJECTION_NAME) do
-      ActiveRecord::Base.connection.clear_query_cache
-      ActiveRecord::Base.uncached(&)
-    end
-  end
+  def structure_read(&) = ::OrgGraph::Projections::Structure.read(&)
 end

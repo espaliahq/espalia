@@ -311,13 +311,7 @@ module OrgGraph::Authorization
   # A structure rebuild replays `org_units` and its owners, so a unit can read
   # missing, unowned or not yet retired meanwhile. Taken before any read, the
   # guard only tries the lock, so it can't wait on a rebuild while holding the person.
-  # Uncached, and clearing what the request cached, so no read cached before the guard, or during a rebuild, answers here.
-  def structure_read(&)
-    ProjectionVersion.unless_rebuilding(OrgGraph::Projections::Structure::PROJECTION_NAME) do
-      ActiveRecord::Base.connection.clear_query_cache
-      ActiveRecord::Base.uncached(&)
-    end
-  end
+  def structure_read(&) = OrgGraph::Projections::Structure.read(&)
 
   def cannot_place_beneath(parent_id, parent)
     return "Only a tenant admin or an Org Graph editor can place a unit at the root" unless parent_id

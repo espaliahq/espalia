@@ -17,6 +17,19 @@ class OrgGraph::Projections::Structure
   # Stable identifier used as the natural key in `projection_versions.name`.
   PROJECTION_NAME = "org_graph/structure"
 
+  # Reads the structure's tables once no rebuild holds them, refusing with
+  # {ProjectionVersion::Rebuilding} while one does. Nothing the request read
+  # before, or during a rebuild, answers here: its query cache is cleared.
+  #
+  # @yield the reads
+  # @return [Object] what the block returns
+  def self.read(&)
+    ProjectionVersion.unless_rebuilding(PROJECTION_NAME) do
+      ActiveRecord::Base.connection.clear_query_cache
+      ActiveRecord::Base.uncached(&)
+    end
+  end
+
   # Bump when `reset!` or any handler would write different state from the
   # same event payload than before.
   CODE_VERSION = 4
