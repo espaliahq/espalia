@@ -1025,6 +1025,17 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub("warn k", "warn n")).size
     end
 
+    should "keep another attribute of a record clean after a message is written to one by name" do
+      [ %(  publication.update!(status: :failed, error_message: e.message)\n),
+        %(  publication.status = :failed\n  publication.error_message = e.message\n) ].each do |write|
+        source = %(def run(publication, e)\n#{write}  Rails.logger.error("publish failed status=\#{publication.status}")\nend\n)
+        assert_empty offenses_for(source), write
+        %w[publication.error_message publication.to_json publication.attributes publication].each do |read|
+          assert_equal 1, offenses_for(source.sub("publication.status}", "#{read}}")).size, "#{write} #{read}"
+        end
+      end
+    end
+
     should "flag an attribute read back after a setter wrote a message to it" do
       source = %(def run(record, e)\n  record.last_error = e.message\n  Rails.logger.warn(record.last_error)\nend\n)
       assert_equal 1, offenses_for(source).size

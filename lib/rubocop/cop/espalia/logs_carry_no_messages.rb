@@ -112,6 +112,9 @@ module RuboCop
         SPILLS = %i[join to_s inspect].freeze
         # Calls that write each error they are given as its message.
         RENDERS = %i[to_sentence to_json as_json to_formatted_s to_fs].freeze
+        # Reads that answer with a record's whole state, not one attribute.
+        WHOLE_READS = (REVEALING + RENDERS + %i[attributes attributes_before_type_cast serializable_hash to_h to_hash to_s
+                                                 errors changes previous_changes saved_changes changed_attributes]).freeze
         FRESH_READS = (SHAPE + SPILLS + RENDERS + %i[== != key? include? to_s]).freeze
         # Calls whose one hash names the fields they write; any other call may
         # store what it is given anywhere.
@@ -214,6 +217,7 @@ module RuboCop
           return false unless use&.call_type? && use.receiver.equal?(var)
           return UNNAMED_SAFE_READS.include?(use.method_name) && !use.arguments? if any_field?(var, carried)
           return true if SHAPE.include?(use.method_name) || (id_like?(use.method_name) && !use.arguments?)
+          return true if other_attribute?(use, var, carried)
           return !written_names(var, carried).include?(use.first_argument.value.to_sym) if field_read?(use)
           read = picked_field(use)
           return !written_names(var, carried).include?(read.first_argument.value.to_sym) if read
@@ -242,6 +246,17 @@ module RuboCop
           pick = use.parent && BLOCKS.include?(use.parent.type) && use.parent.send_node.equal?(use) ? use.parent : use
           read = pick.parent
           read if read&.call_type? && read.receiver.equal?(pick) && field_read?(read)
+        end
+
+        # An attribute read by name off a local whose writes all named the
+        # attributes they wrote, as `record.status` after
+        # `record.update!(error_message: e.message)`.
+        def other_attribute?(use, var, carried)
+          names = written_names(var, carried)
+          name = use.method_name
+          names.any? && (names - (carried[[ :attribute_names, *variable(var) ]] || [])).empty? && !use.arguments? &&
+            !use.block_node && !names.include?(name) && !WHOLE_READS.include?(name) && !KEEPS.include?(name) &&
+            !name.end_with?("=", "!", "?") && name.match?(/\A[a-z_][a-z0-9_]*\z/)
         end
 
         def id_like?(name) = %i[id uuid].include?(name) || name.end_with?("_id")
@@ -421,6 +436,7 @@ module RuboCop
           key = event[:key]
           carried[slot(event)] = join(carried[slot(event)], event[:kind])
           carried[[ :inner_names, *key ]] = (carried[[ :inner_names, *key ]] || []) | Array(event[:field]) if event[:field]
+          carried[[ :attribute_names, *key ]] = (carried[[ :attribute_names, *key ]] || []) | Array(event[:field]) if event[:attribute]
           fields = [ :fields, *key ]
           added = event[:fields] || :unknown
           carried[fields] = carried.key?(fields) ? merged(carried[fields], added) : added
@@ -662,7 +678,7 @@ module RuboCop
           return if node.parent&.mlhs_type? || node.parent&.op_asgn_type? || node.parent&.or_asgn_type? || node.parent&.and_asgn_type?
 
           carries = kind(node.first_argument, carried_at(node))
-          field_written(node, carries, events) if carries
+          field_written(node, carries, events, attribute: true) if carries && carries != :none
           true
         end
 
@@ -786,13 +802,13 @@ module RuboCop
 
         # A write to a field of a local by `a[:k], b = ...` or `rescue =>
         # a[:k]`, whose value the call itself does not hold.
-        def field_written(target, carries, events)
+        def field_written(target, carries, events, attribute: false)
           key = variable(target.receiver)
           return unless key
 
           field = field_name(target)
           events << { key:, at: target.source_range.begin_pos, kind: carries, node: target, adds: true,
-                      inner: !field.nil? && !hash_followed?(target, key), field: }
+                      inner: !field.nil? && !hash_followed?(target, key), field:, attribute: }
         end
 
         def carried_by(values, carried, key) = values.map { kind(it, carried) }.reduce(carried[key]) { join(_1, _2) }
@@ -921,7 +937,7 @@ module RuboCop
           return unless (mutates?(node) || STORES.include?(node.method_name)) && carries && carries != :none
 
           events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true, inner: true,
-                      field: named_keys(node, carried) || ANY_FIELD }
+                      field: named_keys(node, carried) || ANY_FIELD, attribute: node.method?(:update!) }
         end
 
         # The literal keys of the one hash a call is given whose values may
