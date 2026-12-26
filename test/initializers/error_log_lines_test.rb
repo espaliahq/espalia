@@ -7,6 +7,9 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
 
   SECRET = "fixture-person@example.test"
   FILE_LINE_SECRET = "app/example.rb:1: #{SECRET}"
+  # The parser's message quotes these lines and names the second.
+  UNPARSABLE = "x = %q(#{SECRET}) +\n  def ("
+  UNREADABLE = "# \xFF\xFE\nx = 1 +\n  def ("
   WRITES_AN_ERROR = /\.message\b|enqueue_error/
   WATCHED_GEMS = (Gem.loaded_specs.fetch("rails").dependencies.map(&:name) - [ "bundler" ] + [ "solid_queue" ]).freeze
   HOOKS = {
@@ -104,10 +107,10 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     end
   end
 
-  def syntax_error_lines(as_cause: false, in_template: false)
+  def syntax_error_lines(as_cause: false, in_template: false, parsed: nil, cleaner: Rails.backtrace_cleaner)
     error = begin
       begin
-        raise SyntaxError, FILE_LINE_SECRET
+        parsed ? eval(parsed, binding, "app/example.rb", 1) : raise(SyntaxError, FILE_LINE_SECRET) # rubocop:disable Security/Eval
       rescue SyntaxError
         raise ActionView::Template::Error, fixture_template if in_template
         as_cause ? raise(ArgumentError, "fixture") : raise
@@ -115,9 +118,11 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     rescue SyntaxError, ArgumentError, ActionView::Template::Error => e
       e
     end
-    wrapper = ActionDispatch::ExceptionWrapper.new(Rails.backtrace_cleaner, error)
+    wrapper = ActionDispatch::ExceptionWrapper.new(cleaner, error)
     ActionDispatch::DebugExceptions.new(->(_env) { }).send(:compose_exception_message, wrapper).join("\n")
   end
+
+  def cleaner_silencing(&silencer) = ActiveSupport::BacktraceCleaner.new.tap { it.add_silencer(&silencer) }
 
   # Named after the file in FILE_LINE_SECRET, so the source excerpt is cut at the line the message names.
   def fixture_template
@@ -248,6 +253,65 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     assert_match %r{^test/initializers/error_log_lines_test\.rb:\d+:in }, log
     assert_not_includes log, SECRET
     assert_includes with_log_error_messages(true) { syntax_error_lines(in_template: true) }, "\n#{FILE_LINE_SECRET}"
+  end
+
+  should "name a SyntaxError behind a template error as SyntaxError, with the switch off and on" do
+    assert_includes with_log_error_messages(false) { syntax_error_lines(in_template: true) }, "\nCaused by: SyntaxError\n"
+    assert_includes with_log_error_messages(true) { syntax_error_lines(in_template: true) }, "\nCaused by: SyntaxError: "
+  end
+
+  should "lead a parsed SyntaxError's trace with the file and line the parser named, and no other message text, while the switch is off" do
+    [ {}, { as_cause: true }, { in_template: true } ].each do |placement|
+      log = with_log_error_messages(false) { syntax_error_lines(parsed: UNPARSABLE, **placement) }
+
+      assert_match %r{^app/example\.rb:2$}, log, placement
+      assert_match %r{^test/initializers/error_log_lines_test\.rb:\d+:in }, log, placement
+      assert_not_includes log, SECRET, placement
+      assert_not_includes log, "syntax error", placement
+    end
+  end
+
+  should "keep a parsed SyntaxError's location when the backtrace cleaner silences its path" do
+    cleaner = cleaner_silencing { it.start_with?("app/example.rb") }
+    log = with_log_error_messages(false) { syntax_error_lines(parsed: UNPARSABLE, cleaner:) }
+
+    assert_match %r{^app/example\.rb:2$}, log
+    assert_match %r{error_log_lines_test\.rb:\d+:in }, log
+  end
+
+  should "fall back to a parsed SyntaxError's noisy frames when the cleaner keeps only its location" do
+    cleaner = cleaner_silencing { !it.start_with?("app/example.rb") }
+    log = with_log_error_messages(false) { syntax_error_lines(parsed: UNPARSABLE, cleaner:) }
+
+    assert_match %r{^app/example\.rb:2$}, log
+    assert_match %r{error_log_lines_test\.rb:\d+:in }, log
+  end
+
+  # Rails' own wrapper cannot yet read such a message, so this asks for the location directly.
+  should "find a parsed SyntaxError's location when the source it quotes is not valid UTF-8" do
+    error = begin
+      eval(UNREADABLE, binding, "app/example.rb", 1) # rubocop:disable Security/Eval
+    rescue SyntaxError => e
+      e
+    end
+
+    assert_not error.message.valid_encoding?
+    assert_equal "app/example.rb:3", ActionDispatch::DebugExceptions.new(->(_env) { }).send(:syntax_error_location, error)
+  end
+
+  should "find a parsed SyntaxError's location as UTF-8 when its path is in another encoding" do
+    path = "app/caf\u00e9.rb".encode(Encoding::ISO_8859_1)
+    error = begin
+      eval("x = 1 +\n  def (", binding, path, 1) # rubocop:disable Security/Eval
+    rescue SyntaxError => e
+      e
+    end
+
+    location = ActionDispatch::DebugExceptions.new(->(_env) { }).send(:syntax_error_location, error)
+
+    assert_equal Encoding::UTF_8, location.encoding
+    assert location.valid_encoding?
+    assert_match(/\Aapp\/caf.+\.rb(:2)?\z/, location)
   end
 
   should "keep a SyntaxError's message out of a failed job's trace while the switch is off" do

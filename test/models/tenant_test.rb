@@ -450,6 +450,46 @@ class TenantTest < ActiveSupport::TestCase
       assert_equal Date.new(2026, 11, 16), tenant.today
       assert_equal Time.utc(2026, 11, 16).end_of_day, tenant.end_of_day_then(Date.new(2026, 11, 16))
     end
+
+    should "name the zone it worked in at an instant, before and after a change of zone" do
+      tenant = travel_to(Time.utc(2026, 11, 1)) { create(:tenant, time_zone: "UTC") }
+      travel_to(Time.utc(2026, 11, 20, 3)) { tenant.update!(time_zone: "Asia/Tokyo") }
+
+      assert_equal "UTC", tenant.reload.zone_then(Time.utc(2026, 11, 19, 15, 5))
+      assert_equal "Asia/Tokyo", tenant.zone_then(Time.utc(2026, 11, 20, 3))
+      assert_equal "Asia/Tokyo", tenant.zone_then(Time.utc(2026, 11, 21))
+    end
+
+    should "keep the clock in the zone a change replaced while that zone's day is still open" do
+      tenant = travel_to(Time.utc(2026, 11, 1)) { create(:tenant, time_zone: "Asia/Tokyo") }
+      travel_to(Time.utc(2026, 11, 20, 3)) { tenant.update!(time_zone: "America/Los_Angeles") }
+      at = Time.utc(2026, 11, 20, 3, 5)
+
+      assert_equal Date.new(2026, 11, 20), tenant.reload.day_then(at)
+      assert_equal "Asia/Tokyo", tenant.zone_then(at)
+      assert_equal "America/Los_Angeles", tenant.zone_then(Time.utc(2026, 11, 22))
+    end
+
+    should "find the zone that showed the day when it changed more than once that day" do
+      tenant = travel_to(Time.utc(2026, 11, 1)) { create(:tenant, time_zone: "Pacific/Auckland") }
+      travel_to(Time.utc(2026, 11, 20, 23, 57)) { tenant.update!(time_zone: "Asia/Kolkata") }
+      travel_to(Time.utc(2026, 11, 21, 4, 42)) { tenant.update!(time_zone: "Pacific/Auckland") }
+      travel_to(Time.utc(2026, 11, 21, 8, 4)) { tenant.update!(time_zone: "Etc/GMT+12") }
+      at = Time.utc(2026, 11, 21, 11)
+
+      assert_equal Date.new(2026, 11, 21), tenant.reload.day_then(at)
+      assert_equal "Asia/Kolkata", tenant.zone_then(at)
+    end
+
+    should "fall back to the zone in force when zones more than a day apart leave none showing the day" do
+      tenant = travel_to(Time.utc(2026, 11, 1)) { create(:tenant, time_zone: "Pacific/Kiritimati") }
+      travel_to(Time.utc(2026, 12, 10)) { tenant.update!(time_zone: "Etc/GMT+12") }
+      travel_to(Time.utc(2026, 12, 20)) { tenant.update!(time_zone: "Asia/Tokyo") }
+      at = Time.utc(2026, 12, 10, 10, 5)
+
+      assert_equal Date.new(2026, 12, 10), tenant.reload.day_then(at)
+      assert_equal "Etc/GMT+12", tenant.zone_then(at)
+    end
   end
 
   context "#hris_first_sync?" do
@@ -514,6 +554,38 @@ class TenantTest < ActiveSupport::TestCase
 
       assert_nil @tenant.hris_first_sync_stopped
       assert_equal "waited", @tenant.hris_config.first_sync_stopped
+    end
+  end
+
+  context ".name_admitting" do
+    setup do
+      @tenant = create(:tenant, name: "Acme Robotics")
+      @user = create(:user)
+      ActsAsTenant.with_tenant(@tenant) do
+        create(:tenant_user, tenant: @tenant, user: @user, person: create(:person, tenant: @tenant))
+      end
+    end
+
+    should "give the name to a reader the tenant admits, in one query" do
+      assert_queries_count(1) { assert_equal "Acme Robotics", Tenant.name_admitting(@tenant.id, @user) }
+    end
+
+    should "give no name to a reader the tenant no longer admits" do
+      ActsAsTenant.with_tenant(@tenant) { TenantUser.find_by!(user: @user).destroy! }
+
+      assert_nil Tenant.name_admitting(@tenant.id, @user)
+    end
+
+    should "give no name for one tenant to a reader admitted only by another" do
+      other = create(:tenant)
+      reader = create(:user)
+      ActsAsTenant.with_tenant(other) { create(:tenant_user, tenant: other, user: reader) }
+
+      assert_nil Tenant.name_admitting(@tenant.id, reader)
+    end
+
+    should "give no name once the tenant is gone" do
+      assert_nil Tenant.name_admitting(SecureRandom.uuid, @user)
     end
   end
 end
