@@ -635,15 +635,10 @@ class OrgGraph::CommandHandler
 
   def ensure_leaving_date!(person, left_on)
     raise "A leaving date can't be after today, #{today.iso8601}" if left_on > today
-    if person.start_floor && left_on < person.start_floor
-      raise "They started on #{person.start_floor.iso8601}, the earliest leaving date"
-    end
-    person.refuse_early_leaving!(left_on)
 
     forgotten_through = TenantRetentionSetting.forget_left_on_or_before(ActsAsTenant.current_tenant, OrgGraph::Forgetting.run_on(ActsAsTenant.current_tenant))
-    return unless forgotten_through && left_on <= forgotten_through
-
-    raise "A leaving that early would be forgotten at once; the earliest leaving date is #{(forgotten_through + 1).iso8601}"
+    forgetting = forgotten_through && [ forgotten_through + 1, "A leaving that early would be forgotten at once; the earliest leaving date is #{(forgotten_through + 1).iso8601}" ]
+    person.refuse_early_leaving!(left_on, forgetting)
   end
 
   def today = ActsAsTenant.current_tenant.today

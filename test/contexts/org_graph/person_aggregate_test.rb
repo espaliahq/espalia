@@ -255,14 +255,14 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
 
     should "refuse an employed person leaving before their start date" do
       record(started_on: "2026-11-10")
-      assert_raises(RuntimeError, match: /leave before they start/) do
+      assert_raises(RuntimeError, match: /They started on \d{4}-\d\d-\d\d, the earliest leaving date/) do
         @aggregate.leave(provider: "hibob", effective_on: "2026-11-01")
       end
 
       joined = OrgGraph::PersonAggregate.new
       joined.record(@person_id, **PROVENANCE, employment_status: "pending", started_on: "2026-11-01")
       joined.join(provider: "hibob", effective_on: "2026-11-20")
-      assert_raises(RuntimeError, match: /leave before they start/) do
+      assert_raises(RuntimeError, match: /They started on \d{4}-\d\d-\d\d, the earliest leaving date/) do
         joined.leave(provider: "hibob", effective_on: "2026-11-15")
       end
     end
@@ -279,7 +279,7 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
     should "refuse a corrected leaving date before the start date, unless they never started" do
       record(started_on: "2026-11-10")
       @aggregate.leave(provider: "hibob", effective_on: "2026-11-30")
-      assert_raises(RuntimeError, match: /leave before they start/) do
+      assert_raises(RuntimeError, match: /They started on \d{4}-\d\d-\d\d, the earliest leaving date/) do
         @aggregate.leave(provider: "hibob", effective_on: "2026-11-01")
       end
 
@@ -430,7 +430,7 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
       record
       @aggregate.change_start_date("2026-11-10", provider: "hibob", today: "2026-11-10")
 
-      assert_raises(RuntimeError, match: /leave before they start/) do
+      assert_raises(RuntimeError, match: /They started on \d{4}-\d\d-\d\d, the earliest leaving date/) do
         @aggregate.leave(provider: "hibob", effective_on: "2026-11-01")
       end
     end

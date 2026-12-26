@@ -151,25 +151,15 @@ class OrgGraph::PersonAggregate
 
   # A leaving takes effect the next day, so one dated the day before a return
   # replaces it. A sync's return can fall on its own leaving's day, when that
-  # leaving is the later floor. Checked strictest first, so the date a refusal
-  # names is one the next check accepts.
+  # leaving is the later floor. The refusal names the latest floor that
+  # applies, so the date it names is one the same marking then accepts.
   #
   # @param left_on [Date]
+  # @param floors [Array<Array(Date, String), nil>] the caller's own floors, each a date and the refusal naming it
   # @raise [RuntimeError] naming the earliest leaving date, for one before it
-  def refuse_early_leaving!(left_on)
-    if withdrawn_from && left_on < withdrawn_from
-      raise "They left on #{withdrawn_from.iso8601} before the return this leaving replaced, the earliest leaving date"
-    end
-    return unless returned_on
-
-    if return_followed && return_followed >= returned_on - 1
-      return unless left_on < return_followed
-
-      raise "They left on #{return_followed.iso8601} before returning on #{returned_on.iso8601}, the earliest leaving date"
-    end
-    return unless left_on + 1 < returned_on
-
-    raise "They returned on #{returned_on.iso8601}, so the earliest leaving date is #{(returned_on - 1).iso8601}"
+  def refuse_early_leaving!(left_on, *floors)
+    floor = [ *leaving_floors, *floors ].compact.max_by(&:first)
+    raise floor.last if floor && left_on < floor.first
   end
 
   # Marks a leaving in Espalia. For someone already left it writes the new
@@ -1031,6 +1021,20 @@ class OrgGraph::PersonAggregate
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)
     raise "A person can't leave before they start" if before_start?(left_on)
+  end
+
+  # The start, a withdrawn return's leaving and the latest return, each a date
+  # and the refusal naming it. A leaving the day before a return replaces it,
+  # unless the leaving that return followed is later.
+  def leaving_floors
+    return_floor = if returned_on && return_followed && return_followed >= returned_on - 1
+      [ return_followed, "They left on #{return_followed.iso8601} before returning on #{returned_on.iso8601}, the earliest leaving date" ]
+    elsif returned_on
+      [ returned_on - 1, "They returned on #{returned_on.iso8601}, so the earliest leaving date is #{(returned_on - 1).iso8601}" ]
+    end
+    [ start_floor && [ start_floor, "They started on #{start_floor.iso8601}, the earliest leaving date" ],
+      withdrawn_from && [ withdrawn_from, "They left on #{withdrawn_from.iso8601} before the return this leaving replaced, the earliest leaving date" ],
+      return_floor ]
   end
 
 
