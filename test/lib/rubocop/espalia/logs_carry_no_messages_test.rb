@@ -908,6 +908,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub("j.fail!", "j.fail!(e.message)").sub("result[:id]", "result[:jobs]")).size
     end
 
+    should "flag a log in a block that may run after a later write in the same pass" do
+      source = %(def run(items)\n  items.each do |item|\n    note = nil\n    after_commit { Rails.logger.info("failed: \#{note}") }\n    work(item)\n  rescue => e\n    note = e.message\n  end\nend\n)
+      assert_equal 1, offenses_for(source).size
+      assert_empty offenses_for(source.sub("after_commit {", "item.parts.each {"))
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

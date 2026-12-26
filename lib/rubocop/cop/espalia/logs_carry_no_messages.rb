@@ -353,7 +353,10 @@ module RuboCop
             next [ event, event[:at] ] if event[:at] < from
 
             round = loop_around(event[:node], around)
-            [ event, round.source_range.begin_pos ] if round && !fresh_each_pass?(event, round)
+            next [ event, round.source_range.begin_pos ] if round && !fresh_each_pass?(event, round)
+
+            later = deferred_around(line, event)
+            [ event, later.source_range.begin_pos ] if later
           end
           reached.each_with_index.sort_by { |(_, at), index| [ at, index ] }
                  .each_with_object({}) do |((event, _), _), carried|
@@ -420,6 +423,22 @@ module RuboCop
 
           (HEADED.include?(parent.type) && parent.children.first.equal?(child)) ||
             (parent.ensure_type? && parent.children.last.equal?(child))
+        end
+
+        # A block around the line that may run after a write that follows it,
+        # such as an `after_commit` callback or a lambda.
+        def deferred_around(line, event)
+          line.each_ancestor(*BLOCKS).find do |block|
+            break unless scope_of(block).equal?(scope_of(line))
+
+            deferred?(block.send_node) && event[:at] >= block.source_range.end_pos
+          end
+        end
+
+        def deferred?(call)
+          name = call.method_name
+          %i[lambda proc define_method].include?(name) || name.start_with?("after_", "before_", "on_") ||
+            (name == :new && call.receiver&.const_type? && %i[Thread Proc].include?(call.receiver.short_name))
         end
 
         def loop_around(node, around)
