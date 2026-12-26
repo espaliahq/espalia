@@ -76,6 +76,30 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(%(Rails.logger.log(Logger::WARN, "x \#{e.message}")\n)).size
     end
 
+    should "flag an exception written through format, sprintf or String#%" do
+      [ %(e = nil\nRails.logger.warn("failed: %s" % e)\n),
+        %(e = nil\nRails.logger.warn("failed: %s %s" % [e, id])\n),
+        %(e = nil\nRails.logger.warn("failed: %<m>s" % { m: e })\n),
+        %(e = nil\nRails.logger.warn(format("failed: %s", e))\n),
+        %(e = nil\nRails.logger.warn(sprintf("failed: %s", e))\n),
+        %(e = nil\nRails.logger.warn(Kernel.format("failed: %<m>s", m: e))\n),
+        %(e = nil\nwarn format("failed: %s", e)\n),
+        %(def run(e)\n  line = "failed: %s" % e\n  Rails.logger.warn(line)\nend\n),
+        %(def run(e)\n  last_error = e\n  Rails.logger.warn(format("failed: %s", last_error))\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "accept ErrorReportLog.describe and classes inside a format string" do
+      [ %(e = nil\nRails.logger.warn("failed: %s" % ErrorReportLog.describe(e))\n),
+        %(e = nil\nRails.logger.warn(format("failed: %s tenant=%s", ErrorReportLog.describe(e), tenant.id))\n),
+        %(e = nil\nRails.logger.warn("failed: %s" % [e.class])\n),
+        %(e = nil\nRails.logger.warn(format("failed: %s", e.class.name))\n),
+        %(e = nil\nRails.logger.warn("x %d" % (e ? 1 : 0))\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
     should "flag a message written beside ErrorReportLog.describe" do
       source = %(e = nil\nRails.logger.warn("x \#{ErrorReportLog.describe(e)} \#{e.message}")\n)
       assert_equal 1, offenses_for(source).size
@@ -211,6 +235,325 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
         %(def run(e)\n  failures = []\n  failures << e\n  Rails.logger.warn(failures.map(&:message).join(", "))\nend\n) ].each do |source|
         assert_equal 1, offenses_for(source).size, source
       end
+    end
+
+    should "flag a message a safe write in another arm of a branch leaves in place" do
+      [ %(def run\n  msg = e.message\n  if quiet\n    msg = "x"\n  else\n    warn msg\n  end\nend\n),
+        %(def run\n  msg = e.message\n  quiet ? (msg = "x") : warn(msg)\nend\n),
+        %(def run\n  msg = e.message\n  if a\n    msg = "x"\n  elsif b\n    msg = "y"\n  else\n    warn msg\n  end\nend\n),
+        %(def run\n  msg = e.message\n  begin\n    msg = "x"\n    work\n  rescue StandardError\n    warn msg\n  end\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "accept a safe write in the condition of a branch" do
+      assert_empty offenses_for(%(def run\n  msg = e.message\n  if (msg = "x")\n    warn msg\n  end\nend\n))
+    end
+
+    should "flag a collection of exceptions built as a literal, or read through first and last" do
+      [ %(def run(e)\n  failures = [e]\n  puts failures.join(";")\nend\n),
+        %(def run(e)\n  failures = [e]\n  puts "failed: \#{failures.last}"\nend\n),
+        %(def run(e)\n  failures = []\n  failures << e\n  puts failures.first\nend\n),
+        %(def run(e)\n  failures = [e]\n  last = failures.last\n  Rails.logger.warn("failed: \#{last}")\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag more blocks over a carried collection" do
+      [ %(def run\n  errors = []\n  errors << e.message\n  errors.collect { |l| puts l }\nend\n),
+        %(def run\n  errors = []\n  errors << e.message\n  errors.reverse_each { |l| puts l }\nend\n),
+        %(def run\n  errors = []\n  errors << e.message\n  errors.select { |l| l }.each { |l| puts l }\nend\n),
+        %(def run(e)\n  failures = [e]\n  failures.map(&:message).each { |m| puts m }\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a message assigned through ||= on an instance variable, &&= or a multiple assignment" do
+      [ %(def run\n  @msg ||= e.message\n  Rails.logger.warn(@msg)\nend\n),
+        %(def run\n  msg = "x"\n  msg &&= e.message\n  warn msg\nend\n),
+        %(def run\n  a, b = e.message, 1\n  warn a\nend\n),
+        %(def run\n  a, b = e.message.split(":")\n  warn b\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "accept the safe target of a multiple assignment" do
+      assert_empty offenses_for(%(def run\n  a, b = e.message, 1\n  warn b\nend\n))
+    end
+
+    should "flag a copy made earlier in a loop than the write it copies" do
+      source = %(def run\n  last = nil\n  items.each do |i|\n    copy = last\n    warn copy if copy\n    work(i)\n  rescue RuntimeError => e\n    last = e.message\n  end\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "accept a block parameter that shadows a local carrying a message" do
+      source = %(def run\n  line = e.message\n  store(line)\n  rows.each { |line| puts line }\nend\n)
+      assert_empty offenses_for(source)
+    end
+
+    should "accept a local named like an exception that holds a safe string, and its copies" do
+      [ %(def run(e)\n  error = ErrorReportLog.describe(e)\n  Rails.logger.warn(error)\nend\n),
+        %(def run(e)\n  error = ErrorReportLog.describe(e)\n  failures = []\n  failures << error\n  failures.each { |f| Rails.logger.warn(f) }\nend\n),
+        %(def run\n  err = "timed out"\n  failures = [err]\n  failures.each { |f| puts f }\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "flag a rescued exception a safe write in a branch may leave in place" do
+      source = %(def run\n  work\nrescue StandardError => error\n  error = "x" if quiet\n  Rails.logger.warn(error)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "accept a write later in a block that runs once, or after a reset in the loop" do
+      [ %(task :a do\n  msg = "starting"\n  puts msg\n  msg = e.message\nend\n),
+        %(def run\n  ActsAsTenant.with_tenant(t) do\n    msg = "starting"\n    puts msg\n    msg = e.message\n  end\nend\n),
+        %(def run\n  items.each do |i|\n    status = "pending"\n    puts status\n    work(i)\n  rescue RuntimeError => e\n    status = e.message\n  end\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "flag a write later in a loop that no reset precedes" do
+      source = %(def run\n  status = nil\n  items.each do |i|\n    puts status\n    status = "pending"\n    work(i)\n  rescue RuntimeError => e\n    status = e.message\n  end\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "accept a shape read behind a call that hands elements on" do
+      [ %(def run\n  errors = []\n  errors << e.message\n  puts "\#{errors.compact.size} failed"\nend\n),
+        %(def run\n  errors = []\n  errors << e.message\n  puts errors.select { |l| l }.size\nend\n),
+        %(def run(e)\n  failures = [e]\n  puts failures.uniq.count\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "flag a carried value passed into a call and logged from its result" do
+      source = %(def run\n  errors = []\n  errors << e.message\n  n = tally(errors)\n  puts n\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "accept a safe field read off a hash built with a message" do
+      [ %(def run\n  ctx = { tenant: t.id, error: e.message }\n  Rails.logger.info("tenant=\#{ctx[:tenant]}")\nend\n),
+        %(def run\n  ctx = { "tenant" => t.id, "error" => e.message }\n  Rails.logger.info(ctx.fetch("tenant"))\nend\n),
+        %(def run(e)\n  ctx = { tenant: t.id, error: e }\n  Rails.logger.info(ctx.dig(:tenant))\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "flag a field that carries the message, or the hash written whole" do
+      [ %(def run\n  ctx = { tenant: t.id, error: e.message }\n  Rails.logger.info(ctx[:error])\nend\n),
+        %(def run\n  ctx = { tenant: t.id, error: e.message }\n  Rails.logger.info(ctx)\nend\n),
+        %(def run(e)\n  ctx = { error: e }\n  Rails.logger.info("failed: \#{ctx[:error]}")\nend\n),
+        %(def run(e)\n  ctx = { error: e }\n  puts ctx\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  ctx[:tenant] = e.message\n  Rails.logger.info(ctx[:tenant])\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  ctx.merge!(tenant: e.message)\n  Rails.logger.info(ctx[:tenant])\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  ctx = { tenant: e.message } if verbose\n  Rails.logger.info(ctx[:tenant])\nend\n),
+        %(def run\n  ctx = { **base, error: e.message }\n  Rails.logger.info(ctx[:tenant])\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a block parameter that shadows a local when its collection carries messages" do
+      [ %(def run\n  line = "x"\n  errors = []\n  errors << e.message\n  errors.each { |line| puts line }\nend\n),
+        %(def run(e)\n  e = "x"\n  failures = [StandardError.new]\n  failures << e\n  failures.each { |e| puts e }\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a local named like an exception assigned a string with a carried part, or a string on some branches" do
+      [ %(def run(e)\n  msg = e.message\n  error = "failed: \#{msg}"\n  Rails.logger.warn(error)\nend\n),
+        %(def run(e)\n  msg = e.message\n  error = "failed: " + msg\n  Rails.logger.warn(error)\nend\n),
+        %(def run(e)\n  error = "timed out" if quiet\n  Rails.logger.warn(error)\nend\n),
+        %(def run\n  e = "none"\n  e = last_error if failed\n  Rails.logger.warn(e)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag an exception rescued into a name that held a string" do
+      [ %(def run\n  e = "pending"\n  begin\n    work\n  rescue StandardError => e\n    Rails.logger.warn(e)\n  end\nend\n),
+        %(def run\n  error = ErrorReportLog.describe(x)\n  work\nrescue StandardError => error\n  puts "failed: \#{error}"\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a collection of exceptions walked by a for loop" do
+      source = %(def run(e)\n  failures = [e]\n  for f in failures\n    puts f\n  end\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag a carried field read back, through a nested literal or dig" do
+      [ %(def run\n  msg = e.message\n  ctx = { tenant: t.id, error: msg }\n  Rails.logger.info(ctx[:error])\nend\n),
+        %(def run\n  ctx = { meta: { error: e.message } }\n  Rails.logger.info(ctx[:meta][:error])\nend\n),
+        %(def run\n  ctx = { meta: { error: e.message } }\n  Rails.logger.info(ctx.fetch(:meta).fetch(:error))\nend\n),
+        %(def run\n  ctx = { meta: { error: e.message } }\n  Rails.logger.info(ctx.dig(:meta, :error))\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "accept a field or element read off a local named like an exception that holds no exception" do
+      [ %(def run\n  error = JSON.parse(body)["error"]\n  Rails.logger.warn("code=\#{error['code']}")\nend\n),
+        %(def run\n  error = response.fetch(:error)\n  error.each { |k, _| Rails.logger.info(k) }\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "accept an id logged off a record a message was written to" do
+      [ %(def run\n  run.update(last_error: e.message)\n  Rails.logger.warn("sync failed run=\#{run.id}")\nend\n),
+        %(def run\n  run.update!(last_error: e.message)\n  Rails.logger.warn("sync failed run=\#{run.id}")\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "read a value mapped through a block" do
+      assert_empty offenses_for(%(def run\n  names = items.map { |i| i.name }\n  puts names.size\nend\n))
+      assert_equal 1, offenses_for(%(def run(failures)\n  lines = failures.map { |f| f.message }\n  puts lines\nend\n)).size
+    end
+
+    should "flag a name like an exception read off a collection or field the cop cannot clear" do
+      [ %(def run\n  failures = []\n  items.each { |i| failures << i.error }\n  failures.each { |e| Rails.logger.warn(e) }\nend\n),
+        %(def run\n  ctx = { error: result.error }\n  error = ctx[:error]\n  Rails.logger.warn(error)\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  error = ctx[:missing]\n  Rails.logger.warn(error)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a message written to a literal hash after an earlier write to it" do
+      [ %(def run\n  payload = {}\n  payload[:status] = "failed"\n  payload[:error] = e.message\n  Rails.logger.warn(payload[:error])\nend\n),
+        %(def run\n  payload = {}\n  payload[:status] = "failed"\n  payload[:error] = e.message\n  Rails.logger.warn(payload.to_json)\nend\n),
+        %(def run\n  payload = {}\n  payload.merge!(status: "failed")\n  payload.store(:error, e.message)\n  Rails.logger.warn(payload[:error])\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "accept a safe field after later writes the cop follows" do
+      source = %(def run\n  payload = {}\n  payload[:status] = "failed"\n  payload[:error] = e.message\n  Rails.logger.warn(payload[:status])\nend\n)
+      assert_empty offenses_for(source)
+    end
+
+    should "flag a field of a literal hash changed where the cop cannot follow" do
+      [ %(def run\n  ctx = { tenant: t.id, error: e.message }\n  ctx[:tenant] ||= e.message\n  Rails.logger.info(ctx[:tenant])\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  ctx[:tenant] += e.message\n  Rails.logger.info(ctx[:tenant])\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  ctx.deep_merge!(tenant: e.message)\n  Rails.logger.info(ctx[:tenant])\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  other = ctx\n  other[:tenant] = e.message\n  error = ctx[:tenant]\n  Rails.logger.info(error)\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  fill(ctx)\n  error = ctx[:tenant]\n  Rails.logger.info(error)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a message a splat takes in a multiple assignment" do
+      [ %(def run\n  a, *rest = id, code, e.message\n  warn rest\nend\n),
+        %(def run\n  *rest, last = e.message, code, id\n  warn rest\nend\n),
+        %(def run\n  a, *rest, b = id, e.message, code, more\n  warn rest\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+      assert_empty offenses_for(%(def run\n  a, *rest, b = id, code, e.message\n  warn rest\nend\n))
+    end
+
+    should "flag a message stored into a hash the cop cannot see built" do
+      [ %(def run\n  ctx = build_context\n  ctx[:error] = e.message\n  Rails.logger.info(ctx)\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  other = ctx\n  other[:error] = e.message\n  Rails.logger.info(other)\nend\n),
+        %(def run\n  ctx = build_context\n  ctx.store(:error, e.message)\n  Rails.logger.info(ctx[:error])\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a message written through a field or changed into a local the cop follows" do
+      [ %(def run\n  error = { notes: [] }\n  error[:notes] << e.message\n  Rails.logger.info(error)\nend\n),
+        %(def run\n  ctx = { notes: [] }\n  ctx[:notes] << e.message\n  Rails.logger.info(ctx[:notes])\nend\n),
+        %(def run\n  error = []\n  error.insert(0, e.message)\n  Rails.logger.info(error)\nend\n),
+        %(def run\n  notes = []\n  notes.replace([e.message])\n  Rails.logger.info(notes)\nend\n),
+        %(def run\n  error = "pending"\n  error.replace(result.text)\n  Rails.logger.info(error)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "keep a hash in one method from changing a name in another" do
+      source = %(def a\n  error = { code: 1 }\n  error\nend\n\ndef b(e)\n  error = ErrorReportLog.describe(e)\n  notify(error)\n  Rails.logger.warn(error)\nend\n)
+      assert_empty offenses_for(source)
+    end
+
+    should "count only ErrorReportLog's flag-gated methods as safe" do
+      [ %(def run(e)\n  error = ErrorReportLog.capped(e)\n  Rails.logger.warn(error)\nend\n),
+        %(def run(e)\n  Rails.logger.warn(ErrorReportLog.capped(e))\nend\n),
+        %(def run(e)\n  line = ErrorReportLog.capped(e.message)\n  Rails.logger.warn(line)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+      [ %(def run(e)\n  Rails.logger.warn(ErrorReportLog.capped(ErrorReportLog.describe(e)))\nend\n),
+        %(def run(e)\n  error = ErrorReportLog.message_of(e)\n  Rails.logger.warn(error)\nend\n),
+        %(def run(e)\n  error = ErrorReportLog.location_of(e)\n  Rails.logger.warn(error)\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "keep the name rule to a bare read when a branch or a second use clears nothing" do
+      [ %(def run\n  error = response.fetch(:error) if failed\n  Rails.logger.warn("code=\#{error['code']}")\nend\n),
+        %(def run\n  error = { code: "x" }\n  notify(error)\n  Rails.logger.warn(error[:code])\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "flag a name like an exception holding a string that interpolates a value the cop cannot read" do
+      source = %(def report(failure)\n  error = "Sync failed: \#{failure}"\n  Rails.logger.warn(error)\nend\n)
+      assert_equal 1, offenses_for(source).size
+      assert_empty offenses_for(%(def report(failure)\n  error = "Sync failed: \#{failure.class}"\n  Rails.logger.warn(error)\nend\n))
+    end
+
+    should "flag a field changed through a second name for it" do
+      source = %(def run\n  ctx = { notes: [], error: e.message }\n  notes = ctx[:notes]\n  notes << e.message\n  Rails.logger.info(ctx[:notes])\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "map a splat with too few values as Ruby does" do
+      assert_equal 1, offenses_for(%(def run\n  a, *rest, code, msg = id, e.message\n  warn code\nend\n)).size
+      assert_empty offenses_for(%(def run\n  a, *rest, code, msg = id, e.message\n  warn msg\nend\n))
+    end
+
+    should "accept a write in a for target or an ensure clause that replaces a message" do
+      [ %(def run\n  msg = e.message\n  report(msg)\n  for msg in names\n    puts msg\n  end\nend\n),
+        %(def run\n  begin\n    msg = e.message\n    work\n  ensure\n    msg = "done"\n  end\n  Rails.logger.info(msg)\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
+    should "flag a message held before a for loop that may never set its target" do
+      source = %(def run\n  msg = e.message\n  for msg in names\n  end\n  Rails.logger.info(msg)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag a message written to a field by a multiple assignment or a rescue" do
+      [ %(def run\n  ctx = { tenant: t.id }\n  ctx[:error], status = e.message, :failed\n  Rails.logger.info(ctx)\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  ctx[:error], status = e.message, :failed\n  Rails.logger.info(ctx[:error])\nend\n),
+        %(def run\n  ctx = { tenant: t.id }\n  begin\n    work\n  rescue StandardError => ctx[:error]\n  end\n  Rails.logger.info(ctx)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+      assert_empty offenses_for(%(def run\n  ctx = { tenant: t.id }\n  ctx[:error], status = e.message, :failed\n  Rails.logger.info(status)\nend\n))
+    end
+
+    should "flag a message merged into a hash the cop cannot see built" do
+      source = %(def run\n  ctx = build_context\n  ctx.merge!(error: e.message)\n  Rails.logger.info(ctx)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag an exception nested in a literal" do
+      [ %(def run(e)\n  ctx = { meta: { error: e } }\n  Rails.logger.info(ctx)\nend\n),
+        %(def run(e)\n  rows = [[e, id]]\n  puts rows\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
+    should "flag a compound assignment of a value the cop cannot read to a local it held safe" do
+      source = %(def report(failure)\n  error = "Sync failed: "\n  error += failure.to_s\n  Rails.logger.warn(error)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag a message taken by a nested target in a multiple assignment" do
+      source = %(def run\n  msg = "x"\n  (msg, code), other = [e.message, 1], 2\n  Rails.logger.warn(msg)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "accept a record's id after a compound write to one of its attributes" do
+      source = %(def run(e)\n  @run.last_error ||= e.message\n  Rails.logger.warn("sync failed run=\#{@run.id}")\nend\n)
+      assert_empty offenses_for(source)
+      field = %(def run(e)\n  ctx = {}\n  ctx[:error] ||= e.message\n  Rails.logger.warn(ctx[:error])\nend\n)
+      assert_equal 1, offenses_for(field).size
     end
 
     should "keep a carried value inside the block or task it was set in" do

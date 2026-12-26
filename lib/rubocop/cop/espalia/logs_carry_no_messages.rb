@@ -4,8 +4,8 @@ module RuboCop
   module Cop
     module Espalia
       # Flags a log or console line that writes what a value says rather than
-      # what it is. An exception's message (also written by `"#{e}"`, `e.to_s`
-      # or a bare `e`), a backtrace or `inspect` output can carry a name, an
+      # what it is. An exception's message (also written by `"#{e}"`, `e.to_s`,
+      # `format("%s", e)`, `"%s" % e` or a bare `e`), a backtrace or `inspect` output can carry a name, an
       # email, pay or a peer's raw data. Write the class and ids, and name the
       # error with `ErrorReportLog.describe(e)`: the one route by which a
       # message reaches a log line, written on one line and only while
@@ -18,18 +18,26 @@ module RuboCop
       # Within a method it follows such a value into a line written later.
       #
       # What it follows:
-      # - a local it was assigned to, and a collection it was appended to;
-      # - an element of that collection, in a block over it;
-      # - a write in a branch or a rescue that closes before the line, or
-      #   later in a loop or block around it, as one that may have run;
-      # - a collection of exceptions joined, or mapped through `&:message`;
-      # - a hash, array or object built with the message, as a whole.
+      # - a local it was assigned to, by `=`, `||=`, `&&=`, `+=` or `a, b =`,
+      #   and a collection it was appended or stored to;
+      # - an element of that collection, in a block over it or read through
+      #   `first`, `last` and the other calls that hand elements on;
+      # - a write in a branch or a rescue, or later in a loop around the line,
+      #   as one that may have run; a block that runs once, such as a rake
+      #   `task` or `transaction`, is no loop;
+      # - a collection of exceptions, built or appended to, joined or mapped
+      #   through `&:message`;
+      # - an array or hash built with the message, as a whole, and each field
+      #   of a hash built with literal keys, by its own value.
       #
       # What it doesn't follow:
       # - a value a method call returns (a call given such a value counts as
       #   carrying it);
       # - a value across methods, or through an instance variable set in
       #   another method.
+      #
+      # A local named like an exception counts as one, unless it was last
+      # assigned a string or what `ErrorReportLog` writes.
       #
       # @example bad
       #   Rails.logger.warn("[slack] failed: #{e.class}: #{e.message}")
@@ -56,30 +64,41 @@ module RuboCop
         REVEALING = %i[message full_message detailed_message backtrace inspect].freeze
         # An exception written whole goes through to_s, which returns its message.
         EXCEPTION_NAMES = %i[e ex err error exception].freeze
-        APPENDS = %i[<< push append unshift prepend concat].freeze
+        APPENDS = %i[<< push append unshift prepend concat insert].freeze
+        # Writes to a hash's fields, followed only on a hash built as a literal.
+        STORES = %i[[]= store merge! update].freeze
         # Calls that hand on a collection's elements, so a block over their
         # result still sees what it holds.
         KEEPS = %i[first last take drop sort uniq compact reverse select filter reject flatten to_a lazy].freeze
         # Calls whose block's first parameter is an element of the collection.
-        ITERATES = %i[each each_with_index each_with_object map flat_map filter_map select filter reject find detect
-                      each_slice sort_by min_by max_by sum].freeze
+        ITERATES = %i[each each_with_index each_with_object reverse_each each_entry map collect flat_map filter_map
+                      select filter find_all reject find detect each_slice sort_by min_by max_by sum].freeze
         # What these answer about a value never includes what it says.
         SHAPE = %i[class size length count empty? any? none? nil? present? blank?].freeze
         SCOPES = %i[def defs class module sclass].freeze
         BLOCKS = %i[block numblock itblock].freeze
-        CARRIES = { exception: 1, text: 2 }.freeze
+        CARRIES = { none: 0, exception: 1, text: 2 }.freeze
         # Code that may run without a write inside it, or run it again.
-        BRANCHES = %i[if case case_match when in_pattern rescue resbody and or while until while_post until_post for
-                      block numblock itblock].freeze
-        LOOPS = %i[while until while_post until_post for block numblock itblock].freeze
+        BRANCHES = %i[if case case_match when in_pattern rescue resbody ensure and or while until while_post until_post
+                      for block numblock itblock].freeze
+        # A write in the first part of these runs before any other part.
+        HEADED = %i[if case case_match and or while until].freeze
+        LOOPS = %i[while until while_post until_post for].freeze
+        # Blocks that run once. Any other block may be a loop.
+        ONCE = %i[task namespace with_tenant transaction tap then yield_self synchronize with_lock instance_eval
+                  instance_exec class_eval module_eval].freeze
         # Calls that write each element of a collection by what it says.
         SPILLS = %i[join to_s inspect].freeze
         MAPS = %i[map collect filter_map flat_map].freeze
+        FORMATS = %i[format sprintf].freeze
+        FIELD_READS = %i[[] fetch dig].freeze
+        # What ErrorReportLog writes only when config.x.log_error_messages allows it.
+        SAFE_LOGS = %i[describe message_of text_of location_of].freeze
         ARGUMENTS = %i[arg optarg restarg kwarg kwoptarg kwrestarg blockarg shadowarg].freeze
 
         # @return [void]
         def on_new_investigation
-          @events = @declarations = nil
+          @events = @declarations = @hash_keys = nil
           super
         end
 
@@ -127,105 +146,386 @@ module RuboCop
         def revealing?(node, carried = {})
           return false unless node.is_a?(RuboCop::AST::Node)
           return true if node.call_type? && REVEALING.include?(node.method_name)
-          return true if exception?(node, carried) || text?(node, carried)
+          return true if %i[exception text].include?(held(node, carried))
 
           node.each_descendant(:send, :csend).any? { REVEALING.include?(it.method_name) } ||
-            node.each_descendant(:lvar, :ivar).any? do
-              text?(it, carried) || (exception?(it, carried) && (written_through_to_s?(it) || spilled?(it)))
+            node.each_descendant(:lvar, :ivar).any? { carries_out?(it, carried) }
+        end
+
+        # Whether a variable, read as far as the calls that hand on what it
+        # holds, writes what a value says.
+        def carries_out?(var, carried)
+          value = outermost(var)
+          case held(value, carried)
+          when :text then !shape?(value)
+          when :exception then written_through_to_s?(value) || formatted?(value) || spilled?(value)
+          else false
+          end
+        end
+
+        def outermost(node)
+          loop do
+            parent = node.parent
+            if parent&.call_type? && parent.receiver.equal?(node) && passes_on?(parent)
+              node = parent
+            elsif parent && BLOCKS.include?(parent.type) && parent.send_node.equal?(node) &&
+                  KEEPS.include?(node.method_name)
+              node = parent
+            else
+              return node
             end
+          end
         end
 
-        # An exception by its name, or a local, block parameter or collection
-        # that holds one.
-        def exception?(node, carried = {})
-          (node.lvar_type? && EXCEPTION_NAMES.include?(node.children.first)) || carried[variable(node)] == :exception
+        def passes_on?(call) = KEEPS.include?(call.method_name) || field_read?(call) || through_message?(call)
+
+        # What a variable, a call that hands on its elements, or a field read
+        # off a hash holds: :exception, :text, :none, or nil when unknown. A
+        # local named like an exception counts as one only when read bare, as
+        # an exception has no fields or elements.
+        def held(node, carried, named: true)
+          return unless node.is_a?(RuboCop::AST::Node)
+
+          if (key = variable(node))
+            return carried[key] || (:exception if named && exception_named?(key))
+          end
+
+          node = node.send_node if BLOCKS.include?(node.type)
+          return unless node.call_type? && node.receiver
+
+          fields = carried[[ :fields, *variable(node.receiver) ]] if field_read?(node)
+          return fields[node.first_argument.value] if fields.is_a?(Hash)
+
+          inside = held(node.receiver, carried, named: false)
+          if KEEPS.include?(node.method_name) || field_read?(node) then inside
+          elsif through_message?(node) && %i[exception text].include?(inside) then :text
+          end
         end
 
-        # A local, block parameter or collection holding what a value says,
-        # written as more than its shape.
-        def text?(node, carried)
-          return false unless carried[variable(node)] == :text
+        def exception_named?(key) = key.first == :lvar && EXCEPTION_NAMES.include?(key.last)
 
-          parent = node.parent
-          !(parent&.call_type? && parent.receiver.equal?(node) && SHAPE.include?(parent.method_name))
+        def field_read?(call)
+          return false unless FIELD_READS.include?(call.method_name) && call.first_argument&.type?(:sym, :str)
+
+          call.arguments.size <= (call.method?(:fetch) ? 2 : 1)
         end
 
-        def written_through_to_s?(lvar)
-          parent = lvar.parent
-          return parent.parent&.dstr_type? if parent&.begin_type?
+        # A collection of exceptions mapped through `&:message`.
+        def through_message?(call)
+          return false unless call.block_argument?
 
-          parent&.call_type? && parent.method?(:to_s) && parent.receiver.equal?(lvar)
-        end
-
-        # A collection of exceptions written by their messages: joined, or
-        # mapped through `&:message`.
-        def spilled?(var)
-          call = var.parent
-          return false unless call&.call_type? && call.receiver.equal?(var)
-          return true if SPILLS.include?(call.method_name)
-
-          passed = call.block_argument? && call.last_argument.children.first
+          passed = call.last_argument.children.first
           MAPS.include?(call.method_name) && passed&.sym_type? &&
             (REVEALING.include?(passed.value) || SPILLS.include?(passed.value))
         end
 
+        def shape?(value)
+          parent = value.parent
+          parent&.call_type? && parent.receiver.equal?(value) && SHAPE.include?(parent.method_name)
+        end
+
+        def written_through_to_s?(value)
+          parent = value.parent
+          return parent.parent&.dstr_type? if parent&.begin_type?
+
+          return parent.first_argument.equal?(value) if parent && error_report_log?(parent, :capped)
+
+          parent&.call_type? && parent.method?(:to_s) && parent.receiver.equal?(value)
+        end
+
+        # An exception handed to `format`, `sprintf` or `String#%`, alone or in
+        # the array or hash of values, which a `%s` writes through to_s.
+        def formatted?(var)
+          value = var
+          value = value.parent if value.parent&.pair_type? && value.parent.value.equal?(value)
+          value = value.parent if value.parent&.type?(:array, :hash)
+          call = value.parent
+          return false unless call&.call_type?
+          return call.first_argument.equal?(value) if call.method?(:%)
+
+          FORMATS.include?(call.method_name) && (call.receiver.nil? || kernel?(call.receiver)) &&
+            call.arguments.drop(1).any? { it.equal?(value) }
+        end
+
+        # A collection of exceptions joined, so each is written by its message.
+        def spilled?(value)
+          call = value.parent
+          call&.call_type? && call.receiver.equal?(value) && SPILLS.include?(call.method_name)
+        end
+
         # What each local, block parameter and collection the line can see
-        # may hold when it runs, as { [type, name] => :exception or :text }. A write that always runs before the line replaces what came
-        # earlier; one in a branch, or later in a loop around the line, adds.
+        # may hold when it runs, as { [type, name] => kind }, with the fields
+        # of a hash it was built as under [:fields, type, name]. A write that
+        # always runs before the line replaces what came earlier; one in a
+        # branch adds. A write later in a loop around the line adds as the
+        # loop starts, so a write that always runs between there and the
+        # line still replaces it.
         def carried_at(line)
           from = line.source_range.begin_pos
           around = line.each_ancestor.to_set { it.object_id }
-          events.each_with_object({}) do |event, carried|
+          reached = events.filter_map do |event|
             next unless visible?(event, line)
+            next [ event, event[:at] ] if event[:at] < from
 
-            key = event[:key]
+            round = loop_around(event[:node], around)
+            [ event, round.source_range.begin_pos ] if round
+          end
+          reached.each_with_index.sort_by { |(_, at), index| [ at, index ] }
+                 .each_with_object({}) do |((event, _), _), carried|
             if event[:at] < from && !event[:adds] && always?(event[:node], around)
-              carried[key] = event[:kind]
-            elsif event[:at] < from || looped?(event[:node], around)
-              carried[key] = [ carried[key], event[:kind] ].compact.max_by { CARRIES[it] }
+              replace(carried, event)
+            else
+              add(carried, event)
             end
           end.compact
         end
 
+        def replace(carried, event)
+          carried[event[:key]] = event[:kind]
+          carried[[ :fields, *event[:key] ]] = event[:fields] || :unknown
+        end
+
+        def add(carried, event)
+          key = event[:key]
+          carried[key] = join(carried[key], event[:kind])
+          fields = [ :fields, *key ]
+          added = event[:fields] || :unknown
+          carried[fields] = carried.key?(fields) ? merged(carried[fields], added) : added
+        end
+
+        def merged(one, other)
+          return :unknown unless one.is_a?(Hash) && other.is_a?(Hash)
+
+          (one.keys | other.keys).to_h { [ it, join(one[it], other[it]) ] }
+        end
+
+        # What a value holds when it may hold either: the stronger, except
+        # that safe and unknown make unknown.
+        def join(one, other)
+          both = [ one, other ]
+          strongest = both.compact.max_by { CARRIES[it] }
+          strongest == :none && both.include?(nil) ? nil : strongest
+        end
+
         def always?(node, around)
-          node.each_ancestor.take_while { !around.include?(it.object_id) }.none? { BRANCHES.include?(it.type) }
-        end
-
-        def looped?(node, around)
-          node.each_ancestor(*LOOPS, *SCOPES).any? { LOOPS.include?(it.type) && around.include?(it.object_id) }
-        end
-
-        def events
-          @events ||= [].tap do |events|
-            @events = events
-            processed_source.ast&.each_node { record(it, events) }
+          chain = [ node, *node.each_ancestor.take_while { !around.include?(it.object_id) } ]
+          meet = chain.last.parent
+          chain.push(meet) if meet
+          chain.each_cons(2).all? do |child, parent|
+            !BRANCHES.include?(parent.type) || runs_first?(parent, child, around)
           end
         end
+
+        # Whether code in this part of a branch always runs before what
+        # follows it: the head of an `if` or a loop, an `ensure` clause, or a
+        # `for` target for a line inside the loop, as an empty collection
+        # never sets it.
+        def runs_first?(parent, child, around)
+          return parent.children.first.equal?(child) && around.include?(parent.object_id) if parent.for_type?
+
+          (HEADED.include?(parent.type) && parent.children.first.equal?(child)) ||
+            (parent.ensure_type? && parent.children.last.equal?(child))
+        end
+
+        def loop_around(node, around)
+          node.each_ancestor.find do |ancestor|
+            break if SCOPES.include?(ancestor.type)
+
+            loop?(ancestor) && around.include?(ancestor.object_id)
+          end
+        end
+
+        def loop?(node)
+          LOOPS.include?(node.type) || (BLOCKS.include?(node.type) && !ONCE.include?(node.send_node.method_name))
+        end
+
+        # Every write in the file. A write later in a loop can reach a copy
+        # made earlier in it, so the writes are read again with all of them
+        # in view, until what they carry settles.
+        def events
+          @events ||= begin
+            @events = list = []
+            processed_source.ast&.each_node { record(it, list) }
+            3.times do
+              @events = list
+              again = []
+              processed_source.ast&.each_node { record(it, again) }
+              break if summary(again) == summary(list)
+
+              list = again
+            end
+            list
+          end
+        end
+
+        def summary(list) = list.map { it.except(:node, :inside) }
 
         def record(node, events)
           case node.type
           when :lvasgn, :ivasgn
             value = node.children[1]
-            events << event(node, node.type == :lvasgn ? :lvar : :ivar, kind(value, carried_at(node))) if value
-          when :or_asgn, :op_asgn
+            events << assigned(node, value, carried_at(node)) if value
+          when :masgn
+            spread(node, events)
+          when :or_asgn, :and_asgn, :op_asgn
             target = node.children.first
-            carries = target.lvasgn_type? && kind(node.children.last, carried_at(node))
-            events << event(target, :lvar, carries).merge(adds: true) if carries
+            carries = kind(node.children.last, carried_at(node))
+            if target.type?(:lvasgn, :ivasgn)
+              events << event(target, carries).merge(adds: true)
+            elsif target.call_type? && field_read?(target) && (key = variable(target.receiver))
+              events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true }
+            end
+          when :resbody
+            rescued = node.children[1]
+            events << event(rescued, :exception) if rescued&.type?(:lvasgn, :ivasgn)
+            field_written(rescued, :exception, events) if rescued&.send_type?
+          when :for
+            target = node.children.first
+            events << event(target, held(node.children[1], carried_at(node), named: false)) if target.type?(:lvasgn, :ivasgn)
           when :send, :csend
             appended(node, events)
+          when :lvar, :ivar
+            escaped(node, events)
           when *BLOCKS
             element(node, events)
           end
         end
 
+        def assigned(target, value, carried) = event(target, kind(value, carried), fields(value, carried))
+
+        # `a, b = x, y` gives each target its own value; `a, b = x` gives
+        # each the whole of x.
+        def spread(node, events)
+          targets, value = *node
+          carried = carried_at(node)
+          values = value.children if value.array_type? && value.children.none?(&:splat_type?)
+          slots = targets.children
+          splat = slots.index(&:splat_type?)
+          extra = values && splat ? values.size - slots.size : 0
+          slots.each_with_index do |slot, index|
+            target = slot.splat_type? ? slot.children.first : slot
+            carries = spread_kind(values, value, index, splat, extra, carried)
+            written(target, carries, events)
+          end
+        end
+
+        # A nested `(a, b)` takes a part of its value the cop does not split
+        # further, so each of its targets takes the kind of the whole.
+        def written(target, carries, events)
+          if target&.type?(:lvasgn, :ivasgn)
+            events << event(target, carries)
+          elsif target&.send_type?
+            field_written(target, carries, events)
+          elsif target&.mlhs_type?
+            target.children.each { written(it.splat_type? ? it.children.first : it, carries, events) }
+          end
+        end
+
+        # What one target takes: its own value, or every value a `*rest` takes.
+        def spread_kind(values, value, index, splat, extra, carried)
+          return kind(value, carried) unless values
+          return (values[index, extra + 1] || []).map { kind(it, carried) }.reduce(:none) { join(_1, _2) } if index == splat
+
+          part = values[splat && index > splat ? index + [ extra, -1 ].max : index]
+          part && kind(part, carried)
+        end
+
         def appended(node, events)
-          key = variable(node.receiver)
-          return unless key && APPENDS.include?(node.method_name)
+          return if node.parent&.mlhs_type? || (node.parent&.resbody_type? && node.parent.children[1].equal?(node))
+
+          root = node.receiver
+          root = root.receiver while root&.call_type? && field_read?(root)
+          key = variable(root)
+          name = node.method_name
+          return unless key && (APPENDS.include?(name) || STORES.include?(name) || mutates?(node))
 
           carried = carried_at(node)
-          carries = node.arguments.filter_map { kind(it, carried) }.push(carried[key]).compact.max_by { CARRIES[it] }
-          events << { key:, at: node.source_range.begin_pos, kind: carries, node: } if carries
+          return through_field(node, key, carried, events) unless root.equal?(node.receiver)
+
+          fields = carried[[ :fields, *key ]]
+          keyed = node.method?(:[]=) || node.method?(:store)
+          store = STORES.include?(node.method_name) && (keyed || node.method?(:merge!) || fields.is_a?(Hash))
+          return changed(node, key, carried, events) unless APPENDS.include?(node.method_name) || store
+
+          carries = carried_by(keyed ? node.arguments.drop(1) : node.arguments, carried, key)
+          return unless carries || carried.key?(key) || store
+
+          event = { key:, at: node.source_range.begin_pos, kind: carries, node: }
+          event[:fields] = fields.is_a?(Hash) ? stored(node, carried, fields) : :unknown if store
+          events << event
         end
+
+        # A write to a field of a local by `a[:k], b = ...` or `rescue =>
+        # a[:k]`, whose value the call itself does not hold.
+        def field_written(target, carries, events)
+          key = variable(target.receiver)
+          events << { key:, at: target.source_range.begin_pos, kind: carries, node: target, adds: true } if key
+        end
+
+        def carried_by(values, carried, key) = values.map { kind(it, carried) }.reduce(carried[key]) { join(_1, _2) }
+
+        def mutates?(call) = call.method_name.end_with?("!") || call.method?(:replace)
+
+        # A write into a field of a local, such as `ctx[:notes] << x`.
+        def through_field(node, key, carried, events)
+          events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
+                      adds: true }
+        end
+
+        # A call that changes in place a local the cop follows, such as
+        # `deep_merge!` or `replace`. A local it does not follow, such as a
+        # record, stays as it was.
+        def changed(node, key, carried, events)
+          return unless mutates?(node) && (carried.key?(key) || hash_keys.include?(scoped(node, key)))
+
+          events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
+                      adds: true }
+        end
+
+        # A literal hash's fields after a write to them.
+        def stored(node, carried, current)
+          if node.method?(:merge!) || node.method?(:update)
+            added = node.arguments.one? && fields(node.first_argument, carried)
+            return added ? current.merge(added) : :unknown
+          end
+
+          field = node.first_argument
+          return :unknown unless node.arguments.size == 2 && field.type?(:sym, :str)
+
+          current.merge(field.value => kind(node.last_argument, carried))
+        end
+
+        # A literal hash used any way but a field read or a write the cop
+        # follows may change where it cannot see, through `||=` on a field, a
+        # mutating call, or a second name, so its fields are no longer known.
+        def escaped(var, events)
+          key = variable(var)
+          return unless hash_keys.include?(scoped(var, key))
+
+          use = var.parent
+          if use&.call_type? && use.receiver.equal?(var)
+            return if STORES.include?(use.method_name) || SHAPE.include?(use.method_name)
+            return if field_read?(use) && read_in_place?(use)
+          end
+          events << { key:, at: var.source_range.begin_pos, kind: nil, node: var, adds: true }
+        end
+
+        # A field read whose value is only written, or read further, so no
+        # second name for it can change it.
+        def read_in_place?(read)
+          use = read.parent
+          return true if use.nil? || use.dstr_type? || (use.begin_type? && use.parent&.dstr_type?)
+          return true if use.call_type? && (use.receiver.equal?(read) || log_call?(use) || console_call?(use))
+
+          false
+        end
+
+        def hash_keys
+          (@hash_keys ||= {})[[ @events.object_id, @events.size ]] ||=
+            @events.filter_map { scoped(it[:node], it[:key]) if it[:fields].is_a?(Hash) }.to_set
+        end
+
+        def scoped(node, key) = [ scope_of(node)&.object_id, key ]
 
         # A block over a collection that holds a message carries it into its
         # first parameter, inside that block only.
@@ -233,34 +533,92 @@ module RuboCop
           call = block.send_node
           return unless ITERATES.include?(call.method_name)
 
-          root = call.receiver
-          root = root.receiver while root&.call_type? && KEEPS.include?(root.method_name)
-          carries = carried_at(block)[variable(root)]
-          name = { numblock: :_1, itblock: :it }.fetch(block.type) { block.argument_list.first&.name }
+          carries = held(call.receiver, carried_at(block), named: false)
+          name = params(block).first
           return unless carries && name
 
           events << { key: [ :lvar, name ], at: block.source_range.begin_pos, kind: carries, node: block, inside: block }
         end
 
         def kind(value, carried)
-          if exception?(value, carried) then :exception
-          elsif revealing?(value, carried) then :text
+          if error_report_log?(value, :capped)
+            given = value.first_argument && kind(value.first_argument, carried)
+            return given == :exception ? :text : given
           end
+
+          holds = held(value, carried)
+          return holds if %i[exception text].include?(holds)
+          return :text if revealing?(value, carried)
+          return :exception if values_of(value).any? { kind(it, carried) == :exception }
+
+          return :none if value.call_type? && SHAPE.include?(value.method_name)
+
+          :none if holds == :none || safe?(value, carried) || literal_of_safe_values?(value, carried)
         end
 
-        def event(node, type, kind)
-          { key: [ type, node.children.first ], at: node.source_range.begin_pos, kind:, node: }
+        def literal_of_safe_values?(value, carried)
+          return false unless value.array_type? || (value.hash_type? && value.children.all?(&:pair_type?))
+
+          values_of(value).all? { kind(it, carried) == :none }
+        end
+
+        def values_of(value)
+          return value.children if value.array_type?
+          return value.pairs.map(&:value) if value.hash_type?
+
+          []
+        end
+
+        # A string with nothing revealing in it, or what ErrorReportLog writes
+        # under the logging flag.
+        def safe?(value, carried = {})
+          value.type?(:str, :sym) || SAFE_LOGS.any? { error_report_log?(value, it) } ||
+            (value.dstr_type? && value.children.all? { it.str_type? || safe_part?(it, carried) })
+        end
+
+        def safe_part?(part, carried)
+          part.begin_type? && part.children.all? { kind(it, carried) == :none }
+        end
+
+        def error_report_log?(call, name)
+          call.send_type? && call.method?(name) && call.receiver&.const_type? && call.receiver.short_name == :ErrorReportLog
+        end
+
+        # What each field of a hash built with literal keys holds.
+        def fields(value, carried)
+          return unless value.hash_type? && value.children.all? { it.pair_type? && it.key.type?(:sym, :str) }
+
+          value.pairs.to_h { [ it.key.value, kind(it.value, carried) ] }
+        end
+
+        def event(node, kind, fields = nil)
+          type = node.type == :lvasgn ? :lvar : :ivar
+          { key: [ type, node.children.first ], at: node.source_range.begin_pos, kind:, fields:, node: }
         end
 
         # Whether the line can see the variable the write wrote: in the same
-        # local scope, and inside the block the variable was declared in, as
-        # a write in a nested block reaches a variable declared outside it.
+        # local scope, not hidden by a block parameter of the same name, and
+        # inside the block the variable was declared in, as a write in a
+        # nested block reaches a variable declared outside it.
         def visible?(event, line)
           return false unless scope_of(event[:node]).equal?(scope_of(line))
+          return false if shadowed?(event, line)
 
           home = event[:inside] || declared_in(event)
           home.nil? || line.each_ancestor(*BLOCKS).any? { it.equal?(home) }
         end
+
+        def shadowed?(event, line)
+          type, name = event[:key]
+          return false unless type == :lvar
+
+          written = event[:node].each_ancestor(*BLOCKS).to_a.push(event[:node])
+          line.each_ancestor(*BLOCKS).any? do |block|
+            params(block).include?(name) && written.none? { it.equal?(block) }
+          end
+        end
+
+        def params(block) = { numblock: %i[_1], itblock: %i[it] }.fetch(block.type) { block.argument_list.map(&:name) }
 
         # The innermost block holding the variable's first declaration the
         # write can see, or nil for the method or file itself.
