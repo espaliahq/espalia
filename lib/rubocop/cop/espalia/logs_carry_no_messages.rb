@@ -717,8 +717,10 @@ module RuboCop
         # field of a literal hash becomes unknown.
         def through_field(node, key, carried, events, root)
           event = { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:, adds: true }
-          if (node.method?(:[]=) || node.method?(:store)) && node.first_argument&.type?(:sym, :str) &&
-             (field = written_field(node, root))
+          keyed = (node.method?(:[]=) || node.method?(:store)) && node.first_argument&.type?(:sym, :str)
+          if (keyed || merged_keys(node)) && (top = root_field(node.receiver, root))
+            event.merge!(inner: true, kind: carried_by(keyed ? node.arguments.drop(1) : node.arguments, carried, nil), field: top)
+          elsif keyed && (field = written_field(node, root))
             event.merge!(inner: true, kind: carried_by(node.arguments.drop(1), carried, nil), field:)
           elsif (merged = merged_keys(node)) && element_itself?(node.receiver)
             event.merge!(inner: true, field: merged)
@@ -732,6 +734,27 @@ module RuboCop
 
           hash = call.first_argument
           hash.pairs.map { it.key.value.to_sym } if hash.hash_type? && hash.children.all? { it.pair_type? && it.key.type?(:sym, :str) }
+        end
+
+        # The field of the local a value was read off, through the elements
+        # of a collection in that field: `:list` for `c` in
+        # `ctx[:list].each { |c| ... }` or for `ctx[:list].first`.
+        def root_field(node, root)
+          seen = Set.new
+          while node && seen.add?(node.object_id)
+            node = node.send_node if BLOCKS.include?(node.type)
+            if node.lvar_type?
+              return if variable(node) == variable(root)
+
+              node = element_source(node)
+            elsif node.call_type? && field_read?(node) && variable(node.receiver) == variable(root)
+              return node.first_argument.value.to_sym
+            elsif node.call_type?
+              node = node.receiver
+            else
+              return
+            end
+          end
         end
 
         # A block parameter over a collection, or one element picked out of it.

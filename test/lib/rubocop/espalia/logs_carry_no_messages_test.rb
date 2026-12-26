@@ -942,6 +942,15 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "mark the field a collection sits in when its elements are written" do
+      [ %(def run(ctx, e)\n  ctx[:list].each { |c| c.merge!(error: e.message) }\n  Rails.logger.info(ctx[:list].to_json)\nend\n),
+        %(def run(ctx, e)\n  ctx[:list].first.merge!(error: e.message)\n  Rails.logger.info(ctx[:list].to_json)\nend\n),
+        %(def run(ctx, e)\n  ctx[:list].each { |c| c[:error] = e.message }\n  Rails.logger.info(ctx[:list].to_json)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+        assert_empty offenses_for(source.sub("ctx[:list].to_json", "ctx[:tenant_id]")), source
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
