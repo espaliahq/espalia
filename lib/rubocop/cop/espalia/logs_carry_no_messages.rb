@@ -186,8 +186,20 @@ module RuboCop
           return false unless use&.call_type? && use.receiver.equal?(var)
           return true if SHAPE.include?(use.method_name) || (id_like?(use.method_name) && !use.arguments?)
           return !written_names(var, carried).include?(use.first_argument.value.to_sym) if field_read?(use)
+          read = picked_field(use)
+          return !written_names(var, carried).include?(read.first_argument.value.to_sym) if read
 
           ids_of?(use)
+        end
+
+        # A field read off one element picked out of a collection, as
+        # `rows.first[:id]`, which reads what each element holds there.
+        def picked_field(use)
+          return unless one_element?(use) || element_read?(use)
+
+          pick = use.parent && BLOCKS.include?(use.parent.type) && use.parent.send_node.equal?(use) ? use.parent : use
+          read = pick.parent
+          read if read&.call_type? && read.receiver.equal?(pick) && field_read?(read)
         end
 
         def id_like?(name) = %i[id uuid].include?(name) || name.end_with?("_id")
@@ -342,7 +354,7 @@ module RuboCop
         def add(carried, event)
           key = event[:key]
           carried[slot(event)] = join(carried[slot(event)], event[:kind])
-          carried[[ :inner_names, *key ]] = (carried[[ :inner_names, *key ]] || []) | [ event[:field] ] if event[:field]
+          carried[[ :inner_names, *key ]] = (carried[[ :inner_names, *key ]] || []) | Array(event[:field]) if event[:field]
           fields = [ :fields, *key ]
           added = event[:fields] || :unknown
           carried[fields] = carried.key?(fields) ? merged(carried[fields], added) : added
@@ -555,6 +567,8 @@ module RuboCop
           if keyed && node.first_argument&.type?(:sym, :str) && !fields.is_a?(Hash) && !hash_followed?(node, key)
             event.merge!(adds: true, inner: true, kind: carried_by(node.arguments.drop(1), carried, nil),
                          field: field_name(node))
+          elsif (merged = merged_keys(node)) && !fields.is_a?(Hash) && !hash_followed?(node, key)
+            event.merge!(adds: true, inner: true, kind: carried_by(node.arguments, carried, nil), field: merged)
           end
           events << event
         end
@@ -651,8 +665,24 @@ module RuboCop
           if (node.method?(:[]=) || node.method?(:store)) && node.first_argument&.type?(:sym, :str) &&
              (field = written_field(node, root))
             event.merge!(inner: true, kind: carried_by(node.arguments.drop(1), carried, nil), field:)
+          elsif (merged = merged_keys(node)) && element_itself?(node.receiver)
+            event.merge!(inner: true, field: merged)
           end
           events << event
+        end
+
+        # The keys a merge writes, from one literal hash with literal keys.
+        def merged_keys(call)
+          return unless %i[merge! deep_merge! reverse_merge! update].include?(call.method_name) && call.arguments.one?
+
+          hash = call.first_argument
+          hash.pairs.map { it.key.value.to_sym } if hash.hash_type? && hash.children.all? { it.pair_type? && it.key.type?(:sym, :str) }
+        end
+
+        # A block parameter over a collection, or one element picked out of it.
+        def element_itself?(node)
+          node = node.send_node if BLOCKS.include?(node.type)
+          node.lvar_type? || (node.call_type? && (one_element?(node) || element_read?(node)))
         end
 
         # The field of the local a write lands in: the key it names when it

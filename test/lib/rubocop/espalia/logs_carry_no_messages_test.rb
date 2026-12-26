@@ -853,6 +853,20 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "keep other fields known after a message is merged into each element" do
+      source = %(def run(contexts, e)\n  contexts.each { |c| c.merge!(error: e.message) }\n  Rails.logger.info("first=\#{contexts.first[:id]}")\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("first[:id]", "first[:error]")).size
+      assert_equal 1, offenses_for(source.sub(/"first=.*"/, "contexts.to_json")).size
+      assert_equal 1, offenses_for(source.sub("c.merge!(error: e.message)", "c.merge!(extra.merge(error: e.message))")).size
+    end
+
+    should "keep other fields known after a message is merged into a hash handed in" do
+      source = %(def run(ctx, e)\n  ctx.merge!(error: e.message)\n  Rails.logger.info("id=\#{ctx[:id]}")\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("ctx[:id]", "ctx[:error]")).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
