@@ -117,7 +117,7 @@ module RuboCop
                                                  errors changes previous_changes saved_changes changed_attributes
                                                  reload dup clone itself presence to_yaml to_xml pretty_inspect
                                                  changes_to_save attributes_in_database values deconstruct
-                                                 deconstruct_keys]).freeze
+                                                 deconstruct_keys to_query to_param]).freeze
         FRESH_READS = (SHAPE + SPILLS + RENDERS + %i[== != key? include? to_s]).freeze
         # Calls whose one hash names the fields they write; any other call may
         # store what it is given anywhere.
@@ -258,8 +258,8 @@ module RuboCop
           names = written_names(var, carried)
           name = use.method_name
           names.any? && (names - (carried[[ :attribute_names, *variable(var) ]] || [])).empty? && !use.arguments? &&
-            !use.block_node && !(use.parent&.call_type? && use.parent.receiver.equal?(use)) &&
-            names.none? { name.to_s.include?(it.to_s) } && !WHOLE_READS.include?(name) && !KEEPS.include?(name) &&
+            !use.block_node && names.none? { name.to_s.include?(it.to_s) || it.to_s.include?(name.to_s) } &&
+            !WHOLE_READS.include?(name) && !Hash.method_defined?(name) && !Struct.method_defined?(name) &&
             !name.end_with?("=", "!", "?") && name.match?(/\A[a-z_][a-z0-9_]*\z/)
         end
 
