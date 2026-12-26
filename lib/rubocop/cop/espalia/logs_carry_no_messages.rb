@@ -114,7 +114,8 @@ module RuboCop
         RENDERS = %i[to_sentence to_json as_json to_formatted_s to_fs].freeze
         # Reads that answer with a record's whole state, not one attribute.
         WHOLE_READS = (REVEALING + RENDERS + %i[attributes attributes_before_type_cast serializable_hash to_h to_hash to_s
-                                                 errors changes previous_changes saved_changes changed_attributes]).freeze
+                                                 errors changes previous_changes saved_changes changed_attributes
+                                                 reload dup clone itself presence to_yaml to_xml]).freeze
         FRESH_READS = (SHAPE + SPILLS + RENDERS + %i[== != key? include? to_s]).freeze
         # Calls whose one hash names the fields they write; any other call may
         # store what it is given anywhere.
@@ -255,7 +256,8 @@ module RuboCop
           names = written_names(var, carried)
           name = use.method_name
           names.any? && (names - (carried[[ :attribute_names, *variable(var) ]] || [])).empty? && !use.arguments? &&
-            !use.block_node && !names.include?(name) && !WHOLE_READS.include?(name) && !KEEPS.include?(name) &&
+            !use.block_node && !(use.parent&.call_type? && use.parent.receiver.equal?(use)) &&
+            names.none? { name.to_s.include?(it.to_s) } && !WHOLE_READS.include?(name) && !KEEPS.include?(name) &&
             !name.end_with?("=", "!", "?") && name.match?(/\A[a-z_][a-z0-9_]*\z/)
         end
 

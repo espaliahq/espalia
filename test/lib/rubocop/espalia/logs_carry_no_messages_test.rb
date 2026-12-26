@@ -1030,7 +1030,8 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
         %(  publication.status = :failed\n  publication.error_message = e.message\n) ].each do |write|
         source = %(def run(publication, e)\n#{write}  Rails.logger.error("publish failed status=\#{publication.status}")\nend\n)
         assert_empty offenses_for(source), write
-        %w[publication.error_message publication.to_json publication.attributes publication].each do |read|
+        %w[publication.error_message publication.to_json publication.attributes publication publication.reload.error_message
+           publication.dup publication.error_message_in_database publication.saved_change_to_error_message].each do |read|
           assert_equal 1, offenses_for(source.sub("publication.status}", "#{read}}")).size, "#{write} #{read}"
         end
       end
