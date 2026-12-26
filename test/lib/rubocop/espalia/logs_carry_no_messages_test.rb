@@ -999,6 +999,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(source.sub("warn(record.last_error)", "warn(record.id)"))
     end
 
+    should "flag a hash handed in once a call has changed it in place with a message" do
+      %w[deep_merge! update reverse_merge!].each do |call|
+        source = %(def run(ctx, e)\n  ctx.#{call}(error: e.message)\n  Rails.logger.info(ctx.to_json)\nend\n)
+        assert_equal 1, offenses_for(source).size, call
+        assert_empty offenses_for(source.sub("ctx.to_json", "ctx[:tenant_id]")), call
+      end
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

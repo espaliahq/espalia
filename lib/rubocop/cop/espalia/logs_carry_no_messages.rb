@@ -823,10 +823,23 @@ module RuboCop
         # `deep_merge!` or `replace`. A local it does not follow, such as a
         # record, stays as it was.
         def changed(node, key, carried, events)
-          return unless mutates?(node) && followed?(node, key, carried)
+          return merged_into(node, key, carried, events) unless followed?(node, key, carried)
+          return unless mutates?(node)
 
           events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
                       adds: true }
+        end
+
+        # A merge into a local the cop does not follow, such as a hash handed
+        # in: once a message goes in, the cop cannot tell what the local
+        # holds, apart from the fields a literal hash names.
+        def merged_into(node, key, carried, events)
+          carries = carried_by(node.arguments, carried, nil)
+          return unless (mutates?(node) || STORES.include?(node.method_name)) && carries && carries != :none
+
+          event = { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true }
+          event.merge!(inner: true, field: merged_keys(node)) if merged_keys(node) && !hash_followed?(node, key)
+          events << event
         end
 
         # A literal hash's fields after a write to them.
