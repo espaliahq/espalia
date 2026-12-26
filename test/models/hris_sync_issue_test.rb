@@ -464,6 +464,40 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_equal [ event ], enqueued
     end
 
+    context "with the job still waiting" do
+      setup do
+        Noticed::EventJob.stub(:perform_later, ->(*) { raise "queue unreachable" }) do
+          Rails.error.stub(:report, ->(*, **) { }) { HrisSyncIssue.check_one_admin }
+        end
+        @waiting = sole_admin_events.sole
+      end
+
+      should "drop it when a second admin clears the row, so the old admin gets no Slack" do
+        @member.update!(role: :admin)
+        enqueued = []
+        Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) { HrisSyncIssue.check_one_admin }
+
+        assert_empty enqueued
+        assert_not HrisSyncIssue.exists?(kind: "one_admin")
+        assert Noticed::Event.exists?(@waiting.id), "the notice stays in the inbox it reached"
+        assert_not @waiting.notifications.sole.still_sole_admin?
+      end
+
+      should "drop it when the row moves to another admin, who gets a notice of their own" do
+        @member.update!(role: :admin)
+        @admin.update!(role: :member)
+        enqueued = []
+        Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) { HrisSyncIssue.check_one_admin }
+
+        moved = sole_admin_events.where.not(id: @waiting.id).sole
+        assert_equal [ moved ], enqueued
+        assert_equal [ @member.user ], moved.notifications.map(&:recipient)
+        assert_not @waiting.notifications.sole.still_sole_admin?
+        assert moved.notifications.sole.still_sole_admin?
+        assert_nil HrisSyncIssue.find_by!(kind: "one_admin").notice_event_id
+      end
+    end
+
     should "keep the job waiting when the queue refuses it without raising" do
       reported = []
       Noticed::EventJob.queue_adapter.stub(:enqueue, ->(*) { raise ActiveJob::EnqueueError, "queue refused" }) do
@@ -584,8 +618,99 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       end
 
       assert_equal [ event ], enqueued
-      assert_equal 1, Noticed::Event.where(type: "HrisLeavingsHeldNotifier").count
+      assert_equal [ event ], Noticed::Event.where(type: "HrisLeavingsHeldNotifier").to_a, "a job the queue already holds still finds its event"
       assert_nil HrisSyncIssue.leavings_held.notice_event_id
+    end
+
+    context "handed over late" do
+      setup do
+        @kept = create(:tenant_user, tenant: @tenant, role: :admin)
+        @removed = create(:tenant_user, tenant: @tenant, role: :admin)
+        Noticed::EventJob.stub(:perform_later, ->(*) { raise "queue unreachable" }) do
+          Rails.error.stub(:report, ->(*, **) { }) { record_held(missing: 7) }
+        end
+        @first = Noticed::Event.find_by!(type: "HrisLeavingsHeldNotifier")
+        @removed.update!(role: :member)
+        @added = create(:tenant_user, tenant: @tenant, role: :admin)
+      end
+
+      should "send the hold as it stands to its admins as they are, so the inbox and Slack agree and no removed admin hears more" do
+        enqueued = []
+        Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) do
+          travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second) { record_held(missing: 9) }
+        end
+
+        late = enqueued.sole
+        assert_equal @first.id, late.id
+        assert_equal 9, late.reload.params[:counts]["missing"]
+        assert_equal 2, late.notifications_count
+        assert_equal [ @kept.user, @added.user ].sort_by(&:id), late.notifications.map(&:recipient).sort_by(&:id)
+        assert_empty @removed.user.notifications.joins(:event).where(noticed_events: { type: "HrisLeavingsHeldNotifier" })
+
+        sentence = HrisSyncIssue.leavings_held.held_counts_sentence
+        late.notifications.each do |notification|
+          assert_includes notification.inbox_body, sentence
+          assert_includes notification.slack_body, sentence
+          assert notification.still_held? && notification.still_admin?
+        end
+        assert_nil HrisSyncIssue.leavings_held.notice_event_id
+      end
+
+      should "keep a read entry read when the counts change, so its reader gets no Slack for it" do
+        read = @first.notifications.find_by!(recipient: @kept.user)
+        read.mark_as_read!
+        read_at = read.reload.read_at
+
+        Noticed::EventJob.stub(:perform_later, ->(*) { raise "queue unreachable" }) do
+          Rails.error.stub(:report, ->(*, **) { }) do
+            travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second) { record_held(missing: 9) }
+            travel(2 * (HrisSyncIssue::HAND_OVER_GRACE + 1.second)) { record_held(missing: 11) }
+          end
+        end
+
+        kept = @first.reload.notifications.find_by!(recipient: @kept.user)
+        assert_equal read.id, kept.id
+        assert_equal read_at, kept.read_at, "later sightings while the queue is down never bring it back unread"
+        assert_includes kept.inbox_body, HrisSyncIssue.leavings_held.held_counts_sentence, "its text follows the hold"
+        assert_not kept.escalate_external?(:slack)
+        assert_nil @first.notifications.find_by!(recipient: @added.user).read_at
+      end
+
+      should "build no second notice when the queue took the job while a later sighting waited for the lock" do
+        stale = HrisSyncIssue.leavings_held
+        HrisSyncIssue.where(id: stale.id).update_all(notice_event_id: nil)
+        enqueued = []
+        Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) do
+          travel(HrisSyncIssue::HAND_OVER_GRACE + 1.second) { HrisSyncIssue.send(:send_notice, stale) }
+        end
+
+        assert_equal stale.notice_event_id, @first.id, "the sighting read the row before the hand-over cleared it"
+        assert_empty enqueued
+        assert_equal [ @first ], Noticed::Event.where(type: "HrisLeavingsHeldNotifier").to_a
+      end
+
+      should "drop the waiting job when the hold clears, so no Slack goes out for a hold that is gone" do
+        enqueued = []
+        Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) { HrisSyncIssue.clear_leavings_held }
+
+        assert_empty enqueued
+        assert_not HrisSyncIssue.exists?(kind: "leavings_held")
+        assert Noticed::Event.exists?(@first.id), "the notice stays in the inbox it reached"
+        @first.notifications.each { assert_not it.still_held? }
+      end
+
+      should "queue nothing when the clear rolls back" do
+        enqueued = []
+        Noticed::EventJob.stub(:perform_later, ->(queued) { enqueued << queued }) do
+          HrisSyncIssue.transaction do
+            HrisSyncIssue.clear_leavings_held
+            raise ActiveRecord::Rollback
+          end
+        end
+
+        assert_empty enqueued
+        assert_equal @first.id, HrisSyncIssue.leavings_held.notice_event_id
+      end
     end
 
     should "keep one row for the tenant, by counts alone, with the day it first held" do
