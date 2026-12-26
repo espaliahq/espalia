@@ -441,10 +441,13 @@ module RuboCop
 
         def replace(carried, event)
           names = [ :inner_names, *event[:key] ]
+          attributes = [ :attribute_names, *event[:key] ]
           carried[names] -= [ event[:clears] ] if event[:clears] && carried[names]
+          carried[attributes] -= [ event[:clears] ] if event[:clears] && carried[attributes]
           if !event[:keeps_inner] || carried[names] == []
             carried.delete([ :inner, *event[:key] ])
             carried.delete(names)
+            carried.delete(attributes)
           end
           carried[slot(event)] = event[:kind]
           carried[[ :fields, *event[:key] ]] = event[:fields] || :unknown
@@ -454,7 +457,12 @@ module RuboCop
           key = event[:key]
           carried[slot(event)] = join(carried[slot(event)], event[:kind])
           carried[[ :inner_names, *key ]] = (carried[[ :inner_names, *key ]] || []) | Array(event[:field]) if event[:field]
-          carried[[ :attribute_names, *key ]] = (carried[[ :attribute_names, *key ]] || []) | Array(event[:field]) if event[:attribute]
+          attributes = [ :attribute_names, *key ]
+          if event[:attribute]
+            carried[attributes] = (carried[attributes] || []) | Array(event[:field])
+          elsif event[:field] && carried[attributes]
+            carried[attributes] -= Array(event[:field])
+          end
           fields = [ :fields, *key ]
           added = event[:fields] || :unknown
           carried[fields] = carried.key?(fields) ? merged(carried[fields], added) : added

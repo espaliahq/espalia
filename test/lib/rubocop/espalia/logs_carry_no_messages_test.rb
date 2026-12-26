@@ -1066,6 +1066,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "count a name as an attribute only while every write of it went through one" do
+      reassigned = %(def run(row, e)\n  row.error = e.message\n  row = build_row\n  row[:error] = e.message\n  Rails.logger.info(row.each_value.to_a)\nend\n)
+      assert_equal 1, offenses_for(reassigned).size
+      mixed = %(def run(row, e)\n  row.error = e.message\n  row[:error] = e.message\n  Rails.logger.info(row.each_value.to_a)\nend\n)
+      assert_equal 1, offenses_for(mixed).size
+      assert_empty offenses_for(%(def run(row, e)\n  row.error = e.message\n  Rails.logger.info(row.status)\nend\n))
+    end
+
     should "flag a field's to_s used as a second name for it" do
       source = %(def run(e, id)\n  ctx = { a: {}, c: nil }\n  ctx[:c] = "seed \#{id}"\n  same = ctx[:c].to_s\n) +
                %(  ctx[:a][:b] = e.message\n  ctx[:a] = "done"\n  same << e.message\n  Rails.logger.warn(ctx.to_s)\nend\n)
