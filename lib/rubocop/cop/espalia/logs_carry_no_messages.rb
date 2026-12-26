@@ -25,10 +25,15 @@ module RuboCop
       # - a write in a branch or a rescue, or later in a loop around the line,
       #   as one that may have run; a block that runs once, such as a rake
       #   `task` or `transaction`, is no loop;
+      # - a write after a callback, lambda or thread block the line sits in,
+      #   as the block may run later;
       # - a collection of exceptions, built or appended to, joined or mapped
       #   through `&:message`;
       # - an array or hash built with the message, as a whole, and each field
-      #   of a hash built with literal keys, by its own value.
+      #   of a hash built with literal keys, by its own value;
+      # - the fields a write or a merge of literal keys names, on a local or
+      #   on each element of a collection, apart from its other fields;
+      # - a hash's keys apart from its values, in a block over its pairs.
       #
       # What it doesn't follow:
       # - a value a method call returns (a call given such a value counts as
