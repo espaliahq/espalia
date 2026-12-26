@@ -33,7 +33,8 @@ module Operations::OrgGraph::UnitWrite
   private
 
   # Everyone but an admin or an editor reads their rights from the owners and
-  # units a structure rebuild replays, so they wait for it to end.
+  # units a structure rebuild replays, so while one runs they are refused
+  # with the rebuild's message.
   def units_read(&) = Pundit.policy!(context, :org_graph).edit_structure? ? yield : structure_read(&)
 
   # @return [String] ISO date, today unless the caller named one
