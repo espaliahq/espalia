@@ -4,16 +4,19 @@
 # change a structure turns on whose structure it is.
 module OrgStructureAuthorization
   extend ActiveSupport::Concern
+  include OrgUnitsGate
 
   private
 
   # @param unit [OrgUnit, nil] the declaring unit, nil for the organisation's structure
   # @raise [Pundit::NotAuthorizedError] unless the caller may change that structure
   def authorize_structure_of!(unit)
-    authorize :org_graph, :show?
-    return if policy(:org_graph).edit_structure_of?(unit)
+    units_read do
+      authorize :org_graph, :show?
+      next if policy(:org_graph).edit_structure_of?(unit)
 
-    raise Pundit::NotAuthorizedError, query: :edit_structure_of?, record: :org_graph, policy: policy(:org_graph)
+      raise Pundit::NotAuthorizedError, query: :edit_structure_of?, record: :org_graph, policy: policy(:org_graph)
+    end
   end
 
   # @return [OrgUnit, nil] the live unit `structure_unit_id` names, nil for the organisation's structure
