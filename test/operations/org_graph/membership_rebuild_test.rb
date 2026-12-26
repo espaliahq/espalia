@@ -89,6 +89,29 @@ class Operations::OrgGraph::MembershipRebuildTest < ActiveSupport::TestCase
     end
   end
 
+  should "give a unit owner confirming a person fact the rebuild's message, not a pass around the gate" do
+    owner = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant)) }
+    own_two_squads(@tenant, @org, owner.person)
+    context = AuthorizationContext.new(user: owner.user, tenant_user: owner, person: owner.person)
+
+    error = while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+      assert_raises(Operations::Base::RebuildingError) { as(context, Operations::OrgGraph::ConfirmFact, person_id: @org[:ezra].id, fact: "level") }
+    end
+    assert_equal REBUILDING, error.message
+
+    refusal = assert_raises(StandardError) { as(context, Operations::OrgGraph::ConfirmFact, person_id: @org[:ezra].id, fact: "level") }
+    assert_not_equal REBUILDING, refusal.message
+  end
+
+  should "let an Org Graph editor confirm a person fact outside a rebuild, as before" do
+    editor = ActsAsTenant.with_tenant(@tenant) do
+      create(:tenant_user, tenant: @tenant, role: :member, org_graph_editor: true, person: create(:person, tenant: @tenant))
+    end
+    context = AuthorizationContext.new(user: editor.user, tenant_user: editor, person: editor.person)
+    result = as(context, Operations::OrgGraph::ConfirmFact, person_id: @org[:ezra].id, fact: "level")
+    assert_equal "level", result[:fact]
+  end
+
   # A rebuild that starts once the first read has passed, as the person's lock is taken.
   class RebuildAtPersonLock < SimpleDelegator
     def initialize(repository, &start) = super(repository).tap { @start = start }
