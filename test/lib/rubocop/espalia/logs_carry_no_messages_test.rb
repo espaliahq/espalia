@@ -853,6 +853,467 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "keep other fields known after a message is merged into each element" do
+      source = %(def run(contexts, e)\n  contexts.each { |c| c.merge!(error: e.message) }\n  Rails.logger.info("first=\#{contexts.first[:id]}")\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("first[:id]", "first[:error]")).size
+      assert_equal 1, offenses_for(source.sub(/"first=.*"/, "contexts.to_json")).size
+      assert_equal 1, offenses_for(source.sub("c.merge!(error: e.message)", "c.merge!(extra.merge(error: e.message))")).size
+    end
+
+    should "keep other fields known after a message is merged into a hash handed in" do
+      source = %(def run(ctx, e)\n  ctx.merge!(error: e.message)\n  Rails.logger.info("id=\#{ctx[:id]}")\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("ctx[:id]", "ctx[:error]")).size
+    end
+
+    should "follow a message through any number of locals in a loop" do
+      source = %(def run(items)\n  a = b = c = d = f = nil\n  items.each do |i|\n    warn f if f\n    f = d\n    d = c\n    c = b\n    b = a\n    work(i)\n  rescue RuntimeError => e\n    a = e.message\n  end\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag an attribute read back after a message was written to it" do
+      source = %(def run(record)\n  work\nrescue => record.error\n  Rails.logger.warn("failed: \#{record.error}")\nend\n)
+      assert_equal 1, offenses_for(source).size
+      assert_empty offenses_for(source.sub("record.error}", "record.id}"))
+      assert_equal 1, offenses_for(%(def run(record, e)\n  record.last_error, status = e.message, :failed\n  Rails.logger.warn(record.last_error)\nend\n)).size
+      assert_empty offenses_for(%(def run(record, e)\n  record.last_error, status = e.message, :failed\n  Rails.logger.warn(record.id)\nend\n))
+    end
+
+    should "flag the values of a hash whose keys carry a message, as its keys" do
+      source = %(def run(e)\n  seen = {}\n  seen.merge!(e.message => 1)\n  seen.each { |key, n| Rails.logger.info("count=\#{n}") }\nend\n)
+      assert_equal 1, offenses_for(source).size
+      assert_equal 1, offenses_for(source.sub("count=\#{n}", "key=\#{key}")).size
+      assert_equal 1, offenses_for(source.sub("seen.merge!(e.message => 1)", "seen.merge!(e.message => e.message)")).size
+      assert_equal 1, offenses_for(source.sub("seen.merge!(e.message => 1)", "seen.merge!(e.message => 1)\n  seen.merge!(other)")).size
+    end
+
+    should "mark only the field an element was picked from when the element is written, on a hash whose every write the method holds" do
+      source = %(def run(e)\n  ctx = { list: [ {} ], tenant_id: 1 }\n  ctx[:list].first[:msg] = e.message\n  Rails.logger.info(ctx[:tenant_id])\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("ctx[:tenant_id]", "ctx[:list]")).size
+      handed_in = %(def run(e, ctx)\n  ctx[:list].first[:msg] = e.message\n  Rails.logger.info(ctx[:job].to_json)\nend\n)
+      assert_equal 1, offenses_for(handed_in).size
+    end
+
+    should "keep a field each element was not written to clean when mapped out" do
+      source = %(def run(e, rows)\n  rows.each { |row| row[:error] = e.message }\n  Rails.logger.info(rows.map { |row| row[:id] })\n  Rails.logger.info(rows.first[:id])\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 2, offenses_for(source.gsub("[:id]", "[:error]")).size
+      assert_equal 1, offenses_for(source.sub("rows.map { |row| row[:id] }", "rows.map { |row| row[:id] + row[:error] }")).size
+    end
+
+    should "keep a hash's other fields known after a call with no value on each element of one" do
+      source = %(def run(job, jobs)\n  work\nrescue => e\n  result = { id: job.id, error: e.message, jobs: jobs }\n  result[:jobs].each { |j| j.fail! }\n  Rails.logger.info(result[:id])\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("result[:id]", "result[:error]")).size
+      assert_equal 1, offenses_for(source.sub("j.fail!", "j.fail!(e.message)").sub("result[:id]", "result[:jobs]")).size
+    end
+
+    should "flag a log in a block that may run after a later write in the same pass" do
+      source = %(def run(items)\n  items.each do |item|\n    note = nil\n    after_commit { Rails.logger.info("failed: \#{note}") }\n    work(item)\n  rescue => e\n    note = e.message\n  end\nend\n)
+      assert_equal 1, offenses_for(source).size
+      assert_empty offenses_for(source.sub("after_commit {", "item.parts.each {"))
+    end
+
+    should "mark only the field mapped in place to messages on a hash whose every write the method holds" do
+      source = %(def run(e)\n  record = { errors: [], id: 1 }\n  record[:errors].map!(&:message)\n  Rails.logger.info(record[:id])\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("record[:id]", "record[:errors]")).size
+      assert_equal 1, offenses_for(%(def run(record)\n  record[:errors].map!(&:message)\n  Rails.logger.info(record.id)\nend\n)).size
+    end
+
+    should "forget a message nested in a field once the field is written over" do
+      source = %(def run(e)\n  ctx = { a: {} }\n  ctx[:a][:b] = e.message\n  ctx[:a] = "done"\n  warn ctx[:a]\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub(%(  ctx[:a] = "done"\n), %(  ctx[:a] = "done" if ok\n))).size
+    end
+
+    should "keep a message key in one block from reaching a same-named hash in another" do
+      source = %(task :a do\n  seen = {}\n  begin\n    work\n  rescue => e\n    seen.merge!(e.message => 1)\n  end\nend\n\ntask :b do |t, e|\n  seen = { "x" => e.message }\n  seen.each { |key, _| puts key }\nend\n)
+      assert_empty offenses_for(source)
+    end
+
+    should "keep a message key stored later in a block that builds its hash afresh" do
+      source = %(def run(items)\n  items.each do |item|\n    seen = { "x" => item.error.message }\n    seen.each { |key, _| warn key }\n    seen.merge!(item.error.message => 1)\n  end\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub(%(    seen = { "x" => item.error.message }\n), "").sub("  items.each", "  seen = {}\n  items.each")).size
+    end
+
+    should "keep a message written into each element after something is appended" do
+      source = %(def run(e)\n  rows = load_rows\n  rows.each { |r| r[:error] = e.message }\n  rows << build_row\n  Rails.logger.info(rows.to_json)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "mark the field a collection sits in when its elements are written" do
+      [ %(  ctx[:list].first.merge!(error: e.message)\n),
+        %(  ctx[:list].each { |c| c[:error] = e.message }\n) ].each do |write|
+        source = %(def run(e)\n  ctx = { list: [ {} ], tenant_id: 1 }\n#{write}  Rails.logger.info(ctx[:list].to_json)\nend\n)
+        assert_equal 1, offenses_for(source).size, source
+        assert_empty offenses_for(source.sub("ctx[:list].to_json", "ctx[:tenant_id]")), source
+      end
+      assert_equal 1, offenses_for(%(def run(e)\n  ctx = { list: [ {} ], tenant_id: 1 }\n  ctx[:list].each { |c| c.merge!(error: e.message) }\n  Rails.logger.info(ctx[:tenant_id])\nend\n)).size
+    end
+
+    should "flag every field of a hash handed in once a merge goes through one of its fields" do
+      [ %(ctx[:list].each { |c| c.merge!(error: e.message) }), %(ctx[:list].first.merge!(error: e.message)),
+        %(ctx[:run].merge!(error: e.message)) ].each do |write|
+        assert_equal 1, offenses_for(%(def run(ctx, e)\n  #{write}\n  Rails.logger.info(ctx[:job].to_json)\nend\n)).size, write
+      end
+    end
+
+    should "follow fields and values apart only for a hash whose every write the method holds" do
+      clears = %(  ctx[:a][:b] = e.message\n  ctx[:a] = "done"\n  warn ctx.to_s\n)
+      values = %(  seen.merge!(e.message => Job.new)\n  seen.each { |_k, job| Rails.logger.info(job.error) }\n)
+      { %(  fill(ctx, e)\n#{clears}) => "ctx = { a: {} }",
+        %(  ctx[:c] = ctx[:a]\n#{clears}) => "ctx = { a: {}, c: nil }",
+        %(  ctx["a"]["b"] = e.message\n  ctx[:a] = "done"\n  warn ctx.to_s\n) => %(ctx = { "a" => {} }),
+        %(  fill(seen, e)\n#{values}) => "seen = {}",
+        %(  same = seen\n  same.each { |_k, job| job.error = e.message }\n#{values}) => "seen = {}",
+        %(  seen.each { |_k, job| job.update(error: e.message) }\n#{values}) => "seen = {}",
+        %(  seen.each { |_k, job| job.error = e.message }\n#{values}) => "seen = {}" }.each do |body, start|
+        assert_equal 1, offenses_for(%(def run(e)\n  #{start}\n#{body}end\n)).size, body
+      end
+      assert_empty offenses_for(%(def run(e)\n  ctx = { a: {} }\n#{clears}end\n))
+      { %(def run(ctx, e)\n  ctx = { a: {} } unless ctx\n#{clears}end\n) => "a parameter",
+        %(def run(e)\n  ctx = { a: errors }\n#{clears}end\n) => "a call in the literal",
+        %(def run(e)\n  ctx = { a: {}, c: nil }\n  ctx[:c] = ctx[:a]\n  ctx[:a].map!(&:message)\n  warn ctx[:c].to_s\nend\n) => "a field mapped in place",
+        %(def run(e)\n  ctx = { a: {} }\n  same = ctx || {}\n  same[:a][:b] = e.message\n  ctx[:a] = "done"\n  warn same.to_s\nend\n) => "a second name through ||" }.each do |source, shape|
+        assert_equal 1, offenses_for(source).size, shape
+      end
+    end
+
+    should "flag a hash's values written through a field once its keys carry a message" do
+      source = %(def run(e)\n  by_msg = {}\n  by_msg[e.message] ||= []\n  by_msg[e.message] << e.backtrace.first\n  by_msg.each { |msg, traces| Rails.logger.info(traces) }\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag a message key stored after a callback that reads the hash" do
+      source = %(def run(e)\n  seen = {}\n  after_commit { seen.each { |key, _| Rails.logger.info(key) } }\n  seen.merge!(e.message => 1)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag a message in the default of a fetch mapped out of each element" do
+      source = %(def run(rows, e)\n  rows.each { |row| row[:error] = e.message }\n  Rails.logger.info(rows.map { |row| row.fetch(:id, row[:error]) })\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag a nested field read through a key that is not a literal" do
+      source = %(def run(ctx, e, k)\n  ctx[:a][:b] = e.message\n  Rails.logger.info(ctx[k][:b])\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "follow a message back through a chain of collections written in reverse inside a loop" do
+      source = %(def run(e, b, c, d)\n  retries.times do\n    d.each { |w| Rails.logger.info(w) }\n    c.each { |z| d << z }\n    b.each { |y| c << y }\n    b << e.message\n  end\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag a hash's values written through the value parameter of a block over its pairs" do
+      source = %(def run(e, other)\n  seen = {}\n  seen.merge!(e.message => [])\n  seen.each { |_k, list| list << other.message }\n  seen.each { |k, v| Rails.logger.info(v) }\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "keep a field read off an element picked by index clean" do
+      source = %(def run(rows, e)\n  rows.each { |r| r[:error] = e.message }\n  Rails.logger.info(rows[0][:id])\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("rows[0][:id]", "rows[0][:error]")).size
+    end
+
+    should "flag a message stored as a hash key by ||= and read back over the pairs" do
+      source = %(def run(e)\n  seen = {}\n  seen[e.message] ||= 1\n  seen.each { |k, n| warn k }\nend\n)
+      assert_equal 1, offenses_for(source).size
+      assert_equal 1, offenses_for(source.sub("warn k", "warn n")).size
+    end
+
+    should "flag a field that shares an object with the one a message was written into" do
+      source = %(def run(e)\n  ctx = { list: [], other: nil }\n  shared = {}\n  ctx[:list] << shared\n  ctx[:other] = shared\n  ctx[:list].first[:msg] = e.message\n  Rails.logger.info(ctx[:other].to_json)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "keep a local clean after a bang call only sends a message" do
+      [ %(  client.post!(e.message)\n  Rails.logger.warn("posted to \#{client.host}")\n),
+        %(  job.fail!(e.message)\n  Rails.logger.error("job \#{job.id} tenant=\#{job.tenant_id}")\n) ].each do |body|
+        assert_empty offenses_for(%(def run(client, job, e)\n#{body}end\n)), body
+      end
+    end
+
+    should "keep a predicate clean once a merge's keys cannot be named" do
+      source = %(def run(run, e)\n  attrs = { error_message: e.message }\n  run.update!(attrs)\n  Rails.logger.info(run.persisted?)\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("run.persisted?", "run.error_message")).size
+    end
+
+    should "give a block-local variable none of the collection's elements" do
+      source = %(def run(e)\n  lines = [ e.message ]\n  lines.each { |line; scratch| Rails.logger.info(READ) }\nend\n)
+      assert_empty offenses_for(source.sub("READ", "scratch"))
+      assert_equal 1, offenses_for(source.sub("READ", "line")).size
+      pairs = %(def run(e)\n  lines = { error: e.message }\n  lines.each { |line; scratch| Rails.logger.info(READ) }\nend\n)
+      assert_empty offenses_for(pairs.sub("READ", "scratch"))
+      assert_equal 1, offenses_for(pairs.sub("READ", "line")).size
+      nested = %(def run(e)\n  rules = { a: [ [ e.message ], 1 ] }\n  rules.each { |name, (kinds, allowed)| Rails.logger.info(READ) }\nend\n)
+      assert_equal 1, offenses_for(nested.sub("READ", "kinds")).size
+      assert_empty offenses_for(nested.sub("READ", "allowed"))
+    end
+
+    should "follow every item a block unpacks, after a tuple or by number" do
+      start = %(def run(r, e)\n  failures = []\n  failures << [ [ r.id, r.name ], e.message ]\n)
+      assert_equal 1, offenses_for(%(#{start}  failures.each { |(id, name), msg| Rails.logger.warn(msg) }\nend\n)).size
+      numbered = %(def run(r, e)\n  failures = []\n  failures << [ r.id, e.message ]\n  failures.each { Rails.logger.warn(_2) }\nend\n)
+      assert_equal 1, offenses_for(numbered).size
+    end
+
+    should "flag a key deep_merge! or reverse_merge! put a message in" do
+      %w[merge! deep_merge! reverse_merge!].each do |merge|
+        source = %(def run(e)\n  seen = {}\n  seen.#{merge}(e.message => 1)\n  seen.each { |k, n| Rails.logger.warn(k) }\nend\n)
+        assert_equal 1, offenses_for(source).size, merge
+      end
+    end
+
+    should "count a name as an attribute only while every write of it went through one" do
+      reassigned = %(def run(row, e)\n  row.error = e.message\n  row = build_row\n  row[:error] = e.message\n  Rails.logger.info(row.each_value.to_a)\nend\n)
+      assert_equal 1, offenses_for(reassigned).size
+      mixed = %(def run(row, e)\n  row.error = e.message\n  row[:error] = e.message\n  Rails.logger.info(row.each_value.to_a)\nend\n)
+      assert_equal 1, offenses_for(mixed).size
+      assert_empty offenses_for(%(def run(row, e)\n  row.error = e.message\n  Rails.logger.info(row.status)\nend\n))
+    end
+
+    should "flag a field's to_s used as a second name for it" do
+      source = %(def run(e, id)\n  ctx = { a: {}, c: nil }\n  ctx[:c] = "seed \#{id}"\n  same = ctx[:c].to_s\n) +
+               %(  ctx[:a][:b] = e.message\n  ctx[:a] = "done"\n  same << e.message\n  Rails.logger.warn(ctx.to_s)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "keep a method defined beside one whose readings never settle as it is" do
+      source = %(def build\n  Class.new do\n    def bad(e)\n      x = [ e.message ]\n      x.each { |l| x << l }\n) +
+               %(      Rails.logger.info(x)\n    end\n\n    def good\n      n = 1\n      Rails.logger.info("n=\#{n}")\n    end\n  end\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "read what an attribute held while its setter's right-hand side runs" do
+      source = %(def run(record, e)\n  record.last_error = "ready"\n  record.last_error = begin\n) +
+               %(    Rails.logger.info(record.last_error)\n    e.message\n  end\n  Rails.logger.info(READ)\nend\n)
+      assert_equal 1, offenses_for(source.sub("READ", "record.last_error")).size
+    end
+
+    should "follow each key of deep_merge! and reverse_merge! on a local hash" do
+      %w[deep_merge! reverse_merge!].each do |merge|
+        source = %(def run(e)\n  ctx = { id: 1 }\n  ctx.#{merge}(error: e.message)\n  Rails.logger.warn(READ)\nend\n)
+        assert_empty offenses_for(source.sub("READ", "ctx[:id]")), merge
+        %w[ctx[:error] ctx.to_json].each { assert_equal 1, offenses_for(source.sub("READ", it)).size, "#{merge} #{it}" }
+      end
+      kept = %(def run(e)\n  ctx = { error: e.message }\n  ctx.reverse_merge!(error: "x")\n  Rails.logger.warn(ctx[:error])\nend\n)
+      assert_equal 1, offenses_for(kept).size
+    end
+
+    should "flag a hash handed in read whole after update merges a message into it" do
+      %w[payload.entries payload.to_query payload.values payload.invert payload.with_indifferent_access
+         payload.deep_symbolize_keys].each do |read|
+        assert_equal 1, offenses_for(%(def run(payload, e)\n  payload.update(error: e.message)\n  Rails.logger.info("x=\#{#{read}}")\nend\n)).size, read
+      end
+    end
+
+    should "keep another attribute of a record clean after a message is written to one by name" do
+      [ %(  publication.update!(status: :failed, error_message: e.message)\n),
+        %(  publication.update(status: :failed, error_message: e.message)\n),
+        %(  publication.status = :failed\n  publication.error_message = e.message\n) ].each do |write|
+        source = %(def run(publication, e)\n#{write}  Rails.logger.error("publish failed status=\#{publication.status}")\nend\n)
+        assert_empty offenses_for(source), write
+        assert_empty offenses_for(source.sub("publication.status}", "publication.tenant.id}")), write
+        %w[publication.error_message publication.to_json publication.attributes publication publication.reload.error_message
+           publication.dup publication.error_message_in_database publication.saved_change_to_error_message
+           publication.changes_to_save publication.pretty_inspect publication.instance_values
+           publication.to_options].each do |read|
+          assert_equal 1, offenses_for(source.sub("publication.status}", "#{read}}")).size, "#{write} #{read}"
+        end
+      end
+    end
+
+    should "flag an attribute read back after a setter wrote a message to it" do
+      source = %(def run(record, e)\n  record.last_error = e.message\n  Rails.logger.warn(record.last_error)\nend\n)
+      assert_equal 1, offenses_for(source).size
+      assert_empty offenses_for(source.sub("warn(record.last_error)", "warn(record.id)"))
+    end
+
+    should "flag a hash handed in once a call has changed it in place with a message" do
+      %w[deep_merge! update reverse_merge!].each do |call|
+        source = %(def run(ctx, e)\n  ctx.#{call}(error: e.message)\n  Rails.logger.info(ctx.to_json)\nend\n)
+        assert_equal 1, offenses_for(source).size, call
+        assert_empty offenses_for(source.sub("ctx.to_json", "ctx[:tenant_id]")), call
+      end
+    end
+
+    should "flag any item of a tuple a block unpacks from a collection holding a message" do
+      [ %(def run(record, e)\n  failures = []\n  failures << [record.id, e.message]\n  failures.each { |id, msg| Rails.logger.warn(msg) }\nend\n),
+        %(def run(record, e)\n  failures = []\n  failures << [record.id, e.message]\n  failures.each_with_index { |(id, msg), i| Rails.logger.warn(msg) }\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+      indexed = %(def run(e)\n  failures = [e.message]\n  failures.each_with_index { |msg, i| Rails.logger.warn(i) }\nend\n)
+      assert_empty offenses_for(indexed)
+    end
+
+    should "flag what any reading gave when the readings never settle" do
+      cycling = Class.new(RuboCop::Cop::Espalia::LogsCarryNoMessages) do
+        def self.name = RuboCop::Cop::Espalia::LogsCarryNoMessages.name
+
+        def settled(list)
+          @settling = true
+          super
+        end
+
+        def record(node, events)
+          @reading = @reading.to_i + 1 if node.equal?(processed_source.ast)
+          return super if @settling || (@reading % 3).zero?
+
+          weak = @reading % 3 == 1 ? nil : :none
+          super(node, found = [])
+          events.concat(found.map { it.merge(kind: weak, fields: it[:fields].is_a?(Hash) ? it[:fields].transform_values { weak } : it[:fields]) })
+        end
+      end
+      sources = [ %(  note = e.message\n  Rails.logger.info(note)\n),
+                  %(  h = { a: e.message }\n  Rails.logger.info(h[:a])\n),
+                  %(  seen = {}\n  seen[e.message] ||= 1\n  seen.each { |k, _| warn k }\n) ]
+      sources.product([ 0, 1, 2 ]).each do |body, pad|
+        source = %(def run(e)\n#{"  pad = 1\n" * pad}#{body}end\n)
+        report = RuboCop::Cop::Commissioner.new([ cycling.new ]).investigate(RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f))
+        assert_empty report.errors
+        assert_equal 1, report.offenses.size, source
+      end
+    end
+
+    should "read a method a fixed number of times however long the chain a loop passes a message along" do
+      counting = Class.new(RuboCop::Cop::Espalia::LogsCarryNoMessages) do
+        def self.name = RuboCop::Cop::Espalia::LogsCarryNoMessages.name
+
+        attr_reader :readings
+
+        def record(node, events)
+          @readings = @readings.to_i + 1 if node.equal?(processed_source.ast)
+          super
+        end
+      end
+      [ 5, 40 ].each do |length|
+        chain = (1..length).map { "    v#{it} = v#{it - 1}" }.join("\n")
+        source = %(def run(items, e)\n#{(0..length).map { "  v#{it} = nil" }.join("\n")}\n  items.each do |i|\n    v0 = v#{length}\n#{chain}\n    v#{length} = e.message if i\n  end\n  Rails.logger.info(v1)\nend\n)
+        cop = counting.new
+        report = RuboCop::Cop::Commissioner.new([ cop ]).investigate(RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f))
+        assert_equal 1, report.offenses.size, length
+        assert_operator cop.readings, :<=, 7, length
+      end
+    end
+
+    should "keep the blocks beside one whose readings never settle as they are" do
+      chain = (1..40).map { "    v#{it} = v#{it - 1}" }.join("\n")
+      hard = %(task :a do\n#{(0..40).map { "  v#{it} = nil" }.join("\n")}\n  items.each do |i|\n    v0 = v40\n#{chain}\n    v40 = e.message if i\n  end\n  Rails.logger.info(v1)\nend\n)
+      ok = %(\ntask :b do\n  count = rows.size\n  puts count\nend\n)
+      assert_equal 1, offenses_for(hard + ok).size
+    end
+
+    should "keep the methods beside one whose readings never settle as they are" do
+      chain = (1..40).map { "    v#{it} = v#{it - 1}" }.join("\n")
+      hard = %(def run(items, e)\n#{(0..40).map { "  v#{it} = nil" }.join("\n")}\n  items.each do |i|\n    v0 = v40\n#{chain}\n    v40 = e.message if i\n  end\n  Rails.logger.info(v1)\nend\n)
+      ok = %(\ndef ok\n  n = 1\n  Rails.logger.info("n=\#{n}")\nend\n)
+      assert_equal 1, offenses_for(hard).size
+      assert_equal 1, offenses_for(hard + ok).size
+    end
+
+    should "flag only the fields a merge names on a record the cop does not follow" do
+      source = %(def run(publication, e)\n  publication.update!(status: :failed, error_message: e.message)\n  Rails.logger.error("x \#{publication.id}")\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("publication.id", "publication.error_message")).size
+      assert_equal 1, offenses_for(source.sub("publication.id", "publication.inspect")).size
+    end
+
+    should "flag any read but an id or a shape once a merge's keys cannot be named" do
+      source = %(def run(ctx, key, e)\n  ctx.update(key => e.message)\n  Rails.logger.info(READ)\nend\n)
+      %w[ctx.id ctx.uuid ctx.size ctx.empty?].each { assert_empty offenses_for(source.sub("READ", it)), it }
+      %w[ctx[:tenant_id] ctx.tenant_id ctx.to_json ctx.fetch(:id)].each do |read|
+        assert_equal 1, offenses_for(source.sub("READ", read)).size, read
+      end
+    end
+
+    should "flag what a local holds as well as what an unnamed merge put in it" do
+      source = %(def run(ctx, key, e)\n  ctx.update(key => e)\n  ctx << e.message\n  Rails.logger.info("\#{ctx.first.upcase}")\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "flag any item of a tuple a block unpacks however deep" do
+      source = %(def run(rows)\n  rows.each_with_index { |(a, (b, (c, d))), i| Rails.logger.warn(d) }\nend\n)
+      assert_equal 1, offenses_for(source.sub("def run(rows)\n", "def run(rows, e)\n  rows = [ [ 1, [ 2, [ 3, e.message ] ] ] ]\n")).size
+    end
+
+    should "flag a spilled or kept read of a local an unnamed merge wrote to" do
+      [ %(ctx.update(key => e)\n  Rails.logger.info("failed: " + ctx.to_s)),
+        %(ctx.update(key => e)\n  ctx << e.message\n  Rails.logger.info(ctx.to_sentence.upcase)),
+        %(ctx.update(key => e)\n  Rails.logger.info(ctx.to_sentence.upcase)) ].each do |body|
+        assert_equal 1, offenses_for(%(def run(ctx, key, e)\n  #{body}\nend\n)).size, body
+      end
+    end
+
+    should "flag any field once a call that is no merge takes a message" do
+      source = %(def run(job, e)\n  job.fail!(reason: e.message)\n  Rails.logger.error("x \#{READ}")\nend\n)
+      %w[job[:last_error] job.fetch(:error) job.dig(:error) job.last_error].each do |read|
+        assert_equal 1, offenses_for(source.sub("READ", read)).size, read
+      end
+      assert_empty offenses_for(source.sub("READ", "job.id"))
+    end
+
+    should "flag another field of a hash once a record in it takes a message" do
+      source = %(def run(ctx, e)\n  ctx[:run].update!(last_error: e.message)\n  Rails.logger.info("x \#{ctx[:job]}")\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
+    should "pass an error read back out of an unnamed merge to describe, and flag it rendered" do
+      source = %(def run(failures, key, e)\n  failures.update(key => e)\n  READ\nend\n)
+      assert_empty offenses_for(source.sub("READ", %(Rails.logger.warn(ErrorReportLog.describe(failures.values.first)))))
+      [ %(ErrorReportLog.describe(failures.values.find { it.retryable? })),
+        %(failures.values.each { |err| Rails.logger.warn(ErrorReportLog.describe(err)) }) ].each do |read|
+        assert_empty offenses_for(source.sub("READ", read)), read
+      end
+      %w[failures.values.to_sentence failures.values.to_json failures.to_a.to_sentence].each do |read|
+        assert_equal 1, offenses_for(source.sub("READ", "Rails.logger.warn(#{read})")).size, read
+      end
+    end
+
+    should "flag a message held in a local and handed to describe" do
+      assert_equal 1, offenses_for(%(def run(e)\n  msg = e.message\n  Rails.logger.warn("x \#{ErrorReportLog.describe(msg)}")\nend\n)).size
+    end
+
+    should "check a file whose merge takes two arguments or whose map block fetches with no receiver" do
+      [ %(def run(ctx, defaults, e)\n  ctx.update(defaults, error: e.message)\n  Rails.logger.info(ctx.to_json)\nend\n),
+        %(def run(e)\n  keys = [ e.message ]\n  keys.map { |k| fetch(:default) }\n  Rails.logger.info(keys.map { |k| fetch(:k) })\nend\n) ].each do |source|
+        report = RuboCop::Cop::Commissioner.new([ RuboCop::Cop::Espalia::LogsCarryNoMessages.new ], raise_error: true)
+                                           .investigate(RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f))
+        assert_equal 1, report.offenses.size, source
+      end
+    end
+
+    should "flag a field once the elements in it are mapped in place to messages" do
+      assert_equal 1, offenses_for(%(def run(ctx)\n  ctx[:list].each { |r| r.map!(&:message) }\n  Rails.logger.info(ctx[:list].to_json)\nend\n)).size
+    end
+
+    should "flag every field once a merge lands under a key that is not a literal" do
+      [ %(ctx[which].merge!(error: e.message)), %(ctx[which][:list].each { |c| c.merge!(error: e.message) }) ].each do |write|
+        assert_equal 1, offenses_for(%(def run(ctx, which, e)\n  #{write}\n  Rails.logger.info(ctx[:primary].to_json)\nend\n)).size, write
+      end
+    end
+
+    should "flag a hash's other fields once update takes a message through one" do
+      assert_equal 1, offenses_for(%(def run(ctx, e)\n  ctx[:run].update(last_error: e.message)\n  Rails.logger.info("x \#{ctx[:job]}")\nend\n)).size
+    end
+
+    should "follow a value parameter once the keys carry a message and a value holds an error" do
+      assert_equal 1, offenses_for(%(def run(e)\n  seen = {}\n  seen[e.message] = [ e ]\n  seen.each { |_k, errs| Rails.logger.warn(errs.join(", ")) }\nend\n)).size
+    end
+
+    should "keep a message under a symbol key when a string key of the same name is written over" do
+      assert_equal 1, offenses_for(%(def run(e)\n  ctx = { a: {} }\n  ctx[:a][:b] = e.message\n  ctx["a"] = "done"\n  warn ctx[:a].to_s\nend\n)).size
+    end
+
+    should "keep the reads that stay clean after an unnamed merge to a short list" do
+      assert_equal %i[id uuid class size length count empty? any? none? nil? present? blank?],
+                   RuboCop::Cop::Espalia::LogsCarryNoMessages::UNNAMED_SAFE_READS
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

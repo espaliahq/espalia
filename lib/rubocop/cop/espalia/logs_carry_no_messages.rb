@@ -25,10 +25,19 @@ module RuboCop
       # - a write in a branch or a rescue, or later in a loop around the line,
       #   as one that may have run; a block that runs once, such as a rake
       #   `task` or `transaction`, is no loop;
+      # - a write after a callback, lambda or thread block the line sits in,
+      #   as the block may run later;
       # - a collection of exceptions, built or appended to, joined or mapped
       #   through `&:message`;
       # - an array or hash built with the message, as a whole, and each field
-      #   of a hash built with literal keys, by its own value.
+      #   of a hash built with literal keys, by its own value;
+      # - the fields a write or a merge of literal keys names, on a local or
+      #   on each element of a collection, apart from its other fields;
+      # - a hash's keys apart from its values, in a block over its pairs.
+      #
+      # It follows a field merged or mapped through another, and a field
+      # written over, apart only for a local whose every write it sees in the
+      # method; for any other, the whole local.
       #
       # What it doesn't follow:
       # - a value a method call returns (a call given such a value counts as
@@ -67,6 +76,9 @@ module RuboCop
         APPENDS = %i[<< push append unshift prepend concat insert].freeze
         # Writes to a hash's fields, followed only on a hash built as a literal.
         STORES = %i[[]= store merge! update].freeze
+        # Merges whose keys join what a field held: one recurses into it, the
+        # other keeps it.
+        KEYED_MERGES = %i[deep_merge! reverse_merge!].freeze
         # Calls that hand on a collection's elements, so a block over their
         # result still sees what it holds.
         KEEPS = %i[first last take drop sort uniq compact reverse select filter reject flatten to_a lazy find detect
@@ -82,6 +94,11 @@ module RuboCop
                    max_by sum].freeze
         # What these answer about a value never includes what it says.
         SHAPE = %i[class size length count empty? any? none? nil? present? blank?].freeze
+        # All a read can still answer once a message went into fields the cop
+        # cannot name.
+        UNNAMED_SAFE_READS = (%i[id uuid] + SHAPE).freeze
+        # The field name a write records when its keys are not literal.
+        ANY_FIELD = :*
         SCOPES = %i[def defs class module sclass].freeze
         BLOCKS = %i[block numblock itblock].freeze
         CARRIES = { none: 0, exception: 1, text: 2 }.freeze
@@ -96,19 +113,45 @@ module RuboCop
                   instance_exec class_eval module_eval].freeze
         # Calls that write each element of a collection by what it says.
         SPILLS = %i[join to_s inspect].freeze
+        # Calls that write each error they are given as its message.
+        RENDERS = %i[to_sentence to_json as_json to_formatted_s to_fs].freeze
+        # Reads that answer with a record's whole state, not one attribute.
+        WHOLE_READS = (REVEALING + RENDERS + %i[attributes attributes_before_type_cast serializable_hash to_h to_hash to_s
+                                                 errors changes previous_changes saved_changes changed_attributes
+                                                 reload dup clone itself presence to_yaml to_xml pretty_inspect
+                                                 changes_to_save attributes_in_database values deconstruct
+                                                 deconstruct_keys to_query to_param with_indifferent_access
+                                                 symbolize_keys stringify_keys deep_symbolize_keys deep_stringify_keys
+                                                 deep_dup compact_blank instance_values instance_variables to_options
+                                                 to_unsafe_h attributes_for_database entries keys invert sort min max
+                                                 minmax sum tally to_set uniq compact flatten default hash members
+                                                 freeze]).freeze
+        # A field's to_s is not here: a String's returns the String itself.
+        FRESH_READS = (SHAPE + RENDERS + %i[join inspect == != key? include?]).freeze
+        # Calls whose one hash names the fields they write; any other call may
+        # store what it is given anywhere.
+        # Readings of the method before the cop stops following it.
+        READINGS = 3
+        HASH_MERGES = %i[merge! deep_merge! reverse_merge! update].freeze
+        # Merges a record has none of, so a value reached through a field that
+        # takes one is a hash.
+        IN_PLACE_MERGES = %i[merge! deep_merge! reverse_merge!].freeze
+        MERGES = (HASH_MERGES + %i[update!]).freeze
         MAPS = %i[map collect filter_map flat_map].freeze
         FORMATS = %i[format sprintf].freeze
         FIELD_READS = %i[[] fetch dig].freeze
         ELEMENT_READS = %i[[] fetch dig at].freeze
         IN_PLACE_MAPS = %i[map! collect!].freeze
         ELEMENT_EDITS = %i[[]= store merge! deep_merge! reverse_merge! sub! gsub! tr! replace].freeze
+        LITERALS = %i[hash array sym str int float true false nil].freeze
+        TRACKED_EDITS = (APPENDS + ELEMENT_EDITS + IN_PLACE_MAPS).uniq.freeze
         # What ErrorReportLog writes only when config.x.log_error_messages allows it.
         SAFE_LOGS = %i[describe message_of text_of location_of].freeze
         ARGUMENTS = %i[arg optarg restarg kwarg kwoptarg kwrestarg blockarg shadowarg].freeze
 
         # @return [void]
         def on_new_investigation
-          @events = @declarations = @hash_keys = nil
+          @events = @declarations = @hash_keys = @seen = nil
           super
         end
 
@@ -165,7 +208,7 @@ module RuboCop
         # Whether a variable, read as far as the calls that hand on what it
         # holds, writes what a value says.
         def carries_out?(var, carried)
-          value = outermost(var)
+          value = outermost(var, carried)
           holds = held(value, carried)
           case holds
           when :text then !shape?(value)
@@ -184,10 +227,49 @@ module RuboCop
         def clean_read?(var, carried)
           use = var.parent
           return false unless use&.call_type? && use.receiver.equal?(var)
+          return unnamed_safe?(use) if any_field?(var, carried)
           return true if SHAPE.include?(use.method_name) || (id_like?(use.method_name) && !use.arguments?)
+          return true if other_attribute?(use, var, carried)
           return !written_names(var, carried).include?(use.first_argument.value.to_sym) if field_read?(use)
+          read = picked_field(use)
+          return !written_names(var, carried).include?(read.first_argument.value.to_sym) if read
 
-          ids_of?(use)
+          ids_of?(use) || mapped_field_clean?(use, var, carried)
+        end
+
+        # A map that reads from each element only a field the elements were
+        # not written to, as `rows.map { |row| row[:id] }`.
+        def mapped_field_clean?(use, var, carried)
+          block = use.block_node
+          return false unless block && MAPS.include?(use.method_name) && block.type?(:block) && !block.body.nil?
+
+          read = block.body
+          param = params(block).first
+          read.call_type? && field_read?(read) && read.arguments.one? && read.receiver&.lvar_type? &&
+            read.receiver.children.first == param &&
+            !written_names(var, carried).include?(read.first_argument.value.to_sym)
+        end
+
+        # A field read off one element picked out of a collection, as
+        # `rows.first[:id]`, which reads what each element holds there.
+        def picked_field(use)
+          return unless one_element?(use) || (element_read?(use) && use.first_argument&.int_type?)
+
+          pick = use.parent && BLOCKS.include?(use.parent.type) && use.parent.send_node.equal?(use) ? use.parent : use
+          read = pick.parent
+          read if read&.call_type? && read.receiver.equal?(pick) && field_read?(read)
+        end
+
+        # An attribute read by name off a local whose writes all named the
+        # attributes they wrote, as `record.status` after
+        # `record.update!(error_message: e.message)`.
+        def other_attribute?(use, var, carried)
+          names = written_names(var, carried)
+          name = use.method_name
+          names.any? && (names - (carried[[ :attribute_names, *variable(var) ]] || [])).empty? && !use.arguments? &&
+            !use.block_node && names.none? { name.to_s.include?(it.to_s) || it.to_s.include?(name.to_s) } &&
+            !WHOLE_READS.include?(name) && !KEEPS.include?(name) &&
+            !name.end_with?("=", "!", "?") && name.match?(/\A[a-z_][a-z0-9_]*\z/)
         end
 
         def id_like?(name) = %i[id uuid].include?(name) || name.end_with?("_id")
@@ -202,10 +284,12 @@ module RuboCop
 
         def written_names(var, carried) = carried[[ :inner_names, *variable(var) ]] || []
 
-        def outermost(node)
+        def any_field?(var, carried) = written_names(var, carried).include?(ANY_FIELD)
+
+        def outermost(node, carried = {})
           loop do
             parent = node.parent
-            if parent&.call_type? && parent.receiver.equal?(node) && passes_on?(parent)
+            if parent&.call_type? && parent.receiver.equal?(node) && (passes_on?(parent) || written_back?(parent, carried))
               node = parent
             elsif parent && BLOCKS.include?(parent.type) && parent.send_node.equal?(node) &&
                   KEEPS.include?(node.method_name)
@@ -214,6 +298,20 @@ module RuboCop
               return node
             end
           end
+        end
+
+        # An attribute read back after a write to it, as `record.error`
+        # after `rescue => record.error`.
+        def written_back?(call, carried)
+          return false if call.arguments? || !variable(call.receiver)
+
+          written_names(call.receiver, carried).include?(call.method_name) ||
+            (any_field?(call.receiver, carried) && !unnamed_safe?(call))
+        end
+
+        def unnamed_safe?(call)
+          name = call.method_name
+          !call.arguments? && !call.block_node && (UNNAMED_SAFE_READS.include?(name) || name.end_with?("?"))
         end
 
         def passes_on?(call)
@@ -234,6 +332,10 @@ module RuboCop
 
           node = node.send_node if BLOCKS.include?(node.type)
           return unless node.call_type? && node.receiver
+          if written_back?(node, carried)
+            both = join(carried[[ :inner, *variable(node.receiver) ]], carried[variable(node.receiver)])
+            return (SPILLS + RENDERS).include?(node.method_name) && both == :exception ? :text : both
+          end
 
           fields = carried[[ :fields, *variable(node.receiver) ]] if field_read?(node)
           return fields[node.first_argument.value] if fields.is_a?(Hash)
@@ -300,7 +402,7 @@ module RuboCop
         # A collection of exceptions joined, so each is written by its message.
         def spilled?(value)
           call = value.parent
-          call&.call_type? && call.receiver.equal?(value) && SPILLS.include?(call.method_name)
+          call&.call_type? && call.receiver.equal?(value) && (SPILLS + RENDERS).include?(call.method_name)
         end
 
         # What each local, block parameter and collection the line can see
@@ -310,7 +412,11 @@ module RuboCop
         # branch adds. A write later in a loop around the line adds as the
         # loop starts, so a write that always runs between there and the
         # line still replaces it.
-        def carried_at(line)
+        def carried_at(line) = known_at(line).compact
+
+        # What carried_at gives, with a local whose kind is unknown kept as nil
+        # rather than left out.
+        def known_at(line)
           from = line.source_range.begin_pos
           around = line.each_ancestor.to_set { it.object_id }
           reached = events.filter_map do |event|
@@ -318,7 +424,10 @@ module RuboCop
             next [ event, event[:at] ] if event[:at] < from
 
             round = loop_around(event[:node], around)
-            [ event, round.source_range.begin_pos ] if round && !fresh_each_pass?(event, round)
+            next [ event, round.source_range.begin_pos ] if round && !fresh_each_pass?(event, round)
+
+            later = deferred_around(line, event)
+            [ event, later.source_range.begin_pos ] if later
           end
           reached.each_with_index.sort_by { |(_, at), index| [ at, index ] }
                  .each_with_object({}) do |((event, _), _), carried|
@@ -327,13 +436,18 @@ module RuboCop
             else
               add(carried, event)
             end
-          end.compact
+          end
         end
 
         def replace(carried, event)
-          unless event[:keeps_inner]
+          names = [ :inner_names, *event[:key] ]
+          attributes = [ :attribute_names, *event[:key] ]
+          carried[names] -= [ event[:clears] ] if event[:clears] && carried[names]
+          carried[attributes] -= [ event[:clears] ] if event[:clears] && carried[attributes]
+          if !event[:keeps_inner] || carried[names] == []
             carried.delete([ :inner, *event[:key] ])
-            carried.delete([ :inner_names, *event[:key] ])
+            carried.delete(names)
+            carried.delete(attributes)
           end
           carried[slot(event)] = event[:kind]
           carried[[ :fields, *event[:key] ]] = event[:fields] || :unknown
@@ -342,7 +456,13 @@ module RuboCop
         def add(carried, event)
           key = event[:key]
           carried[slot(event)] = join(carried[slot(event)], event[:kind])
-          carried[[ :inner_names, *key ]] = (carried[[ :inner_names, *key ]] || []) | [ event[:field] ] if event[:field]
+          carried[[ :inner_names, *key ]] = (carried[[ :inner_names, *key ]] || []) | Array(event[:field]) if event[:field]
+          attributes = [ :attribute_names, *key ]
+          if event[:attribute]
+            carried[attributes] = (carried[attributes] || []) | Array(event[:field])
+          elsif event[:field] && carried[attributes]
+            carried[attributes] -= Array(event[:field])
+          end
           fields = [ :fields, *key ]
           added = event[:fields] || :unknown
           carried[fields] = carried.key?(fields) ? merged(carried[fields], added) : added
@@ -387,6 +507,22 @@ module RuboCop
             (parent.ensure_type? && parent.children.last.equal?(child))
         end
 
+        # A block around the line that may run after a write that follows it,
+        # such as an `after_commit` callback or a lambda.
+        def deferred_around(line, event)
+          line.each_ancestor(*BLOCKS).find do |block|
+            break unless scope_of(block).equal?(scope_of(line))
+
+            deferred?(block.send_node) && event[:at] >= block.source_range.end_pos
+          end
+        end
+
+        def deferred?(call)
+          name = call.method_name
+          %i[lambda proc define_method].include?(name) || name.start_with?("after_", "before_", "on_") ||
+            (name == :new && call.receiver&.const_type? && %i[Thread Proc].include?(call.receiver.short_name))
+        end
+
         def loop_around(node, around)
           node.each_ancestor.find do |ancestor|
             break if SCOPES.include?(ancestor.type)
@@ -427,21 +563,62 @@ module RuboCop
 
         # Every write in the file. A write later in a loop can reach a copy
         # made earlier in it, so the writes are read again with all of them
-        # in view, until what they carry settles.
+        # in view, until what they carry settles. Each reading that changes
+        # the summary adds a write or a kind, so the readings stop once they
+        # outnumber the writes seen, even when a block parameter keeps gaining
+        # and losing a kind.
         def events
           @events ||= begin
             @events = list = []
             processed_source.ast&.each_node { record(it, list) }
-            3.times do
+            readings = [ list ]
+            while readings.size <= READINGS
               @events = list
               again = []
               processed_source.ast&.each_node { record(it, again) }
               break if summary(again) == summary(list)
 
-              list = again
+              readings << (list = again)
             end
-            list
+            readings.size > READINGS ? settled(strongest(readings)) : list
           end
+        end
+
+        # Readings that never agreed go on from here only by adding to what
+        # some reading gave, so they settle on the strongest of each. Past the
+        # cap the cop cannot tell, so every write in a method still changing
+        # carries a message.
+        def settled(list)
+          before = list
+          READINGS.times do
+            @events = list
+            again = []
+            processed_source.ast&.each_node { record(it, again) }
+            joined = strongest([ list, again ])
+            return list if summary(joined) == summary(list)
+
+            before, list = list, joined
+          end
+          seen = summary(before).to_set
+          unsettled = list.reject { seen.include?(it.except(:node, :inside)) }.to_set { method_of(it[:node]) }
+          list.map { unsettled.include?(method_of(it[:node])) ? it.merge(kind: :text, fields: it[:fields] && :unknown) : it }
+        end
+
+        def method_of(node)
+          node.each_ancestor(:def, :defs).first ||
+            [ node, *node.each_ancestor ].find { it.parent.nil? || (it.parent.begin_type? && it.parent.parent.nil?) }
+        end
+
+        # Each write of the readings given, holding the strongest of what any
+        # of them gave it.
+        def strongest(readings)
+          readings.flatten.group_by { it.values_at(:node, :key, :inner, :field).tap { |id| id[0] = id[0].object_id } }
+                  .map do |_, writes|
+                    writes.reduce do |one, other|
+                      fields = one[:fields] && other[:fields] ? merged(one[:fields], other[:fields]) : one[:fields] || other[:fields]
+                      one.merge(kind: join(one[:kind], other[:kind]), fields:)
+                    end
+                  end
         end
 
         def summary(list) = list.map { it.except(:node, :inside) }
@@ -461,6 +638,9 @@ module RuboCop
             elsif target.call_type? && field_read?(target) && (key = variable(target.receiver))
               events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true,
                           inner: !hash_followed?(node, key), field: field_name(target) }
+            elsif target.call_type? && element_read?(target) && (key = variable(target.receiver))
+              carries = target.arguments.map { kind(it, carried_at(node)) }.reduce(carries) { join(_1, _2) }
+              events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true }
             end
           when :resbody
             rescued = node.children[1]
@@ -470,7 +650,7 @@ module RuboCop
             target = node.children.first
             events << event(target, held(node.children[1], carried_at(node), named: false)) if target.type?(:lvasgn, :ivasgn)
           when :send, :csend
-            appended(node, events)
+            set(node, events) || appended(node, events)
           when :lvar, :ivar
             escaped(node, events)
           when *BLOCKS
@@ -517,12 +697,23 @@ module RuboCop
           part && kind(part, carried)
         end
 
+        # An attribute a setter writes on a local, as `record.last_error =`,
+        # which a read of that attribute gives back.
+        def set(node, events)
+          return unless node.setter_method? && !node.method?(:[]=) && node.arguments.one? && variable(node.receiver)
+          return if node.parent&.mlhs_type? || node.parent&.op_asgn_type? || node.parent&.or_asgn_type? || node.parent&.and_asgn_type?
+
+          carries = kind(node.first_argument, carried_at(node))
+          field_written(node, carries, events, attribute: true, at: node.source_range.end_pos) if carries && carries != :none
+          true
+        end
+
         def appended(node, events)
           return if node.parent&.mlhs_type? || (node.parent&.resbody_type? && node.parent.children[1].equal?(node))
 
           root = start = root_of(node.receiver)
           through_element = element_source(root) || picked?(node.receiver)
-          own = through_element && variable(root)
+          own = element_source(root) && variable(root)
           seen = Set.new
           while (source = element_source(root)) && seen.add?(source.object_id)
             root = root_of(source)
@@ -531,30 +722,35 @@ module RuboCop
           name = node.method_name
           return unless (key || own) && (APPENDS.include?(name) || STORES.include?(name) || mutates?(node))
 
-          carried = carried_at(node)
+          known = known_at(node)
+          carried = known.compact
           param = element_source(start)
           via_field = param && !node.receiver.equal?(start)
           param_written(node, own, carried, events) if own && (element_edit?(node) || (param && (mutates?(node) || via_field)))
           return unless key
 
-          return mapped(node, key, events) if IN_PLACE_MAPS.include?(name) && remaps_to_messages?(node, carried)
-          return if through_element && !element_edit?(node) && !via_field && !followed?(node, key, carried)
+          return mapped(node, key, events, root) if IN_PLACE_MAPS.include?(name) && remaps_to_messages?(node, carried)
+          return if through_element && !element_edit?(node) && !via_field && (!node.arguments? || !followed?(node, key, carried))
           return through_field(node, key, carried, events, root) unless root.equal?(node.receiver)
 
           fields = carried[[ :fields, *key ]]
           keyed = node.method?(:[]=) || node.method?(:store)
-          store = STORES.include?(node.method_name) && (keyed || node.method?(:merge!) || fields.is_a?(Hash))
+          store = (STORES.include?(name) && (keyed || node.method?(:merge!) || fields.is_a?(Hash))) ||
+                  (KEYED_MERGES.include?(name) && fields.is_a?(Hash))
           return changed(node, key, carried, events) unless APPENDS.include?(node.method_name) || store
 
           carries = carried_by(keyed ? node.arguments.drop(1) : node.arguments, carried, key)
-          return unless carries || carried.key?(key) || store
+          return unless carries || known.key?(key) || store
 
           event = { key:, at: node.source_range.begin_pos, kind: carries, node: }
           event[:fields] = fields.is_a?(Hash) ? stored(node, carried, fields) : :unknown if store
-          event[:keeps_inner] = true if store
+          event[:keeps_inner] = true
+          event[:clears] = field_name(node) if keyed && node.first_argument&.sym_type? && every_write_seen?(node, key)
           if keyed && node.first_argument&.type?(:sym, :str) && !fields.is_a?(Hash) && !hash_followed?(node, key)
             event.merge!(adds: true, inner: true, kind: carried_by(node.arguments.drop(1), carried, nil),
                          field: field_name(node))
+          elsif (merged = merged_keys(node)) && !fields.is_a?(Hash) && !hash_followed?(node, key)
+            event.merge!(adds: true, inner: true, kind: carried_by(node.arguments, carried, nil), field: merged)
           end
           events << event
         end
@@ -624,19 +820,22 @@ module RuboCop
             %i[exception text].include?(held(node.receiver, carried, named: false))
         end
 
-        def mapped(node, key, events)
-          events << { key:, at: node.source_range.begin_pos, kind: :text, node:, adds: true }
+        def mapped(node, key, events, root)
+          event = { key:, at: node.source_range.begin_pos, kind: :text, node:, adds: true }
+          field = root_field(node.receiver, root) unless root.equal?(node.receiver)
+          field = nil unless field && every_write_seen?(node, key)
+          events << (field ? event.merge(inner: true, field:) : event)
         end
 
         # A write to a field of a local by `a[:k], b = ...` or `rescue =>
         # a[:k]`, whose value the call itself does not hold.
-        def field_written(target, carries, events)
+        def field_written(target, carries, events, attribute: false, at: target.source_range.begin_pos)
           key = variable(target.receiver)
           return unless key
 
           field = field_name(target)
-          events << { key:, at: target.source_range.begin_pos, kind: carries, node: target, adds: true,
-                      inner: !field.nil? && !hash_followed?(target, key), field: }
+          events << { key:, at:, kind: carries, node: target, adds: true,
+                      inner: !field.nil? && !hash_followed?(target, key), field:, attribute: }
         end
 
         def carried_by(values, carried, key) = values.map { kind(it, carried) }.reduce(carried[key]) { join(_1, _2) }
@@ -648,11 +847,63 @@ module RuboCop
         # field of a literal hash becomes unknown.
         def through_field(node, key, carried, events, root)
           event = { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:, adds: true }
-          if (node.method?(:[]=) || node.method?(:store)) && node.first_argument&.type?(:sym, :str) &&
-             (field = written_field(node, root))
+          keyed = (node.method?(:[]=) || node.method?(:store)) && node.first_argument&.type?(:sym, :str)
+          merged = merged_keys(node, IN_PLACE_MERGES)
+          top = root_field(node.receiver, root)
+          return events << event if top && (merged || through_picked?(node.receiver, root)) && !every_write_seen?(node, key)
+
+          if (keyed || merged) && top
+            event.merge!(inner: true, kind: carried_by(keyed ? node.arguments.drop(1) : node.arguments, carried, nil), field: top)
+          elsif keyed && (field = written_field(node, root))
             event.merge!(inner: true, kind: carried_by(node.arguments.drop(1), carried, nil), field:)
+          elsif merged && element_of?(node.receiver, root)
+            event.merge!(inner: true, field: merged)
           end
           events << event
+        end
+
+        def through_picked?(node, root)
+          node = node.receiver while node.call_type? && !node.equal?(root) && field_read?(node)
+          node.call_type? && !node.equal?(root)
+        end
+
+        # The keys a merge writes, from one literal hash with literal keys.
+        def merged_keys(call, names = HASH_MERGES)
+          return unless names.include?(call.method_name) && call.arguments.one?
+
+          hash = call.first_argument
+          hash.pairs.map { it.key.value.to_sym } if hash.hash_type? && hash.children.all? { it.pair_type? && it.key.type?(:sym, :str) }
+        end
+
+        # The field of the local a value was read off, through the elements
+        # of a collection in that field: `:list` for `c` in
+        # `ctx[:list].each { |c| ... }` or for `ctx[:list].first`.
+        def root_field(node, root)
+          seen = Set.new
+          while node && seen.add?(node.object_id)
+            node = node.send_node if BLOCKS.include?(node.type)
+            if node.lvar_type?
+              return if variable(node) == variable(root)
+
+              node = element_source(node)
+            elsif node.call_type? && field_read?(node) && variable(node.receiver) == variable(root)
+              return node.first_argument.value.to_sym
+            elsif node.call_type?
+              node = node.receiver
+            else
+              return
+            end
+          end
+        end
+
+        # An element taken straight from the root, by a block over it or by a
+        # literal index or key.
+        def element_of?(node, root)
+          node = node.send_node if BLOCKS.include?(node.type)
+          return variable(element_source(node)) == variable(root) if node.lvar_type?
+
+          node.call_type? && variable(node.receiver) == variable(root) &&
+            (one_element?(node) || (element_read?(node) && node.first_argument&.type?(:sym, :str, :int)))
         end
 
         # The field of the local a write lands in: the key it names when it
@@ -688,7 +939,8 @@ module RuboCop
 
         # A write that puts its value into an element itself. Any other call
         # on an element, such as a record's `update!` or `fail!`, may only
-        # save it, so a collection the cop does not follow stays as it was.
+        # save it, so a collection the cop does not follow stays as it was,
+        # as does any collection when the call is given no value.
         def element_edit?(call)
           APPENDS.include?(call.method_name) || ELEMENT_EDITS.include?(call.method_name)
         end
@@ -697,10 +949,42 @@ module RuboCop
         # `deep_merge!` or `replace`. A local it does not follow, such as a
         # record, stays as it was.
         def changed(node, key, carried, events)
-          return unless mutates?(node) && followed?(node, key, carried)
+          return merged_into(node, key, carried, events) unless followed?(node, key, carried)
+          return unless mutates?(node)
 
           events << { key:, at: node.source_range.begin_pos, kind: carried_by(node.arguments, carried, key), node:,
                       adds: true }
+        end
+
+        # A merge into a local the cop does not follow, such as a hash handed
+        # in or a record: once a message goes in, the fields a literal hash
+        # names hold it, or any field when the keys are not literal.
+        def merged_into(node, key, carried, events)
+          carries = carried_by(node.arguments, carried, nil)
+          return unless stores_into?(node) && carries && carries != :none
+
+          events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true, inner: true,
+                      field: named_keys(node, carried) || ANY_FIELD, attribute: node.method?(:update!) || node.method?(:update) }
+        end
+
+        # A bang call given only a message sends it; one given a hash of
+        # attributes, as `job.fail!(reason: e.message)`, may keep them.
+        def stores_into?(call)
+          MERGES.include?(call.method_name) || STORES.include?(call.method_name) || call.method?(:replace) ||
+            (mutates?(call) && call.arguments.any?(&:hash_type?))
+        end
+
+        # The literal keys of the one hash a call is given whose values may
+        # hold a message: `error_message`, not `status`, in
+        # `update!(status: :failed, error_message: e.message)`.
+        def named_keys(call, carried)
+          return unless MERGES.include?(call.method_name)
+
+          hash = call.first_argument if call.arguments.one?
+          return unless hash&.hash_type? && hash.children.all? { it.pair_type? && it.key.type?(:sym, :str) }
+
+          hash.pairs.select { revealing?(it.value, carried) || %i[exception text].include?(kind(it.value, carried)) }
+              .map { it.key.value.to_sym }
         end
 
         # A literal hash's fields after a write to them.
@@ -708,6 +992,10 @@ module RuboCop
           if node.method?(:merge!) || node.method?(:update)
             added = node.arguments.one? && fields(node.first_argument, carried)
             return added ? current.merge(added) : :unknown
+          end
+          if KEYED_MERGES.include?(node.method_name)
+            added = node.arguments.one? && fields(node.first_argument, carried)
+            return added ? current.merge(added) { |_, held, given| join(held, given) } : :unknown
           end
 
           field = node.first_argument
@@ -725,7 +1013,8 @@ module RuboCop
 
           use = var.parent
           if use&.call_type? && use.receiver.equal?(var)
-            return if STORES.include?(use.method_name) || SHAPE.include?(use.method_name)
+            return if STORES.include?(use.method_name) || KEYED_MERGES.include?(use.method_name) ||
+                      SHAPE.include?(use.method_name)
             return if field_read?(use) && read_in_place?(use)
           end
           events << { key:, at: var.source_range.begin_pos, kind: nil, node: var, adds: true }
@@ -769,10 +1058,10 @@ module RuboCop
           return unless ITERATES.include?(call.method_name)
 
           carries = held(call.receiver, carried_at(block), named: false)
-          names = params(block)
+          names = block.block_type? ? block.argument_list.reject(&:shadowarg_type?).map(&:name) : params(block)
           pairs = names.size > 1 && PAIRS.include?(call.method_name) && (key = variable(call.receiver)) &&
                   hash_followed?(call.receiver, key)
-          targets = pairs ? [ names[1] ] : [ names.first ]
+          targets = pairs ? [ names[1] ] : unpacked(block)
           targets.unshift(names.first) if pairs && keys_carry?(call.receiver)
           return unless carries
 
@@ -781,26 +1070,136 @@ module RuboCop
           end
         end
 
+        # The parameters that take each element: every one of a tuple the
+        # block unpacks, as the cop cannot tell which item holds the message,
+        # but not the index or memo `each_with_index` and `each_with_object`
+        # add.
+        def unpacked(block)
+          extra = %i[each_with_index each_with_object].include?(block.send_node.method_name)
+          return extra ? %i[_1] : (1..block.children[1]).map { :"_#{it}" } if block.numblock_type?
+          return params(block) unless block.block_type?
+
+          names = block.arguments.reject(&:shadowarg_type?).map do
+            it.mlhs_type? ? it.each_descendant(:arg, :restarg).map(&:name).compact : [ it.name ]
+          end
+          extra ? names.first.to_a : names.flatten
+        end
+
         # Whether a message went into a hash as one of its keys, as in
         # `seen.merge!(e.message => 1)`.
         def keys_carry?(hash)
-          key = variable(hash)
-          around = hash.each_ancestor.to_set { it.object_id }
-          (scope_of(hash) || processed_source.ast).each_node(:send, :csend, :lvasgn, :ivasgn).any? do |node|
-            next false unless scope_of(node).equal?(scope_of(hash))
-            next false unless node.source_range.begin_pos < hash.source_range.begin_pos || loop_around(node, around)
+          hash_writes(hash).any? { |node| hash_keys_of(node, variable(hash)).any? { revealing?(it, carried_at(it)) } }
+        end
 
-            hash_keys_of(node, key).any? { revealing?(it, carried_at(it)) }
+        # Whether the method holds every write to what a local holds: the
+        # local is no parameter, is only ever assigned a literal of literals,
+        # and each read of it reaches only the fields and elements `root_of`
+        # walks back to it, then ends in a write the cop records or in a read
+        # that hands nothing on.
+        def every_write_seen?(node, key)
+          return false unless key&.first == :lvar && (scope = scope_of(node))
+
+          (@seen ||= {})[[ scope.object_id, key ]] ||= begin
+            name = key.last
+            assigns = scope.each_node(:lvasgn).select { it.name == name && scope_of(it).equal?(scope) }
+            reads = scope.each_node(:lvar).select { it.children.first == name && scope_of(it).equal?(scope) }
+            bound = scope.each_node(*ARGUMENTS, :match_var).any? { it.children.first == name }
+            !bound && assigns.any? && assigns.all? { held_literal?(assigned_value(it)) } && reads.all? { stays_in_method?(it) }
           end
         end
 
+        def assigned_value(asgn)
+          return asgn.expression if asgn.expression
+
+          asgn.parent.children.last if asgn.parent&.type?(:or_asgn, :and_asgn, :op_asgn)
+        end
+
+        def held_literal?(value)
+          value&.type?(*LITERALS) && value.each_descendant.all? { it.type?(*LITERALS, :pair) }
+        end
+
+        # Field names are kept as symbols, so a string key mixes two fields.
+        def stays_in_method?(read)
+          top = read
+          while (call = top.parent)&.call_type? && call.receiver.equal?(top) && root_of(call).equal?(read)
+            return false if call.first_argument&.str_type?
+
+            top = call
+          end
+          use = top.parent
+          return true if use&.call_type? && use.receiver.equal?(top) &&
+                         (FRESH_READS.include?(use.method_name) || (use.method?(:to_s) && top.equal?(read)))
+          return discarded?(use) if use&.call_type? && use.receiver.equal?(top) && recorded_write?(use, top.equal?(read))
+
+          ends_here?(top)
+        end
+
+        def recorded_write?(call, own)
+          return false if call.first_argument&.str_type?
+          return stores_own?(call.arguments.drop(1)) if call.method?(:[]=) || call.method?(:store)
+          return stores_own?(call.arguments) if own && MERGES.include?(call.method_name)
+
+          TRACKED_EDITS.include?(call.method_name) && !call.block_node && stores_own?(call.arguments)
+        end
+
+        # Values no other code can hold, so two fields never share one.
+        def stores_own?(values)
+          values.all? do |value|
+            held_literal?(value) || value.type?(:str, :dstr) || (value.send_type? && REVEALING.include?(value.method_name)) ||
+              (value.block_pass_type? && value.children.first&.sym_type?) ||
+              (value.hash_type? && value.pairs.all? { stores_own?([ it.value ]) })
+          end
+        end
+
+        def discarded?(call)
+          return true if call.method?(:[]=) || call.method?(:store)
+
+          use = call.parent
+          return false unless use
+          return use.children.last != call if use.begin_type? || use.kwbegin_type?
+
+          (%i[def defs] + BLOCKS).include?(use.type) && use.body.equal?(call) &&
+            (!BLOCKS.include?(use.type) || %i[each each_with_index reverse_each times].include?(use.send_node.method_name))
+        end
+
+        def ends_here?(value)
+          use = value.parent
+          return true if use&.type?(:if, :while, :until) && use.condition.equal?(value)
+          return true if use&.type?(:or_asgn, :and_asgn, :op_asgn) && use.children.first.equal?(value)
+          return true if use&.call_type? && (log_call?(use) || console_call?(use)) && use.arguments.include?(value)
+          return true if use&.begin_type? && use.parent&.dstr_type?
+
+          use&.dstr_type? || false
+        end
+
+        # The writes that may run before a read of a hash: to the same local,
+        # earlier in its scope, after a callback the read sits in, or later in
+        # a loop around the read that keeps the local from one pass to the
+        # next.
+        def hash_writes(hash)
+          around = hash.each_ancestor.to_set { it.object_id }
+          home = declared_in({ key: variable(hash), node: hash })
+          (scope_of(hash) || processed_source.ast).each_node(:send, :csend, :lvasgn, :ivasgn, :or_asgn, :and_asgn, :op_asgn)
+            .select do |node|
+              write = { key: variable(hash), node: }
+              next false unless scope_of(node).equal?(scope_of(hash)) && declared_in(write).equal?(home)
+              next true if node.source_range.begin_pos < hash.source_range.begin_pos
+
+              round = loop_around(node, around)
+              (round && !fresh_each_pass?(write, round)) || deferred_around(hash, { at: node.source_range.begin_pos })
+            end
+        end
+
         def hash_keys_of(node, key)
-          if node.type?(:lvasgn, :ivasgn)
+          if node.type?(:or_asgn, :and_asgn, :op_asgn)
+            target = node.children.first
+            target.call_type? && variable(target.receiver) == key ? [ target.first_argument ].compact : []
+          elsif node.type?(:lvasgn, :ivasgn)
             assigned = [ node.lvasgn_type? ? :lvar : :ivar, node.name ]
             assigned == key && node.expression&.hash_type? ? node.expression.pairs.map(&:key) : []
           elsif variable(node.receiver) != key then []
           elsif node.method?(:[]=) || node.method?(:store) then [ node.first_argument ].compact
-          elsif %i[merge! update].include?(node.method_name)
+          elsif (STORES + KEYED_MERGES).include?(node.method_name)
             node.arguments.select(&:hash_type?).flat_map { it.pairs.map(&:key) }
           else []
           end
