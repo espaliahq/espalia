@@ -546,7 +546,7 @@ module RuboCop
 
           root = start = root_of(node.receiver)
           through_element = element_source(root) || picked?(node.receiver)
-          own = through_element && variable(root)
+          own = element_source(root) && variable(root)
           seen = Set.new
           while (source = element_source(root)) && seen.add?(source.object_id)
             root = root_of(source)

@@ -888,6 +888,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub("seen.merge!(e.message => 1)", "seen.merge!(e.message => 1)\n  seen.merge!(other)")).size
     end
 
+    should "mark only the field an element was picked from when the element is written" do
+      source = %(def run(e, ctx)\n  ctx[:list].first[:msg] = e.message\n  Rails.logger.info(ctx[:tenant_id])\nend\n)
+      assert_empty offenses_for(source)
+      assert_equal 1, offenses_for(source.sub("ctx[:tenant_id]", "ctx[:list]")).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
