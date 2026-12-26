@@ -488,13 +488,14 @@ module RuboCop
 
         # Every write in the file. A write later in a loop can reach a copy
         # made earlier in it, so the writes are read again with all of them
-        # in view, until what they carry settles. It settles, as a kind only
-        # grows from one reading to the next.
+        # in view, until what they carry settles. A chain of locals settles
+        # within one reading per write, so the readings stop there even when
+        # a block parameter keeps gaining and losing a kind.
         def events
           @events ||= begin
             @events = list = []
             processed_source.ast&.each_node { record(it, list) }
-            loop do
+            (list.size + 2).times do
               @events = list
               again = []
               processed_source.ast&.each_node { record(it, again) }
