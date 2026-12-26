@@ -976,6 +976,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "flag a hash's values written through the value parameter of a block over its pairs" do
+      source = %(def run(e, other)\n  seen = {}\n  seen.merge!(e.message => [])\n  seen.each { |_k, list| list << other.message }\n  seen.each { |k, v| Rails.logger.info(v) }\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size

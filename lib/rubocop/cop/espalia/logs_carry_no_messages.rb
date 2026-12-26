@@ -945,8 +945,19 @@ module RuboCop
         # A write into one of a hash's values, as `seen[k] << x`, which the
         # cop cannot list.
         def through_value(node, key)
-          inside = node.receiver && variable(root_of(node.receiver)) == key
+          inside = node.receiver && [ root_of(node.receiver), pair_source(root_of(node.receiver)) ].any? { variable(it) == key }
           inside && (element_edit?(node) || mutates?(node)) ? nil : []
+        end
+
+        # The hash whose pairs a block's value parameter walks: `seen` for
+        # `list` in `seen.each { |_k, list| ... }`.
+        def pair_source(var)
+          return unless var&.lvar_type?
+
+          name = var.children.first
+          block = var.each_ancestor(*BLOCKS).find { params(it).include?(name) && inside_body?(var, it) }
+          block.send_node.receiver if block && params(block)[1] == name && PAIRS.include?(block.send_node.method_name) &&
+                                      !rebound?(name, block, var)
         end
 
         # The values a write puts into a hash, or nil when the cop cannot
