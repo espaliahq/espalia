@@ -2,6 +2,7 @@
 
 require "test_helper"
 require_relative "../../support/rebuild_lock"
+require "minitest/mock"
 
 # The unit drawer reads its unit, and an owner's right to open it, from the
 # tables a structure rebuild replays, so a membership write there says the
@@ -95,6 +96,21 @@ class Tenant::OrgMembershipRebuildControllerTest < ActionDispatch::IntegrationTe
       assert_redirected_to root_path
       assert_equal REBUILDING, flash[:alert]
     end
+  end
+
+  should "give a unit owner the drawer's controls when their refusal passes on the guarded retry" do
+    sign_in @owner_user
+    real = OrgGraphPolicy::Reach.method(:new)
+    reaches = 0
+    first_unowned = lambda do |person|
+      reaches += 1
+      reaches == 1 ? Struct.new(:owned_unit_ids).new([]) : real.call(person)
+    end
+
+    OrgGraphPolicy::Reach.stub(:new, first_unowned) { get edit_tenant_org_unit_path(@org[:payments]) }
+
+    assert_response :success
+    assert_includes response.body, "Add people"
   end
 
   should "let a unit owner add a member once a rebuild has ended" do
