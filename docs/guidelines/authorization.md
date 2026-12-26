@@ -210,7 +210,10 @@ anything the caller sent. Recording a leaving or a return checks
 same sentence, `OrgGraph::Authorization::UNITS_REFUSAL`: "You can't make this
 change. A tenant admin or an Org Graph editor can." It names no unit, person
 or right, so it tells them nothing about what they sent. A caller it admits
-then meets the check the table names, whose refusal may name the unit.
+then meets the check the table names, whose refusal may name the unit. During
+a structure rebuild, anyone but an admin or an editor hears the rebuild's
+message from this gate instead (`units_read`), on the web as over MCP, since
+their rights read the owners the rebuild replays.
 
 A caller's **reach** (`OrgGraphPolicy::Reach`) is every live unit owned by an
 active person in their subtree, themselves included, and every unit beneath
