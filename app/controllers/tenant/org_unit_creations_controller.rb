@@ -46,10 +46,12 @@ class Tenant::OrgUnitCreationsController < ApplicationController
   #
   # @return [OrgUnit, nil] nil for the top
   def authorized_parent
-    parent = parent_id && OrgUnit.live.find_by(id: parent_id)
-    return parent if (parent_id.nil? || parent) && policy(:org_graph).create_unit?(parent)
+    asked_again_under_guard do
+      parent = parent_id && OrgUnit.live.find_by(id: parent_id)
+      next parent if (parent_id.nil? || parent) && policy(:org_graph).create_unit?(parent)
 
-    raise Pundit::NotAuthorizedError, query: :create_unit?, record: :org_graph, policy: policy(:org_graph)
+      raise Pundit::NotAuthorizedError, query: :create_unit?, record: :org_graph, policy: policy(:org_graph)
+    end
   end
 
   def parent_id = plain_param(:parent_id)

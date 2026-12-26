@@ -46,13 +46,25 @@ class Tenant::OrgUnitsGateRebuildControllerTest < ActionDispatch::IntegrationTes
       "move a structure" => -> { get new_tenant_org_unit_structure_move_path(unit) },
       "create a unit" => -> { get new_tenant_org_unit_creation_path(parent_id: unit) },
       "edit a structure" => -> { get edit_tenant_org_structure_path(unit) },
-      "a retired unit" => -> { get tenant_org_retired_unit_path(SecureRandom.uuid_v7) }
+      "a retired unit" => -> { get tenant_org_retired_unit_path(SecureRandom.uuid_v7) },
+      "save a retirement" => -> { post tenant_org_unit_retirement_path(unit) },
+      "save a merge" => -> { post tenant_org_unit_merge_path(unit), params: { into_unit_id: @ledger } },
+      "save a new unit" => -> { post tenant_org_unit_creation_path, params: { parent_id: unit, name: "Pod", level_id: @org[:squad] } }
     }
   end
 
   should "tell a unit owner each Units-view drawer is being rebuilt while their owners are not replayed" do
     sign_in @owner_user
+    assert_drawers_say_rebuilding
+  end
 
+  should "tell a unit owner who manages someone each Units-view drawer is being rebuilt, though the Units view opens" do
+    ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, manager_id: @owner.id) }
+    sign_in @owner_user
+    assert_drawers_say_rebuilding
+  end
+
+  def assert_drawers_say_rebuilding
     refused = while_owners_unreplayed do
       drawers.filter_map do |name, request|
         request.call

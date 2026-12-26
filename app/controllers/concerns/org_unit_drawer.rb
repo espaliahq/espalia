@@ -75,9 +75,20 @@ module OrgUnitDrawer
       current_tenant: ActsAsTenant.current_tenant,
       viewer: OrgGraphPolicy::Viewer.new(policy(:org_graph)),
       tenants: ActsAsTenant.without_tenant { current_user.tenants.to_a },
-      drawer: yield(overview, OrgGraphPolicy::UnitRights.new(policy(:org_graph), @unit, overview)),
+      drawer: yield(overview, unit_rights(overview)),
       retired_roots:,
       **comparison_slots(unit_id: @unit.id)
     )
+  end
+
+  # Whoever passed the gate by managing someone still reads @unit's owners,
+  # which a structure rebuild replays, so a unit they can't edit is asked
+  # again under the guard.
+  def unit_rights(overview)
+    unless policy(:org_graph).edit_unit?(@unit)
+      pundit_reset!
+      structure_read { policy(:org_graph).edit_unit?(@unit) }
+    end
+    OrgGraphPolicy::UnitRights.new(policy(:org_graph), @unit, overview)
   end
 end
