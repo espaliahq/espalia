@@ -1070,6 +1070,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub("def run(rows)\n", "def run(rows, e)\n  rows = [ [ 1, [ 2, [ 3, e.message ] ] ] ]\n")).size
     end
 
+    should "flag a spilled or kept read of a local an unnamed merge wrote to" do
+      [ %(ctx.update(key => e)\n  Rails.logger.info("failed: " + ctx.to_s)),
+        %(ctx.update(key => e)\n  ctx << e.message\n  Rails.logger.info(ctx.to_sentence.upcase)) ].each do |body|
+        assert_equal 1, offenses_for(%(def run(ctx, key, e)\n  #{body}\nend\n)).size, body
+      end
+    end
+
     should "keep the reads that stay clean after an unnamed merge to a short list" do
       assert_equal %i[id uuid class size length count empty? any? none? nil? present? blank?],
                    RuboCop::Cop::Espalia::LogsCarryNoMessages::UNNAMED_SAFE_READS

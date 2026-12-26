@@ -106,6 +106,9 @@ module RuboCop
                   instance_exec class_eval module_eval].freeze
         # Calls that write each element of a collection by what it says.
         SPILLS = %i[join to_s inspect].freeze
+        # Calls whose one hash names the fields they write; any other call may
+        # store what it is given anywhere.
+        MERGES = %i[merge! deep_merge! reverse_merge! update update! assign_attributes].freeze
         MAPS = %i[map collect filter_map flat_map].freeze
         FORMATS = %i[format sprintf].freeze
         FIELD_READS = %i[[] fetch dig].freeze
@@ -282,8 +285,8 @@ module RuboCop
           node = node.send_node if BLOCKS.include?(node.type)
           return unless node.call_type? && node.receiver
           if written_back?(node, carried)
-            inner = carried[[ :inner, *variable(node.receiver) ]]
-            return KEEPS.include?(node.method_name) ? join(inner, carried[variable(node.receiver)]) : inner
+            both = join(carried[[ :inner, *variable(node.receiver) ]], carried[variable(node.receiver)])
+            return SPILLS.include?(node.method_name) && both == :exception ? :text : both
           end
 
           fields = carried[[ :fields, *variable(node.receiver) ]] if field_read?(node)
@@ -788,7 +791,7 @@ module RuboCop
 
         # The keys a merge writes, from one literal hash with literal keys.
         def merged_keys(call)
-          return unless %i[merge! deep_merge! reverse_merge! update].include?(call.method_name) && call.arguments.one?
+          return unless MERGES.include?(call.method_name) && call.arguments.one?
 
           hash = call.first_argument
           hash.pairs.map { it.key.value.to_sym } if hash.hash_type? && hash.children.all? { it.pair_type? && it.key.type?(:sym, :str) }
