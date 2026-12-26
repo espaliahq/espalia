@@ -16,7 +16,8 @@ class Operations::OrgGraph::RecordLeaving < Operations::Base
               "organisation's last admin. Also refused for a date after today, before they started, more than " \
               "one day before their latest return, before the leaving that return followed, before the leaving " \
               "a return this leaving replaced had followed, or so early they would be forgotten at once; each " \
-              "refusal names the date to retry with. Admins and Org " \
+              "refusal names the date to retry with. When that earliest date is after today, no date is accepted " \
+              "yet, and the refusal names the day from which one is. Admins and Org " \
               "Graph editors only, and only an admin for someone with admin access."
   approval :in_app
 

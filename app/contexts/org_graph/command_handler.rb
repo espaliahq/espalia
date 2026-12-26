@@ -651,11 +651,15 @@ class OrgGraph::CommandHandler
     raise refusal if row.id == @actor.person&.id || row.reaches_login?(@actor.user)
   end
 
+  # A floor ahead of today leaves no date to send yet, so the refusal names the
+  # day a marking can first succeed rather than a date the after-today check refuses.
   def ensure_leaving_date!(person, left_on)
-    raise "A leaving date can't be after today, #{today.iso8601}" if left_on > today
-
     forgotten_through = TenantRetentionSetting.forget_left_on_or_before(ActsAsTenant.current_tenant, OrgGraph::Forgetting.run_on(ActsAsTenant.current_tenant))
     forgetting = forgotten_through && [ forgotten_through + 1, "A leaving that early would be forgotten at once; the earliest leaving date is #{(forgotten_through + 1).iso8601}" ]
+    floor = person.latest_leaving_floor(forgetting)&.first
+    raise "No leaving can be recorded until #{floor.iso8601}, the earliest leaving date" if floor && floor > today
+    raise "A leaving date can't be after today, #{today.iso8601}" if left_on > today
+
     person.refuse_early_leaving!(left_on, forgetting)
   end
 

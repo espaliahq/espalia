@@ -159,9 +159,13 @@ class OrgGraph::PersonAggregate
   # @param floors [Array<Array(Date, String), nil>] the caller's own floors, each a date and the refusal naming it
   # @raise [RuntimeError] naming the earliest leaving date, for one before it
   def refuse_early_leaving!(left_on, *floors)
-    floor = [ *leaving_floors, *floors ].compact.max_by(&:first)
+    floor = latest_leaving_floor(*floors)
     raise floor.last if floor && left_on < floor.first
   end
+
+  # @param floors [Array<Array(Date, String), nil>] the caller's own floors, as for {#refuse_early_leaving!}
+  # @return [Array(Date, String), nil] the floor a leaving date can't go below, and the refusal naming it
+  def latest_leaving_floor(*floors) = [ *leaving_floors, *floors ].compact.max_by(&:first)
 
   # Marks a leaving in Espalia. For someone already left it writes the new
   # date, whether the date held came from a leaving or from their record.
