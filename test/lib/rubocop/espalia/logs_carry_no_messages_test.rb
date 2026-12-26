@@ -937,6 +937,11 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub(%(    seen = { "x" => item.error.message }\n), "").sub("  items.each", "  seen = {}\n  items.each")).size
     end
 
+    should "keep a message written into each element after something is appended" do
+      source = %(def run(e)\n  rows = load_rows\n  rows.each { |r| r[:error] = e.message }\n  rows << build_row\n  Rails.logger.info(rows.to_json)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "keep a carried value inside the block or task it was set in" do
       assert_empty offenses_for(%(task :a do\n  msg = e.message\nend\n\ntask :b do |msg|\n  puts msg\nend\n))
       assert_equal 1, offenses_for(%(task :a do\n  msg = e.message\n  puts msg\nend\n)).size
