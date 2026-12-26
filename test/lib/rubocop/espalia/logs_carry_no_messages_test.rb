@@ -1045,6 +1045,27 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "read a method a fixed number of times however long the chain a loop passes a message along" do
+      counting = Class.new(RuboCop::Cop::Espalia::LogsCarryNoMessages) do
+        def self.name = RuboCop::Cop::Espalia::LogsCarryNoMessages.name
+
+        attr_reader :readings
+
+        def record(node, events)
+          @readings = @readings.to_i + 1 if node.equal?(processed_source.ast)
+          super
+        end
+      end
+      [ 5, 40 ].each do |length|
+        chain = (1..length).map { "    v#{it} = v#{it - 1}" }.join("\n")
+        source = %(def run(items, e)\n#{(0..length).map { "  v#{it} = nil" }.join("\n")}\n  items.each do |i|\n    v0 = v#{length}\n#{chain}\n    v#{length} = e.message if i\n  end\n  Rails.logger.info(v1)\nend\n)
+        cop = counting.new
+        report = RuboCop::Cop::Commissioner.new([ cop ]).investigate(RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f))
+        assert_equal 1, report.offenses.size, length
+        assert_operator cop.readings, :<=, 7, length
+      end
+    end
+
     should "flag only the fields a merge names on a record the cop does not follow" do
       source = %(def run(publication, e)\n  publication.update!(status: :failed, error_message: e.message)\n  Rails.logger.error("x \#{publication.id}")\nend\n)
       assert_empty offenses_for(source)

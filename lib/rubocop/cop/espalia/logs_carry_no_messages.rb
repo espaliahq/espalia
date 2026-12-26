@@ -110,6 +110,8 @@ module RuboCop
         RENDERS = %i[to_sentence to_json as_json to_formatted_s to_fs].freeze
         # Calls whose one hash names the fields they write; any other call may
         # store what it is given anywhere.
+        # Readings of the method before the cop stops following it.
+        READINGS = 3
         HASH_MERGES = %i[merge! deep_merge! reverse_merge! update].freeze
         # Merges a record has none of, so a value reached through a field that
         # takes one is a hash.
@@ -521,7 +523,7 @@ module RuboCop
             @events = list = []
             processed_source.ast&.each_node { record(it, list) }
             readings = [ list ]
-            while readings.size <= list.size + 2
+            while readings.size <= READINGS
               @events = list
               again = []
               processed_source.ast&.each_node { record(it, again) }
@@ -529,23 +531,24 @@ module RuboCop
 
               readings << (list = again)
             end
-            readings.size > list.size + 2 ? settled(strongest(readings)) : list
+            readings.size > READINGS ? settled(strongest(readings)) : list
           end
         end
 
         # Readings that never agreed go on from here only by adding to what
-        # some reading gave, so they must settle, on the strongest of each.
+        # some reading gave, so they settle on the strongest of each. Past the
+        # cap the cop cannot tell, so every write carries a message.
         def settled(list)
-          (4 * list.size + 4).times do
+          READINGS.times do
             @events = list
             again = []
             processed_source.ast&.each_node { record(it, again) }
             joined = strongest([ list, again ])
-            break if summary(joined) == summary(list)
+            return list if summary(joined) == summary(list)
 
             list = joined
           end
-          list
+          list.map { it.merge(kind: :text, fields: it[:fields] && :unknown) }
         end
 
         # Each write of the readings given, holding the strongest of what any
