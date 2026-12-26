@@ -826,7 +826,7 @@ class OrgGraph::StructureAggregate
   # @param levels [Array<Hash>, nil] the types the retirement withdrew, as the
   #   withdrawal recorded them; nil when it withdrew none
   # @param withdrawal_id [String, nil] that withdrawal, which the retirement
-  #   must name when it names one
+  #   must name; one recorded before retirements named their structure takes none
   # @param reinstated_by_id [String, nil]
   # @param returning [Array<String>] units whose retirements come back in the same write,
   #   so their placements don't date the structure
@@ -841,11 +841,14 @@ class OrgGraph::StructureAggregate
     raise "A retirement changes back on its own date, #{unit.retired_on}" unless on == unit.retired_on
     raise ArgumentError, "A withdrawn structure needs both its types and its withdrawal" if levels.nil? != withdrawal_id.nil?
     linked = @retirements.dig(unit.unit_id, :withdrawal)
-    unless linked == UNLINKED || linked == withdrawal_id
+    if linked == UNLINKED
+      if withdrawal_id
+        raise "#{unit.name}'s retirement was recorded before retirements named their structure, so it can't be matched to a withdrawal"
+      end
+    elsif linked != withdrawal_id
       raise "That isn't the structure #{unit.name}'s retirement withdrew"
     end
-    withdrawn = withdrawal_id && @withdrawals[withdrawal_id]
-    raise "That isn't a withdrawal of #{unit.name}'s structure" if withdrawal_id && withdrawn&.fetch(:unit_id) != unit.unit_id
+    withdrawn = withdrawal_id && @withdrawals.fetch(withdrawal_id)
 
     ensure_placeable!(unit.provider, unit.level_id, unit.parent_id, on:, unit_id: unit.unit_id)
     apply(OrgGraph::Events::UnitReinstated.new(data: {
