@@ -98,6 +98,21 @@ class Tenant::OrgMembershipRebuildControllerTest < ActionDispatch::IntegrationTe
     end
   end
 
+  should "send a unit owner refused by the Units view mid-rebuild home with the rebuild's message, not round in a loop" do
+    sign_in @owner_user
+    units_view = tenant_org_graph_url(unit: @org[:payments])
+
+    holding_structure_lock do
+      ActsAsTenant.with_tenant(@tenant) { OrgUnitOwner.where(unit_id: [ @org[:payments], @ledger ]).delete_all }
+      get edit_tenant_org_unit_path(@org[:payments]), headers: { "Referer" => units_view }
+      assert_redirected_to units_view
+
+      get units_view, headers: { "Referer" => units_view }
+      assert_redirected_to root_path
+      assert_equal REBUILDING, flash[:alert]
+    end
+  end
+
   should "give a unit owner the drawer's controls when their refusal passes on the guarded retry" do
     sign_in @owner_user
     real = OrgGraphPolicy::Reach.method(:new)
