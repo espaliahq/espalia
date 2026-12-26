@@ -20,7 +20,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     calibration_session calls calls_field capability capability_category card category cells challenge changes choice
     clarification clear cohort_person collaborator color_scheme colour_scheme compare compare_level comparisons confirm
     confirm_count confirm_first_seen_on confirm_held_version confirm_memberships_ended confirm_units_retired copied_from
-    count currency current custom_domain custom_theme cycle_type dark date deficit_threshold delegation direction due_at
+    count currency current current_returned_on current_started_on custom_domain custom_theme cycle_type dark date deficit_threshold delegation direction due_at
     effective_on effort employed enabled ends_on enrollment entity_type entry error evidence evidence_request
     evidence_type exchange_rates expires_at export_kinds external_reference facet fact feedback_exchange field fields
     fingerprint first_seen_on focus font_family frame framework framework_role_code frequency fresh from_currency
@@ -32,7 +32,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     period person person_action person_level perspective pins pivot place placement plan planned_end_at planning_rules
     plans position primary_cell provider rater rating reach redirect_uris reference_currency relation removed_page
     reorder retention return_to returned_on role_family roles rule scenario scenarios scheme scope scope_type settings
-    settlement share shown sidebar since snapshot_every_months stage staleness_days start starts_on state status step
+    settlement share shown sidebar since snapshot_every_months stage staleness_days start started_on starts_on state status step
     suggestion suggestions suggestions_enabled sync_enabled system tab target target_entity_type target_start
     team_compare team_level team_people team_ratings team_role tenant tenant_slug tenant_user theme time_zone
     to_currency top track type underperforming_threshold unit until valence version view wall_level wall_rater
