@@ -18,7 +18,7 @@ class Tenant::OrgUnitStructureDeclarationsController < ApplicationController
 
   # POST /tenant/org_graph/units/:org_unit_id/structure_declaration
   def create
-    authorize :org_graph, :show_units?
+    authorize_units!
     overview = OrgGraph::UnitsOverview.new(selected_unit_id: @unit.id)
     Operations::OrgGraph::DeclareStructure.call(context: pundit_user, params: with_date(unit_id: @unit.id, **declaration(overview)))
     redirect_to edit_tenant_org_structure_path(@unit.id), status: :see_other, notice: "#{@unit.name} has its own structure. Say here where each of its types can sit."

@@ -7,7 +7,7 @@ class Tenant::OrgUnitMergesController < ApplicationController
 
   # GET /tenant/org_graph/units/:org_unit_id/merge/new
   def new
-    authorize :org_graph, :show_units?
+    authorize_units!
     render_drawer do |overview, rights|
       Views::Tenant::OrgGraph::MergeStep.new(unit: @unit, overview:, rights:, effective_on: step_date,
                                              alert: flash[:drawer_alert])
@@ -16,7 +16,7 @@ class Tenant::OrgUnitMergesController < ApplicationController
 
   # POST /tenant/org_graph/units/:org_unit_id/merge
   def create
-    authorize :org_graph, :show_units?
+    authorize_units!
     into_unit_id = params[:into_unit_id].presence
     result = Operations::OrgGraph::MergeUnit.call(context: pundit_user,
                                                   params: with_date(unit_id: @unit.id, into_unit_id:))

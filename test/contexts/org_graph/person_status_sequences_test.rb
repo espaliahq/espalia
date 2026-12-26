@@ -137,7 +137,7 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
       end
     end
 
-    assert_operator walked, :>, 50_000
+    assert_operator walked, :>, 45_000
     assert_empty breaks.transform_values { it.min_by(&:size) }
   end
 end

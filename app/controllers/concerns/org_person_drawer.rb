@@ -24,7 +24,7 @@ module OrgPersonDrawer
   # person's manager chain. Anyone else is
   # refused alike, so the drawer doesn't say who exists.
   def authorize_person!
-    authorize :org_graph, :show_units?
+    authorize_units!
     return if policy(:org_graph).show_person?(@person)
 
     raise Pundit::NotAuthorizedError, query: :show_person?, record: :org_graph, policy: policy(:org_graph)
