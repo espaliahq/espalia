@@ -6,13 +6,9 @@ module OrgUnitsGate
 
   private
 
-  # Who may open the Units view.
-  def authorize_units! = units_read { authorize :org_graph, :show_units? }
-
-  # Everyone but an admin or an editor reads their rights from the owners and
-  # units a structure rebuild replays, so while one runs they are refused
-  # with the rebuild's message.
-  def units_read(&) = policy(:org_graph).edit_structure? ? yield : structure_read(&)
+  # Who may open the Units view. Asked under the structure guard for
+  # everyone, so while a rebuild runs the view gives its message.
+  def authorize_units! = structure_read { authorize :org_graph, :show_units? }
 
   def structure_read(&) = OrgGraph::Projections::Structure.read(&)
 
