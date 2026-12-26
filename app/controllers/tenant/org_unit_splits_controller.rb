@@ -8,7 +8,7 @@ class Tenant::OrgUnitSplitsController < ApplicationController
 
   # GET /tenant/org_graph/units/:org_unit_id/split/new
   def new
-    authorize :org_graph, :show_units?
+    authorize_units!
     render_drawer do |overview, rights|
       Views::Tenant::OrgGraph::SplitStep.new(
         unit: @unit, overview:, rights:, effective_on: step_date, alert: flash[:drawer_alert],
@@ -19,7 +19,7 @@ class Tenant::OrgUnitSplitsController < ApplicationController
 
   # POST /tenant/org_graph/units/:org_unit_id/split
   def create
-    authorize :org_graph, :show_units?
+    authorize_units!
     names = successor_names
     Operations::OrgGraph::SplitUnit.call(context: pundit_user,
                                          params: with_date(unit_id: @unit.id, successor_names: names, placements:))

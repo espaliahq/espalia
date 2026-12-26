@@ -9,7 +9,7 @@ class Tenant::OrgUnitCreationsController < ApplicationController
 
   # GET /tenant/org_graph/unit_creation/new?parent_id=
   def new
-    authorize :org_graph, :show_units?
+    authorize_units!
     parent = authorized_parent
     overview = OrgGraph::UnitsOverview.new(selected_unit_id: parent&.id)
     above, withdrawn = withdrawn_days(overview, parent, step_date)
@@ -24,7 +24,7 @@ class Tenant::OrgUnitCreationsController < ApplicationController
 
   # POST /tenant/org_graph/unit_creation
   def create
-    authorize :org_graph, :show_units?
+    authorize_units!
     parent = authorized_parent
     if (prompt = withdrawn_days_prompt(parent))
       return redirect_to step_path(parent), flash: { drawer_alert: prompt }

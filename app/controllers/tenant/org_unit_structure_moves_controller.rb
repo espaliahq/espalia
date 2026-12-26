@@ -14,8 +14,8 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   # there. Anyone else is refused alike for a unit out of reach, retired or
   # made up, so the step doesn't say which units exist.
   def new
-    authorize :org_graph, :show_units?
-    @unit = OrgUnit.live.find_by(id: params[:org_unit_id])
+    authorize_units!
+    @unit = live_unit(params[:org_unit_id])
     return set_unit if @unit.nil? && policy(:org_graph).edit_structure?
     unless @unit && policy(:org_graph).edit_unit?(@unit)
       raise Pundit::NotAuthorizedError, query: :edit_unit?, record: :org_graph, policy: policy(:org_graph)
@@ -33,7 +33,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
 
   # POST /tenant/org_graph/units/:org_unit_id/structure_move
   def create
-    authorize :org_graph, :show_units?
+    authorize_units!
     overview = OrgGraph::UnitsOverview.new(selected_unit_id: @unit.id)
     if (prompt = withdrawn_days_prompt(overview))
       return redirect_to new_tenant_org_unit_structure_move_path(@unit, parent_id:, on: effective_on,

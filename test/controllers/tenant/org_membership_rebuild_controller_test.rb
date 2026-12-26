@@ -203,17 +203,16 @@ class Tenant::OrgMembershipRebuildControllerTest < ActionDispatch::IntegrationTe
     end
   end
 
-  should "give a unit owner the drawer's controls when their refusal passes on the guarded retry" do
+  should "give a unit owner the drawer's controls once a rebuild has ended" do
     sign_in @owner_user
-    real = OrgGraphPolicy::Reach.method(:new)
-    reaches = 0
-    first_unowned = lambda do |person|
-      reaches += 1
-      reaches == 1 ? Struct.new(:owned_unit_ids).new([]) : real.call(person)
+    holding_structure_lock do
+      ActsAsTenant.with_tenant(@tenant) { OrgUnitOwner.where(unit_id: [ @org[:payments], @ledger ]).delete_all }
+      get edit_tenant_org_unit_path(@org[:payments])
+      assert_equal REBUILDING, flash[:alert]
     end
+    replay(@tenant, OrgGraph::Projections::Structure)
 
-    OrgGraphPolicy::Reach.stub(:new, first_unowned) { get edit_tenant_org_unit_path(@org[:payments]) }
-
+    get edit_tenant_org_unit_path(@org[:payments])
     assert_response :success
     assert_includes response.body, "Add people"
   end
