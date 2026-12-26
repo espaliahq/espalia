@@ -269,7 +269,7 @@ class Hris::BaseAdapter
   end
 
   # A run under the brake voids a pending confirmation now, as below_brake:
-  # the run writes its leavings by the ordinary rule, not the confirmation.
+  # the ordinary rule decides its leavings, not the confirmation.
   # It clears the hold at its end once {#clear_hold_once_leavings_written}
   # finds every leaving written.
   def let_leavings_through(counts, result, person_ids)

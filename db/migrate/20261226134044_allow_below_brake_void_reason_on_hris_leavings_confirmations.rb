@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # A confirmation voided because the next sync read too few leavings for the
-# brake to hold: that sync wrote them by its ordinary rule, not the confirmation.
+# brake to hold: its ordinary rule decides them, not the confirmation.
 class AllowBelowBrakeVoidReasonOnHrisLeavingsConfirmations < ActiveRecord::Migration[8.1]
   NAME = "hris_leavings_confirmations_void_reason"
 

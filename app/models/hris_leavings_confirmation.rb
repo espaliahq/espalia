@@ -16,7 +16,7 @@
 # finish, so some or all of its leavings may have been written. A voided row
 # says why ({VOID_REASONS}): the app voids one as its hold changes or
 # clears, or as a sync reads too few leavings for the brake to hold and
-# writes them by its ordinary rule; an operator's console sweep marks its own. Rows are kept:
+# its ordinary rule decides them; an operator's console sweep marks its own. Rows are kept:
 # they answer who let leavings through, and which run wrote them.
 # Forgetting a person erases nothing here: confirmed_by_user_id stays, and a
 # reader names a confirmer with no membership left {Person::FORMER_MEMBER},
