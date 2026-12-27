@@ -2,6 +2,8 @@
 
 # The person drawer (#132): opens one person over the Units view, with their
 # teams, employment and history. Membership changes have their own controller.
+# While a rebuild holds the drawer, an admin or editor who may mark the person
+# as left is sent to the leaving page instead.
 class Tenant::OrgPeopleController < ApplicationController
   include OrgPersonDrawer
 
@@ -35,9 +37,23 @@ class Tenant::OrgPeopleController < ApplicationController
       retired_roots:,
       **comparison_slots(unit_id: unit_param)
     )
+  rescue ProjectionVersion::Rebuilding => e
+    raise unless leaving_page?
+
+    flash.keep(:notice)
+    redirect_to new_tenant_org_person_leaving_path(@person), alert: rebuild_message(e)
   end
 
   private
+
+  # Whether the viewer can still mark the person as left while a rebuild
+  # holds the drawer, on the page that reads no units.
+  def leaving_page?
+    return false unless policy(:org_graph).edit_structure?
+
+    rights = OrgGraphPolicy::StatusRights.new(policy(:org_graph), @person)
+    rights.status? && !rights.left?
+  end
 
   def person_read
     read = Operations::OrgGraph::PersonGet.new(context: pundit_user, params: { person_id: @person.id })
