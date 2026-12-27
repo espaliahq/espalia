@@ -139,7 +139,8 @@ class TenantlessAccountTest < ActionDispatch::IntegrationTest
   # Pages a tenant admin who holds the plan's pay reaches with a redirect rather than a 200. Each says why.
   MEMBER_REDIRECTS = {
     "/tenant/cost_centre_rules/:id/edit" => "an entry is edited against the list version its page showed, which the crawl doesn't carry",
-    "/planning/:id/update-to-today" => "a plan made today already stands on today, so the page sends its planner back to the changes"
+    "/planning/:id/update-to-today" => "a plan made today already stands on today, so the page sends its planner back to the changes",
+    "/tenant/org_graph/people/:org_person_id/leaving/new" => "the crawl can fill the id with the planner's own person, and nobody marks themselves as left"
   }.freeze
 
   # Pages served only inside a Turbo frame, with the frame each is asked for in.

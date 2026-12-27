@@ -217,6 +217,10 @@ If you add another sync-style cross-stream handler:
 3. Do NOT add it to `Projections::Registry::REPLAYABLE`.
 4. The `Projections::Registry` test ([test/lib/projections/registry_test.rb](../../test/lib/projections/registry_test.rb)) asserts the forbidden classes stay out — add yours there.
 
+## Aggregate `on` handlers read the event alone
+
+An aggregate's state is whatever replaying its stream produces. A command loads it by replay, or, for the Org Graph structure, from a copy `OrgGraph::StructureCache` kept from an earlier replay. An `on` handler that reads the clock, the database, configuration or a projection gives different state from the same events, depending on when and where it ran, so a full replay and a cached copy can disagree. The aggregate then accepts or refuses a later command on facts its stream never recorded. Put anything a handler needs in the event when the command publishes it.
+
 ## Aggregate `on` handler / payload key drift
 
 From Hard-Won Lesson 15 in [framework-explorer.md](framework-explorer.md):
