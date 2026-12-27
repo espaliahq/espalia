@@ -849,6 +849,8 @@ class OrgGraph::PersonAggregate
     end
   end
 
+  def touch_return_ends(units) = [ *@return_ends, *@withdrawn.map { it[1] } ].each { it[:touched].merge(units) }
+
   # The leaving a withdrawn return followed binds a correction only while
   # one of the ends it made couldn't be restored, as that end won't move.
   def withdrawn_floor
@@ -1307,11 +1309,16 @@ class OrgGraph::PersonAggregate
   # membership's last change if later. Any other change to that unit, or a
   # return, drops it, as the end is no longer the leaving's alone.
   def note_leaving_end(event, held)
-    return @ends_to_return.delete(event.data[:unit_id]) if event.is_a?(OrgGraph::Events::MembershipEndMoved)
-
     units = event.data.values_at(:unit_id, :from_unit_id).compact
+    if event.is_a?(OrgGraph::Events::MembershipEndMoved)
+      @ends_to_return.delete(event.data[:unit_id])
+      # A retirement's cap, or its change back, isn't the leaving's to undo.
+      touch_return_ends(units) if event.data[:capped_by_id] || event.data[:changed_back_id]
+      return
+    end
+
     units.each { @leaving_ends.delete(it) }
-    [ *@return_ends, *@withdrawn.map { it[1] } ].each { it[:touched].merge(units) }
+    touch_return_ends(units)
     return unless leaving_end?(event, held)
 
     @leaving_ends[event.data[:unit_id]] = { last_change: held[:changed_on].to_s, provider: event.data[:provider],

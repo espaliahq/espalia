@@ -610,6 +610,20 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal Date.current - 60, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.returned_on
     end
 
+    should "leave an end a retirement capped under the return where the cap put it when the return comes back" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 95).iso8601) }
+      assert_equal (Date.current - 95).iso8601, membership_end(:ada)
+
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 50)
+
+      assert_equal Date.current - 60, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.returned_on
+      assert_equal (Date.current - 95).iso8601, membership_end(:ada)
+    end
+
     should "keep the floor at the leaving a withdrawn return followed while a membership it ended changed after the return" do
       start_ada_on(Date.current - 100)
       mark_left(:ada, on: Date.current - 90)
