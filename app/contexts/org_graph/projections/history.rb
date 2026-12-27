@@ -400,6 +400,14 @@ class OrgGraph::Projections::History
     removed.each { |level_id| kind(level_id) { nil } }
   end
 
+  # A change to a kind takes effect no earlier than its last one. The
+  # structure aggregate reads a type's holdings through this too.
+  #
+  # @param effective_on [Date, String] the day the change names
+  # @param latest_from [Date, String, nil] the day the kind's last change took effect
+  # @return [Date, String] the day this change takes effect
+  def self.kind_from(effective_on, latest_from) = [ effective_on, latest_from ].compact.max
+
   # Yields the kind's latest value and records what the block returns, unless
   # it is unchanged.
   def kind(level_id)
@@ -408,7 +416,7 @@ class OrgGraph::Projections::History
       value = yield(latest&.value)&.deep_stringify_keys
       next if value == latest&.value
 
-      from = [ effective_on, latest&.from ].compact.max
+      from = self.class.kind_from(effective_on, latest&.from)
       points.reject! { |point| point.from == from }
       points << Point.new(from, value, value&.fetch("provider"), @event.event_id)
     end

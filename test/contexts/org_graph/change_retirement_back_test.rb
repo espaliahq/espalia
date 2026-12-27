@@ -196,6 +196,21 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_equal [ @group ], reinstated.declared_structures.fetch(@checkout).kinds.map(&:id)
   end
 
+  should "bring back a type id another structure took before the withdrawal's day and let go on it, as History gives that no day (#815)" do
+    declare_group(@checkout)
+    hub = create_unit("Hub", @tribe)
+    declare_group(hub, level_id: SecureRandom.uuid_v7)
+    retirement_id = retire(@checkout)
+    withdrawal = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    as_tenant do
+      @admin.add_level(@group, "Band", effective_on: @retired_on - 1, structure_unit_id: hub)
+      @admin.remove_level(@group, effective_on: @retired_on, structure_unit_id: hub)
+    end
+
+    reinstated = change_back(@checkout, retirement_id, levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id)
+    assert_equal [ @group ], reinstated.declared_structures.fetch(@checkout).kinds.map(&:id)
+  end
+
   should "name no withdrawal when the unit had no structure of its own" do
     retire(@checkout)
 

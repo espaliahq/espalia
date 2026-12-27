@@ -1401,16 +1401,18 @@ class OrgGraph::StructureAggregate
     restore_kinds(governed, kinds, effective_on, defined_by_id)
   end
 
-  # A holding that a later write replaced on the same day held for no day, so it goes.
+  # A holding takes effect on the day History gives it, and one that a later
+  # write replaced on that day held for no day, so it goes.
   def hold_kinds(home, ids, from)
     @kind_writes_seen += 1
     ((@home_kind_ids[home] || []) | ids).each do |id|
       holder = ids.include?(id) ? home : nil
       holdings = (@kind_holders[id] ||= [])
-      holdings.pop if holdings.last && holdings.last.last == from && holdings.last[1] != holder
+      on = OrgGraph::Projections::History.kind_from(from, holdings.last&.last)
+      holdings.pop if holdings.last && holdings.last.last == on && holdings.last[1] != holder
       next if holdings.last&.[](1) == holder
 
-      holdings << [ @kind_writes_seen, holder, from ]
+      holdings << [ @kind_writes_seen, holder, on ]
     end
     @home_kind_ids[home] = ids
   end
