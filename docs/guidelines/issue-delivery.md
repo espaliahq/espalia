@@ -209,8 +209,8 @@ Two of them close review threads, and they are not the same thing.
   [.github/AGENTS.md](../../.github/AGENTS.md)). An approval is welcome and is not a
   condition. A "changes requested" verdict that stays after its threads are
   closed goes through the `approve` rule below.
-- **`@coderabbitai approve` is for two cases only, posted once, on the go
-  of the session that coordinates merges.** Resolving threads, by hand
+- **`@coderabbitai approve` is for two cases only, posted once, and only
+  on the go this rule names.** Resolving threads, by hand
   or with `@coderabbitai resolve`, closes them but can leave a "changes
   requested" verdict standing. `approve` lifts the verdict and nothing else,
   so use it only once every thread is already resolved. It approves without
@@ -218,16 +218,20 @@ Two of them close review threads, and they are not the same thing.
   directly or through the carry-forward below. Post it as a top-level
   comment with nothing else in it.
 
-  The maintainer's say-so is standing. On 22 December 2026 they wrote:
-  "lanes may post the approve comment when they are resolved, reviewed and
-  coderabbit is rate limited". So no word per PR from the maintainer is
-  needed. When every condition of case 1 or case 2 holds, the PR's author
-  posts the comment on the go of the session that coordinates merges. That
-  session checks the conditions on GitHub before it gives the go.
+  For case 1, the maintainer's say-so is standing. On 22 December 2026
+  they wrote: "lanes may post the approve comment when they are resolved,
+  reviewed and coderabbit is rate limited". So once every condition of
+  case 1 holds, the PR's author posts the comment on the go of the session
+  that coordinates merges: the session the maintainer has set to run the
+  merge order for the lanes. That session checks the conditions on GitHub
+  before it gives the go. Where there is no such session, the maintainer
+  gives the go. The standing say-so replaces only the go to post;
+  condition 6 still applies in full. For case 2, the maintainer who will
+  merge gives the go for each PR.
 
-  Sensitive code that CodeRabbit has never reviewed takes one real review
-  first, in either case. Sensitive code means a migration, a permission,
-  an aggregate write, a lock, who sees what, a workflow or a deploy.
+  Sensitive code, as condition 6 lists it, that changed since CodeRabbit's
+  last review of the PR takes one more CodeRabbit review before the
+  comment, in either case. A `/code-review` pass does not count for it.
 
   A clean merge of main, one that needed no hand resolution and touched no
   file the PR changes, carries forward the CodeRabbit review, the
@@ -250,9 +254,10 @@ Two of them close review threads, and they are not the same thing.
      reached" notice, or a rate-limit reply to a review request. A notice
      on an earlier head of the PR counts while the limit still stands, so
      post no extra review request to get one.
-  6. For permission, pay, privacy or migration code, the maintainer who
-     will merge, or the reviewer they name for that area, cleared the final
-     version.
+  6. For sensitive code, the maintainer who will merge, or the reviewer
+     they name for that area, cleared the final version. Sensitive code is
+     code for permissions, pay, privacy, migrations, aggregate writes,
+     locks, workflows or deploys.
   7. No CodeRabbit pre-merge check is failing at the head, or each failure
      is answered on the PR.
 
