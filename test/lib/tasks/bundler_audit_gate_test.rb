@@ -108,11 +108,12 @@ class BundlerAuditGateTest < ActiveSupport::TestCase
 
     should "count every gem as production when the groups cannot be read" do
       broken = Object.new
+      def broken.groups = %i[default production development test]
       def broken.specs_for(_groups) = raise(Bundler::GemNotFound, "boom")
       out = StringIO.new
 
       assert_empty BundlerAuditGate.dev_only_gems(broken, out:)
-      assert_match(/Could not read the gem groups .*every advisory counts as production/, out.string)
+      assert_match(/Could not read the gem groups \(Bundler::GemNotFound\); every advisory counts as production/, out.string)
     end
 
     should "count the test group as shipped, since the image installs it" do
