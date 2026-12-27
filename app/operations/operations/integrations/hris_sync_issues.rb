@@ -21,10 +21,13 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "isn't a work field of a list or text type, or isn't listed any more, so the sync leaves it " \
               "out of what it asks the HRIS for: the setting's name, the field's id and label (null once unlisted), never a " \
               "value, with the days a sync first and last found it. Under held_leavings, each person whose " \
-              "leaving the HRIS dates before their latest return, so the Org Graph holds a later date, by id " \
+              "leaving the HRIS dates before their latest return, or before the start that followed it while the " \
+              "Org Graph's own leaving falls on or after that start, so the Org Graph " \
+              "holds a later date, by id " \
               "and name, with the HRIS's date (hris_left_on), the Org Graph's (held_left_on) and the days a " \
               "sync first and last saw it. Their retention period counts from held_left_on. It clears once a " \
-              "sync finds the two agree, or the person is forgotten. leavings_held is null unless the HRIS " \
+              "sync no longer holds the HRIS's date back, as when the two agree or the HRIS dates the leaving " \
+              "before its own start but not before the latest return, or once the person is forgotten. leavings_held is null unless the HRIS " \
               "sync is configured. When it is, leavings_held holds something while a hold is outstanding: " \
               "a sync held back every leaving, because the absence brake held or the HRIS returned nobody, " \
               "and no sync has cleared it since. A sync clears it when it has no leavings to hold back. One " \
