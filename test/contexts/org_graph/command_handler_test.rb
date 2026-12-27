@@ -209,7 +209,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_equal 0, @handler.sync_person(@person_id, provider: "hibob", effective_on: "2026-11-16", employment_status: "left",
                                                        started_on: "2026-12-10", left_on: "2026-11-15")
       assert_equal [ [ OrgGraph::Events::PersonRecorded, "2026-11-01" ], [ OrgGraph::Events::PersonLeft, "2026-11-01" ],
-                     [ OrgGraph::Events::LeavingDateHeld, "2026-11-01" ], [ OrgGraph::Events::PersonLeft, "2026-11-15" ] ], dated_events
+                     [ OrgGraph::Events::UpcomingLeavingDateRecorded, "2026-11-01" ], [ OrgGraph::Events::PersonLeft, "2026-11-15" ] ], dated_events
     end
 
     should "correct a leaving held at the sync's date to the provider's date once, on the first sync on or after it" do
@@ -221,7 +221,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_equal 1, @handler.sync_person(@person_id, provider: "hibob", effective_on: "2026-11-20", employment_status: "left", left_on: "2026-11-15")
       assert_equal 0, @handler.sync_person(@person_id, provider: "hibob", effective_on: "2026-11-21", employment_status: "left", left_on: "2026-11-15")
       assert_equal [ [ OrgGraph::Events::PersonRecorded, "2026-11-01" ], [ OrgGraph::Events::PersonLeft, "2026-11-01" ],
-                     [ OrgGraph::Events::LeavingDateHeld, "2026-11-01" ], [ OrgGraph::Events::PersonLeft, "2026-11-15" ] ],
+                     [ OrgGraph::Events::UpcomingLeavingDateRecorded, "2026-11-01" ], [ OrgGraph::Events::PersonLeft, "2026-11-15" ] ],
         stream_events.map { |e| [ e.class, e.data[:effective_on] ] }
     end
 
@@ -352,10 +352,10 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
   end
 
   context "#sync_person, dating nothing after the sync" do
-    should "first record a leaver the provider dates later as leaving on the sync's date, holding the later date" do
+    should "first record a leaver the provider dates later as leaving on the sync's date, recording the later date as upcoming" do
       sync("2026-11-01", "left", started_on: "2025-06-01", left_on: "2026-11-20")
 
-      assert_equal [ [ OrgGraph::Events::PersonRecorded, "2026-11-01" ], [ OrgGraph::Events::LeavingDateHeld, "2026-11-20" ] ],
+      assert_equal [ [ OrgGraph::Events::PersonRecorded, "2026-11-01" ], [ OrgGraph::Events::UpcomingLeavingDateRecorded, "2026-11-20" ] ],
                    stream_events.map { [ it.class, it.data[:left_on] ] }
     end
 
@@ -428,7 +428,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       end
 
       assert_equal [ [ OrgGraph::Events::PersonRecorded, "2026-01-15" ], [ OrgGraph::Events::PersonLeft, "2026-03-01" ],
-                     [ OrgGraph::Events::LeavingDateHeld, "2026-03-01" ], [ OrgGraph::Events::LeavingDateHeld, "2026-03-05" ],
+                     [ OrgGraph::Events::UpcomingLeavingDateRecorded, "2026-03-01" ], [ OrgGraph::Events::UpcomingLeavingDateRecorded, "2026-03-05" ],
                      [ OrgGraph::Events::PersonReturned, "2026-03-10" ] ], dated_events
     end
 
@@ -454,7 +454,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_equal [ 2, 0 ], [ sync("2026-11-01", "left", left_on: "2026-11-15"), sync("2026-11-02", "left", left_on: "2026-11-15") ]
       assert_equal [ 1, 0 ], [ sync("2026-11-05", "employed"), sync("2026-11-06", "employed") ]
       assert_equal [ [ OrgGraph::Events::PersonRecorded, "2026-11-01" ], [ OrgGraph::Events::PersonLeft, "2026-11-01" ],
-                     [ OrgGraph::Events::LeavingDateHeld, "2026-11-01" ], [ OrgGraph::Events::PersonReturned, "2026-11-05" ] ], dated_events
+                     [ OrgGraph::Events::UpcomingLeavingDateRecorded, "2026-11-01" ], [ OrgGraph::Events::PersonReturned, "2026-11-05" ] ], dated_events
     end
 
     should "return a leaver reported employed with a start ahead on the sync's date, and write the start once it arrives" do
@@ -477,7 +477,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       OrgGraph::Repository.new.with_person(@person_id) { it.change_start_date("2026-11-20", provider: "hibob", today: "2026-11-20") }
 
       assert_equal [ 1, 1 ], [ sync("2026-11-01", "left", left_on: "2026-11-10"), sync("2026-11-02", "left", left_on: "2026-11-10") ]
-      assert_equal [ [ OrgGraph::Events::PersonLeft, "2026-11-01" ], [ OrgGraph::Events::LeavingDateHeld, "2026-11-02" ] ], dated_events.last(2)
+      assert_equal [ [ OrgGraph::Events::PersonLeft, "2026-11-01" ], [ OrgGraph::Events::UpcomingLeavingDateRecorded, "2026-11-02" ] ], dated_events.last(2)
       assert_equal [ [ Date.new(2026, 11, 2), "left" ] ], OrgGraph::Projections::History.employment_status(stream_events)
     end
 

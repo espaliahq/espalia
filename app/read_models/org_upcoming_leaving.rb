@@ -3,12 +3,12 @@
 # A leaver's leaving date that a provider sent before its day, and the stream
 # holds until then. A person has at most one.
 #
-# Projected from the person streams by {OrgGraph::Projections::HeldLeavings},
+# Projected from the person streams by {OrgGraph::Projections::UpcomingLeavings},
 # and nothing else writes it. The id derives from the person, so a rebuild
-# keeps it. Retention reads {OrgLeaver}, never this: a held date changes
-# nothing until {OrgGraph::ApplyHeldLeavingsJob} writes it.
+# keeps it. Retention reads {OrgLeaver}, never this: an upcoming date changes
+# nothing until {OrgGraph::ApplyUpcomingLeavingsJob} writes it.
 #
-class OrgHeldLeaving < ApplicationRecord
+class OrgUpcomingLeaving < ApplicationRecord
   include DeterministicId
   deterministic_id_from :person_id
 
@@ -20,6 +20,6 @@ class OrgHeldLeaving < ApplicationRecord
 
   # @!method self.due(on)
   #   @param on [Date] the tenant's day
-  #   @return [ActiveRecord::Relation] the holds whose day has come
+  #   @return [ActiveRecord::Relation] the upcoming dates whose day has come
   scope :due, ->(on) { where(left_on: ..on) }
 end

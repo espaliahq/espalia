@@ -2,10 +2,10 @@
 
 # A provider sent a leaver a leaving date after the sync's day. The stream
 # keeps the date it holds until that day comes, when
-# {OrgGraph::ApplyHeldLeavingsJob} writes the held date as a `PersonLeft`.
-# A later hold replaces it. A return, a marking, a leaving on another date,
+# {OrgGraph::ApplyUpcomingLeavingsJob} writes the upcoming date as a `PersonLeft`.
+# A later one replaces it. A return, a marking, a leaving on another date,
 # or forgetting the person settles it, and so does a
-# {OrgGraph::Events::HeldLeavingDateDropped}.
+# {OrgGraph::Events::UpcomingLeavingDateDropped}.
 #
 # Like every Org Graph event, it holds identity by reference only.
 #
@@ -16,5 +16,5 @@
 #   @option data [String] :effective_on ISO date of the sync that sent it
 #   @option data [String] :left_on ISO date of the leaving it holds, after `effective_on`
 #
-class OrgGraph::Events::LeavingDateHeld < RubyEventStore::Event
+class OrgGraph::Events::UpcomingLeavingDateRecorded < RubyEventStore::Event
 end

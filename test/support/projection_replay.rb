@@ -149,9 +149,9 @@ module ProjectionReplayHelpers
       when "OrgGraph::Projections::Leavers"
         # The PK derives from the person — assert it survives reset! + replay.
         { leavers: rows(OrgLeaver, stable_id: true) }
-      when "OrgGraph::Projections::HeldLeavings"
+      when "OrgGraph::Projections::UpcomingLeavings"
         # The PK derives from the person — assert it survives reset! + replay.
-        { held_leavings: rows(OrgHeldLeaving, stable_id: true) }
+        { upcoming_leavings: rows(OrgUpcomingLeaving, stable_id: true) }
       when "OrgGraph::Projections::History"
         # A row's natural key is its subject, fact, key, period and learned window.
         { fact_periods: rows(OrgFactPeriod) }

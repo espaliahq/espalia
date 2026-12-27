@@ -2,9 +2,9 @@
 
 require "test_helper"
 
-# A later leaving date a sync sends before its day is held for that day, so a
+# A later leaving date a sync sends before its day waits for that day, so a
 # provider that then stops sending it can't leave the old date in place (#943).
-class OrgGraph::HeldLeavingTest < ActiveSupport::TestCase
+class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
   ESPALIA = { provider: "espalia" }.freeze
 
   setup do
@@ -25,83 +25,83 @@ class OrgGraph::HeldLeavingTest < ActiveSupport::TestCase
     as_tenant { @handler.sync_person(@sam.id, **ESPALIA, effective_on: on, employment_status: status, **dates) }
   end
 
-  def apply(on) = as_tenant { @handler.apply_held_leaving(@sam.id, today: Date.parse(on)) }
+  def apply(on) = as_tenant { @handler.apply_upcoming_leaving(@sam.id, today: Date.parse(on)) }
 
   def events_of(klass)
     as_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@sam.id)).of_type(klass).to_a }
   end
 
-  should "hold a later date and leave the leaving where it is" do
+  should "record a later date as upcoming and leave the leaving where it is" do
     sync("2026-03-05", left_on: "2026-03-31")
 
     assert_equal Date.new(2026, 2, 28), person.left_on
-    assert_equal({ left_on: Date.new(2026, 3, 31), provider: "espalia", held_on: Date.new(2026, 3, 5) }, person.held_leaving)
+    assert_equal({ left_on: Date.new(2026, 3, 31), provider: "espalia", upcoming_since: Date.new(2026, 3, 5) }, person.upcoming_leaving)
   end
 
-  should "write nothing when a sync sends the held date again" do
+  should "write nothing when a sync sends the upcoming date again" do
     sync("2026-03-05", left_on: "2026-03-31")
 
     assert_equal 0, sync("2026-03-06", left_on: "2026-03-31")
-    assert_equal Date.new(2026, 3, 5), person.held_leaving[:held_on]
+    assert_equal Date.new(2026, 3, 5), person.upcoming_leaving[:upcoming_since]
   end
 
-  should "hold a different later date in place of the first" do
+  should "record a different later date in place of the first" do
     sync("2026-03-05", left_on: "2026-03-31")
     sync("2026-03-06", left_on: "2026-04-15")
 
-    assert_equal({ left_on: Date.new(2026, 4, 15), provider: "espalia", held_on: Date.new(2026, 3, 6) }, person.held_leaving)
+    assert_equal({ left_on: Date.new(2026, 4, 15), provider: "espalia", upcoming_since: Date.new(2026, 3, 6) }, person.upcoming_leaving)
   end
 
-  should "keep the hold when a sync sends no date" do
+  should "keep the upcoming date when a sync sends no date" do
     sync("2026-03-05", left_on: "2026-03-31")
     sync("2026-03-10")
 
-    assert_equal Date.new(2026, 3, 31), person.held_leaving[:left_on]
+    assert_equal Date.new(2026, 3, 31), person.upcoming_leaving[:left_on]
   end
 
-  should "drop the hold as superseded when a sync goes back to the date the stream holds" do
+  should "drop the upcoming date as superseded when a sync goes back to the leaving date the stream records" do
     sync("2026-03-05", left_on: "2026-03-31")
     sync("2026-03-06", left_on: "2026-02-28")
 
-    assert_nil person.held_leaving
+    assert_nil person.upcoming_leaving
     assert_equal Date.new(2026, 2, 28), person.left_on
-    assert_equal [ "superseded" ], events_of(OrgGraph::Events::HeldLeavingDateDropped).map { it.data[:reason] }
+    assert_equal [ "superseded" ], events_of(OrgGraph::Events::UpcomingLeavingDateDropped).map { it.data[:reason] }
   end
 
-  should "clear the hold when a sync corrects the leaving to a date that has come" do
+  should "clear the upcoming date when a sync corrects the leaving to a date that has come" do
     sync("2026-03-05", left_on: "2026-03-31")
     sync("2026-03-06", left_on: "2026-03-02")
 
-    assert_nil person.held_leaving
+    assert_nil person.upcoming_leaving
     assert_equal Date.new(2026, 3, 2), person.left_on
-    assert_empty events_of(OrgGraph::Events::HeldLeavingDateDropped)
+    assert_empty events_of(OrgGraph::Events::UpcomingLeavingDateDropped)
   end
 
-  should "clear the hold when they come back" do
+  should "clear the upcoming date when they come back" do
     sync("2026-03-05", left_on: "2026-03-31")
     sync("2026-03-07", "employed")
 
-    assert_nil person.held_leaving
+    assert_nil person.upcoming_leaving
     assert_nil apply("2026-03-31")
   end
 
-  should "clear the hold when they are marked as left on another date" do
+  should "clear the upcoming date when they are marked as left on another date" do
     sync("2026-03-05", left_on: "2026-03-31")
     as_tenant { @handler.leave(@sam.id, **ESPALIA, effective_on: "2026-03-03") }
 
-    assert_nil person.held_leaving
+    assert_nil person.upcoming_leaving
   end
 
-  should "clear the hold when they are forgotten, with no event of its own" do
+  should "clear the upcoming date when they are forgotten, with no event of its own" do
     sync("2026-03-05", left_on: "2026-03-31")
     as_tenant { @handler.forget_person(@sam.id, effective_on: "2026-03-06", reason: "retention") }
 
-    assert_nil person.held_leaving
-    assert_empty events_of(OrgGraph::Events::HeldLeavingDateDropped)
+    assert_nil person.upcoming_leaving
+    assert_empty events_of(OrgGraph::Events::UpcomingLeavingDateDropped)
     assert_nil apply("2026-03-31")
   end
 
-  context "applying a hold" do
+  context "applying an upcoming date" do
     setup { sync("2026-03-05", left_on: "2026-03-31") }
 
     should "write nothing before its day" do
@@ -113,11 +113,11 @@ class OrgGraph::HeldLeavingTest < ActiveSupport::TestCase
       assert_equal :applied, apply("2026-03-31")
 
       assert_equal Date.new(2026, 3, 31), person.left_on
-      assert_nil person.held_leaving
-      assert_equal "2026-03-05", events_of(OrgGraph::Events::PersonLeft).last.data[:held_on]
+      assert_nil person.upcoming_leaving
+      assert_equal "2026-03-05", events_of(OrgGraph::Events::PersonLeft).last.data[:upcoming_since]
     end
 
-    should "apply a day late on the date it was held for" do
+    should "apply a day late on the date it was due" do
       assert_equal :applied, apply("2026-04-02")
 
       assert_equal Date.new(2026, 3, 31), person.left_on
@@ -132,10 +132,10 @@ class OrgGraph::HeldLeavingTest < ActiveSupport::TestCase
     should "drop it as refused when its provider no longer supplies their status" do
       aggregate = person
 
-      assert_equal :refused, aggregate.apply_held_leaving(today: "2026-03-31", provider_holds: false)
-      assert_equal [ OrgGraph::Events::HeldLeavingDateDropped ], aggregate.unpublished_events.map(&:class)
+      assert_equal :refused, aggregate.apply_upcoming_leaving(today: "2026-03-31", provider_holds: false)
+      assert_equal [ OrgGraph::Events::UpcomingLeavingDateDropped ], aggregate.unpublished_events.map(&:class)
       assert_equal "refused", aggregate.unpublished_events.first.data[:reason]
-      assert_nil aggregate.held_leaving
+      assert_nil aggregate.upcoming_leaving
     end
 
     should "refuse anyone but the system" do
@@ -143,7 +143,7 @@ class OrgGraph::HeldLeavingTest < ActiveSupport::TestCase
       as_admin = OrgGraph::CommandHandler.new(actor: AuthorizationContext.new(user: admin.user, tenant_user: admin, person: nil))
 
       assert_raises(OrgGraph::Authorization::Refused) do
-        as_tenant { as_admin.apply_held_leaving(@sam.id, today: Date.new(2026, 3, 31)) }
+        as_tenant { as_admin.apply_upcoming_leaving(@sam.id, today: Date.new(2026, 3, 31)) }
       end
     end
   end

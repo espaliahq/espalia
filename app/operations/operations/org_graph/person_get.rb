@@ -14,8 +14,8 @@ class Operations::OrgGraph::PersonGet < Operations::Base
               "stale: when it was last checked and by whom. held_dates gives the return date they are back " \
               "at work on and the start date the Org Graph holds, each null for none or when you may not " \
               "correct it: send them back as current_returned_on and current_started_on to correct either, a null " \
-              "as a blank string. held_leaving gives a later leaving date the HRIS sent before its day: the date " \
-              "(left_on) and the day the sync sent it (held_on), applied on that date unless a sync changes it " \
+              "as a blank string. upcoming_leaving gives a later leaving date the HRIS sent before its day: the date " \
+              "(left_on) and the day the sync sent it (upcoming_since), applied on that date unless a sync changes it " \
               "first, or null for none. A forgotten person " \
               "reads as \"Former member\". Admins and Org Graph editors only."
   category :read
@@ -33,7 +33,7 @@ class Operations::OrgGraph::PersonGet < Operations::Base
   # @return [OrgGraph::PersonProfile, nil] nil until {#call} has run
   attr_reader :profile, :stale
 
-  # @return [Hash] `{ person, memberships, employment, history, held_dates, held_leaving }`
+  # @return [Hash] `{ person, memberships, employment, history, held_dates, upcoming_leaving }`
   def perform
     person = ::Person.find_by(id: params[:person_id].to_s.downcase) or
       raise Operations::Base::ParameterError, "person_id names no person in this tenant"
@@ -46,7 +46,7 @@ class Operations::OrgGraph::PersonGet < Operations::Base
       employment: profile.employment.map { |fact| employment_payload(person, fact) },
       history: profile.history.map { |change| change_payload(change) },
       held_dates: held_dates(person),
-      held_leaving: held_leaving(person)
+      upcoming_leaving: upcoming_leaving(person)
     }
   end
 
@@ -62,9 +62,9 @@ class Operations::OrgGraph::PersonGet < Operations::Base
 
   # Shown to whoever sees the person's leaving in their history, which this
   # read gives every caller; a forgotten person holds none.
-  def held_leaving(person)
-    held = ::OrgHeldLeaving.find_by(person_id: person.id) unless person.forgotten?
-    held && { left_on: held.left_on, held_on: held.held_on }
+  def upcoming_leaving(person)
+    upcoming = ::OrgUpcomingLeaving.find_by(person_id: person.id) unless person.forgotten?
+    upcoming && { left_on: upcoming.left_on, upcoming_since: upcoming.upcoming_since }
   end
 
   def membership_payload(membership)

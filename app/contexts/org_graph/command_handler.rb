@@ -160,24 +160,24 @@ class OrgGraph::CommandHandler
     written
   end
 
-  # Writes a person's held leaving date once its day has come; see
-  # {OrgGraph::PersonAggregate#apply_held_leaving}. Only
-  # {OrgGraph::ApplyHeldLeavingsJob} calls this, as the system. The provider
+  # Writes a person's upcoming leaving date once its day has come; see
+  # {OrgGraph::PersonAggregate#apply_upcoming_leaving}. Only
+  # {OrgGraph::ApplyUpcomingLeavingsJob} calls this, as the system. The provider
   # that sent the date must still supply the person's status, or the date is
   # dropped as refused.
   #
   # @param person_id [String]
   # @param today [Date] the tenant's day
-  # @return [Symbol, nil] :applied, :refused, or nil when no hold was due
+  # @return [Symbol, nil] :applied, :refused, or nil when no upcoming date was due
   # @raise [OrgGraph::Authorization::Refused] for any actor but the system
-  def apply_held_leaving(person_id, today:)
-    raise Refused, "Only the daily job applies held leaving dates" unless system?
+  def apply_upcoming_leaving(person_id, today:)
+    raise Refused, "Only the hourly job applies upcoming leaving dates" unless system?
 
     outcome = nil
     with_person(person_id, nil) do |person|
-      held = person.held_leaving or next
+      upcoming = person.upcoming_leaving or next
 
-      outcome = person.apply_held_leaving(today:, provider_holds: provides?(person_id, held[:provider], :employment_status))
+      outcome = person.apply_upcoming_leaving(today:, provider_holds: provides?(person_id, upcoming[:provider], :employment_status))
     end
     outcome
   end

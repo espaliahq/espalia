@@ -87,7 +87,7 @@ So the writers that plan from those tables refuse while the projection they read
 | Retiring a unit, applying a succession | `org_graph/members` |
 | The HRIS level mirror, handing a level over or back | `org_graph/members` or `org_graph/structure` |
 | An HRIS sync's Org Graph writes (people, leavings, the mirror) | `org_graph/structure` |
-| Writing the leaving dates held for a later day (`OrgGraph::ApplyHeldLeavingsJob`), which skips the tenant until the next run | `org_graph/held_leavings` or `org_graph/structure` |
+| Writing the upcoming leaving dates on their day (`OrgGraph::ApplyUpcomingLeavingsJob`), which skips the tenant until the next run | `org_graph/upcoming_leavings` or `org_graph/structure` |
 | Any change to the unit types: adding, renaming or removing one, saying where it can sit, or changing its provider | `org_graph/history` or `org_graph/structure` |
 | Giving a unit its own structure, withdrawing it, changing either back, or moving a unit into one | `org_graph/history` or `org_graph/structure` |
 | Changing a plan's unit: its name, type or place (`team_planning_set_unit`) | `org_graph/structure` |
