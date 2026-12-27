@@ -1163,6 +1163,16 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "follow a later write into a block that runs after it, as a subscriber or an exit hook" do
+      [ %(ActiveSupport::Notifications.subscribe("x") { Rails.logger.info(msg) }),
+        %(at_exit { Rails.logger.info(msg) }), %(Thread.start { Rails.logger.info(msg) }),
+        %(trap("TERM") { Rails.logger.info(msg) }), %(Fiber.new { Rails.logger.info(msg) }) ].each do |block|
+        source = %(def run(e)\n  msg = nil\n  #{block}\n  msg = e.message\nend\n)
+        assert_equal 1, offenses_for(source).size, block
+      end
+      assert_empty offenses_for(%(def run(e)\n  msg = nil\n  [ 1 ].each { Rails.logger.info(msg) }\n  msg = e.message\nend\n))
+    end
+
     should "keep a method defined beside one whose readings never settle as it is" do
       source = %(def build\n  Class.new do\n    def bad(e)\n      x = [ e.message ]\n      x.each { |l| x << l }\n) +
                %(      Rails.logger.info(x)\n    end\n\n    def good\n      n = 1\n      Rails.logger.info("n=\#{n}")\n    end\n  end\nend\n)

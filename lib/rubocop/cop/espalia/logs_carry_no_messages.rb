@@ -545,8 +545,10 @@ module RuboCop
 
         def deferred?(call)
           name = call.method_name
-          %i[lambda proc define_method].include?(name) || name.start_with?("after_", "before_", "on_") ||
-            (name == :new && call.receiver&.const_type? && %i[Thread Proc].include?(call.receiver.short_name))
+          %i[lambda proc define_method at_exit subscribe monitor trap].include?(name) ||
+            name.start_with?("after_", "before_", "on_") ||
+            (%i[new start fork].include?(name) && call.receiver&.const_type? &&
+              %i[Thread Proc Fiber].include?(call.receiver.short_name))
         end
 
         def loop_around(node, around)
