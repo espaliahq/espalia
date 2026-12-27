@@ -172,8 +172,8 @@ class OrgGraph::Projections::History
     when OrgGraph::Events::UnitSucceeded then succession
     when OrgGraph::Events::UnitOwnerAdded then owner(effective_on, { owner: true })
     when OrgGraph::Events::UnitOwnerRemoved then owner(effective_on + 1, nil)
-    when OrgGraph::Events::TaxonomyDefined then taxonomy_defined
-    when OrgGraph::Events::LevelProviderSet then kind(@data[:level_id]) { |value| value&.merge("provider" => @data[:provider]) }
+    when OrgGraph::Events::TaxonomyDefined, OrgGraph::Events::LevelProviderSet
+      self.class.kind_changes(@event) { |level_id, change| kind(level_id, &change) }
     end
   end
 
@@ -385,23 +385,33 @@ class OrgGraph::Projections::History
 
   # ── Kinds of unit ──
 
-  # A kind of the top structure carries no structure_unit_id, so the values
-  # projected before structures existed stay as they were.
-  def taxonomy_defined
-    levels = @data[:levels].map { |level| level.to_h.symbolize_keys }
-    structure = @data[:structure_unit_id] ? { "structure_unit_id" => @data[:structure_unit_id] } : {}
+  # Each type an event changes, and how: given the type's latest value, the
+  # change returns its new one. A kind of the top structure carries no
+  # structure_unit_id, so the values projected before structures existed stay
+  # as they were. The structure aggregate reads a type's holdings through this
+  # and {.kind_from}, so its refusals agree with History.
+  #
+  # @param event [OrgGraph::Events::TaxonomyDefined, OrgGraph::Events::LevelProviderSet]
+  # @yieldparam level_id [String] the type's id
+  # @yieldparam change [Proc] takes the type's latest value and returns its new one
+  # @return [void]
+  def self.kind_changes(event)
+    data = event.data
+    return yield(data[:level_id], ->(value) { value&.merge("provider" => data[:provider]) }) if event.is_a?(OrgGraph::Events::LevelProviderSet)
+
+    levels = data[:levels].map { |level| level.to_h.symbolize_keys }
+    structure = data[:structure_unit_id] ? { "structure_unit_id" => data[:structure_unit_id] } : {}
     levels.each_with_index do |level, position|
-      kind(level[:level_id]) do |value|
+      yield level[:level_id], lambda { |value|
         { "name" => level[:name], "position" => position, "provider" => value&.fetch("provider") || OrgGraph::Taxonomy::ESPALIA,
           **level.slice(:parent_level_ids, :top).stringify_keys, **structure }
-      end
+      }
     end
-    removed = @data[:previous_levels].map { |level| level.to_h.symbolize_keys[:level_id] } - levels.pluck(:level_id)
-    removed.each { |level_id| kind(level_id) { nil } }
+    removed = data[:previous_levels].map { |level| level.to_h.symbolize_keys[:level_id] } - levels.pluck(:level_id)
+    removed.each { |level_id| yield level_id, ->(_value) { nil } }
   end
 
-  # A change to a kind takes effect no earlier than its last one. The
-  # structure aggregate reads a type's holdings through this too.
+  # A change to a kind takes effect no earlier than its last one.
   #
   # @param effective_on [Date, String] the day the change names
   # @param latest_from [Date, String, nil] the day the kind's last change took effect

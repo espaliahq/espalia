@@ -104,10 +104,8 @@ class OrgGraph::StructureAggregate
     @structure_levels = {}
     @structure_changed_on = {}
     @withdrawals = {}
-    # Each type id's holdings, oldest first: [write, structure, from], the
-    # structure :top, a declaring unit's id, or nil once none held it.
-    @kind_holders = {}
-    @home_kind_ids = {}
+    # Each type id's values as History folds them, oldest first: [from, value, write].
+    @kind_holdings = {}
     @kind_writes_seen = 0
     @changes = {}
     @changed_back = {}
@@ -972,7 +970,7 @@ class OrgGraph::StructureAggregate
     else
       define_top_structure(levels, event)
     end
-    hold_kinds(structure_unit_id || :top, level_ids(levels), event.data[:effective_on].to_s.presence || "0000-01-01")
+    hold_kinds(event)
     @withdrawals[event.event_id][:write] = @kind_writes_seen if structure_unit_id && levels.empty?
   end
 
@@ -982,6 +980,7 @@ class OrgGraph::StructureAggregate
     @level_providers[event.data[:level_id]] = event.data[:provider]
     @level_fields[event.data[:level_id]] = event.data[:field]
     revise_kind(event.data[:level_id], event.data[:effective_on]) { |kind| kind&.merge(provider: event.data[:provider]) }
+    hold_kinds(event)
   end
 
   on OrgGraph::Events::FactProviderSet do |event|
@@ -1401,20 +1400,21 @@ class OrgGraph::StructureAggregate
     restore_kinds(governed, kinds, effective_on, defined_by_id)
   end
 
-  # A holding takes effect on the day History gives it, and one that a later
-  # write replaced on that day held for no day, so it goes.
-  def hold_kinds(home, ids, from)
+  # Folds a type's change as History does, so a holding takes the day History
+  # gives it, and one that a later write replaced on that day held for none.
+  def hold_kinds(event)
     @kind_writes_seen += 1
-    ((@home_kind_ids[home] || []) | ids).each do |id|
-      holder = ids.include?(id) ? home : nil
-      holdings = (@kind_holders[id] ||= [])
-      on = OrgGraph::Projections::History.kind_from(from, holdings.last&.last)
-      holdings.pop if holdings.last && holdings.last.last == on && holdings.last[1] != holder
-      next if holdings.last&.[](1) == holder
+    on = event.data[:effective_on].to_s.presence || "0000-01-01"
+    OrgGraph::Projections::History.kind_changes(event) do |level_id, change|
+      points = (@kind_holdings[level_id] ||= [])
+      latest = points.last&.[](1)
+      value = change.call(latest)&.deep_stringify_keys
+      next if value == latest
 
-      holdings << [ @kind_writes_seen, holder, on ]
+      from = OrgGraph::Projections::History.kind_from(on, points.last&.first)
+      points.reject! { it.first == from }
+      points << [ from, value, @kind_writes_seen ]
     end
-    @home_kind_ids[home] = ids
   end
 
   # History keys a type by its id, so an id another structure held after the
@@ -1422,8 +1422,12 @@ class OrgGraph::StructureAggregate
   def ensure_kinds_unheld_since!(levels, unit, withdrawal_id)
     written = @withdrawals.fetch(withdrawal_id).fetch(:write)
     levels.each do |level|
-      other = @kind_holders.fetch(level[:level_id], []).find { |write, home, _| write > written && home && home != unit.unit_id } or next
-      raise "#{level[:name]} was a type of #{structure_label(other[1] == :top ? nil : other[1])} after #{unit.name}'s structure " \
+      _, held, = @kind_holdings.fetch(level[:level_id], []).find do |_, value, write|
+        write > written && value && value["structure_unit_id"] != unit.unit_id
+      end
+      next unless held
+
+      raise "#{level[:name]} was a type of #{structure_label(held["structure_unit_id"])} after #{unit.name}'s structure " \
             "was withdrawn, so #{unit.name}'s structure can't come back with it"
     end
   end
