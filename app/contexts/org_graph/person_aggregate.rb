@@ -1334,8 +1334,11 @@ class OrgGraph::PersonAggregate
     units = event.data.values_at(:unit_id, :from_unit_id).compact
     if event.is_a?(OrgGraph::Events::MembershipEndMoved)
       @ends_to_return.delete(event.data[:unit_id])
-      # A retirement's cap, or its change back, isn't the leaving's to undo.
-      touch_return_ends(units) if event.data[:capped_by_id] || event.data[:changed_back_id]
+      # A retirement's cap, or its change back, isn't the leaving's to undo. A
+      # leaving's own move a retirement holds back carries a cap too, but
+      # never moves the end earlier, as a cap does.
+      retirement_cap = event.data[:capped_by_id] && event.data[:effective_on].to_s < event.data[:was_on].to_s
+      touch_return_ends(units) if retirement_cap || event.data[:changed_back_id]
       return
     end
 
