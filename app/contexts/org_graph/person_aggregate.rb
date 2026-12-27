@@ -697,9 +697,9 @@ class OrgGraph::PersonAggregate
   #   memberships that leaving ended don't move with the correction.
   def withdrawn_from = @withdrawn_from&.then { it.to_date }
 
-  # A sync holds a leaving at or after the latest return, and after the
-  # start a return left the stream holding: a date before either comes only
-  # from a marking.
+  # A sync holds a leaving at or after the latest return, and at or after
+  # the start a return left binding it ({#start_floor}): a date before either
+  # comes only from a marking.
   #
   # @param sent [Date, String, nil] the leaving date a provider sent
   # @param today [Date, String] the sync's date
@@ -707,7 +707,7 @@ class OrgGraph::PersonAggregate
   def leaving_held_from(sent, today:)
     sent = normalize_date(sent, :left_on)&.to_date
     return unless left? && sent && sent <= normalize_date(today, :effective_on).to_date
-    return unless before_return?(sent) || (returned_on && started_on && sent < started_on)
+    return unless before_return?(sent) || (returned_on && start_floor && sent < start_floor)
 
     left_on if sent < left_on
   end

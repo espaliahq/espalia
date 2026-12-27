@@ -336,6 +336,17 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_nil held("2026-11-01", "left", started_on: "2026-10-15", left_on: "2026-10-05")
       assert_equal Date.new(2026, 10, 5), OrgGraph::Repository.new.load_person(@person_id).left_on
     end
+
+    should "report nothing for a leaving dated on the sync's day before the start an older stream holds, which the next sync corrects" do
+      OrgGraph::Repository.new.with_person(@person_id) do |person|
+        person.apply(OrgGraph::Events::StartDateChanged.new(data: { person_id: @person_id, provider: "hibob", effective_on: "2026-09-20",
+                                                                    started_on: "2026-09-20" }))
+      end
+
+      assert_nil held("2026-09-15", "left", left_on: "2026-09-10")
+      assert_equal Date.new(2026, 9, 15), OrgGraph::Repository.new.load_person(@person_id).left_on
+      assert_nil held("2026-09-16", "left", left_on: "2026-09-10")
+    end
   end
 
   context "#sync_person, dating nothing after the sync" do
