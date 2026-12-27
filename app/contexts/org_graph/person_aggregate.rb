@@ -1337,11 +1337,12 @@ class OrgGraph::PersonAggregate
       @ends_to_return.delete(event.data[:unit_id])
       # A retirement's cap, or its change back, isn't the leaving's to undo. A
       # leaving's own move a retirement holds back carries a cap too, but
-      # never moves the end earlier, as a cap does.
+      # never moves the end earlier, as a cap does. A change back that hands
+      # the end back to the leaving holding it leaves it the leaving's.
       retirement_cap = event.data[:capped_by_id] && event.data[:effective_on].to_s < event.data[:was_on].to_s
       @leaving_cap_ids << event.event_id if event.data[:capped_by_id] && !retirement_cap
-      lifts_own_cap = @leaving_cap_ids.include?(event.data[:changed_back_id])
-      touch_return_ends(units) if retirement_cap || (event.data[:changed_back_id] && !lifts_own_cap)
+      lifts_to_leaving = @leaving_cap_ids.include?(event.data[:changed_back_id]) || @leaving_ends.key?(event.data[:unit_id])
+      touch_return_ends(units) if retirement_cap || (event.data[:changed_back_id] && !lifts_to_leaving)
       return
     end
 
