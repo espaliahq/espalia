@@ -138,7 +138,40 @@ class OrgGraph::TypeProviderOnDayTest < ActiveSupport::TestCase
     should "offer the change back in its preview when Espalia held the type on every day" do
       cause_id = OrgUnitActivity.find_by!(event_type: "TaxonomyDefined", unit_id: @commerce).cause_id
 
-      assert_nil OrgGraph::ChangeBackHandler.new(actor: @admin_actor).group_refusal(cause_id)
+      change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_actor)
+
+      assert_nil change_back.group_refusal(cause_id)
+      assert_nothing_raised { change_back.change_back_group(cause_id) }
+      assert_equal @region, OrgUnit.find(@basket).level_id
+    end
+  end
+
+  context "changing back a move between structures" do
+    setup do
+      @group = SecureRandom.uuid_v7
+      @commerce = create_unit("Commerce", @tribe, on: "2026-12-01")
+      @admin.declare_structure(@commerce, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
+                                          conversion: {}, effective_on: "2026-12-02")
+      @basket = create_unit("Basket", @region, on: "2026-12-12")
+      @admin.move_unit(@basket, @commerce, conversion: { @region => @group }, effective_on: "2026-12-14")
+      @cause_id = OrgUnitActivity.where(event_type: "UnitMoved", unit_id: @basket).order(:position).last.cause_id
+    end
+
+    should "refuse the change back in its preview as its write does" do
+      supplied_again(from: "2026-12-20", to: "2026-12-25")
+      change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_actor)
+      refused = "Region came from HiBob on 2026-12-20, so no unit here can change to it"
+
+      assert_equal refused, change_back.group_refusal(@cause_id)
+      assert_equal refused, assert_raises(RuntimeError) { change_back.change_back_group(@cause_id) }.message
+    end
+
+    should "offer the change back in its preview when Espalia held the type on every day" do
+      change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_actor)
+
+      assert_nil change_back.group_refusal(@cause_id)
+      assert_nothing_raised { change_back.change_back_group(@cause_id) }
+      assert_equal @region, OrgUnit.find(@basket).level_id
     end
   end
 

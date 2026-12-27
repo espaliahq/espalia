@@ -182,20 +182,40 @@ class OrgGraph::ChangeBackHandler
         ensure_on_or_after_restorations!(entries, effective_on) if apart_from && effective_on
         build_handlers(cause_id: inverse_cause)
         earlier = OrgUnitActivity.where(changes_back_id: entries.map(&:event_id)).distinct.pluck(:event_id)
-        ends_kept = 0
-        inverted(entries).each do |entry|
-          options = { effective_on: (effective_on || inverse_on(entry, apart_from:)).to_s, changed_back_id: entry.event_id }
-          next ends_kept += undo_retirement(entry, options, entries) if entry.event_type == "UnitRetired"
-          next undo_unit_created(entry, options, entries, named: !effective_on.nil?, apart_from:) if entry.event_type == "UnitCreated"
-          next undo_structure(entry, options, structure_kinds(entry, entries)) if entry.subject == "structure"
-          next undo_move_across(entry, options, entries) if across?(entry)
-
-          send(:"undo_#{entry.event_type.underscore}", entry, options)
-        end
+        ends_kept = write_inverses(entries, effective_on:, apart_from:)
         entries.uniq(&:event_id).reject { cap?(it, entries) }.each { ensure_inverted!(it, earlier:) }
         ends_kept
       end
     end
+  end
+
+  # Sends each inverse through the handlers {#build_handlers} made, or a trial's.
+  def write_inverses(entries, effective_on:, apart_from:)
+    inverted(entries).sum do |entry|
+      options = { effective_on: (effective_on || inverse_on(entry, apart_from:)).to_s, changed_back_id: entry.event_id }
+      next undo_retirement(entry, options, entries) if entry.event_type == "UnitRetired"
+
+      if entry.event_type == "UnitCreated"
+        undo_unit_created(entry, options, entries, named: !effective_on.nil?, apart_from:)
+      elsif entry.subject == "structure"
+        undo_structure(entry, options, structure_kinds(entry, entries))
+      elsif across?(entry)
+        undo_move_across(entry, options, entries)
+      else
+        send(:"undo_#{entry.event_type.underscore}", entry, options)
+      end
+      0
+    end
+  end
+
+  # Runs the write's own inverses on a structure loaded for this alone, so a page meets every refusal the
+  # structure gives the write; nothing is stored.
+  def trial_inverses!(entries, apart_from:, named_day:)
+    outer = [ @people, @structure ]
+    @people = @structure = OrgGraph::ChangeBackTrial.new { @repository.load_structure }
+    trying { write_inverses(entries, effective_on: named_day, apart_from:) }
+  ensure
+    @people, @structure = outer
   end
 
   # A retirement's units go first, each parent before its children, since each brings back its structure;
@@ -380,14 +400,9 @@ class OrgGraph::ChangeBackHandler
     unless entries.reject { cap?(it, retirements) }.all? { |entry| entry.latest?(apart_from:, passing_over:) }
       raise LATER
     end
-    if retirements.none? && structure
-      trial_structure_back!(structure, entries, apart_from:, named_day:)
-    elsif retirements.none? && entries.all? { it.event_type == "UnitKindChanged" }
-      trial_kinds_back!(entries, apart_from:, named_day:)
-    end
-    return unless entries.any? { |entry| moved_start_earlier?(entry) }
+    raise "This moved the day they joined earlier, which can't be undone yet" if entries.any? { |entry| moved_start_earlier?(entry) }
 
-    raise "This moved the day they joined earlier, which can't be undone yet"
+    trial_inverses!(entries, apart_from:, named_day:) if @previewing && retirements.none?
   end
 
   # A creation changes back with the rest of its request, and only while nothing else has changed the unit.
@@ -953,23 +968,6 @@ class OrgGraph::ChangeBackHandler
     raise "A change to a structure's unit types can't be changed back yet"
   end
 
-  # Tries the write's own checks on a structure loaded for this alone; the trial is never stored.
-  def trial_kinds_back!(entries, apart_from:, named_day:)
-    trial = @repository.load_structure
-    trying do
-      inverted(entries).each do |entry|
-        trial.change_unit_kind(entry.unit_id, entry.before["level_id"], effective_on: (named_day || inverse_on(entry, apart_from:)).to_s,
-                                                                        changed_back_id: entry.event_id)
-      end
-    end
-  end
-
-  # Tries the write's own checks on a structure loaded for this alone; the trial is never stored.
-  def trial_structure_back!(structure, entries, apart_from:, named_day:)
-    options = { effective_on: (named_day || inverse_on(structure, apart_from:)).to_s, changed_back_id: structure.event_id }
-    trying { trial_structure_back(@repository.load_structure, structure, options, structure_kinds(structure, entries)) }
-  end
-
   # A move or a creation held across the change was written after it, so it comes back first, as every later change does.
   def crossed_by_held_move(structure)
     kinds = OrgUnitActivity.where(event_type: "UnitKindChanged", effective_on: structure.effective_on, changed_back_by_id: nil)
@@ -1043,8 +1041,10 @@ class OrgGraph::ChangeBackHandler
   # A trial's refusal is the write's; any other fault reads as not now on a preview.
   def trying
     yield
+  rescue Refused
+    raise
   rescue StandardError => e
-    raise e.message if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
+    raise e.message if [ *OrgGraph::StructureAggregate::REFUSALS, OrgGraph::ProviderRefused ].include?(e.class)
     raise if !@previewing || e.is_a?(ActiveRecord::ActiveRecordError) || e.is_a?(ProjectionVersion::Rebuilding)
 
     Rails.error.report(e, handled: true)
