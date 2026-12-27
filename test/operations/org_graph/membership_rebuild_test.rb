@@ -101,6 +101,10 @@ class Operations::OrgGraph::MembershipRebuildTest < ActiveSupport::TestCase
 
     refusal = assert_raises(OrgGraph::Authorization::Refused) { as(context, Operations::OrgGraph::ConfirmFact, person_id: @org[:ezra].id, fact: "level") }
     assert_equal OrgGraph::Authorization::UNITS_REFUSAL, refusal.message
+
+    replay(@tenant, OrgGraph::Projections::Structure)
+    refusal = assert_raises(OrgGraph::Authorization::Refused) { as(context, Operations::OrgGraph::ConfirmFact, person_id: @org[:ezra].id, fact: "level") }
+    assert_equal "Only a tenant admin or an Org Graph editor can change people's facts", refusal.message
   end
 
   should "let an Org Graph editor confirm a person fact outside a rebuild, as before" do
