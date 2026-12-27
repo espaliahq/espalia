@@ -650,6 +650,8 @@ module RuboCop
             elsif target.call_type? && element_read?(target) && (key = variable(target.receiver))
               carries = target.arguments.map { kind(it, carried_at(node)) }.reduce(carries) { join(_1, _2) }
               events << { key:, at: node.source_range.begin_pos, kind: carries, node:, adds: true }
+            elsif target.send_type? && !target.arguments? && variable(target.receiver) && carries && carries != :none
+              field_written(target, carries, events, attribute: true, at: node.source_range.end_pos)
             end
           when :resbody
             rescued = node.children[1]
