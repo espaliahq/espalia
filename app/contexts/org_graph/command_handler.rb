@@ -109,7 +109,7 @@ class OrgGraph::CommandHandler
       else
         ensure_provides!(person_id, provider, *facts.keys)
         left_on = nil unless employment_status == "left"
-        later_left_on = left_on if left_on.present? && left_on.to_date > effective_on.to_date
+        later_left_on = left_on if left_on.present? && left_on.to_date > effective_on.to_date && !leaves_before_start?(left_on, started_on)
         left_on = effective_on if later_left_on
         if employment_status == "left" && (left_on.blank? || leaves_before_start?(left_on, started_on))
           left_on, left_on_source = effective_on, "first_recorded"

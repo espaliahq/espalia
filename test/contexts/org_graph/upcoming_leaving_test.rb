@@ -102,6 +102,18 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
     assert_empty aggregate.unpublished_events.to_a
   end
 
+  should "hold no upcoming date from a first sync when it falls before the start" do
+    kim = as_tenant { create(:person, tenant: @tenant) }
+    as_tenant do
+      @handler.sync_person(kim.id, **ESPALIA, effective_on: "2026-11-01", employment_status: "left",
+                                   started_on: "2026-12-01", left_on: "2026-11-20")
+    end
+    recorded = as_tenant { OrgGraph::Repository.new.load_person(kim.id) }
+
+    assert_nil recorded.upcoming_leaving
+    assert_equal "2026-11-01", recorded.left_on.to_s
+  end
+
   should "keep the upcoming date when a sync reports them pending, since nothing moves a leaver back to a hire" do
     sync("2026-03-05", left_on: "2026-03-31")
     sync("2026-03-07", "pending", started_on: "2026-04-15")
