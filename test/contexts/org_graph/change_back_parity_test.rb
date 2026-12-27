@@ -122,7 +122,7 @@ class OrgGraph::ChangeBackParityTest < ActiveSupport::TestCase
       instance_exec(&steps[:before]) if steps[:before]
       cause_id = caused { instance_exec(&steps[:change]) }
 
-      assert_nil change_back.group_refusal(cause_id)
+      assert_nil asking_stores_nothing { change_back.group_refusal(cause_id) }
       assert_nothing_raised { change_back.change_back_group(cause_id) }
     end
 
@@ -131,7 +131,7 @@ class OrgGraph::ChangeBackParityTest < ActiveSupport::TestCase
       cause_id = caused { instance_exec(&steps[:change]) }
       instance_exec(&steps[:spoil])
 
-      refused = change_back.group_refusal(cause_id)
+      refused = asking_stores_nothing { change_back.group_refusal(cause_id) }
 
       assert refused, "the page offered the change back"
       assert_equal refused, assert_raises(RuntimeError) { change_back.change_back_group(cause_id) }.message
@@ -185,6 +185,16 @@ class OrgGraph::ChangeBackParityTest < ActiveSupport::TestCase
   private
 
   def change_back = OrgGraph::ChangeBackHandler.new(actor: @actor)
+
+  def asking_stores_nothing
+    stored = -> { [ Rails.configuration.event_store.read.count, structure_version, OrgUnitActivity.count ] }
+    before = stored.call
+    answer = yield
+    assert_equal before, stored.call, "asking the page stored something"
+    answer
+  end
+
+  def structure_version = Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream).count
 
   def caused
     known = OrgUnitActivity.pluck(:id)
