@@ -230,8 +230,9 @@ Two of them close review threads, and they are not the same thing.
   records on the PR that the precommit passed at the head, and who cleared
   the code where the maintainer's clearance applies. That session checks
   the conditions on GitHub before it gives the go. The go names the head it
-  was checked at: a clean merge of main carries it, and any other push ends
-  it. The maintainer's standing say-so is the consent; the go only confirms
+  was checked at: a clean merge of main carries it once CI and the
+  pre-merge checks pass at the new head, which the lane confirms before it
+  posts, and any other push ends it. The maintainer's standing say-so is the consent; the go only confirms
   that the conditions hold. The standing say-so replaces only the
   maintainer's say-so on each PR; the go is still needed. Every numbered
   condition still applies, including the maintainer's clearance of
