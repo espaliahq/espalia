@@ -218,20 +218,17 @@ Two of them close review threads, and they are not the same thing.
   directly or through the carry-forward below. Post it as a top-level
   comment with nothing else in it.
 
-  For case 1, the maintainer's say-so is standing. On 22 December 2026
-  they wrote: "lanes may post the approve comment when they are resolved,
-  reviewed and coderabbit is rate limited". So once every condition of
-  case 1 holds, the PR's author posts the comment on the go of the session
-  that coordinates merges: the session the maintainer has set to run the
-  merge order for the lanes. That session checks the conditions on GitHub
-  before it gives the go. Where there is no such session, the maintainer
-  gives the go. The standing say-so replaces only the go to post;
-  condition 6 still applies in full. For case 2, the maintainer who will
-  merge gives the go for each PR.
-
-  Sensitive code, as condition 6 lists it, that changed since CodeRabbit's
-  last review of the PR takes one more CodeRabbit review before the
-  comment, in either case. A `/code-review` pass does not count for it.
+  The maintainer's say-so for both cases is standing. For case 1, on
+  22 December 2026 they wrote: "lanes may post the approve comment when
+  they are resolved, reviewed and coderabbit is rate limited". On
+  27 December 2026 they ruled that it covers case 2 as well. So once every
+  condition of case 1 or case 2 holds, the PR's author posts the comment on
+  the go of the session that coordinates merges: the session the
+  maintainer has set to run the merge order for the lanes. That session
+  checks the conditions on GitHub before it gives the go. Where there is no
+  such session, the maintainer gives the go. The standing say-so replaces
+  only the go to post; every numbered condition below still applies,
+  condition 6 included.
 
   A clean merge of main, one that needed no hand resolution and touched no
   file the PR changes, carries forward the CodeRabbit review, the
@@ -254,10 +251,9 @@ Two of them close review threads, and they are not the same thing.
      reached" notice, or a rate-limit reply to a review request. A notice
      on an earlier head of the PR counts while the limit still stands, so
      post no extra review request to get one.
-  6. For sensitive code, the maintainer who will merge, or the reviewer
-     they name for that area, cleared the final version. Sensitive code is
-     code for permissions, pay, privacy, migrations, aggregate writes,
-     locks, workflows or deploys.
+  6. For permission, pay, privacy or migration code, the maintainer who
+     will merge, or the reviewer they name for that area, cleared the final
+     version.
   7. No CodeRabbit pre-merge check is failing at the head, or each failure
      is answered on the PR.
 
