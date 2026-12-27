@@ -126,6 +126,10 @@ module RuboCop
                                                  to_unsafe_h attributes_for_database entries keys invert sort min max
                                                  minmax sum tally to_set uniq compact flatten default hash members
                                                  freeze]).freeze
+        CONTAINER_READS = %i[each each_value each_pair each_key each_entry each_with_index each_with_object each_slice
+                             each_cons map collect flat_map collect_concat filter_map group_by partition chunk_while
+                             slice_when zip inject reduce sole rehash compare_by_identity transform_values
+                             transform_keys select_values extract_associated].freeze
         # A field's to_s and as_json are not here: a String's return the String itself.
         FRESH_READS = (SHAPE + RENDERS - %i[as_json] + %i[join inspect == != key? include?]).freeze
         # Calls whose one hash names the fields they write; any other call may
@@ -273,10 +277,9 @@ module RuboCop
         end
 
         # A Hash#update writes the same names a record's update! does, but a
-        # hash's own readers, as `each_value`, hand back every value.
-        def container_read?(name)
-          Hash.method_defined?(name) || Enumerable.method_defined?(name) || name.start_with?("to_")
-        end
+        # hash's own readers, as `each_value`, hand back every value. A list,
+        # not reflection: `bin/rubocop` loads less of ActiveSupport than tests.
+        def container_read?(name) = CONTAINER_READS.include?(name) || name.start_with?("to_")
 
         def id_like?(name) = %i[id uuid].include?(name) || name.end_with?("_id")
 

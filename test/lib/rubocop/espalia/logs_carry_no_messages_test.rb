@@ -1096,7 +1096,7 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
     end
 
     should "flag a hash's own readers after update merged a message into it" do
-      %w[each_value.to_a each_pair.to_a to_model].each do |read|
+      %w[each_value.to_a each_pair.to_a to_model sole].each do |read|
         source = %(def run(payload, e)\n  payload.update(error: e.message)\n  Rails.logger.info(payload.#{read})\nend\n)
         assert_equal 1, offenses_for(source).size, read
       end
