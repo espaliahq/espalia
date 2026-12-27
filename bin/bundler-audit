@@ -2,5 +2,9 @@
 require_relative "../config/boot"
 require "bundler/audit/cli"
 
-ARGV.concat %w[ --config config/bundler-audit.yml ] if ARGV.empty? || ARGV.include?("check")
+if ARGV.empty? || ARGV.first == "check"
+  require_relative "../lib/tasks/bundler_audit_gate"
+  exit BundlerAuditGate.run(ARGV.drop(1))
+end
+
 Bundler::Audit::CLI.start
