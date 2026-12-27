@@ -1156,6 +1156,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source.sub("READ", "record.error_message?")).size
     end
 
+    should "keep what a field held when a merge's collision block can return it" do
+      %w[merge! update deep_merge!].each do |merge|
+        source = %(def run(e)\n  ctx = { error: nil }\n  ctx[:error] = e.message\n  ctx.#{merge}(error: "x") { |_k, old, _new| old }\n  Rails.logger.info(ctx[:error])\nend\n)
+        assert_equal 1, offenses_for(source).size, merge
+      end
+    end
+
     should "keep a method defined beside one whose readings never settle as it is" do
       source = %(def build\n  Class.new do\n    def bad(e)\n      x = [ e.message ]\n      x.each { |l| x << l }\n) +
                %(      Rails.logger.info(x)\n    end\n\n    def good\n      n = 1\n      Rails.logger.info("n=\#{n}")\n    end\n  end\nend\n)

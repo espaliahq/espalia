@@ -1030,7 +1030,10 @@ module RuboCop
         def stored(node, carried, current)
           if node.method?(:merge!) || node.method?(:update)
             added = node.arguments.one? && fields(node.first_argument, carried)
-            return added ? current.merge(collided(node, added, carried)) : :unknown
+            return :unknown unless added
+            return current.merge(added) unless node.block_node
+
+            return current.merge(collided(node, added, carried)) { |_, held, given| join(held, given) }
           end
           if KEYED_MERGES.include?(node.method_name)
             added = node.arguments.one? && fields(node.first_argument, carried)
