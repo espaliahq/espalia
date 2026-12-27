@@ -682,7 +682,8 @@ class OrgGraph::PersonAggregate
   def start_floor
     return recorded_start if leaves_after_start?
 
-    shown_start&.then { it if left_before_held_start? && it <= left_on }
+    # A spell that began at a return has the return's own floor.
+    shown_start&.then { it if left_before_held_start? && it <= left_on && it != returned_on }
   end
 
   # @return [Boolean] whether they left as a hire who never started
