@@ -123,10 +123,14 @@ class BundlerAuditGateTest < ActiveSupport::TestCase
       assert_equal %i[default production], definition.asked_for
     end
 
-    should "leave out of the image exactly the groups the gate warns on" do
-      bundle_without = Rails.root.join("Dockerfile").read[/BUNDLE_WITHOUT="([^"]*)"/, 1]
+    should "leave out of every production build exactly the groups the gate warns on" do
+      dockerfile = Rails.root.join("Dockerfile").read[/BUNDLE_WITHOUT="([^"]*)"/, 1]
+      build_script = Rails.root.join("bin/render-build").read[/^bundle config set --local without "([^"]*)"$/, 1]
 
-      assert_equal BundlerAuditGate::UNSHIPPED_GROUPS, bundle_without.split(/[:\s]+/).map(&:to_sym)
+      { "Dockerfile" => dockerfile, "bin/render-build" => build_script }.each do |file, groups|
+        assert groups, "#{file} names no groups to leave out"
+        assert_equal BundlerAuditGate::UNSHIPPED_GROUPS, groups.split(/[:\s]+/).map(&:to_sym), file
+      end
     end
 
     should "place today's lockfile: css_parser and capybara stay out; phlex and rails ship" do

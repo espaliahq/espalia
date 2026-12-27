@@ -12,7 +12,7 @@ require "bundler/audit/scanner"
 # bundler-audit, a development gem.
 class BundlerAuditGate
   CONFIG_FILE = "config/bundler-audit.yml"
-  # The Dockerfile's BUNDLE_WITHOUT; every other group ships in the image.
+  # The groups the Dockerfile and bin/render-build leave out; every other group ships.
   UNSHIPPED_GROUPS = %i[development test].freeze
 
   # Runs the check the way CI and precommit call it.
