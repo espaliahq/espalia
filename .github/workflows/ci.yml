@@ -511,7 +511,7 @@ jobs:
                   echo "::warning::PR #$PR_NUMBER was accepted, but its state could not be read. Starting the parity run on main anyway."
                   echo "merged=true" >> "$GITHUB_OUTPUT" ;;
                 *)
-                  echo "::notice::PR #$PR_NUMBER was accepted but reads as $state, so it is likely queued. The parity run waits for its merge into main." ;;
+                  echo "::warning::PR #$PR_NUMBER was accepted but reads as $state, so it is likely queued by a queue main's rules don't show. Check that its merge_group run started: a queue this token joined may never start one. The parity run waits for its merge into main." ;;
               esac
               exit 0
             fi
