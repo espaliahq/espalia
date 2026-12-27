@@ -426,6 +426,30 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
       assert_equal 1, events.size
     end
 
+    context "for someone back from a time away (#1098)" do
+      setup do
+        record(started_on: "2025-01-01")
+        @aggregate.leave(provider: "hibob", effective_on: "2026-04-30")
+        @aggregate.return_to_work(provider: "hibob", effective_on: "2026-06-01")
+        @aggregate.change_start_date("2026-06-01", **TODAY)
+      end
+
+      should "write nothing for a start their HR system dates before the leaving, keeping the one History shows" do
+        assert_no_difference -> { events.size } do
+          @aggregate.change_start_date("2025-01-01", **TODAY)
+        end
+
+        assert_equal Date.new(2026, 6, 1), @aggregate.started_on
+        assert_includes OrgGraph::Projections::History.employment_status(events), [ Date.new(2026, 6, 1), "employed" ]
+      end
+
+      should "refuse Espalia's start dated before the leaving" do
+        assert_raises(RuntimeError, match: "Can't change the start date to 2025-01-01: it comes before their time away from 2026-05-01") do
+          @aggregate.change_start_date("2025-01-01", provider: "espalia", today: "2026-11-01")
+        end
+      end
+    end
+
     should "hold the new start date when checking a leaving date" do
       record
       @aggregate.change_start_date("2026-11-10", provider: "hibob", today: "2026-11-10")
