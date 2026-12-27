@@ -126,8 +126,8 @@ module RuboCop
                                                  to_unsafe_h attributes_for_database entries keys invert sort min max
                                                  minmax sum tally to_set uniq compact flatten default hash members
                                                  freeze]).freeze
-        # A field's to_s is not here: a String's returns the String itself.
-        FRESH_READS = (SHAPE + RENDERS + %i[join inspect == != key? include?]).freeze
+        # A field's to_s and as_json are not here: a String's return the String itself.
+        FRESH_READS = (SHAPE + RENDERS - %i[as_json] + %i[join inspect == != key? include?]).freeze
         # Calls whose one hash names the fields they write; any other call may
         # store what it is given anywhere.
         # Readings of the method before the cop stops following it.

@@ -1083,6 +1083,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "flag a field's as_json used as a second name for it" do
+      source = %(def run(e, id)\n  ctx = { a: {}, c: nil }\n  ctx[:c] = "seed \#{id}"\n  same = ctx[:c].as_json\n) +
+               %(  ctx[:a][:b] = e.message\n  ctx[:a] = "done"\n  same << e.message\n  Rails.logger.warn(ctx.to_s)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "keep a method defined beside one whose readings never settle as it is" do
       source = %(def build\n  Class.new do\n    def bad(e)\n      x = [ e.message ]\n      x.each { |l| x << l }\n) +
                %(      Rails.logger.info(x)\n    end\n\n    def good\n      n = 1\n      Rails.logger.info("n=\#{n}")\n    end\n  end\nend\n)
