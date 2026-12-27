@@ -864,7 +864,7 @@ class OrgGraph::PersonAggregate
   # and never once a leaving has stood before it.
   def withdrawn_floor
     @withdrawn.filter_map do |pair, cleared, _|
-      pair.last.to_date if !cleared[:passed] && cleared[:touched].intersect?(cleared[:ends].keys)
+      pair.last&.to_date if !cleared[:passed] && cleared[:touched].intersect?(cleared[:ends].keys)
     end.max
   end
 
