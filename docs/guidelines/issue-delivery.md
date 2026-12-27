@@ -81,6 +81,9 @@ touches **before** writing code; do not rely on defaults.
     number, so open the PR first, then run `bin/pr-screenshots <n> <files…>`
     and edit the printed links into the Screenshots section. Seeded dev data
     only — see [Screenshots in the PR body](#screenshots-in-the-pr-body).
+    GitHub reads `closes #n`, `fixes #n` or `resolves #n` anywhere in the
+    body as closing that issue on merge, so a PR that only advances an issue
+    names it `Refs #n` and puts no closing word before its number.
 13. **Track CI, then track the review.** `gh pr checks <n> --watch` in the
     foreground. Then read CodeRabbit's *unresolved review threads* over
     GraphQL — `gh pr checks` does not reveal findings, and on a **stacked** PR
