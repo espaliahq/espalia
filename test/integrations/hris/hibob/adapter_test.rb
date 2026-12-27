@@ -1459,6 +1459,57 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
           HrisSyncIssue.where(kind: "leaving_date_held").pluck(:person_id, :hris_left_on, :held_left_on)
       end
 
+      context "when HiBob dates a leaving after the return but before the rehire start the stream holds" do
+        setup do
+          on = ->(days) { (Date.current + days).iso8601 }
+          @sync = lambda do |days, started: nil, terminated: nil, no_start: false|
+            employees = with_employee("bob-001") do |e|
+              e["work"]["startDate"] = on.(started) if started
+              e["work"].delete("startDate") if no_start
+              e["isActive"] = !terminated
+              e["internal"] = { "terminationDate" => on.(terminated) } if terminated
+            end
+            travel_to((Date.current + days).noon) { build_adapter(employees).sync_people }
+          end
+          @held = -> { HrisSyncIssue.where(kind: "leaving_date_held").pluck(:person_id, :hris_left_on, :held_left_on, :last_seen_on) }
+          @sync.(10, terminated: 10)
+          @sync.(60)
+          @sync.(90, started: 80)
+        end
+
+        should "raise a held leaving, with the leaving on the sync's day" do
+          @sync.(100, terminated: 70)
+
+          assert_equal Date.current + 100, OrgGraph::Repository.new.load_person(@people["bob-001"].id).left_on
+          assert_equal [ [ @people["bob-001"].id, *[ 70, 100, 100 ].map { Date.current + it } ] ], @held.()
+        end
+
+        should "keep it when HiBob repeats the row, with or without its start" do
+          @sync.(100, terminated: 70)
+          @sync.(105, terminated: 70)
+          @sync.(107, terminated: 70, no_start: true)
+
+          assert_equal [ [ @people["bob-001"].id, *[ 70, 100, 107 ].map { Date.current + it } ] ], @held.()
+        end
+
+        should "raise none when HiBob's own start falls after its termination" do
+          @sync.(100, started: 80, terminated: 70)
+
+          assert_empty @held.()
+        end
+      end
+
+      should "raise no held leaving for a termination before the start of someone who never returned" do
+        on = ->(days) { (Date.current + days).iso8601 }
+        employees = ->(terminated) { with_employee("bob-001") { |e| e["isActive"] = false; e["internal"] = { "terminationDate" => on.(terminated) } } }
+        started_on = OrgGraph::Repository.new.load_person(@people["bob-001"].id).started_on
+
+        travel_to((Date.current + 10).noon) { build_adapter(employees.((started_on - Date.current).to_i - 5)).sync_people }
+        travel_to((Date.current + 20).noon) { build_adapter(employees.((started_on - Date.current).to_i - 5)).sync_people }
+
+        assert_empty HrisSyncIssue.where(kind: "leaving_date_held")
+      end
+
       context "when the HRIS connection changes during a sync" do
         setup do
           today = Date.current
