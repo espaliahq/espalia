@@ -209,13 +209,21 @@ class OrgGraph::ChangeBackHandler
   end
 
   # Runs the write's own inverses on a structure loaded for this alone, so a page meets every refusal the
-  # structure gives the write; nothing is stored.
+  # structure gives the write, and the write meets them before it stores anything.
   def trial_inverses!(entries, apart_from:, named_day:)
     outer = [ @people, @structure ]
-    @people = @structure = OrgGraph::ChangeBackTrial.new { @repository.load_structure }
+    @people = @structure = OrgGraph::ChangeBackTrial.new { trial_structure }
     trying { write_inverses(entries, effective_on: named_day, apart_from:) }
   ensure
     @people, @structure = outer
+  end
+
+  # A page's rows each take a copy of the one structure it loaded; a write loads its own under its locks.
+  def trial_structure
+    return @repository.load_structure unless @previewing
+
+    @trial_bytes ||= Marshal.dump(loaded_structure)
+    Marshal.load(@trial_bytes).tap { it.version = loaded_structure.version } # rubocop:disable Security/MarshalLoad -- bytes this handler dumped
   end
 
   # A retirement's units go first, each parent before its children, since each brings back its structure;
@@ -402,7 +410,7 @@ class OrgGraph::ChangeBackHandler
     end
     raise "This moved the day they joined earlier, which can't be undone yet" if entries.any? { |entry| moved_start_earlier?(entry) }
 
-    trial_inverses!(entries, apart_from:, named_day:) if @previewing && retirements.none?
+    trial_inverses!(entries, apart_from:, named_day:) if retirements.none?
   end
 
   # A creation changes back with the rest of its request, and only while nothing else has changed the unit.

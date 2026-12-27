@@ -1,10 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/rebuild_lock"
 
 # Every kind of change a page offers to change back, accepted and refused: the
 # page's answer must be the write's. Region came from HiBob until 10 December.
 class OrgGraph::ChangeBackParityTest < ActiveSupport::TestCase
+  include RebuildLock
+
   setup do
     travel_to Date.new(2026, 12, 31)
     @tenant = create(:tenant)
@@ -143,6 +146,40 @@ class OrgGraph::ChangeBackParityTest < ActiveSupport::TestCase
     assert_nil change_back.refusal(entry)
     assert_nothing_raised { change_back.change_back(entry) }
     assert_equal @region, OrgUnit.find(@basket).level_id
+  end
+
+  should "give one entry of a structure's change the write's reason" do
+    @basket = create_unit("Basket", @region, on: "2026-12-12", parent_id: @commerce)
+    cause_id = caused { declare(conversion: { @region => @group, @team => @group }) }
+    supplied_again
+    entry = OrgUnitActivity.where(cause_id:, unit_id: @basket).order(:position).last
+
+    assert_equal change_back.refusal(entry), assert_raises(RuntimeError) { change_back.change_back(entry) }.message
+  end
+
+  should "refuse a type that no longer exists as a refusal, on the page and the write" do
+    squad = SecureRandom.uuid_v7
+    @system.add_level(squad, "Squad", parent_ids: [ @tribe ], top: false, effective_on: "2026-12-11")
+    @basket = create_unit("Basket", squad, on: "2026-12-12", parent_id: @commerce)
+    cause_id = caused { @admin.change_unit_kind(@basket, @team, effective_on: "2026-12-14") }
+    @system.remove_level(squad, effective_on: "2026-12-20")
+
+    refused = change_back.group_refusal(cause_id)
+
+    assert refused, "the page offered the change back"
+    assert_equal refused, assert_raises(RuntimeError) { change_back.change_back_group(cause_id) }.message
+  end
+
+  should "refuse a move between structures while the history is rebuilt, on the page and the write" do
+    declare(conversion: { @team => @group }, on: "2026-12-11")
+    @basket = create_unit("Basket", @region, on: "2026-12-12")
+    cause_id = caused { @admin.move_unit(@basket, @commerce, conversion: { @region => @group }, effective_on: "2026-12-14") }
+    rebuilding = ProjectionVersion::Rebuilding.new.message
+
+    while_rebuilding(@tenant, OrgGraph::Projections::History) do
+      assert_equal rebuilding, change_back.group_refusal(cause_id)
+      assert_raises(ProjectionVersion::Rebuilding, match: rebuilding) { change_back.change_back_group(cause_id) }
+    end
   end
 
   private
