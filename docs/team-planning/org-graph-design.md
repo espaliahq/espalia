@@ -842,7 +842,9 @@ return is withdrawn, the memberships the leaving before it ended are that leavin
 correction moves them. That leaving stays the floor only while one of them has changed since the
 return, as that one can't move. A later leaving dated on or after the withdrawn return brings it
 back, its memberships end on the leaving before it again, and History shows the return as learned
-when that leaving was. A sync's leaving dated
+when that leaving was. While it stays withdrawn, and after any later return, History dates that
+absence from the leaving before it, or from the withdrawing leaving if that one is earlier still,
+as the memberships do. A sync's leaving dated
 before the latest standing return is recorded on the sync's day, and a sync's correction to a date before
 it is ignored; only a marking may be dated the day before it. A hire who left before starting can't be returned; they are recorded again as a hire.
 Once an HRIS adopts their row and holds the fact, its sync overrules the marked status. It

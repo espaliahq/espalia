@@ -544,6 +544,32 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_folds_as_projected(@ada)
     end
 
+    should "keep the absence from the leaving the return followed once a new return ends it" do
+      later
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-10-01") }
+
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-10-01", "left" ], [ "2026-10-01", nil, "employed" ] ],
+                   statuses(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
+    should "date the absence from an older stream's withdrawing leaving earlier than the one the return followed, then and after a new return" do
+      record(@grace, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@grace.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@grace.id, **ESPALIA, effective_on: "2026-09-01")
+        append_leaving_only_older_streams_hold(@grace.id, effective_on: "2026-03-31")
+      end
+      withdrawn = statuses(@grace)
+      later
+      as_tenant { @handler.return_to_work(@grace.id, **ESPALIA, effective_on: "2026-04-15") }
+
+      assert_equal [ [ "2025-06-01", "2026-04-01", "employed" ], [ "2026-04-01", nil, "left" ] ], withdrawn
+      assert_equal [ [ "2025-06-01", "2026-04-01", "employed" ], [ "2026-04-01", "2026-04-15", "left" ], [ "2026-04-15", nil, "employed" ] ],
+                   statuses(@grace)
+      assert_folds_as_projected(@grace)
+    end
+
     should "keep the absence from the leaving the return followed when another provider repeats the withdrawing date" do
       later
       as_tenant do

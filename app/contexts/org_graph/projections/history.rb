@@ -105,9 +105,10 @@ class OrgGraph::Projections::History
   # the day before it, withdraws it, until a later leaving dated on or after
   # it brings it back. While it stays withdrawn the absence runs from the
   # leaving before it, as every leaving since the return is gone with it, and
-  # so is one repeating the date that withdrew it. A return since follows the
-  # latest leaving. After a return, of leavings with no return between them,
-  # the last dates the absence.
+  # so is one repeating the date that withdrew it, unless that date is earlier
+  # still and corrects it. A return since ends that
+  # absence, as those leavings stay gone. After a return, of leavings with no
+  # return between them, the last dates the absence.
   #
   # @param events [Array<RubyEventStore::Event>] a person's status events, oldest first
   # @return [Array<RubyEventStore::Event>] the events without the returns and leavings that don't stand
@@ -131,16 +132,19 @@ class OrgGraph::Projections::History
         returns.pop if at.positive? && changes[at - 1].is_a?(OrgGraph::Events::PersonReturned)
         returns << event
         withdrawn.clear
-        withdrew.clear
       when OrgGraph::Events::PersonLeft
         on = status_date(event)
         kept = returns.count { status_date(it) <= on }
         if kept < returns.size
-          withdrew << [ returns.drop(kept), changes[changes.index(returns[kept])..at].grep(OrgGraph::Events::PersonLeft) ]
+          from = changes.index(returns[kept])
+          leavings = changes[from..at].grep(OrgGraph::Events::PersonLeft)
+          followed = changes[0...from].grep(OrgGraph::Events::PersonLeft).last
+          leavings.pop if followed && on < status_date(followed)
+          withdrew << [ returns.drop(kept), leavings ]
           withdrawn.concat(returns.drop(kept).reverse)
           returns = returns.take(kept)
         elsif withdrawn.last && status_date(withdrawn.last) > on
-          withdrew.last[1] << event if withdrew.any? && on == left_on
+          withdrew.last[1] << event if withdrew.any? && on == left_on && withdrew.last[1].last&.then { status_date(it) == on }
         else
           returns << withdrawn.pop while withdrawn.last && status_date(withdrawn.last) <= on
         end

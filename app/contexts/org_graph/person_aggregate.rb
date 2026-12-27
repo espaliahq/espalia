@@ -1206,6 +1206,7 @@ class OrgGraph::PersonAggregate
       if event_class == OrgGraph::Events::PersonReturned
         @returns.pop if replaces_return
         cleared = replaces_return ? @return_ends.pop : { ends: @leaving_ends.dup, touched: Set.new }
+        # After a withdrawn return this follows the withdrawing leaving, later than History's, so refusals are only stricter.
         @returns << [ event.data[:effective_on], @left_on ]
         @return_ends << cleared
         @withdrawn.clear
