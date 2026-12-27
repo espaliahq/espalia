@@ -277,7 +277,7 @@ module RuboCop
           name = call.method_name
           !call.arguments? && !call.block_node && names.none? { name.to_s.include?(it.to_s) || it.to_s.include?(name.to_s) } &&
             !WHOLE_READS.include?(name) && !KEEPS.include?(name) && !container_read?(name) &&
-            !name.end_with?("=", "!", "?") && name.match?(/\A[a-z_][a-z0-9_]*\z/)
+            !name.end_with?("=", "!") && name.match?(/\A[a-z_][a-z0-9_]*\??\z/)
         end
 
         # A reader may hand back the record itself, as `decorate` or `second`,
