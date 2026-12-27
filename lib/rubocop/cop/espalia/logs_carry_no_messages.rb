@@ -1032,29 +1032,17 @@ module RuboCop
         def stored(node, carried, current)
           if node.method?(:merge!) || node.method?(:update)
             added = node.arguments.one? && fields(node.first_argument, carried)
-            return :unknown unless added
-            return current.merge(added) unless node.block_node
-
-            return current.merge(collided(node, added, carried)) { |_, held, given| join(held, given) }
+            return added ? current.merge(added) : :unknown
           end
           if KEYED_MERGES.include?(node.method_name)
             added = node.arguments.one? && fields(node.first_argument, carried)
-            return added ? current.merge(collided(node, added, carried)) { |_, held, given| join(held, given) } : :unknown
+            return added ? current.merge(added) { |_, held, given| join(held, given) } : :unknown
           end
 
           field = node.first_argument
           return :unknown unless node.arguments.size == 2 && field.type?(:sym, :str)
 
           current.merge(field.value => kind(node.last_argument, carried))
-        end
-
-        # A merge's block gives the value a key takes when both hashes hold it.
-        def collided(node, added, carried)
-          block = node.block_node
-          return added unless block&.body
-
-          given = kind(block.body, carried)
-          added.transform_values { join(it, given) }
         end
 
         # A literal hash used any way but a field read or a write the cop
