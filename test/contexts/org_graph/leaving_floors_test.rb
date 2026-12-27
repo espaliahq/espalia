@@ -83,11 +83,13 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
       assert_nil person.returned_on
     end
 
-    should "refuse a leaving before the leaving a withdrawn return had followed" do
+    should "let a leaving go before the leaving a withdrawn return had followed when it ended no membership, down to the start" do
       as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-05-31") }
 
-      assert_equal "They left on 2026-04-30 before the return this leaving replaced, the earliest leaving date",
-                   refused { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-29") }
+      assert_equal "They started on 2025-06-01, the earliest leaving date",
+                   refused { @handler.leave(@ada.id, **ESPALIA, effective_on: "2025-05-31") }
+      as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-29") }
+      assert_equal Date.new(2026, 4, 29), person.left_on
     end
   end
 end

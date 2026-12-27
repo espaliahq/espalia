@@ -56,7 +56,10 @@ class OrgGraph::PersonAggregate
     @employment_status = nil
     @last_status_change = nil
     @returns = []
+    @return_ends = []
     @withdrawn = []
+    @held_ends = []
+    @ends_to_return = {}
     @withdrawn_from = nil
     @started_on = nil
     @status_events = []
@@ -377,6 +380,7 @@ class OrgGraph::PersonAggregate
     return unless left?
 
     on = normalize_date(effective_on, :effective_on)
+    return_ends_moved
     return if on == @left_on_before
 
     own_leaving_ends.each do |unit_id, ends|
@@ -694,8 +698,7 @@ class OrgGraph::PersonAggregate
   def returned_on = @returns.last&.first&.then { it.to_date }
 
   # @return [Date, nil] the leaving that the return their latest leaving
-  #   withdrew had followed. A correction can't go before it, as the
-  #   memberships that leaving ended don't move with the correction.
+  #   withdrew had followed, which a sync's leaving can't precede.
   def withdrawn_from = @withdrawn_from&.then { it.to_date }
 
   # A sync holds a leaving at or after the latest return, and at or after
@@ -832,7 +835,25 @@ class OrgGraph::PersonAggregate
 
   def day_before(on) = (Date.iso8601(on.to_s) - 1).iso8601
 
-  def own_leaving_ends = leaving_ends.select { |unit_id, _ends| @leaving_ids.include?(@leaving_ends.dig(unit_id, :caused_by)) }
+  def own_leaving_ends
+    leaving_ends.select { |unit_id, _ends| @leaving_ids.include?(@leaving_ends.dig(unit_id, :caused_by)) && @held_ends.exclude?(unit_id) }
+  end
+
+  def return_ends_moved
+    @ends_to_return.dup.each do |unit_id, back|
+      was_on = @membership_ends[unit_id]
+      next @ends_to_return.delete(unit_id) if was_on.nil? || was_on == back[:on]
+
+      apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(back[:provider], back[:on])
+        .merge(unit_id:, was_on:, period_entered_by: entered_by(unit_id, Date.iso8601(was_on)))))
+    end
+  end
+
+  # The leaving a withdrawn return followed binds a correction only while
+  # one of the ends it made couldn't be restored, as that end won't move.
+  def withdrawn_floor
+    @withdrawn.filter_map { |pair, cleared, _| pair.last.to_date if cleared[:touched].intersect?(cleared[:ends].keys) }.max
+  end
 
   def pair(facts, *keys)
     missing = keys - facts.keys
@@ -1057,7 +1078,7 @@ class OrgGraph::PersonAggregate
       [ returned_on - 1, "They returned on #{returned_on.iso8601}, so the earliest leaving date is #{(returned_on - 1).iso8601}" ]
     end
     [ start_floor && [ start_floor, "They started on #{start_floor.iso8601}, the earliest leaving date" ],
-      withdrawn_from && [ withdrawn_from, "They left on #{withdrawn_from.iso8601} before the return this leaving replaced, the earliest leaving date" ],
+      withdrawn_floor && [ withdrawn_floor, "They left on #{withdrawn_floor.iso8601} before the return this leaving replaced, the earliest leaving date" ],
       return_floor ]
   end
 
@@ -1164,6 +1185,8 @@ class OrgGraph::PersonAggregate
   }.each do |event_class, status|
     on event_class do |event|
       @status_events << event
+      @held_ends = []
+      @ends_to_return = {}
       replaces_return = event_class == OrgGraph::Events::PersonReturned && @last_status_change&.first == event_class
       @left_from = @employment_status if event_class == OrgGraph::Events::PersonLeft && @employment_status != "left"
       @left_on_before = (@left_on if @employment_status == "left") if event_class == OrgGraph::Events::PersonLeft
@@ -1179,7 +1202,9 @@ class OrgGraph::PersonAggregate
       end
       if event_class == OrgGraph::Events::PersonReturned
         @returns.pop if replaces_return
+        cleared = replaces_return ? @return_ends.pop : { ends: @leaving_ends.dup, touched: Set.new }
         @returns << [ event.data[:effective_on], @left_on ]
+        @return_ends << cleared
         @withdrawn.clear
         @withdrawn_from = nil
         @return_id = event.event_id
@@ -1194,14 +1219,37 @@ class OrgGraph::PersonAggregate
   # back, the last withdrawn first. A return since leaves it withdrawn.
   def withdraw_or_restore_returns
     left_on = @left_on.to_date
-    withdrawn = @returns.select { |on, _| on.to_date > left_on }
-    if withdrawn.any?
-      @returns -= withdrawn
-      @withdrawn.concat(withdrawn.reverse)
+    kept = @returns.count { |on, _| on.to_date <= left_on }
+    if kept < @returns.size
+      @returns.drop(kept).zip(@return_ends.drop(kept)).reverse_each { |pair, cleared| withdraw_return(pair, cleared) }
+      @returns, @return_ends = @returns.take(kept), @return_ends.take(kept)
     else
-      @returns << @withdrawn.pop while @withdrawn.last && @withdrawn.last.first.to_date <= left_on
+      restore_return(*@withdrawn.pop) while @withdrawn.last && @withdrawn.last.first.first.to_date <= left_on
     end
-    @withdrawn_from = @withdrawn.last&.last
+    @withdrawn_from = @withdrawn.last&.first&.last
+  end
+
+  # The membership ends the return cleared are the leaving's again, unless
+  # a unit has changed since. Those this leaving restores stay where they
+  # are: History still dates the absence from the leaving the return followed.
+  def withdraw_return(pair, cleared)
+    restored = cleared[:ends].except(*cleared[:touched])
+    @leaving_ends.merge!(restored)
+    @held_ends |= restored.keys
+    @withdrawn << [ pair, cleared, restored.keys ]
+  end
+
+  # The return clears its leaving's ends again, and a correction made while
+  # it was withdrawn moves them back to that leaving, or their last change if later.
+  def restore_return(pair, cleared, restored)
+    @returns << pair
+    @return_ends << cleared
+    restored.each do |unit_id|
+      held = @leaving_ends.delete(unit_id)
+      next unless held && !cleared[:touched].include?(unit_id)
+
+      @ends_to_return[unit_id] = { on: [ pair.last.to_s, held[:last_change] ].max, provider: held[:provider] }
+    end
   end
 
   FACT_CHANGES.each do |event_class|
@@ -1259,9 +1307,11 @@ class OrgGraph::PersonAggregate
   # membership's last change if later. Any other change to that unit, or a
   # return, drops it, as the end is no longer the leaving's alone.
   def note_leaving_end(event, held)
-    return if event.is_a?(OrgGraph::Events::MembershipEndMoved)
+    return @ends_to_return.delete(event.data[:unit_id]) if event.is_a?(OrgGraph::Events::MembershipEndMoved)
 
-    event.data.values_at(:unit_id, :from_unit_id).compact.each { @leaving_ends.delete(it) }
+    units = event.data.values_at(:unit_id, :from_unit_id).compact
+    units.each { @leaving_ends.delete(it) }
+    [ *@return_ends, *@withdrawn.map { it[1] } ].each { it[:touched].merge(units) }
     return unless leaving_end?(event, held)
 
     @leaving_ends[event.data[:unit_id]] = { last_change: held[:changed_on].to_s, provider: event.data[:provider],
