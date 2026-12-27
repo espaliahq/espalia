@@ -39,7 +39,7 @@ class OrgGraph::Projections::Leavers
       case event
       when OrgGraph::Events::PersonRecorded
         left(data, data[:left_on] || data[:effective_on]) if data[:employment_status] == "left"
-      when OrgGraph::Events::PersonLeft then left(data, withdrawn_absence_left_on(event) || data[:effective_on])
+      when OrgGraph::Events::PersonLeft then person_left(event)
       when OrgGraph::Events::PersonReturned, OrgGraph::Events::PersonForgotten then dropped(data)
       end
     end
@@ -47,8 +47,14 @@ class OrgGraph::Projections::Leavers
 
   private
 
-  def left(data, left_on)
-    OrgLeaver.find_or_initialize_by(person_id: data[:person_id]).update!(left_on: left_on)
+  def left(data, left_on, withdrawing_left_on: nil)
+    OrgLeaver.find_or_initialize_by(person_id: data[:person_id]).update!(left_on:, withdrawing_left_on:)
+  end
+
+  def person_left(event)
+    on = event.data[:effective_on].to_date
+    counted_from = withdrawn_absence_left_on(event)
+    left(event.data, counted_from || on, withdrawing_left_on: (on if counted_from && counted_from < on))
   end
 
   # Read up to this event, so a rebuild folds what the live handler did.

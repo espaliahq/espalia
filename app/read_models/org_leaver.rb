@@ -35,6 +35,8 @@ class OrgLeaver < ApplicationRecord
   # Each one's date comes from its event, by this projection's own rule, since
   # a period's start alone can't tell a dated leaving from one recorded
   # without a date. A move counts when an ended leaving was later than now.
+  # A leaving that withdrew a return, while the row counts from the leaving
+  # the return followed, counts too, from its own date.
   #
   # @param person_ids [Array<String>]
   # @return [Hash{String => Date}] person_id => the leaving date before the move
@@ -42,17 +44,18 @@ class OrgLeaver < ApplicationRecord
   def self.moved_earlier(person_ids)
     return {} if person_ids.empty?
 
+    withdrawing = where(person_id: person_ids).where.not(withdrawing_left_on: nil).pluck(:person_id, :withdrawing_left_on).to_h
     replaced = ProjectionVersion.unless_rebuilding(OrgGraph::Projections::History::PROJECTION_NAME) do
       replaced_leavings(person_ids)
     end
-    return {} if replaced.empty?
+    return withdrawing if replaced.empty?
 
     events = Rails.configuration.event_store.read.events(replaced.map(&:last).uniq).index_by(&:event_id)
     left_on = where(person_id: replaced.map(&:first)).pluck(:person_id, :left_on).to_h
     replaced.group_by(&:first).filter_map do |person_id, rows|
       from = rows.map { |_, event_id| leaving_date(events.fetch(event_id)) }.max
       [ person_id, from ] if left_on[person_id] && from > left_on[person_id]
-    end.to_h
+    end.to_h.merge(withdrawing) { |_, moved, entered| [ moved, entered ].max }
   end
 
   # A leaving recorded without a date begins its period on that day, a dated

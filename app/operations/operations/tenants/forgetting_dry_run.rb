@@ -12,6 +12,7 @@ class Operations::Tenants::ForgettingDryRun < Operations::Base
   description "Count the leavers the active tenant would forget today, after checking the HRIS, " \
               "and list their person ids. held_back counts those due but kept because they hold the only admin account. " \
               "moved_earlier lists those among them whose leaving date was last moved earlier in Espalia, by hand or from a plan, " \
+              "or by a leaving that withdrew a return, " \
               "with the leaving date (left_on) and the date it was moved from (moved_from); it is null while the Org Graph's " \
               "history is being rebuilt, when those dates can't be checked. Erases nothing. " \
               "reason, why you ask, is recorded and doesn't change the answer."

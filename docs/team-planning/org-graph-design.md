@@ -1298,7 +1298,8 @@ result for each kind of id separately.
   leaving date. "Never" is allowed.
   - While a leaving holds a return withdrawn, the leaving date is that of the leaving the
     return followed, which History's absence runs from. A leaving written then can move a
-    leaver's date earlier, so they fall due sooner.
+    leaver's date earlier, so they fall due sooner. `org_leavers.withdrawing_left_on` keeps
+    that leaving's own date, and the dry run lists them as moved earlier from it.
   - The period and the schedule switch are events on the tenant's `TenantSettings` stream
     (`RetentionPeriodSet`, `ScheduledForgettingEnabled`, `ScheduledForgettingDisabled`),
     projected to `tenant_retention_settings`. A run reads its settings from that row, and holds

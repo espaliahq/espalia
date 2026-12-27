@@ -200,6 +200,28 @@ class OrgGraph::Projections::LeaversTest < ActiveSupport::TestCase
     end
   end
   context "#moved_earlier" do
+    should "give the date of a leaving that withdrew a return and counts from the leaving the return followed" do
+      leave(@ada, "2026-04-30")
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-09-01") }
+      travel 1.day
+      leave(@ada, "2026-08-31")
+
+      assert_equal({ @ada.id => Date.new(2026, 8, 31) }, moved_earlier(@ada))
+    end
+
+    should "clear a withdrawing leaving's date once a later leaving counts from its own date" do
+      leave(@ada, "2026-04-30")
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-09-01") }
+      travel 1.day
+      leave(@ada, "2026-08-31")
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-10-01") }
+      travel 1.day
+      leave(@ada, "2026-11-30")
+
+      assert_empty moved_earlier(@ada)
+      assert_nil as_tenant { OrgLeaver.find_by(person_id: @ada.id).withdrawing_left_on }
+    end
+
     should "give the date a leaving was moved earlier from in Espalia" do
       leave(@ada, "2027-01-01")
       correct(@ada, "2026-01-01")
