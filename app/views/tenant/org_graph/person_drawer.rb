@@ -213,11 +213,7 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
       status_form(
         summary: "Mark as left…", field: :left_on, label: "Leaving date", submit: "Mark #{@person.name} as left",
         tone: :danger, method: "post",
-        explanation: "#{pending_note}#{@person.name} loses access to Espalia at once and leaves their teams and cycles. " \
-                     "They are forgotten once the retention period after their leaving date passes. Marking them as " \
-                     "returned gives back their access, but not their teams or cycles. Correcting the leaving date later " \
-                     "moves when they left their teams to match, as far as each team's own dates allow. A team end " \
-                     "someone set or changed by hand stays."
+        explanation: self.class.leaving_explanation(@person.name, pending: @profile.pending?)
       )
     else
       status_form(
@@ -255,7 +251,19 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
     )
   end
 
-  def pending_note = @profile.pending? ? "#{@person.name} hasn't started yet, so this marks them as left before starting. " : ""
+  # What marking someone as left does, as the drawer and the leaving page say it.
+  #
+  # @param name [String]
+  # @param pending [Boolean] whether they are a hire yet to start
+  # @return [String]
+  def self.leaving_explanation(name, pending:)
+    "#{"#{name} hasn't started yet, so this marks them as left before starting. " if pending}" \
+      "#{name} loses access to Espalia at once and leaves their teams and cycles. " \
+      "They are forgotten once the retention period after their leaving date passes. Marking them as " \
+      "returned gives back their access, but not their teams or cycles. Correcting the leaving date later " \
+      "moves when they left their teams to match, as far as each team's own dates allow. A team end " \
+      "someone set or changed by hand stays."
+  end
 
   def status_form(summary:, field:, label:, submit:, tone:, method:, explanation:, min: nil, path: tenant_org_person_leaving_path(@person),
                   details_id: "org-person-status", input_id: "org-person-#{field.to_s.dasherize}", value: Tenant.today, max: Tenant.today,
