@@ -682,13 +682,14 @@ class OrgGraph::PersonAggregate
   #   correction to the leaving.
   def left_before_held_start? = left? && @left_from == "employed" && @started_on && @left_on && @left_on < @started_on
 
-  # A sync's floor is the return itself, or the leaving a withdrawn return had followed:
-  # only a marking may replace a return with the day before it.
+  # A sync's floor is the return itself, or the leaving a withdrawn return had
+  # followed while it binds a marking too: only a marking may replace a return
+  # with the day before it.
   #
   # @param left_on [Date] a leaving date a provider sent
   # @return [Boolean] whether it comes before that floor
   def before_return?(left_on)
-    (returned_on.present? && left_on.to_date < returned_on) || (withdrawn_from.present? && left_on.to_date < withdrawn_from)
+    (returned_on.present? && left_on.to_date < returned_on) || (withdrawn_floor.present? && left_on.to_date < withdrawn_floor)
   end
 
   # @return [Date, nil] their latest leaving date, as the stream holds it
