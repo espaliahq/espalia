@@ -107,6 +107,15 @@ class Operations::OrgGraph::MembershipRebuildTest < ActiveSupport::TestCase
     assert_equal "Only a tenant admin or an Org Graph editor can change people's facts", refusal.message
   end
 
+  should "let an admin record a leaving during a structure rebuild, since it reads no unit" do
+    @tenant.update!(org_graph_people_projected_at: Time.current)
+    result = while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+      call(Operations::OrgGraph::RecordLeaving, person_id: @org[:brook].id, effective_on: (@tenant.today - 1).iso8601)
+    end
+    assert_equal [ "left", true ], result.values_at(:status, :changed)
+    assert_equal "inactive", @org[:brook].reload.status
+  end
+
   should "let an Org Graph editor confirm a person fact outside a rebuild, as before" do
     editor = ActsAsTenant.with_tenant(@tenant) do
       create(:tenant_user, tenant: @tenant, role: :member, org_graph_editor: true, person: create(:person, tenant: @tenant))
