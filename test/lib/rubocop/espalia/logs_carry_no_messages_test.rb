@@ -1089,6 +1089,15 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "flag a field a counting read's block changes before another field is cleared" do
+      clears = %(  ctx[:a][:b] = e.message\n  ctx[:a] = "done"\n  warn ctx.to_s\nend\n)
+      %w[any? none? count].each do |read|
+        source = %(def run(e)\n  ctx = { a: {}, c: [ [] ] }\n  ctx[:c].#{read} { |items| items << e.message }\n) + clears
+        assert_equal 1, offenses_for(source).size, read
+      end
+      assert_empty offenses_for(%(def run(e)\n  ctx = { a: {}, c: [ [] ] }\n  ctx[:c].any?\n) + clears)
+    end
+
     should "flag a field op-assigned an object another field shares" do
       source = %(def run(errors)\n  ctx = { a: nil, b: nil }\n  ctx[:a] ||= errors\n  ctx[:b] ||= errors\n) +
                %(  ctx[:a].map!(&:message)\n  Rails.logger.info(ctx[:b].to_json)\nend\n)

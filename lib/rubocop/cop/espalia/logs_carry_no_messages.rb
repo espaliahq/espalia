@@ -1180,7 +1180,7 @@ module RuboCop
             top = call
           end
           use = top.parent
-          return true if use&.call_type? && use.receiver.equal?(top) &&
+          return true if use&.call_type? && use.receiver.equal?(top) && !use.block_node && !use.block_argument? &&
                          (FRESH_READS.include?(use.method_name) || (use.method?(:to_s) && top.equal?(read)))
           return discarded?(use) if use&.call_type? && use.receiver.equal?(top) && recorded_write?(use, top.equal?(read))
 
