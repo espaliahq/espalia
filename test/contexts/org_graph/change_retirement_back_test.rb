@@ -93,62 +93,45 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_not as_tenant { OrgGraph::Repository.new.load_structure.unit(@checkout).retired }
   end
 
-  should "date a structure back from the withdrawal it names, not from the structure's last change" do
-    declare_group(@checkout)
-    as_tenant { @admin.withdraw_structure(@checkout, conversion: {}, effective_on: @start + 1) }
-    earlier = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
-    as_tenant do
-      @admin.declare_structure(@checkout, levels: [ { level_id: SecureRandom.uuid_v7, name: "Crew", parent_level_ids: [], top: true } ],
-                                           conversion: {}, effective_on: @start + 2)
-    end
-    tomorrow = @today + 1
-    unlinked { as_tenant { @system.retire_unit(@checkout, effective_on: tomorrow) } }
-    retirement_id = latest_retirement_id
-
-    assert_refused("A structure can't change after today. Date it today or earlier") do
-      change_back(@checkout, retirement_id, on: tomorrow, levels: earlier.data[:previous_levels], withdrawal_id: earlier.event_id)
-    end
-  end
-
-  should "refuse a withdrawal the structure never went through" do
-    declare_group(@checkout)
-    unlinked { as_tenant { @system.retire_unit(@checkout, effective_on: @retired_on) } }
-    retirement_id = latest_retirement_id
-    levels = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last.data[:previous_levels]
-
-    assert_refused("That isn't a withdrawal of Checkout's structure") do
-      change_back(@checkout, retirement_id, levels:, withdrawal_id: SecureRandom.uuid_v7)
-    end
-  end
-
-  should "refuse another unit's withdrawal" do
+  should "refuse any withdrawal given for a retirement written before retirements named their structure (#815)" do
     declare_group(@checkout)
     hub = create_unit("Hub", @tribe)
     declare_group(hub, level_id: SecureRandom.uuid_v7)
     as_tenant { @admin.withdraw_structure(hub, conversion: {}, effective_on: @start + 1) }
-    other = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
-    unlinked { as_tenant { @system.retire_unit(@checkout, effective_on: @retired_on) } }
-    retirement_id = latest_retirement_id
-
-    assert_refused("That isn't a withdrawal of Checkout's structure") do
-      change_back(@checkout, retirement_id, levels: other.data[:previous_levels], withdrawal_id: other.event_id)
-    end
-  end
-
-  should "refuse a move's change back given as the withdrawal" do
-    declare_group(@checkout)
-    hub = create_unit("Hub", @tribe)
+    others = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
     pod = create_unit("Pod", @squad, parent_id: @payments)
     as_tenant { @system.move_unit(pod, hub, effective_on: @start + 1) }
     moved = structure_events.of_type([ OrgGraph::Events::UnitMoved ]).last
     as_tenant { @system.move_unit(pod, @payments, effective_on: @start + 1, changed_back_id: moved.event_id) }
     move_back = structure_events.of_type([ OrgGraph::Events::UnitMoved ]).last
     unlinked { as_tenant { @system.retire_unit(@checkout, effective_on: @retired_on) } }
-    retirement_id = latest_retirement_id
-    levels = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last.data[:previous_levels]
+    own = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    assert_equal @checkout, own.data[:structure_unit_id]
 
-    assert_refused("That isn't a withdrawal of Checkout's structure") do
-      change_back(@checkout, retirement_id, levels:, withdrawal_id: move_back.event_id)
+    [ own.event_id, others.event_id, move_back.event_id, SecureRandom.uuid_v7 ].each do |withdrawal_id|
+      assert_refused("Checkout's retirement was recorded before retirements named their structure, so it can't be matched to a withdrawal") do
+        change_back(@checkout, latest_retirement_id, levels: own.data[:previous_levels], withdrawal_id:)
+      end
+    end
+  end
+
+  should "refuse to change a withdrawal back from one that isn't its own, whoever asks (#815)" do
+    hub = create_unit("Hub", @tribe)
+    declare_group(hub, level_id: SecureRandom.uuid_v7)
+    as_tenant { @admin.withdraw_structure(hub, conversion: {}, effective_on: @today) }
+    hubs = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    declare_group(@checkout)
+    as_tenant { @admin.withdraw_structure(@checkout, conversion: {}, effective_on: @today) }
+    own = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+
+    [ hubs.event_id, SecureRandom.uuid_v7 ].each do |changed_back_id|
+      assert_refused("That isn't a withdrawal of Checkout's structure") do
+        as_tenant do
+          OrgGraph::Repository.new.load_structure.change_withdrawal_back(
+            @checkout, levels: own.data[:previous_levels], kinds: {}, changed_back_id:, effective_on: @today
+          )
+        end
+      end
     end
   end
 
@@ -180,6 +163,100 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       change_back(@checkout, retirement_id, levels: withdrawal.data[:previous_levels], withdrawal_id: SecureRandom.uuid_v7)
     end
     assert_refused("That isn't the structure Checkout's retirement withdrew") { change_back(@checkout, retirement_id) }
+  end
+
+  should "refuse a type id another structure held after the withdrawal, though none holds it now (#815)" do
+    declare_group(@checkout)
+    hub = create_unit("Hub", @tribe)
+    declare_group(hub, level_id: SecureRandom.uuid_v7)
+    retirement_id = retire(@checkout)
+    withdrawal = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    as_tenant do
+      @admin.add_level(@group, "Band", effective_on: @retired_on + 1, structure_unit_id: hub)
+      @admin.remove_level(@group, effective_on: @today, structure_unit_id: hub)
+    end
+
+    assert_refused("Group was a type of Hub's structure after Checkout's structure was withdrawn, so Checkout's structure can't come back with it") do
+      change_back(@checkout, retirement_id, levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id)
+    end
+  end
+
+  should "bring back a type id another structure took and let go on the same day, holding it for no day (#815)" do
+    declare_group(@checkout)
+    hub = create_unit("Hub", @tribe)
+    declare_group(hub, level_id: SecureRandom.uuid_v7)
+    retirement_id = retire(@checkout)
+    withdrawal = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    as_tenant do
+      @admin.add_level(@group, "Band", effective_on: @today, structure_unit_id: hub)
+      @admin.remove_level(@group, effective_on: @today, structure_unit_id: hub)
+    end
+
+    reinstated = change_back(@checkout, retirement_id, levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id)
+    assert_equal [ @group ], reinstated.declared_structures.fetch(@checkout).kinds.map(&:id)
+  end
+
+  should "bring back a type id another structure took before the withdrawal's day and let go on it, as History gives that no day (#815)" do
+    declare_group(@checkout)
+    hub = create_unit("Hub", @tribe)
+    declare_group(hub, level_id: SecureRandom.uuid_v7)
+    retirement_id = retire(@checkout)
+    withdrawal = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    as_tenant do
+      @admin.add_level(@group, "Band", effective_on: @retired_on - 1, structure_unit_id: hub)
+      @admin.remove_level(@group, effective_on: @retired_on, structure_unit_id: hub)
+    end
+
+    reinstated = change_back(@checkout, retirement_id, levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id)
+    assert_equal [ @group ], reinstated.declared_structures.fetch(@checkout).kinds.map(&:id)
+  end
+
+  should "refuse a type id another structure held for a day before a later declaration of it was changed back on its own day (#815)" do
+    declare_group(@checkout)
+    retirement_id = retire(@checkout)
+    withdrawal = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    hub, lab = create_unit("Hub", @tribe), create_unit("Lab", @tribe)
+    declare_group(hub, on: @today)
+    declaration = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    as_tenant { @admin.change_declaration_back(hub, kinds: {}, changed_back_id: declaration.event_id, effective_on: @today) }
+    declare_group(lab, on: @retired_on + 1)
+    as_tenant { @admin.withdraw_structure(lab, conversion: {}, effective_on: @today) }
+
+    assert_refused("Group was a type of Lab's structure after Checkout's structure was withdrawn, so Checkout's structure can't come back with it") do
+      change_back(@checkout, retirement_id, levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id)
+    end
+  end
+
+  should "fold each type day for day as History holds it, through every change a type's holding can take (#815)" do
+    hub, lab, den = create_unit("Hub", @tribe), create_unit("Lab", @tribe), create_unit("Den", @tribe)
+    cell, team = Array.new(2) { SecureRandom.uuid_v7 }
+    steps = {
+      declare: -> { declare_group(@checkout) },
+      add_kind: -> { as_tenant { @admin.add_level(team, "Team", parent_ids: [ @group ], top: false, effective_on: @start + 1, structure_unit_id: @checkout) } },
+      same_day_change: -> { as_tenant { @admin.set_kind_parents(team, parent_ids: [], top: true, effective_on: @start + 1, structure_unit_id: @checkout) } },
+      remove_kind: -> { as_tenant { @admin.remove_level(team, effective_on: @start + 2, structure_unit_id: @checkout) } },
+      provider: -> { as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @start + 2, field: "department") } },
+      later_change_back: lambda do
+        declare_group(den, level_id: cell, on: @start + 3)
+        declaration = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+        as_tenant { @admin.change_declaration_back(den, kinds: {}, changed_back_id: declaration.event_id, effective_on: @start + 5) }
+      end,
+      withdraw: -> { retire(@checkout) },
+      third_structure: lambda do
+        declare_group(lab, on: @retired_on + 1)
+        as_tenant { @admin.withdraw_structure(lab, conversion: {}, effective_on: @today) }
+      end,
+      own_day_change_back: lambda do
+        declare_group(hub, on: @today)
+        declaration = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+        as_tenant { @admin.change_declaration_back(hub, kinds: {}, changed_back_id: declaration.event_id, effective_on: @today) }
+      end
+    }
+
+    steps.each do |name, step|
+      step.call
+      assert_equal held_kinds_in_history, as_tenant { OrgGraph::Repository.new.load_structure.kind_points }, "after #{name}"
+    end
   end
 
   should "name no withdrawal when the unit had no structure of its own" do
@@ -2716,10 +2793,17 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_not as_tenant { OrgUnitActivity.where(changes_back_id: OrgUnitActivity.where(cause_id:).select(:event_id)).exists? }
   end
 
-  def declare_group(unit_id, level_id: @group)
+  def held_kinds_in_history
+    as_tenant do
+      OrgFactPeriod.current.where(subject_type: "level", fact: "kind").order(:effective_from).group_by(&:subject_id)
+                   .transform_values { |rows| rows.map { [ it.effective_from, it.value, it.event_id ] } }
+    end
+  end
+
+  def declare_group(unit_id, level_id: @group, on: @start)
     as_tenant do
       @admin.declare_structure(unit_id, levels: [ { level_id:, name: "Group", parent_level_ids: [], top: true } ],
-                                        conversion: {}, effective_on: @start)
+                                        conversion: {}, effective_on: on)
     end
   end
 
