@@ -544,6 +544,20 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_folds_as_projected(@ada)
     end
 
+    should "keep the absence from the leaving the return followed when another provider repeats the withdrawing date" do
+      later
+      as_tenant do
+        @ada.update_columns(external_id: "bob-ada", hris_source: "hibob")
+        @structure.set_fact_provider("employment_status", "hibob", effective_on: Date.current)
+        @handler.leave(@ada.id, provider: "hibob", effective_on: "2026-08-31")
+      end
+
+      leavings = as_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id)).of_type(OrgGraph::Events::PersonLeft).to_a }
+      assert_equal %w[espalia hibob], leavings.last(2).map { it.data[:provider] }
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", nil, "left" ] ], statuses(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
     should "rebuild as it folded live when a sync and a marking each move the leaving, in either order" do
       later
       as_tenant { @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-10-15", employment_status: "left", left_on: "2026-10-15") }
