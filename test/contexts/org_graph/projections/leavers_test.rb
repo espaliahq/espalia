@@ -3,10 +3,12 @@
 require "test_helper"
 require_relative "../../../support/rebuild_lock"
 require_relative "../../../support/projection_replay"
+require_relative "../../../support/older_org_graph_streams"
 
 class OrgGraph::Projections::LeaversTest < ActiveSupport::TestCase
   include ProjectionReplayHelpers
   include RebuildLock
+  include OlderOrgGraphStreams
 
   ESPALIA = { provider: "espalia" }.freeze
   TODAY = Date.new(2033, 6, 1)
@@ -31,6 +33,8 @@ class OrgGraph::Projections::LeaversTest < ActiveSupport::TestCase
   def correct(person, left_on, provider: "espalia", on: "2027-03-01")
     as_tenant { @handler.sync_person(person.id, provider:, effective_on: on, employment_status: "left", left_on:) }
   end
+
+  def left_on(person) = as_tenant { OrgLeaver.find_by(person_id: person.id)&.left_on }
 
   def moved_earlier(*people) = as_tenant { OrgLeaver.moved_earlier(people.map(&:id)) }
 
@@ -111,6 +115,55 @@ class OrgGraph::Projections::LeaversTest < ActiveSupport::TestCase
     TenantSettings::CommandHandler.new(@tenant).set_retention_period(nil)
 
     assert_empty due
+  end
+
+  context "a return a leaving withdrew" do
+    setup do
+      leave(@ada, "2026-04-30")
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-09-01") }
+      travel 1.day
+      leave(@ada, "2026-08-31")
+    end
+
+    should "count from the leaving the return followed, as History dates the absence" do
+      assert_equal Date.new(2026, 4, 30), left_on(@ada)
+      assert_empty due(on: Date.new(2033, 4, 29))
+      assert_equal [ @ada.id ], due(on: Date.new(2033, 4, 30))
+    end
+
+    should "count from a correction made while the return is withdrawn" do
+      travel 1.day
+      leave(@ada, "2026-07-31")
+
+      assert_equal Date.new(2026, 7, 31), left_on(@ada)
+    end
+
+    should "count from an older stream's withdrawing leaving earlier than the one the return followed" do
+      as_tenant do
+        @handler.leave(@grace.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@grace.id, **ESPALIA, effective_on: "2026-09-01")
+        append_leaving_only_older_streams_hold(@grace.id, effective_on: "2026-03-31")
+      end
+
+      assert_equal Date.new(2026, 3, 31), left_on(@grace)
+    end
+
+    should "count from a leaving after a new return ends the absence" do
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-10-01") }
+      travel 1.day
+      leave(@ada, "2026-11-30")
+
+      assert_equal Date.new(2026, 11, 30), left_on(@ada)
+    end
+
+    should "rebuild the same rows" do
+      before = snapshot_read_models(OrgGraph::Projections::Leavers, @tenant)
+      OrgGraph::Projections::Leavers.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: OrgGraph::Projections::Leavers, tenant: @tenant)
+
+      assert_equal before, snapshot_read_models(OrgGraph::Projections::Leavers, @tenant)
+      assert_equal Date.new(2026, 4, 30), left_on(@ada)
+    end
   end
 
   context "rebuild contract" do
