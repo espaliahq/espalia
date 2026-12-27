@@ -101,6 +101,19 @@ class Operations::OrgGraph::MembershipRebuildTest < ActiveSupport::TestCase
 
     refusal = assert_raises(OrgGraph::Authorization::Refused) { as(context, Operations::OrgGraph::ConfirmFact, person_id: @org[:ezra].id, fact: "level") }
     assert_equal OrgGraph::Authorization::UNITS_REFUSAL, refusal.message
+
+    replay(@tenant, OrgGraph::Projections::Structure)
+    refusal = assert_raises(OrgGraph::Authorization::Refused) { as(context, Operations::OrgGraph::ConfirmFact, person_id: @org[:ezra].id, fact: "level") }
+    assert_equal "Only a tenant admin or an Org Graph editor can change people's facts", refusal.message
+  end
+
+  should "let an admin record a leaving during a structure rebuild, since it reads no unit" do
+    @tenant.update!(org_graph_people_projected_at: Time.current)
+    result = while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+      call(Operations::OrgGraph::RecordLeaving, person_id: @org[:brook].id, effective_on: (@tenant.today - 1).iso8601)
+    end
+    assert_equal [ "left", true ], result.values_at(:status, :changed)
+    assert_equal "inactive", @org[:brook].reload.status
   end
 
   should "let an Org Graph editor confirm a person fact outside a rebuild, as before" do
