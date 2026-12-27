@@ -2,7 +2,8 @@
 
 require "application_system_test_case"
 
-# A leaving the HRIS dates before the person's latest return is listed for
+# A leaving the HRIS dates before the person's latest return, or the start
+# that followed it, is listed for
 # admins on the HRIS page, with both dates, and for no one else.
 class HrisHeldLeavingsSystemTest < ApplicationSystemTestCase
   setup do
@@ -29,7 +30,9 @@ class HrisHeldLeavingsSystemTest < ApplicationSystemTestCase
 
       within("#held-leavings") do
         assert_text "Leaving dates held"
+        assert_text "before their latest return or the start that followed it"
         assert_text "Their retention period counts from the Org Graph's date."
+        assert_text "Each row clears once a sync no longer holds the HRIS's date back."
         within("tr[data-held-leaving='#{@person.id}']") do
           assert_text "Pat Example"
           assert_text "15 Aug 2026"
