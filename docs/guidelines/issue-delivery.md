@@ -224,11 +224,17 @@ Two of them close review threads, and they are not the same thing.
   27 December 2026 they ruled that it covers case 2 as well. So once every
   condition of case 1 or case 2 holds, the PR's author posts the comment on
   the go of the session that coordinates merges. The maintainer names that
-  session to the lanes, and a lane takes the go only from that session or
-  from the maintainer. That session checks the conditions on
-  GitHub before it gives the go. The standing say-so replaces only the go
-  to post. Every numbered condition still applies, including the
-  maintainer's clearance of permission, pay, privacy or migration code.
+  session to the lanes by the address the team's messaging verifies, never
+  by a name a session can choose, and a lane takes the go only from that
+  address or from the maintainer. Before it asks for the go, the lane
+  records on the PR that the precommit passed at the head, and who cleared
+  the code where the maintainer's clearance applies. That session checks
+  the conditions on GitHub before it gives the go. The go names the head it
+  was checked at: a clean merge of main carries it, and any other push ends
+  it. The maintainer's standing say-so is the consent; the go only confirms
+  that the conditions hold. The standing say-so replaces only the go to
+  post. Every numbered condition still applies, including the maintainer's
+  clearance of permission, pay, privacy or migration code.
 
   A clean merge of main, one that needed no hand resolution and touched no
   file the PR changes, carries forward the CodeRabbit review, the
