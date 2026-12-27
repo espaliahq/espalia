@@ -523,7 +523,7 @@ class Views::Integrations::HrisView < Views::Base
         "Leaving dates held",
         subtitle: "The HRIS gives these people a leaving date before their latest return or the start that " \
                   "followed it, so the Org Graph keeps a later one. Their retention period counts from the Org " \
-                  "Graph's date. Each row clears once the HRIS's date no longer falls before either."
+                  "Graph's date. Each row clears once a sync no longer holds the HRIS's date back."
       )
 
       render Components::Kit::Card.new(variant: :flush) do |card|

@@ -32,7 +32,7 @@ class HrisHeldLeavingsSystemTest < ApplicationSystemTestCase
         assert_text "Leaving dates held"
         assert_text "before their latest return or the start that followed it"
         assert_text "Their retention period counts from the Org Graph's date."
-        assert_text "no longer falls before either"
+        assert_text "Each row clears once a sync no longer holds the HRIS's date back."
         within("tr[data-held-leaving='#{@person.id}']") do
           assert_text "Pat Example"
           assert_text "15 Aug 2026"
