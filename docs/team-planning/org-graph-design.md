@@ -755,6 +755,33 @@ is dated by that start date, since nobody leaves before they start; a pending hi
 disappears leaves on the date of the sync. Someone who comes back keeps their stream and
 gets `PersonReturned`; the earlier `PersonLeft` stays in history as what we believed then.
 
+A leaving date after the sync's day is held until that day comes
+([#943](https://github.com/espaliahq/espalia/issues/943)). Someone a sync first sees as
+left with a later date leaves on the sync's day, as before, and the stream records
+`LeavingDateHeld` with the later date. A sync that sends a later date for a leaver records
+the same event and leaves the date held where it is. HiBob stops returning most people soon after
+they leave, so without the hold the date would stay at the sync's day for good. The hold
+stands when a sync sends no date or stops returning the person. It gives way to:
+
+- a different later date, which replaces it;
+- the leaving date the stream already records, or a date on or before the sync's day,
+  which a sync corrects to as before and which drops the hold (`HeldLeavingDateDropped`,
+  reason `superseded`);
+- a later date that falls before the person's start or latest return, which is never held
+  and drops any hold;
+- a return, a marking or the person being forgotten, each of which clears it.
+
+`OrgGraph::ApplyHeldLeavingsJob` runs hourly and writes each date on its tenant's own day
+(`Tenant#today`). It writes through `CommandHandler#apply_held_leaving`, the same
+correction a sync makes, so every date check still runs, and the `PersonLeft` it writes
+carries `held_on`, the day the date arrived. If the provider no longer supplies the
+person's status, the job drops the hold with reason `refused` and reports it. It finds the
+dates due in `org_graph/held_leavings`, so it skips a tenant while that projection or
+`org_graph/structure` rebuilds, or while its people cut-over runs, and writes their dates
+on the next run. Retention reads `OrgLeaver`, which a hold doesn't touch, so a leaver
+counts from the date the stream holds until the job writes the later one.
+`org_graph_person_get` shows the hold as `held_leaving`.
+
 A failed or partial sync marks no missing person as left, in the Org Graph or in
 `Person.status`, so both read the same set of absent people. Someone HiBob still returns
 as inactive is Pass 2b's, and leaves unless the brake holds. A sync is failed or partial when any of these holds
