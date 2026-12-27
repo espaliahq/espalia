@@ -1857,6 +1857,14 @@ class OrgGraph::StructureAggregate
     if (mirrored = pairs.find { |from, to| from != to && level_provider(to) != ESPALIA }&.last)
       raise "#{any_kind_name(mirrored)} comes from #{HrisConfig.provider_label(level_provider(mirrored))}, so no unit here can change to it"
     end
+    held_runs(held).select { it.last.present? == declared }.each do |start, ending, _|
+      pairs.each do |from, to|
+        next if from == to
+
+        supplier, day = supplied_otherwise(to, ESPALIA, from: start, before: ending)
+        raise "#{any_kind_name(to)} came from #{HrisConfig.provider_label(supplier)} on #{day}, so no unit here can change to it" if day
+      end
+    end
 
     pairs = types.select { rules.kind(it) }.to_h { [ it, it ] }.merge(pairs) unless declared
     missing = types - pairs.keys

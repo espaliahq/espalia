@@ -131,9 +131,24 @@ class OrgGraph::TypeProviderOnDayTest < ActiveSupport::TestCase
     should "accept a withdrawn type Espalia held on every day the withdrawn side holds" do
       assert_nothing_raised { create_held }
     end
+
+    should "refuse a held move into a withdrawn type an HRIS supplied on a day the withdrawn side holds" do
+      supplied_again(from: "2026-12-20", to: "2026-12-25")
+      error = assert_raises(RuntimeError) { move_held }
+      assert_equal "The rules above Commerce's structure changed on 2026-12-20, so date the move then or later", error.message
+    end
+
+    should "accept a held move into a withdrawn type Espalia held on every day the withdrawn side holds" do
+      assert_nothing_raised { move_held }
+    end
   end
 
   private
+
+  def move_held
+    ledger = create_unit("Ledger", @team, on: "2026-12-01", parent_id: create_unit("Core", @tribe, on: "2026-12-01"))
+    @admin.move_unit(ledger, @commerce, conversion: { @team => @group }, withdrawn_conversion: { @team => @region }, effective_on: "2026-12-14")
+  end
 
   def create_held
     @admin.create_unit(SecureRandom.uuid_v7, "Fold", level_id: @group, parent_id: @commerce, withdrawn_level_id: @region, effective_on: "2026-12-14")
