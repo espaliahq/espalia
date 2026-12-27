@@ -97,7 +97,7 @@ class OrgGraph::CommandHandler
       if person.recorded?
         was_left = person.left?
         person.change_start_date(started_on, provider:, today: effective_on, reported_status: employment_status) unless was_left
-        left_on = nil if !person.left_before_held_start? && leaves_before_start?(left_on, person.started_on)
+        left_on = nil if !person.left_before_held_start? && leaves_before_start?(left_on, person.started_on) && !person.before_return?(left_on)
         person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:)
         held_left_on = person.leaving_held_from(left_on, today: effective_on)
         unless person.left?

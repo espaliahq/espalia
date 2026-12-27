@@ -10,7 +10,8 @@ require "test_helper"
 # walks reach a fourth command. An HRIS resends the start it last sent, as
 # every sync does, and either source can send a start a month after the latest
 # return. Espalia's correction of the start of someone who has never left is
-# held to the facts recorded under it, as a corrected return is. About 55,900
+# held to the facts recorded under it, as a corrected return is. Any start
+# change for someone back on a return leaves a start History shows. About 55,900
 # steps in fifteen seconds; ORG_GRAPH_SEQUENCE_LENGTH=4 walks many more.
 class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
   Events = OrgGraph::Events
@@ -128,6 +129,9 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
           settle = events.reverse.find { it.is_a?(Events::StartDateChanged) && it.data[:settles_return] }
           settles_latest = settle && settle.data[:settles_return] == events.grep(Events::PersonReturned).last.event_id
           breaks[:settle_outside_spell] << sequence if settles_latest && !spell.include?(started_on)
+        end
+        if START_CHANGES.include?(sequence.last.first) && after.since_return? && started_on
+          breaks[:start_after_return_not_shown] << sequence unless points.any? { |from, status| status == "employed" && from == started_on }
         end
         next unless checked_at
 
