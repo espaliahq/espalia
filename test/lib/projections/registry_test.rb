@@ -23,6 +23,7 @@ class Projections::RegistryTest < ActiveSupport::TestCase
           org_graph/fact_ages
           org_graph/unit_activity
           org_graph/leavers
+          org_graph/held_leavings
           org_graph/history
           team_planning/plans
           team_planning/plan_members

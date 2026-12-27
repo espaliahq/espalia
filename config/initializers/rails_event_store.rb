@@ -120,6 +120,11 @@ Rails.configuration.to_prepare do
   )
 
   event_store.subscribe(
+    OrgGraph::Projections::HeldLeavings.new,
+    to: OrgGraph::Projections::HeldLeavings.handled_events
+  )
+
+  event_store.subscribe(
     OrgGraph::Projections::History.new,
     to: OrgGraph::Projections::History.handled_events
   )
