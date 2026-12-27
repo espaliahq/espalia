@@ -1123,6 +1123,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(source.sub("READ", "record.status"))
     end
 
+    should "carry a merge's collision block into the keys it merges" do
+      %w[merge! deep_merge! update].each do |merge|
+        source = %(def run(e)\n  ctx = { id: 1, other: 1 }\n  ctx.#{merge}(id: 2) { |_k, _a, _b| e.message }\n  Rails.logger.warn(READ)\nend\n)
+        assert_equal 1, offenses_for(source.sub("READ", "ctx[:id]")).size, merge
+        assert_empty offenses_for(source.sub("READ", "ctx[:other]")), merge
+      end
+    end
+
     should "keep a method defined beside one whose readings never settle as it is" do
       source = %(def build\n  Class.new do\n    def bad(e)\n      x = [ e.message ]\n      x.each { |l| x << l }\n) +
                %(      Rails.logger.info(x)\n    end\n\n    def good\n      n = 1\n      Rails.logger.info("n=\#{n}")\n    end\n  end\nend\n)
