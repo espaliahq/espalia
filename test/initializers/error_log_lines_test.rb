@@ -107,7 +107,7 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     end
   end
 
-  def syntax_error_lines(as_cause: false, in_template: false, parsed: nil)
+  def syntax_error_lines(as_cause: false, in_template: false, parsed: nil, cleaner: Rails.backtrace_cleaner)
     error = begin
       begin
         parsed ? eval(parsed, binding, "app/example.rb", 1) : raise(SyntaxError, FILE_LINE_SECRET) # rubocop:disable Security/Eval
@@ -118,9 +118,11 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
     rescue SyntaxError, ArgumentError, ActionView::Template::Error => e
       e
     end
-    wrapper = ActionDispatch::ExceptionWrapper.new(Rails.backtrace_cleaner, error)
+    wrapper = ActionDispatch::ExceptionWrapper.new(cleaner, error)
     ActionDispatch::DebugExceptions.new(->(_env) { }).send(:compose_exception_message, wrapper).join("\n")
   end
+
+  def cleaner_silencing(&silencer) = ActiveSupport::BacktraceCleaner.new.tap { it.add_silencer(&silencer) }
 
   # Named after the file in FILE_LINE_SECRET, so the source excerpt is cut at the line the message names.
   def fixture_template
@@ -267,6 +269,22 @@ class ErrorLogLinesTest < ActiveSupport::TestCase
       assert_not_includes log, SECRET, placement
       assert_not_includes log, "syntax error", placement
     end
+  end
+
+  should "keep a parsed SyntaxError's location when the backtrace cleaner silences its path" do
+    cleaner = cleaner_silencing { it.start_with?("app/example.rb") }
+    log = with_log_error_messages(false) { syntax_error_lines(parsed: UNPARSABLE, cleaner:) }
+
+    assert_match %r{^app/example\.rb:2$}, log
+    assert_match %r{error_log_lines_test\.rb:\d+:in }, log
+  end
+
+  should "fall back to a parsed SyntaxError's noisy frames when the cleaner keeps only its location" do
+    cleaner = cleaner_silencing { !it.start_with?("app/example.rb") }
+    log = with_log_error_messages(false) { syntax_error_lines(parsed: UNPARSABLE, cleaner:) }
+
+    assert_match %r{^app/example\.rb:2$}, log
+    assert_match %r{error_log_lines_test\.rb:\d+:in }, log
   end
 
   # Rails' own wrapper cannot yet read such a message, so this asks for the location directly.

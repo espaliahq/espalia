@@ -6,7 +6,7 @@ class Tenant::OrgUnitOwnersController < ApplicationController
 
   # POST /tenant/org_graph/units/:org_unit_id/owners
   def create
-    authorize :org_graph, :show_units?
+    authorize_units!
     person_ids = Array(params[:person_ids]).compact_blank
     return redirect_to(drawer_path, flash: { drawer_alert: "Choose someone to own #{@unit.name}." }) if person_ids.empty?
 
@@ -17,7 +17,7 @@ class Tenant::OrgUnitOwnersController < ApplicationController
 
   # DELETE /tenant/org_graph/units/:org_unit_id/owners/:id
   def destroy
-    authorize :org_graph, :show_units?
+    authorize_units!
     write(notice: "Owner removed.", status: :see_other) do
       Operations::OrgGraph::RemoveUnitOwner.call(context: pundit_user, params: with_date(unit_id: @unit.id, person_id: params[:id]))
     end
