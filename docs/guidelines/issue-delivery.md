@@ -232,11 +232,11 @@ Two of them close review threads, and they are not the same thing.
   the conditions on GitHub before it gives the go. The go names the head it
   was checked at: a clean merge of main carries it once CI and the
   pre-merge checks pass at the new head, which the lane confirms before it
-  posts, and any other push ends it. The maintainer's standing say-so is the consent; the go only confirms
-  that the conditions hold. The standing say-so replaces only the
-  maintainer's say-so on each PR; the go is still needed. Every numbered
-  condition still applies, including the maintainer's clearance of
-  permission, pay, privacy or migration code.
+  posts, and any other push ends it. The maintainer's standing say-so is
+  the consent; the go only confirms that the conditions hold. The standing
+  say-so replaces only the maintainer's say-so on each PR; the go is still
+  needed. Every numbered condition still applies, including the
+  maintainer's clearance of permission, pay, privacy or migration code.
 
   A clean merge of main, one that needed no hand resolution and touched no
   file the PR changes, carries forward the CodeRabbit review, the
