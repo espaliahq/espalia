@@ -495,7 +495,8 @@ jobs:
             if gh pr merge "$PR_NUMBER" --repo "$REPO" --squash --delete-branch --match-head-commit "$HEAD_SHA"; then
               # Under a queue the rules didn't show, gh pr merge only queues the PR, and main doesn't have the bump yet.
               state=""
-              for read in 1 2 3; do
+              # GitHub can take a while to show a merge, so give it about a minute before deciding.
+              for read in 1 2 3 4 5 6 7 8 9 10 11 12; do
                 if seen=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json state --jq .state); then
                   state=$seen
                   [ "$state" = "MERGED" ] && break
@@ -511,9 +512,8 @@ jobs:
                   echo "::warning::PR #$PR_NUMBER was accepted, but its state could not be read. Starting the parity run on main anyway."
                   echo "merged=true" >> "$GITHUB_OUTPUT" ;;
                 *)
-                  # GitHub may just not show the merge yet; under a queue the rules didn't show, this run comes early.
-                  echo "::warning::PR #$PR_NUMBER was accepted but reads as $state. Starting the parity run on main anyway, but if the PR is queued by a queue main's rules don't show, that run comes before the bump lands. Check that the PR merges, as a queue this token joined may never start its merge_group run, then run the CI workflow on main again from the Actions tab."
-                  echo "merged=true" >> "$GITHUB_OUTPUT" ;;
+                  # A run now would test main without the bump and read as a pass.
+                  echo "::warning::PR #$PR_NUMBER was accepted but still reads as $state after a minute: it is likely queued by a queue main's rules don't show. Nothing here starts the parity run. Check that it merges, as a queue this token joined may never start its merge_group run, then start the run on main by hand: run the CI workflow on main from the Actions tab." ;;
               esac
               exit 0
             fi
