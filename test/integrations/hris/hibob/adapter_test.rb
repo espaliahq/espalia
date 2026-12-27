@@ -1612,8 +1612,10 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
         travel_to(Time.utc(local_today.year, local_today.month, local_today.day) + 32.hours) { build_adapter(employees).sync_people }
 
-        assert_equal [ OrgGraph::Events::PersonLeft, OrgGraph::Events::TitleChanged ].to_set, new_events.to_set(&:class)
+        assert_equal [ OrgGraph::Events::PersonLeft, OrgGraph::Events::LeavingDateHeld, OrgGraph::Events::TitleChanged ].to_set,
+                     new_events.to_set(&:class)
         assert_equal [ local_today.iso8601 ], new_events.map { it.data[:effective_on] }.uniq
+        assert_equal (local_today + 1).iso8601, new_events.find { it.is_a?(OrgGraph::Events::LeavingDateHeld) }.data[:left_on]
       end
 
       context "when HiBob no longer returns someone" do
