@@ -53,6 +53,27 @@ class OrgGraph::TypeProviderOnDayTest < ActiveSupport::TestCase
     end
   end
 
+  context "changing a unit's type" do
+    setup do
+      @commerce = create_unit("Commerce", @tribe, on: "2026-12-01")
+      @payments = create_unit("Payments", @team, on: "2026-12-01", parent_id: @commerce)
+    end
+
+    should "refuse a type an HRIS supplied on the day it is dated, naming the HRIS and the day" do
+      error = assert_raises(RuntimeError) { @system.change_unit_kind(@payments, @crew, effective_on: "2026-12-05") }
+      assert_equal "HiBob supplied Crew units on 2026-12-05", error.message
+    end
+
+    should "accept a type Espalia held from the day it is dated" do
+      assert_nothing_raised { @system.change_unit_kind(@payments, @crew, effective_on: "2026-12-12") }
+    end
+
+    should "still refuse a type an HRIS supplies today" do
+      error = assert_raises(RuntimeError) { @system.change_unit_kind(@commerce, @area, effective_on: "2026-12-20") }
+      assert_equal "HiBob supplies Area units", error.message
+    end
+  end
+
   context "a structure's units changing type" do
     setup do
       @group = SecureRandom.uuid_v7

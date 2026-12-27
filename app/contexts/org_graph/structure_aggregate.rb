@@ -585,6 +585,9 @@ class OrgGraph::StructureAggregate
     last_change = @unit_kinds[unit_id].keys.max
     raise "The unit's type last changed on #{last_change}, so date this then or later" if effective_on < last_change
     raise "A unit's type can't change after today" if effective_on > today
+    if unit.provider == ESPALIA && (supplier, day = supplied_otherwise(level_id, ESPALIA, from: effective_on))
+      raise "#{HrisConfig.provider_label(supplier)} supplied #{level_name(level_id)} units on #{day}"
+    end
 
     ensure_kind_fits!(unit, level_id)
     ensure_kind_fitted_since!(unit, level_id, from: effective_on)
