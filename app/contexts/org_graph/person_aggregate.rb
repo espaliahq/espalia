@@ -859,9 +859,15 @@ class OrgGraph::PersonAggregate
   def touch_return_ends(units) = [ *@return_ends, *@withdrawn.map { it[1] } ].each { it[:touched].merge(units) }
 
   # The leaving a withdrawn return followed binds a correction only while
-  # one of the ends it made couldn't be restored, as that end won't move.
+  # one of the ends it made couldn't be restored, as that end won't move,
+  # and not once a correction already stands before it.
   def withdrawn_floor
-    @withdrawn.filter_map { |pair, cleared, _| pair.last.to_date if cleared[:touched].intersect?(cleared[:ends].keys) }.max
+    @withdrawn.filter_map do |pair, cleared, _|
+      next unless cleared[:touched].intersect?(cleared[:ends].keys)
+
+      floor = pair.last.to_date
+      floor if @left_on.nil? || @left_on.to_date >= floor
+    end.max
   end
 
   def pair(facts, *keys)
