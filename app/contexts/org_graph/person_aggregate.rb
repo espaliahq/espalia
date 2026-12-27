@@ -1255,8 +1255,13 @@ class OrgGraph::PersonAggregate
     @withdrawn << [ pair, cleared, restored.keys ]
   end
 
-  # The leaving's ends with the day each stood at when a return cleared them.
-  def ends_as_they_stand = @leaving_ends.to_h { |unit_id, held| [ unit_id, held.merge(cleared_on: @membership_ends[unit_id]) ] }
+  # The leaving's ends with the day each stood at when a return cleared them,
+  # or the day a retirement held it back from, so the retirement caps it again.
+  def ends_as_they_stand
+    @leaving_ends.to_h do |unit_id, held|
+      [ unit_id, held.merge(cleared_on: cap_pair(unit_id)[:uncapped_on]&.to_s || @membership_ends[unit_id]) ]
+    end
+  end
 
   # The return clears its leaving's ends again, and a correction made while
   # it was withdrawn moves them back to where they stood when it cleared them.

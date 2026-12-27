@@ -690,6 +690,19 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal Date.current - 96, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on
     end
 
+    should "keep a capped end's way back to the leaving a restored return followed" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 95).iso8601) }
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 98)
+      mark_left(:ada, on: Date.current - 50)
+
+      assert_equal [ (Date.current - 95).iso8601, (Date.current - 90).iso8601 ], last_end_data.values_at(:effective_on, :uncapped_on).map(&:to_s)
+      assert last_end_data[:capped_by_id]
+    end
+
     should "name the day before a return as the earliest date, after a return days after its leaving" do
       start_ada_on(Date.current - 60)
       mark_left(:ada, on: Date.current - 10)
@@ -808,6 +821,13 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
   end
 
   # The last day of the person's latest membership period, as the stream holds it.
+  def last_end_data
+    in_tenant do
+      Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@org[:ada].id))
+           .of_type([ OrgGraph::Events::MembershipEnded, OrgGraph::Events::MembershipEndMoved ]).to_a.last.data
+    end
+  end
+
   def membership_end(person)
     in_tenant do
       Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@org[person].id))
