@@ -27,7 +27,9 @@ for file in $(printf '%s\n' "${files[@]}" | sort -u); do
   git cat-file -e "$head:$file" 2> /dev/null || continue
   was=$(version_at "$base" "$file")
   now=$(version_at "$head" "$file")
-  if [ -z "$was" ] || [ -z "$now" ]; then
+  if [ -z "$was" ] && [ -n "$now" ]; then
+    echo "$file: CODE_VERSION added at $now"
+  elif [ -z "$now" ]; then
     echo "::error file=$file::Could not read CODE_VERSION in $file."
     status=1
   elif [ "$now" -le "$was" ]; then

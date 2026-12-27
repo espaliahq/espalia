@@ -80,6 +80,27 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert status.success?, log
     end
 
+    should "pass a CODE_VERSION added to a projection that had none" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\nend\n")
+      git("commit", "-qam", "drop it")
+      without = git("rev-parse", "HEAD")
+      added = commit("add it", PROJECTION => 1)
+
+      log, status = check(without, added, added)
+      assert status.success?, log
+      assert_includes log, "CODE_VERSION added at 1"
+    end
+
+    should "fail a PR that removes a CODE_VERSION" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\nend\n")
+      git("commit", "-qam", "drop it")
+      dropped = git("rev-parse", "HEAD")
+
+      log, status = check(@root, dropped, dropped)
+      assert_not status.success?
+      assert_includes log, "Could not read CODE_VERSION"
+    end
+
     should "skip the PR's merge commits" do
       git("checkout", "-q", "-b", "other")
       theirs = commit("theirs", PROJECTION => 5)
