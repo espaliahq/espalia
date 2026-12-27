@@ -14,18 +14,21 @@ class Views::Tenant::OrgGraph::LeavingView < Views::Base
   # @param user [User]
   # @param current_tenant [Tenant]
   # @param tenants [Array<Tenant>]
-  def initialize(person:, rights:, viewer:, user:, current_tenant:, tenants: [])
+  # @param alert [String, nil] why the last leaving was refused
+  def initialize(person:, rights:, viewer:, user:, current_tenant:, tenants: [], alert: nil)
     @person = person
     @rights = rights
     @viewer = viewer
     @user = user
     @current_tenant = current_tenant
     @tenants = tenants
+    @alert = alert
   end
 
   def view_template
     render Views::Tenant::OrgGraph::Shell.new(viewer: @viewer, user: @user, current_tenant: @current_tenant, tenants: @tenants) do
       render Components::Kit::SectionHeading.new("Record a leaving", subtitle: @person.name)
+      render Components::Kit::Alert.new(tone: :danger, role: "alert", id: "org-person-leaving-alert", class: "mb-4") { @alert } if @alert
       render Components::Kit::Card.new(title: @rights.left? ? "Marked as left" : "Mark #{@person.name} as left") do |card|
         card.body { @rights.left? ? held : leaving_form }
       end

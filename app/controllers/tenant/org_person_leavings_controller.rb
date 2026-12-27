@@ -29,7 +29,8 @@ class Tenant::OrgPersonLeavingsController < ApplicationController
       viewer: OrgGraphPolicy::Viewer.new(policy(:org_graph)),
       user: current_user,
       current_tenant: ActsAsTenant.current_tenant,
-      tenants: ActsAsTenant.without_tenant { current_user.tenants.to_a }
+      tenants: ActsAsTenant.without_tenant { current_user.tenants.to_a },
+      alert: flash[:drawer_alert]
     )
   end
 

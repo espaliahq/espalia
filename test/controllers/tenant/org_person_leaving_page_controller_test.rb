@@ -69,6 +69,21 @@ class Tenant::OrgPersonLeavingPageControllerTest < ActionDispatch::IntegrationTe
     end
   end
 
+  should "say on the page why a leaving was refused" do
+    sign_in @admin_user
+    while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: "not-a-date", from: "leaving" }
+      assert_redirected_to new_tenant_org_person_leaving_path(@org[:brook])
+      reason = flash[:drawer_alert]
+      assert_predicate reason, :present?
+
+      follow_redirect!
+      assert_equal reason, page.at_css("#org-person-leaving-alert").text.strip
+      assert page.at_css("input#org-person-left-on")
+    end
+    assert_equal "active", @org[:brook].reload.status
+  end
+
   should "show the page outside a rebuild, with nothing from the units" do
     sign_in @admin_user
     get brook_page
