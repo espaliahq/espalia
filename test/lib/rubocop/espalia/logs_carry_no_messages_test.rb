@@ -1104,6 +1104,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(source)
     end
 
+    should "read a multiple assignment's targets as they were while its right-hand side runs" do
+      [ %(def run(record, e)\n  record.last_error = "ready"\n  record.last_error, x = (Rails.logger.info(record.last_error); [ e.message, 1 ])\n  x\nend\n),
+        %(def run(e)\n  msg = "ready"\n  msg, x = (Rails.logger.info(msg); [ e.message, 1 ])\n  x\nend\n) ].each do |source|
+        assert_empty offenses_for(source), source
+      end
+    end
+
     should "keep a method defined beside one whose readings never settle as it is" do
       source = %(def build\n  Class.new do\n    def bad(e)\n      x = [ e.message ]\n      x.each { |l| x << l }\n) +
                %(      Rails.logger.info(x)\n    end\n\n    def good\n      n = 1\n      Rails.logger.info("n=\#{n}")\n    end\n  end\nend\n)
