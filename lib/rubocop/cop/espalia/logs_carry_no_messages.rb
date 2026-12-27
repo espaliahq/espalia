@@ -716,7 +716,17 @@ module RuboCop
           return if node.parent&.mlhs_type? || node.parent&.op_asgn_type? || node.parent&.or_asgn_type? || node.parent&.and_asgn_type?
 
           carries = kind(node.first_argument, carried_at(node))
-          field_written(node, carries, events, attribute: true, at: node.source_range.end_pos) if carries && carries != :none
+          return true unless carries && carries != :none
+          return attributes_set(node, carries, events) if node.method?(:attributes=)
+
+          field_written(node, carries, events, attribute: true, at: node.source_range.end_pos)
+          true
+        end
+
+        # `attributes=` writes the keys its hash names, as `update!` does.
+        def attributes_set(node, carries, events)
+          events << { key: variable(node.receiver), at: node.source_range.end_pos, kind: carries, node:, adds: true,
+                      inner: true, field: named_keys(node, carried_at(node)) || ANY_FIELD, attribute: true }
           true
         end
 
@@ -990,7 +1000,7 @@ module RuboCop
         # hold a message: `error_message`, not `status`, in
         # `update!(status: :failed, error_message: e.message)`.
         def named_keys(call, carried)
-          return unless MERGES.include?(call.method_name)
+          return unless MERGES.include?(call.method_name) || call.method?(:attributes=)
 
           hash = call.first_argument if call.arguments.one?
           return unless hash&.hash_type? && hash.children.all? { it.pair_type? && it.key.type?(:sym, :str) }

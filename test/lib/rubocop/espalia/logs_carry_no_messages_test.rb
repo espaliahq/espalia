@@ -1117,6 +1117,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(source.sub("READ", "record.status"))
     end
 
+    should "read the keys a bulk attributes setter names" do
+      source = %(def run(record, e)\n  record.attributes = { last_error: e.message }\n  Rails.logger.warn(READ)\nend\n)
+      assert_equal 1, offenses_for(source.sub("READ", "record.last_error")).size
+      assert_empty offenses_for(source.sub("READ", "record.status"))
+    end
+
     should "keep a method defined beside one whose readings never settle as it is" do
       source = %(def build\n  Class.new do\n    def bad(e)\n      x = [ e.message ]\n      x.each { |l| x << l }\n) +
                %(      Rails.logger.info(x)\n    end\n\n    def good\n      n = 1\n      Rails.logger.info("n=\#{n}")\n    end\n  end\nend\n)
