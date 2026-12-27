@@ -273,7 +273,19 @@ module RuboCop
           names.any? && (names - (carried[[ :attribute_names, *variable(var) ]] || [])).empty? && !use.arguments? &&
             !use.block_node && names.none? { name.to_s.include?(it.to_s) || it.to_s.include?(name.to_s) } &&
             !WHOLE_READS.include?(name) && !KEEPS.include?(name) && !container_read?(name) &&
-            !name.end_with?("=", "!", "?") && name.match?(/\A[a-z_][a-z0-9_]*\z/)
+            !name.end_with?("=", "!", "?") && name.match?(/\A[a-z_][a-z0-9_]*\z/) && !reads_on(use, names)
+        end
+
+        # A reader that hands back the record, as `decorate` or `second`, and
+        # then a read of the written attribute on what it gave.
+        def reads_on(use, names)
+          node = use
+          while (outer = node.parent)&.call_type? && outer.receiver.equal?(node)
+            return true if names.include?(outer.method_name)
+
+            node = outer
+          end
+          false
         end
 
         # A Hash#update writes the same names a record's update! does, but a

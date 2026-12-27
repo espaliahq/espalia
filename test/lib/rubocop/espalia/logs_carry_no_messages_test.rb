@@ -1131,6 +1131,13 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag a written attribute read through a reader that hands back the record" do
+      [ %(def run(record, e)\n  record.update!(last_error: e.message)\n  Rails.logger.info(record.decorate.last_error)\nend\n),
+        %(def run(e)\n  jobs = Job.failed\n  jobs.update(last_error: e.message)\n  Rails.logger.info(jobs.second.last_error)\nend\n) ].each do |source|
+        assert_equal 1, offenses_for(source).size, source
+      end
+    end
+
     should "keep a method defined beside one whose readings never settle as it is" do
       source = %(def build\n  Class.new do\n    def bad(e)\n      x = [ e.message ]\n      x.each { |l| x << l }\n) +
                %(      Rails.logger.info(x)\n    end\n\n    def good\n      n = 1\n      Rails.logger.info("n=\#{n}")\n    end\n  end\nend\n)
