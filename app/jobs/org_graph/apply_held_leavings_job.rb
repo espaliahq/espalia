@@ -1,0 +1,82 @@
+# frozen_string_literal: true
+
+# Hourly (config/recurring.yml): writes each leaving date a provider sent
+# before its day, once that day has come in the tenant's time zone
+# ({OrgGraph::PersonAggregate#apply_held_leaving}). It runs every hour so
+# each tenant's dates are written within an hour of its day starting; a run
+# that finds nothing due writes nothing. A provider that stops
+# returning the person, or sends no date, no longer leaves the old date in
+# place ([#943](https://github.com/espaliahq/espalia/issues/943)).
+#
+# It finds the dates from `org_held_leavings`, so a tenant is skipped while
+# that table or the structure, which the sync's own leavings refuse on, is
+# rebuilt, and while its people cut-over runs. A skipped tenant's dates wait
+# for the next run, and a date applied late takes the same day it would
+# have. Each person is one transaction, and one that fails is reported and
+# tried again tomorrow. The log holds counts and ids only.
+class OrgGraph::ApplyHeldLeavingsJob < ApplicationJob
+  # Reported, never raised: a held date the job dropped rather than wrote.
+  class Refused < StandardError; end
+
+  REFUSED_WHILE_REBUILDING = [
+    OrgGraph::Projections::HeldLeavings::PROJECTION_NAME, OrgGraph::Projections::Structure::PROJECTION_NAME
+  ].freeze
+
+  queue_as :default
+  limits_concurrency to: 1, key: "org_graph_apply_held_leavings", duration: 6.hours
+
+  # @return [Hash{String => Hash, Symbol}] tenant id to its counts, or
+  #   :skipped_during_cutover, :skipped_while_rebuilding or :failed
+  def perform
+    tenant_ids = ActsAsTenant.without_tenant { OrgHeldLeaving.distinct.pluck(:tenant_id) }
+    AuditMetadata.with(acting_via: :system, correlation_id: job_id) do
+      Tenant.where(id: tenant_ids).find_each.to_h { |tenant| [ tenant.id, apply_in(tenant) ] }
+    end
+  end
+
+  private
+
+  # One tenant's failure must not stop the others.
+  def apply_in(tenant)
+    return skipped(tenant, :skipped_during_cutover) unless OrgGraph::PeopleCutover.clear_to_hold?(tenant)
+
+    ActsAsTenant.with_tenant(tenant) do
+      ProjectionVersion.unless_rebuilding(*REFUSED_WHILE_REBUILDING) { apply_due(tenant) }
+    end
+  rescue ProjectionVersion::Rebuilding
+    skipped(tenant, :skipped_while_rebuilding)
+  rescue => e
+    Rails.error.report(e, context: { tenant_id: tenant.id, job: self.class.name })
+    Rails.logger.error("[OrgGraph::ApplyHeldLeavings] tenant=#{tenant.id} failed: #{e.class}")
+    :failed
+  end
+
+  def apply_due(tenant)
+    today = tenant.today
+    people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+    counts = { applied: 0, refused: 0, failed: 0 }
+    OrgHeldLeaving.due(today).order(:left_on, :person_id).pluck(:person_id).each do |person_id|
+      outcome = apply_one(people, tenant, person_id, today)
+      counts[outcome] += 1 if outcome
+    end
+    Rails.logger.info("[OrgGraph::ApplyHeldLeavings] tenant=#{tenant.id} " + counts.map { "#{_1}=#{_2}" }.join(" "))
+    counts
+  end
+
+  def apply_one(people, tenant, person_id, today)
+    outcome = people.apply_held_leaving(person_id, today:)
+    if outcome == :refused
+      Rails.error.report(Refused.new, handled: true, severity: :warning,
+                         context: { tenant_id: tenant.id, person_id:, job: self.class.name })
+    end
+    outcome
+  rescue => e
+    Rails.error.report(e, context: { tenant_id: tenant.id, person_id:, job: self.class.name })
+    :failed
+  end
+
+  def skipped(tenant, reason)
+    Rails.logger.info("[OrgGraph::ApplyHeldLeavings] tenant=#{tenant.id} #{reason}=1")
+    reason
+  end
+end
