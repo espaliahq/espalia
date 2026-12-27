@@ -85,6 +85,15 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
     assert_nil apply("2026-03-31")
   end
 
+  should "keep the upcoming date when a sync reports them pending, since nothing moves a leaver back to a hire" do
+    sync("2026-03-05", left_on: "2026-03-31")
+    sync("2026-03-07", "pending", started_on: "2026-04-15")
+
+    assert_equal Date.new(2026, 3, 31), person.upcoming_leaving[:left_on]
+    assert_raises(RuntimeError) { person.join(**ESPALIA, effective_on: "2026-03-08") }
+    assert_equal :applied, apply("2026-03-31")
+  end
+
   should "clear the upcoming date when they are marked as left on another date" do
     sync("2026-03-05", left_on: "2026-03-31")
     as_tenant { @handler.leave(@sam.id, **ESPALIA, effective_on: "2026-03-03") }

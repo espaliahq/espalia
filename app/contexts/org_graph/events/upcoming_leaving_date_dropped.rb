@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# A upcoming leaving date ({OrgGraph::Events::UpcomingLeavingDateRecorded}) will not be
+# An upcoming leaving date ({OrgGraph::Events::UpcomingLeavingDateRecorded}) will not be
 # written. Anything else that settles an upcoming date writes an event of its own,
 # which clears it.
 #

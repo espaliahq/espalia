@@ -653,7 +653,7 @@ class OrgGraph::PersonAggregate
     { left_on: @upcoming_leaving[:left_on].to_date, provider: @upcoming_leaving[:provider], upcoming_since: @upcoming_leaving[:upcoming_since].to_date }
   end
 
-  # Writes a upcoming leaving date once its day has come, as the correction the
+  # Writes an upcoming leaving date once its day has come, as the correction the
   # sync would have made had it seen the date that day. The `PersonLeft`
   # carries the day it arrived. A date the provider can no longer write,
   # or one a floor rules out, is dropped as refused rather than written.
@@ -1252,6 +1252,7 @@ class OrgGraph::PersonAggregate
         @facts_in_spell = [] unless replaces_return
       end
       @leaving_ends.clear if event_class == OrgGraph::Events::PersonReturned
+      # PersonJoined moves only a pending hire, and only a leaver has an upcoming date.
       @upcoming_leaving = nil unless event_class == OrgGraph::Events::PersonJoined
     end
   end
