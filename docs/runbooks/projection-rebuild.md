@@ -376,6 +376,8 @@ Path A: `REBUILD_ON_DEPLOY=org_graph/unit_activity`, removed once the deploy is 
 
 Path A: `REBUILD_ON_DEPLOY=org_graph/unit_activity`, removed once the deploy is live. The rebuild rewrites each return someone marked in Espalia that replaced an earlier one, and changes no other row: entry ids derive from the event and the unit, so they stay put. Such an entry now reads "Corrected X's return from 2 Mar 2026 to 9 Mar 2026" in place of "Marked X as returned on 9 Mar 2026". The earlier date shows only when the return it replaced has an entry of its own; for a return a provider supplied it reads "Corrected X's return to 9 Mar 2026". A forgotten person's correction keeps no earlier date. While it runs, the organisation's feed reads as empty, and the forgetting run skips anyone due, who stay due for the next run.
 
+[An event the previous release projects after the rebuild escapes it](#path-a--single-deploy-with-rebuild_on_deploy-default). Here that means a person the previous release forgets in that window keeps the replaced date on their corrected return, since that release's handlers don't clear it. Once the previous release has stopped, count the `PersonForgotten` events recorded since the rebuild began; if there are any, run `bin/rails "events:projections:rebuild[org_graph/unit_activity]"` again on the new release, in a quiet window, which clears them. Or turn scheduled forgetting off for the deploy and back on once the previous release has stopped.
+
 #### Recorded: `person_development/current_assessment` v8 (per-role alignment, ADR-22)
 
 Path A: `REBUILD_ON_DEPLOY=person_development/current_assessment`, removed from the shared env group once the deploy is live. What the rebuild changes:
