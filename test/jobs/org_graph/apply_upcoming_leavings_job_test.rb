@@ -116,6 +116,32 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
     assert_equal Date.new(2026, 3, 31), left_on(tenant, person)
   end
 
+  should "skip a tenant while a projection the leaving writes rebuilds, reporting nothing" do
+    tenant, person = tenant_holding
+    reported = []
+
+    travel_to(DUE) do
+      Rails.error.stub(:report, ->(error, **) { reported << error }) do
+        while_rebuilding(tenant, OrgGraph::Projections::History) do
+          assert_equal({ tenant.id => :skipped_while_rebuilding }, OrgGraph::ApplyUpcomingLeavingsJob.perform_now)
+        end
+      end
+    end
+    assert_empty reported
+    assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
+  end
+
+  should "write each person under the cut-over's lock" do
+    tenant, = tenant_holding
+    held = []
+    hold_off = OrgGraph::PeopleCutover.method(:hold_off)
+
+    OrgGraph::PeopleCutover.stub(:hold_off, ->(t, &block) { held << t.id; hold_off.call(t, &block) }) do
+      travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
+    end
+    assert_equal [ tenant.id ], held
+  end
+
   should "write nothing while the upcoming dates rebuild, and write them on the next run" do
     tenant, person = tenant_holding
 

@@ -9,8 +9,9 @@
 # place ([#943](https://github.com/espaliahq/espalia/issues/943)).
 #
 # It finds the dates from `org_upcoming_leavings`, so a tenant is skipped while
-# that table or the structure, which the sync's own leavings refuse on, is
-# rebuilt, and while its people cut-over runs. A skipped tenant's dates wait
+# that table, the structure or any projection a leaving writes is rebuilt, and
+# while its people cut-over runs. Each person is written under the cut-over's
+# lock, so a cut-over that starts mid-run waits for them. A skipped tenant's dates wait
 # for the next run, and a date applied late takes the same day it would
 # have. Each person is one transaction, and one that fails is reported and
 # tried again on the next run. The log holds counts and ids only.
@@ -64,12 +65,14 @@ class OrgGraph::ApplyUpcomingLeavingsJob < ApplicationJob
   end
 
   def apply_one(people, tenant, person_id, today)
-    outcome = people.apply_upcoming_leaving(person_id, today:)
+    outcome = OrgGraph::PeopleCutover.hold_off(tenant) { people.apply_upcoming_leaving(person_id, today:) }
     if outcome == :refused
       Rails.error.report(Refused.new, handled: true, severity: :warning,
                          context: { tenant_id: tenant.id, person_id:, job: self.class.name })
     end
     outcome
+  rescue ProjectionVersion::Rebuilding
+    raise
   rescue => e
     Rails.error.report(e, context: { tenant_id: tenant.id, person_id:, job: self.class.name })
     :failed
