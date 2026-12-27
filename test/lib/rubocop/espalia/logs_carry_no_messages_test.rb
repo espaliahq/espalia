@@ -1089,6 +1089,12 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "flag a field op-assigned an object another field shares" do
+      source = %(def run(errors)\n  ctx = { a: nil, b: nil }\n  ctx[:a] ||= errors\n  ctx[:b] ||= errors\n) +
+               %(  ctx[:a].map!(&:message)\n  Rails.logger.info(ctx[:b].to_json)\nend\n)
+      assert_equal 1, offenses_for(source).size
+    end
+
     should "flag a hash's own readers after update merged a message into it" do
       %w[each_value.to_a each_pair.to_a to_model].each do |read|
         source = %(def run(payload, e)\n  payload.update(error: e.message)\n  Rails.logger.info(payload.#{read})\nend\n)
