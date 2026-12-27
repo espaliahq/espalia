@@ -546,7 +546,10 @@ back, lifted or not, without saying its last day stayed.
 `UnitRetired` names the withdrawal it made (`withdrawal_id`), and only that structure comes
 back. A structure withdrawn by a change of its own stays withdrawn. A retirement written
 before retirements named their withdrawal can't tell its own from one made apart from it, so
-it is refused when its unit's structure was withdrawn just before it.
+it is refused when its unit's structure was withdrawn just before it. The structure aggregate
+brings back no structure for such a retirement, whoever asks. A structure doesn't come back
+with a type id another structure took after the withdrawal, even one that has since let it go,
+as history would read that type as the other structure's on the days between.
 
 The change back needs the right to place a unit beneath the parent. It also needs the right
 to the structure when one comes back. Both are read again under the lock.

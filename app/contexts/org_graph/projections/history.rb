@@ -97,6 +97,15 @@ class OrgGraph::Projections::History
   # @return [Array<Array((Date, nil), (String, nil), String)>] [first day, employment_status, provider] in date order
   def self.employment_status_with_provider(events) = new.employment_status_with_provider(events)
 
+  # Each kind of unit's points as this projection would fold the structure's
+  # events, held in memory: nothing is read from or written to
+  # `org_fact_periods`. The structure aggregate checks against it, so a
+  # refusal that must agree with History reads the days History gives.
+  #
+  # @param events [Array<RubyEventStore::Event>] the structure's TaxonomyDefined and LevelProviderSet events, oldest first
+  # @return [Hash{String => Array<Array((Date, nil), (Hash, nil), String)>}] each kind's [first day, value, event id] in date order
+  def self.kind_points(events) = new.kind_points(events)
+
   # A return that follows a return replaces it, as the person aggregate holds,
   # so the earlier one is folded as though it was never written.
   #
@@ -127,7 +136,23 @@ class OrgGraph::Projections::History
     status_points(events).map { |point| [ point.from, status_of(point), point.provider ] }
   end
 
+  # @see .kind_points
+  def kind_points(events)
+    kinds = {}
+    known = events.index_by(&:event_id)
+    events.each { |event| dup.fold_kind(event, kinds, known) }
+    kinds.transform_values { |points| points.map { [ it.from, it.value, it.event_id ] } }
+  end
+
   protected
+
+  # Events not yet stored, such as those of a change still being written, are
+  # read from `known`.
+  def fold_kind(event, kinds, known)
+    @kinds = kinds
+    @known = known
+    learn_from(event)
+  end
 
   def status_points(events)
     timeline = []
@@ -420,6 +445,7 @@ class OrgGraph::Projections::History
   # date order, then writes the periods that changed.
   def revise(subject_type, subject_id, fact, key: "")
     return fold(fact) { yield it } if @timeline
+    return fold_points(@kinds[subject_id] ||= []) { yield it } if @kinds
 
     rows = OrgFactPeriod.current.where(subject_type:, subject_id:, fact:, key:).order(:effective_from).to_a
     points = rows.map { |row| Point.new(row.effective_from, row.value, row.provider, row.event_id) }
@@ -435,8 +461,12 @@ class OrgGraph::Projections::History
   def fold(fact)
     return unless fact == "employment_status"
 
-    withdraw(@timeline)
-    yield @timeline
+    fold_points(@timeline) { yield it }
+  end
+
+  def fold_points(points)
+    withdraw(points)
+    yield points
   end
 
   # Withdrawing a change takes its own change backs and their restorations with it.
@@ -449,7 +479,7 @@ class OrgGraph::Projections::History
   end
 
   def changed_back_of(event_id)
-    Rails.configuration.event_store.read.event(event_id)&.data&.dig(:changed_back_id)
+    read_event(event_id)&.data&.dig(:changed_back_id)
   rescue RubyEventStore::EventNotFound
     nil
   end
@@ -505,11 +535,13 @@ class OrgGraph::Projections::History
   def withdraws_original?
     return false if @data[:changed_back_id].blank?
 
-    original = Rails.configuration.event_store.read.event(@data[:changed_back_id])
+    original = read_event(@data[:changed_back_id])
     OrgGraph::Withdrawal.withdraws?(@data[:effective_on], original.data[:effective_on])
   rescue RubyEventStore::EventNotFound
     false
   end
+
+  def read_event(event_id) = @known&.[](event_id) || Rails.configuration.event_store.read.event(event_id)
 
   def effective_on = date(@data[:effective_on])
 

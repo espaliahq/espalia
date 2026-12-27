@@ -143,6 +143,39 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     assert_equal "The rules above Shop's structure changed on #{@today + 4}, so date the move then or later", error.message
   end
 
+  should "refuse a change to the rules above dated on a withdrawn day the move typed, naming a day that takes it (#984)" do
+    as_tenant { @admin.declare_structure(@payments, levels: groups_and_streams, conversion: { @squad => @group }, effective_on: @today + 5) }
+    move(conversion: { @squad => @group, @pod => @stream })
+
+    error = assert_raises(RuntimeError) do
+      as_tenant { @system.set_kind_parents(@squad, parent_ids: [ @squad ], top: true, effective_on: @today + 4) }
+    end
+    assert_equal "These units sat where this structure wouldn't allow after #{@today + 4}, so date it #{@today + 5} or later: " \
+                 "Ledger (Squad under Tribe until #{@today + 5}), Hub (Squad under Tribe until #{@today + 5})", error.message
+    as_tenant { @system.set_kind_parents(@squad, parent_ids: [ @squad ], top: true, effective_on: @today + 5) }
+  end
+
+  should "refuse to redefine a declared structure above on a withdrawn day the move typed, naming a day that takes it (#984)" do
+    cell, aisle = Array.new(2) { SecureRandom.uuid_v7 }
+    area = create_unit("Area", @tribe)
+    as_tenant { @admin.declare_structure(area, levels: [ { level_id: cell, name: "Cell", parent_level_ids: [ cell ], top: true } ], conversion: {}, effective_on: @today) }
+    shop = create_unit("Shop", cell, parent_id: area)
+    stall = create_unit("Stall", cell, parent_id: area)
+    aisles = [ { level_id: aisle, name: "Aisle", parent_level_ids: [], top: true } ]
+    as_tenant do
+      @admin.declare_structure(shop, levels: aisles, conversion: {}, effective_on: @today + 1)
+      @admin.withdraw_structure(shop, conversion: {}, effective_on: @today + 3)
+      @admin.declare_structure(shop, levels: aisles, conversion: {}, effective_on: @today + 5)
+      @admin.move_unit(stall, shop, effective_on: @today + 2, conversion: { cell => aisle }, withdrawn_conversion: { cell => cell })
+    end
+
+    error = assert_raises(RuntimeError) do
+      as_tenant { @admin.set_kind_parents(cell, parent_ids: [], top: true, effective_on: @today + 4, structure_unit_id: area) }
+    end
+    assert_equal "Stall changed on #{@today + 5}, so date this then or later", error.message
+    as_tenant { @admin.set_kind_parents(cell, parent_ids: [], top: true, effective_on: @today + 5, structure_unit_id: area) }
+  end
+
   should "hold a span across a move above the structure above, which leaves its rules as they are" do
     cell, aisle = Array.new(2) { SecureRandom.uuid_v7 }
     north, south = create_unit("North", @tribe), create_unit("South", @tribe)
