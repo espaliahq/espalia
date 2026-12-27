@@ -321,6 +321,35 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
     end
   end
 
+  context "#sync_person, holding a leaving after a return to a later start" do
+    setup do
+      @handler.record_person(@person_id, provider: "hibob", effective_on: "2025-06-01", employment_status: "employed", started_on: "2025-06-01")
+      sync("2026-04-30", "left", left_on: "2026-04-30")
+      sync("2026-09-01", "employed")
+    end
+
+    should "keep a leaving after the start the stream holds when a settled return holds off the provider's later start" do
+      OrgGraph::Repository.new.with_person(@person_id) { it.return_to_work(provider: "espalia", effective_on: "2026-09-10") }
+      sync("2026-10-16", "employed", started_on: "2026-10-15")
+      assert_equal Date.new(2025, 6, 1), OrgGraph::Repository.new.load_person(@person_id).started_on
+
+      assert_nil held("2026-11-01", "left", started_on: "2026-10-15", left_on: "2026-10-05")
+      assert_equal Date.new(2026, 10, 5), OrgGraph::Repository.new.load_person(@person_id).left_on
+    end
+
+    should "report nothing for a leaving dated on the sync's day before the start an older stream holds, which the next sync corrects" do
+      OrgGraph::Repository.new.with_person(@person_id) do |person|
+        person.apply(OrgGraph::Events::StartDateChanged.new(data: { person_id: @person_id, provider: "hibob", effective_on: "2026-09-20",
+                                                                    started_on: "2026-09-20" }))
+      end
+
+      assert_nil held("2026-09-15", "left", left_on: "2026-09-10")
+      assert_equal Date.new(2026, 9, 15), OrgGraph::Repository.new.load_person(@person_id).left_on
+      assert_nil held("2026-09-16", "left", left_on: "2026-09-10")
+      assert_equal Date.new(2026, 9, 10), OrgGraph::Repository.new.load_person(@person_id).left_on
+    end
+  end
+
   context "#sync_person, dating nothing after the sync" do
     should "first record a leaver the provider dates later as leaving on the sync's date" do
       sync("2026-11-01", "left", started_on: "2025-06-01", left_on: "2026-11-20")
