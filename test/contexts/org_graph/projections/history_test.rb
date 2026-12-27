@@ -5,6 +5,7 @@ require_relative "../../../support/projection_replay"
 
 class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
   include ProjectionReplayHelpers
+  include OlderOrgGraphStreams
 
   ESPALIA = { provider: "espalia" }.freeze
   SYSTEM = OrgGraph::Authorization::SYSTEM
@@ -80,6 +81,18 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
 
   def change_start(person, started_on, today:)
     as_tenant { OrgGraph::Repository.new.with_person(person.id) { it.change_start_date(started_on, **ESPALIA, today:) } }
+  end
+
+  # A start dated before the leaving, taken after a return; streams written
+  # before #1098 hold one, which change_start_date now refuses.
+  def take_start_before_leaving(person, started_on)
+    as_tenant do
+      Rails.configuration.event_store.publish(
+        OrgGraph::Events::StartDateChanged.new(data: { person_id: person.id, provider: "espalia", effective_on: started_on, started_on: },
+                                               metadata: { tenant_id: @tenant.id }),
+        stream_name: EventStreamNaming.person_stream(person.id)
+      )
+    end
   end
 
   def started_on(person) = as_tenant { OrgGraph::Repository.new.load_person(person.id).started_on.iso8601 }
@@ -232,12 +245,16 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       record(@ada, started_on: "2025-06-01")
       as_tenant do
         @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
-        @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-09-01", employment_status: "employed",
-                                                 started_on: "2025-05-01")
+        @ada.update!(hris_source: "hibob", external_id: "hb-ada")
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                         .set_fact_provider("employment_status", "hibob", effective_on: "2026-09-01")
+        @handler.sync_person(@ada.id, provider: "hibob", effective_on: "2026-09-01", employment_status: "employed",
+                                      started_on: "2025-05-01")
       end
 
       assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-09-01", "left" ],
                      [ "2026-09-01", nil, "employed" ] ], statuses(@ada)
+      assert_equal "2025-06-01", started_on(@ada)
     end
 
     should "end a pending hire who drops out on a date before they were recorded" do
@@ -254,7 +271,7 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       as_tenant do
         @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
         @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-09-01")
-        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-08-15")
+        append_leaving_only_older_streams_hold(@ada.id, effective_on: "2026-08-15")
       end
 
       assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", nil, "left" ] ], statuses(@ada)
@@ -460,7 +477,7 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
           @handler.leave(person.id, **ESPALIA, effective_on: "2026-04-30")
           @handler.return_to_work(person.id, **ESPALIA, effective_on: first)
           @handler.return_to_work(person.id, **ESPALIA, effective_on: second)
-          @handler.leave(person.id, **ESPALIA, effective_on: "2026-08-15")
+          append_leaving_only_older_streams_hold(person.id, effective_on: "2026-08-15")
         end
         held = as_tenant { OrgGraph::Repository.new.load_person(person.id) }
 
@@ -573,7 +590,7 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
         @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
         @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
       end
-      change_start(@ada, "2025-05-01", today: "2026-06-01")
+      take_start_before_leaving(@ada, "2025-05-01")
       as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-04-15") }
 
       assert_equal "2025-05-01", started_on(@ada)
@@ -668,7 +685,7 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
 
       error = assert_raises(RuntimeError) { as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-01") } }
 
-      assert_equal "Can't move the return to 2026-03-01: a membership on 2026-02-02 was recorded under the return it replaces",
+      assert_equal "Can't move the return to 2026-03-01: a membership on 2026-02-02 was recorded under the return it replaces, so the latest return date is 2026-02-02",
                    error.message
       assert_equal held, statuses(@ada)
       assert_equal "2026-02-02", returned_on(@ada).iso8601
@@ -712,7 +729,7 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
 
       error = assert_raises(RuntimeError) { as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-10") } }
 
-      assert_equal "Can't move the return to 2026-06-10: a membership on 2026-06-02 was recorded under the return it replaces",
+      assert_equal "Can't move the return to 2026-06-10: a membership on 2026-06-02 was recorded under the return it replaces, so the latest return date is 2026-06-02",
                    error.message
       assert_equal "2026-06-01", returned_on(@ada).iso8601
     end
@@ -773,7 +790,7 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
 
       error = assert_raises(RuntimeError) { as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-10") } }
 
-      assert_equal "Can't move the return to 2026-03-10: a membership on 2026-03-05 was recorded under the return it replaces",
+      assert_equal "Can't move the return to 2026-03-10: a membership on 2026-03-05 was recorded under the return it replaces, so the latest return date is 2026-03-05",
                    error.message
     end
 
@@ -950,7 +967,7 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
 
       error = assert_raises(RuntimeError) { as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-01") } }
 
-      assert_equal "Can't move the return to 2026-02-01: the end of a membership on 2026-01-25 was recorded under the return it replaces",
+      assert_equal "Can't move the return to 2026-02-01: the end of a membership on 2026-01-25 was recorded under the return it replaces, so the latest return date is 2026-01-25",
                    error.message
     end
 
@@ -990,7 +1007,7 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
         @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-03-01")
         @handler.change_title(@ada.id, "Engineer", **ESPALIA, effective_on: "2026-01-01")
       end
-      change_start(@ada, "2026-02-01", today: "2026-03-01")
+      take_start_before_leaving(@ada, "2026-02-01")
 
       error = assert_raises(RuntimeError) do
         as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-01") }

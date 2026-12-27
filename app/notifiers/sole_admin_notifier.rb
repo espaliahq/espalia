@@ -2,8 +2,7 @@
 
 # Tells an organisation's only admin that no one else can manage it, once
 # each time that becomes true ({HrisSyncIssue.check_one_admin}). It names the
-# organisation and no one else, and reads its name when shown: the
-# `tenant_name` param it still stores is for an earlier release.
+# organisation and no one else, and reads its name when shown.
 class SoleAdminNotifier < ApplicationNotifier
   notifies :sole_admin
 
@@ -49,9 +48,9 @@ class SoleAdminNotifier < ApplicationNotifier
     #
     # @return [String, nil] nil once the organisation is gone or no longer admits the reader
     def tenant_name
-      ActsAsTenant.without_tenant do
-        Tenant.find_by(id: params[:tenant_id])&.name if TenantUser.admitted.exists?(tenant_id: params[:tenant_id], user_id: recipient.id)
-      end
+      return @tenant_name if defined?(@tenant_name)
+
+      @tenant_name = Tenant.name_admitting(params[:tenant_id], recipient)
     end
   end
 end

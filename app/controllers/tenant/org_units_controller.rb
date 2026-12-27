@@ -7,7 +7,7 @@ class Tenant::OrgUnitsController < ApplicationController
 
   # GET /tenant/org_graph/units/:id/edit
   def edit
-    authorize :org_graph, :show_units?
+    authorize_units!
     overview = OrgGraph::UnitsOverview.new(selected_unit_id: @unit.id)
     confirmations = OrgGraphPolicy::Confirmations.for_cards(policy(:org_graph), overview)
     render Views::Tenant::OrgGraph::ShowView.new(
@@ -37,7 +37,7 @@ class Tenant::OrgUnitsController < ApplicationController
   # the tenant, or, for a viewer who may place people here only as their
   # manager, their own reports. Job titles are for admins and editors.
   def candidates
-    authorize :org_graph, :show_units?
+    authorize_units!
     org_graph = policy(:org_graph)
     among = if org_graph.edit_unit?(@unit) then Person.all
     elsif org_graph.manages_someone? then pundit_user.person.all_reports.remembered
@@ -57,7 +57,7 @@ class Tenant::OrgUnitsController < ApplicationController
   # structure goes to its own step, unless MoveUnit would refuse the caller
   # the unit anyway (#510).
   def update
-    authorize :org_graph, :show_units?
+    authorize_units!
     attrs = params.expect(org_unit: [ :name, :level_id, :parent_id ])
     if attrs.key?(:level_id)
       write(notice: "Type changed.") do
