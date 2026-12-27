@@ -21,7 +21,8 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "isn't a work field of a list or text type, or isn't listed any more, so the sync leaves it " \
               "out of what it asks the HRIS for: the setting's name, the field's id and label (null once unlisted), never a " \
               "value, with the days a sync first and last found it. Under held_leavings, each person whose " \
-              "leaving the HRIS dates before their latest return or the start that followed it, so the Org Graph " \
+              "leaving the HRIS dates before their latest return, or before the start that followed it while the " \
+              "Org Graph's own leaving falls on or after that start, so the Org Graph " \
               "holds a later date, by id " \
               "and name, with the HRIS's date (hris_left_on), the Org Graph's (held_left_on) and the days a " \
               "sync first and last saw it. Their retention period counts from held_left_on. It clears once a " \
