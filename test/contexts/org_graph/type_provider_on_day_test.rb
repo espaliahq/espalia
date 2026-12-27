@@ -113,6 +113,31 @@ class OrgGraph::TypeProviderOnDayTest < ActiveSupport::TestCase
     end
   end
 
+  context "changing back a declaration over two types" do
+    setup do
+      @group = SecureRandom.uuid_v7
+      @commerce = create_unit("Commerce", @tribe, on: "2026-12-01")
+      @shelf = create_unit("Shelf", @crew, on: "2026-12-12", parent_id: @commerce)
+      @basket = create_unit("Basket", @region, on: "2026-12-12", parent_id: @commerce)
+      @admin.declare_structure(@commerce, levels: [ { level_id: @group, name: "Group", parent_level_ids: [], top: true } ],
+                                          conversion: { @region => @group, @crew => @group }, effective_on: "2026-12-14")
+    end
+
+    should "name the earliest day an HRIS supplied any type it gives back, not the first type's day" do
+      @system.set_kind_parents(@region, parent_ids: [], top: true, effective_on: "2026-12-15")
+      @system.set_level_provider(@region, "hibob", field: "work.region", effective_on: "2026-12-15")
+      @system.set_kind_parents(@crew, parent_ids: [], top: true, effective_on: "2026-12-20")
+      @system.set_level_provider(@crew, "hibob", field: "work.crew", effective_on: "2026-12-20")
+      @system.hand_back_level(@crew, effective_on: "2026-12-22")
+      @system.set_kind_parents(@crew, parent_ids: [ @tribe ], top: false, effective_on: "2026-12-22")
+      @system.hand_back_level(@region, effective_on: "2026-12-25")
+      @system.set_kind_parents(@region, parent_ids: [ @tribe ], top: true, effective_on: "2026-12-25")
+
+      error = assert_raises(RuntimeError) { change_declaration_back(on: "2026-12-16", back_to: { @shelf => @crew, @basket => @region }) }
+      assert_equal "Region came from HiBob on 2026-12-16, so no unit here can change to it", error.message
+    end
+  end
+
   context "creating a unit across a withdrawal" do
     setup do
       @group = SecureRandom.uuid_v7
@@ -154,11 +179,13 @@ class OrgGraph::TypeProviderOnDayTest < ActiveSupport::TestCase
     @admin.create_unit(SecureRandom.uuid_v7, "Fold", level_id: @group, parent_id: @commerce, withdrawn_level_id: @region, effective_on: "2026-12-14")
   end
 
-  def change_declaration_back(on:)
+  def change_declaration_back(on:, back_to: { @basket => @region })
     declared = structure_events.select { it.is_a?(OrgGraph::Events::TaxonomyDefined) && it.data[:structure_unit_id] == @commerce }.last
-    kind = structure_events.select { it.is_a?(OrgGraph::Events::UnitKindChanged) && it.data[:unit_id] == @basket }.last
-    @admin.change_declaration_back(@commerce, kinds: { @basket => { level_id: @region, changed_back_id: kind.event_id } },
-                                              changed_back_id: declared.event_id, effective_on: on)
+    kinds = back_to.to_h do |unit_id, level_id|
+      kind = structure_events.select { it.is_a?(OrgGraph::Events::UnitKindChanged) && it.data[:unit_id] == unit_id }.last
+      [ unit_id, { level_id:, changed_back_id: kind.event_id } ]
+    end
+    @admin.change_declaration_back(@commerce, kinds:, changed_back_id: declared.event_id, effective_on: on)
   end
 
   def structure_events

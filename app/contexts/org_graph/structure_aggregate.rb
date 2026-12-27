@@ -2212,14 +2212,14 @@ class OrgGraph::StructureAggregate
   end
 
   # Each type must have come from Espalia on every day from the change's
-  # date, up to `before` when the unit holds it only until then.
+  # date, up to `before` when the unit holds it only until then. A refusal
+  # names the earliest such day across every type.
   def ensure_espalia_since!(level_ids, on, before: nil)
     return unless on
 
-    level_ids.each do |level_id|
-      supplier, day = supplied_otherwise(level_id, ESPALIA, from: on, before:)
-      raise "#{any_kind_name(level_id)} came from #{HrisConfig.provider_label(supplier)} on #{day}, so no unit here can change to it" if day
-    end
+    supplied = level_ids.filter_map { |level_id| supplied_otherwise(level_id, ESPALIA, from: on, before:)&.then { [ level_id, *it ] } }
+    level_id, supplier, day = supplied.min_by(&:last)
+    raise "#{any_kind_name(level_id)} came from #{HrisConfig.provider_label(supplier)} on #{day}, so no unit here can change to it" if day
   end
 
   # The first day from `from` that a type came from anyone but `provider`, by
