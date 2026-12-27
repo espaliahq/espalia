@@ -19,6 +19,7 @@ class OrgGraph::PersonAggregate
   PROVIDERS = (HrisConfig::PROVIDERS + %w[espalia]).freeze
   EMPLOYMENT_STATUSES = %w[pending employed left].freeze
   FORGETTING_REASONS = %w[retention request].freeze
+  HELD_LEAVING_DROP_REASONS = %w[superseded refused].freeze
   # Where a leaving date worked out from a row came from, best evidence first.
   LEFT_ON_SOURCES = %w[hris_termination_date row_updated first_recorded].freeze
   FACT_KEYS = %i[title level manager_id cost_centre site country fte employment_type].freeze
@@ -74,6 +75,7 @@ class OrgGraph::PersonAggregate
     @caps = {}
     @capped = {}
     @forgotten = false
+    @held_leaving = nil
   end
 
   # Records the person for the first time, with the facts as they stood.
@@ -601,7 +603,9 @@ class OrgGraph::PersonAggregate
   # by the first sync on or after that date. An employed person whose
   # leaving falls before their start date leaves on `effective_on`; later
   # syncs holding that date leave it be. A leaver whose termination date
-  # arrives or changes gets a PersonLeft on that date. A
+  # changes gets a PersonLeft on that date once it has come. A later date,
+  # sent with the leaving or after it, is held until then
+  # ({#apply_held_leaving}). A
   # reported `pending` never moves someone back from employed, nor a leaver
   # back before a rehire starts, nor joins a hire whose recorded start is
   # still ahead when the provider sends none.
@@ -618,7 +622,7 @@ class OrgGraph::PersonAggregate
     left_on = normalize_date(left_on, :left_on)
 
     if employment_status == @employment_status
-      correct_leaving_date(left_on, provider) if left? && left_on && left_on <= today && !before_start?(left_on) && !before_return?(left_on)
+      settle_leaving_date(left_on, provider:, today:) if left? && left_on
       return
     end
 
@@ -626,6 +630,7 @@ class OrgGraph::PersonAggregate
     when "pending" then nil
     when "left"
       leave_on_sync(left_on || today, provider:, today:)
+      settle_leaving_date(left_on, provider:, today:) if left? && left_on && left_on > today
     when "employed"
       if @employment_status == "pending"
         return if started_on.blank? && @started_on && @started_on > today
@@ -636,6 +641,40 @@ class OrgGraph::PersonAggregate
       end
     else raise "Can't move from #{@employment_status} to #{employment_status}"
     end
+  end
+
+  # A leaving date a provider sent before its day, which the stream holds for
+  # that day ({#apply_held_leaving}).
+  #
+  # @return [Hash{Symbol => Object}, nil] `left_on` and `held_on` as dates, and the `provider` that sent it
+  def held_leaving
+    return unless @held_leaving
+
+    { left_on: @held_leaving[:left_on].to_date, provider: @held_leaving[:provider], held_on: @held_leaving[:held_on].to_date }
+  end
+
+  # Writes a held leaving date once its day has come, as the correction the
+  # sync would have made had it seen the date that day. The `PersonLeft`
+  # carries the day it was held. A date the provider can no longer write,
+  # or one a floor rules out, is dropped as refused rather than written.
+  #
+  # @param today [Date, String] the tenant's day
+  # @param provider_holds [Boolean] whether the held date's provider still
+  #   supplies this person's status, which only the command handler can read
+  # @return [Symbol, nil] :applied, :refused, or nil when no hold is due
+  def apply_held_leaving(today:, provider_holds: true)
+    return if forgotten? || !left? || !@held_leaving
+
+    today = normalize_date(today, :effective_on)
+    left_on = @held_leaving[:left_on]
+    return if left_on > today
+
+    unless provider_holds && !before_start?(left_on) && !before_return?(left_on)
+      drop_held_leaving(today, "refused")
+      return :refused
+    end
+    correct_leaving_date(left_on, @held_leaving[:provider], held_on: @held_leaving[:held_on])
+    :applied
   end
 
   # @return [Boolean] whether the person has left
@@ -871,12 +910,38 @@ class OrgGraph::PersonAggregate
 
   # Unfloored: a sync moves its leaving no earlier than the return
   # ({#before_return?}), and {#mark_leaving} floors its own.
-  def correct_leaving_date(left_on, provider, **marker)
+  def correct_leaving_date(left_on, provider, held_on: nil, **marker)
     data = provenance(provider, left_on)
     return if data[:effective_on] == @left_on
 
     ensure_leaves_after_start!(data[:effective_on])
-    apply(OrgGraph::Events::PersonLeft.new(data: data.merge(marked(**marker))))
+    apply(OrgGraph::Events::PersonLeft.new(data: data.merge(marked(**marker), { held_on: }.compact)))
+  end
+
+  # A leaver's date on or before the sync's day corrects the leaving. A later
+  # one is held for its day, in place of any hold on another date. Whatever
+  # else the provider sends settles a hold: a correction's `PersonLeft`
+  # clears it, and a date the stream already holds, or one a floor ignores,
+  # drops it. A sync that sends no date leaves the hold standing.
+  def settle_leaving_date(left_on, provider:, today:)
+    floored = before_start?(left_on) || before_return?(left_on)
+    if left_on > today && !floored
+      return if left_on == @held_leaving&.dig(:left_on)
+      return drop_held_leaving(today, "superseded") if left_on == @left_on
+
+      return apply(OrgGraph::Events::LeavingDateHeld.new(data: provenance(provider, today).merge(left_on:)))
+    end
+
+    correct_leaving_date(left_on, provider) unless floored || left_on > today
+    drop_held_leaving(today, "superseded")
+  end
+
+  def drop_held_leaving(effective_on, reason)
+    return unless @held_leaving
+
+    apply(OrgGraph::Events::HeldLeavingDateDropped.new(
+      data: provenance(@held_leaving[:provider], effective_on).merge(left_on: @held_leaving[:left_on], reason:)
+    ))
   end
 
   def marked(marked_by_id: nil, marked_by_user_id: nil) = { marked_by_id:, marked_by_user_id: }.compact
@@ -1187,7 +1252,16 @@ class OrgGraph::PersonAggregate
         @facts_in_spell = [] unless replaces_return
       end
       @leaving_ends.clear if event_class == OrgGraph::Events::PersonReturned
+      @held_leaving = nil unless event_class == OrgGraph::Events::PersonJoined
     end
+  end
+
+  on OrgGraph::Events::LeavingDateHeld do |event|
+    @held_leaving = event.data.slice(:left_on, :provider).merge(held_on: event.data[:effective_on])
+  end
+
+  on OrgGraph::Events::HeldLeavingDateDropped do |_event|
+    @held_leaving = nil
   end
 
   FACT_CHANGES.each do |event_class|
@@ -1199,6 +1273,7 @@ class OrgGraph::PersonAggregate
 
   on OrgGraph::Events::PersonForgotten do |_event|
     @forgotten = true
+    @held_leaving = nil
   end
 
   on OrgGraph::Events::StartDateChanged do |event|

@@ -109,12 +109,14 @@ class OrgGraph::CommandHandler
       else
         ensure_provides!(person_id, provider, *facts.keys)
         left_on = nil unless employment_status == "left"
-        left_on = effective_on if left_on.present? && left_on.to_date > effective_on.to_date
+        later_left_on = left_on if left_on.present? && left_on.to_date > effective_on.to_date
+        left_on = effective_on if later_left_on
         if employment_status == "left" && (left_on.blank? || leaves_before_start?(left_on, started_on))
           left_on, left_on_source = effective_on, "first_recorded"
         end
         left_on_source = nil unless left_on
         person.record(person_id, provider:, effective_on:, employment_status:, started_on:, left_on:, left_on_source:, **facts)
+        person.match_status(employment_status, provider:, effective_on:, left_on: later_left_on) if later_left_on
       end
       written = person.unpublished_events.count
     end
@@ -156,6 +158,28 @@ class OrgGraph::CommandHandler
       ensure_provides!(person_id, provider, :employment_status) if written.positive?
     end
     written
+  end
+
+  # Writes a person's held leaving date once its day has come; see
+  # {OrgGraph::PersonAggregate#apply_held_leaving}. Only
+  # {OrgGraph::ApplyHeldLeavingsJob} calls this, as the system. The provider
+  # that sent the date must still supply the person's status, or the date is
+  # dropped as refused.
+  #
+  # @param person_id [String]
+  # @param today [Date] the tenant's day
+  # @return [Symbol, nil] :applied, :refused, or nil when no hold was due
+  # @raise [OrgGraph::Authorization::Refused] for any actor but the system
+  def apply_held_leaving(person_id, today:)
+    raise Refused, "Only the daily job applies held leaving dates" unless system?
+
+    outcome = nil
+    with_person(person_id, nil) do |person|
+      held = person.held_leaving or next
+
+      outcome = person.apply_held_leaving(today:, provider_holds: provides?(person_id, held[:provider], :employment_status))
+    end
+    outcome
   end
 
   # Records that a leaver's identifiers were erased. Only {OrgGraph::Forgetting}
@@ -725,6 +749,13 @@ class OrgGraph::CommandHandler
       holder = self.class.holder(kind, source:, providers:)
       raise "#{HrisConfig.provider_label(holder)} supplies #{kind}; change it there" unless holder == provider.to_s
     end
+  end
+
+  def provides?(person_id, provider, *keys)
+    ensure_provides!(person_id, provider, *keys)
+    true
+  rescue RuntimeError
+    false
   end
 
   def find_unit(unit_id)
