@@ -11,7 +11,8 @@ class OrgGraph::TypeProviderOnDayTest < ActiveSupport::TestCase
     ActsAsTenant.current_tenant = @tenant
     @system = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
     tenant_user = create(:tenant_user, tenant: @tenant, role: :admin)
-    @admin = OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: nil))
+    @admin_actor = AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: nil)
+    @admin = OrgGraph::StructureCommandHandler.new(actor: @admin_actor)
     @area, @region, @crew, @tribe, @team = Array.new(5) { SecureRandom.uuid_v7 }
     @system.add_level(@area, "Area", effective_on: "2026-12-01")
     @system.add_level(@region, "Region", effective_on: "2026-12-01")
@@ -72,6 +73,18 @@ class OrgGraph::TypeProviderOnDayTest < ActiveSupport::TestCase
       error = assert_raises(RuntimeError) { @system.change_unit_kind(@commerce, @area, effective_on: "2026-12-20") }
       assert_equal "HiBob supplies Area units", error.message
     end
+
+    should "refuse changing a type back in its preview as its write does" do
+      basket = create_unit("Basket", @region, on: "2026-12-12", parent_id: @commerce)
+      @admin.change_unit_kind(basket, @crew, effective_on: "2026-12-14")
+      supplied_again(from: "2026-12-20", to: "2026-12-25")
+      cause_id = OrgUnitActivity.where(event_type: "UnitKindChanged", unit_id: basket).order(:position).last.cause_id
+      change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_actor)
+      refused = "HiBob supplied Region units on 2026-12-20"
+
+      assert_equal refused, change_back.group_refusal(cause_id)
+      assert_equal refused, assert_raises(RuntimeError) { change_back.change_back_group(cause_id) }.message
+    end
   end
 
   context "a structure's units changing type" do
@@ -110,6 +123,22 @@ class OrgGraph::TypeProviderOnDayTest < ActiveSupport::TestCase
 
     should "give a unit back a type Espalia held on every day the change holds" do
       assert_nothing_raised { change_declaration_back(on: "2026-12-16") }
+    end
+
+    should "refuse the change back in its preview as its write does" do
+      supplied_again(from: "2026-12-20", to: "2026-12-25")
+      cause_id = OrgUnitActivity.find_by!(event_type: "TaxonomyDefined", unit_id: @commerce).cause_id
+      change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_actor)
+      refused = "Region came from HiBob on 2026-12-20, so no unit here can change to it"
+
+      assert_equal refused, change_back.group_refusal(cause_id)
+      assert_equal refused, assert_raises(RuntimeError) { change_back.change_back_group(cause_id) }.message
+    end
+
+    should "offer the change back in its preview when Espalia held the type on every day" do
+      cause_id = OrgUnitActivity.find_by!(event_type: "TaxonomyDefined", unit_id: @commerce).cause_id
+
+      assert_nil OrgGraph::ChangeBackHandler.new(actor: @admin_actor).group_refusal(cause_id)
     end
   end
 

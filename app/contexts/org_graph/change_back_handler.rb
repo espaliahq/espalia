@@ -380,6 +380,11 @@ class OrgGraph::ChangeBackHandler
     unless entries.reject { cap?(it, retirements) }.all? { |entry| entry.latest?(apart_from:, passing_over:) }
       raise LATER
     end
+    if retirements.none? && structure
+      trial_structure_back!(structure, entries, apart_from:, named_day:)
+    elsif retirements.none? && entries.all? { it.event_type == "UnitKindChanged" }
+      trial_kinds_back!(entries, apart_from:, named_day:)
+    end
     return unless entries.any? { |entry| moved_start_earlier?(entry) }
 
     raise "This moved the day they joined earlier, which can't be undone yet"
@@ -948,6 +953,23 @@ class OrgGraph::ChangeBackHandler
     raise "A change to a structure's unit types can't be changed back yet"
   end
 
+  # Tries the write's own checks on a structure loaded for this alone; the trial is never stored.
+  def trial_kinds_back!(entries, apart_from:, named_day:)
+    trial = @repository.load_structure
+    trying do
+      inverted(entries).each do |entry|
+        trial.change_unit_kind(entry.unit_id, entry.before["level_id"], effective_on: (named_day || inverse_on(entry, apart_from:)).to_s,
+                                                                        changed_back_id: entry.event_id)
+      end
+    end
+  end
+
+  # Tries the write's own checks on a structure loaded for this alone; the trial is never stored.
+  def trial_structure_back!(structure, entries, apart_from:, named_day:)
+    options = { effective_on: (named_day || inverse_on(structure, apart_from:)).to_s, changed_back_id: structure.event_id }
+    trying { trial_structure_back(@repository.load_structure, structure, options, structure_kinds(structure, entries)) }
+  end
+
   # A move or a creation held across the change was written after it, so it comes back first, as every later change does.
   def crossed_by_held_move(structure)
     kinds = OrgUnitActivity.where(event_type: "UnitKindChanged", effective_on: structure.effective_on, changed_back_by_id: nil)
@@ -1011,9 +1033,16 @@ class OrgGraph::ChangeBackHandler
 
   # Tries the write's own checks on a structure loaded for this alone; the trial is never stored.
   def trial_held_move_back!(move)
-    @repository.load_structure.change_held_move_back(move.unit_id, move.before["parent_id"], kinds: held_move_kinds(move),
-                                                                                             changed_back_id: move.event_id,
-                                                                                             effective_on: move.effective_on.to_s)
+    trying do
+      @repository.load_structure.change_held_move_back(move.unit_id, move.before["parent_id"], kinds: held_move_kinds(move),
+                                                                                               changed_back_id: move.event_id,
+                                                                                               effective_on: move.effective_on.to_s)
+    end
+  end
+
+  # A trial's refusal is the write's; any other fault reads as not now on a preview.
+  def trying
+    yield
   rescue StandardError => e
     raise e.message if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
     raise if !@previewing || e.is_a?(ActiveRecord::ActiveRecordError) || e.is_a?(ProjectionVersion::Rebuilding)
