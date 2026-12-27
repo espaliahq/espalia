@@ -206,14 +206,25 @@ Two of them close review threads, and they are not the same thing.
   [.github/AGENTS.md](../../.github/AGENTS.md)). An approval is welcome and is not a
   condition. A "changes requested" verdict that stays after its threads are
   closed goes through the `approve` rule below.
-- **`@coderabbitai approve` is for two cases only, posted once, and only
-  when the maintainer who will merge says to.** Resolving threads, by hand
+- **`@coderabbitai approve` is for two cases only, posted once, on the go
+  of the session that coordinates merges.** Resolving threads, by hand
   or with `@coderabbitai resolve`, closes them but can leave a "changes
   requested" verdict standing. `approve` lifts the verdict and nothing else,
   so use it only once every thread is already resolved. It approves without
   reviewing, so each condition below must hold at the head to be merged,
   directly or through the carry-forward below. Post it as a top-level
   comment with nothing else in it.
+
+  The maintainer's say-so is standing. On 22 December 2026 they wrote:
+  "lanes may post the approve comment when they are resolved, reviewed and
+  coderabbit is rate limited". So no word per PR from the maintainer is
+  needed. When every condition of case 1 or case 2 holds, the PR's author
+  posts the comment on the go of the session that coordinates merges. That
+  session checks the conditions on GitHub before it gives the go.
+
+  Sensitive code that CodeRabbit has never reviewed takes one real review
+  first, in either case. Sensitive code means a migration, a permission,
+  an aggregate write, a lock, who sees what, a workflow or a deploy.
 
   A clean merge of main, one that needed no hand resolution and touched no
   file the PR changes, carries forward the CodeRabbit review, the
