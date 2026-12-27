@@ -20,11 +20,17 @@ class OrgGraphPolicy::StatusRights
   end
 
   # @return [Boolean] whether the viewer may mark the person as left, or as back
-  def status?
-    return @status if defined?(@status)
+  def status? = leaving? && !left_before_starting?
 
-    @status = !@person.forgotten? && @policy.mark_status?(@person) && ActsAsTenant.current_tenant.org_graph_people_projected? &&
-              !viewer? && espalia_holds_status? && (recorded? || recordable?) && !left_before_starting?
+  # The leaving page stays open once a hire it marked as left before starting
+  # can't be marked back, so it can show the leaving it recorded.
+  #
+  # @return [Boolean] whether the viewer may open the person's leaving page
+  def leaving?
+    return @leaving if defined?(@leaving)
+
+    @leaving = !@person.forgotten? && @policy.mark_status?(@person) && ActsAsTenant.current_tenant.org_graph_people_projected? &&
+               !viewer? && espalia_holds_status? && (recorded? || recordable?)
   end
 
   # Read from their stream, not `people.status`, which a people columns rebuild rewrites.

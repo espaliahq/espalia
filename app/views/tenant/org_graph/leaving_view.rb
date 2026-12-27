@@ -39,7 +39,9 @@ class Views::Tenant::OrgGraph::LeavingView < Views::Base
 
   def held
     p(class: "text-sm text-default") { "#{@person.name} is marked as left on #{I18n.l(@rights.left_on, format: '%-d %b %Y')}." }
-    p(class: "mt-2 text-sm text-muted") { "To mark them as returned, open them in the Units view." }
+    p(class: "mt-2 text-sm text-muted") do
+      @rights.status? ? "To mark them as returned, open them in the Units view." : "They left before starting, so they can't be marked as returned."
+    end
   end
 
   def leaving_form

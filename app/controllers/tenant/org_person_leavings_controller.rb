@@ -12,8 +12,9 @@ class Tenant::OrgPersonLeavingsController < ApplicationController
 
   # GET /tenant/org_graph/people/:org_person_id/leaving/new
   #
-  # Open to whoever may change the person's status from the drawer; anyone
-  # else, and an id that names no one, is refused alike.
+  # Open to whoever may change the person's status from the drawer, and still
+  # to them once they mark a hire as left before starting; anyone else, and an
+  # id that names no one, is refused alike.
   def new
     authorize :org_graph, :edit_structure?
     person = begin
@@ -22,7 +23,7 @@ class Tenant::OrgPersonLeavingsController < ApplicationController
       nil
     end
     rights = person && OrgGraphPolicy::StatusRights.new(policy(:org_graph), person)
-    raise Pundit::NotAuthorizedError, query: :mark_status?, record: :org_graph, policy: policy(:org_graph) unless rights&.status?
+    raise Pundit::NotAuthorizedError, query: :mark_status?, record: :org_graph, policy: policy(:org_graph) unless rights&.leaving?
 
     render Views::Tenant::OrgGraph::LeavingView.new(
       person:, rights:,

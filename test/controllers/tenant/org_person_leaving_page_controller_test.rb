@@ -150,6 +150,28 @@ class Tenant::OrgPersonLeavingPageControllerTest < ActionDispatch::IntegrationTe
     assert_equal REBUILDING, flash[:alert]
   end
 
+  should "show the leaving it recorded for a hire who left before starting, with no return offered" do
+    hire = ActsAsTenant.with_tenant(@tenant) do
+      create(:person, tenant: @tenant, name: "Ivo Rask").tap do |person|
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                .record_person(person.id, provider: "espalia", effective_on: Date.current.iso8601,
+                                                          employment_status: "pending", started_on: (Date.current + 14).iso8601)
+      end
+    end
+    sign_in @admin_user
+
+    while_rebuilding(@tenant, OrgGraph::Projections::Structure) do
+      post tenant_org_person_leaving_path(hire), params: { left_on: @tenant.today.iso8601, from: "leaving" }
+      follow_redirect!
+    end
+
+    assert_response :ok
+    assert_includes page.text, "Ivo Rask is marked as left on #{day(@tenant.today)}."
+    assert_includes page.text, "They left before starting, so they can't be marked as returned."
+    assert_not_includes page.text, "open them in the Units view"
+    assert_nil page.at_css("button[type=submit]")
+  end
+
   should "not send anyone to the page for a refusal other than a rebuild" do
     sign_in @owner
     get tenant_org_person_path(@org[:ezra])
