@@ -97,6 +97,15 @@ class OrgGraph::Projections::History
   # @return [Array<Array((Date, nil), (String, nil), String)>] [first day, employment_status, provider] in date order
   def self.employment_status_with_provider(events) = new.employment_status_with_provider(events)
 
+  # Each kind of unit's points as this projection would fold the structure's
+  # events, held in memory: nothing is read from or written to
+  # `org_fact_periods`. The structure aggregate checks against it, so a
+  # refusal that must agree with History reads the days History gives.
+  #
+  # @param events [Array<RubyEventStore::Event>] the structure's TaxonomyDefined and LevelProviderSet events, oldest first
+  # @return [Hash{String => Array<Array((Date, nil), (Hash, nil), String)>}] each kind's [first day, value, event id] in date order
+  def self.kind_points(events) = new.kind_points(events)
+
   # A return that follows a return replaces it, as the person aggregate holds,
   # so the earlier one is folded as though it was never written.
   #
@@ -127,7 +136,23 @@ class OrgGraph::Projections::History
     status_points(events).map { |point| [ point.from, status_of(point), point.provider ] }
   end
 
+  # @see .kind_points
+  def kind_points(events)
+    kinds = {}
+    known = events.index_by(&:event_id)
+    events.each { |event| dup.fold_kind(event, kinds, known) }
+    kinds.transform_values { |points| points.map { [ it.from, it.value, it.event_id ] } }
+  end
+
   protected
+
+  # Events not yet stored, such as those of a change still being written, are
+  # read from `known`.
+  def fold_kind(event, kinds, known)
+    @kinds = kinds
+    @known = known
+    learn_from(event)
+  end
 
   def status_points(events)
     timeline = []
@@ -172,8 +197,8 @@ class OrgGraph::Projections::History
     when OrgGraph::Events::UnitSucceeded then succession
     when OrgGraph::Events::UnitOwnerAdded then owner(effective_on, { owner: true })
     when OrgGraph::Events::UnitOwnerRemoved then owner(effective_on + 1, nil)
-    when OrgGraph::Events::TaxonomyDefined, OrgGraph::Events::LevelProviderSet
-      self.class.kind_changes(@event) { |level_id, change| kind(level_id, &change) }
+    when OrgGraph::Events::TaxonomyDefined then taxonomy_defined
+    when OrgGraph::Events::LevelProviderSet then kind(@data[:level_id]) { |value| value&.merge("provider" => @data[:provider]) }
     end
   end
 
@@ -385,38 +410,20 @@ class OrgGraph::Projections::History
 
   # ── Kinds of unit ──
 
-  # Each type an event changes, and how: given the type's latest value, the
-  # change returns its new one. A kind of the top structure carries no
-  # structure_unit_id, so the values projected before structures existed stay
-  # as they were. The structure aggregate reads a type's holdings through this
-  # and {.kind_from}, so its refusals agree with History.
-  #
-  # @param event [OrgGraph::Events::TaxonomyDefined, OrgGraph::Events::LevelProviderSet]
-  # @yieldparam level_id [String] the type's id
-  # @yieldparam change [Proc] takes the type's latest value and returns its new one
-  # @return [void]
-  def self.kind_changes(event)
-    data = event.data
-    return yield(data[:level_id], ->(value) { value&.merge("provider" => data[:provider]) }) if event.is_a?(OrgGraph::Events::LevelProviderSet)
-
-    levels = data[:levels].map { |level| level.to_h.symbolize_keys }
-    structure = data[:structure_unit_id] ? { "structure_unit_id" => data[:structure_unit_id] } : {}
+  # A kind of the top structure carries no structure_unit_id, so the values
+  # projected before structures existed stay as they were.
+  def taxonomy_defined
+    levels = @data[:levels].map { |level| level.to_h.symbolize_keys }
+    structure = @data[:structure_unit_id] ? { "structure_unit_id" => @data[:structure_unit_id] } : {}
     levels.each_with_index do |level, position|
-      yield level[:level_id], lambda { |value|
+      kind(level[:level_id]) do |value|
         { "name" => level[:name], "position" => position, "provider" => value&.fetch("provider") || OrgGraph::Taxonomy::ESPALIA,
           **level.slice(:parent_level_ids, :top).stringify_keys, **structure }
-      }
+      end
     end
-    removed = data[:previous_levels].map { |level| level.to_h.symbolize_keys[:level_id] } - levels.pluck(:level_id)
-    removed.each { |level_id| yield level_id, ->(_value) { nil } }
+    removed = @data[:previous_levels].map { |level| level.to_h.symbolize_keys[:level_id] } - levels.pluck(:level_id)
+    removed.each { |level_id| kind(level_id) { nil } }
   end
-
-  # A change to a kind takes effect no earlier than its last one.
-  #
-  # @param effective_on [Date, String] the day the change names
-  # @param latest_from [Date, String, nil] the day the kind's last change took effect
-  # @return [Date, String] the day this change takes effect
-  def self.kind_from(effective_on, latest_from) = [ effective_on, latest_from ].compact.max
 
   # Yields the kind's latest value and records what the block returns, unless
   # it is unchanged.
@@ -426,7 +433,7 @@ class OrgGraph::Projections::History
       value = yield(latest&.value)&.deep_stringify_keys
       next if value == latest&.value
 
-      from = self.class.kind_from(effective_on, latest&.from)
+      from = [ effective_on, latest&.from ].compact.max
       points.reject! { |point| point.from == from }
       points << Point.new(from, value, value&.fetch("provider"), @event.event_id)
     end
@@ -438,6 +445,7 @@ class OrgGraph::Projections::History
   # date order, then writes the periods that changed.
   def revise(subject_type, subject_id, fact, key: "")
     return fold(fact) { yield it } if @timeline
+    return fold_points(@kinds[subject_id] ||= []) { yield it } if @kinds
 
     rows = OrgFactPeriod.current.where(subject_type:, subject_id:, fact:, key:).order(:effective_from).to_a
     points = rows.map { |row| Point.new(row.effective_from, row.value, row.provider, row.event_id) }
@@ -453,8 +461,12 @@ class OrgGraph::Projections::History
   def fold(fact)
     return unless fact == "employment_status"
 
-    withdraw(@timeline)
-    yield @timeline
+    fold_points(@timeline) { yield it }
+  end
+
+  def fold_points(points)
+    withdraw(points)
+    yield points
   end
 
   # Withdrawing a change takes its own change backs and their restorations with it.
@@ -467,7 +479,7 @@ class OrgGraph::Projections::History
   end
 
   def changed_back_of(event_id)
-    Rails.configuration.event_store.read.event(event_id)&.data&.dig(:changed_back_id)
+    read_event(event_id)&.data&.dig(:changed_back_id)
   rescue RubyEventStore::EventNotFound
     nil
   end
@@ -523,11 +535,13 @@ class OrgGraph::Projections::History
   def withdraws_original?
     return false if @data[:changed_back_id].blank?
 
-    original = Rails.configuration.event_store.read.event(@data[:changed_back_id])
+    original = read_event(@data[:changed_back_id])
     OrgGraph::Withdrawal.withdraws?(@data[:effective_on], original.data[:effective_on])
   rescue RubyEventStore::EventNotFound
     false
   end
+
+  def read_event(event_id) = @known&.[](event_id) || Rails.configuration.event_store.read.event(event_id)
 
   def effective_on = date(@data[:effective_on])
 

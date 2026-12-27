@@ -211,6 +211,54 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_equal [ @group ], reinstated.declared_structures.fetch(@checkout).kinds.map(&:id)
   end
 
+  should "refuse a type id another structure held for a day before a later declaration of it was changed back on its own day (#815)" do
+    declare_group(@checkout)
+    retirement_id = retire(@checkout)
+    withdrawal = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    hub, lab = create_unit("Hub", @tribe), create_unit("Lab", @tribe)
+    declare_group(hub, on: @today)
+    declaration = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    as_tenant { @admin.change_declaration_back(hub, kinds: {}, changed_back_id: declaration.event_id, effective_on: @today) }
+    declare_group(lab, on: @retired_on + 1)
+    as_tenant { @admin.withdraw_structure(lab, conversion: {}, effective_on: @today) }
+
+    assert_refused("Group was a type of Lab's structure after Checkout's structure was withdrawn, so Checkout's structure can't come back with it") do
+      change_back(@checkout, retirement_id, levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id)
+    end
+  end
+
+  should "fold each type day for day as History holds it, through every change a type's holding can take (#815)" do
+    hub, lab, den = create_unit("Hub", @tribe), create_unit("Lab", @tribe), create_unit("Den", @tribe)
+    cell, team = Array.new(2) { SecureRandom.uuid_v7 }
+    steps = {
+      declare: -> { declare_group(@checkout) },
+      add_kind: -> { as_tenant { @admin.add_level(team, "Team", parent_ids: [ @group ], top: false, effective_on: @start + 1, structure_unit_id: @checkout) } },
+      same_day_change: -> { as_tenant { @admin.set_kind_parents(team, parent_ids: [], top: true, effective_on: @start + 1, structure_unit_id: @checkout) } },
+      remove_kind: -> { as_tenant { @admin.remove_level(team, effective_on: @start + 2, structure_unit_id: @checkout) } },
+      provider: -> { as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @start + 2, field: "department") } },
+      later_change_back: lambda do
+        declare_group(den, level_id: cell, on: @start + 3)
+        declaration = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+        as_tenant { @admin.change_declaration_back(den, kinds: {}, changed_back_id: declaration.event_id, effective_on: @start + 5) }
+      end,
+      withdraw: -> { retire(@checkout) },
+      third_structure: lambda do
+        declare_group(lab, on: @retired_on + 1)
+        as_tenant { @admin.withdraw_structure(lab, conversion: {}, effective_on: @today) }
+      end,
+      own_day_change_back: lambda do
+        declare_group(hub, on: @today)
+        declaration = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+        as_tenant { @admin.change_declaration_back(hub, kinds: {}, changed_back_id: declaration.event_id, effective_on: @today) }
+      end
+    }
+
+    steps.each do |name, step|
+      step.call
+      assert_equal held_kinds_in_history, as_tenant { OrgGraph::Repository.new.load_structure.kind_points }, "after #{name}"
+    end
+  end
+
   should "name no withdrawal when the unit had no structure of its own" do
     retire(@checkout)
 
@@ -2745,10 +2793,17 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_not as_tenant { OrgUnitActivity.where(changes_back_id: OrgUnitActivity.where(cause_id:).select(:event_id)).exists? }
   end
 
-  def declare_group(unit_id, level_id: @group)
+  def held_kinds_in_history
+    as_tenant do
+      OrgFactPeriod.current.where(subject_type: "level", fact: "kind").order(:effective_from).group_by(&:subject_id)
+                   .transform_values { |rows| rows.map { [ it.effective_from, it.value, it.event_id ] } }
+    end
+  end
+
+  def declare_group(unit_id, level_id: @group, on: @start)
     as_tenant do
       @admin.declare_structure(unit_id, levels: [ { level_id:, name: "Group", parent_level_ids: [], top: true } ],
-                                        conversion: {}, effective_on: @start)
+                                        conversion: {}, effective_on: on)
     end
   end
 

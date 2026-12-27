@@ -104,9 +104,7 @@ class OrgGraph::StructureAggregate
     @structure_levels = {}
     @structure_changed_on = {}
     @withdrawals = {}
-    # Each type id's values as History folds them, oldest first: [from, value, write].
-    @kind_holdings = {}
-    @kind_writes_seen = 0
+    @kind_events = []
     @changes = {}
     @changed_back = {}
     @written = {}
@@ -970,8 +968,8 @@ class OrgGraph::StructureAggregate
     else
       define_top_structure(levels, event)
     end
-    hold_kinds(event)
-    @withdrawals[event.event_id][:write] = @kind_writes_seen if structure_unit_id && levels.empty?
+    @kind_events << event
+    @withdrawals[event.event_id][:write] = @kind_events.size if structure_unit_id && levels.empty?
   end
 
   on OrgGraph::Events::LevelProviderSet do |event|
@@ -980,7 +978,7 @@ class OrgGraph::StructureAggregate
     @level_providers[event.data[:level_id]] = event.data[:provider]
     @level_fields[event.data[:level_id]] = event.data[:field]
     revise_kind(event.data[:level_id], event.data[:effective_on]) { |kind| kind&.merge(provider: event.data[:provider]) }
-    hold_kinds(event)
+    @kind_events << event
   end
 
   on OrgGraph::Events::FactProviderSet do |event|
@@ -1168,6 +1166,10 @@ class OrgGraph::StructureAggregate
 
   # @return [Hash{String => OrgGraph::Taxonomy}] each declared structure, by its declaring unit's id
   def declared_structures = @structures.dup
+
+  # @return [Hash{String => Array}] each type's points as History folds them: [first day, value, event id]
+  # @see OrgGraph::Projections::History.kind_points
+  def kind_points = OrgGraph::Projections::History.kind_points(@kind_events)
 
   # A retired unit can't come back over days an HRIS supplied its type, even
   # if the type has since come back to Espalia: the HRIS held it empty then.
@@ -1400,30 +1402,14 @@ class OrgGraph::StructureAggregate
     restore_kinds(governed, kinds, effective_on, defined_by_id)
   end
 
-  # Folds a type's change as History does, so a holding takes the day History
-  # gives it, and one that a later write replaced on that day held for none.
-  def hold_kinds(event)
-    @kind_writes_seen += 1
-    on = event.data[:effective_on].to_s.presence || "0000-01-01"
-    OrgGraph::Projections::History.kind_changes(event) do |level_id, change|
-      points = (@kind_holdings[level_id] ||= [])
-      latest = points.last&.[](1)
-      value = change.call(latest)&.deep_stringify_keys
-      next if value == latest
-
-      from = OrgGraph::Projections::History.kind_from(on, points.last&.first)
-      points.reject! { it.first == from }
-      points << [ from, value, @kind_writes_seen ]
-    end
-  end
-
   # History keys a type by its id, so an id another structure held after the
   # withdrawal would read as that structure's on the days it held it.
   def ensure_kinds_unheld_since!(levels, unit, withdrawal_id)
-    written = @withdrawals.fetch(withdrawal_id).fetch(:write)
+    since = @kind_events.drop(@withdrawals.fetch(withdrawal_id).fetch(:write)).to_set(&:event_id)
+    points = kind_points
     levels.each do |level|
-      _, held, = @kind_holdings.fetch(level[:level_id], []).find do |_, value, write|
-        write > written && value && value["structure_unit_id"] != unit.unit_id
+      _, held, = points.fetch(level[:level_id], []).find do |_, value, event_id|
+        since.include?(event_id) && value && value["structure_unit_id"] != unit.unit_id
       end
       next unless held
 
