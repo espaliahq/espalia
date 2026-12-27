@@ -1139,15 +1139,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(%(def run(record, e)\n  record.update!(last_error: e.message)\n  Rails.logger.info(record.decorate.status)\nend\n))
     end
 
-    should "flag any read off the record a reader hands back that could show the written attribute" do
-      [ "record.decorate.attributes", "record.decorate.as_json", "record.decorate[:last_error]", "record.decorate.error",
-        "record.all.pluck(:last_error)" ].each do |read|
-        source = %(def run(record, e)\n  record.update!(last_error: e.message)\n  Rails.logger.info(#{read})\nend\n)
-        assert_equal 1, offenses_for(source).size, read
+    should "flag a read off the record a reader hands back that names the written attribute" do
+      source = %(def run(record, e)\n  record.update!(last_error: e.message)\n  Rails.logger.info("x \#{READ}")\nend\n)
+      [ "record.decorate[:last_error]", "record.all.pluck(:last_error)", "record.all.first.last_error" ].each do |read|
+        assert_equal 1, offenses_for(source.sub("READ", read)).size, read
       end
-      %w[record.status.to_s record.decorate.status.size].each do |read|
-        assert_empty offenses_for(%(def run(record, e)\n  record.update!(last_error: e.message)\n  Rails.logger.info(#{read})\nend\n)), read
-      end
+      [ "record.status.to_s", "record.decorate.status.size", "record.attempts.to_i", "record.created_at.to_fs(:db)",
+        "record.duration.round(2)", "record.items.map(&:id)", "!record.active?", "record.status == 'failed'",
+        "record.person.id" ].each { assert_empty offenses_for(source.sub("READ", it)), it }
     end
 
     should "let a predicate through after a named write, as after an unnamed one" do

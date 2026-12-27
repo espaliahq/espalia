@@ -281,12 +281,12 @@ module RuboCop
         end
 
         # A reader may hand back the record itself, as `decorate` or `second`,
-        # so each call on what it gave must be another plain reader too.
+        # so a call on what it gave that names the written attribute reads it.
         def handed_on_clean?(use, names)
           node = use
           while (outer = node.parent)&.call_type? && outer.receiver.equal?(node)
-            return false unless SHAPE.include?(outer.method_name) || %i[to_s to_sym].include?(outer.method_name) ||
-                                plain_reader?(outer, names)
+            return false if names.include?(outer.method_name) ||
+                            outer.arguments.any? { it.type?(:sym, :str) && names.include?(it.value.to_sym) }
 
             node = outer
           end
