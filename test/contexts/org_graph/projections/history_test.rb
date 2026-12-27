@@ -95,7 +95,7 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
     end
   end
 
-  def started_on(person) = as_tenant { OrgGraph::Repository.new.load_person(person.id).started_on.iso8601 }
+  def started_on(person) = as_tenant { OrgGraph::Repository.new.load_person(person.id).recorded_start.iso8601 }
 
   def start_after_return(returned_on, started_on, corrected_to)
     record(@ada, started_on: "2025-06-01")

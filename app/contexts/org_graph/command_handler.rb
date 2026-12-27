@@ -287,14 +287,14 @@ class OrgGraph::CommandHandler
       next ReturnCorrected.new(on: person.returned_on, changed: false, started_on: nil) if effective_on == person.returned_on
       raise "A return date can't be after today, #{today.iso8601}" if effective_on > today
 
-      start = person.started_on
+      start = person.recorded_start
       person.return_to_work(provider: ESPALIA, effective_on:, **marker)
       returned_on = person.status_changed_on
       cancels_leaving = followed && returned_on <= followed + 1
-      if followed && !cancels_leaving && start && start > followed && person.started_on != returned_on
+      if followed && !cancels_leaving && start && start > followed && person.recorded_start != returned_on
         person.change_start_date(returned_on, provider: ESPALIA, today:)
       end
-      ReturnCorrected.new(on: returned_on, changed: true, started_on: (person.started_on if person.started_on != start))
+      ReturnCorrected.new(on: returned_on, changed: true, started_on: (person.recorded_start if person.recorded_start != start))
     end
   end
 
@@ -317,13 +317,13 @@ class OrgGraph::CommandHandler
       raise "A start date can be corrected only for a hire yet to start, or someone at work who has never left" unless person.start_correctable?
 
       ensure_start_read!(person, current)
-      next Marked.new(on: started_on, changed: false) if started_on == person.started_on
+      next Marked.new(on: started_on, changed: false) if started_on == person.recorded_start
 
       raise "A start date can't be after today, #{today.iso8601}, for someone who has started" if started_on > today && !person.pending?
 
-      before = person.started_on
+      before = person.recorded_start
       person.correct_start(started_on, today:)
-      Marked.new(on: person.started_on, changed: person.started_on != before)
+      Marked.new(on: person.recorded_start, changed: person.recorded_start != before)
     end
   end
 
@@ -639,10 +639,10 @@ class OrgGraph::CommandHandler
 
   # @return [Date, nil] the leaving a start date can't pass: the one they are away on, or the one their return followed
   def ensure_start_read!(person, current)
-    return if person.started_on == current
-    raise "They no longer have a start date; read it again before correcting it" unless person.started_on
+    return if person.recorded_start == current
+    raise "They no longer have a start date; read it again before correcting it" unless person.recorded_start
 
-    raise "Their start date is now #{person.started_on.iso8601}; read it again before correcting it"
+    raise "Their start date is now #{person.recorded_start.iso8601}; read it again before correcting it"
   end
 
   # Yourself is the actor's own person, or anyone whose reached logins
@@ -670,7 +670,7 @@ class OrgGraph::CommandHandler
   # After a return the stream and the HRIS can each hold the later start, so
   # a leaving is dropped only when it falls before both.
   def drops_leaving_date?(person, left_on, started_on)
-    return false if person.left_before_held_start? || !leaves_before_start?(left_on, person.started_on)
+    return false if person.left_before_held_start? || !leaves_before_start?(left_on, person.recorded_start)
 
     (person.returned_on.nil? || leaves_before_start?(left_on, started_on)) && !person.before_return?(left_on)
   end
