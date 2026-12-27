@@ -507,7 +507,9 @@ jobs:
                   echo "merged=true" >> "$GITHUB_OUTPUT"
                   echo "Merged on attempt $attempt" ;;
                 "")
-                  echo "::warning::PR #$PR_NUMBER was accepted, but its state could not be read. If it merged, start the CI run on main by hand: it is the bump's parity run." ;;
+                  # No queue showed, so the merge most likely landed: a spare run on main costs less than a lost parity run.
+                  echo "::warning::PR #$PR_NUMBER was accepted, but its state could not be read. Starting the parity run on main anyway."
+                  echo "merged=true" >> "$GITHUB_OUTPUT" ;;
                 *)
                   echo "::notice::PR #$PR_NUMBER was accepted but reads as $state, so it is likely queued. The parity run waits for its merge into main." ;;
               esac

@@ -107,8 +107,8 @@ class CiWorkflowTest < ActiveSupport::TestCase
         "a merge that landed but exited non-zero is still owed its parity run"
       assert_match(/if \[ "\$state" = "MERGED" \]; then\n(.*\n)*?\s*echo "merged=true"/, merge["run"],
         "the final attempt can land while exiting non-zero too; re-check after the loop")
-      assert_equal 3, merge["run"].scan("merged=true").length,
-        "merged=true written anywhere else would dispatch without a merge"
+      assert_equal 4, merge["run"].scan("merged=true").length,
+        "merged=true written anywhere but a merge, or an accepted merge whose state can't be read, would dispatch without one"
       dispatch = steps.find { |step| step["run"].to_s.include?("gh workflow run ci.yml") }
       assert_equal "steps.merge.outputs.merged == 'true'", dispatch&.dig("if"),
         "the detection run on main must follow every auto-merge"
@@ -161,13 +161,13 @@ class CiWorkflowTest < ActiveSupport::TestCase
       assert_includes outputs, "merged=true"
     end
 
-    should "warn, and owe no parity run, when the PR's state can't be read after the merge" do
+    should "warn, and still owe the parity run, when the PR's state can't be read after the merge" do
       outputs, log, status = run_auto_merge_step("merge", "--json state,headRefOid" => "OPEN abc", "--json state " => nil)
 
       assert status.success?, log
-      assert_not_includes outputs, "merged=true"
+      assert_includes outputs, "merged=true"
       assert_includes log, "::warning::"
-      assert_includes log, "start the CI run on main by hand"
+      assert_includes log, "Starting the parity run on main anyway"
     end
 
     should "read every page of main's rules" do
