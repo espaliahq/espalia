@@ -1296,9 +1296,9 @@ result for each kind of id separately.
 
 - A tenant sets a retention period for people who have left. The default is seven years from the
   leaving date. "Never" is allowed.
-  - While a leaving holds a return withdrawn, the leaving date is the day before History's
-    absence begins, which runs from the leaving the return followed. A leaving written then
-    can move a leaver's date earlier, so they fall due sooner.
+  - While a leaving holds a return withdrawn, the leaving date is that of the leaving the
+    return followed, which History's absence runs from. A leaving written then can move a
+    leaver's date earlier, so they fall due sooner.
   - The period and the schedule switch are events on the tenant's `TenantSettings` stream
     (`RetentionPeriodSet`, `ScheduledForgettingEnabled`, `ScheduledForgettingDisabled`),
     projected to `tenant_retention_settings`. A run reads its settings from that row, and holds

@@ -4,8 +4,8 @@
 #
 # Writes `org_leavers`, and nothing else writes it. The leaving date is the
 # latest `PersonLeft`'s, so a corrected date replaces the first, except while
-# a return stays withdrawn: then it is the day before the absence History
-# folds, which runs from the leaving the return followed. For a person
+# a return stays withdrawn: then it is the date of the leaving the return
+# followed, which History's absence runs from. For a person
 # the provider stopped returning, that is the day the sync noticed. A person
 # first recorded as a leaver with no date left on the day they were recorded.
 # A person forgotten drops off, so they are never due twice.
@@ -60,7 +60,22 @@ class OrgGraph::Projections::Leavers
     return unless events.any?(OrgGraph::Events::PersonReturned)
 
     from, status = OrgGraph::Projections::History.employment_status(events).last
-    from - 1 if status == "left" && from && from <= event.data[:effective_on].to_date
+    return unless status == "left" && from && from <= event.data[:effective_on].to_date
+
+    OrgGraph::Projections::History.standing(events).reverse.filter_map { leaving_on(it) }
+                                  .find { |_, absent_from| absent_from == from }&.first
+  end
+
+  # [leaving date, first day History shows them away], for an event that records a leaving.
+  def leaving_on(event)
+    data = event.data
+    case event
+    when OrgGraph::Events::PersonLeft then [ data[:effective_on].to_date, data[:effective_on].to_date + 1 ]
+    when OrgGraph::Events::PersonRecorded
+      return unless data[:employment_status] == "left"
+
+      data[:left_on] ? [ data[:left_on].to_date, data[:left_on].to_date + 1 ] : [ data[:effective_on].to_date ] * 2
+    end
   end
 
   def dropped(data)

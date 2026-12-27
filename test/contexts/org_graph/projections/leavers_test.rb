@@ -148,6 +148,18 @@ class OrgGraph::Projections::LeaversTest < ActiveSupport::TestCase
       assert_equal Date.new(2026, 3, 31), left_on(@grace)
     end
 
+    should "count from the day someone was recorded as a leaver with no date, once a leaving withdraws their return" do
+      recorded = as_tenant { create(:person, tenant: @tenant) }
+      as_tenant do
+        @handler.record_person(recorded.id, **ESPALIA, effective_on: "2026-04-30", employment_status: "left")
+        @handler.return_to_work(recorded.id, **ESPALIA, effective_on: "2026-09-01")
+      end
+      travel 1.day
+      leave(recorded, "2026-08-31")
+
+      assert_equal Date.new(2026, 4, 30), left_on(recorded)
+    end
+
     should "count from a leaving after a new return ends the absence" do
       as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-10-01") }
       travel 1.day
