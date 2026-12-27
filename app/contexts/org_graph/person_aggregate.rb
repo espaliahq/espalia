@@ -56,6 +56,7 @@ class OrgGraph::PersonAggregate
     @employment_status = nil
     @last_status_change = nil
     @returns = []
+    @withdrawn = []
     @withdrawn_from = nil
     @started_on = nil
     @status_events = []
@@ -1174,20 +1175,33 @@ class OrgGraph::PersonAggregate
       if event_class == OrgGraph::Events::PersonLeft
         @left_on = event.data[:effective_on]
         @leaving_ids << event.event_id
-        # A leaving dated before a return, or the day before it, replaces that return.
-        withdrawn = @returns.select { |on, _| on.to_date > @left_on.to_date }
-        @withdrawn_from = withdrawn.first.last if withdrawn.any?
-        @returns -= withdrawn
+        withdraw_or_restore_returns
       end
       if event_class == OrgGraph::Events::PersonReturned
         @returns.pop if replaces_return
         @returns << [ event.data[:effective_on], @left_on ]
+        @withdrawn.clear
         @withdrawn_from = nil
         @return_id = event.event_id
         @facts_in_spell = [] unless replaces_return
       end
       @leaving_ends.clear if event_class == OrgGraph::Events::PersonReturned
     end
+  end
+
+  # A leaving dated before a return, or the day before it, withdraws that
+  # return. A later leaving dated on or after a withdrawn return brings it
+  # back, the last withdrawn first. A return since leaves it withdrawn.
+  def withdraw_or_restore_returns
+    left_on = @left_on.to_date
+    withdrawn = @returns.select { |on, _| on.to_date > left_on }
+    if withdrawn.any?
+      @returns -= withdrawn
+      @withdrawn.concat(withdrawn.reverse)
+    else
+      @returns << @withdrawn.pop while @withdrawn.last && @withdrawn.last.first.to_date <= left_on
+    end
+    @withdrawn_from = @withdrawn.last&.last
   end
 
   FACT_CHANGES.each do |event_class|

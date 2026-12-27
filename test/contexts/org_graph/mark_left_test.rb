@@ -554,6 +554,44 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal [ nil, Date.current - 90, Date.current - 80 ], [ person.returned_on, person.withdrawn_from, person.left_on ]
     end
 
+    should "bring back the return a marking withdrew once a later marking moves the leaving to on or after it" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 60)
+
+      person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
+      assert_equal [ Date.current - 60, Date.current - 90, nil, Date.current - 60 ],
+                   [ person.returned_on, person.return_followed, person.withdrawn_from, person.left_on ]
+      assert_equal [ [ Date.current - 90, Date.current - 60 ] ], person.times_away
+    end
+
+    should "bring back only the return the latest leaving withdrew, not one a return since has left withdrawn" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 40)
+      mark_left(:ada, on: Date.current - 41)
+      mark_left(:ada, on: Date.current - 30)
+
+      person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
+      assert_equal [ Date.current - 40, Date.current - 61, Date.current - 30 ], [ person.returned_on, person.return_followed, person.left_on ]
+      assert_equal [ [ Date.current - 61, Date.current - 40 ] ], person.times_away
+    end
+
+    should "keep a withdrawn return withdrawn while the leaving stays before it" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 70)
+
+      person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
+      assert_equal [ nil, Date.current - 90, Date.current - 70 ], [ person.returned_on, person.withdrawn_from, person.left_on ]
+    end
+
     should "name the day before a return as the earliest date, after a return days after its leaving" do
       start_ada_on(Date.current - 60)
       mark_left(:ada, on: Date.current - 10)
