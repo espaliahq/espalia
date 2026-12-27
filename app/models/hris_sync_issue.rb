@@ -38,7 +38,7 @@
 #   names the setting, the field's id and its label, never a value, and stands
 #   until a sync that reads the field list no longer refuses it.
 # - +leaving_date_held+: the HRIS dates a person's leaving before their
-#   latest return, so the sync holds a later one
+#   latest return or the start that followed it, so the sync holds a later one
 #   ({OrgGraph::PersonAggregate#leaving_held_from}). It names the person by
 #   id, the date the HRIS sent and the date the Org Graph holds, one row per
 #   person. It stands until a sync that returns the person finds the two
