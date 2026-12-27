@@ -126,7 +126,7 @@ class OrgGraph::ChangeBackHandler
   end
 
   def cause_refusal(cause_id)
-    fresh = -> { refusal_for(OrgUnitActivity.caused_by(cause_id), apart_from: cause_id) }
+    fresh = -> { previewing { refusal_for(OrgUnitActivity.caused_by(cause_id), apart_from: cause_id) } }
     return fresh.call unless @reading_causes
 
     (@cause_refusals ||= {}).fetch(cause_id) { @cause_refusals[cause_id] = fresh.call }
@@ -182,7 +182,7 @@ class OrgGraph::ChangeBackHandler
         ensure_on_or_after_restorations!(entries, effective_on) if apart_from && effective_on
         build_handlers(cause_id: inverse_cause)
         earlier = OrgUnitActivity.where(changes_back_id: entries.map(&:event_id)).distinct.pluck(:event_id)
-        ends_kept = write_inverses(entries, effective_on:, apart_from:)
+        ends_kept = as_refusal { write_inverses(entries, effective_on:, apart_from:) }
         entries.uniq(&:event_id).reject { cap?(it, entries) }.each { ensure_inverted!(it, earlier:) }
         ends_kept
       end
@@ -209,21 +209,33 @@ class OrgGraph::ChangeBackHandler
   end
 
   # Runs the write's own inverses on a structure loaded for this alone, so a page meets every refusal the
-  # structure gives the write, and the write meets them before it stores anything.
-  def trial_inverses!(entries, apart_from:, named_day:)
+  # structure gives the write; nothing is stored.
+  def trial_inverses!(entries, apart_from:)
     outer = [ @people, @structure ]
     @people = @structure = OrgGraph::ChangeBackTrial.new { trial_structure }
-    trying { write_inverses(entries, effective_on: named_day, apart_from:) }
+    trying { write_inverses(entries, effective_on: nil, apart_from:) }
   ensure
     @people, @structure = outer
   end
 
-  # A page's rows each take a copy of the one structure it loaded; a write loads its own under its locks.
+  # A page's rows each take a copy of the one structure it loaded, or load their own where it can't be copied.
   def trial_structure
-    return @repository.load_structure unless @previewing
+    return @repository.load_structure if @trial_bytes == false
 
     @trial_bytes ||= Marshal.dump(loaded_structure)
     Marshal.load(@trial_bytes).tap { it.version = loaded_structure.version } # rubocop:disable Security/MarshalLoad -- bytes this handler dumped
+  rescue TypeError
+    @trial_bytes = false
+    @repository.load_structure
+  end
+
+  # The structure refuses some changes with other errors than a RuntimeError; the write reports each as a page does.
+  def as_refusal
+    yield
+  rescue StandardError => e
+    raise e.message if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
+
+    raise
   end
 
   # A retirement's units go first, each parent before its children, since each brings back its structure;
@@ -410,7 +422,7 @@ class OrgGraph::ChangeBackHandler
     end
     raise "This moved the day they joined earlier, which can't be undone yet" if entries.any? { |entry| moved_start_earlier?(entry) }
 
-    trial_inverses!(entries, apart_from:, named_day:) if retirements.none?
+    trial_inverses!(entries, apart_from:) if @previewing && retirements.none?
   end
 
   # A creation changes back with the rest of its request, and only while nothing else has changed the unit.
