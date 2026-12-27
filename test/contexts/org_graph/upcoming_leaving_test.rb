@@ -85,6 +85,23 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
     assert_nil apply("2026-03-31")
   end
 
+  should "take the date from a new provider that sends it again, so the job checks the one now supplying it" do
+    sync("2026-03-05", left_on: "2026-03-31")
+    aggregate = person
+    aggregate.match_status("left", provider: "hibob", effective_on: "2026-03-06", left_on: "2026-03-31")
+
+    assert_equal [ OrgGraph::Events::UpcomingLeavingDateRecorded ], aggregate.unpublished_events.map(&:class)
+    assert_equal({ left_on: Date.new(2026, 3, 31), provider: "hibob", upcoming_since: Date.new(2026, 3, 6) }, aggregate.upcoming_leaving)
+  end
+
+  should "record nothing when the same provider sends the same date again" do
+    sync("2026-03-05", left_on: "2026-03-31")
+    aggregate = person
+    aggregate.match_status("left", **ESPALIA, effective_on: "2026-03-06", left_on: "2026-03-31")
+
+    assert_empty aggregate.unpublished_events.to_a
+  end
+
   should "keep the upcoming date when a sync reports them pending, since nothing moves a leaver back to a hire" do
     sync("2026-03-05", left_on: "2026-03-31")
     sync("2026-03-07", "pending", started_on: "2026-04-15")

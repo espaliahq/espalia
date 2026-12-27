@@ -926,7 +926,7 @@ class OrgGraph::PersonAggregate
   def settle_leaving_date(left_on, provider:, today:)
     floored = before_start?(left_on) || before_return?(left_on)
     if left_on > today && !floored
-      return if left_on == @upcoming_leaving&.dig(:left_on)
+      return if @upcoming_leaving && @upcoming_leaving.values_at(:left_on, :provider) == [ left_on, provider ]
       return drop_upcoming_leaving(today, "superseded") if left_on == @left_on
 
       return apply(OrgGraph::Events::UpcomingLeavingDateRecorded.new(data: provenance(provider, today).merge(left_on:)))
