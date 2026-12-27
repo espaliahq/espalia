@@ -27,6 +27,21 @@ class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
     wait_for_stimulus "effective-date"
   end
 
+  def day(date) = date.strftime("%-d %b %Y")
+
+  def assert_correction_in_organisation_activity
+    sidebar = "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}"
+    visit tenant_org_graph_path(unit: @org[:checkout])
+    wait_for_stimulus "activity-pane"
+    unless page.has_css?(sidebar, wait: 2)
+      page.execute_script("document.querySelector(arguments[0]).click()", "button[aria-controls='#{sidebar.delete_prefix('#')}']")
+    end
+    corrected = "Corrected Brook Tamsin's return from #{day(@tenant.today - 5)} to #{day(@tenant.today - 3)}"
+    click_with_retry(expect_text: corrected) { within(sidebar) { click_link "Organisation activity" } }
+    within(sidebar) { assert_text "Marked Brook Tamsin as returned on #{day(@tenant.today - 5)}" }
+    screenshot("return_corrected_in_activity")
+  end
+
   def correct_both
     sign_in_as(@admin_user)
     open_person("Brook Tamsin")
@@ -36,6 +51,7 @@ class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
     js_fill_in "Return date", with: (@tenant.today - 3).iso8601
     click_button_with_js_fallback "Correct Brook Tamsin's return", expect_text: "Moved Brook Tamsin's return to"
     assert_equal @tenant.today - 3, held.returned_on
+    assert_correction_in_organisation_activity
 
     assert_no_selector "#org-person-start"
 

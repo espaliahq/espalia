@@ -111,7 +111,8 @@ class OrgUnitActivity::Group
       editors_phrase("made", types["OrgGraphEditorAdded"]),
       editors_phrase("removed", types["OrgGraphEditorRemoved"]),
       statuses_phrase("left", types["PersonLeft"]),
-      statuses_phrase("returned", types["PersonReturned"])
+      statuses_phrase("returned", returns.count { !it.corrected_return? }.nonzero?),
+      corrected_returns_phrase
     ].compact
   end
 
@@ -150,6 +151,13 @@ class OrgUnitActivity::Group
 
   def statuses_phrase(status, count)
     "marked #{count} #{'person'.pluralize(count)} as #{status}" if count
+  end
+
+  def returns = parts.select { it.event_type == "PersonReturned" }
+
+  def corrected_returns_phrase
+    count = returns.count(&:corrected_return?)
+    "corrected #{count} #{'return'.pluralize(count)}" if count.positive?
   end
 
   def owners_phrase(verb, count)
