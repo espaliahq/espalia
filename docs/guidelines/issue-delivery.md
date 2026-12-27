@@ -223,12 +223,12 @@ Two of them close review threads, and they are not the same thing.
   they are resolved, reviewed and coderabbit is rate limited". On
   27 December 2026 they ruled that it covers case 2 as well. So once every
   condition of case 1 or case 2 holds, the PR's author posts the comment on
-  the go of the session that coordinates merges: the session the
-  maintainer has set to run the merge order for the lanes. That session
-  checks the conditions on GitHub before it gives the go. Where there is no
-  such session, the maintainer gives the go. The standing say-so replaces
-  only the go to post; every numbered condition below still applies,
-  condition 6 included.
+  the go of the session that coordinates merges. The maintainer names that
+  session to the lanes, and a lane takes the go only from it, or from the
+  maintainer where none is named. That session checks the conditions on
+  GitHub before it gives the go. The standing say-so replaces only the go
+  to post. Every numbered condition still applies, including the
+  maintainer's clearance of permission, pay, privacy or migration code.
 
   A clean merge of main, one that needed no hand resolution and touched no
   file the PR changes, carries forward the CodeRabbit review, the
