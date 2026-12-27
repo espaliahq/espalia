@@ -6,7 +6,7 @@ Read the following guidelines before working in this directory:
 
 Each line holds in the code today; break one only with a design change. The link goes to where the rule is argued.
 
-- An aggregate's `on` handlers read the event alone: no clock, database, config or projection ([event-sourcing](../../../docs/guidelines/event-sourcing.md#aggregate-on-handler--payload-key-drift)).
+- An aggregate's `on` handlers read the event alone: no clock, database, config or projection ([event-sourcing](../../../docs/guidelines/event-sourcing.md#aggregate-on-handlers-read-the-event-alone)).
 - Each writer the rebuild runbook lists refuses while a projection it plans from rebuilds, through `ProjectionVersion.unless_rebuilding`; a new one joins the list ([rebuild runbook](../../../docs/runbooks/projection-rebuild.md#writes-that-refuse-during-a-rebuild)).
 - A refusal that must agree with History, such as a corrected return's, folds through History's own functions, never a copy of its rule ([how the sync writes](../../../docs/team-planning/org-graph-design.md#how-the-sync-writes)).
 - A change back that dated History can't undo exactly is refused, never written ([what changed in a unit](../../../docs/team-planning/org-graph-design.md#what-changed-in-a-unit)).

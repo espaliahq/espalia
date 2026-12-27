@@ -168,7 +168,7 @@ Rails.application.routes.draw do
     resources :org_people, only: :show, path: "org_graph/people" do
       resources :memberships, only: [ :create, :update, :destroy ], controller: "org_person_memberships"
       resources :confirmations, only: :create, controller: "org_fact_confirmations"
-      resource :leaving, only: [ :create, :destroy ], controller: "org_person_leavings"
+      resource :leaving, only: [ :new, :create, :destroy ], controller: "org_person_leavings"
       resource :return, only: :update, controller: "org_person_returns"
       resource :start_date, only: :update, controller: "org_person_start_dates"
     end
