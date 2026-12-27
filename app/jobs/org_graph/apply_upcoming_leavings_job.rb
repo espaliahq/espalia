@@ -31,7 +31,9 @@ class OrgGraph::ApplyUpcomingLeavingsJob < ApplicationJob
   def perform
     tenant_ids = ActsAsTenant.without_tenant { OrgUpcomingLeaving.distinct.pluck(:tenant_id) }
     AuditMetadata.with(acting_via: :system, correlation_id: job_id) do
-      Tenant.where(id: tenant_ids).find_each.to_h { |tenant| [ tenant.id, apply_in(tenant) ] }
+      AuditMetadata.wrap_event_store do
+        Tenant.where(id: tenant_ids).find_each.to_h { |tenant| [ tenant.id, apply_in(tenant) ] }
+      end
     end
   end
 

@@ -131,6 +131,18 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
     assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
   end
 
+  should "stamp the leaving it writes as the system's, under the job's id" do
+    tenant, person = tenant_holding
+    job = OrgGraph::ApplyUpcomingLeavingsJob.new
+
+    travel_to(DUE) { job.perform_now }
+    left = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person.id, tenant:))
+                .of_type(OrgGraph::Events::PersonLeft).to_a.last
+
+    assert_equal "system", left.metadata[:acting_via].to_s
+    assert_equal job.job_id, left.metadata[:correlation_id]
+  end
+
   should "write each person under the cut-over's lock" do
     tenant, = tenant_holding
     held = []
