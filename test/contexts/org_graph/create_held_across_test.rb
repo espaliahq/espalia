@@ -57,6 +57,18 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     assert_empty structure.misplaced_units
   end
 
+  should "refuse a change to the rules above dated on a withdrawn day the creation typed, naming a day that takes it (#984)" do
+    as_tenant { @admin.declare_structure(@payments, levels: groups_and_streams, conversion: { @squad => @group }, effective_on: @today + 5) }
+    create_fold(withdrawn_level_id: @squad)
+
+    error = assert_raises(RuntimeError) do
+      as_tenant { @system.set_kind_parents(@squad, parent_ids: [ @squad ], top: true, effective_on: @today + 4) }
+    end
+    assert_equal "These units sat where this structure wouldn't allow after #{@today + 4}, so date it #{@today + 5} or later: " \
+                 "Hub (Squad under Tribe until #{@today + 5}), Fold (Squad under Tribe until #{@today + 5})", error.message
+    as_tenant { @system.set_kind_parents(@squad, parent_ids: [ @squad ], top: true, effective_on: @today + 5) }
+  end
+
   should "read, for a creation beneath the parent, the rules above as they stood on its first withdrawn day" do
     as_tenant do
       loaded = structure
