@@ -1205,8 +1205,6 @@ module RuboCop
         end
 
         def discarded?(call)
-          return true if call.method?(:[]=) || call.method?(:store)
-
           use = call.parent
           return false unless use
           return use.children.last != call if use.begin_type? || use.kwbegin_type?

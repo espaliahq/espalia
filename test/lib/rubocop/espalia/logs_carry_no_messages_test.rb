@@ -1098,6 +1098,14 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(%(def run(e)\n  ctx = { a: {}, c: [ [] ] }\n  ctx[:c].any?\n) + clears)
     end
 
+    should "flag a field write whose result is kept as a second name for the field" do
+      clears = %(  ctx[:a][:b] = e.message\n  ctx[:a] = "done"\n  same << e.message\n  warn ctx.to_s\nend\n)
+      [ %(same = ctx.store(:c, [])), %(same = (ctx[:c] = [])) ].each do |write|
+        assert_equal 1, offenses_for(%(def run(e)\n  ctx = { a: {}, c: [] }\n  #{write}\n) + clears).size, write
+      end
+      assert_empty offenses_for(%(def run(e)\n  ctx = { a: {}, c: [] }\n  ctx.store(:c, [])\n  ctx[:a][:b] = e.message\n  ctx[:a] = "done"\n  warn ctx.to_s\nend\n))
+    end
+
     should "flag a field op-assigned an object another field shares" do
       source = %(def run(errors)\n  ctx = { a: nil, b: nil }\n  ctx[:a] ||= errors\n  ctx[:b] ||= errors\n) +
                %(  ctx[:a].map!(&:message)\n  Rails.logger.info(ctx[:b].to_json)\nend\n)
