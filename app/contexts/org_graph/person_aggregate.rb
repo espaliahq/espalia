@@ -676,8 +676,14 @@ class OrgGraph::PersonAggregate
   #   Someone first recorded as left counts as having started.
   def leaves_after_start? = @employment_status != "pending" && !left_before_starting? && !left_before_held_start?
 
-  # @return [Date, nil] the start date no leaving may fall before, for anyone who {#leaves_after_start?}
-  def start_floor = (recorded_start if leaves_after_start?)
+  # @return [Date, nil] the start date no leaving may fall before, for anyone
+  #   who {#leaves_after_start?}. Someone away with a start recorded since their
+  #   leaving is held to the start of the spell it closed, as History shows it.
+  def start_floor
+    return recorded_start if leaves_after_start?
+
+    shown_start&.then { it if left_before_held_start? && it <= left_on }
+  end
 
   # @return [Boolean] whether they left as a hire who never started
   def left_before_starting? = left? && @left_from == "pending"

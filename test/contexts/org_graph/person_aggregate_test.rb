@@ -477,6 +477,14 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
         end
       end
 
+      should "refuse a leaving before the start History shows when a start is recorded since the leaving" do
+        @aggregate.change_start_date("2026-06-01", **TODAY)
+
+        assert_raises(RuntimeError, match: /They started on 2025-01-01, the earliest leaving date/) do
+          @aggregate.leave(provider: "hibob", effective_on: "2024-06-01")
+        end
+      end
+
       should "show the recorded start once they return" do
         @aggregate.change_start_date("2026-06-01", **TODAY)
         @aggregate.return_to_work(provider: "hibob", effective_on: "2026-06-01")
