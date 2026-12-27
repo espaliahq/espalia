@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "fugit"
 require_relative "../../support/rebuild_lock"
 
 class OrgGraph::ApplyHeldLeavingsJobTest < ActiveSupport::TestCase
