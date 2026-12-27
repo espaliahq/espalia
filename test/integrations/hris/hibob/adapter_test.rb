@@ -1504,9 +1504,11 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         employees = ->(terminated) { with_employee("bob-001") { |e| e["isActive"] = false; e["internal"] = { "terminationDate" => on.(terminated) } } }
         started_on = OrgGraph::Repository.new.load_person(@people["bob-001"].id).started_on
 
-        travel_to((Date.current + 10).noon) { build_adapter(employees.((started_on - Date.current).to_i - 5)).sync_people }
-        travel_to((Date.current + 20).noon) { build_adapter(employees.((started_on - Date.current).to_i - 5)).sync_people }
+        results = [ 10, 20 ].map do |days|
+          travel_to((Date.current + days).noon) { build_adapter(employees.((started_on - Date.current).to_i - 5)).sync_people }
+        end
 
+        assert_equal [ [], [] ], results.map { it[:errors] }
         assert_empty HrisSyncIssue.where(kind: "leaving_date_held")
       end
 
