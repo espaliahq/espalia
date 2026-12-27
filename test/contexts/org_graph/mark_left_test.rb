@@ -744,6 +744,23 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal (Date.current - 98).iso8601, membership_end(:ada)
     end
 
+    should "take the same correction again after a change back lifts a restored return's capped end" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 95).iso8601) }
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 98)
+      mark_left(:ada, on: Date.current - 50)
+      retirement_id = last_end_data[:capped_by_id]
+      in_tenant { OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).lift_membership_caps(@org[:ada].id, ada_unit, capped_by_id: retirement_id) }
+      assert_equal (Date.current - 90).iso8601, membership_end(:ada)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 98)
+
+      assert_equal Date.current - 98, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on
+    end
+
     should "name the day before a return as the earliest date, after a return days after its leaving" do
       start_ada_on(Date.current - 60)
       mark_left(:ada, on: Date.current - 10)

@@ -76,6 +76,7 @@ class OrgGraph::PersonAggregate
     @leaving_ends = {}
     @leaving_ids = Set.new
     @caps = {}
+    @leaving_cap_ids = Set.new
     @capped = {}
     @forgotten = false
   end
@@ -1338,7 +1339,9 @@ class OrgGraph::PersonAggregate
       # leaving's own move a retirement holds back carries a cap too, but
       # never moves the end earlier, as a cap does.
       retirement_cap = event.data[:capped_by_id] && event.data[:effective_on].to_s < event.data[:was_on].to_s
-      touch_return_ends(units) if retirement_cap || event.data[:changed_back_id]
+      @leaving_cap_ids << event.event_id if event.data[:capped_by_id] && !retirement_cap
+      lifts_own_cap = @leaving_cap_ids.include?(event.data[:changed_back_id])
+      touch_return_ends(units) if retirement_cap || (event.data[:changed_back_id] && !lifts_own_cap)
       return
     end
 
