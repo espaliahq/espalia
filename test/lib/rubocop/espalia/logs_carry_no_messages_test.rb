@@ -1089,6 +1089,15 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_equal 1, offenses_for(source).size
     end
 
+    should "flag a hash's own readers after update merged a message into it" do
+      %w[each_value.to_a each_pair.to_a to_model].each do |read|
+        source = %(def run(payload, e)\n  payload.update(error: e.message)\n  Rails.logger.info(payload.#{read})\nend\n)
+        assert_equal 1, offenses_for(source).size, read
+      end
+      source = %(def run(record, e)\n  record.update!(error_message: e.message)\n  Rails.logger.info(record.status)\nend\n)
+      assert_empty offenses_for(source)
+    end
+
     should "keep a method defined beside one whose readings never settle as it is" do
       source = %(def build\n  Class.new do\n    def bad(e)\n      x = [ e.message ]\n      x.each { |l| x << l }\n) +
                %(      Rails.logger.info(x)\n    end\n\n    def good\n      n = 1\n      Rails.logger.info("n=\#{n}")\n    end\n  end\nend\n)

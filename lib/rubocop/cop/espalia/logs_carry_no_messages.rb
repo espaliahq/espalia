@@ -268,8 +268,14 @@ module RuboCop
           name = use.method_name
           names.any? && (names - (carried[[ :attribute_names, *variable(var) ]] || [])).empty? && !use.arguments? &&
             !use.block_node && names.none? { name.to_s.include?(it.to_s) || it.to_s.include?(name.to_s) } &&
-            !WHOLE_READS.include?(name) && !KEEPS.include?(name) &&
+            !WHOLE_READS.include?(name) && !KEEPS.include?(name) && !container_read?(name) &&
             !name.end_with?("=", "!", "?") && name.match?(/\A[a-z_][a-z0-9_]*\z/)
+        end
+
+        # A Hash#update writes the same names a record's update! does, but a
+        # hash's own readers, as `each_value`, hand back every value.
+        def container_read?(name)
+          Hash.method_defined?(name) || Enumerable.method_defined?(name) || name.start_with?("to_")
         end
 
         def id_like?(name) = %i[id uuid].include?(name) || name.end_with?("_id")
