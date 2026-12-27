@@ -51,9 +51,8 @@ class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
     js_fill_in "Return date", with: (@tenant.today - 3).iso8601
     click_button_with_js_fallback "Correct Brook Tamsin's return", expect_text: "Moved Brook Tamsin's return to"
     assert_equal @tenant.today - 3, held.returned_on
-    assert_correction_in_organisation_activity
-
     assert_no_selector "#org-person-start"
+    assert_correction_in_organisation_activity
 
     open_person("Cyril Moss")
     find("#org-person-start summary", text: "Correct the start date…").click
