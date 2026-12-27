@@ -667,13 +667,12 @@ class OrgGraph::CommandHandler
 
   def today = ActsAsTenant.current_tenant.today
 
-  # After a return the stream can hold a later start than the HRIS, so only
-  # the HRIS's own start rules out a leaving it dates before the held one.
+  # After a return the stream and the HRIS can each hold the later start, so
+  # a leaving is dropped only when it falls before both.
   def drops_leaving_date?(person, left_on, started_on)
-    return false if person.left_before_held_start?
+    return false if person.left_before_held_start? || !leaves_before_start?(left_on, person.started_on)
 
-    floor = person.returned_on ? started_on : person.started_on
-    leaves_before_start?(left_on, floor) && !person.before_return?(left_on)
+    (person.returned_on.nil? || leaves_before_start?(left_on, started_on)) && !person.before_return?(left_on)
   end
 
   def leaves_before_start?(left_on, started_on)
