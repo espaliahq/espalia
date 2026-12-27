@@ -2397,11 +2397,14 @@ yet. Three properties of the events keep it possible, and must not be given up:
 ## Decided, with a known cost
 
 **Erasure inside a live plan.** When the Org Graph forgets a person, the transaction
-that writes `PersonForgotten` destroys that person's key in every plan at once. Every
-value a plan held about them, such as their pay, a corrected level or a planned
-promotion, becomes unreadable. They stay in each plan's history as a former member with no identity.
+that writes `PersonForgotten` destroys that person's key in every plan at once. Only the
+values sealed under that key become unreadable: their pay and other plan data, a corrected
+level or a planned promotion, their capacity, and notes on changes to them. The rest of
+what a plan holds about them stays readable against an id with no name: a planned leaving
+date, where they are placed and their reporting line. They read as a former member in each
+plan and its history.
 
-Notes on changes to them go too, since a note follows the key of its change's subject.
+The notes go because a note follows the key of its change's subject.
 One thing can still name them: a note on another change, such as a unit's or a rule's.
 That note is free text under the plan's key, so one that mentions the person stays
 readable to the plan's members until the plan is deleted
