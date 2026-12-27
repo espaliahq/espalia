@@ -12,11 +12,25 @@ class HrisLeavingsHeldNotifier < ApplicationNotifier
   # @param options [Hash] passed to Noticed's deliver
   # @return [Noticed::Event]
   def self.notify(issue, **options)
-    with(tenant_id: issue.tenant_id, provider: issue.provider, hold_id: issue.id,
-         counts: issue.counts.slice(*HrisSyncIssue::HELD_COUNTS, "returned_nobody"),
-         first_seen_on: issue.first_seen_on.iso8601, confirmable: issue.confirmable?)
-      .deliver(admins_of(issue.tenant_id), **options)
+    with(**params_for(issue)).deliver(admins_of(issue.tenant_id), **options)
   end
+
+  # A notice still waiting for its delivery job, brought up to the hold as it
+  # stands and the tenant's admins as they are ({ApplicationNotifier.refresh}).
+  #
+  # @param event [HrisLeavingsHeldNotifier]
+  # @param issue [HrisSyncIssue] the leavings_held issue it tells of
+  # @return [HrisLeavingsHeldNotifier]
+  def self.refresh_for(event, issue)
+    refresh(event, params: params_for(issue), recipients: admins_of(issue.tenant_id))
+  end
+
+  def self.params_for(issue)
+    { tenant_id: issue.tenant_id, provider: issue.provider, hold_id: issue.id,
+      counts: issue.counts.slice(*HrisSyncIssue::HELD_COUNTS, "returned_nobody"),
+      first_seen_on: issue.first_seen_on.iso8601, confirmable: issue.confirmable? }
+  end
+  private_class_method :params_for
 
   # Named by the issue's tenant: delivery runs after commit, when any tenant or none may be current.
   def self.admins_of(tenant_id)
