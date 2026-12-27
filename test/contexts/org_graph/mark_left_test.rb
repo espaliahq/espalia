@@ -639,6 +639,32 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       mark_left(:ada, on: Date.current - 90)
     end
 
+    should "give a return that comes back the ends it cleared where they stood, not the leaving it followed" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 40)
+      mark_left(:ada, on: Date.current - 41)
+      mark_left(:ada, on: Date.current - 30)
+
+      assert_equal Date.current - 40, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.returned_on
+      assert_equal (Date.current - 90).iso8601, membership_end(:ada)
+    end
+
+    should "hold an end a retirement capped before the return at the cap when the return comes back" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 95).iso8601) }
+      assert_equal (Date.current - 95).iso8601, membership_end(:ada)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 50)
+
+      assert_equal Date.current - 60, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.returned_on
+      assert_equal (Date.current - 95).iso8601, membership_end(:ada)
+    end
+
     should "name the day before a return as the earliest date, after a return days after its leaving" do
       start_ada_on(Date.current - 60)
       mark_left(:ada, on: Date.current - 10)

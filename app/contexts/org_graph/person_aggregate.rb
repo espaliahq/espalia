@@ -1205,7 +1205,7 @@ class OrgGraph::PersonAggregate
       end
       if event_class == OrgGraph::Events::PersonReturned
         @returns.pop if replaces_return
-        cleared = replaces_return ? @return_ends.pop : { ends: @leaving_ends.dup, touched: Set.new }
+        cleared = replaces_return ? @return_ends.pop : { ends: ends_as_they_stand, touched: Set.new }
         # After a withdrawn return this follows the withdrawing leaving, later than History's, so refusals are only stricter.
         @returns << [ event.data[:effective_on], @left_on ]
         @return_ends << cleared
@@ -1243,8 +1243,11 @@ class OrgGraph::PersonAggregate
     @withdrawn << [ pair, cleared, restored.keys ]
   end
 
+  # The leaving's ends with the day each stood at when a return cleared them.
+  def ends_as_they_stand = @leaving_ends.to_h { |unit_id, held| [ unit_id, held.merge(cleared_on: @membership_ends[unit_id]) ] }
+
   # The return clears its leaving's ends again, and a correction made while
-  # it was withdrawn moves them back to that leaving, or their last change if later.
+  # it was withdrawn moves them back to where they stood when it cleared them.
   def restore_return(pair, cleared, restored)
     @returns << pair
     @return_ends << cleared
@@ -1252,7 +1255,8 @@ class OrgGraph::PersonAggregate
       held = @leaving_ends.delete(unit_id)
       next unless held && !cleared[:touched].include?(unit_id)
 
-      @ends_to_return[unit_id] = { on: [ pair.last.to_s, held[:last_change] ].max, provider: held[:provider] }
+      on = cleared.dig(:ends, unit_id, :cleared_on) || [ pair.last.to_s, held[:last_change] ].max
+      @ends_to_return[unit_id] = { on:, provider: held[:provider] }
     end
   end
 
