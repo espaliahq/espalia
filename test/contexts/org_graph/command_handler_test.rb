@@ -346,6 +346,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_nil held("2026-09-15", "left", left_on: "2026-09-10")
       assert_equal Date.new(2026, 9, 15), OrgGraph::Repository.new.load_person(@person_id).left_on
       assert_nil held("2026-09-16", "left", left_on: "2026-09-10")
+      assert_equal Date.new(2026, 9, 10), OrgGraph::Repository.new.load_person(@person_id).left_on
     end
   end
 
