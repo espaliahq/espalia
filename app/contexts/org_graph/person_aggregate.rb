@@ -848,9 +848,9 @@ class OrgGraph::PersonAggregate
       retirement = retirements[unit_id]
       cap = retirement && [ retirement[:on], Date.iso8601(was_on) ].max.iso8601 if was_on
       moved_on = [ back[:on], cap ].compact.min
-      next @ends_to_return.delete(unit_id) if was_on.nil? || was_on == moved_on
-
       held = cap && back[:on] > cap ? { capped_by_id: retirement[:event_id], uncapped_on: back[:on] } : {}
+      next @ends_to_return.delete(unit_id) if was_on.nil? || (was_on == moved_on && held == cap_pair(unit_id))
+
       apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(back[:provider], moved_on)
         .merge(unit_id:, was_on:, period_entered_by: entered_by(unit_id, Date.iso8601(was_on)), **held)))
     end

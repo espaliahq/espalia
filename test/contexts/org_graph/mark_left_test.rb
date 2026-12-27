@@ -703,6 +703,19 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert last_end_data[:capped_by_id]
     end
 
+    should "name the retirement that holds a restored end where it stands" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 92)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 92).iso8601) }
+      mark_left(:ada, on: Date.current - 50)
+
+      assert_equal [ (Date.current - 92).iso8601, (Date.current - 90).iso8601 ], last_end_data.values_at(:effective_on, :uncapped_on).map(&:to_s)
+      assert last_end_data[:capped_by_id]
+    end
+
     should "name the day before a return as the earliest date, after a return days after its leaving" do
       start_ada_on(Date.current - 60)
       mark_left(:ada, on: Date.current - 10)
