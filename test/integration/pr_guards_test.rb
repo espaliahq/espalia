@@ -101,6 +101,22 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_includes log, "Could not read CODE_VERSION"
     end
 
+    should "read a CODE_VERSION with a comment after it" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 5 # new column\nend\n")
+      git("commit", "-qam", "bump with a reason")
+      bump = git("rev-parse", "HEAD")
+
+      log, status = check(@root, bump, bump)
+      assert status.success?, log
+      assert_includes log, "CODE_VERSION 4 -> 5"
+    end
+
+    should "fail on a commit it cannot read" do
+      log, status = check(@root, @root, "f" * 40)
+      assert_not status.success?
+      assert_includes log, "Could not read commit"
+    end
+
     should "skip the PR's merge commits" do
       git("checkout", "-q", "-b", "other")
       theirs = commit("theirs", PROJECTION => 5)
