@@ -380,7 +380,7 @@ class OrgGraph::PersonAggregate
     return unless left?
 
     on = normalize_date(effective_on, :effective_on)
-    return_ends_moved
+    return_ends_moved(retirements)
     return if on == @left_on_before
 
     own_leaving_ends.each do |unit_id, ends|
@@ -537,9 +537,10 @@ class OrgGraph::PersonAggregate
   # @return [Array<String>] unit ids
   def leaving_ends_moving_later(effective_on:)
     on = normalize_date(effective_on, :effective_on)
-    return [] if !left? || on == @left_on_before
+    returning = @ends_to_return.select { |unit_id, back| @membership_ends[unit_id]&.then { back[:on] > it } }.keys
+    return returning if !left? || on == @left_on_before
 
-    own_leaving_ends.select { |_unit_id, ends| [ Date.iso8601(on), ends[:last_change] ].max > ends[:ended_on] }.keys
+    own_leaving_ends.select { |_unit_id, ends| [ Date.iso8601(on), ends[:last_change] ].max > ends[:ended_on] }.keys | returning
   end
 
   # The day {#fact} reads when given none, which the Person Development feed
@@ -840,13 +841,18 @@ class OrgGraph::PersonAggregate
     leaving_ends.select { |unit_id, _ends| @leaving_ids.include?(@leaving_ends.dig(unit_id, :caused_by)) && @held_ends.exclude?(unit_id) }
   end
 
-  def return_ends_moved
+  # Never past a unit's retirement, as {#move_leaving_ends} holds a correction.
+  def return_ends_moved(retirements)
     @ends_to_return.dup.each do |unit_id, back|
       was_on = @membership_ends[unit_id]
-      next @ends_to_return.delete(unit_id) if was_on.nil? || was_on == back[:on]
+      retirement = retirements[unit_id]
+      cap = retirement && [ retirement[:on], Date.iso8601(was_on) ].max.iso8601 if was_on
+      moved_on = [ back[:on], cap ].compact.min
+      next @ends_to_return.delete(unit_id) if was_on.nil? || was_on == moved_on
 
-      apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(back[:provider], back[:on])
-        .merge(unit_id:, was_on:, period_entered_by: entered_by(unit_id, Date.iso8601(was_on)))))
+      held = cap && back[:on] > cap ? { capped_by_id: retirement[:event_id], uncapped_on: back[:on] } : {}
+      apply(OrgGraph::Events::MembershipEndMoved.new(data: provenance(back[:provider], moved_on)
+        .merge(unit_id:, was_on:, period_entered_by: entered_by(unit_id, Date.iso8601(was_on)), **held)))
     end
   end
 
