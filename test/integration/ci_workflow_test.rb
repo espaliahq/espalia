@@ -152,7 +152,7 @@ class CiWorkflowTest < ActiveSupport::TestCase
       assert status.success?, log
       assert_not_includes outputs, "merged=true"
       assert_includes log, "::warning::"
-      assert_includes log, "Check that its merge_group run started"
+      assert_includes log, "start the run on main by hand"
     end
 
     should "owe the parity run once the PR reads as merged" do
