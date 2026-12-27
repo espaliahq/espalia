@@ -490,6 +490,67 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
     end
   end
 
+  context "a return a leaving withdrew" do
+    setup do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-09-01")
+      end
+      later
+      as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-08-31") }
+    end
+
+    should "date the absence from the leaving the return followed, with no trace of the return" do
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", nil, "left" ] ], statuses(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
+    should "date the absence from a correction made while the return is withdrawn" do
+      later
+      as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-07-31") }
+
+      assert_equal [ [ "2025-06-01", "2026-08-01", "employed" ], [ "2026-08-01", nil, "left" ] ], statuses(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
+    should "bring the return back once a leaving moves to after it, as learned at that leaving" do
+      later
+      withdrawn_at = Time.current
+      later
+      as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-10-15") }
+
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-09-01", "left" ],
+                     [ "2026-09-01", "2026-10-16", "employed" ], [ "2026-10-16", nil, "left" ] ], statuses(@ada)
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", nil, "left" ] ], statuses(@ada, known_at: withdrawn_at)
+      assert_equal Date.new(2026, 9, 1), returned_on(@ada)
+      assert_folds_as_projected(@ada)
+    end
+
+    should "rebuild as it folded live when a sync and a marking each move the leaving, in either order" do
+      later
+      as_tenant { @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-10-15", employment_status: "left", left_on: "2026-10-15") }
+      record(@grace, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@grace.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@grace.id, **ESPALIA, effective_on: "2026-09-01")
+        @handler.sync_person(@grace.id, **ESPALIA, effective_on: "2026-10-01", employment_status: "left", left_on: "2026-10-01")
+      end
+      later
+      as_tenant { @handler.leave(@grace.id, **ESPALIA, effective_on: "2026-08-31") }
+
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-09-01", "left" ],
+                     [ "2026-09-01", "2026-10-16", "employed" ], [ "2026-10-16", nil, "left" ] ], statuses(@ada)
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", nil, "left" ] ], statuses(@grace)
+      before = snapshot_read_models(OrgGraph::Projections::History, @tenant)
+
+      OrgGraph::Projections::History.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: OrgGraph::Projections::History, tenant: @tenant)
+
+      assert_equal before, snapshot_read_models(OrgGraph::Projections::History, @tenant)
+    end
+  end
+
   context "a corrected return" do
     should "keep the first spell's start when it cancels a leaving that a start date followed" do
       start_after_return("2026-05-20", "2026-05-15", "2026-05-01")

@@ -31,8 +31,10 @@ class OrgGraph::Projections::History
   # Bump when `reset!` or any handler would write different state from the
   # same event payload than before. Version 6 shows a membership that begins
   # on the day the one before it ended for its whole length, and names the
-  # period an end move moves by the cap it changes back.
-  CODE_VERSION = 6
+  # period an end move moves by the cap it changes back. Version 7 folds a
+  # return a leaving withdrew as the person aggregate holds it: gone while
+  # withdrawn, back once a later leaving moves to on or after it.
+  CODE_VERSION = 7
 
   # The events a person's employment status folds from.
   STATUS_EVENTS = [ OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonLeft,
@@ -97,18 +99,56 @@ class OrgGraph::Projections::History
   # @return [Array<Array((Date, nil), (String, nil), String)>] [first day, employment_status, provider] in date order
   def self.employment_status_with_provider(events) = new.employment_status_with_provider(events)
 
-  # A return that follows a return replaces it, as the person aggregate holds,
-  # so the earlier one is folded as though it was never written.
+  # The returns the person aggregate holds, and the leavings that date each
+  # absence, so the rest are folded as though they were never written. A
+  # return replaces a return before it. A leaving dated before a return, or
+  # the day before it, withdraws it, until a later leaving dated on or after
+  # it brings it back. While it stays withdrawn the absence runs from the
+  # leaving before it, as every leaving since the return is gone with it; a
+  # return since follows the latest leaving. After a return, of leavings
+  # with no return between them, the last dates the absence.
   #
   # @param events [Array<RubyEventStore::Event>] a person's status events, oldest first
-  # @return [Array<RubyEventStore::Event>] the events without the returns a later return replaced
+  # @return [Array<RubyEventStore::Event>] the events without the returns and leavings that don't stand
   def self.standing(events)
-    changes = events.select { STATUS_CHANGES.include?(it.class) }
-    replaced = changes.each_cons(2).filter_map do |earlier, later|
-      earlier.event_id if earlier.is_a?(OrgGraph::Events::PersonReturned) && later.is_a?(OrgGraph::Events::PersonReturned)
+    returns, withdrew = standing_returns(events.select { STATUS_CHANGES.include?(it.class) })
+    dropped = events.select { it.is_a?(OrgGraph::Events::PersonReturned) && returns.exclude?(it) }
+    dropped += withdrew.flat_map { |gone, leavings| gone.none? { returns.include?(it) } ? leavings : [] }
+    kept = events - dropped
+    since_return = kept.select { STATUS_CHANGES.include?(it.class) }.drop_while { !it.is_a?(OrgGraph::Events::PersonReturned) }
+    later_leavings = since_return.each_cons(2).filter_map do |earlier, later|
+      earlier if earlier.is_a?(OrgGraph::Events::PersonLeft) && later.is_a?(OrgGraph::Events::PersonLeft)
     end
-    events.reject { replaced.include?(it.event_id) }
+    kept - later_leavings
   end
+
+  def self.standing_returns(changes)
+    returns, withdrawn, withdrew = [], [], []
+    changes.each_with_index do |event, at|
+      case event
+      when OrgGraph::Events::PersonReturned
+        returns.pop if at.positive? && changes[at - 1].is_a?(OrgGraph::Events::PersonReturned)
+        returns << event
+        withdrawn.clear
+        withdrew.clear
+      when OrgGraph::Events::PersonLeft
+        on = status_date(event)
+        kept = returns.count { status_date(it) <= on }
+        if kept < returns.size
+          withdrew << [ returns.drop(kept), changes[changes.index(returns[kept])..at].grep(OrgGraph::Events::PersonLeft) ]
+          withdrawn.concat(returns.drop(kept).reverse)
+          returns = returns.take(kept)
+        else
+          returns << withdrawn.pop while withdrawn.last && status_date(withdrawn.last) <= on
+        end
+      end
+    end
+    [ returns, withdrew ]
+  end
+  private_class_method :standing_returns
+
+  def self.status_date(event) = Date.iso8601(event.data[:effective_on].to_s)
+  private_class_method :status_date
 
   # @param event [RubyEventStore::Event]
   def call(event)
@@ -208,8 +248,12 @@ class OrgGraph::Projections::History
   end
 
   # A second leaving corrects the first, so it replaces the leaving it follows.
-  # Whatever the person was after the new date, they have left by then.
+  # Whatever the person was after the new date, they have left by then. After
+  # a return the leaving may withdraw it or bring it back, so the status is
+  # folded again from the stream.
   def person_left
+    return refold_status if @timeline.nil? && after_a_return?
+
     left_from = effective_on + 1
     status do |points|
       points.pop while points.last && status_of(points.last) == "left"
@@ -238,10 +282,10 @@ class OrgGraph::Projections::History
   # A return holds the person employed from its date, as the person
   # aggregate does, so it erases every point after that date: a leaving dated
   # ahead, one recorded with no date, and any absence a later leaving began.
-  # A return that follows a return replaces it, so the status is folded again
-  # from the stream without the earlier one.
+  # After a return, the status is folded again from the stream, which drops
+  # the returns that don't stand.
   def person_returned
-    return refold_status if @timeline.nil? && follows_return?
+    return refold_status if @timeline.nil? && after_a_return?
 
     status do |points|
       points.reject! { |point| point.on > effective_on }
@@ -254,10 +298,10 @@ class OrgGraph::Projections::History
     status { |points| points.replace(folded) }
   end
 
-  def follows_return?
+  def after_a_return?
     return false unless status_events
 
-    status_events[...-1].reverse.find { STATUS_CHANGES.include?(it.class) }.is_a?(OrgGraph::Events::PersonReturned)
+    status_events[...-1].any?(OrgGraph::Events::PersonReturned)
   end
 
   # The person's status events up to this one, as rebuilding reads them too; nil when the stream doesn't hold it.
