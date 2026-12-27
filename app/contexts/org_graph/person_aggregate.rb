@@ -677,6 +677,15 @@ class OrgGraph::PersonAggregate
   #   correction to the leaving.
   def left_before_held_start? = left? && @left_from == "employed" && @started_on && @left_on && @left_on < @started_on
 
+  # A sync's floor is the return itself, or the leaving a withdrawn return had followed:
+  # only a marking may replace a return with the day before it.
+  #
+  # @param left_on [Date] a leaving date a provider sent
+  # @return [Boolean] whether it comes before that floor
+  def before_return?(left_on)
+    (returned_on.present? && left_on.to_date < returned_on) || (withdrawn_from.present? && left_on.to_date < withdrawn_from)
+  end
+
   # @return [Date, nil] their latest leaving date, as the stream holds it
   def left_on = @left_on&.then { it.to_date }
 
@@ -747,7 +756,7 @@ class OrgGraph::PersonAggregate
     return if started_on.nil? || started_on == @started_on
     return if [ @employment_status, reported_status ].include?("employed") && started_on > normalize_date(today, :today)
     start = OrgGraph::Events::StartDateChanged.new(data: provenance(provider, started_on).merge(started_on:))
-    held = settled_return? && (!in_spell?(started_on.to_s) || started_on.to_s > @returns.last.first)
+    held = since_return? && (!in_spell?(started_on.to_s) || (settled_return? && started_on.to_s > @returns.last.first))
     stranded = fact_stranded_by(start) if settled_return? && !held
     return refuse_start!(start, stranded) if held || stranded
 
@@ -1029,12 +1038,6 @@ class OrgGraph::PersonAggregate
   end
 
   def before_start?(left_on) = start_floor.present? && normalize_date(left_on, :left_on).to_date < start_floor
-
-  # A sync's floor is the return itself, or the leaving a withdrawn return had followed:
-  # only a marking may replace a return with the day before it.
-  def before_return?(left_on)
-    (returned_on.present? && left_on.to_date < returned_on) || (withdrawn_from.present? && left_on.to_date < withdrawn_from)
-  end
 
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)
