@@ -860,13 +860,10 @@ class OrgGraph::PersonAggregate
 
   # The leaving a withdrawn return followed binds a correction only while
   # one of the ends it made couldn't be restored, as that end won't move,
-  # and not once a correction already stands before it.
+  # and never once a leaving has stood before it.
   def withdrawn_floor
     @withdrawn.filter_map do |pair, cleared, _|
-      next unless cleared[:touched].intersect?(cleared[:ends].keys)
-
-      floor = pair.last.to_date
-      floor if @left_on.nil? || @left_on.to_date >= floor
+      pair.last.to_date if !cleared[:passed] && cleared[:touched].intersect?(cleared[:ends].keys)
     end.max
   end
 
@@ -1213,6 +1210,7 @@ class OrgGraph::PersonAggregate
       if event_class == OrgGraph::Events::PersonLeft
         @left_on = event.data[:effective_on]
         @leaving_ids << event.event_id
+        @withdrawn.each { |pair, cleared, _| cleared[:passed] = true if pair.last && @left_on.to_date < pair.last.to_date }
         withdraw_or_restore_returns
       end
       if event_class == OrgGraph::Events::PersonReturned
@@ -1252,6 +1250,7 @@ class OrgGraph::PersonAggregate
     restored = cleared[:ends].except(*cleared[:touched])
     @leaving_ends.merge!(restored)
     @held_ends |= restored.keys
+    cleared.delete(:passed)
     @withdrawn << [ pair, cleared, restored.keys ]
   end
 

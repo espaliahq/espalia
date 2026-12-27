@@ -716,6 +716,19 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert last_end_data[:capped_by_id]
     end
 
+    should "keep taking a correction before a withdrawn return's leaving once one has stood there" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 95)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 97).iso8601) }
+      mark_left(:ada, on: Date.current - 85)
+      mark_left(:ada, on: Date.current - 96)
+
+      assert_equal Date.current - 96, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on
+    end
+
     should "name the day before a return as the earliest date, after a return days after its leaving" do
       start_ada_on(Date.current - 60)
       mark_left(:ada, on: Date.current - 10)
