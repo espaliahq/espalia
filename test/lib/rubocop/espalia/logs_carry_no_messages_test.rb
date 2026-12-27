@@ -1136,6 +1136,7 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
         %(def run(e)\n  jobs = Job.failed\n  jobs.update(last_error: e.message)\n  Rails.logger.info(jobs.second.last_error)\nend\n) ].each do |source|
         assert_equal 1, offenses_for(source).size, source
       end
+      assert_empty offenses_for(%(def run(record, e)\n  record.update!(last_error: e.message)\n  Rails.logger.info(record.decorate.status)\nend\n))
     end
 
     should "keep a method defined beside one whose readings never settle as it is" do
