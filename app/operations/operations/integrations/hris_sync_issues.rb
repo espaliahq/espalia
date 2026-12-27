@@ -26,7 +26,7 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "and name, with the HRIS's date (hris_left_on), the Org Graph's (held_left_on) and the days a " \
               "sync first and last saw it. Their retention period counts from held_left_on. It clears once a " \
               "sync no longer holds the HRIS's date back, as when the two agree or the HRIS dates the leaving " \
-              "before its own start, or once the person is forgotten. leavings_held is null unless the HRIS " \
+              "before its own start but not before the latest return, or once the person is forgotten. leavings_held is null unless the HRIS " \
               "sync is configured. When it is, leavings_held holds something while a hold is outstanding: " \
               "a sync held back every leaving, because the absence brake held or the HRIS returned nobody, " \
               "and no sync has cleared it since. A sync clears it when it has no leavings to hold back. One " \
