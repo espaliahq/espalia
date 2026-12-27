@@ -784,7 +784,12 @@ class OrgGraph::StructureAggregate
     held_back_dated!(moved, parent_id, into, on, kinds)
     seated = parent_id == into ? nil : parent_id
     seat = ->(above_id) { above_id == unit.parent_id ? seated : above_id }
-    ensure_restorable!(moved, kind_of, into: kinds_at(into), label: structure_label(into), on:, &seat)
+    ensure_restorable!(moved, kind_of, into: kinds_at(into), label: structure_label(into), on: nil, &seat)
+    kinds.each_value do |changes|
+      changes.each_with_index do |change, index|
+        ensure_espalia_since!([ change[:level_id] ], change[:effective_on], before: changes[index + 1]&.fetch(:effective_on))
+      end
+    end
     ensure_not_withdrawn_since!(parent_id, on)
     ensure_fits_since!(moved.map(&kind_of).uniq, on, structure_unit_id: into) do |rules, label|
       ensure_fits!(moved, into: rules, label:, kind_of:, &seat)
@@ -2206,10 +2211,13 @@ class OrgGraph::StructureAggregate
     @level_providers.fetch(level_id, ESPALIA)
   end
 
-  # Each type must have come from Espalia on every day from the change's date.
-  def ensure_espalia_since!(level_ids, on)
+  # Each type must have come from Espalia on every day from the change's
+  # date, up to `before` when the unit holds it only until then.
+  def ensure_espalia_since!(level_ids, on, before: nil)
+    return unless on
+
     level_ids.each do |level_id|
-      supplier, day = supplied_otherwise(level_id, ESPALIA, from: on)
+      supplier, day = supplied_otherwise(level_id, ESPALIA, from: on, before:)
       raise "#{any_kind_name(level_id)} came from #{HrisConfig.provider_label(supplier)} on #{day}, so no unit here can change to it" if day
     end
   end
