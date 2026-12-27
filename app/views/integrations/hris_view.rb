@@ -521,9 +521,9 @@ class Views::Integrations::HrisView < Views::Base
     div(id: "held-leavings") do
       render Components::Kit::SectionHeading.new(
         "Leaving dates held",
-        subtitle: "The HRIS gives these people a leaving date before their latest return, so the Org Graph keeps " \
-                  "a later one. Their retention period counts from the Org Graph's date. Each row clears once the " \
-                  "HRIS's date no longer falls before the return."
+        subtitle: "The HRIS gives these people a leaving date before their latest return or the start that " \
+                  "followed it, so the Org Graph keeps a later one. Their retention period counts from the Org " \
+                  "Graph's date. Each row clears once the HRIS's date no longer falls before either."
       )
 
       render Components::Kit::Card.new(variant: :flush) do |card|
