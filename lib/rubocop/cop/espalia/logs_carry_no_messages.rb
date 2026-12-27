@@ -126,7 +126,7 @@ module RuboCop
                                                  to_unsafe_h attributes_for_database entries keys invert sort min max
                                                  minmax sum tally to_set uniq compact flatten default hash members
                                                  freeze]).freeze
-        CONTAINER_READS = %i[each each_value each_pair each_key each_entry each_with_index each_with_object each_slice
+        CONTAINER_READS = %i[each enum_for each_value each_pair each_key each_entry each_with_index each_with_object each_slice
                              each_cons map collect flat_map collect_concat filter_map group_by partition chunk_while
                              slice_when zip inject reduce sole rehash compare_by_identity transform_values
                              transform_keys select_values extract_associated].freeze
