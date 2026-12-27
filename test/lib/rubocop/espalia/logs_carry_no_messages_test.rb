@@ -1139,6 +1139,17 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(%(def run(record, e)\n  record.update!(last_error: e.message)\n  Rails.logger.info(record.decorate.status)\nend\n))
     end
 
+    should "flag any read off the record a reader hands back that could show the written attribute" do
+      [ "record.decorate.attributes", "record.decorate.as_json", "record.decorate[:last_error]", "record.decorate.error",
+        "record.all.pluck(:last_error)" ].each do |read|
+        source = %(def run(record, e)\n  record.update!(last_error: e.message)\n  Rails.logger.info(#{read})\nend\n)
+        assert_equal 1, offenses_for(source).size, read
+      end
+      %w[record.status.to_s record.decorate.status.size].each do |read|
+        assert_empty offenses_for(%(def run(record, e)\n  record.update!(last_error: e.message)\n  Rails.logger.info(#{read})\nend\n)), read
+      end
+    end
+
     should "keep a method defined beside one whose readings never settle as it is" do
       source = %(def build\n  Class.new do\n    def bad(e)\n      x = [ e.message ]\n      x.each { |l| x << l }\n) +
                %(      Rails.logger.info(x)\n    end\n\n    def good\n      n = 1\n      Rails.logger.info("n=\#{n}")\n    end\n  end\nend\n)

@@ -269,23 +269,28 @@ module RuboCop
         # `record.update!(error_message: e.message)`.
         def other_attribute?(use, var, carried)
           names = written_names(var, carried)
-          name = use.method_name
-          names.any? && (names - (carried[[ :attribute_names, *variable(var) ]] || [])).empty? && !use.arguments? &&
-            !use.block_node && names.none? { name.to_s.include?(it.to_s) || it.to_s.include?(name.to_s) } &&
-            !WHOLE_READS.include?(name) && !KEEPS.include?(name) && !container_read?(name) &&
-            !name.end_with?("=", "!", "?") && name.match?(/\A[a-z_][a-z0-9_]*\z/) && !reads_on(use, names)
+          names.any? && (names - (carried[[ :attribute_names, *variable(var) ]] || [])).empty? &&
+            plain_reader?(use, names) && handed_on_clean?(use, names)
         end
 
-        # A reader that hands back the record, as `decorate` or `second`, and
-        # then a read of the written attribute on what it gave.
-        def reads_on(use, names)
+        def plain_reader?(call, names)
+          name = call.method_name
+          !call.arguments? && !call.block_node && names.none? { name.to_s.include?(it.to_s) || it.to_s.include?(name.to_s) } &&
+            !WHOLE_READS.include?(name) && !KEEPS.include?(name) && !container_read?(name) &&
+            !name.end_with?("=", "!", "?") && name.match?(/\A[a-z_][a-z0-9_]*\z/)
+        end
+
+        # A reader may hand back the record itself, as `decorate` or `second`,
+        # so each call on what it gave must be another plain reader too.
+        def handed_on_clean?(use, names)
           node = use
           while (outer = node.parent)&.call_type? && outer.receiver.equal?(node)
-            return true if names.include?(outer.method_name)
+            return false unless SHAPE.include?(outer.method_name) || %i[to_s to_sym].include?(outer.method_name) ||
+                                plain_reader?(outer, names)
 
             node = outer
           end
-          false
+          true
         end
 
         # A Hash#update writes the same names a record's update! does, but a
