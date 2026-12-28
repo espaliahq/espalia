@@ -258,13 +258,14 @@ class AccountGrants::Aggregate
   # @param tie_released [Boolean] true when the person the account is tied to is no longer admitted
   # @param linked_in_column [Boolean] true when only the column links the person to another account
   # @param tied_in_column [Boolean] true when only the column ties another account with no person to them
+  # @param live [Array<String>, nil] the accounts still here; a tie held by any other has ended with its account
   # @raise [ArgumentError] for an unknown match
   # @raise [LinkTaken] when the account or the person is linked elsewhere
   # @raise [PersonForgotten] when the person was forgotten
   # @raise [TiedElsewhere] when a link other than an admin's names someone the account isn't tied to
   # @raise [PersonTiedElsewhere] when an admin's link names someone another account with no person is tied to
   def link_account(tenant_user_id:, person_id:, effective_on:, linked_by_id: nil, match: nil, already_held: false,
-                   tie_released: false, linked_in_column: false, tied_in_column: false)
+                   tie_released: false, linked_in_column: false, tied_in_column: false, live: nil)
     raise ArgumentError, "unknown match: #{match}" unless match.nil? || MATCHES.include?(match.to_s)
 
     id = tenant_user_id.to_s
@@ -278,7 +279,7 @@ class AccountGrants::Aggregate
       raise TiedElsewhere, "the account is tied to another person" if
         !tie_released && match.to_s != "admin" && @ties.key?(id) && @ties[id] != person_id
       raise PersonTiedElsewhere, "another account is tied to the person" if
-        match.to_s == "admin" && (tied_in_column || tied_by_another?(id, person_id))
+        match.to_s == "admin" && (tied_in_column || tied_by_another?(id, person_id, live))
     end
 
     apply(AccountGrants::Events::AccountLinkedToPerson.new(data: {
@@ -361,8 +362,10 @@ class AccountGrants::Aggregate
 
   private
 
-  def tied_by_another?(tenant_user_id, person_id)
-    @ties.any? { |other, tied| other != tenant_user_id && tied == person_id && person_of(other).nil? }
+  def tied_by_another?(tenant_user_id, person_id, live)
+    @ties.any? do |other, tied|
+      other != tenant_user_id && tied == person_id && person_of(other).nil? && (live.nil? || live.include?(other))
+    end
   end
 
   def last_admin?(tenant_user_id, admitted)

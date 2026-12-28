@@ -3,7 +3,7 @@
 require "test_helper"
 
 # An admin's link refuses a person another account is linked to, or another
-# account with no person is tied to, in the grants stream or only the column.
+# live account with no person is tied to, in the grants stream or only the column.
 class AccountGrants::AdminLinkTiedElsewhereTest < ActiveSupport::TestCase
   setup do
     @tenant = create(:tenant)
@@ -22,6 +22,19 @@ class AccountGrants::AdminLinkTiedElsewhereTest < ActiveSupport::TestCase
 
     assert_raises(AccountGrants::Aggregate::PersonTiedElsewhere) { @other.link_to!(@holder, match: :admin) }
     assert_nil @other.reload.person_id
+  end
+
+  should "let an admin link a person whose tied account has been removed" do
+    create(:tenant_user, tenant: @tenant, person: create(:person, tenant: @tenant), role: :admin)
+    AccountGrants::Repository.new.with_grants do |grants|
+      grants.tie_account(tenant_user_id: @waiting.id, person_id: @holder.id, effective_on: Date.current)
+    end
+    @waiting.update_columns(tied_person_id: @holder.id)
+    PersonlessMemberships.new(@tenant).remove!(@waiting)
+
+    @other.link_to!(@holder, match: :admin)
+
+    assert_equal @holder.id, @other.reload.person_id
   end
 
   should "refuse a person only the column ties to another account" do
