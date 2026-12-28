@@ -82,6 +82,22 @@ class OrgGraph::RepositoryTest < ActiveSupport::TestCase
     end
   end
 
+  context "#one_moment" do
+    should "give every write in the block one time, and keep the outer time when called again inside it" do
+      repository = OrgGraph::Repository.new
+      store = Rails.configuration.event_store
+      times = repository.one_moment do
+        outer = store.metadata[:timestamp]
+        travel 5.seconds
+        [ outer, repository.one_moment { store.metadata[:timestamp] } ]
+      end
+
+      assert_not_nil times.first
+      assert_equal times.first, times.last
+      assert_nil store.metadata[:timestamp]
+    end
+  end
+
   context "#employment_timeline" do
     should "give no date for a leaving recorded with neither a leaving date nor an effective date" do
       tenant = create(:tenant)
