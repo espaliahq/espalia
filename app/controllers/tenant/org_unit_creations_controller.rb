@@ -69,7 +69,7 @@ class Tenant::OrgUnitCreationsController < ApplicationController
   # force beneath the parent today, as the step offers only its types. The
   # write refuses any other such date by name.
   #
-  # @return [Array(String, OrgGraph::StructureAggregate::WithdrawnRules), nil]
+  # @return [Array(String, OrgGraph::StructureAggregate::HeldRules), nil]
   def withdrawn_days(overview, parent, on)
     return unless parent
 

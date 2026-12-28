@@ -15,7 +15,7 @@ class Views::Tenant::OrgGraph::CreationStep < Views::Base
   # @param effective_on [String] ISO date the step opens with
   # @param alert [String, nil] why the last attempt was refused
   # @param withdrawn_into [String, nil] the structure the withdrawn days answer to; nil for the organisation's
-  # @param withdrawn [OrgGraph::StructureAggregate::WithdrawnRules, nil] nil when the date holds across no withdrawal
+  # @param withdrawn [OrgGraph::StructureAggregate::HeldRules, nil] nil when the date holds across no withdrawal
   # @param withdrawn_editable [Boolean] whether the viewer may change that structure, which the creation also does
   # @param name [String, nil] what a refused attempt sent, carried back
   # @param level_id [String, nil]

@@ -314,11 +314,11 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_nil held("2026-11-02", "left")
     end
 
-    should "hold a correction to before the leaving a withdrawn return had followed" do
+    should "take a correction to before the leaving a withdrawn return had followed when that leaving ended no membership" do
       @handler.leave(@person_id, provider: "hibob", effective_on: "2026-08-31")
 
-      assert_equal Date.new(2026, 8, 31), held("2026-11-05", "left", left_on: "2026-04-15")
-      assert_nil held("2026-11-06", "left", left_on: "2026-04-30")
+      assert_nil held("2026-11-05", "left", left_on: "2026-04-15")
+      assert_equal Date.new(2026, 4, 15), OrgGraph::Repository.new.load_person(@person_id).left_on
     end
   end
 

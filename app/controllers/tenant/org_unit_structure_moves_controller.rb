@@ -23,9 +23,12 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
 
     render_drawer do |overview, rights|
       parent = overview.unit(parent_id)
-      withdrawn_into, withdrawn = withdrawn_days(overview, parent, step_date)
+      declared_into, declared, refused = declared_days(overview, parent, step_date)
+      withdrawn_into, withdrawn = withdrawn_days(overview, parent, step_date) unless refused
       Views::Tenant::OrgGraph::StructureMoveStep.new(unit: @unit, overview:, rights:, effective_on: step_date,
-                                                     alert: flash[:drawer_alert], parent:, withdrawn_into:, withdrawn:,
+                                                     alert: flash[:drawer_alert], parent:, declared_into:, declared:, refused:,
+                                                     starts_withdrawn: declared_into.present? && !stood_declared?(declared_into, step_date),
+                                                     withdrawn_into:, withdrawn:,
                                                      withdrawn_editable: withdrawn.nil? || may_edit_above?(overview, withdrawn_into),
                                                      to_top: params[:parent_id].blank?, carried: carried_choices)
     end
@@ -34,6 +37,8 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   # POST /tenant/org_graph/units/:org_unit_id/structure_move
   def create
     authorize_units!
+    return plain_move unless crosses?
+
     overview = OrgGraph::UnitsOverview.new(selected_unit_id: @unit.id)
     if (prompt = withdrawn_days_prompt(overview))
       return redirect_to new_tenant_org_unit_structure_move_path(@unit, parent_id:, on: effective_on,
@@ -62,24 +67,85 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
 
   def parent_id = plain_param(:parent_id)
 
+  # A date changed on the step to one when the move no longer crosses
+  # structures leaves nothing for the step to ask. A parent or date that
+  # isn't a plain value stays here, where the write refuses it.
+  def crosses?
+    return true if parent_id.nil? || (effective_on.nil? && params[:effective_on].present?)
+
+    crosses_structures?(parent_id)
+  end
+
+  def plain_move
+    write(notice: "Moved.") do
+      Operations::OrgGraph::MoveUnit.call(context: pundit_user, params: with_date(unit_id: @unit.id, parent_id:))
+    end
+  end
+
+  # The structure a move beneath the parent from that day joins when it holds
+  # across a withdrawal, and the one above it: the structure in force beneath
+  # the parent today, or one that stood declared on that day and stands
+  # withdrawn today ([#988](https://github.com/espaliahq/espalia/issues/988)). None when either's unit has gone, which
+  # the write refuses by name.
+  #
+  # @return [Array(String, String), nil] the structure above is nil for the organisation's
+  def held_structures(overview, parent, on)
+    held, above = structure.structures_held_across(@unit.id, parent.id, on)
+    return unless held && overview.unit(held)
+    return if above && overview.unit(above).nil?
+
+    [ held, above ] if held == overview.structure_beneath(parent) || !overview.declares_structure?(overview.unit(held))
+  end
+
+  # The structure a move beneath the parent from that day joins on its
+  # declared days, and its rules then, when that structure stands withdrawn
+  # today, so the tree today doesn't show it; none otherwise. A move the
+  # aggregate refuses for that date still names the structure, with the
+  # refusal in place of the rules, so the step doesn't describe another move.
+  #
+  # @return [Array(String, OrgGraph::StructureAggregate::HeldRules, nil), Array(String, nil, String), nil]
+  def declared_days(overview, parent, on)
+    return unless parent
+
+    held, = held_structures(overview, parent, on)
+    return unless held && held != overview.structure_beneath(parent)
+
+    begin
+      declared = structure.declared_rules_held_across(@unit.id, parent.id, on)
+      [ held, declared, nil ] if declared
+    rescue RuntimeError => e
+      [ held, nil, e.message ]
+    end
+  rescue ArgumentError # not a date: the write refuses it
+    nil
+  end
+
   # The structure a move beneath the parent from that day answers to on the
   # withdrawn days of the one it joins, and its rules then; none when the
-  # move holds across no withdrawal of the structure it joins, or when that
-  # structure's unit has gone, which the write refuses by name.
+  # move holds across no withdrawal of the structure it joins.
   #
-  # @return [Array(String, OrgGraph::StructureAggregate::WithdrawnRules), nil]
+  # @return [Array(String, OrgGraph::StructureAggregate::HeldRules), nil]
   def withdrawn_days(overview, parent, on)
     return unless parent
 
-    held, above = structure.structures_held_across(@unit.id, parent.id, on)
-    return unless held && held == overview.structure_beneath(parent)
-
-    return if above && overview.unit(above).nil?
-
+    held = held_structures(overview, parent, on) or return
+    above = held.last
     withdrawn = structure.withdrawn_rules_held_across(@unit.id, parent.id, on)
     [ above, withdrawn ] if withdrawn
   rescue ArgumentError, RuntimeError # not a date, or no rules stood above then: the write says which
     nil
+  end
+
+  # The structure the move joins: on its declared days, when that structure
+  # stands withdrawn today; else the one in force beneath the parent.
+  def joined(overview, parent, on) = declared_days(overview, parent, on)&.first || overview.structure_beneath(parent)
+
+  # Whether the structure stood declared on the move's first day. A move
+  # across one declared, withdrawn and declared again can start on a withdrawn day.
+  def stood_declared?(structure_unit_id, on)
+    OrgFactPeriod.current.in_effect_on(Date.iso8601(on.to_s))
+                 .where(subject_type: OrgGraph::Projections::History::LEVEL, fact: "kind")
+                 .exists?([ "value->>'structure_unit_id' = ?", structure_unit_id ])
   end
 
   # @param above [String, nil] nil for the organisation's structure
@@ -93,13 +159,14 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
     return unless effective_on && parent_id && choices_param(:withdrawn_conversion).empty?
     return unless policy(:org_graph).edit_unit?(@unit)
 
-    parent = overview.unit(parent_id)
-    return unless OrgGraphPolicy::UnitRights.new(policy(:org_graph), @unit, overview).conversion_parent_choices.include?(parent)
+    parent = overview.unit(parent_id) or return
+    into_id = joined(overview, parent, effective_on)
+    return unless OrgGraphPolicy::UnitRights.new(policy(:org_graph), @unit, overview).conversion_parent?(parent, into_id)
 
     above, withdrawn = withdrawn_days(overview, parent, effective_on)
     return unless withdrawn && may_edit_above?(overview, above)
 
-    into = Views::Tenant::OrgGraph::StructureStep.structure_name(overview, overview.structure_beneath(parent))
+    into = Views::Tenant::OrgGraph::StructureStep.structure_name(overview, into_id)
     "#{into.upcase_first} stood withdrawn on some of the days from #{effective_on}. Say what each type becomes on those days."
   end
 
@@ -122,6 +189,14 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   def moved_notice(overview)
     parent = overview.unit(parent_id)
     return "Moved." if parent_id && parent.nil?
+
+    on = effective_on || Tenant.today.iso8601
+    if parent && (declared_into, declared = declared_days(overview, parent, on)) && declared
+      into = Views::Tenant::OrgGraph::StructureStep.structure_name(overview, declared_into)
+      return "Moved #{@unit.name} into #{into} from #{on}." if stood_declared?(declared_into, on)
+
+      return "Moved #{@unit.name} under #{parent.name} from #{on}, into #{into} on the days it stood declared."
+    end
 
     into = Views::Tenant::OrgGraph::StructureStep.structure_name(overview, overview.structure_beneath(parent))
     moved = "Moved #{@unit.name} into #{into}."

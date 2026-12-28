@@ -237,6 +237,50 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
                      call[:last_leavings_confirmation])
       end
 
+      should "name the sync's ordinary rule, not the confirmation, as deciding the leavings a below-brake sync found" do
+        counts = { "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 70 }
+        ActsAsTenant.with_tenant(@tenant) do
+          travel_to(Time.zone.parse("2026-12-04 02:00")) { HrisLeavingsConfirmation.void_pending!(counts:, reason: "below_brake") }
+        end
+
+        assert_equal({ outcome: "voided", confirmed_at: "2026-12-02T09:00:00Z",
+                       confirmed_by: { id: @admin.user_id, name: "Ada Admin" }, settled_at: "2026-12-04T02:00:00Z",
+                       void_reason: "below_brake", counts: counts.symbolize_keys,
+                       message: "The next sync found 6 people leaving, too few for the brake to hold, so the sync's " \
+                                "ordinary rule decides their leaving, not this confirmation, which let nobody through. " \
+                                "If the hold still shows, leavings_held says whether it still stands." },
+                     call[:last_leavings_confirmation])
+      end
+
+      should "say no one left, never that anyone was marked as left, when a below-brake sync found no one leaving" do
+        counts = { "would_leave" => 0, "missing" => 0, "inactive" => 0, "employed" => 12 }
+        ActsAsTenant.with_tenant(@tenant) { HrisLeavingsConfirmation.void_pending!(counts:, reason: "below_brake") }
+
+        message = call[:last_leavings_confirmation][:message]
+        assert_equal "The next sync found no one leaving, so this confirmation let nobody through.", message
+        assert_no_match(/marked|left|cleared/, message)
+      end
+
+      should "name one person in the singular" do
+        counts = { "would_leave" => 1, "missing" => 0, "inactive" => 1, "employed" => 12 }
+        ActsAsTenant.with_tenant(@tenant) { HrisLeavingsConfirmation.void_pending!(counts:, reason: "below_brake") }
+
+        assert_match "found 1 person leaving", call[:last_leavings_confirmation][:message]
+      end
+
+      should "read a void reason from a later release as an unrecorded one" do
+        ActsAsTenant.with_tenant(@tenant) do
+          @confirmation.update_columns(outcome: "voided", settled_at: Time.zone.parse("2026-12-04 02:00"))
+        end
+        later = HrisLeavingsConfirmation.instance_method(:void_reason)
+        HrisLeavingsConfirmation.define_method(:void_reason) { "from_a_later_release" }
+        begin
+          assert_equal Operations::Integrations::HrisSyncIssues::VOIDED[nil], call[:last_leavings_confirmation][:message]
+        ensure
+          HrisLeavingsConfirmation.define_method(:void_reason, later)
+        end
+      end
+
       should "say the hold may still be waiting once an operator voided its confirmation" do
         ActsAsTenant.with_tenant(@tenant) do
           @confirmation.update_columns(outcome: "voided", void_reason: "operator", settled_at: Time.zone.parse("2026-12-04 02:00"))

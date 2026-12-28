@@ -499,21 +499,22 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal Date.current - 5, person.left_on
     end
 
-    should "let a leaving move back to the leaving before a return a marking withdrew, that day included, and no further, each marking in activity" do
+    should "let a leaving move back past the leaving before a return a marking withdrew, its membership end moving with it, each marking in activity" do
       start_ada_on(Date.current - 60)
       mark_left(:ada, on: Date.current - 10)
       mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 4)
       mark_left(:ada, on: Date.current - 5)
+      assert_equal (Date.current - 10).iso8601, membership_end(:ada), "the leaving that withdraws the return leaves the end where it was"
 
-      refusal = "They left on #{(Date.current - 10).iso8601} before the return this leaving replaced, the earliest leaving date"
-      assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 11) }
       mark_left(:ada, on: Date.current - 8)
 
       person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
       assert_nil person.returned_on
       assert_equal Date.current - 8, person.left_on
-      mark_left(:ada, on: Date.current - 10)
-      assert_equal Date.current - 10, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on, "the floor day itself is accepted"
+      assert_equal (Date.current - 8).iso8601, membership_end(:ada)
+      mark_left(:ada, on: Date.current - 11)
+      assert_equal Date.current - 11, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on
+      assert_equal (Date.current - 11).iso8601, membership_end(:ada)
       markings = status_events(:ada)
       assert_equal 5, markings.size
       in_tenant do
@@ -523,7 +524,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       end
     end
 
-    should "hold the leaving before a withdrawn return as the floor, over an earlier standing return" do
+    should "hold no floor at a withdrawn return's leaving that ended no membership, only the standing return's" do
       start_ada_on(Date.current - 60)
       mark_left(:ada, on: Date.current - 30)
       mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 20)
@@ -531,12 +532,12 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 4)
       mark_left(:ada, on: Date.current - 5)
 
-      refusal = "They left on #{(Date.current - 15).iso8601} before the return this leaving replaced, the earliest leaving date"
+      refusal = "They returned on #{(Date.current - 20).iso8601}, so the earliest leaving date is #{(Date.current - 21).iso8601}"
       assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 25) }
       mark_left(:ada, on: Date.current - 15)
 
       person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
-      assert_equal [ Date.current - 20, Date.current - 15 ], [ person.returned_on, person.left_on ], "the date the refusal named is accepted"
+      assert_equal [ Date.current - 20, Date.current - 15 ], [ person.returned_on, person.left_on ]
     end
 
     should "fall back to the leaving a corrected return followed, not the return it replaced, once a marking withdraws it" do
@@ -552,6 +553,242 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
 
       person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
       assert_equal [ nil, Date.current - 90, Date.current - 80 ], [ person.returned_on, person.withdrawn_from, person.left_on ]
+    end
+
+    should "bring back the return a marking withdrew once a later marking moves the leaving to on or after it" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 60)
+
+      person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
+      assert_equal [ Date.current - 60, Date.current - 90, nil, Date.current - 60 ],
+                   [ person.returned_on, person.return_followed, person.withdrawn_from, person.left_on ]
+      assert_equal [ [ Date.current - 90, Date.current - 60 ] ], person.times_away
+    end
+
+    should "bring back only the return the latest leaving withdrew, not one a return since has left withdrawn" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 40)
+      mark_left(:ada, on: Date.current - 41)
+      mark_left(:ada, on: Date.current - 30)
+
+      person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
+      assert_equal [ Date.current - 40, Date.current - 61, Date.current - 30 ], [ person.returned_on, person.return_followed, person.left_on ]
+      assert_equal [ [ Date.current - 61, Date.current - 40 ] ], person.times_away
+    end
+
+    should "keep a withdrawn return withdrawn while the leaving stays before it" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 70)
+
+      person = in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }
+      assert_equal [ nil, Date.current - 90, Date.current - 70 ], [ person.returned_on, person.withdrawn_from, person.left_on ]
+    end
+
+    should "move the ends of the leaving a withdrawn return followed with each correction, and keep the last when the return comes back" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      assert_equal (Date.current - 90).iso8601, membership_end(:ada)
+
+      mark_left(:ada, on: Date.current - 80)
+      assert_equal (Date.current - 80).iso8601, membership_end(:ada)
+      mark_left(:ada, on: Date.current - 95)
+      assert_equal (Date.current - 95).iso8601, membership_end(:ada), "with its ends back, the leaving binds no correction"
+
+      mark_left(:ada, on: Date.current - 50)
+      assert_equal (Date.current - 95).iso8601, membership_end(:ada)
+      assert_equal Date.current - 60, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.returned_on
+    end
+
+    should "leave an end a retirement capped under the return where the cap put it when the return comes back" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 95).iso8601) }
+      assert_equal (Date.current - 95).iso8601, membership_end(:ada)
+
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 50)
+
+      assert_equal Date.current - 60, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.returned_on
+      assert_equal (Date.current - 95).iso8601, membership_end(:ada)
+    end
+
+    should "keep the floor at the leaving a withdrawn return followed while a membership it ended changed after the return" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      in_tenant do
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                .set_membership(@org[:ada].id, ada_unit, provider: "espalia", effective_on: (Date.current - 60).iso8601, allocation: 1)
+      end
+      mark_left(:ada, on: Date.current - 61)
+
+      refusal = "They left on #{(Date.current - 90).iso8601} before the return this leaving replaced, the earliest leaving date"
+      assert_raises(RuntimeError, match: refusal) { mark_left(:ada, on: Date.current - 95) }
+      mark_left(:ada, on: Date.current - 90)
+    end
+
+    should "give a return that comes back the ends it cleared where they stood, not the leaving it followed" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 40)
+      mark_left(:ada, on: Date.current - 41)
+      mark_left(:ada, on: Date.current - 30)
+
+      assert_equal Date.current - 40, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.returned_on
+      assert_equal (Date.current - 90).iso8601, membership_end(:ada)
+    end
+
+    should "hold an end a retirement capped before the return at the cap when the return comes back" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 95).iso8601) }
+      assert_equal (Date.current - 95).iso8601, membership_end(:ada)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 50)
+
+      assert_equal Date.current - 60, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.returned_on
+      assert_equal (Date.current - 95).iso8601, membership_end(:ada)
+    end
+
+    should "keep an end a correction moved before a later retirement where the correction put it when the return comes back" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 95)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 92).iso8601) }
+      mark_left(:ada, on: Date.current - 50)
+
+      assert_equal Date.current - 60, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.returned_on
+      assert_equal (Date.current - 95).iso8601, membership_end(:ada)
+    end
+
+    should "take a correction toward a leaving that already stands before a withdrawn return's, after a retirement capped its end" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 95)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 97).iso8601) }
+      mark_left(:ada, on: Date.current - 96)
+
+      assert_equal Date.current - 96, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on
+    end
+
+    should "keep a capped end's way back to the correction a restored return now follows" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 95).iso8601) }
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 93)
+      mark_left(:ada, on: Date.current - 50)
+
+      assert_equal [ (Date.current - 95).iso8601, (Date.current - 93).iso8601 ], last_end_data.values_at(:effective_on, :uncapped_on).map(&:to_s)
+      assert last_end_data[:capped_by_id]
+    end
+
+    should "name the retirement that holds a restored end where it stands" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 91)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 92).iso8601) }
+      mark_left(:ada, on: Date.current - 50)
+
+      assert_equal [ (Date.current - 92).iso8601, (Date.current - 91).iso8601 ], last_end_data.values_at(:effective_on, :uncapped_on).map(&:to_s)
+      assert last_end_data[:capped_by_id]
+    end
+
+    should "give a restored end a retirement capped back the leaving its return follows, so a change back ends it there" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 80)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 92).iso8601) }
+      mark_left(:ada, on: Date.current - 50)
+
+      assert_equal [ (Date.current - 92).iso8601, (Date.current - 90).iso8601 ], last_end_data.values_at(:effective_on, :uncapped_on).map(&:to_s)
+      retirement_id = last_end_data[:capped_by_id]
+      in_tenant { OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).lift_membership_caps(@org[:ada].id, ada_unit, capped_by_id: retirement_id) }
+      assert_equal (Date.current - 90).iso8601, membership_end(:ada)
+    end
+
+    should "keep a capped end's way back to a correction once its return is withdrawn and brought back again" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 95).iso8601) }
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 93)
+      mark_left(:ada, on: Date.current - 50)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 50)
+
+      assert_equal [ (Date.current - 95).iso8601, (Date.current - 93).iso8601 ], last_end_data.values_at(:effective_on, :uncapped_on).map(&:to_s)
+      assert last_end_data[:capped_by_id]
+    end
+
+    should "keep taking a correction before a withdrawn return's leaving once one has stood there" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 95)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 97).iso8601) }
+      mark_left(:ada, on: Date.current - 85)
+      mark_left(:ada, on: Date.current - 96)
+
+      assert_equal Date.current - 96, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on
+    end
+
+    should "take the same correction again after a restored return's capped end is withdrawn once more" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 95).iso8601) }
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 98)
+      mark_left(:ada, on: Date.current - 50)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 98)
+
+      assert_equal Date.current - 98, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on
+      assert_equal (Date.current - 98).iso8601, membership_end(:ada)
+    end
+
+    should "take the same correction again after a change back lifts a restored return's capped end" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 95).iso8601) }
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 93)
+      mark_left(:ada, on: Date.current - 50)
+      retirement_id = last_end_data[:capped_by_id]
+      in_tenant { OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).lift_membership_caps(@org[:ada].id, ada_unit, capped_by_id: retirement_id) }
+      assert_equal (Date.current - 93).iso8601, membership_end(:ada)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 98)
+
+      assert_equal Date.current - 98, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on
     end
 
     should "name the day before a return as the earliest date, after a return days after its leaving" do
@@ -661,6 +898,28 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
     in_tenant do
       Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(row.id))
            .of_type([ OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned ]).to_a
+    end
+  end
+
+  def ada_unit
+    in_tenant do
+      Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@org[:ada].id))
+           .of_type(OrgGraph::Events::MembershipSet).first.data[:unit_id]
+    end
+  end
+
+  # The last day of the person's latest membership period, as the stream holds it.
+  def last_end_data
+    in_tenant do
+      Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@org[:ada].id))
+           .of_type([ OrgGraph::Events::MembershipEnded, OrgGraph::Events::MembershipEndMoved ]).to_a.last.data
+    end
+  end
+
+  def membership_end(person)
+    in_tenant do
+      Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@org[person].id))
+           .of_type([ OrgGraph::Events::MembershipEnded, OrgGraph::Events::MembershipEndMoved ]).to_a.last.data[:effective_on].to_s
     end
   end
 

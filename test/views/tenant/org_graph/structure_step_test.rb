@@ -44,7 +44,7 @@ class Views::Tenant::OrgGraph::StructureStepTest < ActiveSupport::TestCase
                                                                            conversion: { @org[:squad] => group }, effective_on: "2026-11-01")
       admin
     end
-    withdrawn = OrgGraph::StructureAggregate::WithdrawnRules.new(rules: nil, changeable_kind_ids: [], fitting_kind_ids: [])
+    withdrawn = OrgGraph::StructureAggregate::HeldRules.new(rules: nil, changeable_kind_ids: [], fitting_kind_ids: [])
 
     page = render_step(Views::Tenant::OrgGraph::StructureMoveStep, :platform, tenant_user: admin, to_top: false,
                                                                               parent: -> { OrgUnit.find(@org[:checkout]) },
