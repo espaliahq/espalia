@@ -654,7 +654,9 @@ class PrGuardsTest < ActiveSupport::TestCase
         "Spike\nStill to do - not merged: the cleanup PR", "Spike\nLeft to do\n> Not merged upstream yet",
         "Spike\nStill to do\n<!-- codesmith:footer -->\nx\n<!-- /codesmith:footer -->\nnot merged: X",
         "Spike\n```yaml\njobs:\n  do-not-merge:\n```", "Spike\n```\nwe do\nnot merge here\n```",
-        "Spike\nThe `do_not_merge` helper now takes an author" ].each do |text|
+        "Spike\nThe `do_not_merge` helper now takes an author", "Spike\nLeft to do\nNot merged: the old migration",
+        "Spike\n`do_not_merge(text, author:)` now takes the author",
+        "Spike\nBuilds on [the branch](https://github.com/example/repo/tree/claude/do-not-merge-spellings)" ].each do |text|
         log, status = do_not_merge(text)
         assert status.success?, "#{text}: #{log}"
       end

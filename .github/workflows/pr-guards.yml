@@ -129,7 +129,7 @@ jobs:
           # Lines of one paragraph are joined, quote markers dropped, so the phrase wrapped across a line
           # break is caught; the title, a blank line, a list item, a heading and a rule each start afresh,
           # so words from two of them never join. Code in a fenced block is left out, as code asks nothing.
-          # This check's own name, in backticks, is how a PR names the check, not a request to hold it.
+          # This check's own name, in backticks or a path, is how a PR names the check, not a request to hold it.
           awk '
             {
               line = $0
@@ -152,8 +152,8 @@ jobs:
             }
             END { print "" }
           ' "$RUNNER_TEMP/written" > "$RUNNER_TEMP/joined"
-          sed -i 's/`do[-_]not[-_]merge`//g' "$RUNNER_TEMP/joined"
-          if grep -qiE '(^|[^[:alnum:]])do([-_]|[[:space:]]+)not([-_]|[[:space:]]+)merge' "$RUNNER_TEMP/joined"; then
+          sed -i 's/`[^`]*do[-_]not[-_]merge[^`]*`//g' "$RUNNER_TEMP/joined"
+          if grep -qiE '(^|[^[:alnum:]/])do([-_]|[[:space:]]+)not([-_]|[[:space:]]+)merge([^[:alnum:]]|$)' "$RUNNER_TEMP/joined"; then
             echo "::error::PR #$number's title or description says DO NOT MERGE. Take it out when the PR is ready. To name this check, write it in backticks: \`do-not-merge\`."
             exit 1
           fi
