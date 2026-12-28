@@ -77,6 +77,14 @@ A first sync waits, writing nothing, while a sweep or an erasure holds off this 
 
 A first sync that stops after the cut-over commits leaves the tenant cut over and fed but never synced. That needs nothing from you: the next sync runs as any fed tenant's does.
 
+## When the first HRIS sync fails
+
+A first sync that ends on any other error, such as HiBob refusing the API key or failing after its retries, notes it on the HRIS config while the tenant's first sync is still to come. The job's own line names the error: `[HrisSyncJob] Auth failed for tenant <id>` for a refused key, and otherwise the job's failure and the error report. The HRIS page tells the tenant's admins the first sync failed and to press Sync now. It shows no error text.
+
+1. Find the job's failure or log line for the tenant, and read the error report for its class.
+2. For a refused key, ask the tenant's admin to check the HiBob service user and save it again. For a HiBob outage, wait for it to pass. Otherwise, fix the cause the error names.
+3. Press Sync now on the HRIS page, or wait for the next scheduled sync. A sync that finishes clears the note.
+
 ## There is no way back
 
 A cut-over is for good. The HRIS sync has no direct write to the three columns to hand them back to, and the streams keep everything. To correct a person's title, manager or status, record the change in their stream.
