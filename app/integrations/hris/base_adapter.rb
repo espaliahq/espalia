@@ -427,17 +427,29 @@ class Hris::BaseAdapter
     end
   end
 
+  # A run that falls short names whom it couldn't mark as left beside the
+  # hold it leaves standing, once that hold carries its mark.
+  #
   # @return [Boolean] false when the confirmation was settled meanwhile, or the run is stale
   def settle_confirmed_leavings(confirmation, counts, written)
     settled = false
     while_syncing_as_began do
-      settled = if written == counts
-        confirmation.apply!(correlation_id: sync_correlation_id, counts:)
-      else
-        confirmation.fall_short!(correlation_id: sync_correlation_id, counts: written)
-      end
+      next settled = confirmation.apply!(correlation_id: sync_correlation_id, counts:) if written == counts
+
+      settled = confirmation.fall_short!(correlation_id: sync_correlation_id, counts: written)
+      record_confirmed_leavings_unwritten(confirmation) if settled
     end
     settled
+  end
+
+  # Only while the hold still reads as this shortfall left it: a sync that
+  # records it again since speaks for it instead.
+  def record_confirmed_leavings_unwritten(confirmation)
+    held = HrisSyncIssue.where(kind: "leavings_held").order(:id).to_a
+    return unless held.one? && held.first.shortfall_of == confirmation.id
+
+    unwritten = @confirmed_leavings.last.values.flatten.uniq.reject { leavings_written.include?(it) || left_in_org_graph?(it) }
+    HrisSyncIssue.record_leavings_unwritten(provider: provider_name, person_ids: unwritten, as_seen: held.map { [ it.id, it.updated_at ] })
   end
 
   def written_leavings(counts, people, written = leavings_written)
