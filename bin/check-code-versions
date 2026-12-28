@@ -4,8 +4,8 @@
 # For every projection whose CODE_VERSION line one of COMMITs changes, the value at HEAD must
 # be above the value at BASE. COMMITs are the PR's own; comparing values, not diffs, catches
 # two PRs that both take 4 to 5, where the second one's merge leaves the line untouched. A file
-# identical to BASE at HEAD is skipped when the PR only created it, or when every change its
-# commits made to a value it found is undone by another of them, as a bump and its revert are.
+# identical to BASE at HEAD is skipped when the PR created it and moved no projection, or when
+# every change its commits made to a value it found is undone by another, as a bump and its revert are.
 # Not covered: a PR that created a file now on BASE and changes that projection's output from
 # other files.
 set -euo pipefail
@@ -16,40 +16,59 @@ shift 2
 
 version_at() { git show "$1:$2" | sed -n 's/^[[:space:]]*CODE_VERSION = \([0-9][0-9]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p' | head -n 1; }
 
-value_in() { if git cat-file -e "$1:$2" 2> /dev/null; then version_at "$1" "$2"; fi; }
+# Every CODE_VERSION value in the file, joined; "?" when a line won't parse, empty when it has none.
+values_in() {
+  local all parsed
+  git cat-file -e "$1:$2" 2> /dev/null || return 0
+  all=$(git show "$1:$2" | grep -c '^[[:space:]]*CODE_VERSION = ' || true)
+  parsed=$(git show "$1:$2" | sed -n 's/^[[:space:]]*CODE_VERSION = \([0-9][0-9]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p')
+  if [ "$all" -ne "$(grep -c . <<< "$parsed" || true)" ]; then echo "?"; else tr '\n' ',' <<< "$parsed"; fi
+}
+
+commits=()
+for commit in "$@"; do
+  git rev-parse --quiet --verify "$commit^{commit}" > /dev/null || { echo "::error::Could not read commit $commit."; exit 1; }
+  [ "$(git rev-list --parents -n 1 "$commit" | wc -w)" -eq 2 ] && commits+=("$commit")
+done
+
+# A PR that deletes or renames away any file with a CODE_VERSION may have moved it, so nothing
+# it adds counts as new.
+moved=""
+for commit in ${commits[@]+"${commits[@]}"}; do
+  while IFS= read -r gone; do
+    if [ -n "$gone" ] && git show "$commit^:$gone" | grep -q '^[[:space:]]*CODE_VERSION = '; then moved=yes; fi
+  done <<< "$(git diff --name-only --no-renames --diff-filter=D "$commit^" "$commit")"
+done
 
 files=()
 moves=()
-for commit in "$@"; do
-  git rev-parse --quiet --verify "$commit^{commit}" > /dev/null || { echo "::error::Could not read commit $commit."; exit 1; }
-  parents=$(git rev-list --parents -n 1 "$commit")
-  [ "$(wc -w <<< "$parents")" -eq 2 ] || continue
-  changed=$(git diff --name-only -G '^[[:space:]]*CODE_VERSION = ' "$commit^" "$commit" -- app/contexts)
-  # A commit that also deletes a file with a CODE_VERSION may have moved it, so what it adds isn't new.
-  moved_from=""
-  while IFS= read -r gone; do
-    [ -n "$gone" ] && [ -n "$(version_at "$commit^" "$gone")" ] && moved_from=yes && break
-  done <<< "$(git diff --name-only --no-renames --diff-filter=D "$commit^" "$commit")"
+created=()
+for commit in ${commits[@]+"${commits[@]}"}; do
+  changed=$(git diff --name-only --no-renames -G '^[[:space:]]*CODE_VERSION = ' "$commit^" "$commit" -- app/contexts)
   while IFS= read -r file; do
-    # A commit that moves the line or adds a comment to it, keeping its value, changes nothing.
     [ -n "$file" ] || continue
-    before=$(value_in "$commit^" "$file")
-    after=$(value_in "$commit" "$file")
-    if [ -z "$before" ] || [ -z "$after" ] || [ "$before" != "$after" ]; then files+=("$file"); fi
-    if git cat-file -e "$commit^:$file" 2> /dev/null && { [ -z "$before" ] || [ -z "$after" ] || [ "$before" != "$after" ]; }; then
-      moves+=("$file ${before:-?}>${after:-?}")
-    elif [ -n "$moved_from" ]; then
+    before=$(values_in "$commit^" "$file")
+    after=$(values_in "$commit" "$file")
+    # A commit that moves the line or adds a comment to it, keeping its value, changes nothing.
+    [ "$before" != "$after" ] || [ "$before" = "?" ] || continue
+    files+=("$file")
+    if git cat-file -e "$commit^:$file" 2> /dev/null; then
+      moves+=("$file ${before:--}>${after:--}")
+    elif [ -n "$moved" ]; then
       moves+=("$file ?>?")
+    else
+      created+=("$file")
     fi
   done <<< "$changed"
 done
 
 [ "${#files[@]}" -gt 0 ] || exit 0
 
-# True when each change the PR's commits made to a value in an existing file is matched by one
-# that undoes it, so their order, and any branch the PR merged, don't matter.
+# True when the PR created the file, or when each change its commits made to a value it found is
+# matched by one that undoes it, so their order, and any branch the PR merged, don't matter.
 changes_cancel_out() {
   local entry move forward="" backward=""
+  for entry in ${created[@]+"${created[@]}"}; do [ "$entry" != "$1" ] || return 0; done
   for entry in ${moves[@]+"${moves[@]}"}; do
     [ "${entry% *}" = "$1" ] || continue
     move=${entry##* }

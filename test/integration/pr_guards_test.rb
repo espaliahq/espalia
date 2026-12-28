@@ -108,6 +108,49 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_not_includes log, "same as on the branch it merges into"
     end
 
+    should "fail a duplicate bump in a projection the PR moved away in an earlier commit" do
+      git("mv", PROJECTION, "app/contexts/x/projections/kept.rb")
+      git("commit", "-qm", "move it aside")
+      aside = git("rev-parse", "HEAD")
+      back = commit("write it again, bumped", PROJECTION => 5)
+
+      log, status = check(back, back, back, aside)
+      assert_not status.success?, log
+      assert_not_includes log, "same as on the branch it merges into"
+    end
+
+    should "fail a duplicate bump in a projection moved in from one whose CODE_VERSION won't parse" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 1_0\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "an old home")
+      git("rm", "-q", "lib/thing.rb")
+      moved = commit("move it and bump", "app/contexts/x/projections/moved.rb" => 5)
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+    end
+
+    should "fail a duplicate bump to a second CODE_VERSION in a file" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4\nend\nclass Other\n  CODE_VERSION = 7\nend\n")
+      git("commit", "-qam", "a second class")
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4\nend\nclass Other\n  CODE_VERSION = 8\nend\n")
+      git("commit", "-qam", "bump the second")
+      bump = git("rev-parse", "HEAD")
+
+      log, status = check(bump, bump, bump)
+      assert_not status.success?, log
+    end
+
+    should "pass a projection the PR created and bumped, now identical on the branch it merges into" do
+      added = commit("add a projection", "app/contexts/x/projections/new.rb" => 3)
+      bumped = commit("bump it", "app/contexts/x/projections/new.rb" => 4)
+
+      log, status = check(bumped, bumped, bumped, added)
+      assert status.success?, log
+      assert_includes log, "same as on the branch it merges into"
+    end
+
     should "fail a duplicate bump hidden among changes a merged branch undid" do
       bump = commit("bump", PROJECTION => 5)
       git("checkout", "-q", "-b", "other", @root)
