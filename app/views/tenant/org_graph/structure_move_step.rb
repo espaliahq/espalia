@@ -19,6 +19,8 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
   #   and the types it accepts on those days
   # @param refused [String, nil] why the aggregate refuses a move into that
   #   structure from this date; the step then asks only for another date
+  # @param starts_withdrawn [Boolean] whether that structure stood withdrawn on
+  #   the move's first day, declared only on later ones
   # @param withdrawn_into [String, nil] the structure the withdrawn days answer
   #   to; nil for the organisation's
   # @param withdrawn [OrgGraph::StructureAggregate::HeldRules, nil] its
@@ -26,8 +28,10 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
   #   across no withdrawal
   # @param withdrawn_editable [Boolean] whether the viewer may change that
   #   structure, which the move also does
-  def initialize(parent:, to_top:, declared_into: nil, declared: nil, refused: nil, withdrawn_into: nil, withdrawn: nil, withdrawn_editable: true, **)
+  def initialize(parent:, to_top:, declared_into: nil, declared: nil, refused: nil, starts_withdrawn: false, withdrawn_into: nil,
+                 withdrawn: nil, withdrawn_editable: true, **)
     super(**)
+    @starts_withdrawn = starts_withdrawn
     @parent = parent
     @to_top = to_top
     @declared_into = declared_into
@@ -68,7 +72,11 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
     taken = moved.one? ? "it" : "it and the #{moved.size - 1} #{'unit'.pluralize(moved.size - 1)} beneath it"
     changes = moved.one? ? "it changes" : "each changes"
     p(class: "text-sm text-default") do
-      if @declared || @refused
+      if (@declared || @refused) && @starts_withdrawn
+        "Moving #{@unit.name} under #{@parent.name} from #{@effective_on} takes #{taken} out of #{structure_name(from_id)} " \
+          "into #{structure_name(into_id)} on the days that structure stood declared. It stood withdrawn on #{@effective_on} " \
+          "and stands withdrawn today, so #{changes} type on those days."
+      elsif @declared || @refused
         "Moving #{@unit.name} under #{@parent.name} from #{@effective_on} takes #{taken} out of #{structure_name(from_id)} " \
           "into #{structure_name(into_id)}, which stood declared then and stands withdrawn today, so #{changes} type."
       elsif @parent

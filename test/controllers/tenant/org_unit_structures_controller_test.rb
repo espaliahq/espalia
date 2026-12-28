@@ -484,6 +484,33 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     assert_equal group, stood.units.find { it.id == @org[:platform] }.level_id
   end
 
+  should "say a move dated on a withdrawn day joins the structure only on its declared days (#988)" do
+    group = SecureRandom.uuid_v7
+    levels = [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ]
+    ActsAsTenant.with_tenant(@tenant) do
+      handler = OrgGraph::StructureCommandHandler.new(actor: pundit_context)
+      handler.declare_structure(@org[:checkout], levels:, conversion: { @org[:squad] => group }, effective_on: Date.current - 20)
+      handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 15)
+      handler.declare_structure(@org[:checkout], levels:, conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
+      handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 5)
+    end
+    on = (Date.current - 12).iso8601
+
+    get new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on:)
+
+    assert_includes drawer.text, "Moving Platform under Checkout from #{on} takes it out of the organisation's structure " \
+                                 "into Checkout's structure on the days that structure stood declared. It stood withdrawn on " \
+                                 "#{on} and stands withdrawn today, so it changes type on those days."
+    assert_not_includes drawer.text, "stood declared then"
+
+    post tenant_org_unit_structure_move_path(@org[:platform]),
+         params: { parent_id: @org[:checkout], effective_on: on, conversion: { @org[:team] => group },
+                   withdrawn_conversion: { @org[:team] => @org[:squad] } }
+
+    assert_equal "Moved Platform under Checkout from #{on}, into Checkout's structure on the days it stood declared.", flash[:notice]
+    assert_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+  end
+
   should "ask for the withdrawn days' types of a move dated into a structure since withdrawn, naming it (#988)" do
     group = withdrawn_since
     on = (Date.current - 8).iso8601
