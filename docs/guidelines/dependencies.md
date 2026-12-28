@@ -1,7 +1,7 @@
 # Dependencies and Dependabot
 
 > Read this when: reviewing a Dependabot PR, changing the `Gemfile` or `Gemfile.lock`,
-> or editing `.github/dependabot.yml`. The workflow that merges Dependabot's PRs
+> or editing `.github/dependabot.yml`. The workflow that approves Dependabot's PRs
 > is in [.github/AGENTS.md](../../.github/AGENTS.md).
 
 - **CodeRabbit does not auto-review a PR opened by a bot, so every Dependabot PR is unreviewed.** It posts "Review skipped — Bot user detected" and nothing else. Same trap as the base-branch and rate-limit skips in [issue-delivery.md](issue-delivery.md#reading-a-prs-review-what-coderabbit-can-hide), and the same tell: a green CodeRabbit row plus no comments. That matters most exactly where it bites, because a Dependabot PR's diff is a lockfile — the one diff nobody reads closely and the one that can change gems the title never mentions (see the json/rubocop entry below). Treat a dependency PR as having had **no** automated review unless you comment `@coderabbitai review` to trigger one; on a lockfile-only change, reading the diff yourself is usually the better spend.
