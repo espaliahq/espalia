@@ -77,6 +77,32 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
     assert_empty events_of(OrgGraph::Events::UpcomingLeavingDateDropped)
   end
 
+  should "keep the upcoming date when a pending report for the leaver sends no date" do
+    sync("2026-03-05", left_on: "2026-03-31")
+    sync("2026-03-06", "pending", started_on: "2026-04-15")
+
+    assert person.left?
+    assert_equal Date.new(2026, 3, 31), person.upcoming_leaving[:left_on]
+  end
+
+  should "record a different later date from a pending report for the leaver in place of the first" do
+    sync("2026-03-05", left_on: "2026-03-31")
+    sync("2026-03-06", "pending", started_on: "2026-04-15", left_on: "2026-04-10")
+
+    assert person.left?
+    assert_equal({ left_on: Date.new(2026, 4, 10), provider: "espalia", upcoming_since: Date.new(2026, 3, 6) }, person.upcoming_leaving)
+  end
+
+  should "drop the upcoming date when a pending report for the leaver sends a date it rules out" do
+    sync("2026-03-05", left_on: "2026-03-31")
+    sync("2026-03-06", "pending", started_on: "2026-04-15", left_on: "2025-01-01")
+
+    assert person.left?
+    assert_nil person.upcoming_leaving
+    assert_equal Date.new(2026, 2, 28), person.left_on
+    assert_equal [ "superseded" ], events_of(OrgGraph::Events::UpcomingLeavingDateDropped).map { it.data[:reason] }
+  end
+
   should "clear the upcoming date when they come back" do
     sync("2026-03-05", left_on: "2026-03-31")
     sync("2026-03-07", "employed")

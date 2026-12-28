@@ -639,11 +639,11 @@ class OrgGraph::PersonAggregate
     today = normalize_date(effective_on, :effective_on)
     left_on = normalize_date(left_on, :left_on)
 
-    if employment_status == @employment_status
-      settle_leaving_date(left_on, provider:, today:) if left? && left_on
-      drop_upcoming_leaving(today, "superseded") if left? && left_on_refused
-      return
+    if left? && employment_status.in?([ "left", "pending" ])
+      settle_leaving_date(left_on, provider:, today:) if left_on
+      drop_upcoming_leaving(today, "superseded") if left_on_refused
     end
+    return if employment_status == @employment_status
 
     case employment_status
     when "pending" then nil
