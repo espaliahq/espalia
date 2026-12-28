@@ -234,15 +234,17 @@ class Hris::LevelMirror
   def create(level_plan, unit_id, ref, name, parent)
     split = parent == :split
     parent = nil if split
+    created = nil
     return unless written do
       structure.create_unit(unit_id, name, level_id: level_plan.level.id, parent_id: parent, provider: @provider,
                             external_ref: ref, effective_on: @today)
+      created = OrgUnit.find(unit_id)
     end
 
     @result[:split_units] << { unit_id:, name: } if split
     @parent_ids[unit_id] = parent
     counted
-    OrgUnit.find(unit_id)
+    created
   end
 
   def rename(unit, name)
@@ -392,8 +394,9 @@ class Hris::LevelMirror
   def counted = @result[:org_graph_events] += 1
 
   # One unit's own writes, or the people one unit gains or loses, are
-  # learned at one time. Each write keeps a savepoint of its own, so one that
-  # fails is rescued and the rest of its unit's writes still stand.
+  # learned at one time. Each statement in a group runs in a savepoint of its
+  # own, so one that fails is rescued and the rest of its unit's writes still
+  # stand.
   #
   # Locks go tenant, structure, people, as every other sync write takes
   # them: the account check takes the tenant first, so a save of another
@@ -412,5 +415,5 @@ class Hris::LevelMirror
 
   # A proposal or issue the mirror keeps, which a sync whose account changed
   # writes no more of either.
-  def writing_row(&write) = @writing.call(skipped_as: :mirror_rows, &write)
+  def writing_row(&write) = @writing.call(skipped_as: :mirror_rows) { ActiveRecord::Base.transaction(requires_new: true, &write) }
 end

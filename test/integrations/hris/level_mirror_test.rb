@@ -561,14 +561,12 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
 
   should "write the rest of a unit's people when one of them fails" do
     refused = @staff[0].id
-    hook = Module.new do
-      define_method(:set_membership) do |person_id, *args, **kwargs|
-        raise ArgumentError, "refused" if person_id == refused
+    original = OrgGraph::CommandHandler.instance_method(:set_membership)
+    OrgGraph::CommandHandler.define_method(:set_membership) do |person_id, *args, **kwargs|
+      raise ArgumentError, "refused" if person_id == refused
 
-        super(person_id, *args, **kwargs)
-      end
+      original.bind_call(self, person_id, *args, **kwargs)
     end
-    OrgGraph::CommandHandler.prepend(hook)
 
     result = mirror(@staff.to_h { [ it, { division: "d1", team: "t1" } ] })
 
@@ -576,7 +574,7 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
     assert_equal [ unit("work.department/t1").id ] * 2, @staff.drop(1).map { team_membership(it).unit_id }
     assert_equal [ refused ] * 2, result[:errors].pluck(:person_id)
   ensure
-    hook&.send(:define_method, :set_membership) { |*args, **kwargs| super(*args, **kwargs) }
+    OrgGraph::CommandHandler.define_method(:set_membership, original) if original
   end
 
   private
