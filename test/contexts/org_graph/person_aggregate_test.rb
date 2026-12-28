@@ -485,6 +485,16 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
         end
       end
 
+      should "leave the return its own floor when History dates the spell from a later start" do
+        @aggregate.return_to_work(provider: "hibob", effective_on: "2026-06-01")
+        @aggregate.change_start_date("2026-07-01", **TODAY)
+        @aggregate.leave(provider: "hibob", effective_on: "2026-08-31")
+        @aggregate.change_start_date("2026-10-01", **TODAY)
+        @aggregate.leave(provider: "hibob", effective_on: "2026-05-31")
+
+        assert_equal Date.new(2026, 5, 31), @aggregate.left_on
+      end
+
       should "leave the return its own floor when the closed spell began at a return" do
         @aggregate.return_to_work(provider: "hibob", effective_on: "2026-06-01")
         @aggregate.leave(provider: "hibob", effective_on: "2026-08-31")
