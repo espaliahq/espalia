@@ -340,9 +340,17 @@ module RuboCop
         def unnamed_safe?(call)
           name = call.method_name
           block = call.block_node
-          breaks_out = block&.body&.each_node(:break)&.any? { it.children.any? }
-          scalar = (name == :count || name.end_with?("?")) && !breaks_out
+          scalar = (name == :count || name.end_with?("?")) && !breaks_with_value?(block&.body)
           !call.arguments? && (!block || scalar) && (UNNAMED_SAFE_READS.include?(name) || name.end_with?("?"))
+        end
+
+        # A `break` inside a nested block or loop leaves that, not this block.
+        def breaks_with_value?(node)
+          return false unless node.is_a?(RuboCop::AST::Node)
+          return node.children.any? if node.break_type?
+          return false if BLOCKS.include?(node.type) || %i[while until for while_post until_post].include?(node.type)
+
+          node.children.any? { breaks_with_value?(it) }
         end
 
         def passes_on?(call)

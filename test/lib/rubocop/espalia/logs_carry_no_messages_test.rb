@@ -1338,7 +1338,9 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
 
     should "let a count or a predicate given a block through once a merge's keys cannot be named" do
       source = %(def run(ctx, key, e)\n  ctx.update(key => e.message)\n  Rails.logger.info(READ)\nend\n)
-      [ "ctx.count { |_k, v| v }", "ctx.any? { |_k, v| v }", "ctx.none? { |_k, v| v }", "ctx.all? { |_k, v| v }" ].each do |read|
+      [ "ctx.count { |_k, v| v }", "ctx.any? { |_k, v| v }", "ctx.none? { |_k, v| v }", "ctx.all? { |_k, v| v }",
+        "ctx.any? { |_k, v| v.each { |x| break x } }", "ctx.any? { |_k, v| loop { break v } }",
+        "ctx.any? { |_k, v| while v do break v end }" ].each do |read|
         assert_empty offenses_for(source.sub("READ", read)), read
       end
       [ "ctx.select { |_k, v| v }", "ctx.find { |_k, v| v }", "ctx.map { |_k, v| v }",
