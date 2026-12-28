@@ -126,6 +126,6 @@ jobs:
           # Folding lines catches the phrase wrapped across a line break; this check's own name, in
           # backticks, is how a PR names the check, not a request to hold it.
           if tr '\n' ' ' < "$RUNNER_TEMP/written" | sed 's/`do-not-merge`//g' | grep -qiE 'do[-_[:space:]]*not[-_[:space:]]*merge'; then
-            echo "::error::PR #$number's title or description says DO NOT MERGE. Take it out when the PR is ready."
+            echo "::error::PR #$number's title or description says DO NOT MERGE. Take it out when the PR is ready. To name this check, write it in backticks: \`do-not-merge\`."
             exit 1
           fi
