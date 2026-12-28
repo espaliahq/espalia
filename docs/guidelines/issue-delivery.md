@@ -211,20 +211,20 @@ Two of them close review threads, and they are not the same thing.
   `contract-change`, are not run against main there. A PR that conflicts with
   main takes main in with `bin/merge-main` first, and that merge needs the
   `/code-review` pass and the precommit again at the new head, and the
-  CodeRabbit review wherever a condition asks for it. A PR that changes
-  anything `mcp-cli-test` reaches (read
-  `test/integration/mcp_claude_cli_test.rb` for what that is) or the consumer
-  pact takes in main as it stands just before it is queued, and is queued on
-  its own, once any queued PR that changes the same surface has landed. If
-  that merge changes the pact file, the peer's harness runs again on the
-  merged pact, linked on the PR, before the PR is queued. A PR the queue
-  removes takes main in with `bin/merge-main` once every PR queued ahead of it
-  has merged or left the queue, fixes what failed, and needs the passes again
-  at the new head. CI approves trusted Dependabot PRs, and a maintainer adds
-  them to the queue (see [.github/AGENTS.md](../../.github/AGENTS.md)). An
-  approval is welcome and is not a condition. A "changes requested" verdict
-  that stays after its threads are closed goes through the `approve` rule
-  below.
+  CodeRabbit review wherever a condition asks for it. A PR that changes the
+  MCP tool surface (anything under `app/operations/`, `app/services/mcp/`,
+  `app/models/mcp/`, `app/controllers/mcp/` or `app/controllers/oauth/`, or
+  `config/initializers/doorkeeper.rb`) or the consumer pact is queued on its
+  own: only once the queue is empty, after taking in main as it then stands,
+  and nothing else is queued until it lands. For a pact PR, the peer's harness
+  has passed on the pact file at the head being queued, linked on the PR,
+  whichever commit last changed that file. A PR the queue removes takes main
+  in with `bin/merge-main` once every PR queued ahead of it has merged or left
+  the queue, fixes what failed, and needs the passes again at the new head. CI
+  approves trusted Dependabot PRs, and a maintainer adds them to the queue
+  (see [.github/AGENTS.md](../../.github/AGENTS.md)). An approval is welcome
+  and is not a condition. A "changes requested" verdict that stays after its
+  threads are closed goes through the `approve` rule below.
 - **`@coderabbitai approve` is for two cases only, posted once per go, and
   only on the go this rule names.** Resolving threads, by hand
   or with `@coderabbitai resolve`, closes them but can leave a "changes
