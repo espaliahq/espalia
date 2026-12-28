@@ -344,7 +344,10 @@ class Hris::BaseAdapter
       events
     end
     # Only once the leaving commits, so one rolled back is never counted.
-    leavings_written << person_id if left
+    if left
+      leavings_written << person_id
+      HrisSyncIssue.clear_leaving_unwritten(person_id)
+    end
     written
   end
 

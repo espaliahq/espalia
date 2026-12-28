@@ -618,6 +618,22 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
     end
 
+    should "stop naming someone an earlier sync couldn't mark as left once this one does, before it settles" do
+      left_out = people("syn-4").sole
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ left_out.id ], as_seen: HrisSyncIssue.leavings_held_seen)
+      end
+      assert_equal [ left_out.id ], unwritten_ids
+
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.stub(:left_in_this_run?, true) { @adapter.send(:write_confirmed_leaving, left_out.id) { 1 } }
+      end
+
+      assert_empty unwritten_ids
+      assert_equal "pending", @confirmation.reload.outcome
+    end
+
     should "apply although the hold row carries more than the four counts" do
       assert_operator held_issue.counts.keys.size, :>, HrisSyncIssue::HELD_COUNTS.size
       @confirmation.update_columns(counts: held_issue.counts)
