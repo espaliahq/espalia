@@ -634,6 +634,22 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       assert_equal "pending", @confirmation.reload.outcome
     end
 
+    should "keep naming who it still couldn't mark as left when it falls short" do
+      written, refused = people("syn-4", "syn-5")
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ written.id, refused.id ], as_seen: HrisSyncIssue.leavings_held_seen)
+      end
+
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.stub(:left_in_this_run?, true) { @adapter.send(:write_confirmed_leaving, written.id) { 1 } }
+        @adapter.send(:apply_confirmed_leavings, @result)
+      end
+
+      assert_equal "attempted", @confirmation.reload.outcome
+      assert_equal [ refused.id ], unwritten_ids
+    end
+
     should "apply although the hold row carries more than the four counts" do
       assert_operator held_issue.counts.keys.size, :>, HrisSyncIssue::HELD_COUNTS.size
       @confirmation.update_columns(counts: held_issue.counts)

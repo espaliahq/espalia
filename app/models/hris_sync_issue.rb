@@ -443,15 +443,10 @@ class HrisSyncIssue < ApplicationRecord
 
   # Marks a leavings_held issue as the one a confirmation fell short on.
   # Recording the issue again replaces its counts, which clears the mark.
-  # The leaving_unwritten rows go: they named who an earlier run couldn't
-  # write, and the confirmed run may have written them since.
   #
   # @param confirmation_id [String]
   # @return [void]
-  def stand_shortfall!(confirmation_id)
-    update!(counts: counts.merge("shortfall_of" => confirmation_id))
-    self.class.where(tenant_id:, kind: "leaving_unwritten").delete_all
-  end
+  def stand_shortfall!(confirmation_id) = update!(counts: counts.merge("shortfall_of" => confirmation_id))
 
   # Whether an admin could let a leavings_held issue through. A response
   # that held nobody can't be, nor a hold recorded with no people digest,

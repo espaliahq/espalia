@@ -102,12 +102,12 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_not HrisSyncIssue.exists?(kind: "leaving_unwritten")
     end
 
-    should "clear once a confirmed sync falls short on the hold, as it may have written them since" do
+    should "stay when a confirmed sync falls short on the hold, as it still hasn't written them" do
       unwritten(@person.id)
 
       HrisSyncIssue.leavings_held.stand_shortfall!(SecureRandom.uuid)
 
-      assert_not HrisSyncIssue.exists?(kind: "leaving_unwritten")
+      assert_equal [ @person.id ], HrisSyncIssue.where(kind: "leaving_unwritten").pluck(:person_id)
     end
 
     should "clear with the hold, when the hold is recorded again, and when the person is forgotten" do
