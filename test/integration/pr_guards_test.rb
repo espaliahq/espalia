@@ -198,6 +198,12 @@ class PrGuardsTest < ActiveSupport::TestCase
       end
     end
 
+    should "pass a PR that names the check in backticks, and fail one that writes it bare" do
+      log, status = do_not_merge("ci: say what `do-not-merge` reads\nThe `do-not-merge` check now reads the title alone.")
+      assert status.success?, log
+      assert_not do_not_merge("ci: say what do-not-merge reads").last.success?
+    end
+
     should "fail the phrase in its common spellings, and wrapped across a line" do
       [ "DO-NOT-MERGE: spike", "Spike\ndo_not_merge", "Spike\nDo  not   merge yet", "Spike\nPlease do\nnot merge" ].each do |text|
         assert_not do_not_merge(text).last.success?, text
