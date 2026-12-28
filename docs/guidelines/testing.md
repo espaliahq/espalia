@@ -712,6 +712,14 @@ rollback undoes the schema change too.
 )
 ```
 
+## Compare Text in Ruby Order, Not SQL Order
+
+**CI's Postgres sorts text by a locale collation, so a test compares a sorted
+Ruby array, not SQL order on text.** The collation skips punctuation, so
+`leaving_unwritten` sorts after `leavings_held` in CI and before it in a
+database that sorts by byte. Assert `pluck(:kind).sort`, not
+`order(:kind).pluck(:kind)`.
+
 ## Read Database State Twice Outside the Query Cache
 
 **A test that reads database state twice with the same SQL can get the first

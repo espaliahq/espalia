@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_27_200618) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_28_064708) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -739,6 +739,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_200618) do
     t.index ["tenant_id", "kind", "unit_id"], name: "index_hris_sync_issues_on_tenant_id_and_kind_and_unit_id", unique: true
     t.index ["tenant_id", "kind", "user_id"], name: "index_hris_sync_issues_on_tenant_id_and_kind_and_user_id", unique: true, where: "(user_id IS NOT NULL)"
     t.index ["tenant_id", "person_id"], name: "index_hris_sync_issues_one_leaving_date_held_per_person", unique: true, where: "((kind)::text = 'leaving_date_held'::text)"
+    t.index ["tenant_id", "person_id"], name: "index_hris_sync_issues_one_leaving_unwritten_per_person", unique: true, where: "((kind)::text = 'leaving_unwritten'::text)"
     t.index ["tenant_id", "setting"], name: "index_hris_sync_issues_one_refused_field_per_setting", unique: true, where: "((kind)::text = 'refused_field'::text)"
     t.index ["tenant_id"], name: "index_hris_sync_issues_on_tenant_id"
     t.index ["tenant_id"], name: "index_hris_sync_issues_one_leavings_held_per_tenant", unique: true, where: "((kind)::text = 'leavings_held'::text)"
