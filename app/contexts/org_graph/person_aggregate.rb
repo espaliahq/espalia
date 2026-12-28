@@ -1293,12 +1293,12 @@ class OrgGraph::PersonAggregate
     [ start_floor, spell_start_refusal(others.map(&:first).max) ]
   end
 
-  def spell_start_refusal(withdraw_from)
+  # A standing return's own floor is the day before it or later, so only that day can withdraw it.
+  def spell_start_refusal(earliest)
     refusal = "They returned on #{returned_on.iso8601} and their time back starts on #{start_floor.iso8601}, so a leaving can't fall between those dates"
-    return "#{refusal}, and the earliest leaving date is #{start_floor.iso8601}" unless withdraw_from && withdraw_from < returned_on
+    return "#{refusal}, and the earliest leaving date is #{start_floor.iso8601}" unless earliest < returned_on
 
-    last = returned_on - 1
-    "#{refusal}. A leaving #{withdraw_from == last ? "on #{last.iso8601}" : "from #{withdraw_from.iso8601} to #{last.iso8601}"} withdraws the return instead"
+    "#{refusal}. A leaving on #{(returned_on - 1).iso8601} withdraws the return instead"
   end
 
   # A value the person already holds, from the same provider, writes nothing.
