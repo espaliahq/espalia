@@ -677,6 +677,35 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       assert_equal [ still ], unwritten_ids
     end
 
+    should "look again under each person's stream lock once it has recorded whom it missed" do
+      late = people("syn-8").sole.id
+      statements = []
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.instance_variable_set(:@leavings_to_write, [ @result, Set[late], HrisSyncIssue.leavings_held_seen ])
+        subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| statements << payload[:sql] }
+        @adapter.send(:clear_hold_once_leavings_written, @result)
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
+      recorded = statements.rindex { it.start_with?("INSERT INTO \"hris_sync_issues\"") }
+      locked = statements.index { it.include?("pg_advisory_xact_lock(") }
+      assert locked, "takes the person's stream lock"
+      assert_operator recorded, :<, locked
+    end
+
+    should "stop naming someone who has left once the next sync records whom it missed" do
+      left, still = people("syn-8", "syn-9")
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ left.id, still.id ], as_seen: HrisSyncIssue.leavings_held_seen)
+        employ_in_org_graph(left)
+        leave_in_org_graph(left)
+        @adapter.instance_variable_set(:@leavings_to_write, [ @result, Set[left.id, still.id], HrisSyncIssue.leavings_held_seen ])
+        @adapter.send(:clear_hold_once_leavings_written, @result)
+      end
+
+      assert_equal [ still.id ], unwritten_ids
+    end
+
     should "stop naming someone an earlier sync couldn't mark as left once this one does, before it settles" do
       left_out = people("syn-4").sole
       ActsAsTenant.with_tenant(@tenant) do

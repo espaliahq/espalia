@@ -429,10 +429,19 @@ class Hris::BaseAdapter
   end
 
   # The Org Graph's leaving handler can't delete a row this run hasn't yet
-  # committed, so a leaving that commits while the run records the rest would
-  # stay named. Once the rows commit, the run looks again.
+  # committed, so a leaving in flight while the run records the rest would stay
+  # named. Once the rows commit, the run looks again under each person's stream
+  # lock, holding nothing else: a leaving holds that lock until it commits, so
+  # the look waits for it, and one that starts later finds the row and deletes
+  # it. Should one still slip by, the next sync records the list afresh.
   def drop_unwritten_left_since(person_ids)
-    person_ids.select { left_in_org_graph?(it) }.each { HrisSyncIssue.clear_leaving_unwritten(it) }
+    repository = OrgGraph::Repository.new
+    person_ids.each do |person_id|
+      ActiveRecord::Base.transaction do
+        repository.lock_person(person_id)
+        HrisSyncIssue.clear_leaving_unwritten(person_id) if left_in_org_graph?(person_id)
+      end
+    end
   end
 
   # A run that falls short names whom it couldn't mark as left beside the
