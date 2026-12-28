@@ -87,6 +87,26 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     assert_equal day(-35).iso8601, ends[@unit]
   end
 
+  should "hand the leaving a unit's end once a retirement capping both periods, recorded before the return, is changed back" do
+    start_sequence
+    [ [ :move, -75 ], [ :move, -45 ], [ :leave, -31 ], [ :retire, -80 ], [ :return, -20 ], [ :change_back ], [ :leave, -21 ],
+      [ :leave, -35 ] ].each { assert attempt(it), it.inspect }
+
+    assert_equal day(-35).iso8601, ends[@unit]
+  end
+
+  should "take a marked return's mark away once the retirement capping an earlier period is changed back" do
+    run_steps([ [ :move, -75 ], [ :move, -45 ], [ :leave, -31 ], [ :return, -20 ], [ :retire, -80 ] ])
+    marked = person.instance_variable_get(:@return_ends).sole
+
+    assert_equal [ @unit ], marked[:capped].values.uniq
+    assert attempt([ :change_back ])
+    cleared = person.instance_variable_get(:@return_ends).sole
+
+    assert_empty cleared[:capped]
+    assert_not_includes cleared[:touched], @unit
+  end
+
   should "move a unit's later end with the leaving's correction after a retirement before both periods is changed back" do
     start_sequence
     [ [ :move, -75 ], [ :move, -45 ], [ :leave, -40 ], [ :return, -20 ], [ :retire, -97 ], [ :change_back ], [ :leave, -21 ],
