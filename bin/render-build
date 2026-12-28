@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -o errexit
 
+bundle config set --local without "development test"
 bundle install
 bundle exec bootsnap precompile --gemfile app/ lib/
 bundle exec bin/rails assets:precompile

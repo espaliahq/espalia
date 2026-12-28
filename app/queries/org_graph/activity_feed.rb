@@ -319,9 +319,17 @@ class OrgGraph::ActivityFeed
     when "OrgGraphEditorAdded" then editor_added(entry, person)
     when "OrgGraphEditorRemoved" then "#{person} is no longer an Org Graph editor".upcase_first
     when "PersonLeft" then "Marked #{person} as left on #{entry.effective_on.strftime('%-d %b %Y')}"
-    when "PersonReturned" then "Marked #{person} as returned on #{entry.effective_on.strftime('%-d %b %Y')}"
+    when "PersonReturned" then returned(entry, person)
     else OrgUnitActivity::Group.new([ entry ]).summary.upcase_first
     end
+  end
+
+  def returned(entry, person)
+    on = entry.effective_on.strftime("%-d %b %Y")
+    return "Marked #{person} as returned on #{on}" unless entry.corrected_return?
+
+    from = entry.before&.dig("effective_on")&.then { " from #{Date.parse(it).strftime('%-d %b %Y')}" }
+    "Corrected #{person}'s return#{from} to #{on}"
   end
 
   def editor_added(entry, person)
