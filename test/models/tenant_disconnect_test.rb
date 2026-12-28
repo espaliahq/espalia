@@ -18,11 +18,13 @@ class TenantDisconnectTest < ActiveSupport::TestCase
       assert_not tenant.hris_config.configured?(tenant)
     end
 
-    should "clear the leaving dates the HRIS sent" do
+    should "clear the leaving and return dates the HRIS sent" do
       tenant = create(:tenant, :with_hibob_config)
       ActsAsTenant.with_tenant(tenant) do
         HrisSyncIssue.record_leaving_date_held(person_id: create(:person, tenant:).id, provider: "hibob",
                                                hris_left_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1))
+        HrisSyncIssue.record_return_held(person_id: create(:person, tenant:).id, provider: "hibob",
+                                         hris_returned_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1))
       end
 
       tenant.disconnect_hris!
@@ -81,12 +83,14 @@ class TenantDisconnectTest < ActiveSupport::TestCase
                                                hris_left_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1))
         HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ create(:person, tenant:).id ],
                                                 as_seen: HrisSyncIssue.leavings_held_seen)
+        HrisSyncIssue.record_return_held(person_id: create(:person, tenant:).id, provider: "hibob",
+                                         hris_returned_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1))
       end
 
       tenant.reload.update_hris!(settings: { provider: "hibob" })
 
       assert_equal "hibob", tenant.reload.hris_config.provider
-      assert_empty HrisSyncIssue.unscoped.where(tenant:, kind: %w[leavings_held leaving_date_held leaving_unwritten])
+      assert_empty HrisSyncIssue.unscoped.where(tenant:, kind: %w[leavings_held leaving_date_held leaving_unwritten return_held])
       assert_equal "voided", HrisLeavingsConfirmation.unscoped.where(tenant:).sole.outcome
     end
 

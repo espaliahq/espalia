@@ -650,8 +650,9 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
           handler.sync_person(person.id, provider: provider_name, effective_on: today,
             employment_status: org_graph_status(row[:status], row[:started_on], today),
             started_on: row[:started_on], left_on: row[:terminated_on], withheld: withheld_facts,
-            syncing_as: -> { syncing_as_digest }, **facts) do |held_left_on|
+            syncing_as: -> { syncing_as_digest }, **facts) do |held_left_on, held_return|
             note_leaving_date_held(person, row, held_left_on)
+            note_return_held(person, held_return)
           end
         end
       rescue => e
@@ -674,6 +675,17 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
     HrisSyncIssue.record_leaving_date_held(person_id: person.id, provider: provider_name, hris_left_on: row[:terminated_on].to_date,
                                            held_left_on:, today: tenant.today, syncing_as: @began_as)
+  end
+
+  # A sync that holds the person's return raises their issue, with the
+  # leaving it falls before; any other row clears it, whether HiBob now
+  # dates the return after the leaving or reports them left again.
+  def note_return_held(person, held_return)
+    return HrisSyncIssue.clear_return_held(person.id, syncing_as: @began_as) unless held_return
+
+    hris_returned_on, held_left_on = held_return
+    HrisSyncIssue.record_return_held(person_id: person.id, provider: provider_name, hris_returned_on:, held_left_on:,
+                                     today: tenant.today, syncing_as: @began_as)
   end
 
   # The manager fact a row supplies: an explicit null clears it, and a field

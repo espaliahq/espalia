@@ -29,7 +29,7 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
 
     assert person.left?
     assert_equal Date.new(2026, 4, 30), person.left_on
-    assert_equal Date.new(2026, 4, 20), held
+    assert_equal [ Date.new(2026, 4, 20), Date.new(2026, 4, 30) ], held
     assert_equal 0, written
   end
 

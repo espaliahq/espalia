@@ -1416,6 +1416,35 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         assert_empty held.()
       end
 
+      should "raise a held return while HiBob reports them back before the leaving a stream holds ahead, and clear it once the return can be written" do
+        build_adapter(@fixture["employees"]).sync_people
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          .leave(@people["bob-001"].id, provider: "hibob", effective_on: (Date.current + 20).iso8601)
+        held = -> { HrisSyncIssue.where(kind: "return_held").pluck(:person_id, :hris_returned_on, :held_left_on, :first_seen_on, :last_seen_on) }
+        sync = ->(days) { travel_to((Date.current + days).noon) { build_adapter(@fixture["employees"]).sync_people } }
+
+        sync.(5)
+        sync.(8)
+        assert_equal [ [ @people["bob-001"].id, *[ 8, 20, 5, 8 ].map { Date.current + it } ] ], held.()
+        assert OrgGraph::Repository.new.load_person(@people["bob-001"].id).left?
+
+        sync.(30)
+        assert_empty held.()
+        assert_equal Date.current + 30, OrgGraph::Repository.new.load_person(@people["bob-001"].id).returned_on
+      end
+
+      should "clear a held return when HiBob reports the person left again" do
+        build_adapter(@fixture["employees"]).sync_people
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          .leave(@people["bob-001"].id, provider: "hibob", effective_on: (Date.current + 20).iso8601)
+        travel_to((Date.current + 5).noon) { build_adapter(@fixture["employees"]).sync_people }
+        assert HrisSyncIssue.exists?(kind: "return_held")
+
+        travel_to((Date.current + 6).noon) { build_adapter(with_employee("bob-001") { it["isActive"] = false }).sync_people }
+
+        assert_not HrisSyncIssue.exists?(kind: "return_held")
+      end
+
       should "keep a held leaving when HiBob repeats the termination with no start, after a return the stream holds a rehire start for" do
         on = ->(days) { (Date.current + days).iso8601 }
         sync = lambda do |days, started: nil, terminated: nil, no_start: false|

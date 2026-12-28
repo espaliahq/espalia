@@ -50,6 +50,13 @@
 #   says nothing of why. The last such sync's rows replace the ones before.
 #   They go with the hold, once a sync holds again, and when the person is
 #   forgotten.
+# - +return_held+: the HRIS reports a person back at work on a date before
+#   the leaving the Org Graph holds, so the sync keeps them left for an admin
+#   to settle ({OrgGraph::PersonAggregate#return_held_from}). It names the
+#   person by id, the return date the HRIS sent and that leaving, one row per
+#   person. It stands until a sync that returns the person no longer holds
+#   their return, through syncs that stop returning them, and goes when they
+#   are forgotten or the HRIS is disconnected.
 # Nothing projects these rows.
 #
 class HrisSyncIssue < ApplicationRecord
@@ -62,7 +69,7 @@ class HrisSyncIssue < ApplicationRecord
   # it over; the sender's runs as soon as it commits.
   HAND_OVER_GRACE = 1.minute
 
-  KINDS = %w[in_structure leavings_held login_address no_admin one_admin unrecorded_person refused_field leaving_date_held leaving_unwritten].freeze
+  KINDS = %w[in_structure leavings_held login_address no_admin one_admin unrecorded_person refused_field leaving_date_held leaving_unwritten return_held].freeze
 
   # What a leavings_held issue counts. Of the people held, it keeps only these
   # and a digest no reader returns ({#held_people_digest}).
@@ -82,6 +89,9 @@ class HrisSyncIssue < ApplicationRecord
 
   # A leaving_date_held issue with the person it names.
   HeldLeavingRow = Data.define(:issue, :person)
+
+  # A return_held issue with the person it names.
+  HeldReturnRow = Data.define(:issue, :person)
 
   # A leaving_unwritten issue with the person it names.
   UnwrittenLeavingRow = Data.define(:issue, :person)
@@ -104,6 +114,7 @@ class HrisSyncIssue < ApplicationRecord
   validates :setting, :field_id, presence: true, if: -> { kind == "refused_field" }
   validates :person_id, :hris_left_on, :held_left_on, presence: true, if: -> { kind == "leaving_date_held" }
   validates :person_id, presence: true, if: -> { kind == "leaving_unwritten" }
+  validates :person_id, :hris_returned_on, :held_left_on, presence: true, if: -> { kind == "return_held" }
 
   # Reported to the error tracker, handled, when a tenant is first found with
   # no admitted admin. It carries no one's name; the report adds the tenant id.
@@ -515,6 +526,17 @@ class HrisSyncIssue < ApplicationRecord
     issues.map { HeldLeavingRow.new(issue: it, person: people[it.person_id]) }
   end
 
+  # The return_held issues naming someone not forgotten.
+  #
+  # @return [Array<HeldReturnRow>] oldest first
+  def self.held_return_rows
+    issues = where(kind: "return_held")
+      .joins("JOIN people ON people.id = hris_sync_issues.person_id AND people.forgotten_at IS NULL")
+      .order(:first_seen_on, :person_id).to_a
+    people = Person.where(id: issues.map(&:person_id)).index_by(&:id)
+    issues.map { HeldReturnRow.new(issue: it, person: people[it.person_id]) }
+  end
+
   # The leaving_unwritten issues naming someone not forgotten.
   #
   # @return [Array<UnwrittenLeavingRow>] oldest first
@@ -595,6 +617,39 @@ class HrisSyncIssue < ApplicationRecord
     end
   end
 
+  # Records, or sees again, a person whose return a sync held, as the HRIS
+  # dates it before their leaving. New dates keep the day it was first seen.
+  #
+  # @param person_id [String]
+  # @param provider [String]
+  # @param hris_returned_on [Date] the return date the HRIS sent
+  # @param held_left_on [Date] the leaving the Org Graph holds, which it falls before
+  # @param today [Date]
+  # @param syncing_as [Tenant, nil] as for {.record_leaving_date_held}
+  # @return [void]
+  def self.record_return_held(person_id:, provider:, hris_returned_on:, held_left_on:, today: ActsAsTenant.current_tenant.today,
+                              syncing_as: nil)
+    transaction do
+      next unless still_syncing_as?(syncing_as, :hris_account_as?)
+
+      issue = find_or_initialize_by(kind: "return_held", person_id:)
+      issue.first_seen_on ||= today
+      issue.update!(provider:, hris_returned_on:, held_left_on:, last_seen_on: today)
+    end
+  end
+
+  # @param person_id [String] a person whose return the sync no longer holds,
+  #   or who is being forgotten
+  # @param syncing_as [Tenant, nil] as for {.clear_leaving_date_held}
+  # @return [void]
+  def self.clear_return_held(person_id, syncing_as: nil)
+    transaction do
+      next unless still_syncing_as?(syncing_as, :hris_account_as?)
+
+      where(kind: "return_held", person_id:).delete_all
+    end
+  end
+
   # Whether a row the sync read under +began+ may still be written. Each kind
   # asks the question whose answer changing clears it: the hold goes when the
   # switch flips or the account changes (+:hris_syncs_as?+), a leaving date
@@ -609,14 +664,14 @@ class HrisSyncIssue < ApplicationRecord
   private_class_method :still_syncing_as?
 
   # Clears the issues that speak for the HRIS connected until now: the hold
-  # on its leavings, and each leaving date it sent.
+  # on its leavings, and each leaving or return date it sent.
   #
   # @return [void]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.clear_held_by_hris
     transaction do
       clear_leavings_held
-      where(tenant: Tenant.current!, kind: "leaving_date_held").delete_all
+      where(tenant: Tenant.current!, kind: %w[leaving_date_held return_held]).delete_all
     end
   end
 
