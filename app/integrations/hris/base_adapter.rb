@@ -320,8 +320,9 @@ class Hris::BaseAdapter
   # row too, or it won't stop a run that is writing.
   # The tenant row comes first, FOR KEY SHARE, because a disconnect, or a save
   # that changes the account, locks it FOR UPDATE before it voids; the person
-  # and structure streams come after. The hold is never taken here, so a voider
-  # that locks the hold and then this row can't wait on a writer waiting on it.
+  # and structure streams come after. The hold comes before this row, as every
+  # voider takes them, because the Org Graph's leaving handler locks the hold
+  # inside this transaction ({OrgGraph::SyncHandlers::UnwrittenLeavingClear}).
   # Once the confirmation no longer stands, the run writes no more confirmed
   # leavings. Anyone else is written as before.
   #
@@ -335,7 +336,11 @@ class Hris::BaseAdapter
     left = false
     written = Person.transaction(requires_new: true) do
       confirmation, counts, people = @confirmed_leavings
-      unless syncing_as_began? && HrisLeavingsConfirmation.pending.where(id: confirmation.id).lock("FOR NO KEY UPDATE").pick(:id)
+      standing = syncing_as_began? && begin
+        HrisSyncIssue.where(kind: "leavings_held").lock.pluck(:id)
+        HrisLeavingsConfirmation.pending.where(id: confirmation.id).lock("FOR NO KEY UPDATE").pick(:id)
+      end
+      unless standing
         @confirmation_withdrawn = true
         next 0
       end

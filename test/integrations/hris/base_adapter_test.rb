@@ -664,6 +664,21 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       assert_equal [ people("syn-9").sole.id ], @adapter.instance_variable_get(:@leavings_to_write)[1].to_a
     end
 
+    should "lock the hold before the confirmation when it writes a confirmed leaving, as a voider does" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      statements = []
+      ActsAsTenant.with_tenant(@tenant) do
+        subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| statements << payload[:sql] }
+        @adapter.send(:write_confirmed_leaving, people("syn-4").sole.id) { 1 }
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
+      hold = statements.index { it.include?("\"hris_sync_issues\"") && it.include?("FOR UPDATE") }
+      confirmation = statements.index { it.include?("\"hris_leavings_confirmations\"") && it.include?("FOR NO KEY UPDATE") }
+      assert hold, "locks the hold"
+      assert_operator hold, :<, confirmation
+    end
+
     should "not name someone under the brake whose leaving the Org Graph commits after the run first checks" do
       late, still = people("syn-8", "syn-9").map(&:id)
       checks = Hash.new(0)
