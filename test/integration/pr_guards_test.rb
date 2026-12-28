@@ -57,6 +57,46 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_includes log, "it is 5 here and 5 on the branch it merges into"
     end
 
+    should "fail a bump-only PR that takes the same number main took after it branched" do
+      bump = commit("bump", PROJECTION => 5)
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's bump", PROJECTION => 5)
+      git("checkout", "-q", "-")
+      git("merge", "-q", "--no-edit", main)
+      merged = git("rev-parse", "HEAD")
+
+      [ [ main, bump ], [ main, merged ] ].each do |base, head|
+        log, status = check(base, head, bump)
+        assert_not status.success?, log
+        assert_includes log, "it is 5 here and 5 on the branch it merges into"
+      end
+    end
+
+    should "pass a projection the PR only created, now identical on the branch it merges into" do
+      added = commit("add a projection", "app/contexts/x/projections/new.rb" => 3)
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("the same projection, landed first", "app/contexts/x/projections/new.rb" => 3)
+
+      log, status = check(main, added, added)
+      assert status.success?, log
+      assert_includes log, "same as on the branch it merges into"
+    end
+
+    should "fail a duplicate bump hidden among changes a merged branch undid" do
+      bump = commit("bump", PROJECTION => 5)
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's bump", PROJECTION => 5)
+      git("checkout", "-q", "-b", "side")
+      up = commit("try 6", PROJECTION => 6)
+      down = commit("back to 5", PROJECTION => 5)
+      git("checkout", "-q", "main")
+      git("merge", "-q", "--no-edit", down)
+      merged = git("rev-parse", "HEAD")
+
+      log, status = check(main, merged, down, up, bump)
+      assert_not status.success?, log
+    end
+
     should "pass a PR that bumps a CODE_VERSION and sets it back" do
       bump = commit("bump", PROJECTION => 5)
       revert = commit("set it back", PROJECTION => 4)

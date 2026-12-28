@@ -4,7 +4,10 @@
 # For every projection whose CODE_VERSION line one of COMMITs changes, the value at HEAD must
 # be above the value at BASE. COMMITs are the PR's own; comparing values, not diffs, catches
 # two PRs that both take 4 to 5, where the second one's merge leaves the line untouched. A file
-# identical to BASE at HEAD is skipped.
+# identical to BASE at HEAD is skipped when the PR only created it, or when every change its
+# commits made to a value it found is undone by another of them, as a bump and its revert are.
+# Not covered: a PR that created a file now on BASE and changes that projection's output from
+# other files.
 set -euo pipefail
 
 base=$(git rev-parse --verify "$1^{commit}")
@@ -16,6 +19,7 @@ version_at() { git show "$1:$2" | sed -n 's/^[[:space:]]*CODE_VERSION = \([0-9][
 value_in() { if git cat-file -e "$1:$2" 2> /dev/null; then version_at "$1" "$2"; fi; }
 
 files=()
+moves=()
 for commit in "$@"; do
   git rev-parse --quiet --verify "$commit^{commit}" > /dev/null || { echo "::error::Could not read commit $commit."; exit 1; }
   parents=$(git rev-list --parents -n 1 "$commit")
@@ -27,17 +31,34 @@ for commit in "$@"; do
     before=$(value_in "$commit^" "$file")
     after=$(value_in "$commit" "$file")
     if [ -z "$before" ] || [ -z "$after" ] || [ "$before" != "$after" ]; then files+=("$file"); fi
+    if git cat-file -e "$commit^:$file" 2> /dev/null && [ "$before" != "$after" ]; then
+      moves+=("$file ${before:-?}>${after:-?}")
+    fi
   done <<< "$changed"
 done
 
 [ "${#files[@]}" -gt 0 ] || exit 0
 
+# True when each change the PR's commits made to a value in an existing file is matched by one
+# that undoes it, so their order, and any branch the PR merged, don't matter.
+changes_cancel_out() {
+  local entry move forward="" backward=""
+  for entry in ${moves[@]+"${moves[@]}"}; do
+    [ "${entry% *}" = "$1" ] || continue
+    move=${entry##* }
+    case "$move" in *"?"*) return 1 ;; esac
+    forward+="$move"$'\n'
+    backward+="${move#*>}>${move%>*}"$'\n'
+  done
+  [ "$(sort <<< "$forward")" = "$(sort <<< "$backward")" ]
+}
+
 status=0
 for file in $(printf '%s\n' "${files[@]}" | sort -u); do
   git cat-file -e "$base:$file" 2> /dev/null || continue
   git cat-file -e "$head:$file" 2> /dev/null || continue
-  # Merging a file identical to its base changes nothing, so it can need no rebuild.
-  if git diff --quiet "$base" "$head" -- "$file"; then
+  # A duplicate bump also leaves the file identical to its base, so only a net change of nothing passes.
+  if git diff --quiet "$base" "$head" -- "$file" && changes_cancel_out "$file"; then
     echo "$file: same as on the branch it merges into"
     continue
   fi
