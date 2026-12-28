@@ -38,9 +38,15 @@ class OrgGraph::StructureAggregate
     end
   end
 
+  # A dated read that can't say which rules stood on a day: the structure
+  # stood withdrawn then, or one side of a held move had more than one set of
+  # rules. A command refuses with its message; a page reading the history
+  # leaves that choice out.
+  class UnreadableHistory < RuntimeError; end
+
   # The errors a command raises to refuse; any other is a bug. Matched by
   # class, not ancestry, since FrozenError and Date::Error descend from these.
-  REFUSALS = [ RuntimeError, ArgumentError, UnitUnavailable ].freeze
+  REFUSALS = [ RuntimeError, ArgumentError, UnitUnavailable, UnreadableHistory ].freeze
 
   ESPALIA = "espalia"
   # A retirement written before UnitRetired named its withdrawal.
@@ -1150,7 +1156,7 @@ class OrgGraph::StructureAggregate
   # @param parent_id [String, nil]
   # @param effective_on [Date, String]
   # @return [HeldRules, nil] nil when the move holds across no withdrawal
-  # @raise [RuntimeError] when the structure above stood withdrawn that day too
+  # @raise [UnreadableHistory] when the structure above stood withdrawn that day too
   def withdrawn_rules_held_across(unit_id, parent_id, effective_on)
     parent_id = parent_id&.to_s&.downcase
     held = move_held(unit_id, parent_id, effective_on) or return
@@ -1167,7 +1173,7 @@ class OrgGraph::StructureAggregate
   # @param parent_id [String, nil]
   # @param effective_on [Date, String]
   # @return [HeldRules, nil] nil when the move holds across no withdrawal
-  # @raise [RuntimeError] when the declared days had other rules
+  # @raise [UnreadableHistory] when the declared days had other rules
   def declared_rules_held_across(unit_id, parent_id, effective_on)
     parent_id = parent_id&.to_s&.downcase
     held = move_held(unit_id, parent_id, effective_on) or return
@@ -1181,7 +1187,7 @@ class OrgGraph::StructureAggregate
   # @param parent_id [String, nil]
   # @param effective_on [Date, String]
   # @return [HeldRules, nil] nil when the creation holds across no withdrawal
-  # @raise [RuntimeError] when the structure above stood withdrawn that day too
+  # @raise [UnreadableHistory] when the structure above stood withdrawn that day too
   def withdrawn_rules_held_beneath(parent_id, effective_on)
     parent_id = parent_id&.to_s&.downcase
     return unless parent_id && effective_on && @units.key?(parent_id)
@@ -1904,7 +1910,7 @@ class OrgGraph::StructureAggregate
   def ensure_one_rules_each_side!(held, change: "move")
     declared = held.runs.select(&:last)
     if (other = declared.find { it.last.kinds != declared.first.last.kinds })
-      raise "#{structure_label(held.structure_unit_id).upcase_first} had other rules from #{other.first}, " \
+      raise UnreadableHistory, "#{structure_label(held.structure_unit_id).upcase_first} had other rules from #{other.first}, " \
             "so date the #{change} then or later"
     end
 
@@ -1913,7 +1919,7 @@ class OrgGraph::StructureAggregate
     changed = days.find { dated_rules(held.above, it).kinds != first } || held.above_changed_on
     return unless changed
 
-    raise "The rules above #{structure_label(held.structure_unit_id)} changed on #{changed}, " \
+    raise UnreadableHistory, "The rules above #{structure_label(held.structure_unit_id)} changed on #{changed}, " \
           "so date the #{change} then or later"
   end
 
@@ -2837,7 +2843,7 @@ class OrgGraph::StructureAggregate
     point = timeline.select { it.first <= day }.last
     return dated_rules(structure_in_force(structure_unit_id), day, begins: [ begins, timeline.first&.first ].compact.max) unless point
 
-    point.last or raise "#{structure_label(structure_unit_id).upcase_first} stood withdrawn on #{day}, " \
+    point.last or raise UnreadableHistory, "#{structure_label(structure_unit_id).upcase_first} stood withdrawn on #{day}, " \
                         "so date the change #{[ declared_again_after(structure_unit_id, day), begins ].compact.max} or later"
   end
 

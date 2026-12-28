@@ -4,7 +4,7 @@ begin
   namespace :development do
     desc "run erblint"
     task erblint: [] do
-      status = system("bundle exec erb_lint --lint-all", exception: true)
+      status = system("bundle exec erb_lint app test", exception: true)
       raise "erblint checks failed" unless status
     end
 

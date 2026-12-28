@@ -152,15 +152,31 @@ jobs:
             }
             END { print "" }
           ' "$RUNNER_TEMP/written" > "$RUNNER_TEMP/joined"
+          # A code span runs from a run of backticks to the next run of the same length, as in Markdown;
+          # a run with no such partner is plain text, and so is a backtick escaped with a backslash.
           awk '
+            function names_check(code) {
+              if (code ~ /^ .*[^ ].* $/) code = substr(code, 2, length(code) - 2)
+              if (code ~ /^`[^`]+`$/) code = substr(code, 2, length(code) - 2)
+              return code ~ /^do[-_]not[-_]merge(\([^`]*\))?$/ || (code ~ /^[^`[:space:]A-Z]*$/ && code ~ /do[-_]not[-_]merge/)
+            }
             {
               out = ""
-              while (match($0, /`[^`]*`/)) {
-                span = substr($0, RSTART, RLENGTH)
-                out = out substr($0, 1, RSTART - 1) (span ~ /^`do[-_]not[-_]merge(\([^`]*\))?`$/ || (span ~ /^`[^`[:space:]A-Z]*`$/ && span ~ /do[-_]not[-_]merge/) ? "" : span)
-                $0 = substr($0, RSTART + RLENGTH)
+              rest = $0
+              while (match(rest, /`+/)) {
+                open_at = RSTART; run = RLENGTH; after = substr(rest, open_at + run)
+                if (match(substr(rest, 1, open_at - 1), /\\+$/) && RLENGTH % 2) { out = out substr(rest, 1, open_at); rest = substr(rest, open_at + 1); continue }
+                close_at = 0; seen = 0; scan = after
+                while (match(scan, /`+/)) {
+                  if (RLENGTH == run) { close_at = seen + RSTART; break }
+                  seen += RSTART + RLENGTH - 1; scan = substr(scan, RSTART + RLENGTH)
+                }
+                if (!close_at) { out = out substr(rest, 1, open_at + run - 1); rest = after; continue }
+                code = substr(after, 1, close_at - 1)
+                out = out substr(rest, 1, open_at - 1) (names_check(code) ? "" : substr(rest, open_at, run) code substr(rest, open_at, run))
+                rest = substr(after, close_at + run)
               }
-              line = out $0
+              line = out rest
               gsub(/\]\([^()[:space:]]*\)/, "]", line)
               gsub(/https?:\/\/[A-Za-z0-9._~:\/?#@!$&*+=%-]+/, "", line)
               print line

@@ -768,12 +768,18 @@ class OrgGraph::PersonAggregate
   # @return [Date, nil] the start date no leaving may fall before, for anyone
   #   who {#leaves_after_start?}. Someone away with a start recorded since their
   #   leaving is held to the start of the spell it closed, as History shows it.
-  def start_floor
-    return recorded_start if leaves_after_start?
+  # @param as_left_on [Date, String, nil] judge the floor as if they had already
+  #   left on this date, from left_from, as a sync's leaving is about to be
+  #   dated; by default, the leaving the stream holds
+  # @param left_from [String, nil] the status that leaving closed
+  def start_floor(as_left_on: (@left_on if left?), left_from: @left_from)
+    as_left_on = as_left_on&.to_date
+    return if as_left_on ? left_from == "pending" : @employment_status == "pending"
+    return recorded_start unless as_left_on && left_from == "employed" && recorded_start && as_left_on < recorded_start
 
     # While a return stands, the spell the leaving closed began at it, and has
     # the return's own floor, whatever start History shows for it.
-    shown_start&.then { it if left_before_held_start? && it <= left_on && returned_on.nil? }
+    shown_start&.then { it if it <= as_left_on && returned_on.nil? }
   end
 
   # @return [Boolean] whether they left as a hire who never started
@@ -793,6 +799,12 @@ class OrgGraph::PersonAggregate
   def before_return?(left_on)
     (returned_on.present? && left_on.to_date < returned_on) || (withdrawn_floor.present? && left_on.to_date < withdrawn_floor)
   end
+
+  # @param left_on [Date] a leaving date a provider sent for someone employed
+  # @param today [Date] the sync's date
+  # @return [Boolean] whether it falls before the start the leaving would be
+  #   held to once the sync dates it ({#start_floor})
+  def leaves_before_start_on_sync?(left_on, today:) = before_start?(left_on, as_left_on: today, left_from: "employed")
 
   # @return [Date, nil] their latest leaving date, as the stream holds it
   def left_on = @left_on&.then { it.to_date }
@@ -1260,20 +1272,24 @@ class OrgGraph::PersonAggregate
     started_on if started_on && @left_on && started_on > @left_on
   end
 
-  # A sync's leaving, never dated after the sync. Someone employed whose
-  # leaving falls before their start or their latest return leaves on the
-  # sync's date, even before a start still ahead: a stream written before
-  # starts were held to the sync's date can hold one, and the leaving must
-  # still end their access. It keeps its own start check, since left_on and
-  # today here are the stream's ISO strings and start_floor is a Date.
+  # A sync's leaving, never dated after the sync. A leaving date the floors
+  # rule out leaves on the sync's date, even before a start still ahead: a
+  # stream written before starts were held to the sync's date can hold one,
+  # and the leaving must still end their access. The start floor is judged
+  # as if they had already left on the sync's date, as the repeat sync of the
+  # same row judges it in {#settle_leaving_date}.
   def leave_on_sync(left_on, provider:, today:)
     start = @started_on if @employment_status == "employed"
-    effective_on = (start && left_on < start) || before_return?(left_on) ? today : [ left_on, today ].min
+    floored = before_start?(left_on, as_left_on: today, left_from: @employment_status) || before_return?(left_on)
+    effective_on = floored ? today : [ left_on, today ].min
     move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:,
                                               after_start: !(start && start > effective_on))
   end
 
-  def before_start?(left_on) = start_floor.present? && normalize_date(left_on, :left_on).to_date < start_floor
+  def before_start?(left_on, **as_left)
+    floor = start_floor(**as_left)
+    floor.present? && normalize_date(left_on, :left_on).to_date < floor
+  end
 
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)

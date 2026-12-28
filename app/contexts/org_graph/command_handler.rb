@@ -731,12 +731,16 @@ class OrgGraph::CommandHandler
   def today = ActsAsTenant.current_tenant.today
 
   # After a return the stream and the HRIS can each hold the later start, so
-  # a leaving is dropped only when it falls before both. A date after the
+  # a leaving is dropped only when it falls before both. For someone employed,
+  # the start is the one the aggregate holds the leaving to once it is dated
+  # ({OrgGraph::PersonAggregate#start_floor}), so a first sync and a repeat
+  # sync of one row agree. A date after the
   # sync's day is kept for someone who has started: a start it falls before
   # is still ahead too. A hire who never started keeps the leaving where the
   # first sync put it.
   def drops_leaving_date?(person, left_on, started_on, effective_on)
     return false if person.left_before_held_start? || !leaves_before_start?(left_on, person.recorded_start)
+    return false if !person.left? && !person.pending? && person.returned_on.nil? && !person.leaves_before_start_on_sync?(left_on, today: effective_on)
     return false if person.started? && left_on.to_date > effective_on.to_date
 
     (person.returned_on.nil? || leaves_before_start?(left_on, started_on)) && !person.before_return?(left_on)
