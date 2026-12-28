@@ -262,6 +262,37 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
       OrgGraphPolicy::UnitRights.remove_method :real_held_structures
     end
 
+    should "offer nothing to someone who may change Checkout's structure but not the one above it" do
+      checkout = @org[:checkout]
+      engineering = @org[:engineering]
+      OrgGraphPolicy::UnitRights.alias_method :real_held_structures, :held_structures
+      OrgGraphPolicy::UnitRights.define_method(:held_structures) { |*| [ checkout, engineering ] }
+      OrgGraphPolicy.alias_method :real_edit_structure_of?, :edit_structure_of?
+      OrgGraphPolicy.define_method(:edit_structure_of?) { |unit| unit&.id != engineering && real_edit_structure_of?(unit) }
+
+      assert_empty as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on) }
+    ensure
+      OrgGraphPolicy::UnitRights.alias_method :held_structures, :real_held_structures
+      OrgGraphPolicy::UnitRights.remove_method :real_held_structures
+      OrgGraphPolicy.alias_method :edit_structure_of?, :real_edit_structure_of?
+      OrgGraphPolicy.remove_method :real_edit_structure_of?
+    end
+
+    should "leave out a parent whose withdrawn days the structure can't read" do
+      payments = @org[:payments]
+      OrgGraph::StructureAggregate.alias_method :real_withdrawn_rules_held_across, :withdrawn_rules_held_across
+      OrgGraph::StructureAggregate.define_method(:withdrawn_rules_held_across) do |unit_id, parent_id, on|
+        raise "no rules stood above then" if parent_id == payments
+
+        real_withdrawn_rules_held_across(unit_id, parent_id, on)
+      end
+
+      assert_equal %w[Checkout], as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on).map(&:name) }
+    ensure
+      OrgGraph::StructureAggregate.alias_method :withdrawn_rules_held_across, :real_withdrawn_rules_held_across
+      OrgGraph::StructureAggregate.remove_method :real_withdrawn_rules_held_across
+    end
+
     should "offer nothing to someone who may put a unit there but not change Checkout's structure" do
       checkout = @org[:checkout]
       OrgGraphPolicy.alias_method :real_edit_structure_of?, :edit_structure_of?

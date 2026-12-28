@@ -140,9 +140,10 @@ class OrgGraphPolicy::UnitRights
   # Parents the unit fits beneath only on a past day: each whose own structure
   # stood declared then and stands withdrawn today, so neither list for today
   # holds it ([#1165](https://github.com/espaliahq/espalia/issues/1165)). Only
-  # for someone who may change that structure, so no one else learns of the
-  # withdrawal; and only where the move would work, so not on a day the
-  # structure refuses it, nor where none of the types the step offers fits.
+  # for someone who may change that structure and the one above it, as the
+  # step requires, so no one else learns of the withdrawal; and only where the
+  # move would work, so not on a day either side refuses it, nor where none of
+  # the types the step offers fits.
   #
   # @param on [String, nil] ISO date
   # @return [Array<OrgUnit>] in tree order; empty for today, a later day or no day
@@ -251,9 +252,9 @@ class OrgGraphPolicy::UnitRights
     @overview.in_tree_order.select do |parent|
       next false if offered.include?(parent)
 
-      held, = held_across(structure, parent, on)
-      held && held != from && conversion_parent?(parent, held) &&
-        fits_held?(structure, parent, on)
+      held, above = held_across(structure, parent, on)
+      held && held != from && conversion_parent?(parent, held) && may_edit_structure?(above) &&
+        fits_held?(structure, parent, on) && withdrawn_readable?(structure, parent, on)
     end
   end
 
@@ -263,6 +264,13 @@ class OrgGraphPolicy::UnitRights
     held_structures(structure, parent, on) || []
   rescue RuntimeError, ArgumentError
     []
+  end
+
+  # The step asks what each type becomes on the withdrawn days from these.
+  def withdrawn_readable?(structure, parent, on)
+    structure.withdrawn_rules_held_across(@unit.id, parent.id, on).present?
+  rescue RuntimeError, ArgumentError
+    false
   end
 
   def fits_held?(structure, parent, on)
