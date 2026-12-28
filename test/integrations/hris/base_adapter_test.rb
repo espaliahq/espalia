@@ -700,6 +700,35 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       assert_equal [ "pending", 0 ], [ @confirmation.outcome, @confirmation.attempts.size ]
     end
 
+    should "keep it pending, and offered, during a sync that can't write the Org Graph and brought someone back" do
+      ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-10", status: "active") }
+      @adapter.define_singleton_method(:org_graph_writable?) { false }
+
+      assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3 syn-10])
+
+      assert_equal 11, held_counts["employed"]
+      @confirmation.reload
+      assert_equal [ "pending", 0 ], [ @confirmation.outcome, @confirmation.attempts.size ]
+      assert @confirmation.stands_for?(held_issue), "the HRIS page no longer shows the confirmation"
+    end
+
+    should "void it during a sync that can't write the Org Graph and holds other leaving counts" do
+      @adapter.define_singleton_method(:org_graph_writable?) { false }
+
+      absent(%w[syn-0 syn-1 syn-2])
+
+      assert_equal "voided", @confirmation.reload.outcome
+    end
+
+    should "void it during a sync that can't write the Org Graph and holds other people in the same counts" do
+      @adapter.define_singleton_method(:org_graph_writable?) { false }
+
+      absent(%w[syn-0 syn-1 syn-2 syn-4])
+
+      assert_equal @confirmation.counts, held_counts
+      assert_equal "voided", @confirmation.reload.outcome
+    end
+
     should "name nobody and no digest in what the run reports" do
       absent(%w[syn-0 syn-1 syn-2 syn-4])
 

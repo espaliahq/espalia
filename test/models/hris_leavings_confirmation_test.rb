@@ -83,13 +83,18 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
       assert_equal @confirmation, HrisLeavingsConfirmation.pending_for(@hold)
     end
 
+    should "give it when only the employed total moved, as a run that brought someone back records" do
+      @hold.update_columns(counts: @hold.counts.merge("employed" => 13))
+
+      assert_equal @confirmation, HrisLeavingsConfirmation.pending_for(@hold)
+    end
+
     should "give nothing, and settle nothing, when the hold reads anything else" do
       held = COUNTS.merge("people_digest" => "d" * 64)
       {
         provider: HrisSyncIssue.new(id: @hold.id, provider: "bamboohr", counts: held),
         counts: HrisSyncIssue.new(id: @hold.id, provider: "hibob", counts: held.merge("missing" => 6, "inactive" => 1)),
         people: HrisSyncIssue.new(id: @hold.id, provider: "hibob", counts: held.merge("people_digest" => "e" * 64)),
-        employed: HrisSyncIssue.new(id: @hold.id, provider: "hibob", counts: held.merge("employed" => 13)),
         none: nil
       }.each { |key, hold| assert_nil HrisLeavingsConfirmation.pending_for(hold), key }
       assert @confirmation.reload.pending?
