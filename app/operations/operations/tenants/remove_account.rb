@@ -3,8 +3,9 @@
 # Removes an account with no person from the tenant, by an admin's hand
 # ([#1031](https://github.com/espaliahq/espalia/issues/1031)). Its role and
 # grants are recorded removed, naming the admin, and the account ends: it
-# can't sign in here, its MCP access here ends and its notifications go. Its
-# login keeps its address and password for any other tenant.
+# can't sign in here, its MCP access here ends and its notifications go. A
+# login that belongs to another tenant, or a global admin, keeps its address
+# and password; any other login is cleared.
 #
 # Approval is :in_app, as it takes someone's access away.
 class Operations::Tenants::RemoveAccount < Operations::Base

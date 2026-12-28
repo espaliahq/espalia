@@ -44,7 +44,43 @@ class AccountGrants::RemoveAccountTest < ActiveSupport::TestCase
     assert_not_nil row.forgotten_at
     assert_nil row.user_id
     assert_not @login.reload.admitted_to?(@tenant)
-    assert_equal "moved@example.com", @login.email
+  end
+
+  should "clear a login that belongs nowhere else" do
+    remove!
+
+    assert_not_equal "moved@example.com", @login.reload.email
+    assert_not User.exists?(email: "moved@example.com")
+  end
+
+  should "keep a login that is a member elsewhere, ending only this tenant" do
+    create(:tenant_user, tenant: create(:tenant), user: @login)
+
+    remove!
+
+    assert_equal "moved@example.com", @login.reload.email
+    assert_not @login.admitted_to?(@tenant)
+  end
+
+  should "leave no login with the address once the person with it is forgotten" do
+    @leaver.update_columns(email: "moved@example.com", hris_source: "hibob", external_id: "hb-1")
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        .claim_facts(OrgGraph::StructureAggregate::FACTS, "hibob", effective_on: "2026-01-01")
+      handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      handler.sync_person(@leaver.id, provider: "hibob", effective_on: "2026-11-01", employment_status: "employed")
+      handler.sync_person(@leaver.id, provider: "hibob", effective_on: "2026-11-01", employment_status: "left", left_on: "2026-10-01")
+    end
+
+    remove!
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::Forgetting.new(@tenant, hris: nil)
+        .forget(@leaver.id, requested_by: AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin_person),
+                            before_due: true)
+    end
+
+    assert_predicate @leaver.reload, :forgotten?
+    assert_not User.exists?([ "LOWER(email) = ?", "moved@example.com" ])
   end
 
   should "end its MCP access and notifications here" do

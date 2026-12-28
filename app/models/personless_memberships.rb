@@ -141,9 +141,9 @@ class PersonlessMemberships
   # Removes an account with no person at an admin's hand
   # ([#1031](https://github.com/espaliahq/espalia/issues/1031)). The grants
   # stream records its role and grants removed, by whom, then it ends as
-  # {#end_tied_for_good!} ends one, keeping its row. Its login keeps its
-  # address and password and loses only this tenant. Takes the login's
-  # {User::CREDENTIALS_LOCK} itself, before the grants.
+  # {#end_tied_for_good!} ends one, keeping its row. Its login closes as
+  # {#close_login} closes one. Takes the login's {User::CREDENTIALS_LOCK}
+  # itself, before the grants.
   #
   # @param account [TenantUser]
   # @param removed_by_id [String, nil] person_id of the actor
@@ -158,7 +158,7 @@ class PersonlessMemberships
 
       ActsAsTenant.with_tenant(@tenant) { AccountGrants::CommandHandler.new.remove_account(account, removed_by_id:) }
       retire(held { live.where(id: account.id, user_id: login.id) }, now) do
-        login.end_mcp_access!(tenant: @tenant)
+        close_login(login)
         drop_notifications_to(login)
       end
     end

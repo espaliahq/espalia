@@ -358,7 +358,10 @@ An admin removes an account with no person through
 grants lock, `AccountGrants::CommandHandler#remove_account` records each grant
 it holds and its role removed, naming the admin, and
 `PersonlessMemberships#remove!` ends the row in the same transaction. The row
-is kept, marked forgotten, and the login keeps its address and password. An
+is kept, marked forgotten, and the login closes as `#close_login` closes one
+at any other ending: a login that belongs to another tenant, or a global
+admin, keeps its address and password, and any other gets new credentials and
+a cleared address. An
 account with a person ends when that person leaves or is forgotten instead.
 
 The aggregate refuses to demote the last admin, counting only live accounts.
