@@ -112,16 +112,21 @@ class Tenant::OrgUnitStructureSystemTest < ApplicationSystemTestCase
         assert_selector "#org-graph-drawer-title", text: "Platform"
         assert_no_selector "#org-unit-parent optgroup[label*='since withdrawn']"
 
-        page.execute_script(<<~JS, on)
-          const field = document.getElementById("org-unit-effective-on")
-          field.value = arguments[0]
-          field.dispatchEvent(new Event("change", { bubbles: true }))
-        JS
-        assert_selector "#org-unit-parent optgroup[label='On #{on}, into a structure since withdrawn']"
+        date_to = lambda do |day|
+          page.execute_script(<<~JS, day)
+            const field = document.getElementById("org-unit-effective-on")
+            field.value = arguments[0]
+            field.dispatchEvent(new Event("change", { bubbles: true }))
+          JS
+          assert_selector "#org-unit-parent optgroup[label='On #{day}, into a structure since withdrawn']"
+        end
+        date_to.call((Date.current - 9).iso8601)
         assert_no_sideways_overflow
         screenshot("dated_parents_#{viewport}")
 
         select "Checkout", from: "org-unit-parent"
+        date_to.call(on)
+        assert_equal @org[:checkout], find_by_id("org-unit-parent").value
         page.execute_script("document.getElementById('org-unit-parent').form.requestSubmit()")
         assert_text "which stood declared then and stands withdrawn today"
         select "Group", from: "org-unit-convert-#{@org[:team]}"

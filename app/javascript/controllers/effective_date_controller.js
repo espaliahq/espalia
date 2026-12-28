@@ -10,7 +10,8 @@
 //
 // A link that opens a dated step carries the date in its `on` param instead.
 // A frame marked data-effective-date-target="frame" loads again from its
-// data-url for the new date, as some choices depend on the day.
+// data-url for the new date, as some choices depend on the day, keeping the
+// choice made in its select when the new day still offers it.
 // With no date field drawn, or on a form marked data-effective-date-skip,
 // which carries its own date, the form goes with the date it already holds.
 
@@ -40,6 +41,8 @@ export default class extends BaseController {
     if (!this.hasFrameTarget || !this.dateTarget.checkValidity()) return
     const url = new URL(this.frameTarget.dataset.url, window.location.origin)
     url.searchParams.set("on", this.dateTarget.value)
+    const chosen = this.frameTarget.querySelector("select")?.value
+    if (chosen) url.searchParams.set("chosen", chosen)
     this.frameTarget.src = url.pathname + url.search
   }
 }

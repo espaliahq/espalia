@@ -23,6 +23,7 @@ class Tenant::OrgUnitsController < ApplicationController
         rights: OrgGraphPolicy::UnitRights.new(policy(:org_graph), @unit, overview),
         confirmations:,
         effective_on: plain_param(:on) || Tenant.today.iso8601,
+        chosen: plain_param(:chosen),
         alert: flash[:drawer_alert],
         sync_issues: policy(:integrations).show? ? HrisSyncIssue.rows(HrisSyncIssue.where(unit_id: @unit.id)) : []
       ),

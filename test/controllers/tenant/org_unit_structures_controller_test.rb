@@ -758,8 +758,8 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
       page.at_css("form[action='#{tenant_org_unit_structure_move_path(unit)}'] select[name^='conversion[']").present?
   end
 
-  def frame_get(unit, on: nil)
-    get edit_tenant_org_unit_path(unit, **{ on: }.compact),
+  def frame_get(unit, on: nil, chosen: nil)
+    get edit_tenant_org_unit_path(unit, **{ on:, chosen: }.compact),
         headers: { "Turbo-Frame" => Views::Tenant::OrgGraph::UnitDrawer::MOVE_FRAME_ID }
   end
 
@@ -778,6 +778,22 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
 
     patch tenant_org_unit_path(@org[:platform]), params: { effective_on: on, org_unit: { parent_id: @org[:checkout] } }
     assert_redirected_to new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on:)
+  end
+
+  should "keep the parent picked before the date changed while the new date still offers it (#1165)" do
+    withdrawn_since
+    on = (Date.current - 8).iso8601
+    selected = -> { move_frame.at_css("select[name='org_unit[parent_id]'] option[selected]") }
+
+    frame_get(@org[:platform], on:, chosen: @org[:checkout])
+    assert_equal @org[:checkout], selected.call["value"]
+
+    where_it_is = ActsAsTenant.with_tenant(@tenant) { OrgUnit.find(@org[:platform]).parent_id }
+    frame_get(@org[:platform], chosen: @org[:checkout])
+    assert_equal where_it_is, selected.call["value"]
+
+    frame_get(@org[:platform], on:, chosen: SecureRandom.uuid_v7)
+    assert_equal where_it_is, selected.call["value"]
   end
 
   should "offer nothing more for a day the structure didn't stand declared, nor for today (#1165)" do
