@@ -217,18 +217,10 @@ Two of them close review threads, and they are not the same thing.
   sign stops CI approving it; its MCP parity run is the one on main after it
   merges. Once someone else has pushed to it, as for a `pact-ffi` bump that
   needs its pact rewritten, Dependabot won't rebase it, so it uses
-  `bin/merge-main` like any other PR. A PR that changes the consumer pact or
-  anything `mcp-cli-test` exercises is queued on its own: only once the queue
-  is empty and its head holds main's current tip (if main moved since it took
-  main in, it takes main in again), and nothing else is queued until it lands
-  or leaves the queue. What `mcp-cli-test` exercises includes
-  `app/operations/`, `app/services/mcp/`, `app/models/mcp/`,
-  `app/controllers/mcp/`, `app/controllers/oauth/`, the MCP and Doorkeeper
-  routes in `config/routes.rb`, `config/initializers/doorkeeper.rb`,
-  `test/integration/mcp_claude_cli_test.rb`,
-  `test/support/mcp_cli_helpers.rb`, and a `Gemfile.lock` change to an MCP or
-  Doorkeeper gem; when unsure, count it. A change that only moves the pact's
-  metadata versions is not a pact change here (see [feedback-exchange.md →
+  `bin/merge-main` like any other PR. A PR that changes the MCP tool surface
+  (`test/mcp/tool_snapshots/`) or the consumer pact takes main in before it
+  is queued. A change that only moves the pact's metadata versions is not a
+  pact change here (see [feedback-exchange.md →
   Contract tests](feedback-exchange.md#contract-tests-pact)). For a pact PR,
   the peer's harness has passed on the pact file at the head being queued,
   linked on the PR, whichever commit last changed that file. A PR the queue
