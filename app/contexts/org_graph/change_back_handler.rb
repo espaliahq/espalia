@@ -460,6 +460,8 @@ class OrgGraph::ChangeBackHandler
   def creation_retired_on(creation, entries, apart_from:)
     unit_id = creation.unit_id
     retirements = entries.select { it.event_type == "UnitRetired" && it.unit_id == unit_id }
+    return creation.effective_on.to_date if retirements.any?
+
     touches = lambda do |row|
       next false if retirements.any? { retired_with?(row, it) }
 

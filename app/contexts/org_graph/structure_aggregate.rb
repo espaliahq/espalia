@@ -823,7 +823,7 @@ class OrgGraph::StructureAggregate
   # @param changed_back_id [String, nil] the creation this changes back
   def retire_unit(unit_id, effective_on:, provider: ESPALIA, retired_by_id: nil, changed_back_id: nil)
     effective_on = iso_date(effective_on)
-    unit = retirable_unit!(unit_id, provider, on: effective_on)
+    unit = retirable_unit!(unit_id, provider, on: effective_on, unmade: changed_back_id && changed_back_id == @units[unit_id]&.creation_id)
 
     retire(unit, effective_on:, retired_by_id:, provider:, changed_back_id:)
   end
@@ -2300,10 +2300,13 @@ class OrgGraph::StructureAggregate
   end
 
   # A unit retiring with others may still hold sub-units among them; those
-  # retire before it.
-  def retirable_unit!(unit_id, provider, on:, retiring: [])
+  # retire before it. A creation changed back on its own day goes back with
+  # every later change the change back undid, which the handler checks came
+  # from the same request.
+  def retirable_unit!(unit_id, provider, on:, retiring: [], unmade: false)
     unit = editable_unit!(unit_id, provider)
-    raise "A unit can't retire before its last change on #{unit.changed_on}" if on < unit.changed_on
+    unmade &&= on == unit.created_on
+    raise "A unit can't retire before its last change on #{unit.changed_on}" if on < unit.changed_on && !unmade
     others = retiring.map(&:unit_id) - [ unit.unit_id ]
     if live_units.any? { |child| child.parent_id == unit.unit_id && !others.include?(child.unit_id) }
       raise "Move or retire its sub-units first"

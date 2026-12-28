@@ -313,6 +313,54 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       as_tenant { @system.change_unit_kind(core, guild, effective_on: @start.to_s) }
       assert_equal guild, as_tenant { OrgUnit.find(core).level_id }
     end
+
+    {
+      "renamed" => ->(structure, _) { structure.rename_unit(@basket, "Trolley", effective_on: @start + 3) },
+      "moved" => ->(structure, _) { structure.move_unit(@basket, @hall, effective_on: @start + 3) },
+      "retyped" => ->(structure, _) { structure.change_unit_kind(@basket, @crew, effective_on: @start + 3) },
+      "gave an owner to" => ->(structure, _) { structure.add_unit_owner(@basket, @ada.id, effective_on: @start + 3) },
+      "gave a member to" => ->(_, people) { people.set_membership(@ada.id, @basket, provider: "espalia", effective_on: (@start + 3).to_s) }
+    }.each do |change, write|
+      should "leave no day the unit was live or retired when the request #{change} it on a later day" do
+        later_day_setup
+        request do |structure, people|
+          structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: @start)
+          instance_exec(structure, people, &write)
+          structure.retire_unit(@basket, effective_on: @today)
+        end
+        change_back_whole
+
+        assert_equal [ @start, @start ], [ unit(@basket).created_on, unit(@basket).retired_on ]
+        assert_empty basket_changes_between(@start - 1, @today + 1)
+        assert_not as_tenant { OrgMembership.exists?(unit_id: @basket) }
+        assert_empty as_tenant { OrgFactPeriod.current.where(subject_id: @basket).pluck(:fact, :value) }
+        assert as_tenant { OrgUnitActivity.where(unit_id: @basket, cause_id: "plan-apply").all?(&:changed_back?) }
+        assert_not as_tenant { OrgGraph::AsOf.new(context: @admin_context, date: @start + 3).call.then { it.units + it.retired_units }.map(&:id).include?(@basket) }
+        as_tenant { [ @core, @hall ].each { @system.change_unit_kind(it, @guild, effective_on: @start.to_s) } }
+        assert_equal [ @guild, @guild ], [ @core, @hall ].map { unit(it).level_id }
+      end
+    end
+
+    {
+      "someone else joined it" => [ "Trolley", lambda { @people.set_membership(@grace.id, @basket, provider: "espalia", effective_on: (@start + 5).to_s) } ],
+      "another change renamed it" => [ "Cart", -> { @system.rename_unit(@basket, "Cart", effective_on: @start + 5) } ],
+      "a unit from outside the request sat beneath it" => [ "Trolley", lambda {
+        aisle = SecureRandom.uuid_v7
+        @system.create_unit(aisle, "Aisle", level_id: @pod, parent_id: @basket, effective_on: @start + 5)
+        @system.retire_unit(aisle, effective_on: @start + 6)
+      } ]
+    }.each do |change, (name, outside)|
+      should "refuse a request that renamed the unit on a later day once #{change} between" do
+        request do |structure|
+          structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+          structure.rename_unit(@basket, "Trolley", effective_on: @start + 3)
+        end
+        as_tenant { instance_exec(&outside) }
+        request { it.retire_unit(@basket, effective_on: @today) }
+
+        assert_refused_whole("#{name} has changed since it was created, so its creation can't be changed back")
+      end
+    end
   end
 
   should "show no change to the unit between days around a creation changed back on its own day" do
@@ -551,6 +599,16 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
   end
 
   private
+
+  def later_day_setup
+    @crew, @guild = Array.new(2) { SecureRandom.uuid_v7 }
+    as_tenant do
+      @system.add_level(@crew, "Crew", parent_ids: [ @tribe ], top: false, effective_on: @start)
+      @system.add_level(@guild, "Guild", effective_on: @start)
+    end
+    @core = create_unit("Core", @tribe)
+    @hall = create_unit("Hall", @tribe)
+  end
 
   def cause_of(event_type) = as_tenant { OrgUnitActivity.where(unit_id: @basket, event_type:).last.cause_id }
 
