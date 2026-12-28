@@ -39,6 +39,18 @@ class Person < ApplicationRecord
   scope :remembered, -> { where(forgotten_at: nil) }
   scope :in_no_unit, -> { where.not(id: OrgMembership.in_live_units.select(:person_id)) }
 
+  # Whom an admin may link an account with no person to: someone admitted
+  # here with no account, whom no other account with no person is tied to.
+  # {Operations::Tenants::LinkAccount} refuses the rest itself.
+  #
+  # @param account [TenantUser]
+  # @return [ActiveRecord::Relation<Person>]
+  def self.linkable_to(account)
+    accounts = TenantUser.unscoped.where(tenant_id: account.tenant_id, forgotten_at: nil)
+    admitted.where.not(id: accounts.where.not(person_id: nil).select(:person_id))
+      .where.not(id: accounts.where(person_id: nil).where.not(id: account.id).where.not(tied_person_id: nil).select(:tied_person_id))
+  end
+
   # The one way to find a Person from an identity another system holds: the
   # HRIS id when the caller has one from the source this tenant syncs from,
   # else the email, compared lower-cased. Scoped by acts_as_tenant.

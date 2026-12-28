@@ -122,6 +122,7 @@ class AccountGrants::CommandHandler
   # @raise [AccountGrants::Aggregate::MembershipRefused] when a sign-in names an account tied to someone not admitted
   # @raise [AccountGrants::Aggregate::TieChanged] when the account was tied during the link; retrying succeeds
   # @raise [AccountGrants::Aggregate::TiedElsewhere] when a link other than an admin's names someone the account isn't tied to, while they are admitted
+  # @raise [AccountGrants::Aggregate::PersonTiedElsewhere] when an admin's link names someone another account with no person is tied to
   def link_account(account, person, match:, linked_by_id: nil)
     grants = ActiveRecord::Base.transaction do
       hold_person(person.id)
@@ -138,7 +139,8 @@ class AccountGrants::CommandHandler
         raise AccountGrants::Aggregate::PersonLeft, "a person who has left can't be linked" if left?(person.id)
 
         grants.link_account(tenant_user_id: account.id, person_id: person.id, effective_on: today,
-                            linked_by_id:, match: match.to_s, tie_released: tied_to_unadmitted?(grants, account))
+                            linked_by_id:, match: match.to_s, tie_released: tied_to_unadmitted?(grants, account),
+                            **(match.to_s == "admin" ? held_in_column(account, person.id) : {}))
       end
     end
     HrisSyncIssue.check_no_admin
@@ -259,6 +261,15 @@ class AccountGrants::CommandHandler
     login = User.find_by(id: TenantUser.unscoped.where(id: account.id).where.not(tied_person_id: nil).select(:user_id))
     login&.end_mcp_access!(tenant: account.tenant)
     login.present?
+  end
+
+  # Another account's link or tie to the person that only the column holds,
+  # as a release before this stream wrote them there alone.
+  def held_in_column(account, person_id)
+    others = TenantUser.unscoped.where(tenant_id: account.tenant_id, forgotten_at: nil).where.not(id: account.id)
+    TenantUser.uncached do
+      { linked_in_column: others.exists?(person_id:), tied_in_column: others.exists?(person_id: nil, tied_person_id: person_id) }
+    end
   end
 
   # Read again under the lock. A release before the stream writes a link only

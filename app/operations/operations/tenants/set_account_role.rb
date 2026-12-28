@@ -6,6 +6,7 @@
 # Approval is :in_app, as it changes someone's permissions.
 class Operations::Tenants::SetAccountRole < Operations::Base
   include Operations::PersonAccounts
+  include Operations::PersonlessAccounts
 
   # Raised for an account whose tie names someone forgotten or no longer admitted.
   class AccountRefused < ParameterError; end
@@ -52,11 +53,7 @@ class Operations::Tenants::SetAccountRole < Operations::Base
   def named_account
     return sole_account!("the role can't be changed") if params[:person_id]
 
-    account_id = params[:account_id]
-
-    # An account with a person is named by its person, so the two can't disagree.
-    account = account_id.to_s.start_with?("#{TenantUser.typeid_prefix}_") ? TenantUser.find_by_typeid(account_id) : TenantUser.find_by(id: account_id.to_s.downcase)
-    raise ParameterError, "account_id: no account with no person has that id here" if account.nil? || account.person_id
+    account = personless_account!
     raise AccountRefused, "account_id: #{TenantUser::NO_ONE_HERE}" if account.refused_for_tie?
 
     account

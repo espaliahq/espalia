@@ -13,16 +13,18 @@ class Views::Tenant::Users::ShowView < Views::Base
   # @param collaborator_rows [Array<TenantUserCollaboratorRow>]
   # @param frameworks [Array<FrameworkState::Framework>]
   # @param last_admin [Boolean] true when this tenant_user is the only admin
+  # @param no_person [Symbol, nil] why the account has no person, from {TenantUser#no_person_state}
   # @param user [User, nil]
   # @param current_tenant [Tenant, nil]
   # @param tenants [Array<Tenant>]
   def initialize(tenant_user:, person:, collaborator_rows:, frameworks:,
-                 last_admin:, user: nil, current_tenant: nil, tenants: [])
+                 last_admin:, no_person: nil, user: nil, current_tenant: nil, tenants: [])
     @tenant_user = tenant_user
     @person = person
     @collaborator_rows = collaborator_rows
     @frameworks = frameworks
     @last_admin = last_admin
+    @no_person = no_person
     @user = user
     @current_tenant = current_tenant
     @tenants = tenants
@@ -37,7 +39,12 @@ class Views::Tenant::Users::ShowView < Views::Base
       page_header
       div(class: "space-y-6") do
         identity_card
-        @person ? collaborators_card : no_person_card
+        if @person
+          collaborators_card
+        else
+          account_card
+          no_person_card
+        end
       end
     end
   end
@@ -71,6 +78,9 @@ class Views::Tenant::Users::ShowView < Views::Base
             "This is the last tenant administrator. Promote another member before demoting."
           end
         end
+        if refused?
+          p(class: "mt-3 text-xs text-muted") { "Link this account to a person here to change its role." }
+        end
       end
     end
   end
@@ -89,7 +99,7 @@ class Views::Tenant::Users::ShowView < Views::Base
   def role_toggle_form
     target_role = @tenant_user.admin? ? "member" : "admin"
     label = @tenant_user.admin? ? "Demote to member" : "Promote to admin"
-    disabled = @tenant_user.admin? && @last_admin
+    disabled = (@tenant_user.admin? && @last_admin) || refused?
 
     form_with_url(tenant_user_path(@tenant_user), method: :patch) do
       input(type: "hidden", name: "tenant_user[role]", value: target_role)
@@ -112,10 +122,59 @@ class Views::Tenant::Users::ShowView < Views::Base
     end
   end
 
-  def no_person_card
-    render Components::Kit::Card.new(title: "Framework involvement") do |card|
-      card.body { p(class: "text-sm text-muted") { TenantUser::NO_PERSON_YET } }
+  NO_PERSON_TEXT = {
+    waiting: TenantUser::NO_PERSON_YET,
+    refused: "This account stood for someone who has left, so it can't sign in here. " \
+             "Link it to someone here to let it back in.",
+    ended: "This account stood for someone who was forgotten, so it can't be linked to anyone."
+  }.freeze
+
+  def account_card
+    render Components::Kit::Card.new(title: "Account") do |card|
+      card.body do
+        dl(class: "grid grid-cols-1 gap-3 text-sm sm:grid-cols-2") do
+          account_detail("Email") { @tenant_user.user.email }
+          account_detail("Signs in with") { @tenant_user.user.provider == "google_oauth2" ? "Google" : "Email and password" }
+          account_detail("Person") { "None here yet" }
+        end
+      end
     end
+  end
+
+  def account_detail(term, &)
+    div do
+      dt(class: "text-muted") { term }
+      dd(class: "mt-1 text-default break-words", &)
+    end
+  end
+
+  def no_person_card
+    render Components::Kit::Card.new(title: "Person") do |card|
+      card.body do
+        p(class: "text-sm text-muted") { NO_PERSON_TEXT.fetch(@no_person, TenantUser::NO_PERSON_YET) }
+        link_form unless @no_person == :ended
+        p(class: "mt-4 text-sm text-muted") { "Framework roles need a person, so this account can't hold any yet." }
+      end
+    end
+  end
+
+  def link_form
+    form(action: link_tenant_user_path(@tenant_user), method: "post", class: "mt-4 space-y-3") do
+      input(type: "hidden", name: "authenticity_token", value: view_context.form_authenticity_token)
+      render Views::Shared::PersonPicker.new(
+        field_name: "person_ids[]",
+        candidates_url: link_candidates_tenant_user_path(@tenant_user),
+        frame_id: "link-candidates",
+        label: "Link to a person",
+        hint: "Anyone here who has no account yet.",
+        placeholder: "Search people by name or email…"
+      )
+      render Components::Kit::Button.new(type: :submit, touch: true) { "Link account" }
+    end
+  end
+
+  def refused?
+    %i[refused ended].include?(@no_person)
   end
 
   def assignment_form_section

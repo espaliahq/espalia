@@ -83,6 +83,11 @@ class AccountGrants::Aggregate
   # person the membership is tied to, while that person is still here.
   class TiedElsewhere < LinkRefused; end
 
+  # Raised when an admin's link names a person another account with no
+  # person is tied to: linking them elsewhere would leave that account
+  # unable to come back to the person it stood for.
+  class PersonTiedElsewhere < LinkRefused; end
+
   # Raised when a role change names a membership tied to someone the tenant
   # no longer admits, found under the grants lock.
   class RoleRefused < StandardError; end
@@ -251,12 +256,15 @@ class AccountGrants::Aggregate
   # @param match [String, nil] one of {MATCHES}, nil when recorded as held
   # @param already_held [Boolean] true when recording a link made before links were events
   # @param tie_released [Boolean] true when the person the account is tied to is no longer admitted
+  # @param linked_in_column [Boolean] true when only the column links the person to another account
+  # @param tied_in_column [Boolean] true when only the column ties another account with no person to them
   # @raise [ArgumentError] for an unknown match
   # @raise [LinkTaken] when the account or the person is linked elsewhere
   # @raise [PersonForgotten] when the person was forgotten
   # @raise [TiedElsewhere] when a link other than an admin's names someone the account isn't tied to
+  # @raise [PersonTiedElsewhere] when an admin's link names someone another account with no person is tied to
   def link_account(tenant_user_id:, person_id:, effective_on:, linked_by_id: nil, match: nil, already_held: false,
-                   tie_released: false)
+                   tie_released: false, linked_in_column: false, tied_in_column: false)
     raise ArgumentError, "unknown match: #{match}" unless match.nil? || MATCHES.include?(match.to_s)
 
     id = tenant_user_id.to_s
@@ -266,9 +274,11 @@ class AccountGrants::Aggregate
     unless already_held
       raise PersonForgotten, "a forgotten person can't be linked" if @forgotten.include?(person_id)
       raise LinkTaken, "the account is linked to another person" if person_of(id)
-      raise LinkTaken, "the person is linked to another account" if accounts_of(person_id).any?
+      raise LinkTaken, "the person is linked to another account" if accounts_of(person_id).any? || linked_in_column
       raise TiedElsewhere, "the account is tied to another person" if
         !tie_released && match.to_s != "admin" && @ties.key?(id) && @ties[id] != person_id
+      raise PersonTiedElsewhere, "another account is tied to the person" if
+        match.to_s == "admin" && (tied_in_column || tied_by_another?(id, person_id))
     end
 
     apply(AccountGrants::Events::AccountLinkedToPerson.new(data: {
@@ -350,6 +360,10 @@ class AccountGrants::Aggregate
   end
 
   private
+
+  def tied_by_another?(tenant_user_id, person_id)
+    @ties.any? { |other, tied| other != tenant_user_id && tied == person_id && person_of(other).nil? }
+  end
 
   def last_admin?(tenant_user_id, admitted)
     admins = admitted ? admitted_admins(admitted) : roles.filter_map { |id, role| id if role == "admin" }

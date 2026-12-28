@@ -9,7 +9,9 @@
 # Access is gated by TenantUserPolicy — tenant admins and global admins only.
 #
 class Tenant::UsersController < ApplicationController
-  before_action :set_tenant_user, only: [ :show, :update, :collaborator_scope_picker ]
+  include PlainParam
+
+  before_action :set_tenant_user, only: [ :show, :update, :collaborator_scope_picker, :link, :link_candidates ]
 
   # GET /tenant/users
   def index
@@ -30,7 +32,6 @@ class Tenant::UsersController < ApplicationController
   def show
     authorize @tenant_user
     person = @tenant_user.ensure_person!
-    return refuse_tied if person.nil? && @tenant_user.refused_for_tie?
 
     collaborators = person ? FrameworkState::Collaborator.for_person(person.id).order(:framework_id, :role).to_a : []
     frameworks = person ? FrameworkState::Framework.all.to_a : []
@@ -40,10 +41,38 @@ class Tenant::UsersController < ApplicationController
       collaborator_rows: TenantUserCollaboratorRow.build_many(collaborators, frameworks),
       frameworks: frameworks,
       last_admin: last_admin?(@tenant_user),
+      no_person: person ? nil : @tenant_user.no_person_state,
       user: current_user,
       current_tenant: ActsAsTenant.current_tenant,
       tenants: tenants_for_user
     )
+  end
+
+  # GET /tenant/users/:id/link_candidates?q=
+  #
+  # The person picker's typeahead for {#link}: those an admin may link the
+  # account to.
+  def link_candidates
+    authorize @tenant_user
+    query = plain_param(:q)
+    render Views::Shared::PersonPickerCandidatesFrame.new(
+      frame_id: "link-candidates",
+      entries: OrgGraph::PersonCandidates.new.search(query, titles: false, among: Person.linkable_to(@tenant_user)),
+      query:
+    ), layout: false
+  end
+
+  # POST /tenant/users/:id/link
+  def link
+    authorize @tenant_user
+    person_ids = params[:person_ids].is_a?(Array) ? params[:person_ids].grep(String).compact_blank : []
+    return redirect_to(tenant_user_path(@tenant_user), alert: "Choose one person to link this account to.", status: :see_other) unless person_ids.one?
+
+    Operations::Tenants::LinkAccount.call(context: pundit_user, params: { account_id: @tenant_user.id, person_id: person_ids.sole })
+    redirect_to tenant_user_path(@tenant_user), notice: "Account linked.", status: :see_other
+  rescue Operations::Base::ParameterError => e
+    redirect_to tenant_user_path(@tenant_user), alert: "The account could not be linked: #{e.message.sub(/\A\w+: /, '')}.",
+                                                status: :see_other
   end
 
   # GET /tenant/users/:id/collaborator_scope_picker

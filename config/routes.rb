@@ -183,6 +183,8 @@ Rails.application.routes.draw do
                 controller: "users/collaborators"
       member do
         get :collaborator_scope_picker
+        get :link_candidates
+        post :link
       end
     end
 
