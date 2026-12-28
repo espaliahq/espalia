@@ -685,13 +685,16 @@ class PrGuardsTest < ActiveSupport::TestCase
       [ "Spike\nThe ``a`b`` helper sits beside the `do-not-merge` check",
         "Spike\nType ``` to open a block; `do-not-merge` reads past it",
         "Spike\nA stray `` before `do-not-merge` pairs with nothing",
-        "Spike\nName it as `` `do-not-merge` `` in a guide" ].each do |text|
+        "Spike\nName it as `` `do-not-merge` `` in a guide",
+        "Spike\nAn escaped \\` stays text before `do-not-merge`",
+        "Spike\nA path ending C:\\\\`do-not-merge` keeps its span" ].each do |text|
         log, status = do_not_merge(text)
         assert status.success?, "#{text}: #{log}"
       end
       [ "Spike\nA stray ``` and then do not merge", "Spike\n``DO NOT MERGE``",
         "Spike\nThe ``a`b`` helper, so do not merge yet",
-        "Spike\nDon`t forget `do-not-merge`" ].each do |text|
+        "Spike\nDon`t forget `do-not-merge`", "Spike\nHold: \\``do-not-merge``",
+        "Spike\nHold: \\\\\\``do-not-merge``" ].each do |text|
         assert_not do_not_merge(text).last.success?, text
       end
     end

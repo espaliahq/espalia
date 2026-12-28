@@ -153,7 +153,7 @@ jobs:
             END { print "" }
           ' "$RUNNER_TEMP/written" > "$RUNNER_TEMP/joined"
           # A code span runs from a run of backticks to the next run of the same length, as in Markdown;
-          # a run with no such partner is plain text.
+          # a run with no such partner is plain text, and so is a backtick escaped with a backslash.
           awk '
             function names_check(code) {
               if (code ~ /^ .*[^ ].* $/) code = substr(code, 2, length(code) - 2)
@@ -165,6 +165,7 @@ jobs:
               rest = $0
               while (match(rest, /`+/)) {
                 open_at = RSTART; run = RLENGTH; after = substr(rest, open_at + run)
+                if (match(substr(rest, 1, open_at - 1), /\\+$/) && RLENGTH % 2) { out = out substr(rest, 1, open_at); rest = substr(rest, open_at + 1); continue }
                 close_at = 0; seen = 0; scan = after
                 while (match(scan, /`+/)) {
                   if (RLENGTH == run) { close_at = seen + RSTART; break }
