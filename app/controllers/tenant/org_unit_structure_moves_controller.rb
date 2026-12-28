@@ -67,7 +67,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   # move holds across no withdrawal of the structure it joins, or when that
   # structure's unit has gone, which the write refuses by name.
   #
-  # @return [Array(String, OrgGraph::StructureAggregate::WithdrawnRules), nil]
+  # @return [Array(String, OrgGraph::StructureAggregate::HeldRules), nil]
   def withdrawn_days(overview, parent, on)
     return unless parent
 

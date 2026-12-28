@@ -12,7 +12,7 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
   #   structure; a parent that is no longer live never means the top
   # @param withdrawn_into [String, nil] the structure the withdrawn days answer
   #   to; nil for the organisation's
-  # @param withdrawn [OrgGraph::StructureAggregate::WithdrawnRules, nil] its
+  # @param withdrawn [OrgGraph::StructureAggregate::HeldRules, nil] its
   #   rules and the types it accepts on those days; nil when the date holds
   #   across no withdrawal
   # @param withdrawn_editable [Boolean] whether the viewer may change that
