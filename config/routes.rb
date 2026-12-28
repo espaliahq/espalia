@@ -177,7 +177,7 @@ Rails.application.routes.draw do
     # `index.csv` the download.
     resources :feedback_exports, only: [ :index, :new ]
 
-    resources :users, only: [ :index, :show, :update ] do
+    resources :users, only: [ :index, :show, :update, :destroy ] do
       resources :collaborators,
                 only: [ :create, :destroy ],
                 controller: "users/collaborators"

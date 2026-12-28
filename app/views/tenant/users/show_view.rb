@@ -44,6 +44,7 @@ class Views::Tenant::Users::ShowView < Views::Base
         else
           account_card
           no_person_card
+          remove_card
         end
       end
     end
@@ -154,6 +155,25 @@ class Views::Tenant::Users::ShowView < Views::Base
         p(class: "text-sm text-muted") { NO_PERSON_TEXT.fetch(@no_person, TenantUser::NO_PERSON_YET) }
         link_form unless @no_person == :ended
         p(class: "mt-4 text-sm text-muted") { "Framework roles need a person, so this account can't hold any yet." }
+      end
+    end
+  end
+
+  def remove_card
+    render Components::Kit::Card.new(title: "Remove account") do |card|
+      card.body do
+        p(class: "text-sm text-muted") do
+          "Removing it ends this account here: it can't sign in, and its role, MCP access and notifications here go. " \
+            "Its login stays for any other organisation."
+        end
+        form(action: tenant_user_path(@tenant_user), method: "post", class: "mt-4",
+             data: { turbo_confirm: "Remove #{@tenant_user.user.email} from this organisation?" }) do
+          input(type: "hidden", name: "authenticity_token", value: view_context.form_authenticity_token)
+          input(type: "hidden", name: "_method", value: "delete")
+          render Components::Kit::Button.new(variant: :outline, tone: :danger, type: :submit, touch: true,
+                                             disabled: @last_admin) { "Remove account" }
+        end
+        p(class: "mt-2 text-sm text-muted") { "Make someone else an admin first: this is the only one." } if @last_admin
       end
     end
   end

@@ -3,7 +3,7 @@
 require "application_system_test_case"
 
 # An admin opens an account refused for the person it stood for, and links
-# it to someone here (#994, #1031).
+# it to someone here, takes its admin role back or removes it (#994, #1031).
 class LinkAccountSystemTest < ApplicationSystemTestCase
   setup do
     @tenant = FactoryBot.create(:tenant)
@@ -55,6 +55,21 @@ class LinkAccountSystemTest < ApplicationSystemTestCase
       assert_button "Promote to admin", disabled: true
       assert_text "Link this account to a person here to make it an admin."
       assert @account.reload.member?
+    end
+
+    should "let an admin remove a refused account at #{width} width" do
+      resize_page_to(*size) if size
+      sign_in_as(@admin_user)
+      visit tenant_user_path(@account)
+
+      assert_text "Its login stays for any other organisation."
+      assert_selector "form[data-turbo-confirm='Remove moved.away@example.com from this organisation?']"
+      auto_confirm { click_button_with_js_fallback("Remove account", expect_text: "Account removed.") }
+
+      assert_current_path tenant_users_path
+      assert_no_text "moved.away@example.com"
+      screenshot("remove_account_removed_#{width}")
+      assert_not TenantUser.exists?(@account.id)
     end
   end
 end

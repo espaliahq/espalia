@@ -11,7 +11,7 @@
 class Tenant::UsersController < ApplicationController
   include PlainParam
 
-  before_action :set_tenant_user, only: [ :show, :update, :collaborator_scope_picker, :link, :link_candidates ]
+  before_action :set_tenant_user, only: [ :show, :update, :destroy, :collaborator_scope_picker, :link, :link_candidates ]
 
   # GET /tenant/users
   def index
@@ -72,6 +72,16 @@ class Tenant::UsersController < ApplicationController
     redirect_to tenant_user_path(@tenant_user), notice: "Account linked.", status: :see_other
   rescue Operations::Base::ParameterError => e
     redirect_to tenant_user_path(@tenant_user), alert: "The account could not be linked: #{e.message.sub(/\A\w+: /, '')}.",
+                                                status: :see_other
+  end
+
+  # DELETE /tenant/users/:id
+  def destroy
+    authorize @tenant_user
+    Operations::Tenants::RemoveAccount.call(context: pundit_user, params: { account_id: @tenant_user.id })
+    redirect_to tenant_users_path, notice: "Account removed.", status: :see_other
+  rescue Operations::Base::ParameterError => e
+    redirect_to tenant_user_path(@tenant_user), alert: "The account could not be removed: #{e.message.sub(/\A\w+: /, '')}.",
                                                 status: :see_other
   end
 

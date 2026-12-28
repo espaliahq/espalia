@@ -88,6 +88,33 @@ class AccountGrants::CommandHandler
     grants
   end
 
+  # Records an account with no person removed at an admin's hand: every grant
+  # it holds, then its role, each naming who removed it. Counts admins as
+  # {#set_role} does, so the tenant keeps an admitted admin. The caller ends
+  # the row in the same transaction, while this lock is held.
+  #
+  # @param account [TenantUser]
+  # @param removed_by_id [String, nil] person_id of the actor
+  # @return [AccountGrants::Aggregate]
+  # @raise [AccountGrants::Aggregate::AccountGone] when the account has ended, or has a person
+  # @raise [AccountGrants::Aggregate::LastAdmin] when it is the last admitted admin
+  def remove_account(account, removed_by_id: nil)
+    @repository.with_grants do |grants|
+      hold_live_accounts
+      release_destroyed_links(grants, account.id, nil)
+      raise AccountGrants::Aggregate::AccountGone, "only a live account with no person can be removed" unless
+        live?(account) && personless?(account) && grants.person_of(account.id).nil?
+
+      AccountGrants::RoleReconciliation.new(ActsAsTenant.current_tenant, repository: @repository).reconcile(grants)
+      grants.ensure_an_admin_outlives!([ account.id ], admitted: TenantUser.admitted.pluck(:id))
+      AccountGrants::Aggregate::GRANTS.each do |grant|
+        settle(grants, grant, account.id, nil, nil)
+        grants.remove(grant, tenant_user_id: account.id, person_id: nil, effective_on: today, removed_by_id:)
+      end
+      grants.remove_role(tenant_user_id: account.id, person_id: nil, effective_on: today, removed_by_id:)
+    end
+  end
+
   # Records the role of an account just inserted, in the transaction that
   # inserted it. A new member may leave an admin the only one, so the admin
   # checks run after it. In the caller's transaction they re-enter the grants

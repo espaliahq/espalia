@@ -155,6 +155,27 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
         assert_equal "member", @member_tu.reload.role
       end
     end
+    context "DELETE /tenant/users/:id" do
+      should "remove an account with no person and say so" do
+        personless = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, person: nil) }
+
+        delete tenant_user_path(personless)
+
+        assert_redirected_to tenant_users_path
+        assert_equal "Account removed.", flash[:notice]
+        assert_not TenantUser.exists?(personless.id)
+      end
+
+      should "refuse an account with a person, saying why" do
+        @member_tu.ensure_person!
+
+        delete tenant_user_path(@member_tu)
+
+        assert_redirected_to tenant_user_path(@member_tu)
+        assert_match "could not be removed", flash[:alert]
+        assert TenantUser.exists?(@member_tu.id)
+      end
+    end
   end
 
   context "as a tenant member" do
@@ -175,6 +196,15 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
             params: { tenant_user: { role: "member" } }
       assert_redirected_to root_path
       assert_equal "admin", @admin_tu.reload.role
+    end
+
+    should "deny DELETE /tenant/users/:id" do
+      personless = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, person: nil) }
+
+      delete tenant_user_path(personless)
+
+      assert_redirected_to root_path
+      assert TenantUser.exists?(personless.id)
     end
   end
 
