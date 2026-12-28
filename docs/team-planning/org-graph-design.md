@@ -100,7 +100,7 @@ Dates for the status events and the start date:
 
 - **`PersonJoined` is the move from pending to employed, effective on the start date** when the HRIS holds one, else the sync's date. A hire the HRIS shows before their start date stays pending and joins on the first sync on or after it.
 - **`PersonLeft` is effective on the HRIS termination date** when it holds one, else the sync's date. A leaver whose termination date arrives later, or changes, gets a second `PersonLeft` on that date. A termination date before the start date contradicts it, so the sync drops it and dates the leaving by the sync.
-- **`PersonReturned` is effective on the start date when it falls after the leaving**, else the sync's date, since an HRIS may still hold a returner's first start. A leaver whose rehire has not started yet stays left, and their facts are not compared until they return.
+- **`PersonReturned` is effective on the start date when it falls after the leaving**, else the sync's date, since an HRIS may still hold a returner's first start. A leaver whose rehire has not started yet stays left, and their facts are not compared until they return. Their row may still carry the old termination date, or name the new contract's end, so only a date still to come and before the reported start counts, waiting as an upcoming date. Any other date on it, or any date on a row with no start, changes nothing.
 - **`StartDateChanged` supplies or corrects the start date of someone recorded and not left**, effective on that date. `PersonRecorded` carries the start date when the HRIS sends one.
 - **The history projection reads employment as beginning on the start date** when one is held, not on the day the sync first saw the person.
 - **Country stays absent** until the tenant's field mapping names a field for it. HiBob gives a site no country. Once one is mapped, a site is compared only when HiBob sends both. If the sync can't ask for the country field, someone recorded keeps their site and country as they stand, and a newcomer is recorded with the site and no country.
@@ -367,9 +367,17 @@ today ([#988](https://github.com/espaliahq/espalia/issues/988)). Today's tree sh
 beneath the parent, so the step reads the one the move holds across on its date. It offers each
 type the types that structure held on its declared days, and the parent only to someone who may
 change that structure. A move the structure refuses for that date names it, shows why and asks
-for another date. A move dated after the withdrawal stays a plain move. The drawer still lists
-only the parents the unit fits beneath today
-([#1165](https://github.com/espaliahq/espalia/issues/1165)).
+for another date. A move dated after the withdrawal stays a plain move.
+
+The drawer offers such parents for a past date
+([#1165](https://github.com/espaliahq/espalia/issues/1165)). Changing its date reloads only
+the parent list, keeping a parent already picked while the new date still offers it. For a past
+day the list adds a group, "On <date>, into a structure since withdrawn", holding each parent
+whose structure stood declared that day and stands withdrawn today. A parent shows there only
+when the step would take the move: to someone who may change that structure and the one above
+it, on a day neither refuses, and where one of the types the step offers fits. The drawer and
+the step read the held structure through one method, `OrgGraphPolicy::UnitRights#held_structures`,
+so the two can't drift. Anyone else sees today's list and learns nothing of the withdrawal.
 
 Such a move changes back as one group, on its own date
 ([#982](https://github.com/espaliahq/espalia/issues/982)). The unit goes back beneath its old
@@ -773,6 +781,50 @@ that misses them. For someone recorded as employed whose start date is still ahe
 is dated by that start date, since nobody leaves before they start; a pending hire who
 disappears leaves on the date of the sync. Someone who comes back keeps their stream and
 gets `PersonReturned`; the earlier `PersonLeft` stays in history as what we believed then.
+
+A leaving date after the sync's day waits until that day comes
+([#943](https://github.com/espaliahq/espalia/issues/943)). Someone a sync first sees as
+left with a later date leaves on the sync's day, as before, and the stream records
+`UpcomingLeavingDateRecorded` with the later date. A sync that sends a later date for a
+leaver records the same event and leaves the leaving date where it is. HiBob stops
+returning most people soon after they leave, so without it the date would stay at the
+sync's day for good. The upcoming date stands when a sync sends no date or stops
+returning the person. It gives way to:
+
+- a different later date, which replaces it;
+- the leaving date the stream already records, which drops the upcoming date
+  (`UpcomingLeavingDateDropped`, reason `superseded`);
+- a different date on or before the sync's day, which a sync corrects to as before. The
+  corrected `PersonLeft` clears the upcoming date, so no drop event is written;
+- a later date that a floor on the leaving rules out, which is never recorded and drops
+  any upcoming date. For someone who has started, a start still ahead is no floor: they
+  leave on the sync's day, and a later date HiBob sends is recorded and written on its day
+  like any other. A hire who never started keeps the leaving where the first sync put it,
+  so a date before their start is never recorded;
+- a return, a marking or the person being forgotten, each of which clears it;
+- disconnecting the HRIS or saving another account, after which
+  `OrgGraph::DropDisconnectedUpcomingLeavingsJob` drops every date that HRIS sent with
+  reason `disconnected`, keeping any the new account has sent since.
+
+A sync records no upcoming date once the HRIS settings it began with have changed: it
+asks, under the tenant's lock, inside the person's transaction. Each date it records carries
+the keyed digest of the HRIS account it ran under (`connection_digest`). On the date's day
+the job drops one another account sent, with reason `disconnected`, rather than write it;
+a date recorded before syncs carried the digest counts as the current account's.
+
+`OrgGraph::ApplyUpcomingLeavingsJob` runs hourly and writes each date on its tenant's own
+day (`Tenant#today`). It writes through `CommandHandler#apply_upcoming_leaving`, the same
+correction a sync makes, so every date check still runs, and the `PersonLeft` it writes
+carries `upcoming_since`, the day the date arrived. If the provider no longer supplies the
+person's status, the job drops the date with reason `refused` and reports it. For a tenant whose
+HRIS sync is off, or that has no HRIS connected, it writes nothing: its dates wait, and the
+first run once the sync is on again writes those due. It still drops a due date as `refused`
+there once the provider no longer supplies the person's status. It finds the
+dates due in `org_graph/upcoming_leavings`, so it skips a tenant while that projection or
+`org_graph/structure` rebuilds, or while its people cut-over runs, and writes their dates
+on the next run. Retention reads `OrgLeaver`, which an upcoming date doesn't touch, so a
+leaver counts from the date the stream records until the job writes the later one.
+`org_graph_person_get` shows it as `upcoming_leaving`.
 
 A failed or partial sync marks no missing person as left, in the Org Graph or in
 `Person.status`, so both read the same set of absent people. Someone HiBob still returns

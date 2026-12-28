@@ -18,7 +18,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     activity activity_page ai_model aligned_from aligned_to all allocation applies_from approved_on archive archived
     as_level as_role assessment_cycle back base_on base_url basis before behavioural_expectation binding budget_lines by
     calibration_session calls calls_field capability capability_category card category cells challenge changes choice
-    clarification clear cohort_person collaborator color_scheme colour_scheme compare compare_level comparisons confirm
+    chosen clarification clear cohort_person collaborator color_scheme colour_scheme compare compare_level comparisons confirm
     confirm_count confirm_first_seen_on confirm_held_version confirm_memberships_ended confirm_units_retired copied_from
     count currency current current_returned_on current_started_on custom_domain custom_theme cycle_type dark date deficit_threshold delegation direction due_at
     effective_on effort employed enabled ends_on enrollment entity_type entry error evidence evidence_request

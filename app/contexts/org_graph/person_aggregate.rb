@@ -19,7 +19,6 @@ class OrgGraph::PersonAggregate
   PROVIDERS = (HrisConfig::PROVIDERS + %w[espalia]).freeze
   EMPLOYMENT_STATUSES = %w[pending employed left].freeze
   FORGETTING_REASONS = %w[retention request].freeze
-  UPCOMING_LEAVING_DROP_REASONS = %w[superseded refused].freeze
   # Where a leaving date worked out from a row came from, best evidence first.
   LEFT_ON_SOURCES = %w[hris_termination_date row_updated first_recorded].freeze
   FACT_KEYS = %i[title level manager_id cost_centre site country fte employment_type].freeze
@@ -176,16 +175,21 @@ class OrgGraph::PersonAggregate
 
   # Marks a leaving in Espalia. For someone already left it writes the new
   # date, whether the date held came from a leaving or from their record.
+  # A marking on the date already held writes no leaving, but drops any
+  # upcoming date, as a marking on another date clears it.
   #
   # @param provider [String] one of {PROVIDERS}
   # @param effective_on [Date, String] their leaving date
+  # @param today [Date, String, nil] the tenant's day, which dates a dropped upcoming date
   # @param marker [Hash] who marked them as left, as for {#leave}
   # @raise [RuntimeError] unless the person has been recorded
-  def mark_leaving(provider:, effective_on:, **marker)
+  def mark_leaving(provider:, effective_on:, today: nil, **marker)
     return leave(provider:, effective_on:, **marker) unless left?
 
     left_on = provenance(provider, effective_on)[:effective_on]
     refuse_early_leaving!(left_on.to_date) unless repeats_marked_leaving?(left_on.to_date)
+    return drop_upcoming_leaving(normalize_date(today || left_on, :effective_on), "marked") if left_on == @left_on
+
     correct_leaving_date(left_on, provider, **marker)
   end
 
@@ -608,33 +612,50 @@ class OrgGraph::PersonAggregate
   # a returner's provider may still hold the first start. No status change is
   # dated after `effective_on`; a leaving the provider dates later is written
   # by the first sync on or after that date. An employed person whose
-  # leaving falls before their start date leaves on `effective_on`; later
-  # syncs holding that date leave it be. A leaver whose termination date
-  # arrives or changes gets a PersonLeft on that date. A
+  # leaving falls before a start still ahead, such as a returner whose later
+  # start is held, leaves on `effective_on`; a provider date after it waits
+  # as an upcoming date and is written on its day. A hire who never started
+  # leaves on `effective_on` and stays there when the provider's date falls
+  # before their start. A leaver whose termination date
+  # changes gets a PersonLeft on that date once it has come. A later date,
+  # sent with the leaving or after it, waits until then
+  # ({#apply_upcoming_leaving}). A
   # reported `pending` never moves someone back from employed, nor a leaver
   # back before a rehire starts, nor joins a hire whose recorded start is
-  # still ahead when the provider sends none.
+  # still ahead when the provider sends none. For a leaver reported
+  # `pending`, a rehire's row counts only for a later date that falls before
+  # the reported start: see {#settles_from?}.
   #
   # @param employment_status [String] one of {EMPLOYMENT_STATUSES}
   # @param provider [String] one of {PROVIDERS}
   # @param effective_on [Date, String] the sync's date
   # @param started_on [Date, String, nil]
   # @param left_on [Date, String, nil]
-  def match_status(employment_status, provider:, effective_on:, started_on: nil, left_on: nil)
+  # @param left_on_refused [Boolean] whether the provider sent a leaving date
+  #   the command handler ruled out, which drops an upcoming date as any other
+  #   date the sync doesn't carry forward does
+  # @param records_upcoming [Boolean] false when the sync no longer runs under
+  #   the settings it began with, so it records no upcoming date
+  # @param connection_digest [String, nil] the HRIS account the sync runs
+  #   under, which an upcoming date it records carries
+  def match_status(employment_status, provider:, effective_on:, started_on: nil, left_on: nil, left_on_refused: false,
+                   records_upcoming: true, connection_digest: nil)
     raise "This person has been forgotten" if forgotten?
 
     today = normalize_date(effective_on, :effective_on)
     left_on = normalize_date(left_on, :left_on)
 
-    if employment_status == @employment_status
-      correct_leaving_date(left_on, provider) if left? && left_on && left_on <= today && !before_start?(left_on) && !before_return?(left_on)
-      return
+    if left? && employment_status.in?([ "left", "pending" ])
+      settle_leaving_date(left_on, provider:, today:, records_upcoming:, connection_digest:) if left_on && settles_from?(employment_status, left_on, started_on, today)
+      drop_upcoming_leaving(today, "superseded") if left_on_refused
     end
+    return if employment_status == @employment_status
 
     case employment_status
     when "pending" then nil
     when "left"
       leave_on_sync(left_on || today, provider:, today:)
+      settle_leaving_date(left_on, provider:, today:, records_upcoming:, connection_digest:) if left? && left_on && left_on > today
     when "employed"
       if @employment_status == "pending"
         return if started_on.blank? && @started_on && @started_on > today
@@ -648,13 +669,62 @@ class OrgGraph::PersonAggregate
   end
 
   # A leaving date a provider sent before its day, which the stream holds for
-  # that day.
+  # that day ({#apply_upcoming_leaving}).
   #
   # @return [Hash{Symbol => Object}, nil] `left_on` and `upcoming_since` as dates, and the `provider` that sent it
   def upcoming_leaving
     return unless @upcoming_leaving
 
     { left_on: @upcoming_leaving[:left_on].to_date, provider: @upcoming_leaving[:provider], upcoming_since: @upcoming_leaving[:upcoming_since].to_date }
+  end
+
+  # Writes an upcoming leaving date once its day has come, as the correction the
+  # sync would have made had it seen the date that day. The `PersonLeft`
+  # carries the day it arrived. A date the provider can no longer write,
+  # or one a floor rules out, is dropped as refused rather than written.
+  #
+  # @param today [Date, String] the tenant's day
+  # @param provider_holds [Boolean] whether the upcoming date's provider still
+  #   supplies this person's status, which only the command handler can read
+  # @param connection_digest [String, nil] the tenant's HRIS account now. A
+  #   date another account sent is dropped as disconnected; one that carries
+  #   no account counts as the current one's.
+  # @param writes [Boolean] false while the tenant's HRIS sync is off: the
+  #   date is dropped as refused only once its provider no longer holds, and
+  #   otherwise waits
+  # @return [Symbol, nil] :applied, :refused, :disconnected, or nil when no upcoming date is due or written
+  def apply_upcoming_leaving(today:, provider_holds: true, connection_digest: nil, writes: true)
+    return if forgotten? || !left? || !@upcoming_leaving
+
+    today = normalize_date(today, :effective_on)
+    left_on = @upcoming_leaving[:left_on]
+    return if left_on > today
+    return provider_holds ? nil : refuse_upcoming_leaving(today) unless writes
+
+    sent_by = @upcoming_leaving[:connection_digest]
+    if sent_by && sent_by != connection_digest
+      drop_upcoming_leaving(today, "disconnected")
+      return :disconnected
+    end
+
+    return refuse_upcoming_leaving(today) unless provider_holds && !before_start?(left_on) && !before_return?(left_on)
+
+    correct_leaving_date(left_on, @upcoming_leaving[:provider], upcoming_since: @upcoming_leaving[:upcoming_since])
+    :applied
+  end
+
+  # Drops an upcoming date the given HRIS sent, unless the account the tenant
+  # has now sent it ({OrgGraph::DropDisconnectedUpcomingLeavingsJob}).
+  #
+  # @param provider [String]
+  # @param today [Date, String] the tenant's day
+  # @param connection_digest [String] the tenant's HRIS account now
+  # @return [Object, nil] nil when there was nothing to drop
+  def drop_disconnected_upcoming_leaving(provider:, today:, connection_digest:)
+    return unless @upcoming_leaving && @upcoming_leaving[:provider] == provider
+    return if @upcoming_leaving[:connection_digest] == connection_digest
+
+    drop_upcoming_leaving(normalize_date(today, :effective_on), "disconnected")
   end
 
   # @return [Boolean] whether the person has left
@@ -887,14 +957,44 @@ class OrgGraph::PersonAggregate
     end
   end
 
-  def touch_return_ends(units) = [ *@return_ends, *@withdrawn.map { it[1] } ].each { it[:touched].merge(units) }
+  def touch_return_ends(units) = return_ends_held.each { it[:touched].merge(units) }
+
+  # A retirement's cap marks its unit by the cap's own event, so that cap's
+  # change back can take its mark away and leave any other.
+  def mark_capped(unit_id, cap_id) = return_ends_held.each { (it[:capped] ||= {})[cap_id] = unit_id }
+
+  def unmark_capped(cap_id) = return_ends_held.each { it[:capped]&.delete(cap_id) }
+
+  # A change back of a retirement's cap. Where the return the cap marked had
+  # cleared the unit's end, and the end goes back to where it stood then, the
+  # mark goes, and a withdrawn return hands the end back to the leaving. Every
+  # other return's end has changed since it was cleared.
+  def lift_capped(unit_id, cap_id, lifted_on)
+    [ *@returns.zip(@return_ends), *@withdrawn ].each do |pair, cleared, restored|
+      held = cleared[:ends][unit_id]
+      next cleared[:touched] << unit_id unless cleared[:capped]&.key?(cap_id) && held && lifted_on == cleared_end_on(pair, held)
+
+      cleared[:capped].delete(cap_id)
+      next unless restored && marked_units(cleared).exclude?(unit_id)
+
+      @leaving_ends[unit_id] = held
+      @held_ends |= [ unit_id ]
+      restored << unit_id
+    end
+  end
+
+  def cleared_end_on(pair, held) = held[:cleared_on] || [ pair.last.to_s, held[:last_change] ].max
+
+  def return_ends_held = [ *@return_ends, *@withdrawn.map { it[1] } ]
+
+  def marked_units(cleared) = cleared[:touched] | (cleared[:capped] || {}).values
 
   # The leaving a withdrawn return followed binds a correction only while
   # one of the ends it made couldn't be restored, as that end won't move,
   # and never once a leaving has stood before it.
   def withdrawn_floor
     @withdrawn.filter_map do |pair, cleared, _|
-      pair.last&.to_date if !cleared[:passed] && cleared[:touched].intersect?(cleared[:ends].keys)
+      pair.last&.to_date if !cleared[:passed] && marked_units(cleared).intersect?(cleared[:ends].keys)
     end.max
   end
 
@@ -936,12 +1036,63 @@ class OrgGraph::PersonAggregate
 
   # Unfloored: a sync moves its leaving no earlier than the return
   # ({#before_return?}), and {#mark_leaving} floors its own.
-  def correct_leaving_date(left_on, provider, **marker)
+  def correct_leaving_date(left_on, provider, upcoming_since: nil, **marker)
     data = provenance(provider, left_on)
     return if data[:effective_on] == @left_on
 
     ensure_leaves_after_start!(data[:effective_on])
-    apply(OrgGraph::Events::PersonLeft.new(data: data.merge(marked(**marker))))
+    apply(OrgGraph::Events::PersonLeft.new(data: data.merge(marked(**marker), { upcoming_since: }.compact)))
+  end
+
+  # A rehire's row may still carry the old termination, which has come, or
+  # name the new contract's end, which falls on or after its start. Only a
+  # later date before that start can end the employment the leaving closed.
+  def settles_from?(employment_status, left_on, started_on, today)
+    return true if employment_status == "left"
+
+    start = normalize_date(started_on, :started_on)
+    left_on > today && start.present? && left_on < start
+  end
+
+  # A leaver's date on or before the sync's day corrects the leaving. A later
+  # one waits for its day, in place of any other upcoming date. Whatever
+  # else the provider sends settles an upcoming date: a correction's `PersonLeft`
+  # clears it, and a date the stream already holds, or one a floor ignores,
+  # drops it. A sync that sends no date leaves the upcoming date standing.
+  def settle_leaving_date(left_on, provider:, today:, records_upcoming: true, connection_digest: nil)
+    floored = before_start?(left_on) || before_return?(left_on)
+    if left_on > today && !floored
+      return unless records_upcoming
+      return if holds_upcoming_leaving?(left_on, provider, connection_digest)
+      return drop_upcoming_leaving(today, "superseded") if left_on == @left_on
+
+      data = provenance(provider, today).merge(left_on:, connection_digest:).compact
+      return apply(OrgGraph::Events::UpcomingLeavingDateRecorded.new(data:))
+    end
+
+    correct_leaving_date(left_on, provider) unless floored || left_on > today
+    drop_upcoming_leaving(today, "superseded")
+  end
+
+  # A date recorded before dates carried a digest counts as the current
+  # account's, so recording it again would only move `upcoming_since`.
+  def holds_upcoming_leaving?(left_on, provider, connection_digest)
+    return false unless @upcoming_leaving&.values_at(:left_on, :provider) == [ left_on, provider ]
+
+    [ nil, connection_digest ].include?(@upcoming_leaving[:connection_digest])
+  end
+
+  def refuse_upcoming_leaving(today)
+    drop_upcoming_leaving(today, "refused")
+    :refused
+  end
+
+  def drop_upcoming_leaving(effective_on, reason)
+    return unless @upcoming_leaving
+
+    apply(OrgGraph::Events::UpcomingLeavingDateDropped.new(
+      data: provenance(@upcoming_leaving[:provider], effective_on).merge(left_on: @upcoming_leaving[:left_on], reason:)
+    ))
   end
 
   def marked(marked_by_id: nil, marked_by_user_id: nil) = { marked_by_id:, marked_by_user_id: }.compact
@@ -1263,7 +1414,7 @@ class OrgGraph::PersonAggregate
   end
 
   on OrgGraph::Events::UpcomingLeavingDateRecorded do |event|
-    @upcoming_leaving = event.data.slice(:left_on, :provider).merge(upcoming_since: event.data[:effective_on])
+    @upcoming_leaving = event.data.slice(:left_on, :provider, :connection_digest).merge(upcoming_since: event.data[:effective_on])
   end
 
   on OrgGraph::Events::UpcomingLeavingDateDropped do |_event|
@@ -1277,10 +1428,10 @@ class OrgGraph::PersonAggregate
   # that absence began, so the return comes back following the latest one.
   def withdraw_or_restore_returns
     left_on = @left_on.to_date
-    kept = @returns.count { |on, _| on.to_date <= left_on }
-    if kept < @returns.size
-      @returns.drop(kept).zip(@return_ends.drop(kept)).reverse_each { |pair, cleared| withdraw_return(pair, cleared) }
-      @returns, @return_ends = @returns.take(kept), @return_ends.take(kept)
+    going = @returns.each_index.select { @returns[it].first.to_date > left_on }
+    if going.any?
+      going.sort_by { [ @returns[it].first.to_date, it ] }.reverse_each { withdraw_return(@returns[it], @return_ends[it]) }
+      @returns, @return_ends = [ @returns, @return_ends ].map { |list| list.reject.with_index { |_, at| going.include?(at) } }
     else
       restore_return(*@withdrawn.pop) while @withdrawn.last && @withdrawn.last.first.first.to_date <= left_on
     end
@@ -1299,7 +1450,7 @@ class OrgGraph::PersonAggregate
   # a unit has changed since. Those this leaving restores stay where they
   # are: History still dates the absence from the leaving the return followed.
   def withdraw_return(pair, cleared)
-    restored = cleared[:ends].except(*cleared[:touched])
+    restored = cleared[:ends].except(*marked_units(cleared))
     @leaving_ends.merge!(restored)
     @held_ends |= restored.keys
     cleared.delete(:passed)
@@ -1324,7 +1475,7 @@ class OrgGraph::PersonAggregate
     @return_ends << cleared
     restored.each do |unit_id|
       held = @leaving_ends.delete(unit_id)
-      next unless held && (cleared[:touched].exclude?(unit_id) || cap_pair(unit_id)[:capped_by_id])
+      next unless held && (marked_units(cleared).exclude?(unit_id) || cap_pair(unit_id)[:capped_by_id])
       next cleared[:ends][unit_id] = held.merge(cleared_on: cap_pair(unit_id)[:uncapped_on]&.to_s || @membership_ends[unit_id]) if corrected_on
 
       on = cleared.dig(:ends, unit_id, :cleared_on) || [ pair.last.to_s, held[:last_change] ].max
@@ -1394,11 +1545,18 @@ class OrgGraph::PersonAggregate
       # A retirement's cap, or its change back, isn't the leaving's to undo. A
       # leaving's own move a retirement holds back carries a cap too, but
       # never moves the end earlier, as a cap does. A change back that hands
-      # the end back to the leaving holding it leaves it the leaving's.
+      # the end back to the leaving holding it leaves it the leaving's, and
+      # takes away the mark that retirement's cap made; see {#lift_capped}.
       retirement_cap = event.data[:capped_by_id] && event.data[:effective_on].to_s < event.data[:was_on].to_s
       @leaving_cap_ids << event.event_id if event.data[:capped_by_id] && !retirement_cap
-      lifts_to_leaving = @leaving_cap_ids.include?(event.data[:changed_back_id]) || @leaving_ends.key?(event.data[:unit_id])
-      touch_return_ends(units) if retirement_cap || (event.data[:changed_back_id] && !lifts_to_leaving)
+      changed_back = event.data[:changed_back_id]
+      if retirement_cap
+        mark_capped(event.data[:unit_id], event.event_id)
+      elsif @leaving_cap_ids.include?(changed_back) || @leaving_ends.key?(event.data[:unit_id])
+        unmark_capped(changed_back)
+      elsif changed_back
+        lift_capped(event.data[:unit_id], changed_back, event.data[:effective_on].to_s)
+      end
       return
     end
 

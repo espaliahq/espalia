@@ -525,6 +525,64 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
     end
   end
 
+  context "returns a sync dates out of order" do
+    should "keep the return dated before a later leaving and withdraw the one dated after it" do
+      record(@ada, started_on: "2025-06-01")
+      sync_left = ->(on, left_on) { @handler.sync_person(@ada.id, **ESPALIA, effective_on: on, employment_status: "left", left_on:) }
+      [ -> { sync_left.("2026-05-01", "2026-04-30") },
+        -> { @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-09-01", employment_status: "employed") },
+        -> { sync_left.("2026-10-02", "2026-10-01") },
+        -> { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-08-01") },
+        -> { sync_left.("2026-11-01", "2026-08-15") } ].each do |step|
+        later
+        as_tenant { step.() }
+      end
+      person = as_tenant { OrgGraph::Repository.new.load_person(@ada.id) }
+
+      assert_equal Date.new(2026, 8, 1), person.returned_on
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-08-01", "left" ],
+                     [ "2026-08-01", "2026-08-16", "employed" ], [ "2026-08-16", nil, "left" ] ], statuses(@ada)
+      assert_folds_as_projected(@ada)
+    end
+  end
+
+  context "returns withdrawn by two leavings in turn" do
+    should "drop each leaving that follows a withdrawn return, the later return withdrawn first" do
+      record(@ada, started_on: "2025-06-01")
+      [ -> { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-09-29") },
+        -> { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-10-09") },
+        -> { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-10-29") },
+        -> { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-11-18") },
+        -> { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-11-17") },
+        -> { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-10-08") } ].each do |step|
+        later
+        as_tenant { step.() }
+      end
+
+      assert_equal [ [ "2025-06-01", "2026-09-30", "employed" ], [ "2026-09-30", nil, "left" ] ], statuses(@ada)
+      assert_folds_as_projected(@ada)
+    end
+  end
+
+  context "a leaving that follows a return no longer standing" do
+    should "pass over a withdrawn return a later return took from the withdrawn list" do
+      record(@ada, started_on: "2025-06-01")
+      [ -> { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-09-29") },
+        -> { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-10-09") },
+        -> { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-10-29") },
+        -> { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-11-18") },
+        -> { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-11-17") },
+        -> { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-12-10") },
+        -> { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-12-09") },
+        -> { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-10-08") } ].each do |step|
+        later
+        as_tenant { step.() }
+      end
+
+      assert_equal [ [ "2025-06-01", "2026-09-30", "employed" ], [ "2026-09-30", nil, "left" ] ], statuses(@ada)
+    end
+  end
+
   context "a return a leaving withdrew" do
     setup do
       record(@ada, started_on: "2025-06-01")

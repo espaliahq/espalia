@@ -213,4 +213,95 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
       end
     end
   end
+
+  context "for a past date, with Checkout's structure declared then and withdrawn since (#1165)" do
+    setup do
+      group = SecureRandom.uuid_v7
+      as_tenant do
+        actor = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)
+        handler = OrgGraph::StructureCommandHandler.new(actor:)
+        handler.declare_structure(@org[:checkout], levels: [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ],
+                                                   conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
+        handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 5)
+      end
+      @on = (Date.current - 8).iso8601
+    end
+
+    should "offer Checkout and the units in its structure then" do
+      rights = rights_for(@org[:platform])
+
+      assert_equal %w[Checkout Payments], as_tenant { rights.dated_parent_choices(@on).map(&:name) }
+      assert rights.move?(@on)
+    end
+
+    should "leave out a parent whose history the structure can't read, and still offer the rest" do
+      payments = @org[:payments]
+      OrgGraph::StructureAggregate.alias_method :real_structures_held_across, :structures_held_across
+      OrgGraph::StructureAggregate.define_method(:structures_held_across) do |unit_id, parent_id, on|
+        raise "unreadable" if parent_id == payments
+
+        real_structures_held_across(unit_id, parent_id, on)
+      end
+
+      assert_equal %w[Checkout], as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on).map(&:name) }
+    ensure
+      OrgGraph::StructureAggregate.alias_method :structures_held_across, :real_structures_held_across
+      OrgGraph::StructureAggregate.remove_method :real_structures_held_across
+    end
+
+    should "offer only a parent whose held structure the move step would describe" do
+      payments = @org[:payments]
+      OrgGraphPolicy::UnitRights.alias_method :real_held_structures, :held_structures
+      OrgGraphPolicy::UnitRights.define_method(:held_structures) do |structure, parent, on|
+        real_held_structures(structure, parent, on) unless parent.id == payments
+      end
+
+      assert_equal %w[Checkout], as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on).map(&:name) }
+    ensure
+      OrgGraphPolicy::UnitRights.alias_method :held_structures, :real_held_structures
+      OrgGraphPolicy::UnitRights.remove_method :real_held_structures
+    end
+
+    should "offer nothing to someone who may change Checkout's structure but not the one above it" do
+      checkout = @org[:checkout]
+      engineering = @org[:engineering]
+      OrgGraphPolicy::UnitRights.alias_method :real_held_structures, :held_structures
+      OrgGraphPolicy::UnitRights.define_method(:held_structures) { |*| [ checkout, engineering ] }
+      OrgGraphPolicy.alias_method :real_edit_structure_of?, :edit_structure_of?
+      OrgGraphPolicy.define_method(:edit_structure_of?) { |unit| unit&.id != engineering && real_edit_structure_of?(unit) }
+
+      assert_empty as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on) }
+    ensure
+      OrgGraphPolicy::UnitRights.alias_method :held_structures, :real_held_structures
+      OrgGraphPolicy::UnitRights.remove_method :real_held_structures
+      OrgGraphPolicy.alias_method :edit_structure_of?, :real_edit_structure_of?
+      OrgGraphPolicy.remove_method :real_edit_structure_of?
+    end
+
+    should "leave out a parent whose withdrawn days the structure can't read" do
+      payments = @org[:payments]
+      OrgGraph::StructureAggregate.alias_method :real_withdrawn_rules_held_across, :withdrawn_rules_held_across
+      OrgGraph::StructureAggregate.define_method(:withdrawn_rules_held_across) do |unit_id, parent_id, on|
+        raise "no rules stood above then" if parent_id == payments
+
+        real_withdrawn_rules_held_across(unit_id, parent_id, on)
+      end
+
+      assert_equal %w[Checkout], as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on).map(&:name) }
+    ensure
+      OrgGraph::StructureAggregate.alias_method :withdrawn_rules_held_across, :real_withdrawn_rules_held_across
+      OrgGraph::StructureAggregate.remove_method :real_withdrawn_rules_held_across
+    end
+
+    should "offer nothing to someone who may put a unit there but not change Checkout's structure" do
+      checkout = @org[:checkout]
+      OrgGraphPolicy.alias_method :real_edit_structure_of?, :edit_structure_of?
+      OrgGraphPolicy.define_method(:edit_structure_of?) { |unit| unit&.id != checkout && real_edit_structure_of?(unit) }
+
+      assert_empty as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on) }
+    ensure
+      OrgGraphPolicy.alias_method :edit_structure_of?, :real_edit_structure_of?
+      OrgGraphPolicy.remove_method :real_edit_structure_of?
+    end
+  end
 end
