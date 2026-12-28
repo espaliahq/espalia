@@ -9,6 +9,8 @@
 # Not covered: a PR that created a file now on BASE and changes that projection's output from
 # other files.
 set -euo pipefail
+# Unquoted names, so a path with non-ASCII characters reads the same in every command below.
+git() { command git -c core.quotePath=false "$@"; }
 
 base=$(git rev-parse --verify "$1^{commit}")
 head=$(git rev-parse --verify "$2^{commit}")
@@ -51,16 +53,15 @@ only_bumps() {
 # PR forked, only a change that swaps CODE_VERSION lines one for one is let through.
 moved=""
 for commit in ${commits[@]+"${commits[@]}"}; do
-  while IFS= read -r file; do
-    [ -n "$file" ] || continue
-    git show "$commit^:$file" 2> /dev/null | grep -q '^[[:space:]]*CODE_VERSION = ' || continue
+  while IFS= read -r -d '' file; do
+    git grep -q -e '^[[:space:]]*CODE_VERSION = ' "$commit^" -- "$file" 2> /dev/null || continue
     if ! grep -qxF "$file" <<< "$added"; then
       moved=yes
     elif git cat-file -e "$base:$file" 2> /dev/null ||
       { [ -n "$fork" ] && git cat-file -e "$fork:$file" 2> /dev/null; }; then
       only_bumps "$commit" "$file" || moved=yes
     fi
-  done <<< "$(git diff --name-only --no-renames "$commit^" "$commit")"
+  done < <(git diff -z --name-only --no-renames "$commit^" "$commit")
 done
 
 files=()

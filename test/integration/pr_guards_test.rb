@@ -233,6 +233,32 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_not status.success?, log
     end
 
+    should "fail a duplicate bump in a projection moved out of a file too large for one pipe read" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      filler = "  # #{'x' * 70}\n" * 2_000
+      File.write("#{@repo}/lib/big.rb", "class Thing\n  CODE_VERSION = 4\nend\n#{filler}")
+      git("add", "-A")
+      git("commit", "-qm", "a large file")
+      File.write("#{@repo}/lib/big.rb", filler)
+      git("add", "-A")
+      moved = commit("move it out and bump", "app/contexts/x/projections/moved.rb" => 5)
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+    end
+
+    should "fail a duplicate bump in a projection moved out of a file with a non-ASCII name" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      File.write("#{@repo}/lib/projeção.rb", "class Thing\n  CODE_VERSION = 4\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "a projection")
+      git("rm", "-q", "lib/projeção.rb")
+      moved = commit("move it out and bump", "app/contexts/x/projections/moved.rb" => 5)
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+    end
+
     should "fail a duplicate bump to a second CODE_VERSION in a file" do
       File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4\nend\nclass Other\n  CODE_VERSION = 7\nend\n")
       git("commit", "-qam", "a second class")
