@@ -100,6 +100,48 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
     end
 
+    should "count a new account's first reading of a parent as the first of two" do
+      @tenant.update_hris!(settings: { provider: "hibob" }, service_user_id: "svc-1", api_token: "tok-old")
+      platform = { division: "d2", team: "t1" }
+      mirror(@staff[0] => { division: "d1", team: "t1" })
+      mirror(@staff[0] => platform)
+
+      @tenant.update_hris!(service_user_id: "svc-2", api_token: "tok-new")
+      mirror(@staff[0] => platform)
+
+      assert_equal unit("work.division/d2").id, HrisUnitParentProposal.sole.parent_id
+      assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
+    end
+
+    should "leave no parent proposal behind a run of the old account still going when another is saved" do
+      @tenant.update_hris!(settings: { provider: "hibob" }, service_user_id: "svc-1", api_token: "tok-old")
+      platform = { division: "d2", team: "t1" }
+      mirror(@staff[0] => { division: "d1", team: "t1" })
+      mirror(@staff[0] => platform)
+
+      mirror_with({ @staff[0] => platform }, writing: changing_account { Tenant.find(@tenant.id).update_hris!(service_user_id: "svc-2", api_token: "tok-new") })
+
+      assert_not HrisUnitParentProposal.exists?
+      assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
+    end
+
+    should "move no unit on a proposal a save mid-run forgot, though the account is back" do
+      platform = { division: "d2", team: "t1" }
+      mirror(@staff[0] => { division: "d1", team: "t1" })
+      mirror(@staff[0] => platform)
+      forgot = false
+      forget_once = lambda do |**_options, &write|
+        HrisUnitParentProposal.delete_all unless forgot
+        forgot = true
+        write.call
+      end
+
+      mirror_with({ @staff[0] => platform }, writing: forget_once)
+
+      assert_not HrisUnitParentProposal.exists?
+      assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
+    end
+
     should "replace no in-structure issue once another account is saved" do
       replaced = false
 
@@ -592,11 +634,13 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
 
   def mirror(readings) = mirror_with(readings)
 
-  # Saves another account before the mirror's first write.
-  def changing_account
+  # Saves another account before the mirror's first write, by the block given
+  # or by writing the credentials straight to the row.
+  def changing_account(&save)
+    save ||= -> { Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" }) }
     adapter = Hris::Hibob::Adapter.new(Tenant.find(@tenant.id))
     lambda do |**options, &write|
-      Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" })
+      save.()
       adapter.send(:writing_as_began, **options, &write)
     end
   end

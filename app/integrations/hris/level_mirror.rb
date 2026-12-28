@@ -264,7 +264,10 @@ class Hris::LevelMirror
         @result[:split_units] << { unit_id: unit.id, name: unit.name }
       end
     elsif proposal&.parent_id == parent
-      return unless written { structure.move_unit(unit.id, parent, provider: @provider, effective_on: @today) }
+      # A save of another account since this run loaded its proposals forgot them, even once the account is back.
+      forgotten = false
+      return unless written { (forgotten = !HrisUnitParentProposal.exists?(id: proposal.id)) || structure.move_unit(unit.id, parent, provider: @provider, effective_on: @today) }
+      return if forgotten
 
       @parent_ids[unit.id] = parent
       proposal.destroy!
