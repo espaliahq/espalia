@@ -1412,7 +1412,7 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
         assert_empty offenses_for(with_chain.sub("LOG", %(Rails.logger.info("id=\#{id}")))), chain
         assert_equal 1, offenses_for(with_chain.sub("LOG", %(Rails.logger.info(err.message)))).size, chain
       end
-      %w[failures.max_by(&:last) failures.find(&:last)].each do |chain|
+      [ "failures.max_by(&:last)", "failures.find(&:last)", "failures.sample(random: rng)", "failures.find(-> { [] }) { |_, v| v }" ].each do |chain|
         assert_equal 1, offenses_for(source.sub("CHAIN", chain).sub("LOG", %(Rails.logger.info("id=\#{id}")))).size, chain
       end
     end

@@ -89,6 +89,8 @@ module RuboCop
         # Calls that hand on a hash's pairs as a collection of pairs.
         PAIR_KEEPS = %i[select filter reject find_all sort sort_by to_a take drop take_while drop_while reverse uniq
                         compact shuffle rotate lazy].freeze
+        # Calls that hand on one element, or as many as a count asks for.
+        COUNTED = %i[first last sample min max min_by max_by].freeze
         # Calls whose block's first parameter is an element of the collection.
         ITERATES = %i[each each_with_index each_with_object reverse_each each_entry map collect map! collect! flat_map filter_map
                       select filter find_all reject find detect each_slice sort_by min_by max_by sum].freeze
@@ -1135,8 +1137,12 @@ module RuboCop
           node
         end
 
-        # `first(3)` hands on pairs, where `first` hands on one.
-        def keeps_pairs?(call) = PAIR_KEEPS.include?(call.method_name) || (ELEMENTS.include?(call.method_name) && !one_element?(call))
+        # `first(3)` hands on pairs, where `first` and `sample(random: rng)`
+        # hand on one.
+        def keeps_pairs?(call)
+          PAIR_KEEPS.include?(call.method_name) ||
+            (COUNTED.include?(call.method_name) && call.arguments.any? { !it.block_pass_type? && !it.hash_type? })
+        end
 
         # The parameters that take each element: every one of a tuple the
         # block unpacks, as the cop cannot tell which item holds the message,
