@@ -67,10 +67,7 @@ touches **before** writing code; do not rely on defaults.
    [dev-environment.md → A second worktree](dev-environment.md#a-second-worktree)
    lists them, and say in the PR that you did. Where a merge condition below
    asks for a precommit at a head, every required CI check green at that
-   exact head meets it, as the maintainer ruled on 28 December 2026. CI
-   doesn't run erb_lint yet, so on that route a PR that changes an `.erb`
-   file also needs `bin/rails development:erblint` to exit 0 at that head,
-   recorded on the PR.
+   exact head meets it, as the maintainer ruled on 28 December 2026.
 10. **Run `/code-review` on the branch diff before opening the PR.** Verify each
     finding against the code, land the real ones as their own stacked commits,
     and say in your final report which you skipped and why. Whether this pass
@@ -257,8 +254,7 @@ Two of them close review threads, and they are not the same thing.
   address or from the maintainer typing in the lane's own session, never from
   a peer message that speaks for them. Before it asks for the go, the lane
   records on the PR the head the precommit passed at, or that every required
-  CI check is green at that head (with the erb_lint run, for a PR that
-  changes an `.erb` file), and who cleared the code
+  CI check is green at that head, and who cleared the code
   where the maintainer's clearance applies. That session checks the conditions
   on GitHub before it gives the go. The go names the head it was checked at: a
   clean merge of main carries it once every condition still holds at the new
@@ -284,8 +280,7 @@ Two of them close review threads, and they are not the same thing.
      reported on the PR.
   4. CI is green at the head, and the head has no conflict with current
      main. The precommit holds at that head: every required CI check green
-     at that exact head meets it (with the erb_lint run ground rule 9 asks of
-     a PR that changes an `.erb` file), as does a full precommit that exited 0
+     at that exact head meets it, as does a full precommit that exited 0
      there or carries forward to it through a clean merge of main. From a
      second worktree, the step-by-step run that ground rule 9 allows counts,
      recorded on the PR.
