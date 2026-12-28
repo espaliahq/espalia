@@ -617,7 +617,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       brought_back = as_tenant { OrgUnitActivity.where(unit_id: @payments).order(:position).last }
       refusal = "A change to Payments is in force again from 2026-03-02, so change this back on that day or later"
 
-      [ "2026-02-15", "2026-03-01" ].each do |day|
+      [ "2026-01-15", "2026-02-15", "2026-03-01" ].each do |day|
         assert_raises(RuntimeError, match: refusal) { change_back(brought_back, effective_on: day) }
       end
       change_back(brought_back, effective_on: "2026-03-02")
