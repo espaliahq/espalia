@@ -123,6 +123,33 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_not HrisSyncIssue.exists?(kind: "leaving_unwritten")
     end
 
+    should "void a confirmation the hold no longer answers before it clears the rows, as a confirmed leaving takes them" do
+      create(:hris_leavings_confirmation)
+      unwritten(@person.id)
+      sql = []
+      callback = ->(*, payload) { sql << [ payload[:sql], payload[:binds].map(&:value) ] }
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 7, inactive: 0, employed: 10, people_digest: "e")
+      end
+
+      void = sql.index { |statement, _| statement.start_with?('UPDATE "hris_leavings_confirmations"') }
+      clear = sql.index { |statement, binds| statement.start_with?('DELETE FROM "hris_sync_issues"') && binds.include?("leaving_unwritten") }
+      assert void && clear && void < clear, sql.map(&:first).join("\n")
+    end
+
+    should "clear the rows and keep a confirmation that answers the hold as it is recorded again" do
+      hold = HrisSyncIssue.leavings_held
+      confirmation = create(:hris_leavings_confirmation, hold_id: hold.id, counts: hold.counts.slice(*HrisSyncIssue::HELD_COUNTS),
+                                                         people_digest: hold.held_people_digest)
+      unwritten(@person.id)
+
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 6, inactive: 0, employed: 10, people_digest: "d")
+
+      assert confirmation.reload.pending?
+      assert_not HrisSyncIssue.exists?(kind: "leaving_unwritten")
+    end
+
     should "list only the people not forgotten" do
       unwritten(@person.id, @other.id)
       @other.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
