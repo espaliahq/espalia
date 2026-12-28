@@ -663,7 +663,9 @@ class PrGuardsTest < ActiveSupport::TestCase
     should "fail the phrase in its common spellings, and wrapped across a line" do
       [ "DO-NOT-MERGE: spike", "Spike\ndo_not_merge", "Spike\nDo  not   merge yet", "Spike\nPlease do\nnot merge",
         "Spike\n> Please do\n> not merge until #12 lands", "Spike\ndo not merge\n#{"filler line\n" * 3_000}",
-        "Spike\n```\ncode\n```\nDo not merge yet" ].each do |text|
+        "Spike\n```\ncode\n```\nDo not merge yet", "Spike: `DO-NOT-MERGE` until #12 lands",
+        "Spike\n```rails test```\nDo not merge until #12 lands", "Spike\n~~~\n```\n~~~\nDo not merge",
+        "Spike\n````\n```\nstill code\n````\nDo not merge" ].each do |text|
         assert_not do_not_merge(text).last.success?, text
       end
     end
