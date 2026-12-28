@@ -14,12 +14,16 @@ class CiWorkflowTest < ActiveSupport::TestCase
   def auto_merge_step(id) = ci_jobs.dig(AUTO_MERGE_JOB, "steps").find { |step| step["id"] == id }
 
   # Runs an auto-merge step's script with a stub `gh`: each `answers` key is matched against the
-  # arguments in order, and its value is printed, or makes `gh` fail when nil. Returns [outputs, log, status].
+  # arguments in order, and its value is printed, or makes `gh` fail when nil. An array answers
+  # successive calls in turn, its last entry repeating. Returns [outputs, log, status].
   def run_auto_merge_step(id, answers)
     Dir.mktmpdir do |dir|
       cases = answers.map do |pattern, answer|
-        File.write("#{dir}/#{pattern.hash.abs}", answer.to_s)
-        "  *'#{pattern}'*) #{answer.nil? ? 'exit 1' : "cat '#{dir}/#{pattern.hash.abs}'"} ;;"
+        key = "#{dir}/#{pattern.hash.abs}"
+        replies = Array.wrap(answer.nil? ? [ nil ] : answer)
+        replies.each.with_index(1) { |reply, n| File.write("#{key}.#{n}", reply) unless reply.nil? }
+        "  *'#{pattern}'*) n=$(( $(cat '#{key}.count' 2>/dev/null || echo 0) + 1 )); echo \"$n\" > '#{key}.count'; " \
+          "[ \"$n\" -gt #{replies.size} ] && n=#{replies.size}; [ -f '#{key}.'\"$n\" ] || exit 1; cat '#{key}.'\"$n\" ;;"
       end
       File.write("#{dir}/gh", "#!/bin/bash\ncase \"$*\" in\n#{cases.join("\n")}\n  *) exit 0 ;;\nesac\n")
       File.write("#{dir}/sleep", "#!/bin/sh\n")
@@ -136,7 +140,15 @@ class CiWorkflowTest < ActiveSupport::TestCase
 
       assert status.success?, log
       assert_not_includes outputs, "direct=true"
-      assert_includes log, "could not read main's rules"
+      assert_includes log, "::warning::"
+      assert_includes log, "could not read main's rules after 3 attempts"
+    end
+
+    should "merge directly when a read of main's rules fails once and the next shows no queue" do
+      outputs, log, status = run_auto_merge_step("queue", "rules/branches/main" => [ nil, "" ])
+
+      assert status.success?, log
+      assert_includes outputs, "direct=true"
     end
 
     should "merge directly when main has no queue" do
