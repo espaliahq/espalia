@@ -125,6 +125,23 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
     end
 
+    should "count a reading as the first of two once a save mid-run forgot the proposal, though the account is back" do
+      platform = { division: "d2", team: "t1" }
+      mirror(@staff[0] => { division: "d1", team: "t1" })
+      mirror(@staff[0] => platform)
+      forgot = false
+      forget_once = lambda do |**_options, &write|
+        HrisUnitParentProposal.delete_all unless forgot
+        forgot = true
+        write.call
+      end
+
+      mirror_with({ @staff[0] => platform }, writing: forget_once)
+
+      assert_equal unit("work.division/d2").id, HrisUnitParentProposal.sole.parent_id
+      assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
+    end
+
     should "replace no in-structure issue once another account is saved" do
       replaced = false
 
