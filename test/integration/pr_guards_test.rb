@@ -60,12 +60,10 @@ class PrGuardsTest < ActiveSupport::TestCase
     should "pass a PR that bumps a CODE_VERSION and sets it back" do
       bump = commit("bump", PROJECTION => 5)
       revert = commit("set it back", PROJECTION => 4)
-      git("checkout", "-q", "-b", "other", @root)
-      main = commit("someone else's change", { PROJECTION => 4 }, "  def other_column = true\n")
 
-      log, status = check(main, revert, revert, bump)
+      log, status = check(@root, revert, revert, bump)
       assert status.success?, log
-      assert_includes log, "CODE_VERSION left where the PR found it"
+      assert_includes log, "same as on the branch it merges into"
     end
 
     should "pass a PR that bumps and sets back a CODE_VERSION after merging a main that bumped it" do
@@ -106,6 +104,15 @@ class PrGuardsTest < ActiveSupport::TestCase
       log, status = check(main, back, back, bump)
       assert_not status.success?, log
       assert_includes log, "it is 4 here and 5 on the branch it merges into"
+    end
+
+    should "fail a PR that bumps and sets back a CODE_VERSION in a file it changes otherwise" do
+      bump = commit("bump", { PROJECTION => 5 }, "  def new_column = true\n")
+      back = commit("set it back", { PROJECTION => 4 }, "  def new_column = true\n")
+
+      log, status = check(@root, back, back, bump)
+      assert_not status.success?, log
+      assert_includes log, "it is 4 here and 4 on the branch it merges into"
     end
 
     should "pass a PR that only adds a comment to a CODE_VERSION line" do
