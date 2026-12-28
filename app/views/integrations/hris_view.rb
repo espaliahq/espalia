@@ -45,6 +45,7 @@ class Views::Integrations::HrisView < Views::Base
   # @param first_sync_stopped [String, nil] {Tenant#hris_first_sync_stopped}
   # @param login_issues [Array<HrisSyncIssue::LoginRow>]
   # @param held_leavings [Array<HrisSyncIssue::HeldLeavingRow>]
+  # @param held_returns [Array<HrisSyncIssue::HeldReturnRow>]
   # @param leavings_held [HrisSyncIssue, nil] the absence brake's hold, while it stands
   # @param leavings_confirmation [HrisLeavingsConfirmation, nil] the pending confirmation of that hold
   # @param leavings_shortfall [HrisLeavingsConfirmation, nil] the latest confirmation a sync couldn't write in full
@@ -59,7 +60,7 @@ class Views::Integrations::HrisView < Views::Base
   # @param tenants [Array<Tenant>]
   def initialize(hris_config:, hris_secrets_stored:, person_rows:, person_units:, role_mapping_rows:,
                  form_config: nil, can_edit_connection: false, errors: [],
-                 unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, login_issues: [], held_leavings: [], leavings_held: nil,
+                 unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, login_issues: [], held_leavings: [], held_returns: [], leavings_held: nil,
                  leavings_confirmation: nil, leavings_shortfall: nil, unwritten_leavings: [], can_confirm_leavings: false, mapping_options: {},
                  can_edit_mappings: false, refused_fields: [], hris_connected: false, people_rebuilding: false, user: nil, current_tenant: nil, tenants: [])
     @hris_config = hris_config
@@ -75,6 +76,7 @@ class Views::Integrations::HrisView < Views::Base
     @first_sync_stopped = first_sync_stopped
     @login_issues = login_issues
     @held_leavings = held_leavings
+    @held_returns = held_returns
     @leavings_held = leavings_held
     @leavings_confirmation = leavings_confirmation
     @leavings_shortfall = leavings_shortfall
@@ -106,6 +108,7 @@ class Views::Integrations::HrisView < Views::Base
         refused_fields_section
         login_issues_section
         held_leavings_section
+        held_returns_section
         unmapped_titles_section
         role_mappings_section
         people_section
@@ -569,6 +572,51 @@ class Views::Integrations::HrisView < Views::Base
     tr(data: { held_leaving: issue.person_id }) do
       td_cell { span(class: "font-medium") { row.person.name } }
       td_cell { issue.hris_left_on.strftime("%-d %b %Y") }
+      td_cell { issue.held_left_on.strftime("%-d %b %Y") }
+      td_cell(hide_below_sm: true) { issue.first_seen_on.strftime("%-d %b %Y") }
+      td_cell(hide_below_sm: true) { issue.last_seen_on.strftime("%-d %b %Y") }
+    end
+  end
+
+  def held_returns_section
+    return if @held_returns.empty?
+
+    div(id: "held-returns") do
+      render Components::Kit::SectionHeading.new(
+        "Returns held",
+        subtitle: "The HRIS shows these people back from a date before the leaving the Org Graph holds, so the " \
+                  "Org Graph keeps them left. Record their return or correct their leaving on their page. Each " \
+                  "row clears once a sync no longer holds the return back."
+      )
+
+      render Components::Kit::Card.new(variant: :flush) do |card|
+        card.body do
+          div(class: "overflow-x-auto") do
+            table(class: "min-w-full text-sm") do
+              thead(class: "bg-subtle") do
+                tr do
+                  th_cell("Person")
+                  th_cell("HRIS return")
+                  th_cell("Org Graph leaving")
+                  th_cell("First seen", hide_below_sm: true)
+                  th_cell("Last seen", hide_below_sm: true)
+                end
+              end
+              tbody(class: "divide-y divide-default") do
+                @held_returns.each { |row| held_return_row(row) }
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  def held_return_row(row)
+    issue = row.issue
+    tr(data: { held_return: issue.person_id }) do
+      td_cell { span(class: "font-medium") { row.person.name } }
+      td_cell { issue.hris_returned_on.strftime("%-d %b %Y") }
       td_cell { issue.held_left_on.strftime("%-d %b %Y") }
       td_cell(hide_below_sm: true) { issue.first_seen_on.strftime("%-d %b %Y") }
       td_cell(hide_below_sm: true) { issue.last_seen_on.strftime("%-d %b %Y") }

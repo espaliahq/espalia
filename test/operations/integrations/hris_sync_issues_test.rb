@@ -388,6 +388,25 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
     end
   end
 
+  context "with returns held" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        @pat = create(:person, tenant: @tenant, name: "Pat Example", email: "pat@example.com")
+        forgotten = create(:person, tenant: @tenant)
+        [ @pat, forgotten ].each do |person|
+          HrisSyncIssue.record_return_held(person_id: person.id, provider: "hibob", hris_returned_on: Date.new(2026, 11, 5),
+                                           held_left_on: Date.new(2026, 11, 20), today: Date.new(2026, 11, 5))
+        end
+        forgotten.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      end
+    end
+
+    should "name each person by id and name, with both dates and the days a sync saw it, leaving out the forgotten" do
+      assert_equal [ { person_id: @pat.id, person_name: "Pat Example", hris_returned_on: "2026-11-05", held_left_on: "2026-11-20",
+                       first_seen_on: "2026-11-05", last_seen_on: "2026-11-05" } ], call[:held_returns]
+    end
+  end
+
   should "refuse a member who is not an admin" do
     assert_raises(Pundit::NotAuthorizedError) { call(tenant_user: @member) }
   end
@@ -411,5 +430,6 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
     assert_empty result[:issues]
     assert_empty result[:sign_ins]
     assert_empty result[:held_leavings]
+    assert_empty result[:held_returns]
   end
 end
