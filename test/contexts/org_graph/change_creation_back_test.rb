@@ -114,7 +114,7 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert_equal "Checkout", unit(@checkout).name
   end
 
-  should "change back a creation alone after a later part of its change was changed back on its own" do
+  should "retire a creation changed back alone on its first day once a later part was changed back on its own day" do
     owned_on = @start + 2
     request do |structure|
       structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
@@ -125,7 +125,7 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
 
     as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(created) }
 
-    assert_equal owned_on, unit(@basket).retired_on
+    assert_equal @start, unit(@basket).retired_on
   end
 
   should "retire a created unit no earlier than the later day an owner add's restoration took effect" do
@@ -406,6 +406,29 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
 
       assert_not_equal "Unit is retired", refusal
       assert_includes refusal, "Hallway"
+    end
+
+    {
+      "a rename" => [ ->(structure) { structure.rename_unit(@basket, "Trolley", effective_on: @start + 3) }, "UnitRenamed" ],
+      "an owner" => [ ->(structure) { structure.add_unit_owner(@basket, @ada.id, effective_on: @start + 3) }, "UnitOwnerAdded" ],
+      "a move" => [ ->(structure) { structure.move_unit(@basket, @hall, effective_on: @start + 3) }, "UnitMoved" ]
+    }.each do |given, (write, event_type)|
+      should "leave no day the unit was live when #{given} the request made was changed back on its own day first" do
+        later_day_setup
+        request do |structure|
+          structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: @start)
+          instance_exec(structure, &write)
+        end
+        as_tenant do
+          part = OrgUnitActivity.find_by!(unit_id: @basket, event_type:)
+          OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(part)
+        end
+        request { it.retire_unit(@basket, effective_on: @today) }
+        change_back_whole
+
+        assert_equal @start, unit(@basket).retired_on
+        assert_empty basket_changes_between(@start - 1, @today + 1)
+      end
     end
 
     should "leave no day for a sub-unit the request created and retired beneath it on a later day" do

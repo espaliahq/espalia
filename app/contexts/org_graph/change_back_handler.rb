@@ -475,7 +475,7 @@ class OrgGraph::ChangeBackHandler
     done = OrgUnitActivity.caused_by(creation.cause_id).select(&touches).map(&:event_id) - entries.map(&:event_id)
     restorations = entries.select(&touches).select { apart_from && it.subject.to_s.start_with?("owner:") && it.dated_apart? }
     kept = [ *restorations.flat_map { it.change_backs.map(&:effective_on) },
-             *OrgUnitActivity.where(event_id: OrgUnitActivity.change_backs_of(done)).map(&:effective_on) ]
+             *standing_change_backs(done).map(&:effective_on) ]
     retired_children = children.to_h { [ it, creation_retired_on(it, entries, apart_from:) ] }
     unmade = retirements.any? && kept.all? { it.to_date <= first_day } &&
              entries.select(&touches).all? { inverse_on(it, apart_from:).to_date == it.effective_on.to_date } &&
@@ -483,6 +483,14 @@ class OrgGraph::ChangeBackHandler
     return first_day if unmade
 
     [ *entries.select(&touches).map { inverse_on(it, apart_from:) }, *kept, *retired_children.values ].max
+  end
+
+  # The change backs of parts already changed back on their own, less those dated on their part's day, which
+  # withdraw it as if it had never been made.
+  def standing_change_backs(part_ids)
+    backs = OrgUnitActivity.where(event_id: OrgUnitActivity.change_backs_of(part_ids)).to_a
+    days = OrgUnitActivity.where(event_id: backs.map(&:changes_back_id)).pluck(:event_id, :effective_on).to_h
+    backs.reject { OrgGraph::Withdrawal.withdraws?(it.effective_on, days[it.changes_back_id]) }
   end
 
   # Moves the request's units back on a structure loaded for this alone, then retires the units it created,
