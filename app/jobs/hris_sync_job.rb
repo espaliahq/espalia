@@ -38,7 +38,7 @@ class HrisSyncJob < ApplicationJob
   end
 
   discard_on Hris::Hibob::Errors::AuthenticationError do |job, error|
-    note_first_sync_failed(job.arguments.first)
+    note_first_sync_failed(job.arguments.first, reason: "key_refused")
     Rails.logger.error("[HrisSyncJob] Auth failed for tenant #{job.arguments.first.id}: #{ErrorReportLog.describe(error)}")
   end
 
@@ -53,10 +53,11 @@ class HrisSyncJob < ApplicationJob
   # the caller still raises the sync's own error.
   #
   # @param tenant [Tenant]
+  # @param reason [String] one of {HrisConfig::FIRST_SYNC_STOPS}
   # @return [void]
-  def self.note_first_sync_failed(tenant)
+  def self.note_first_sync_failed(tenant, reason: "failed")
     tenant = tenant.reload
-    tenant.note_hris_first_sync_stopped!("failed") if tenant.hris_first_sync?
+    tenant.note_hris_first_sync_stopped!(reason) if tenant.hris_first_sync?
   rescue => e
     Rails.error.report(e, handled: true)
   end

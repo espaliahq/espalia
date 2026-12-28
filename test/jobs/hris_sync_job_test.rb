@@ -215,12 +215,12 @@ class HrisSyncJobTest < ActiveSupport::TestCase
       end
     end
 
-    should "note a refused login as failed and still drop the job" do
+    should "note a refused key as its own stop and still drop the job" do
       Hris::Hibob::Adapter.stub(:new, raising(Hris::Hibob::Errors::AuthenticationError.new)) do
         with_logger(Logger.new(StringIO.new)) { assert_nothing_raised { HrisSyncJob.perform_now(@tenant) } }
       end
 
-      assert_equal "failed", @tenant.reload.hris_first_sync_stopped
+      assert_equal "key_refused", @tenant.reload.hris_first_sync_stopped
     end
 
     should "note nothing for a tenant past its first sync" do

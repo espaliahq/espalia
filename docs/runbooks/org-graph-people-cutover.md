@@ -79,7 +79,7 @@ A first sync that stops after the cut-over commits leaves the tenant cut over an
 
 ## When the first HRIS sync fails
 
-A first sync that ends on any other error, such as HiBob refusing the API key or failing after its retries, notes it on the HRIS config while the tenant's first sync is still to come. The job's own line names the error: `[HrisSyncJob] Auth failed for tenant <id>` for a refused key, and otherwise the job's failure and the error report. The HRIS page tells the tenant's admins the first sync failed and to press Sync now. It shows no error text.
+A first sync that ends on any other error, such as HiBob refusing the API key or failing after its retries, notes it on the HRIS config while the tenant's first sync is still to come. The job's own line names the error: `[HrisSyncJob] Auth failed for tenant <id>` for a refused key, and otherwise the job's failure and the error report. The HRIS page shows no error text. For a refused key it tells the tenant's admins to check the service user id and API token and save them again; for any other error it tells them the first sync failed and to press Sync now.
 
 1. Find the job's failure or log line for the tenant, and read the error report for its class.
 2. For a refused key, ask the tenant's admin to check the HiBob service user and save it again. For a HiBob outage, wait for it to pass. Otherwise, fix the cause the error names.

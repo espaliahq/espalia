@@ -142,6 +142,7 @@ class Views::Integrations::HrisView < Views::Base
   FIRST_SYNC_STOP_ALERTS = {
     "refused" => { tone: :danger, title: "The first sync wrote nothing", anchor: "when-the-first-hris-sync-refuses" },
     "waited" => { tone: :warning, title: "The first sync stopped waiting", anchor: "when-the-first-hris-sync-waits" },
+    "key_refused" => { tone: :danger, title: "The first sync's key was refused", anchor: "when-the-first-hris-sync-fails" },
     "failed" => { tone: :danger, title: "The first sync failed", anchor: "when-the-first-hris-sync-fails" }
   }.freeze
 
@@ -256,6 +257,11 @@ class Views::Integrations::HrisView < Views::Base
   def first_sync_failed_text
     "On #{first_sync_stopped_on}, the first sync stopped on an error before adding anyone from #{provider_label}. " \
       "Press Sync now to try again. If it fails again, ask whoever runs Espalia to check the sync's logs."
+  end
+
+  def first_sync_key_refused_text
+    "On #{first_sync_stopped_on}, #{provider_label} refused the service user id and API token, so the first sync " \
+      "added no one. Check both, save them again below, then press Sync now."
   end
 
   def first_sync_stopped_on
