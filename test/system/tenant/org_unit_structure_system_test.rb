@@ -118,7 +118,7 @@ class Tenant::OrgUnitStructureSystemTest < ApplicationSystemTestCase
             field.value = arguments[0]
             field.dispatchEvent(new Event("change", { bubbles: true }))
           JS
-          assert_selector "#org-unit-parent optgroup[label='On #{day}, into a structure since withdrawn']"
+          assert_selector "#org-unit-parent optgroup[label='On #{Date.iso8601(day).strftime('%-d %b %Y')}, into a structure since withdrawn']"
         end
         date_to.call((Date.current - 9).iso8601)
         assert_no_sideways_overflow
