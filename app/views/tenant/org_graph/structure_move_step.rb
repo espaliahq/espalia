@@ -17,6 +17,8 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
   #   one in force beneath the parent
   # @param declared [OrgGraph::StructureAggregate::HeldRules, nil] its rules
   #   and the types it accepts on those days
+  # @param refused [String, nil] why the aggregate refuses a move into that
+  #   structure from this date; the step then asks only for another date
   # @param withdrawn_into [String, nil] the structure the withdrawn days answer
   #   to; nil for the organisation's
   # @param withdrawn [OrgGraph::StructureAggregate::HeldRules, nil] its
@@ -24,12 +26,13 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
   #   across no withdrawal
   # @param withdrawn_editable [Boolean] whether the viewer may change that
   #   structure, which the move also does
-  def initialize(parent:, to_top:, declared_into: nil, declared: nil, withdrawn_into: nil, withdrawn: nil, withdrawn_editable: true, **)
+  def initialize(parent:, to_top:, declared_into: nil, declared: nil, refused: nil, withdrawn_into: nil, withdrawn: nil, withdrawn_editable: true, **)
     super(**)
     @parent = parent
     @to_top = to_top
     @declared_into = declared_into
     @declared = declared
+    @refused = refused
     @withdrawn_into = withdrawn_into
     @withdrawn = withdrawn
     @withdrawn_editable = withdrawn_editable
@@ -65,7 +68,7 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
     taken = moved.one? ? "it" : "it and the #{moved.size - 1} #{'unit'.pluralize(moved.size - 1)} beneath it"
     changes = moved.one? ? "it changes" : "each changes"
     p(class: "text-sm text-default") do
-      if @declared
+      if @declared || @refused
         "Moving #{@unit.name} under #{@parent.name} from #{@effective_on} takes #{taken} out of #{structure_name(from_id)} " \
           "into #{structure_name(into_id)}, which stood declared then and stands withdrawn today, so #{changes} type."
       elsif @parent
@@ -75,6 +78,8 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
         "Moving #{@unit.name} to the top of #{structure_name(nil)} takes #{taken} out of #{structure_name(from_id)}, so #{changes} type."
       end
     end
+    return another_date if @refused
+
     keeping(moved)
     step_form(tenant_org_unit_structure_move_path(@unit), class: "space-y-4") do
       input(type: "hidden", name: "parent_id", value: @parent&.id.to_s)
@@ -83,6 +88,19 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
         type_select("conversion[#{type.id}]", id, kinds, selected: preselect("conversion", type, kinds, previous_type(moved, type, kinds), same_name(type, kinds)))
       end
       withdrawn_choices(moved) if @withdrawn
+      date_field
+      submit(title)
+    end
+  end
+
+  # The aggregate's refusal names the day to date the move from. The drawer's
+  # move takes the new date, so one still crossing comes back here and any
+  # other is a plain move with the drawer's own checks.
+  def another_date
+    p(id: "org-unit-step-refused", class: "text-sm text-default") { "#{@refused}." }
+    step_form(tenant_org_unit_path(@unit), class: "space-y-4") do
+      input(type: "hidden", name: "_method", value: "patch")
+      input(type: "hidden", name: "org_unit[parent_id]", value: @parent.id)
       date_field
       submit(title)
     end

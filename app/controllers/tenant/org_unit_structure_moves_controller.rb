@@ -23,10 +23,10 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
 
     render_drawer do |overview, rights|
       parent = overview.unit(parent_id)
-      declared_into, declared = declared_days(overview, parent, step_date)
-      withdrawn_into, withdrawn = withdrawn_days(overview, parent, step_date)
+      declared_into, declared, refused = declared_days(overview, parent, step_date)
+      withdrawn_into, withdrawn = withdrawn_days(overview, parent, step_date) unless refused
       Views::Tenant::OrgGraph::StructureMoveStep.new(unit: @unit, overview:, rights:, effective_on: step_date,
-                                                     alert: flash[:drawer_alert], parent:, declared_into:, declared:,
+                                                     alert: flash[:drawer_alert], parent:, declared_into:, declared:, refused:,
                                                      withdrawn_into:, withdrawn:,
                                                      withdrawn_editable: withdrawn.nil? || may_edit_above?(overview, withdrawn_into),
                                                      to_top: params[:parent_id].blank?, carried: carried_choices)
@@ -81,18 +81,24 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
 
   # The structure a move beneath the parent from that day joins on its
   # declared days, and its rules then, when that structure stands withdrawn
-  # today, so the tree today doesn't show it; none otherwise.
+  # today, so the tree today doesn't show it; none otherwise. A move the
+  # aggregate refuses for that date still names the structure, with the
+  # refusal in place of the rules, so the step doesn't describe another move.
   #
-  # @return [Array(String, OrgGraph::StructureAggregate::HeldRules), nil]
+  # @return [Array(String, OrgGraph::StructureAggregate::HeldRules, nil), Array(String, nil, String), nil]
   def declared_days(overview, parent, on)
     return unless parent
 
     held, = held_structures(overview, parent, on)
     return unless held && held != overview.structure_beneath(parent)
 
-    declared = structure.declared_rules_held_across(@unit.id, parent.id, on)
-    [ held, declared ] if declared
-  rescue ArgumentError, RuntimeError # not a date, or other rules on its declared days: the write says which
+    begin
+      declared = structure.declared_rules_held_across(@unit.id, parent.id, on)
+      [ held, declared, nil ] if declared
+    rescue RuntimeError => e
+      [ held, nil, e.message ]
+    end
+  rescue ArgumentError # not a date: the write refuses it
     nil
   end
 
@@ -159,7 +165,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
     return "Moved." if parent_id && parent.nil?
 
     on = effective_on || Tenant.today.iso8601
-    if parent && (declared_into, = declared_days(overview, parent, on))
+    if parent && (declared_into, declared = declared_days(overview, parent, on)) && declared
       return "Moved #{@unit.name} into #{Views::Tenant::OrgGraph::StructureStep.structure_name(overview, declared_into)} from #{on}."
     end
 
