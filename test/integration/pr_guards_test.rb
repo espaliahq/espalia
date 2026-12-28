@@ -95,6 +95,19 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_includes log, "same as on the branch it merges into"
     end
 
+    should "fail a PR that sets back its bump after merging a main that took the same bump" do
+      bump = commit("bump", { PROJECTION => 5 }, "  def new_column = true\n")
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's bump", PROJECTION => 5)
+      git("checkout", "-q", "-")
+      git("merge", "-q", "--no-edit", "-X", "ours", main)
+      back = commit("set it back", { PROJECTION => 4 }, "  def new_column = true\n")
+
+      log, status = check(main, back, back, bump)
+      assert_not status.success?, log
+      assert_includes log, "it is 4 here and 5 on the branch it merges into"
+    end
+
     should "pass a PR that only adds a comment to a CODE_VERSION line" do
       File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4 # reads the new column\nend\n")
       git("commit", "-qam", "explain the version")
