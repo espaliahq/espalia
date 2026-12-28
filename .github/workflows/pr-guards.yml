@@ -157,11 +157,12 @@ jobs:
               out = ""
               while (match($0, /`[^`]*`/)) {
                 span = substr($0, RSTART, RLENGTH)
-                out = out substr($0, 1, RSTART - 1) (span ~ /^`do[-_]not[-_]merge(\([^`]*\))?`$/ ? "" : span)
+                out = out substr($0, 1, RSTART - 1) (span ~ /^`do[-_]not[-_]merge(\([^`]*\))?`$/ || (span ~ /^`[^`[:space:]A-Z]*`$/ && span ~ /do[-_]not[-_]merge/) ? "" : span)
                 $0 = substr($0, RSTART + RLENGTH)
               }
               line = out $0
-              gsub(/https?:\/\/[^[:space:]()<>]+/, "", line)
+              gsub(/\]\([^()[:space:]]*\)/, "]", line)
+              gsub(/https?:\/\/[A-Za-z0-9._~:\/?#@!$&*+=%-]+/, "", line)
               print line
             }
           ' "$RUNNER_TEMP/joined" > "$RUNNER_TEMP/named"

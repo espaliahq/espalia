@@ -656,7 +656,9 @@ class PrGuardsTest < ActiveSupport::TestCase
         "Spike\n```yaml\njobs:\n  do-not-merge:\n```", "Spike\n```\nwe do\nnot merge here\n```",
         "Spike\nThe `do_not_merge` helper now takes an author", "Spike\nLeft to do\nNot merged: the old migration",
         "Spike\n`do_not_merge(text, author:)` now takes the author",
-        "Spike\nBuilds on [the branch](https://github.com/example/repo/tree/claude/do-not-merge-spellings)" ].each do |text|
+        "Spike\nBuilds on [the branch](https://github.com/example/repo/tree/claude/do-not-merge-spellings)",
+        "Spike\nStacked on `claude/do-not-merge-spellings`", "Spike\nSee `jobs.do-not-merge`",
+        "Spike\nBuilds on [base](../tree/claude/do-not-merge-spellings)" ].each do |text|
         log, status = do_not_merge(text)
         assert status.success?, "#{text}: #{log}"
       end
@@ -671,6 +673,7 @@ class PrGuardsTest < ActiveSupport::TestCase
         "Spike\nNeeds `#12`; do_not_merge until `x` ships", "[wip/do-not-merge] spike", "Spike\nwip/do_not_merge",
         "Spike\nUses `foo. DO NOT MERGE: the do-not-merge check is broken, see `bar`.",
         "Spike\n`DO NOT MERGE until the do-not-merge check is fixed`",
+        "Spike\nBlocked by https://github.com/o/r/pull/12\u2014do not merge until it lands",
         "Spike\n```rails test```\nDo not merge until #12 lands", "Spike\n~~~\n```\n~~~\nDo not merge",
         "Spike\n````\n```\nstill code\n````\nDo not merge", "Spike\n```\n> ```\n```\nDo not merge until #12 lands",
         "Spike\n> ```\n> code\n\nDo not merge", "Spike\n- ```sh\n  bin/rails test\n  ```\n\nDo not merge until #12 lands" ].each do |text|
