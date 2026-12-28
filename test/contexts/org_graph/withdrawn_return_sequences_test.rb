@@ -95,6 +95,23 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     assert_equal day(-35).iso8601, ends[@unit]
   end
 
+  should "hand the leaving a unit's end whichever period's lift the fold meets last" do
+    start_sequence
+    [ [ :move, -75 ], [ :move, -45 ], [ :leave, -31 ], [ :return, -20 ], [ :retire, -80 ], [ :leave, -21 ], [ :change_back ] ].each { assert attempt(it), it.inspect }
+    # The events the aggregate wrote, with its two lifts of the unit's caps folded in the other order.
+    events = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id, tenant: @tenant)).to_a
+    lifts = events.each_index.select { events[it].is_a?(OrgGraph::Events::MembershipEndMoved) && events[it].data[:changed_back_id] }
+
+    assert_equal 2, lifts.size
+    events[lifts.first], events[lifts.last] = events[lifts.last], events[lifts.first]
+    swapped = OrgGraph::PersonAggregate.new.tap { |aggregate| events.each { aggregate.apply(it) } }
+
+    [ person, swapped ].each do |aggregate|
+      assert_includes aggregate.instance_variable_get(:@leaving_ends).keys, @unit
+      assert_nil aggregate.send(:withdrawn_floor)
+    end
+  end
+
   context "the count of people whose streams hold an earlier period's lift" do
     setup do
       require Rails.root.join("script/org_graph/changed_back_lift_count").to_s

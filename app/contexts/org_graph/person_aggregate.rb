@@ -969,18 +969,16 @@ class OrgGraph::PersonAggregate
   # cleared the unit's end, and the end goes back to where it stood then, the
   # mark goes, and a withdrawn return hands the end back to the leaving. Every
   # other return's end has changed since it was cleared. A return cleared the
-  # end of the unit's latest period, so the lift of an earlier one only takes
-  # its mark away.
+  # end of the unit's latest period, so the lift of an earlier one takes its
+  # mark away without checking that end, which the earlier cap never moved.
   def lift_capped(unit_id, cap_id, lifted_on, lifted)
     earlier = lifted && lifted[:entered_by] != @periods.fetch(unit_id, []).last&.fetch(:entered_by, nil)
     [ *@returns.zip(@return_ends), *@withdrawn ].each do |pair, cleared, restored|
-      next cleared[:capped]&.delete(cap_id) if earlier
-
       held = cleared[:ends][unit_id]
-      next cleared[:touched] << unit_id unless cleared[:capped]&.key?(cap_id) && held && lifted_on == cleared_end_on(pair, held)
+      back = earlier || (cleared[:capped]&.key?(cap_id) && held && lifted_on == cleared_end_on(pair, held))
+      next cleared[:touched] << unit_id unless back
 
-      cleared[:capped].delete(cap_id)
-      next unless restored && marked_units(cleared).exclude?(unit_id)
+      next unless cleared[:capped]&.delete(cap_id) && held && restored && marked_units(cleared).exclude?(unit_id)
 
       @leaving_ends[unit_id] = held
       @held_ends |= [ unit_id ]
