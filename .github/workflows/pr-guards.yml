@@ -117,7 +117,7 @@ jobs:
             }
             {
               line = trim($0)
-              if (want != "") { held = held $0 "\n"; if (line == want) { want = ""; held = "" }; next }
+              if (want != "") { held = held $0 "\n"; if (line == want) { want = ""; held = ""; print "" }; next }
               if (line in close_of) { want = close_of[line]; held = $0 "\n"; next }
               print
             }
@@ -130,16 +130,18 @@ jobs:
           awk '
             {
               line = $0
-              sub(/^([[:space:]]*>)+[[:space:]]*/, "", line)
+              depth = 0
+              while (match(line, /^[[:space:]]*>/)) { line = substr(line, RLENGTH + 1); depth++ }
               rule = line ~ /^[[:space:]]*[-*_=][[:space:]]*[-*_=][[:space:]]*[-*_=][-*_=[:space:]]*$/
               block = line ~ /^[[:space:]]*$/ || line ~ /^[[:space:]]*#+([[:space:]]|$)/ || rule
-              fresh = NR <= 2 || after || block || line ~ /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/
+              fresh = NR <= 2 || after || block || depth > quoted || line ~ /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/
               printf "%s%s", (NR == 1 ? "" : fresh ? "\n" : " "), line
               after = block
+              quoted = depth
             }
             END { print "" }
-          ' "$RUNNER_TEMP/written" > "$RUNNER_TEMP/joined"
-          if sed 's/`do-not-merge`//g' "$RUNNER_TEMP/joined" | grep -qiE '(^|[^[:alnum:]])do([-_]|[[:space:]]+)not([-_]|[[:space:]]+)merge'; then
+          ' "$RUNNER_TEMP/written" | sed 's/`do-not-merge`//g' > "$RUNNER_TEMP/joined"
+          if grep -qiE '(^|[^[:alnum:]])do([-_]|[[:space:]]+)not([-_]|[[:space:]]+)merge' "$RUNNER_TEMP/joined"; then
             echo "::error::PR #$number's title or description says DO NOT MERGE. Take it out when the PR is ready. To name this check, write it in backticks: \`do-not-merge\`."
             exit 1
           fi
