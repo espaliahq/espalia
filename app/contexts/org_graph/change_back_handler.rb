@@ -460,7 +460,7 @@ class OrgGraph::ChangeBackHandler
   # or a part of the request already changed back on its own, whose change back the unit keeps as its last change.
   # A unit the request also retired goes on its first day, as its later changes go on theirs, unless something
   # else keeps a later day: a sub-unit the request created that stays live past its own first day, or a part
-  # already changed back on its own.
+  # already changed back on its own. Its later changes that go back on their own day add no day even then.
   def creation_retired_on(creation, entries, apart_from:)
     unit_id = creation.unit_id
     first_day = creation.effective_on.to_date
@@ -479,7 +479,9 @@ class OrgGraph::ChangeBackHandler
              retired_children.all? { |child, on| on == child.effective_on.to_date }
     return first_day if unmade
 
-    [ *entries.select(&touches).map { inverse_on(it, apart_from:) }, *kept, *retired_children.values ].max
+    standing = entries.select(&touches)
+    standing = standing.reject { undone_on_own_day?(it, entries, apart_from:) } if retirements.any?
+    [ first_day, *standing.map { inverse_on(it, apart_from:) }, *kept, *retired_children.values ].max
   end
 
   # One the trials skip, as replaced since or retired beneath, leaves its day for the check that names why.

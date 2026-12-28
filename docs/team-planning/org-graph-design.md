@@ -626,6 +626,8 @@ day, which withdraws it. Then the unit retires on its first day, however late th
 it, as nothing outside the request changed it. A part changed back on its own day before then leaves
 no later day either, however its chain went back and forth, and an owner change restored on a later
 day goes with it. A part back in force from a later day keeps the unit live until that day.
+When a sub-unit or such a part keeps the unit past its first day, the unit retires on the latest
+day they hold: a later change that goes back on its own day adds no day.
 A retirement changed back on its own day no longer dates its parent's
 last change, and a unit retired on its first day counts no day live in the structure's checks.
 It needs the right to change the unit, read again under the lock.
