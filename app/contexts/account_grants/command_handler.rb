@@ -140,7 +140,7 @@ class AccountGrants::CommandHandler
 
         grants.link_account(tenant_user_id: account.id, person_id: person.id, effective_on: today,
                             linked_by_id:, match: match.to_s, tie_released: tied_to_unadmitted?(grants, account),
-                            **(match.to_s == "admin" ? held_in_column(account, person.id) : {}))
+                            **held_in_column(account, person.id, ties: match.to_s == "admin"))
       end
     end
     HrisSyncIssue.check_no_admin
@@ -263,12 +263,14 @@ class AccountGrants::CommandHandler
     login.present?
   end
 
-  # Another account's link or tie to the person that only the column holds,
-  # as a release before this stream wrote them there alone.
-  def held_in_column(account, person_id)
+  # Another account's link to the person, or with +ties+ its tie, that only
+  # the column holds, as a release before this stream wrote them there alone.
+  # No unique index on person_id stands behind this read.
+  def held_in_column(account, person_id, ties:)
     others = TenantUser.unscoped.where(tenant_id: account.tenant_id, forgotten_at: nil).where.not(id: account.id)
     TenantUser.uncached do
-      { linked_in_column: others.exists?(person_id:), tied_in_column: others.exists?(person_id: nil, tied_person_id: person_id) }
+      { linked_in_column: others.exists?(person_id:),
+        tied_in_column: ties && others.exists?(person_id: nil, tied_person_id: person_id) }
     end
   end
 
