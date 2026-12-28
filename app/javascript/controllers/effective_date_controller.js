@@ -41,8 +41,8 @@ export default class extends BaseController {
     if (!this.hasFrameTarget || !this.dateTarget.checkValidity()) return
     const url = new URL(this.frameTarget.dataset.url, window.location.origin)
     url.searchParams.set("on", this.dateTarget.value)
-    const chosen = this.frameTarget.querySelector("select")?.value
-    if (chosen) url.searchParams.set("chosen", chosen)
+    const picked = this.frameTarget.querySelector("select")?.selectedOptions[0]
+    if (picked && !picked.disabled) url.searchParams.set("chosen", picked.value || "top")
     this.frameTarget.src = url.pathname + url.search
   }
 }

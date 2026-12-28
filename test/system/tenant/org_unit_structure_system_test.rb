@@ -124,6 +124,10 @@ class Tenant::OrgUnitStructureSystemTest < ApplicationSystemTestCase
         assert_no_sideways_overflow
         screenshot("dated_parents_#{viewport}")
 
+        select "None (at the top)", from: "org-unit-parent"
+        date_to.call((Date.current - 7).iso8601)
+        assert_equal "None (at the top)", find_by_id("org-unit-parent").find("option:checked").text
+
         select "Checkout", from: "org-unit-parent"
         date_to.call(on)
         assert_equal @org[:checkout], find_by_id("org-unit-parent").value

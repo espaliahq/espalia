@@ -796,6 +796,15 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     assert_equal where_it_is, selected.call["value"]
   end
 
+  should "keep a pick of the top of the organisation's structure across a date change (#1165)" do
+    declare_fresh(:checkout, { @org[:squad] => "Group" })
+
+    frame_get(@org[:payments], chosen: "top")
+    top = move_frame.at_css("optgroup[label='Into another structure, changing types'] option[value='']")
+    assert top.key?("selected")
+    assert_equal [ top.text ], move_frame.css("select[name='org_unit[parent_id]'] option[selected]").map(&:text)
+  end
+
   should "offer nothing more for a day the structure didn't stand declared, nor for today (#1165)" do
     withdrawn_since
 

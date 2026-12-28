@@ -195,6 +195,13 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
         assert_includes frame.text, "Parent"
       end
 
+      should "keep a pick of the top, whose value is empty" do
+        get edit_tenant_org_unit_path(@org[:platform], on: "2026-02-01", chosen: "top"), headers: @frame
+
+        selected = Nokogiri::HTML(response.body).css("select#org-unit-parent option[selected]")
+        assert_equal [ "None (at the top)" ], selected.map(&:text)
+      end
+
       should "answer for a unit that has gone with a way back to the Units page" do
         ActsAsTenant.with_tenant(@tenant) do
           OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)

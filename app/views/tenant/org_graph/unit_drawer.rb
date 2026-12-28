@@ -11,6 +11,8 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
 
   DATE_ID = "org-unit-effective-on"
   MOVE_FRAME_ID = "org-unit-move"
+  # What a date change sends for a "None (at the top)" pick, whose value is empty.
+  TOP = "top"
 
   # @param unit [OrgUnit]
   # @param overview [OrgGraph::UnitsOverview] opened at the unit
@@ -20,7 +22,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
   # @param alert [String, nil] why the last change was refused
   # @param sync_issues [Array<HrisSyncIssue::Row>] what the HRIS sync couldn't do to the
   #   unit, given only to a viewer who may see the HRIS page
-  # @param chosen [String, nil] the parent picked before the date changed
+  # @param chosen [String, nil] the parent picked before the date changed, or {TOP}
   def initialize(unit:, overview:, rights:, effective_on:, alert: nil, confirmations: nil, sync_issues: [], chosen: nil)
     @chosen = chosen
     @sync_issues = sync_issues
@@ -146,7 +148,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
         select(id: "org-unit-parent", name: "org_unit[parent_id]", required: stays,
                class: "#{Components::Kit::Field::SELECT} flex-1 min-w-0") do
           current_place_option(selected: chosen.nil?) if stays
-          option(value: "", selected: chosen.nil? && @unit.parent_id.nil?) { "None (at the top)" } if @rights.root_choice?
+          option(value: "", selected: chosen == TOP || (chosen.nil? && @unit.parent_id.nil?)) { "None (at the top)" } if @rights.root_choice?
           @rights.parent_choices.each { |unit| unit_option(unit, selected: unit.id == (chosen || @unit.parent_id)) }
           conversion_choices(chosen)
           dated_choices(chosen)
@@ -162,7 +164,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
     return if @rights.conversion_parent_choices.empty? && !@rights.root_conversion_choice?
 
     optgroup(label: "Into another structure, changing types") do
-      option(value: "") { "None (at the top)" } if @rights.root_conversion_choice?
+      option(value: "", selected: chosen == TOP) { "None (at the top)" } if @rights.root_conversion_choice?
       @rights.conversion_parent_choices.each { |unit| unit_option(unit, selected: unit.id == chosen) }
     end
   end
@@ -196,6 +198,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
   # still offers it; otherwise the select starts again from where the unit is.
   def chosen_parent_id
     return if @chosen.blank?
+    return (TOP if @rights.root_choice? || @rights.root_conversion_choice?) if @chosen == TOP
 
     offered = @rights.parent_choices + @rights.conversion_parent_choices + @rights.dated_parent_choices(@effective_on)
     @chosen if offered.any? { |unit| unit.id == @chosen }
