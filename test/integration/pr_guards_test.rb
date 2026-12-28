@@ -305,6 +305,35 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_not status.success?, log
     end
 
+    should "fail a duplicate bump in a projection whose path has a space" do
+      start = commit("a projection", "app/contexts/x/projections/my thing.rb" => 4)
+      bump = commit("bump", "app/contexts/x/projections/my thing.rb" => 5)
+      git("checkout", "-q", "-b", "other", start)
+      main = commit("someone else's bump", "app/contexts/x/projections/my thing.rb" => 5)
+
+      log, status = check(main, bump, bump)
+      assert_not status.success?, log
+      assert_includes log, "it is 5 here and 5 on the branch it merges into"
+    end
+
+    should "fail a created projection identical to the branch it merges into when its value can't be read" do
+      added = commit("add a projection", "app/contexts/x/projections/new.rb" => "1_0")
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("the same projection", "app/contexts/x/projections/new.rb" => "1_0")
+
+      log, status = check(main, added, added)
+      assert_not status.success?, log
+    end
+
+    should "fail when it cannot read a PR commit's parent" do
+      parent = commit("bump", PROJECTION => 5)
+      bump = commit("bump again", PROJECTION => 6)
+      File.delete("#{@repo}/.git/objects/#{parent[0, 2]}/#{parent[2..]}")
+
+      _log, status = check(bump, bump, bump)
+      assert_not status.success?
+    end
+
     should "fail when it cannot read a file a PR commit changed" do
       FileUtils.mkdir_p("#{@repo}/lib")
       File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 4\nend\n")

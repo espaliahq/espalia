@@ -38,7 +38,8 @@ values_in() {
 commits=()
 for commit in "$@"; do
   git rev-parse --quiet --verify "$commit^{commit}" > /dev/null || { echo "::error::Could not read commit $commit."; exit 1; }
-  [ "$(git rev-list --parents -n 1 "$commit" | wc -w)" -eq 2 ] && commits+=("$commit")
+  parents=$(git rev-list --parents -n 1 "$commit")
+  [ "$(wc -w <<< "$parents")" -eq 2 ] && commits+=("$commit")
 done
 
 added=""
@@ -129,14 +130,16 @@ changes_cancel_out() {
 }
 
 status=0
-for file in $(printf '%s\n' "${files[@]}" | sort -u); do
+while IFS= read -r -d '' file; do
   has_path "$base" "$file" || continue
   has_path "$head" "$file" || continue
   same=0
   git diff --quiet "$base" "$head" -- "$file" || same=$?
   [ "$same" -le 1 ] || exit "$same"
-  # A duplicate bump also leaves the file identical to its base, so only a net change of nothing passes.
-  if [ "$same" -eq 0 ] && changes_cancel_out "$file"; then
+  values=$(values_in "$head" "$file")
+  # A duplicate bump also leaves the file identical to its base, so only a net change of nothing passes,
+  # and only when every value in it can be read.
+  if [ "$same" -eq 0 ] && [ "$values" != "?" ] && changes_cancel_out "$file"; then
     echo "$file: same as on the branch it merges into"
     continue
   fi
@@ -153,5 +156,5 @@ for file in $(printf '%s\n' "${files[@]}" | sort -u); do
   else
     echo "$file: CODE_VERSION $was -> $now"
   fi
-done
+done < <(printf '%s\0' "${files[@]}" | sort -zu)
 exit "$status"
