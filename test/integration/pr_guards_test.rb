@@ -208,14 +208,17 @@ class PrGuardsTest < ActiveSupport::TestCase
 
     should "pass words that only meet across a list item, a paragraph or a word" do
       [ "Spike\nThings I did not do\n- Not merged: the old migration", "Spike\nI'll do\n\nnot merge X",
-        "Spike\nUndo\nnot merged yet", "Do\nnot merge words from the title into the body" ].each do |text|
+        "Spike\nUndo\nnot merged yet", "Do\nnot merge words from the title into the body",
+        "Notes\n## Left to do\nNot merged: the old migration", "Spike\nWhat I'll do\n---\nnot merged yet",
+        "Spike\nStill to do - not merged: the cleanup PR" ].each do |text|
         log, status = do_not_merge(text)
         assert status.success?, "#{text}: #{log}"
       end
     end
 
     should "fail the phrase in its common spellings, and wrapped across a line" do
-      [ "DO-NOT-MERGE: spike", "Spike\ndo_not_merge", "Spike\nDo  not   merge yet", "Spike\nPlease do\nnot merge" ].each do |text|
+      [ "DO-NOT-MERGE: spike", "Spike\ndo_not_merge", "Spike\nDo  not   merge yet", "Spike\nPlease do\nnot merge",
+        "Spike\n> Please do\n> not merge until #12 lands" ].each do |text|
         assert_not do_not_merge(text).last.success?, text
       end
     end

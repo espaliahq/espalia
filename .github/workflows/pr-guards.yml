@@ -123,15 +123,23 @@ jobs:
             }
             END { printf "%s", held }
           ' "$RUNNER_TEMP/text" > "$RUNNER_TEMP/written"
-          # Lines of one paragraph are joined, so the phrase wrapped across a line break is caught; the
-          # title, a blank line and a list item each start afresh, so words from two of them never join.
+          # Lines of one paragraph are joined, quote markers dropped, so the phrase wrapped across a line
+          # break is caught; the title, a blank line, a list item, a heading and a rule each start afresh,
+          # so words from two of them never join.
           # This check's own name, in backticks, is how a PR names the check, not a request to hold it.
           awk '
-            NR <= 2 || /^[[:space:]]*$/ || /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ { printf "%s%s", (NR > 1 ? "\n" : ""), $0; next }
-            { printf " %s", $0 }
+            {
+              line = $0
+              sub(/^([[:space:]]*>)+[[:space:]]*/, "", line)
+              rule = line ~ /^[[:space:]]*[-*_=][[:space:]]*[-*_=][[:space:]]*[-*_=][-*_=[:space:]]*$/
+              block = line ~ /^[[:space:]]*$/ || line ~ /^[[:space:]]*#+([[:space:]]|$)/ || rule
+              fresh = NR <= 2 || after || block || line ~ /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/
+              printf "%s%s", (NR == 1 ? "" : fresh ? "\n" : " "), line
+              after = block
+            }
             END { print "" }
           ' "$RUNNER_TEMP/written" > "$RUNNER_TEMP/joined"
-          if sed 's/`do-not-merge`//g' "$RUNNER_TEMP/joined" | grep -qiE '(^|[^[:alnum:]])do[-_[:space:]]+not[-_[:space:]]+merge'; then
+          if sed 's/`do-not-merge`//g' "$RUNNER_TEMP/joined" | grep -qiE '(^|[^[:alnum:]])do([-_]|[[:space:]]+)not([-_]|[[:space:]]+)merge'; then
             echo "::error::PR #$number's title or description says DO NOT MERGE. Take it out when the PR is ready. To name this check, write it in backticks: \`do-not-merge\`."
             exit 1
           fi
