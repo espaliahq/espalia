@@ -102,7 +102,7 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
     assert_empty aggregate.unpublished_events.to_a
   end
 
-  should "hold no upcoming date from a first sync when it falls before the start" do
+  should "hold an upcoming date from a first sync when it falls before a start still ahead" do
     kim = as_tenant { create(:person, tenant: @tenant) }
     as_tenant do
       @handler.sync_person(kim.id, **ESPALIA, effective_on: "2026-11-01", employment_status: "left",
@@ -110,7 +110,7 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
     end
     recorded = as_tenant { OrgGraph::Repository.new.load_person(kim.id) }
 
-    assert_nil recorded.upcoming_leaving
+    assert_equal Date.new(2026, 11, 20), recorded.upcoming_leaving[:left_on]
     assert_equal "2026-11-01", recorded.left_on.to_s
   end
 
