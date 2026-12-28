@@ -13,8 +13,9 @@
 #   @option data [String] :effective_on ISO date it was dropped
 #   @option data [String] :left_on ISO date of the leaving it kept
 #   @option data [String] :reason "superseded" when a later sync sent another
-#     date on or before its day, or "refused" when, on its day, the provider
-#     no longer supplied the person's status or a floor ruled the date out
+#     date on or before its day, or one a floor ruled out; "refused" when, on
+#     its day, the provider no longer supplied the person's status or a floor
+#     ruled the date out
 #
 class OrgGraph::Events::UpcomingLeavingDateDropped < RubyEventStore::Event
 end

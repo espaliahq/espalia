@@ -622,7 +622,10 @@ class OrgGraph::PersonAggregate
   # @param effective_on [Date, String] the sync's date
   # @param started_on [Date, String, nil]
   # @param left_on [Date, String, nil]
-  def match_status(employment_status, provider:, effective_on:, started_on: nil, left_on: nil)
+  # @param left_on_refused [Boolean] whether the provider sent a leaving date
+  #   the command handler ruled out, which drops an upcoming date as any other
+  #   date the sync doesn't carry forward does
+  def match_status(employment_status, provider:, effective_on:, started_on: nil, left_on: nil, left_on_refused: false)
     raise "This person has been forgotten" if forgotten?
 
     today = normalize_date(effective_on, :effective_on)
@@ -630,6 +633,7 @@ class OrgGraph::PersonAggregate
 
     if employment_status == @employment_status
       settle_leaving_date(left_on, provider:, today:) if left? && left_on
+      drop_upcoming_leaving(today, "superseded") if left? && left_on_refused
       return
     end
 

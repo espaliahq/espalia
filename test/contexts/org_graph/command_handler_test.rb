@@ -507,6 +507,27 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_nil @handler.apply_upcoming_leaving(@person_id, today: Date.new(2026, 11, 10))
     end
 
+    should "drop an upcoming date when a later sync sends a date before the start that it rules out" do
+      sync("2026-12-01", "pending", started_on: "2027-01-10")
+      sync("2026-12-05", "left", left_on: "2026-12-05")
+      sync("2026-12-06", "left", left_on: "2027-01-20")
+
+      assert_equal 1, sync("2026-12-07", "left", left_on: "2026-12-06")
+      assert_equal [ OrgGraph::Events::UpcomingLeavingDateDropped, "2026-12-07" ], dated_events.last
+      assert_equal "superseded", stream_events.last.data[:reason]
+      assert_nil @handler.apply_upcoming_leaving(@person_id, today: Date.new(2027, 1, 20))
+      assert_equal Date.new(2026, 12, 5), OrgGraph::Repository.new.load_person(@person_id).left_on
+    end
+
+    should "keep an upcoming date when a later sync sends no leaving date" do
+      sync("2026-12-01", "pending", started_on: "2027-01-10")
+      sync("2026-12-05", "left", left_on: "2026-12-05")
+      sync("2026-12-06", "left", left_on: "2027-01-20")
+
+      assert_equal 0, sync("2026-12-07", "left")
+      assert_equal Date.new(2027, 1, 20), OrgGraph::Repository.new.load_person(@person_id).upcoming_leaving[:left_on]
+    end
+
     should "hold a later date before a start still ahead for someone first recorded as left, the same on a repeat sync" do
       assert_equal [ 2, 0 ], [ sync("2026-11-01", "left", started_on: "2026-11-20", left_on: "2026-11-10"),
                                sync("2026-11-02", "left", started_on: "2026-11-20", left_on: "2026-11-10") ]

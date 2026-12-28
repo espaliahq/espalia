@@ -97,8 +97,9 @@ class OrgGraph::CommandHandler
       if person.recorded?
         was_left = person.left?
         person.change_start_date(started_on, provider:, today: effective_on, reported_status: employment_status) unless was_left
-        left_on = nil if drops_leaving_date?(person, left_on, started_on, effective_on)
-        person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:)
+        left_on_refused = drops_leaving_date?(person, left_on, started_on, effective_on)
+        left_on = nil if left_on_refused
+        person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:, left_on_refused:)
         held_left_on = person.leaving_held_from(left_on, today: effective_on)
         unless person.left?
           facts = facts.reject { |key, _| withheld.include?(OrgGraph::PersonAggregate::FACT_KINDS[key]) }
