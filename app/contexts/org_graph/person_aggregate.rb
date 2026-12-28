@@ -819,11 +819,13 @@ class OrgGraph::PersonAggregate
 
   # A sync holds a leaving at or after the latest return, and at or after
   # the start a return left binding it ({#start_floor}): a date before either
-  # comes only from a marking.
+  # comes only from a marking. Nor does it bring a withdrawn return back
+  # inside its time back, so there it keeps the earlier leaving that withdrew it.
   #
   # @param sent [Date, String, nil] the leaving date a provider sent
   # @param today [Date, String] the sync's date
-  # @return [Date, nil] the later leaving date the stream holds in place of `sent`
+  # @return [Date, nil] the leaving date the stream holds in place of `sent`: later than it, or earlier
+  #   inside a withdrawn return's time back
   def leaving_held_from(sent, today:)
     sent = normalize_date(sent, :left_on)&.to_date
     return unless left? && sent && sent <= normalize_date(today, :effective_on).to_date
