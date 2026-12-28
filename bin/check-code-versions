@@ -85,16 +85,18 @@ for commit in ${commits[@]+"${commits[@]}"}; do
   done < "$names"
 done
 
-# The positions, from 1, whose value differs between two values_in lists, as ",1,3,"; "*" for every
-# position when either can't be read or they hold a different number of values.
+# The positions, from 1, whose value differs between two values_in lists, as ",1,3,", comparing as
+# many as both hold; "*" for every position when either can't be read or holds none.
 changed_positions() {
   local -a was now
   local i out=","
-  [ "$1" != "?" ] && [ "$2" != "?" ] || { echo "*"; return; }
+  [ "$1" != "?" ] && [ "$2" != "?" ] && [ -n "${1#,}" ] && [ -n "${2#,}" ] || { echo "*"; return; }
   IFS=, read -r -a was <<< "$1"
   IFS=, read -r -a now <<< "$2"
-  [ "${#was[@]}" -eq "${#now[@]}" ] || { echo "*"; return; }
-  for i in "${!was[@]}"; do [ "${was[i]}" = "${now[i]}" ] || out+="$((i + 1)),"; done
+  for i in "${!was[@]}"; do
+    [ "$i" -lt "${#now[@]}" ] || break
+    [ "${was[i]}" = "${now[i]}" ] || out+="$((i + 1)),"
+  done
   echo "$out"
 }
 
@@ -158,8 +160,19 @@ marked_in() {
 
 status=0
 while IFS= read -r -d '' file; do
-  has_path "$base" "$file" || continue
   has_path "$head" "$file" || continue
+  if ! has_path "$base" "$file"; then
+    values=$(values_in "$head" "$file")
+    IFS=, read -r -a after <<< "$values"
+    if [ "$values" = "?" ]; then
+      echo "::error file=$file::Could not read CODE_VERSION in $file."
+      status=1
+    elif [ "${#after[@]}" -gt 1 ]; then
+      echo "::error file=$file::$file holds ${#after[@]} CODE_VERSION lines. Give each projection class with a CODE_VERSION its own file."
+      status=1
+    fi
+    continue
+  fi
   same=0
   git diff --quiet "$base" "$head" -- "$file" || same=$?
   [ "$same" -le 1 ] || exit "$same"
@@ -178,20 +191,20 @@ while IFS= read -r -d '' file; do
     status=1
     continue
   fi
-  if [ -z "$was" ]; then
+  # A value the branch's copy won't give up reads as none, so a PR that repairs it can pass.
+  if [ -z "$was" ] || [ "$was" = "?" ]; then
     echo "$file: CODE_VERSION added at ${values%,}"
-    continue
-  fi
-  if [ "$was" = "?" ]; then
-    echo "::error file=$file::Could not read CODE_VERSION in $file on the branch it merges into."
-    status=1
     continue
   fi
   IFS=, read -r -a before <<< "$was"
   IFS=, read -r -a after <<< "$values"
   count=${#after[@]}
-  if [ "${#before[@]}" -ne "$count" ]; then
+  if [ "$count" -gt "${#before[@]}" ]; then
     echo "::error file=$file::$file holds $count CODE_VERSION lines here and ${#before[@]} on the branch it merges into. Give each projection class with a CODE_VERSION its own file."
+    status=1
+    continue
+  elif [ "$count" -lt "${#before[@]}" ]; then
+    echo "::error file=$file::$file holds $count CODE_VERSION lines here and ${#before[@]} on the branch it merges into, so the check can't match them by position."
     status=1
     continue
   fi
