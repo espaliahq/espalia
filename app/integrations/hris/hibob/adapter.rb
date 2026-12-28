@@ -375,9 +375,13 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
   # `config` was read when the sync started; saving it would write back the
   # role mappings as they stood then, reverting any an admin changed while
-  # the sync ran. Stamp a freshly locked copy instead.
+  # the sync ran. Stamp a freshly locked copy instead, and only while the
+  # account is the one the run began under: one saved or disconnected since
+  # has not been synced.
   def stamp_last_synced
     tenant.with_lock do
+      next unless tenant.hris_account_as?(@began_as)
+
       tenant.hris_config.last_synced_at = Time.current
       tenant.hris_config.first_sync_stopped = nil
       tenant.hris_config.first_sync_stopped_at = nil

@@ -114,6 +114,34 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     end
   end
 
+  context "a run whose HRIS account changes before it finishes (#1053)" do
+    setup do
+      @tenant.hris_config.first_sync_stopped = "waited"
+      @tenant.hris_config.last_synced_at = nil
+      @tenant.save!
+    end
+
+    should "stamp no sync time, and keep the stop, once another account is saved" do
+      changing_account_in_pass_2b(@fixture["employees"], -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") })
+
+      assert_nil @tenant.reload.hris_config.last_synced_at
+      assert_equal "waited", @tenant.hris_config.first_sync_stopped
+    end
+
+    should "stamp no sync time once the HRIS is disconnected" do
+      changing_account_in_pass_2b(@fixture["employees"], -> { Tenant.find(@tenant.id).disconnect_hris! })
+
+      assert_nil @tenant.reload.hris_config.last_synced_at
+    end
+
+    should "stamp the sync time, and clear the stop, when only the sync is switched off" do
+      changing_account_in_pass_2b(@fixture["employees"], -> { Tenant.find(@tenant.id).tap { it.hris_config.sync_enabled = false }.save! })
+
+      assert_not_nil @tenant.reload.hris_config.last_synced_at
+      assert_nil @tenant.hris_config.first_sync_stopped
+    end
+  end
+
   context "a stored field a level or fact may not read" do
     setup do
       @searches = []
