@@ -118,7 +118,7 @@ class OrgGraph::Projections::PeopleColumns
       end
 
       latest = {}
-      folded = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person_id))
+      folded = Projections::Replayer.event_store.read.stream(EventStreamNaming.person_stream(person_id))
                     .of_type(self.class.handled_events).each.reduce({}) do |held, event|
         held.merge(columns(event, latest)).tap { note_dates(event, latest) }
       end
@@ -156,7 +156,7 @@ class OrgGraph::Projections::PeopleColumns
 
   def latest_before(event, event_class)
     stream = EventStreamNaming.person_stream(event.data[:person_id], tenant: ActsAsTenant.current_tenant)
-    Rails.configuration.event_store.read.stream(stream).of_type([ OrgGraph::Events::PersonRecorded, event_class ])
+    Projections::Replayer.event_store.read.stream(stream).of_type([ OrgGraph::Events::PersonRecorded, event_class ])
          .to(event.event_id).each.map { it.data[:effective_on].to_s }.max
   end
 

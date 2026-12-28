@@ -278,4 +278,43 @@ class Projections::ReplayerTest < ActiveSupport::TestCase
     PG.connect({ dbname: config[:database], user: config[:username], password: config[:password],
                  host: config[:host], port: config[:port] }.compact)
   end
+
+  context "the event store a replay reads" do
+    setup do
+      @default = Rails.configuration.event_store
+      @outer = RubyEventStore::Client.new(repository: RubyEventStore::InMemoryRepository.new)
+      @inner = RubyEventStore::Client.new(repository: RubyEventStore::InMemoryRepository.new)
+    end
+
+    should "be the replay's store during the replay, and the app's after it" do
+      seen = nil
+      Projections::Replayer.with_replay_mode(event_store: @outer) { seen = Projections::Replayer.event_store }
+
+      assert_same @outer, seen
+      assert_same @default, Projections::Replayer.event_store
+    end
+
+    should "come back to the outer replay's store when a nested replay ends" do
+      seen = []
+      Projections::Replayer.with_replay_mode(event_store: @outer) do
+        Projections::Replayer.with_replay_mode(event_store: @inner) { seen << Projections::Replayer.event_store }
+        seen << Projections::Replayer.event_store
+      end
+
+      assert_equal [ @inner, @outer ], seen
+      assert_same @default, Projections::Replayer.event_store
+    end
+
+    should "come back to the outer replay's store, still in replay mode, when a nested replay fails" do
+      seen = nil
+      Projections::Replayer.with_replay_mode(event_store: @outer) do
+        assert_raises(RuntimeError) { Projections::Replayer.with_replay_mode(event_store: @inner) { raise "failed" } }
+        seen = [ Projections::Replayer.event_store, Projections::Replayer.replay_mode? ]
+      end
+
+      assert_equal [ @outer, true ], seen
+      assert_same @default, Projections::Replayer.event_store
+      assert_not Projections::Replayer.replay_mode?
+    end
+  end
 end

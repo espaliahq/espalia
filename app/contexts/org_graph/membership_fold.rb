@@ -36,7 +36,7 @@ class OrgGraph::MembershipFold
   # @return [Boolean]
   def self.withdraws?(event)
     id = event.data[:changed_back_id]
-    id.present? && OrgGraph::Withdrawal.withdraws?(event.data[:effective_on], Rails.configuration.event_store.read.event(id).data[:effective_on])
+    id.present? && OrgGraph::Withdrawal.withdraws?(event.data[:effective_on], Projections::Replayer.event_store.read.event(id).data[:effective_on])
   rescue RubyEventStore::EventNotFound
     false
   end
@@ -52,7 +52,7 @@ class OrgGraph::MembershipFold
   # @param event [RubyEventStore::Event] a membership event already in the person's stream
   # @return [OrgGraph::MembershipFold]
   def self.before(event)
-    earlier = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(event.data[:person_id]))
+    earlier = Projections::Replayer.event_store.read.stream(EventStreamNaming.person_stream(event.data[:person_id]))
                    .of_type(EVENTS).to(event.event_id).to_a
     new.tap { |fold| earlier.each { fold.apply(it) } }
   end
