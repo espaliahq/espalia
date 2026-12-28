@@ -357,6 +357,25 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       assert_includes snapshot.units.map(&:id), @basket
     end
 
+    {
+      "an owner" => [ ->(structure, _) { structure.add_unit_owner(@basket, @ada.id, effective_on: @start + 3) }, "UnitOwnerAdded" ],
+      "a member" => [ ->(_, people) { people.set_membership(@ada.id, @basket, provider: "espalia", effective_on: (@start + 3).to_s) },
+                      "MembershipSet" ]
+    }.each do |given, (write, event_type)|
+      should "keep the unit live up to the change back of #{given} the request gave it, changed back on its own first" do
+        request do |structure, people|
+          structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+          instance_exec(structure, people, &write)
+        end
+        part = as_tenant { OrgUnitActivity.find_by!(unit_id: @basket, event_type:) }
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(part, effective_on: @start + 6) }
+        request { it.retire_unit(@basket, effective_on: @today) }
+        change_back_whole
+
+        assert_equal @start + 6, unit(@basket).retired_on
+      end
+    end
+
     should "leave no day for a sub-unit the request created and retired beneath it on a later day" do
       later_day_setup
       request do |structure|
