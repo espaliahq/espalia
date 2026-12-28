@@ -262,21 +262,21 @@ class OrgGraphPolicy::UnitRights
   # than taking the drawer down.
   def held_across(structure, parent, on)
     held_structures(structure, parent, on) || []
-  rescue RuntimeError, ArgumentError
+  rescue OrgGraph::StructureAggregate::UnreadableHistory, ArgumentError
     []
   end
 
   # The step asks what each type becomes on the withdrawn days from these.
   def withdrawn_readable?(structure, parent, on)
     structure.withdrawn_rules_held_across(@unit.id, parent.id, on).present?
-  rescue RuntimeError, ArgumentError
+  rescue OrgGraph::StructureAggregate::UnreadableHistory, ArgumentError
     false
   end
 
   def fits_held?(structure, parent, on)
     held = structure.declared_rules_held_across(@unit.id, parent.id, on)
     held.present? && held.changeable_kind_ids.intersect?(held.fitting_kind_ids)
-  rescue RuntimeError, ArgumentError
+  rescue OrgGraph::StructureAggregate::UnreadableHistory, ArgumentError
     false
   end
 
