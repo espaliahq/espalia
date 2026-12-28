@@ -37,6 +37,25 @@ class OrgGraph::MembershipFoldTest < ActiveSupport::TestCase
     assert_equal "lead", fold.memberships.dig(@unit_id, :role)
   end
 
+  should "bring back a part restored on a later day once its withdrawal is withdrawn" do
+    added = event(OrgGraph::Events::MembershipSet, "2026-02-01")
+    taken = event(OrgGraph::Events::MembershipEnded, "2026-02-01", changed_back_id: added.event_id)
+    restored = event(OrgGraph::Events::MembershipSet, "2026-03-01", changed_back_id: taken.event_id)
+    withdrawal = event(OrgGraph::Events::MembershipEnded, "2026-02-01", changed_back_id: added.event_id)
+    withdrawn = event(OrgGraph::Events::MembershipSet, "2026-02-01", changed_back_id: withdrawal.event_id)
+    fold = OrgGraph::MembershipFold.new
+
+    Rails.configuration.event_store.stub(:read, -> { raise "the fold read the event store" }) do
+      [ added, taken, restored, withdrawal ].each { fold.apply(it) }
+      assert_nil fold.memberships[@unit_id]
+      assert_equal "2026-03-01", fold.after_change_back(withdrawal.event_id, "2026-02-01").memberships.dig(@unit_id, :since)
+
+      fold.apply(withdrawn)
+    end
+
+    assert_equal "2026-03-01", fold.memberships.dig(@unit_id, :since)
+  end
+
   private
 
   def event(type, effective_on, **data)

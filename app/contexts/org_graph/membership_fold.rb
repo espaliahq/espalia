@@ -63,7 +63,9 @@ class OrgGraph::MembershipFold
     @periods = {}
     @moved_periods = {}
     @log = []
+    @events = []
     @applied = {}
+    @held = {}
   end
 
   # The ended period an end move names, by the first of these it carries:
@@ -96,16 +98,8 @@ class OrgGraph::MembershipFold
   # @return [void]
   def apply(event)
     @applied[event.event_id] = event.data.slice(:effective_on, :changed_back_id)
-    withdrawn = withdrawn_by(event)
-    if withdrawn
-      @log.reject! { traced_to?(it, withdrawn) }
-      @memberships.clear
-      @ends.clear
-      @periods.clear
-      @moved_periods.clear
-      @log.each { step(it) }
-      return if holds?(event)
-    end
+    @events << event
+    return refold if withdrawn_by(event)
 
     @log << event
     step(event)
@@ -121,7 +115,7 @@ class OrgGraph::MembershipFold
     original = id.present? && @applied[id]
     return self unless original && OrgGraph::Withdrawal.withdraws?(on, original[:effective_on])
 
-    OrgGraph::MembershipFold.new.tap { |fold| @log.reject { traced_to?(it, id) }.each { fold.apply(it) } }
+    OrgGraph::MembershipFold.new.tap { |fold| @events.each { fold.apply(it) } }.send(:refold, pending: [ nil, on.to_s, id ])
   end
 
   private
@@ -133,9 +127,30 @@ class OrgGraph::MembershipFold
     id if original && OrgGraph::Withdrawal.withdraws?(event.data[:effective_on], original[:effective_on])
   end
 
-  # The withdrawn change, or a change back traced to it, which History withdraws with it.
-  def traced_to?(event, withdrawn_id)
-    OrgGraph::Withdrawal.traced?(event.event_id, to: withdrawn_id) { @applied.dig(it, :changed_back_id) }
+  # Folds again from every event applied, less those that stand withdrawn. A withdrawal counts only where it differed
+  # from the terms left in effect on its day when it applied, and one that withdraws a withdrawal brings back what
+  # that one took, so it changes nothing itself. `pending` is a change back still to be written, as
+  # [id, day, changed-back id].
+  def refold(pending: nil)
+    log = @events.map { [ it.event_id, it.data[:effective_on].to_s, it.data[:changed_back_id] ] }
+    withdrawn = OrgGraph::Withdrawal.withdrawn(pending ? log << pending : log, itself: false)
+    [ @memberships, @ends, @periods, @moved_periods ].each(&:clear)
+    @log = []
+    @events.each do |event|
+      next if withdrawn.include?(event.event_id)
+
+      target = withdrawn_by(event)
+      next if target && (withdrawn_by_id?(target) || @held.fetch(event.event_id) { @held[event.event_id] = holds?(event) })
+
+      @log << event
+      step(event)
+    end
+    self
+  end
+
+  def withdrawn_by_id?(id)
+    original = @applied[@applied.dig(id, :changed_back_id)]
+    original.present? && OrgGraph::Withdrawal.withdraws?(@applied.dig(id, :effective_on), original[:effective_on])
   end
 
   def holds?(event)
