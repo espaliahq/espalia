@@ -144,6 +144,19 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
       assert_equal person.shown_start, person.recorded_start
     end
 
+    should "keep returns in date order across a corrected return, a withdrawal and a restore" do
+      as_tenant do
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-10-01")
+        OrgGraph::Repository.new.with_person(@ada.id) { it.return_to_work(**ESPALIA, effective_on: "2026-09-20") }
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-09-19")
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-11-15")
+      end
+
+      returns = person.instance_variable_get(:@returns).map { it.first.to_date }
+      assert_equal [ Date.new(2026, 6, 1), Date.new(2026, 9, 20) ], returns
+      assert_equal Date.new(2026, 11, 15), person.left_on
+    end
+
     context "once a leaving withdraws the return (#1196)" do
       setup { as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-05-31") } }
 
