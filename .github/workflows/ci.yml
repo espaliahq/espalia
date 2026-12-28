@@ -84,6 +84,9 @@ jobs:
       - name: Lint code for consistent style
         run: bin/rubocop -f github
 
+      - name: Lint ERB templates
+        run: bundle exec erb_lint --lint-all
+
   # Boots the app with the PRODUCTION gem set (no development/test gems) and
   # eager-loads every autoload path. Catches the class of bug from the #106/
   # #108 incident: a file under lib/ (or an initializer/model) that references
