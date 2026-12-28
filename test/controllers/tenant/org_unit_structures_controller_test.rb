@@ -565,6 +565,19 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     assert flash[:drawer_alert].present?
   end
 
+  should "make a plain move of a step whose date is changed to one after the withdrawal (#988)" do
+    group = withdrawn_since
+    later = (Date.current - 3).iso8601
+
+    post tenant_org_unit_structure_move_path(@org[:platform]),
+         params: { parent_id: @org[:checkout], effective_on: later, conversion: { @org[:team] => group },
+                   withdrawn_conversion: { @org[:team] => @org[:squad] } }
+
+    assert_redirected_to edit_tenant_org_unit_path(@org[:platform], on: later)
+    assert_equal "Team can't sit under Team", flash[:drawer_alert]
+    assert_not_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+  end
+
   should "leave a move dated after the withdrawal to the plain move, and its checks (#988)" do
     withdrawn_since
 
