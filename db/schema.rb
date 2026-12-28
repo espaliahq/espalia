@@ -710,7 +710,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_200618) do
     t.check_constraint "(outcome::text = 'pending'::text) = (settled_at IS NULL)", name: "hris_leavings_confirmations_settled_unless_pending"
     t.check_constraint "outcome::text <> 'applied'::text OR settled_correlation_id IS NOT NULL AND settled_counts IS NOT NULL", name: "hris_leavings_confirmations_applied_names_its_run"
     t.check_constraint "outcome::text = ANY (ARRAY['pending'::character varying, 'applied'::character varying, 'attempted'::character varying, 'voided'::character varying]::text[])", name: "hris_leavings_confirmations_outcome"
-    t.check_constraint "void_reason IS NULL OR outcome::text = 'voided'::text AND (void_reason::text = ANY (ARRAY['hold_changed'::character varying, 'operator'::character varying]::text[]))", name: "hris_leavings_confirmations_void_reason"
+    t.check_constraint "void_reason IS NULL OR outcome::text = 'voided'::text AND (void_reason::text = ANY (ARRAY['hold_changed'::character varying, 'operator'::character varying, 'below_brake'::character varying]::text[]))", name: "hris_leavings_confirmations_void_reason"
   end
 
   create_table "hris_sync_issues", id: :uuid, default: nil, force: :cascade do |t|
