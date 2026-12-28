@@ -16,14 +16,22 @@ base=$(git rev-parse --verify "$1^{commit}")
 head=$(git rev-parse --verify "$2^{commit}")
 shift 2
 
+# Whether the path is in that commit's tree; a git error stops the check rather than reading as absent.
+has_path() {
+  local entry
+  entry=$(git ls-tree "$1" -- "$2") || exit 2
+  [ -n "$entry" ]
+}
+
 version_at() { git show "$1:$2" | sed -n 's/^[[:space:]]*CODE_VERSION = \([0-9][0-9]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p' | head -n 1; }
 
 # Every CODE_VERSION value in the file, joined; "?" when a line won't parse, empty when it has none.
 values_in() {
-  local all parsed
-  git cat-file -e "$1:$2" 2> /dev/null || return 0
-  all=$(git show "$1:$2" | grep -c '^[[:space:]]*CODE_VERSION = ' || true)
-  parsed=$(git show "$1:$2" | sed -n 's/^[[:space:]]*CODE_VERSION = \([0-9][0-9]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p')
+  local content all parsed
+  has_path "$1" "$2" || return 0
+  content=$(git cat-file blob "$1:$2") || exit 2
+  all=$(grep -c '^[[:space:]]*CODE_VERSION = ' <<< "$content" || true)
+  parsed=$(sed -n 's/^[[:space:]]*CODE_VERSION = \([0-9][0-9]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p' <<< "$content")
   if [ "$all" -ne "$(grep -c . <<< "$parsed" || true)" ]; then echo "?"; else tr '\n' ',' <<< "$parsed"; fi
 }
 
@@ -41,14 +49,16 @@ done
 fork=$(git merge-base "$base" "$head") || { status=$?; [ "$status" -eq 1 ] || exit "$status"; fork=""; }
 
 only_bumps() {
-  git diff --no-color --no-ext-diff --no-textconv --text --no-renames -U0 "$1^" "$1" -- "$2" | awk '
+  local diff
+  diff=$(git diff --no-color --no-ext-diff --no-textconv --text --no-renames -U0 "$1^" "$1" -- "$2") || exit 2
+  awk '
     function done_hunk() { if (out != put || other > 0) bad = 1; out = 0; put = 0; other = 0 }
     /^@@ / { done_hunk(); hunk = 1; next }
     !hunk { next }
-    /^-[[:space:]]*CODE_VERSION = / { out++; next }
-    /^\+[[:space:]]*CODE_VERSION = / { put++; next }
+    /^-[[:space:]]*CODE_VERSION = [0-9]+[[:space:]]*(#.*)?$/ { out++; next }
+    /^\+[[:space:]]*CODE_VERSION = [0-9]+[[:space:]]*(#.*)?$/ { put++; next }
     /^[-+]/ { other++ }
-    END { done_hunk(); exit bad || !hunk }'
+    END { done_hunk(); exit bad || !hunk }' <<< "$diff"
 }
 
 # A PR that changes a file already holding a CODE_VERSION may have moved that projection out of it,
@@ -68,8 +78,7 @@ for commit in ${commits[@]+"${commits[@]}"}; do
     grep -q '^[[:space:]]*CODE_VERSION = ' "$blob" || continue
     if ! grep -qxF "$file" <<< "$added"; then
       moved=yes
-    elif git cat-file -e "$base:$file" 2> /dev/null ||
-      { [ -n "$fork" ] && git cat-file -e "$fork:$file" 2> /dev/null; }; then
+    elif has_path "$base" "$file" || { [ -n "$fork" ] && has_path "$fork" "$file"; }; then
       only_bumps "$commit" "$file" || moved=yes
     fi
   done < "$names"
@@ -93,7 +102,7 @@ for commit in ${commits[@]+"${commits[@]}"}; do
     # A commit that moves the line or adds a comment to it, keeping its value, changes nothing.
     [ "$before" != "$after" ] || [ "$before" = "?" ] || continue
     files+=("$file")
-    if git cat-file -e "$commit^:$file" 2> /dev/null; then moves+=("$file ${before:--}>${after:--}"); fi
+    if has_path "$commit^" "$file"; then moves+=("$file ${before:--}>${after:--}"); fi
   done <<< "$changed"
 done
 
@@ -121,10 +130,13 @@ changes_cancel_out() {
 
 status=0
 for file in $(printf '%s\n' "${files[@]}" | sort -u); do
-  git cat-file -e "$base:$file" 2> /dev/null || continue
-  git cat-file -e "$head:$file" 2> /dev/null || continue
+  has_path "$base" "$file" || continue
+  has_path "$head" "$file" || continue
+  same=0
+  git diff --quiet "$base" "$head" -- "$file" || same=$?
+  [ "$same" -le 1 ] || exit "$same"
   # A duplicate bump also leaves the file identical to its base, so only a net change of nothing passes.
-  if git diff --quiet "$base" "$head" -- "$file" && changes_cancel_out "$file"; then
+  if [ "$same" -eq 0 ] && changes_cancel_out "$file"; then
     echo "$file: same as on the branch it merges into"
     continue
   fi

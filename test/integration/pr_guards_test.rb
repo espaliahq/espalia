@@ -284,6 +284,27 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_not status.success?, log
     end
 
+    should "fail a duplicate bump moved out behind a CODE_VERSION line that carries code" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  # Bump when reset! changes.\n  CODE_VERSION = 4\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "a projection")
+      git("checkout", "-q", "-b", "pr")
+      File.delete("#{@repo}/lib/thing.rb")
+      git("add", "-A")
+      git("commit", "-qm", "delete it")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  # Bump when reset! changes.\n  CODE_VERSION = 4\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "re-add it")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  # Bump when reset! changes.\n  CODE_VERSION = 4; end; class Renamed\nend\n")
+      git("add", "-A")
+      moved = commit("move it out and bump", "app/contexts/x/projections/moved.rb" => 5)
+      commits = git("rev-list", "--no-merges", "main..pr").split
+
+      log, status = check(moved, moved, *commits.reject { |c| c == commits.last })
+      assert_not status.success?, log
+    end
+
     should "fail when it cannot read a file a PR commit changed" do
       FileUtils.mkdir_p("#{@repo}/lib")
       File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 4\nend\n")
