@@ -260,7 +260,7 @@ class Hris::LevelMirror
       # A save of another account since this run loaded its proposals forgot them, even once the account is back.
       forgotten = false
       return unless written { (forgotten = !HrisUnitParentProposal.exists?(id: proposal.id)) || structure.move_unit(unit.id, parent, provider: @provider, effective_on: @today) }
-      return writing_row { HrisUnitParentProposal.create!(unit_id: unit.id, parent_id: parent, first_seen_on: @today) } if forgotten
+      return if forgotten
 
       @parent_ids[unit.id] = parent
       proposal.destroy!

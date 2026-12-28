@@ -125,7 +125,7 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
     end
 
-    should "count a reading as the first of two once a save mid-run forgot the proposal, though the account is back" do
+    should "move no unit on a proposal a save mid-run forgot, though the account is back" do
       platform = { division: "d2", team: "t1" }
       mirror(@staff[0] => { division: "d1", team: "t1" })
       mirror(@staff[0] => platform)
@@ -138,7 +138,7 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
 
       mirror_with({ @staff[0] => platform }, writing: forget_once)
 
-      assert_equal unit("work.division/d2").id, HrisUnitParentProposal.sole.parent_id
+      assert_not HrisUnitParentProposal.exists?
       assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
     end
 
