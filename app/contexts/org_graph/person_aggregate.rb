@@ -987,7 +987,7 @@ class OrgGraph::PersonAggregate
     earlier = lifted && lifted[:entered_by] != @periods.fetch(unit_id, []).last&.fetch(:entered_by, nil)
     [ *@returns.zip(@return_ends), *@withdrawn ].each do |pair, cleared, restored|
       held = cleared[:ends][unit_id]
-      back = earlier || (cleared[:capped]&.key?(cap_id) && held && lifted_on == cleared_end_on(pair, held))
+      back = cleared[:capped]&.key?(cap_id) && (earlier || (held && lifted_on == cleared_end_on(pair, held)))
       next cleared[:touched] << unit_id unless back
 
       next unless cleared[:capped]&.delete(cap_id) && held && restored && marked_units(cleared).exclude?(unit_id)
