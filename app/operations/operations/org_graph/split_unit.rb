@@ -77,7 +77,7 @@ class Operations::OrgGraph::SplitUnit < Operations::Base
 
   def split(unit, successors, placements)
     handler = structure_handler(cause_id: SecureRandom.uuid_v7)
-    ActiveRecord::Base.transaction do
+    handler.at_one_moment do
       successors.each do |name, id|
         handler.create_unit(id, name, level_id: unit.level_id, parent_id: unit.parent_id, effective_on: effective_on, **plan)
       end

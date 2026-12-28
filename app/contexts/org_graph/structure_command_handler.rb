@@ -332,6 +332,19 @@ class OrgGraph::StructureCommandHandler
     end
   end
 
+  # Locks the structure, then gives every write in the block one time, as
+  # {#apply_succession} does for its own, so a command made of several can
+  # never be seen half made.
+  #
+  # @yield the commands to run at one moment
+  # @return [Object] the block's value
+  def at_one_moment(&)
+    ActiveRecord::Base.transaction do
+      @repository.lock_structure
+      @repository.one_moment(&)
+    end
+  end
+
   private
 
   def move_across_structures(unit_id, parent_id, plan, options)

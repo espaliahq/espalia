@@ -48,6 +48,7 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
     %i[check_succession! check_new_unit! create_unit apply_succession].each do |step|
       handler.define_singleton_method(step) { |*, **| step == from ? raise(error) : nil }
     end
+    handler.define_singleton_method(:at_one_moment) { |&block| block.call }
     OrgGraph::StructureCommandHandler.stub(:new, handler, &)
   end
 
@@ -299,6 +300,21 @@ class Operations::OrgGraph::UnitSuccessionTest < ActiveSupport::TestCase
       assert_equal 2, caused.count("UnitCreated")
       assert_includes caused, "MembershipMoved"
       assert_includes caused, "MembershipEnded"
+    end
+
+    should "learn the successors at the moment it learns the unit's retirement" do
+      tick = -> { travel 2.seconds }
+      hook = Module.new { define_method(:create_unit) { |*args, **kwargs, &block| super(*args, **kwargs, &block).tap { tick.call } } }
+      OrgGraph::StructureCommandHandler.prepend(hook)
+      call(Operations::OrgGraph::SplitUnit, unit_id: @org[:platform], successor_names: [ "Core", "Edge" ],
+                                            placements: { @org[:ada].id => "Core" }, effective_on: "2026-11-02")
+
+      cause = event_store.read.of_type(OrgGraph::Events::UnitSucceeded).last.metadata[:correlation_id]
+      written = event_store.read.to_a.select { |event| event.metadata[:correlation_id] == cause }
+      assert_equal 2, written.count { it.is_a?(OrgGraph::Events::UnitCreated) }
+      assert_equal 1, written.map(&:timestamp).uniq.size
+    ensure
+      hook&.send(:define_method, :create_unit) { |*args, **kwargs, &block| super(*args, **kwargs, &block) }
     end
 
     should "refuse fewer than two successors, a repeated name, a stranger or an unknown successor" do
