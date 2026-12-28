@@ -250,7 +250,14 @@ class OrgGraph::Projections::History
     @event = event
     @data = event.data
     @withdrawing = withdraws_original?
+    return refold_facts if refolds?
+
     learn
+  end
+
+  def fold_refolded(event, refolded)
+    @refolded = refolded
+    learn_from(event)
   end
 
   private
@@ -522,6 +529,62 @@ class OrgGraph::Projections::History
     end
   end
 
+  # ── Withdrawing a withdrawal ──
+
+  REFOLDED = (OrgGraph::MembershipFold::EVENTS + [ OrgGraph::Events::UnitOwnerAdded, OrgGraph::Events::UnitOwnerRemoved ]).freeze
+  private_constant :REFOLDED
+
+  # Withdrawing a withdrawal brings back what it took, which the points left no longer hold, so each owner or
+  # membership it touches is folded again from that fact's own events.
+  def refolds?
+    return false if @refolded || @timeline || @kinds || !@withdrawing || REFOLDED.none? { @event.is_a?(it) }
+
+    original = read_event(@data[:changed_back_id])
+    reversed = original.data[:changed_back_id].presence && read_event(original.data[:changed_back_id])
+    reversed.present? && OrgGraph::Withdrawal.withdraws?(original.data[:effective_on], reversed.data[:effective_on])
+  rescue RubyEventStore::EventNotFound
+    false
+  end
+
+  def refold_facts
+    refolded_facts.each do |(subject_type, subject_id, fact, key), events|
+      refolded = {}
+      standing(events).each { dup.fold_refolded(it, refolded) }
+      rows = OrgFactPeriod.current.where(subject_type:, subject_id:, fact:, key:).order(:effective_from).to_a
+      rewrite(rows, refolded.fetch([ subject_type, subject_id, fact, key ], []), subject_type:, subject_id:, fact:, key:)
+    end
+  end
+
+  def refolded_facts
+    store = Rails.configuration.event_store.read
+    if @event.is_a?(OrgGraph::Events::UnitOwnerAdded) || @event.is_a?(OrgGraph::Events::UnitOwnerRemoved)
+      owners = store.stream(EventStreamNaming.org_structure_stream).of_type(REFOLDED).to(@event.event_id).to_a << @event
+      mine = owners.select { it.data.values_at(:unit_id, :person_id) == @data.values_at(:unit_id, :person_id) }
+      return { [ UNIT, @data[:unit_id], "owner", @data[:person_id] ] => mine }
+    end
+
+    memberships = store.stream(EventStreamNaming.person_stream(@data[:person_id])).of_type(REFOLDED).to(@event.event_id).to_a << @event
+    @data.values_at(:unit_id, :from_unit_id).compact.uniq.to_h do |unit_id|
+      [ [ PERSON, @data[:person_id], "membership", unit_id ], memberships.select { it.data.values_at(:unit_id, :from_unit_id).include?(unit_id) } ]
+    end
+  end
+
+  # The events left once each withdrawal of a withdrawal takes the withdrawal it reverses, with the change backs
+  # traced to that and itself; newest first, one counts unless a later one that counts took it.
+  def standing(events)
+    reverses = events.to_h { [ it.event_id, it.data.values_at(:effective_on, :changed_back_id) ] }
+    withdraws = ->(id) { (back = reverses.dig(id, 1)) && reverses.key?(back) && OrgGraph::Withdrawal.withdraws?(reverses.dig(id, 0), reverses.dig(back, 0)) }
+    ids = events.map(&:event_id)
+    nested = ids.each_with_index.filter_map do |id, index|
+      back = reverses.dig(id, 1)
+      next unless withdraws.(id) && withdraws.(back)
+
+      [ id, ids.first(index + 1).select { |other| OrgGraph::Withdrawal.traced?(other, to: back) { reverses.dig(it, 1) } } ]
+    end
+    taken = nested.reverse.each_with_object(Set.new) { |(id, traced), out| out.merge(traced) unless out.include?(id) }
+    events.reject { taken.include?(it.event_id) }
+  end
+
   # ── Timelines ──
 
   # Yields the timeline the Org Graph now believes for one fact, as points in
@@ -529,16 +592,20 @@ class OrgGraph::Projections::History
   def revise(subject_type, subject_id, fact, key: "")
     return fold(fact) { yield it } if @timeline
     return fold_points(@kinds[subject_id] ||= []) { yield it } if @kinds
+    return fold_points(@refolded[[ subject_type, subject_id, fact, key ]] ||= []) { yield it } if @refolded
 
     rows = OrgFactPeriod.current.where(subject_type:, subject_id:, fact:, key:).order(:effective_from).to_a
     points = rows.map { |row| Point.new(row.effective_from, row.value, row.provider, row.event_id) }
     withdraw(points)
     yield points
+    rewrite(rows, points, subject_type:, subject_id:, fact:, key:)
+  end
 
+  def rewrite(rows, points, **subject)
     periods = periods(points)
     stale = rows.reject { |row| periods.delete(signature(row)) }
     supersede(stale)
-    insert(periods, subject_type:, subject_id:, fact:, key:)
+    insert(periods, **subject)
   end
 
   def fold(fact)
