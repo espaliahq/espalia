@@ -372,7 +372,7 @@ class OrgGraph::Projections::History
   def status_events
     return @status_events if defined?(@status_events)
 
-    events = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@data[:person_id]))
+    events = event_store.read.stream(EventStreamNaming.person_stream(@data[:person_id]))
                   .of_type(STATUS_EVENTS).to_a
     at = events.index { it.event_id == @event.event_id }
     @status_events = (events.take(at) + [ @event ] if at)
@@ -458,7 +458,7 @@ class OrgGraph::Projections::History
   end
 
   def unit_reinstated
-    creation = withdrawn_creation(Rails.configuration.event_store.read.event(@data[:changed_back_id])) if @withdrawing
+    creation = withdrawn_creation(event_store.read.event(@data[:changed_back_id])) if @withdrawing
     return unit_fact("status", effective_on + 1, { status: "live" }) unless creation
 
     @data = creation.data
@@ -471,7 +471,7 @@ class OrgGraph::Projections::History
   def withdrawn_creation(retirement = @event)
     return unless retirement.is_a?(OrgGraph::Events::UnitRetired) && retirement.data[:changed_back_id]
 
-    creation = Rails.configuration.event_store.read.event(retirement.data[:changed_back_id])
+    creation = event_store.read.event(retirement.data[:changed_back_id])
     creation if creation.is_a?(OrgGraph::Events::UnitCreated) && creation.data[:effective_on] == retirement.data[:effective_on]
   rescue RubyEventStore::EventNotFound
     nil
@@ -614,7 +614,7 @@ class OrgGraph::Projections::History
                  .exists?
   end
 
-  # Reads the app's event store, even for {.employment_status} folding events read from another.
+  # Reads the replay's store during a replay, and the app's otherwise, even for {.employment_status} folding events read from another.
   def withdraws_original?
     return false if @data[:changed_back_id].blank?
 
@@ -624,7 +624,9 @@ class OrgGraph::Projections::History
     false
   end
 
-  def read_event(event_id) = @known&.[](event_id) || Rails.configuration.event_store.read.event(event_id)
+  def read_event(event_id) = @known&.[](event_id) || event_store.read.event(event_id)
+
+  def event_store = Projections::Replayer.event_store
 
   def effective_on = date(@data[:effective_on])
 

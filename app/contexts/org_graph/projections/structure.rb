@@ -199,7 +199,7 @@ class OrgGraph::Projections::Structure
       return seen.values.first(seen.keys.index(event.event_id) + 1)
     end
 
-    Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream).of_type(FOLDED).to(event.event_id).to_a << event
+    Projections::Replayer.event_store.read.stream(EventStreamNaming.org_structure_stream).of_type(FOLDED).to(event.event_id).to_a << event
   end
 
   def remember_folded(event)
