@@ -211,7 +211,9 @@ class PrGuardsTest < ActiveSupport::TestCase
         "Spike\nUndo\nnot merged yet", "Do\nnot merge words from the title into the body",
         "Notes\n## Left to do\nNot merged: the old migration", "Spike\nWhat I'll do\n---\nnot merged yet",
         "Spike\nStill to do - not merged: the cleanup PR", "Spike\nLeft to do\n> Not merged upstream yet",
-        "Spike\nStill to do\n<!-- codesmith:footer -->\nx\n<!-- /codesmith:footer -->\nnot merged: X" ].each do |text|
+        "Spike\nStill to do\n<!-- codesmith:footer -->\nx\n<!-- /codesmith:footer -->\nnot merged: X",
+        "Spike\n```yaml\njobs:\n  do-not-merge:\n```", "Spike\n```\nwe do\nnot merge here\n```",
+        "Spike\nThe `do_not_merge` helper now takes an author" ].each do |text|
         log, status = do_not_merge(text)
         assert status.success?, "#{text}: #{log}"
       end
@@ -219,7 +221,8 @@ class PrGuardsTest < ActiveSupport::TestCase
 
     should "fail the phrase in its common spellings, and wrapped across a line" do
       [ "DO-NOT-MERGE: spike", "Spike\ndo_not_merge", "Spike\nDo  not   merge yet", "Spike\nPlease do\nnot merge",
-        "Spike\n> Please do\n> not merge until #12 lands", "Spike\ndo not merge\n#{"filler line\n" * 3_000}" ].each do |text|
+        "Spike\n> Please do\n> not merge until #12 lands", "Spike\ndo not merge\n#{"filler line\n" * 3_000}",
+        "Spike\n```\ncode\n```\nDo not merge yet" ].each do |text|
         assert_not do_not_merge(text).last.success?, text
       end
     end
