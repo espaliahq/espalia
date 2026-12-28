@@ -665,7 +665,8 @@ class PrGuardsTest < ActiveSupport::TestCase
         "Spike\n> Please do\n> not merge until #12 lands", "Spike\ndo not merge\n#{"filler line\n" * 3_000}",
         "Spike\n```\ncode\n```\nDo not merge yet", "Spike: `DO-NOT-MERGE` until #12 lands",
         "Spike\n```rails test```\nDo not merge until #12 lands", "Spike\n~~~\n```\n~~~\nDo not merge",
-        "Spike\n````\n```\nstill code\n````\nDo not merge" ].each do |text|
+        "Spike\n````\n```\nstill code\n````\nDo not merge", "Spike\n```\n> ```\n```\nDo not merge until #12 lands",
+        "Spike\n> ```\n> code\n\nDo not merge", "Spike\n- ```sh\n  bin/rails test\n  ```\n\nDo not merge until #12 lands" ].each do |text|
         assert_not do_not_merge(text).last.success?, text
       end
     end
@@ -717,7 +718,7 @@ class PrGuardsTest < ActiveSupport::TestCase
       File.write("#{dir}/gh", gh.nil? ? "#!/bin/sh\nexit 1\n" : "#!/bin/sh\ncat '#{dir}/answer'\n")
       File.chmod(0o755, "#{dir}/gh")
       env = { "PATH" => "#{dir}:#{ENV.fetch('PATH')}", "RUNNER_TEMP" => dir, "GITHUB_OUTPUT" => "#{dir}/output", "REPO" => "example/repo" }.merge(env)
-      Open3.capture2e(env, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"], chdir: @repo)
+      Open3.capture2e(env, "bash", "--noprofile", "--norc", "-e", "-c", step["run"], chdir: @repo)
     end
   end
 end

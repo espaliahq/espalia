@@ -135,11 +135,12 @@ jobs:
               line = $0
               depth = 0
               while (match(line, /^[[:space:]]*>/)) { line = substr(line, RLENGTH + 1); depth++ }
-              if (NR > 1 && match(line, /^[[:space:]]*(```+|~~~+)/)) {
-                run = substr(line, RSTART, RLENGTH); sub(/^[[:space:]]*/, "", run)
+              if (fence != "" && depth < fenced_at) fence = ""
+              if (NR > 1 && match(line, /^[[:space:]]*(([-*+]|[0-9]+[.)])[[:space:]]+)?(```+|~~~+)/)) {
+                run = substr(line, RSTART, RLENGTH); sub(/^[[:space:]]*(([-*+]|[0-9]+[.)])[[:space:]]+)?/, "", run)
                 rest = substr(line, RSTART + RLENGTH)
-                if (fence == "" && !(run ~ /^`/ && rest ~ /`/)) { fence = run; after = 1; next }
-                if (fence != "" && substr(run, 1, 1) == substr(fence, 1, 1) && length(run) >= length(fence) && rest ~ /^[[:space:]]*$/) { fence = ""; after = 1; next }
+                if (fence == "" && !(run ~ /^`/ && rest ~ /`/)) { fence = run; fenced_at = depth; after = 1; next }
+                if (fence != "" && depth == fenced_at && substr(run, 1, 1) == substr(fence, 1, 1) && length(run) >= length(fence) && rest ~ /^[[:space:]]*$/) { fence = ""; after = 1; next }
               }
               if (fence != "") next
               rule = line ~ /^[[:space:]]*[-*_=][[:space:]]*[-*_=][[:space:]]*[-*_=][-*_=[:space:]]*$/
@@ -150,7 +151,8 @@ jobs:
               quoted = depth
             }
             END { print "" }
-          ' "$RUNNER_TEMP/written" | sed 's/`do[-_]not[-_]merge`//g' > "$RUNNER_TEMP/joined"
+          ' "$RUNNER_TEMP/written" > "$RUNNER_TEMP/joined"
+          sed -i 's/`do[-_]not[-_]merge`//g' "$RUNNER_TEMP/joined"
           if grep -qiE '(^|[^[:alnum:]])do([-_]|[[:space:]]+)not([-_]|[[:space:]]+)merge' "$RUNNER_TEMP/joined"; then
             echo "::error::PR #$number's title or description says DO NOT MERGE. Take it out when the PR is ready. To name this check, write it in backticks: \`do-not-merge\`."
             exit 1
