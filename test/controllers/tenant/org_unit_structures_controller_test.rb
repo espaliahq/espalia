@@ -743,6 +743,15 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
       assert_not_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
     end
 
+    should "learn nothing of it by opening the move step directly (#988)" do
+      get new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on: (Date.current - 8).iso8601)
+
+      assert_response :success
+      assert_equal "Platform can't move into another structure from here. Choose a parent in its drawer.",
+                   drawer.at_css("#org-unit-step-blocked").text
+      assert_no_match(/withdrawn|Checkout's structure|Group/, response.body)
+    end
+
     should "get the same from the move step's own write (#988)" do
       on = (Date.current - 8).iso8601
 
