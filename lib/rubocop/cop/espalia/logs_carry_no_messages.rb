@@ -82,15 +82,15 @@ module RuboCop
         # Calls that hand on a collection's elements, so a block over their
         # result still sees what it holds.
         KEEPS = %i[first last take drop sort uniq compact reverse select filter reject flatten to_a lazy find detect
-                   sample min_by max_by sort_by min max find_all take_while drop_while shuffle rotate].freeze
+                   sample min_by max_by sort_by find_all take_while drop_while].freeze
         # Calls that return the same objects a collection holds, so a change
         # to what they return changes the collection.
-        ELEMENTS = %i[first last find detect sample min_by max_by min max].freeze
+        ELEMENTS = %i[first last find detect sample min_by max_by].freeze
         # Calls that hand on a hash's pairs as a collection of pairs.
         PAIR_KEEPS = %i[select filter reject find_all sort sort_by to_a take drop take_while drop_while reverse uniq
-                        compact shuffle rotate lazy].freeze
+                        compact lazy].freeze
         # Calls that hand on one element, or as many as a count asks for.
-        COUNTED = %i[first last sample min max min_by max_by].freeze
+        COUNTED = %i[first last sample min_by max_by].freeze
         # Calls whose block's first parameter is an element of the collection.
         ITERATES = %i[each each_with_index each_with_object reverse_each each_entry map collect map! collect! flat_map filter_map
                       select filter find_all reject find detect each_slice sort_by min_by max_by sum].freeze
