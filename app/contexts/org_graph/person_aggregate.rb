@@ -968,9 +968,14 @@ class OrgGraph::PersonAggregate
   # A change back of a retirement's cap. Where the return the cap marked had
   # cleared the unit's end, and the end goes back to where it stood then, the
   # mark goes, and a withdrawn return hands the end back to the leaving. Every
-  # other return's end has changed since it was cleared.
-  def lift_capped(unit_id, cap_id, lifted_on)
+  # other return's end has changed since it was cleared. A return cleared the
+  # end of the unit's latest period, so the lift of an earlier one only takes
+  # its mark away.
+  def lift_capped(unit_id, cap_id, lifted_on, lifted)
+    earlier = lifted && lifted[:entered_by] != @periods.fetch(unit_id, []).last&.fetch(:entered_by, nil)
     [ *@returns.zip(@return_ends), *@withdrawn ].each do |pair, cleared, restored|
+      next cleared[:capped]&.delete(cap_id) if earlier
+
       held = cleared[:ends][unit_id]
       next cleared[:touched] << unit_id unless cleared[:capped]&.key?(cap_id) && held && lifted_on == cleared_end_on(pair, held)
 
@@ -1507,7 +1512,7 @@ class OrgGraph::PersonAggregate
       @membership_fold.apply(event)
       note_fact_in_spell(event)
       note_cap(event, moved)
-      note_leaving_end(event, held)
+      note_leaving_end(event, held, moved)
     end
   end
 
@@ -1538,7 +1543,7 @@ class OrgGraph::PersonAggregate
   # left, with no actor and no change-back, on the leaving date or the
   # membership's last change if later. Any other change to that unit, or a
   # return, drops it, as the end is no longer the leaving's alone.
-  def note_leaving_end(event, held)
+  def note_leaving_end(event, held, moved)
     units = event.data.values_at(:unit_id, :from_unit_id).compact
     if event.is_a?(OrgGraph::Events::MembershipEndMoved)
       @ends_to_return.delete(event.data[:unit_id])
@@ -1555,7 +1560,7 @@ class OrgGraph::PersonAggregate
       elsif @leaving_cap_ids.include?(changed_back) || @leaving_ends.key?(event.data[:unit_id])
         unmark_capped(changed_back)
       elsif changed_back
-        lift_capped(event.data[:unit_id], changed_back, event.data[:effective_on].to_s)
+        lift_capped(event.data[:unit_id], changed_back, event.data[:effective_on].to_s, moved)
       end
       return
     end

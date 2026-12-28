@@ -79,6 +79,22 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     assert_equal day(-98).iso8601, ends[@unit]
   end
 
+  should "hand the leaving the end of a unit's later period once a retirement capping both periods is changed back" do
+    start_sequence
+    [ [ :move, -75 ], [ :move, -45 ], [ :leave, -31 ], [ :return, -20 ], [ :retire, -80 ], [ :change_back ], [ :leave, -21 ],
+      [ :leave, -35 ] ].each { assert attempt(it), it.inspect }
+
+    assert_equal day(-35).iso8601, ends[@unit]
+  end
+
+  should "move a unit's later end with the leaving's correction after a retirement before both periods is changed back" do
+    start_sequence
+    [ [ :move, -75 ], [ :move, -45 ], [ :leave, -40 ], [ :return, -20 ], [ :retire, -97 ], [ :change_back ], [ :leave, -21 ],
+      [ :leave, -35 ] ].each { assert attempt(it), it.inspect }
+
+    assert_equal day(-35).iso8601, ends[@unit]
+  end
+
   should "keep the ends a withdrawn return gave back, and its floor, as the return cleared them" do
     random = Random.new(SEED)
     breaks = Array.new(SEQUENCES) { walk(Array.new(LENGTH) { draw(random) }) }.flatten
