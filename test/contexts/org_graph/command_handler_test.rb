@@ -322,6 +322,18 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
     end
   end
 
+  context "#sync_person, holding a return dated before the leaving" do
+    should "write the return of someone the stream holds as left with no leaving date" do
+      @handler.record_person(@person_id, provider: "hibob", effective_on: "2026-01-01", employment_status: "left")
+      held_return = :not_yielded
+
+      sync("2026-11-01", "employed") { |_, return_held| held_return = return_held }
+
+      assert_nil held_return
+      assert_not OrgGraph::Repository.new.load_person(@person_id).left?
+    end
+  end
+
   context "#sync_person, holding a leaving after a return to a later start" do
     setup do
       @handler.record_person(@person_id, provider: "hibob", effective_on: "2025-06-01", employment_status: "employed", started_on: "2025-06-01")

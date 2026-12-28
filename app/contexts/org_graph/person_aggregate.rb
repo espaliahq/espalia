@@ -841,7 +841,7 @@ class OrgGraph::PersonAggregate
   # @param today [Date, String] the sync's date
   # @return [Date, nil] the return date held, while they are left
   def return_held_from(employment_status, started_on:, today:)
-    return unless left? && employment_status == "employed"
+    return unless left? && left_on && employment_status == "employed"
 
     held = sync_return_on(started_on, normalize_date(today, :effective_on)).to_date
     held if held < left_on
