@@ -457,17 +457,21 @@ class OrgGraph::ChangeBackHandler
   # No earlier than the last inverse that touches the unit, the retirement of a sub-unit the request created,
   # or a part of the request already changed back on its own, whose change back the unit keeps as its last change.
   # A dated-apart owner part's inverse withdraws its restoration, which the unit still keeps as its last change.
+  # A unit the request also retired goes on its first day, as its later changes go on theirs, unless a sub-unit
+  # the request created beneath it stays live past its own first day.
   def creation_retired_on(creation, entries, apart_from:)
     unit_id = creation.unit_id
     retirements = entries.select { it.event_type == "UnitRetired" && it.unit_id == unit_id }
-    return creation.effective_on.to_date if retirements.any?
+    children = entries.select { it.event_type == "UnitCreated" && it.after&.dig("parent_id") == unit_id }
+    if retirements.any? && children.all? { creation_retired_on(it, entries, apart_from:) == it.effective_on.to_date }
+      return creation.effective_on.to_date
+    end
 
     touches = lambda do |row|
       next false if retirements.any? { retired_with?(row, it) }
 
       [ row.unit_id, row.other_unit_id, row.before&.dig("parent_id"), row.after&.dig("parent_id") ].include?(unit_id)
     end
-    children = entries.select { it.event_type == "UnitCreated" && it.after&.dig("parent_id") == unit_id }
     done = OrgUnitActivity.caused_by(creation.cause_id).select(&touches).map(&:event_id) - entries.map(&:event_id)
     restorations = entries.select(&touches).select { apart_from && it.subject.to_s.start_with?("owner:") && it.dated_apart? }
     [ *entries.select(&touches).map { inverse_on(it, apart_from:) },

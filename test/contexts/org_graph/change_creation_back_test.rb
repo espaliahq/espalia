@@ -341,6 +341,37 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       end
     end
 
+    should "keep the unit live while a sub-unit the request created beneath it on a later day lives on" do
+      later_day_setup
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: @start)
+        structure.create_unit(@aisle, "Aisle", level_id: @pod, parent_id: @basket, effective_on: @start + 3)
+        structure.move_unit(@aisle, @checkout, effective_on: @start + 5)
+        structure.retire_unit(@basket, effective_on: @today)
+      end
+      change_back_whole
+
+      assert_equal [ @start + 5, @start + 5 ], [ unit(@basket).retired_on, unit(@aisle).retired_on ]
+      snapshot = as_tenant { OrgGraph::AsOf.new(context: @admin_context, date: @start + 4).call }
+      assert_equal @basket, snapshot.units.find { it.id == @aisle }.parent_id
+      assert_includes snapshot.units.map(&:id), @basket
+    end
+
+    should "leave no day for a sub-unit the request created and retired beneath it on a later day" do
+      later_day_setup
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: @start)
+        structure.create_unit(@aisle, "Aisle", level_id: @pod, parent_id: @basket, effective_on: @start + 3)
+        structure.retire_unit(@aisle, effective_on: @today)
+        structure.retire_unit(@basket, effective_on: @today)
+      end
+      change_back_whole
+
+      assert_equal [ @start, @start + 3 ], [ unit(@basket).retired_on, unit(@aisle).retired_on ]
+      changes = as_tenant { OrgGraph::ChangesBetween.new(context: @admin_context, from: @start - 1, to: @today + 1).call.changes }
+      assert_empty changes.select { [ @basket, @aisle ].include?(it.unit_id) }
+    end
+
     {
       "someone else joined it" => [ "Trolley", lambda { @people.set_membership(@grace.id, @basket, provider: "espalia", effective_on: (@start + 5).to_s) } ],
       "another change renamed it" => [ "Cart", -> { @system.rename_unit(@basket, "Cart", effective_on: @start + 5) } ],
