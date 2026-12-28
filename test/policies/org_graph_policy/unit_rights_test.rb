@@ -213,4 +213,36 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
       end
     end
   end
+
+  context "for a past date, with Checkout's structure declared then and withdrawn since (#1165)" do
+    setup do
+      group = SecureRandom.uuid_v7
+      as_tenant do
+        actor = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)
+        handler = OrgGraph::StructureCommandHandler.new(actor:)
+        handler.declare_structure(@org[:checkout], levels: [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ],
+                                                   conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
+        handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 5)
+      end
+      @on = (Date.current - 8).iso8601
+    end
+
+    should "offer Checkout and the units in its structure then" do
+      rights = rights_for(@org[:platform])
+
+      assert_equal %w[Checkout Payments], as_tenant { rights.dated_parent_choices(@on).map(&:name) }
+      assert rights.move?(@on)
+    end
+
+    should "offer nothing to someone who may put a unit there but not change Checkout's structure" do
+      checkout = @org[:checkout]
+      OrgGraphPolicy.alias_method :real_edit_structure_of?, :edit_structure_of?
+      OrgGraphPolicy.define_method(:edit_structure_of?) { |unit| unit&.id != checkout && real_edit_structure_of?(unit) }
+
+      assert_empty as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on) }
+    ensure
+      OrgGraphPolicy.alias_method :edit_structure_of?, :real_edit_structure_of?
+      OrgGraphPolicy.remove_method :real_edit_structure_of?
+    end
+  end
 end

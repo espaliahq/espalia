@@ -743,6 +743,65 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  def move_frame = Nokogiri::HTML5(response.body).at_css("turbo-frame##{Views::Tenant::OrgGraph::UnitDrawer::MOVE_FRAME_ID}")
+
+  def dated_group = move_frame&.at_css("select[name='org_unit[parent_id]'] optgroup[label*='since withdrawn']")
+
+  def names(options) = options.map { it.text.sub(/\A[[:space:]]+/, "") }
+
+  def parent_options = names(move_frame.css("select[name='org_unit[parent_id]'] option"))
+
+  def frame_get(unit, on: nil)
+    get edit_tenant_org_unit_path(unit, **{ on: }.compact),
+        headers: { "Turbo-Frame" => Views::Tenant::OrgGraph::UnitDrawer::MOVE_FRAME_ID }
+  end
+
+  should "offer, for a past date, a parent whose structure stood declared then, and lead to the move step (#1165)" do
+    withdrawn_since
+    on = (Date.current - 8).iso8601
+
+    frame_get(@org[:platform])
+    assert_nil dated_group
+    assert_not_includes parent_options, "Checkout"
+
+    frame_get(@org[:platform], on:)
+    assert_equal "On #{on}, into a structure since withdrawn", dated_group["label"]
+    assert_equal %w[Checkout Payments], names(dated_group.css("option"))
+    assert_equal [ @org[:checkout], @org[:payments] ], dated_group.css("option").map { it["value"] }
+
+    patch tenant_org_unit_path(@org[:platform]), params: { effective_on: on, org_unit: { parent_id: @org[:checkout] } }
+    assert_redirected_to new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on:)
+  end
+
+  should "offer nothing more for a day the structure didn't stand declared, nor for today (#1165)" do
+    withdrawn_since
+
+    [ nil, Date.current.iso8601, (Date.current - 12).iso8601, (Date.current - 3).iso8601, "not-a-date" ].each do |on|
+      frame_get(@org[:platform], on:)
+      assert_nil dated_group, "offered for #{on.inspect}"
+    end
+  end
+
+  should "leave out a parent the structure refuses for that date (#1165)" do
+    group = SecureRandom.uuid_v7
+    pod = SecureRandom.uuid_v7
+    ActsAsTenant.with_tenant(@tenant) do
+      handler = OrgGraph::StructureCommandHandler.new(actor: pundit_context)
+      handler.declare_structure(@org[:checkout], levels: [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ],
+                                                 conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
+      handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 8)
+      handler.declare_structure(@org[:checkout], levels: [ { level_id: pod, name: "Pod", parent_level_ids: [ pod ], top: true } ],
+                                                 conversion: { @org[:squad] => pod }, effective_on: Date.current - 6)
+      handler.withdraw_structure(@org[:checkout], conversion: { pod => @org[:squad] }, effective_on: Date.current - 4)
+    end
+
+    frame_get(@org[:platform], on: (Date.current - 9).iso8601)
+    assert_nil dated_group
+
+    frame_get(@org[:platform], on: (Date.current - 5).iso8601)
+    assert_equal %w[Checkout Payments], names(dated_group.css("option"))
+  end
+
   context "as Platform's owner, with no right to Checkout's structure" do
     setup do
       @owner_user = owner_user = create(:user)
@@ -776,6 +835,16 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
       assert_response :success
       assert_equal "Platform can't move into another structure from here. Choose a parent in its drawer.",
                    drawer.at_css("#org-unit-step-blocked").text
+      assert_no_match(/withdrawn|Checkout's structure|Group/, response.body)
+    end
+
+    should "see exactly today's parents in the move frame for a past date, and learn nothing of the structure (#1165)" do
+      frame_get(@org[:platform])
+      today = parent_options
+
+      frame_get(@org[:platform], on: (Date.current - 8).iso8601)
+      assert_equal today, parent_options
+      assert_nil move_frame.at_css("optgroup[label*='withdrawn']")
       assert_no_match(/withdrawn|Checkout's structure|Group/, response.body)
     end
 

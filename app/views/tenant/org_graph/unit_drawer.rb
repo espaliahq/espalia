@@ -7,8 +7,10 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
   include Phlex::Rails::Helpers::Routes
   include Views::Tenant::OrgGraph::KeepsComparison
   include Views::Tenant::OrgGraph::Formatting
+  include Phlex::Rails::Helpers::TurboFrameTag
 
   DATE_ID = "org-unit-effective-on"
+  MOVE_FRAME_ID = "org-unit-move"
 
   # @param unit [OrgUnit]
   # @param overview [OrgGraph::UnitsOverview] opened at the unit
@@ -65,7 +67,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
       input(
         type: "date", id: DATE_ID, value: @effective_on, required: true,
         class: "#{Components::Kit::Field::INPUT} mt-1 sm:w-48",
-        aria: { describedby: "#{DATE_ID}-hint" }, data: { effective_date_target: "date" }
+        aria: { describedby: "#{DATE_ID}-hint" }, data: { effective_date_target: "date", action: "change->effective-date#reframe" }
       )
     end
   end
@@ -78,7 +80,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
       held_note unless @unit.held_by_espalia?
       @rights.rename? ? rename_form : fact("Name", @unit.name)
       @rights.change_type? ? type_form : fact(words("unit_type"), @overview.level_of(@unit)&.name || "None")
-      @rights.move? ? move_form : fact("Parent", parent_name)
+      @rights.rename? ? move_frame : fact("Parent", parent_name)
     end
   end
 
@@ -125,6 +127,14 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
     end
   end
 
+  # Loads again when the date changes, as a past date can offer more parents.
+  # Its form still moves the whole page.
+  def move_frame
+    turbo_frame_tag(MOVE_FRAME_ID, target: "_top", data: { effective_date_target: "frame", url: edit_tenant_org_unit_path(@unit, **compared) }) do
+      @rights.move?(@effective_on) ? move_form : fact("Parent", parent_name)
+    end
+  end
+
   def move_form
     drawer_form(tenant_org_unit_path(@unit), method: "patch", class: "space-y-1") do
       label(for: "org-unit-parent", class: "block text-xs text-muted") { "Parent" }
@@ -136,6 +146,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
           option(value: "", selected: @unit.parent_id.nil?) { "None (at the top)" } if @rights.root_choice?
           @rights.parent_choices.each { |unit| unit_option(unit, selected: unit.id == @unit.parent_id) }
           conversion_choices
+          dated_choices
         end
         submit("Move")
       end
@@ -150,6 +161,17 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
     optgroup(label: "Into another structure, changing types") do
       option(value: "") { "None (at the top)" } if @rights.root_conversion_choice?
       @rights.conversion_parent_choices.each { |unit| unit_option(unit) }
+    end
+  end
+
+  # Parents whose structure stood declared on the drawer's date and stands
+  # withdrawn today; choosing one leads to the step that asks for both days' types.
+  def dated_choices
+    parents = @rights.dated_parent_choices(@effective_on)
+    return if parents.empty?
+
+    optgroup(label: "On #{@effective_on}, into a structure since withdrawn") do
+      parents.each { |unit| unit_option(unit) }
     end
   end
 
