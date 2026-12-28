@@ -227,15 +227,18 @@ Two of them close review threads, and they are not the same thing.
   routes in `config/routes.rb`, `config/initializers/doorkeeper.rb`,
   `test/integration/mcp_claude_cli_test.rb`,
   `test/support/mcp_cli_helpers.rb`, and a `Gemfile.lock` change to an MCP or
-  Doorkeeper gem; when unsure, count it. For a pact PR, the peer's harness has
-  passed on the pact file at the head being queued, linked on the PR,
-  whichever commit last changed that file. A PR the queue removes takes main
-  in with `bin/merge-main` once every PR queued ahead of it has merged or left
-  the queue, fixes what failed, and needs the passes again at the new head. CI
-  approves trusted Dependabot PRs, and a maintainer adds them to the queue
-  (see [.github/AGENTS.md](../../.github/AGENTS.md)). An approval is welcome
-  and is not a condition. A "changes requested" verdict that stays after its
-  threads are closed goes through the `approve` rule below.
+  Doorkeeper gem; when unsure, count it. A change that only moves the pact's
+  metadata versions is not a pact change here (see [feedback-exchange.md →
+  Contract tests](feedback-exchange.md#contract-tests-pact)). For a pact PR,
+  the peer's harness has passed on the pact file at the head being queued,
+  linked on the PR, whichever commit last changed that file. A PR the queue
+  removes takes main in with `bin/merge-main` once every PR queued ahead of it
+  has merged or left the queue, fixes what failed, and needs the passes again
+  at the new head. CI approves trusted Dependabot PRs, and a maintainer adds
+  them to the queue (see [.github/AGENTS.md](../../.github/AGENTS.md)). An
+  approval is welcome and is not a condition. A "changes requested" verdict
+  that stays after its threads are closed goes through the `approve` rule
+  below.
 - **`@coderabbitai approve` is for two cases only, posted once per go, and
   only on the go this rule names.** Resolving threads, by hand
   or with `@coderabbitai resolve`, closes them but can leave a "changes
