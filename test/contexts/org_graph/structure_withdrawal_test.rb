@@ -38,6 +38,7 @@ class OrgGraph::StructureWithdrawalTest < ActiveSupport::TestCase
   end
 
   def structure = OrgGraph::StructureCommandHandler.new(actor: SYSTEM)
+  public :structure
 
   def directly(&) = OrgGraph::Repository.new.with_structure(&)
 
@@ -201,4 +202,69 @@ class OrgGraph::StructureWithdrawalTest < ActiveSupport::TestCase
       assert_equal Date.new(2026, 3, 8), aggregate.unit_changed_on(@core)
     end
   end
+
+  context "a creation changed back on its own day" do
+    setup do
+      @basket, @aisle = Array.new(2) { SecureRandom.uuid_v7 }
+      @person = SecureRandom.uuid_v7
+      as_tenant do
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: "2026-03-02")
+        @creation_id = last_id
+      end
+    end
+
+    {
+      "rename" => [ ->(test) { test.structure.rename_unit(test.basket, "Trolley", effective_on: "2026-03-05") },
+                    ->(test, id) { test.structure.rename_unit(test.basket, "Basket", effective_on: "2026-03-05", changed_back_id: id) } ],
+      "owner added" => [ ->(test) { test.structure.add_unit_owner(test.basket, test.person, effective_on: "2026-03-05") },
+                         ->(test, id) { test.structure.remove_unit_owner(test.basket, test.person, effective_on: "2026-03-05", changed_back_id: id) } ],
+      "type change" => [ ->(test) { test.structure.change_unit_kind(test.basket, test.group_id, effective_on: "2026-03-05") },
+                         ->(test, id) { test.structure.change_unit_kind(test.basket, test.squad_id, effective_on: "2026-03-05", changed_back_id: id) } ]
+    }.each do |change, (write, write_back)|
+      should "refuse to retire on the unit's first day while a later #{change} still stands" do
+        as_tenant { instance_exec(self, &write) }
+        error = assert_raises(RuntimeError) do
+          as_tenant { structure.retire_unit(@basket, effective_on: "2026-03-02", changed_back_id: @creation_id) }
+        end
+
+        assert_equal "A unit can't retire before its last change on 2026-03-05", error.message
+      end
+
+      should "retire on the unit's first day once the later #{change} is changed back on its own day" do
+        as_tenant do
+          instance_exec(self, &write)
+          instance_exec(self, last_id, &write_back)
+          structure.retire_unit(@basket, effective_on: "2026-03-02", changed_back_id: @creation_id)
+        end
+
+        assert as_tenant { aggregate(fresh: true).instance_variable_get(:@units)[@basket].never_live }
+      end
+    end
+
+    should "date no last change of its parent by a sub-unit created and retired on its own first day" do
+      as_tenant do
+        structure.create_unit(@aisle, "Aisle", level_id: @squad, parent_id: @core, effective_on: "2026-03-06")
+        structure.retire_unit(@aisle, effective_on: "2026-03-06", changed_back_id: last_id)
+      end
+
+      assert_equal Date.new(2026, 3, 2), as_tenant { aggregate(fresh: true).unit_changed_on(@core) }
+      assert_equal Date.new(2026, 3, 2), as_tenant { aggregate.unit_changed_on(@core) }
+    end
+
+    should "date its parent's last change again once that sub-unit's retirement is changed back" do
+      as_tenant do
+        structure.create_unit(@aisle, "Aisle", level_id: @squad, parent_id: @core, effective_on: "2026-03-06")
+        structure.retire_unit(@aisle, effective_on: "2026-03-06", changed_back_id: last_id)
+        structure.change_retirement_back(@aisle, effective_on: "2026-03-06", changed_back_id: last_id)
+      end
+
+      assert_equal Date.new(2026, 3, 6), as_tenant { aggregate(fresh: true).unit_changed_on(@core) }
+    end
+  end
+
+  attr_reader :basket, :person
+
+  def group_id = @group
+
+  def squad_id = @squad
 end

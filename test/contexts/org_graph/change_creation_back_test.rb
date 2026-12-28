@@ -114,7 +114,7 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert_equal "Checkout", unit(@checkout).name
   end
 
-  should "change back a creation alone after a later part of its change was changed back on its own" do
+  should "retire a creation changed back alone on its first day once a later part was changed back on its own day" do
     owned_on = @start + 2
     request do |structure|
       structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
@@ -125,10 +125,10 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
 
     as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(created) }
 
-    assert_equal owned_on, unit(@basket).retired_on
+    assert_equal @start, unit(@basket).retired_on
   end
 
-  should "retire a created unit no earlier than the later day an owner add's restoration took effect" do
+  should "retire a created unit on its first day when its owner add, restored on a later day, goes back on its own" do
     request do |structure|
       structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
       structure.add_unit_owner(@basket, @ada.id, effective_on: @start)
@@ -142,8 +142,9 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
 
     change_back_whole
 
-    assert_equal @start + 3, unit(@basket).retired_on
+    assert_equal @start, unit(@basket).retired_on
     assert_not_includes as_tenant { unit(@basket).own_owners.ids }, @ada.id
+    assert_empty basket_changes_between(@start + 1, @start + 4)
   end
 
   should "refuse to change back the change back that withdrew an owner add restored on a later day" do
@@ -166,7 +167,7 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(inverse_cause) }
     end
     assert_equal written, structure_events.to_a.size
-    assert_equal @start + 3, unit(@basket).retired_on
+    assert_equal @start, unit(@basket).retired_on
   end
 
   should "retire a creation changed back alone after the last change back of a part changed back more than once" do
@@ -312,6 +313,200 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
 
       as_tenant { @system.change_unit_kind(core, guild, effective_on: @start.to_s) }
       assert_equal guild, as_tenant { OrgUnit.find(core).level_id }
+    end
+
+    {
+      "renamed" => ->(structure, _) { structure.rename_unit(@basket, "Trolley", effective_on: @start + 3) },
+      "moved" => ->(structure, _) { structure.move_unit(@basket, @hall, effective_on: @start + 3) },
+      "retyped" => ->(structure, _) { structure.change_unit_kind(@basket, @crew, effective_on: @start + 3) },
+      "gave an owner to" => ->(structure, _) { structure.add_unit_owner(@basket, @ada.id, effective_on: @start + 3) },
+      "gave an owner to and took them from" => lambda { |structure, _|
+        structure.add_unit_owner(@basket, @ada.id, effective_on: @start + 3)
+        structure.remove_unit_owner(@basket, @ada.id, effective_on: @start + 5)
+      },
+      "gave a member to" => ->(_, people) { people.set_membership(@ada.id, @basket, provider: "espalia", effective_on: (@start + 3).to_s) }
+    }.each do |change, write|
+      should "leave no day the unit was live or retired when the request #{change} it on a later day" do
+        later_day_setup
+        request do |structure, people|
+          structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: @start)
+          instance_exec(structure, people, &write)
+          structure.retire_unit(@basket, effective_on: @today)
+        end
+        change_back_whole
+
+        assert_equal [ @start, @start ], [ unit(@basket).created_on, unit(@basket).retired_on ]
+        assert_empty basket_changes_between(@start - 1, @today + 1)
+        assert_not as_tenant { OrgMembership.exists?(unit_id: @basket) }
+        assert_empty as_tenant { OrgFactPeriod.current.where(subject_id: @basket).pluck(:fact, :value) }
+        assert as_tenant { OrgUnitActivity.where(unit_id: @basket, cause_id: "plan-apply").all?(&:changed_back?) }
+        assert_not as_tenant { OrgGraph::AsOf.new(context: @admin_context, date: @start + 3).call.then { it.units + it.retired_units }.map(&:id).include?(@basket) }
+        as_tenant { [ @core, @hall ].each { @system.change_unit_kind(it, @guild, effective_on: @start.to_s) } }
+        assert_equal [ @guild, @guild ], [ @core, @hall ].map { unit(it).level_id }
+      end
+    end
+
+    should "keep the unit live while a sub-unit the request created beneath it on a later day lives on" do
+      later_day_setup
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: @start)
+        structure.create_unit(@aisle, "Aisle", level_id: @pod, parent_id: @basket, effective_on: @start + 3)
+        structure.move_unit(@aisle, @checkout, effective_on: @start + 5)
+        structure.retire_unit(@basket, effective_on: @today)
+      end
+      change_back_whole
+
+      assert_equal [ @start + 5, @start + 5 ], [ unit(@basket).retired_on, unit(@aisle).retired_on ]
+      snapshot = as_tenant { OrgGraph::AsOf.new(context: @admin_context, date: @start + 4).call }
+      assert_equal @basket, snapshot.units.find { it.id == @aisle }.parent_id
+      assert_includes snapshot.units.map(&:id), @basket
+    end
+
+    {
+      "an owner" => [ ->(structure, _) { structure.add_unit_owner(@basket, @ada.id, effective_on: @start + 3) }, "UnitOwnerAdded" ],
+      "a member" => [ ->(_, people) { people.set_membership(@ada.id, @basket, provider: "espalia", effective_on: (@start + 3).to_s) },
+                      "MembershipSet" ]
+    }.each do |given, (write, event_type)|
+      should "keep the unit live up to the change back of #{given} the request gave it, changed back on its own first" do
+        request do |structure, people|
+          structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+          instance_exec(structure, people, &write)
+        end
+        part = as_tenant { OrgUnitActivity.find_by!(unit_id: @basket, event_type:) }
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(part, effective_on: @start + 6) }
+        request { it.retire_unit(@basket, effective_on: @today) }
+        change_back_whole
+
+        assert_equal @start + 6, unit(@basket).retired_on
+      end
+    end
+
+    should "keep the unit live up to the day a later rename the request made is in force again" do
+      later_day_setup
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: @start)
+        structure.rename_unit(@basket, "Trolley", effective_on: @start + 3)
+      end
+      as_tenant do
+        handler = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        handler.change_back(OrgUnitActivity.find_by!(unit_id: @basket, event_type: "UnitRenamed", changes_back_id: nil))
+        handler.change_back(OrgUnitActivity.where.not(changes_back_id: nil).find_by!(unit_id: @basket, event_type: "UnitRenamed"),
+                            effective_on: @start + 6)
+      end
+      request { it.retire_unit(@basket, effective_on: @today) }
+      change_back_whole
+
+      assert_equal @start + 6, unit(@basket).retired_on
+    end
+
+    should "refuse with the reason a unit the request renamed has gone, when another request retired it" do
+      later_day_setup
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: @start)
+        structure.rename_unit(@hall, "Hallway", effective_on: @start + 2)
+        structure.retire_unit(@basket, effective_on: @today)
+      end
+      as_tenant { OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "other").retire_unit(@hall, effective_on: @start + 5) }
+      refusal = as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
+
+      assert_not_equal "Unit is retired", refusal
+      assert_includes refusal, "Hallway"
+    end
+
+    {
+      "a rename" => [ ->(structure) { structure.rename_unit(@basket, "Trolley", effective_on: @start + 3) }, "UnitRenamed" ],
+      "an owner" => [ ->(structure) { structure.add_unit_owner(@basket, @ada.id, effective_on: @start + 3) }, "UnitOwnerAdded" ],
+      "a move" => [ ->(structure) { structure.move_unit(@basket, @hall, effective_on: @start + 3) }, "UnitMoved" ]
+    }.each do |given, (write, event_type)|
+      should "leave no day the unit was live when #{given} the request made was changed back on its own day first" do
+        later_day_setup
+        request do |structure|
+          structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: @start)
+          instance_exec(structure, &write)
+        end
+        as_tenant do
+          part = OrgUnitActivity.find_by!(unit_id: @basket, event_type:)
+          OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back(part)
+        end
+        request { it.retire_unit(@basket, effective_on: @today) }
+        change_back_whole
+
+        assert_equal @start, unit(@basket).retired_on
+        assert_empty basket_changes_between(@start - 1, @today + 1)
+      end
+    end
+
+    should "leave no day the unit was live when a part the request made was changed back, restored and withdrawn" do
+      later_day_setup
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: @start)
+        structure.rename_unit(@basket, "Trolley", effective_on: @start + 3)
+      end
+      as_tenant do
+        handler = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        handler.change_back(OrgUnitActivity.find_by!(unit_id: @basket, event_type: "UnitRenamed", changes_back_id: nil))
+        back = OrgUnitActivity.where.not(changes_back_id: nil).find_by!(unit_id: @basket, event_type: "UnitRenamed")
+        handler.change_back(back, effective_on: @start + 6)
+        handler.change_back(OrgUnitActivity.find_by!(changes_back_id: back.event_id))
+      end
+      request { it.retire_unit(@basket, effective_on: @today) }
+      change_back_whole
+
+      assert_equal @start, unit(@basket).retired_on
+      assert_empty basket_changes_between(@start - 1, @today + 1)
+    end
+
+    should "name the later change, not the day, when another request moved on a unit the request moved through it" do
+      later_day_setup
+      parent = unit(@checkout).parent_id
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @tribe, effective_on: @start)
+        structure.move_unit(@checkout, @basket, effective_on: @start + 2)
+        structure.move_unit(@checkout, parent, effective_on: @start + 3)
+        structure.retire_unit(@basket, effective_on: @today)
+      end
+      as_tenant { OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "other").move_unit(@checkout, @hall, effective_on: @start + 5) }
+
+      assert_equal OrgGraph::ChangeBackHandler::LATER, as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
+      assert_raises(RuntimeError, match: OrgGraph::ChangeBackHandler::LATER) do
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply") }
+      end
+    end
+
+    should "leave no day for a sub-unit the request created and retired beneath it on a later day" do
+      later_day_setup
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: @start)
+        structure.create_unit(@aisle, "Aisle", level_id: @pod, parent_id: @basket, effective_on: @start + 3)
+        structure.retire_unit(@aisle, effective_on: @today)
+        structure.retire_unit(@basket, effective_on: @today)
+      end
+      change_back_whole
+
+      assert_equal [ @start, @start + 3 ], [ unit(@basket).retired_on, unit(@aisle).retired_on ]
+      changes = as_tenant { OrgGraph::ChangesBetween.new(context: @admin_context, from: @start - 1, to: @today + 1).call.changes }
+      assert_empty changes.select { [ @basket, @aisle ].include?(it.unit_id) }
+    end
+
+    {
+      "someone else joined it" => [ "Trolley", lambda { @people.set_membership(@grace.id, @basket, provider: "espalia", effective_on: (@start + 5).to_s) } ],
+      "another change renamed it" => [ "Cart", -> { @system.rename_unit(@basket, "Cart", effective_on: @start + 5) } ],
+      "a unit from outside the request sat beneath it" => [ "Trolley", lambda {
+        aisle = SecureRandom.uuid_v7
+        @system.create_unit(aisle, "Aisle", level_id: @pod, parent_id: @basket, effective_on: @start + 5)
+        @system.retire_unit(aisle, effective_on: @start + 6)
+      } ]
+    }.each do |change, (name, outside)|
+      should "refuse a request that renamed the unit on a later day once #{change} between" do
+        request do |structure|
+          structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+          structure.rename_unit(@basket, "Trolley", effective_on: @start + 3)
+        end
+        as_tenant { instance_exec(&outside) }
+        request { it.retire_unit(@basket, effective_on: @today) }
+
+        assert_refused_whole("#{name} has changed since it was created, so its creation can't be changed back")
+      end
     end
   end
 
@@ -551,6 +746,16 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
   end
 
   private
+
+  def later_day_setup
+    @crew, @guild = Array.new(2) { SecureRandom.uuid_v7 }
+    as_tenant do
+      @system.add_level(@crew, "Crew", parent_ids: [ @tribe ], top: false, effective_on: @start)
+      @system.add_level(@guild, "Guild", effective_on: @start)
+    end
+    @core = create_unit("Core", @tribe)
+    @hall = create_unit("Hall", @tribe)
+  end
 
   def cause_of(event_type) = as_tenant { OrgUnitActivity.where(unit_id: @basket, event_type:).last.cause_id }
 
