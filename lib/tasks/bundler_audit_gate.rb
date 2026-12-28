@@ -6,14 +6,14 @@ require "bundler/audit/scanner"
 
 # Checks Gemfile.lock against the Ruby advisory database for bin/bundler-audit.
 #
-# An advisory on a gem that only the development group brings in is a warning;
-# any other advisory, and any insecure gem source, fails the check.
+# An advisory on a gem that only the development and test groups bring in is a
+# warning; any other advisory, and any insecure gem source, fails the check.
 # Lives under lib/tasks, which production never loads, because it reaches into
 # bundler-audit, a development gem.
 class BundlerAuditGate
   CONFIG_FILE = "config/bundler-audit.yml"
-  # The Dockerfile's BUNDLE_WITHOUT; every other group ships in the image.
-  UNSHIPPED_GROUPS = %i[development].freeze
+  # The groups the Dockerfile and bin/render-build leave out; every other group ships.
+  UNSHIPPED_GROUPS = %i[development test].freeze
 
   # Runs the check the way CI and precommit call it.
   #
@@ -28,7 +28,7 @@ class BundlerAuditGate
     end
 
     results = Bundler::Audit::Scanner.new(Dir.pwd, "Gemfile.lock", database(update: args.include?("--update"), out:), CONFIG_FILE).scan.to_a
-    new(results:, dev_only: dev_only_gems(out:), out:, annotate: ENV["GITHUB_ACTIONS"] == "true").call
+    new(results:, unshipped: unshipped_gems(out:), out:, annotate: ENV["GITHUB_ACTIONS"] == "true").call
   rescue StandardError => e
     out.puts "bundler-audit could not finish: #{e.class}"
     1
@@ -46,14 +46,14 @@ class BundlerAuditGate
     Bundler::Audit::Database.new
   end
 
-  # The gems only the development group brings in, read from the resolved
+  # The gems only the unshipped groups bring in, read from the resolved
   # graph: a gem that a shipped gem depends on is never in this set, whichever
   # group the Gemfile lists it under.
   #
   # @param definition [Bundler::Definition]
   # @param out [IO] where to say so if the graph cannot be read
   # @return [Set<String>] gem names; empty if the graph cannot be read, so every advisory fails
-  def self.dev_only_gems(definition = Bundler.definition, out: $stdout)
+  def self.unshipped_gems(definition = Bundler.definition, out: $stdout)
     shipped = definition.specs_for(definition.groups - UNSHIPPED_GROUPS).map(&:name).to_set
     definition.specs.map(&:name).to_set - shipped
   rescue StandardError => e
@@ -62,12 +62,12 @@ class BundlerAuditGate
   end
 
   # @param results [Array<Bundler::Audit::Results::UnpatchedGem, Bundler::Audit::Results::InsecureSource>]
-  # @param dev_only [Set<String>] gem names whose advisories only warn
+  # @param unshipped [Set<String>] gem names whose advisories only warn
   # @param out [IO]
   # @param annotate [Boolean] whether to add GitHub Actions annotations
-  def initialize(results:, dev_only:, out:, annotate:)
+  def initialize(results:, unshipped:, out:, annotate:)
     @results = results
-    @dev_only = dev_only
+    @unshipped = unshipped
     @out = out
     @annotate = annotate
   end
@@ -78,7 +78,7 @@ class BundlerAuditGate
   def call
     warnings, failures = @results.partition { |result| warning?(result) }
     failures.each { |result| report(result, "FAIL", "error") }
-    warnings.each { |result| report(result, "WARN (development only, bump it)", "warning") }
+    warnings.each { |result| report(result, "WARN (not shipped, bump it)", "warning") }
     @out.puts tally(failures.size, warnings.size)
     failures.empty? ? 0 : 1
   end
@@ -86,7 +86,7 @@ class BundlerAuditGate
   private
 
   def warning?(result)
-    result.is_a?(Bundler::Audit::Results::UnpatchedGem) && @dev_only.include?(result.gem.name)
+    result.is_a?(Bundler::Audit::Results::UnpatchedGem) && @unshipped.include?(result.gem.name)
   end
 
   def report(result, label, level)
@@ -117,6 +117,6 @@ class BundlerAuditGate
   def tally(failing, warning)
     return "No vulnerabilities found" if failing.zero? && warning.zero?
 
-    "bundler-audit: #{failing} failing (shipped), #{warning} warning (development only)"
+    "bundler-audit: #{failing} failing (shipped), #{warning} warning (not shipped)"
   end
 end

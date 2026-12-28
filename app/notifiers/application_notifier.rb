@@ -44,6 +44,31 @@ class ApplicationNotifier < Noticed::Event
     end
   end
 
+  # Brings a saved notice up to date before its delivery job runs, in one
+  # transaction. A reader still among the recipients keeps their inbox entry
+  # and its read state: the entry's text changes with the params, its read
+  # mark does not. A reader no longer among them loses theirs, and a new one
+  # gets an unread one. The event keeps its id, so a job the queue already
+  # holds for it still finds it.
+  #
+  # @param event [ApplicationNotifier]
+  # @param params [Hash] the notice's params as they should now be
+  # @param recipients [Array<User>]
+  # @return [ApplicationNotifier] the event
+  def self.refresh(event, params:, recipients:)
+    transaction do
+      params = OrgGraph::Forgetting.without_forgotten_names(params)
+      recipients = OrgGraph::Forgetting.without_former_members(params[:tenant_id], recipients)
+      keep = recipients.map(&:id)
+
+      event.notifications.where.not(recipient_type: "User", recipient_id: keep).delete_all
+      added = keep - event.notifications.where(recipient_type: "User").pluck(:recipient_id)
+      event.notifications.insert_all!(added.map { { type: "#{event.class.name}::Notification", recipient_type: "User", recipient_id: it } }) if added.any?
+      event.update!(params:, notifications_count: event.notifications.count)
+    end
+    event
+  end
+
   # Bind this notifier to a NotificationType.
   #
   # @param type_key [Symbol, String]
