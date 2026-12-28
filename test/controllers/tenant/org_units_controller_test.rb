@@ -178,6 +178,38 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
       assert_equal "That unit isn't in the Org Graph.", flash[:alert]
     end
 
+    context "when the drawer's date changes (#1165)" do
+      setup { @frame = { "Turbo-Frame" => Views::Tenant::OrgGraph::UnitDrawer::MOVE_FRAME_ID } }
+
+      should "answer for a unit whose parent can't change here with its parent, read-only" do
+        ActsAsTenant.with_tenant(@tenant) do
+          OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                  .set_membership(@org[:ada].id, @org[:engineering], provider: "hibob", effective_on: "2026-01-05")
+        end
+
+        get edit_tenant_org_unit_path(@org[:engineering], on: "2026-02-01"), headers: @frame
+
+        frame = Nokogiri::HTML(response.body).at_css("turbo-frame##{@frame['Turbo-Frame']}")
+        assert frame, "the frame is drawn, so Turbo has content to swap in"
+        assert_nil frame.at_css("select")
+        assert_includes frame.text, "Parent"
+      end
+
+      should "answer for a unit that has gone with a way back to the Units page" do
+        ActsAsTenant.with_tenant(@tenant) do
+          OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                           .retire_unit(@org[:payments], effective_on: "2026-02-01")
+        end
+
+        get edit_tenant_org_unit_path(@org[:payments], on: "2026-02-01"), headers: @frame
+
+        assert_response :success
+        frame = Nokogiri::HTML(response.body).at_css("turbo-frame##{@frame['Turbo-Frame']}")
+        assert_includes frame.text, "That unit isn't in the Org Graph."
+        assert frame.at_css("a[data-turbo-frame='_top']", text: "Reload")
+      end
+    end
+
     should "rename a unit from the chosen date and keep that date for the next change" do
       patch tenant_org_unit_path(@org[:platform]), params: { org_unit: { name: "Core" }, effective_on: "2026-11-01" }
 

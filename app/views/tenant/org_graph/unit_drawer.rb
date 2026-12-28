@@ -82,7 +82,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
       held_note unless @unit.held_by_espalia?
       @rights.rename? ? rename_form : fact("Name", @unit.name)
       @rights.change_type? ? type_form : fact(words("unit_type"), @overview.level_of(@unit)&.name || "None")
-      @rights.rename? ? move_frame : fact("Parent", parent_name)
+      move_frame
     end
   end
 
@@ -133,7 +133,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
   # Its form still moves the whole page.
   def move_frame
     turbo_frame_tag(MOVE_FRAME_ID, target: "_top", data: { effective_date_target: "frame", url: edit_tenant_org_unit_path(@unit, **compared) }) do
-      @rights.move?(@effective_on) ? move_form : fact("Parent", parent_name)
+      @rights.rename? && @rights.move?(@effective_on) ? move_form : fact("Parent", parent_name)
     end
   end
 
