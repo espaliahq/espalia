@@ -97,7 +97,7 @@ class OrgGraph::CommandHandler
       if person.recorded?
         was_left = person.left?
         person.change_start_date(started_on, provider:, today: effective_on, reported_status: employment_status) unless was_left
-        left_on = nil if drops_leaving_date?(person, left_on, started_on)
+        left_on = nil if drops_leaving_date?(person, left_on, started_on, effective_on)
         person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:)
         held_left_on = person.leaving_held_from(left_on, today: effective_on)
         unless person.left?
@@ -109,7 +109,7 @@ class OrgGraph::CommandHandler
       else
         ensure_provides!(person_id, provider, *facts.keys)
         left_on = nil unless employment_status == "left"
-        later_left_on = left_on if left_on.present? && left_on.to_date > effective_on.to_date && !leaves_before_start?(left_on, started_on)
+        later_left_on = left_on if left_on.present? && left_on.to_date > effective_on.to_date
         left_on = effective_on if later_left_on
         if employment_status == "left" && (left_on.blank? || leaves_before_start?(left_on, started_on))
           left_on, left_on_source = effective_on, "first_recorded"
@@ -692,9 +692,11 @@ class OrgGraph::CommandHandler
   def today = ActsAsTenant.current_tenant.today
 
   # After a return the stream and the HRIS can each hold the later start, so
-  # a leaving is dropped only when it falls before both.
-  def drops_leaving_date?(person, left_on, started_on)
+  # a leaving is dropped only when it falls before both. A date after the
+  # sync's day is kept: a start it falls before is still ahead too.
+  def drops_leaving_date?(person, left_on, started_on, effective_on)
     return false if person.left_before_held_start? || !leaves_before_start?(left_on, person.started_on)
+    return false if left_on.to_date > effective_on.to_date
 
     (person.returned_on.nil? || leaves_before_start?(left_on, started_on)) && !person.before_return?(left_on)
   end

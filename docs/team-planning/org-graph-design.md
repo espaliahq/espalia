@@ -783,8 +783,10 @@ returning the person. It gives way to:
 - the leaving date the stream already records, or a date on or before the sync's day,
   which a sync corrects to as before and which drops the upcoming date
   (`UpcomingLeavingDateDropped`, reason `superseded`);
-- a later date that falls before the person's start or latest return, which is never
-  recorded and drops any upcoming date;
+- a later date that a floor on the leaving rules out, which is never recorded and drops
+  any upcoming date. A start still ahead is no floor: someone who leaves before it leaves
+  on the sync's day, and a later date HiBob sends is recorded and written on its day like
+  any other;
 - a return, a marking or the person being forgotten, each of which clears it.
 
 `OrgGraph::ApplyUpcomingLeavingsJob` runs hourly and writes each date on its tenant's own
