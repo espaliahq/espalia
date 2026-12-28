@@ -478,6 +478,7 @@ class OrgGraph::ChangeBackHandler
              *OrgUnitActivity.where(event_id: OrgUnitActivity.change_backs_of(done)).map(&:effective_on) ]
     retired_children = children.to_h { [ it, creation_retired_on(it, entries, apart_from:) ] }
     unmade = retirements.any? && kept.all? { it.to_date <= first_day } &&
+             entries.select(&touches).all? { inverse_on(it, apart_from:).to_date == it.effective_on.to_date } &&
              retired_children.all? { |child, on| on == child.effective_on.to_date }
     return first_day if unmade
 

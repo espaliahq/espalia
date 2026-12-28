@@ -376,6 +376,24 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       end
     end
 
+    should "keep the unit live up to the day a later rename the request made is in force again" do
+      later_day_setup
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: @start)
+        structure.rename_unit(@basket, "Trolley", effective_on: @start + 3)
+      end
+      as_tenant do
+        handler = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        handler.change_back(OrgUnitActivity.find_by!(unit_id: @basket, event_type: "UnitRenamed", changes_back_id: nil))
+        handler.change_back(OrgUnitActivity.where.not(changes_back_id: nil).find_by!(unit_id: @basket, event_type: "UnitRenamed"),
+                            effective_on: @start + 6)
+      end
+      request { it.retire_unit(@basket, effective_on: @today) }
+      change_back_whole
+
+      assert_equal @start + 6, unit(@basket).retired_on
+    end
+
     should "leave no day for a sub-unit the request created and retired beneath it on a later day" do
       later_day_setup
       request do |structure|
