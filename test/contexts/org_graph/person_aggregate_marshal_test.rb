@@ -73,6 +73,6 @@ class OrgGraph::PersonAggregateMarshalTest < ActiveSupport::TestCase
     starts = person.unpublished_events.to_a.drop(events.size)
     assert_equal [ OrgGraph::Events::StartDateChanged ], starts.map(&:class)
     assert_equal 1, person.unpublished_events.count { it.event_id == starts.first.event_id }
-    assert_equal "2026-01-10", person.started_on.iso8601
+    assert_equal "2026-01-10", person.recorded_start.iso8601
   end
 end

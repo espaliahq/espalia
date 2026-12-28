@@ -19,7 +19,7 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
 
   should "correct the start date" do
     assert_equal({ person_id: @ada.id, started_on: "2025-05-01", changed: true }, correct("2025-05-01"))
-    assert_equal Date.new(2025, 5, 1), aggregate.started_on
+    assert_equal Date.new(2025, 5, 1), aggregate.recorded_start
   end
 
   should "let an Org Graph editor correct a start date, and change nothing for the date already held" do
@@ -39,7 +39,7 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
       call(Operations::OrgGraph::CorrectStartDate, { person_id: @ada.id, started_on: "2025-04-01", current_started_on: "2025-06-01" })
     end
     assert_equal "Their start date is now 2025-05-01; read it again before correcting it", error.message
-    assert_equal Date.new(2025, 5, 1), aggregate.started_on
+    assert_equal Date.new(2025, 5, 1), aggregate.recorded_start
   end
 
   should "refuse a date that isn't one" do
@@ -72,7 +72,7 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
       in_tenant { system_handler.join(person.id, provider: "espalia", effective_on: on) } if shape.include?("hire")
 
       assert_equal [ Date.iso8601(on), "employed" ], employment(person).last, shape
-      assert_equal Date.iso8601(on), aggregate(person).started_on, shape
+      assert_equal Date.iso8601(on), aggregate(person).recorded_start, shape
     end
   end
 
@@ -81,7 +81,7 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
 
     assert_refused "Can't change the start date to 2025-08-01: a title change on 2025-07-01 was recorded under the current start",
                    "2025-08-01"
-    assert_equal Date.new(2025, 6, 1), aggregate.started_on
+    assert_equal Date.new(2025, 6, 1), aggregate.recorded_start
     assert correct("2025-07-01")[:changed]
   end
 
@@ -102,7 +102,7 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
     in_tenant { system_handler.change_title(hire.id, "Lead", provider: "espalia", effective_on: (@tenant.today + 1).iso8601) }
 
     assert correct((@tenant.today + 40).iso8601, person: hire)[:changed]
-    assert_equal @tenant.today + 40, aggregate(hire).started_on
+    assert_equal @tenant.today + 40, aggregate(hire).recorded_start
   end
 
   should "refuse anyone who has left, or is back on a return" do
@@ -169,7 +169,7 @@ class Operations::OrgGraph::CorrectStartDateTest < ActiveSupport::TestCase
     call(Operations::OrgGraph::CorrectStartDate, { person_id: person.id, started_on: on, current_started_on: held_start(person) }, as:)
   end
 
-  def held_start(person) = aggregate(person).started_on&.iso8601.to_s
+  def held_start(person) = aggregate(person).recorded_start&.iso8601.to_s
 
   def assert_refused(words, on)
     error = assert_raises(Operations::Base::ParameterError) { correct(on) }

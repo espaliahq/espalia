@@ -1453,7 +1453,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
         sync.(100, terminated: 40)
 
-        assert_equal on.(60), OrgGraph::Repository.new.load_person(@people["bob-001"].id).started_on.to_s
+        assert_equal on.(60), OrgGraph::Repository.new.load_person(@people["bob-001"].id).recorded_start.to_s
         assert_not_equal on.(60), hired_on
         assert_equal [ [ @people["bob-001"].id, Date.current + 40, Date.current + 100 ] ],
           HrisSyncIssue.where(kind: "leaving_date_held").pluck(:person_id, :hris_left_on, :held_left_on)
@@ -1502,7 +1502,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       should "raise no held leaving for a termination before the start of someone who never returned" do
         on = ->(days) { (Date.current + days).iso8601 }
         employees = ->(terminated) { with_employee("bob-001") { |e| e["isActive"] = false; e["internal"] = { "terminationDate" => on.(terminated) } } }
-        started_on = OrgGraph::Repository.new.load_person(@people["bob-001"].id).started_on
+        started_on = OrgGraph::Repository.new.load_person(@people["bob-001"].id).recorded_start
 
         results = [ 10, 20 ].map do |days|
           travel_to((Date.current + days).noon) { build_adapter(employees.((started_on - Date.current).to_i - 5)).sync_people }

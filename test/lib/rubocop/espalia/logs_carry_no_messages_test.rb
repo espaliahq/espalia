@@ -1392,6 +1392,40 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag an error an element call hands back out of an unnamed merge, and pass it to describe" do
+      source = %(def run(failures, key, e)\n  failures.update(key => e)\n  READ\nend\n)
+      %w[sort_by(&:class).first find_all(&:retryable?).last take_while(&:retryable?).first
+         drop_while(&:retryable?).first].each do |call|
+        assert_equal 1, offenses_for(source.sub("READ", "Rails.logger.warn(failures.values.#{call}.to_s)")).size, call
+        assert_empty offenses_for(source.sub("READ", "Rails.logger.warn(ErrorReportLog.describe(failures.values.#{call}))")), call
+      end
+      %w[errors.sort_by(&:class).first.to_s errors.sort_by(&:class).last.message].each do |read|
+        assert_equal 1, offenses_for(%(def run(e)\n  errors = [ e ]\n  Rails.logger.warn(#{read})\nend\n)).size, read
+      end
+      assert_empty offenses_for(%(def run(e)\n  errors = [ e ]\n  Rails.logger.warn(errors.sort_by(&:class).first.class.name)\nend\n))
+    end
+
+    should "judge a key off a select or first(n) chain as before, as its keys may come from a hash merged in" do
+      source = %(def run(e)\n  other = { e.message => e }\n  failures = {}\n  failures.update(other)\n  CHAIN.each { |msg, err| Rails.logger.info("m=\#{msg}") }\nend\n)
+      %w[failures.select(&:first) failures.to_a failures.first(3)].each do |chain|
+        assert_equal 1, offenses_for(source.sub("CHAIN", chain)).size, chain
+      end
+    end
+
+    should "read a key and a value off the pairs sort_by or find_all hands on" do
+      source = %(def run(rows, e)\n  failures = {}\n  rows.each { |row| failures[row.id] = e }\n  CHAIN.each { |id, err| LOG }\nend\n)
+      [ "failures.sort_by { |id, _| id }", "failures.find_all { |id, _| id }", "failures.select { |id, _| id }.sort_by(&:first)",
+        "failures.sort_by(&:first).first(3)" ].each do |chain|
+        with_chain = source.sub("CHAIN", chain)
+        assert_empty offenses_for(with_chain.sub("LOG", %(Rails.logger.info("id=\#{id}")))), chain
+        assert_equal 1, offenses_for(with_chain.sub("LOG", %(Rails.logger.info(err.message)))).size, chain
+      end
+      [ "failures.sort_by(&:first).max_by(&:last)", "failures.sort_by(&:first).find(&:last)",
+        "failures.sort_by(&:first).sample(random: rng)", "failures.sort_by(&:first).find(-> { [] }) { |_, v| v }" ].each do |chain|
+        assert_equal 1, offenses_for(source.sub("CHAIN", chain).sub("LOG", %(Rails.logger.info("id=\#{id}")))).size, chain
+      end
+    end
+
     should "flag a message held in a local and handed to describe" do
       assert_equal 1, offenses_for(%(def run(e)\n  msg = e.message\n  Rails.logger.warn("x \#{ErrorReportLog.describe(msg)}")\nend\n)).size
     end

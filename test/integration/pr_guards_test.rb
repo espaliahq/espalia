@@ -615,7 +615,7 @@ class PrGuardsTest < ActiveSupport::TestCase
     end
 
     should "ask GitHub for the title and the body" do
-      assert_includes jobs.dig("do-not-merge", "steps").first["run"], %q(--jq '.title + "\n" + (.body // "")')
+      assert_includes jobs.dig("do-not-merge", "steps").first["run"], %q(--jq '.user.login + "\n" + .title + "\n" + (.body // "")')
     end
 
     should "ignore the phrase inside a bot's summary of the PR" do
@@ -637,6 +637,56 @@ class PrGuardsTest < ActiveSupport::TestCase
       ].each do |text|
         assert_not do_not_merge(text).last.success?, text
       end
+    end
+
+    should "pass a PR that names the check in backticks, and fail one that writes it bare" do
+      log, status = do_not_merge("ci: say what `do-not-merge` reads\nThe `do-not-merge` check now reads the title alone.")
+      assert status.success?, log
+      log, status = do_not_merge("ci: say what do-not-merge reads")
+      assert_not status.success?
+      assert_includes log, "write it in backticks: `do-not-merge`"
+    end
+
+    should "pass words that only meet across a list item, a paragraph or a word" do
+      [ "Spike\nThings I did not do\n- Not merged: the old migration", "Spike\nI'll do\n\nnot merge X",
+        "Spike\nUndo\nnot merged yet", "Do\nnot merge words from the title into the body",
+        "Notes\n## Left to do\nNot merged: the old migration", "Spike\nWhat I'll do\n---\nnot merged yet",
+        "Spike\nStill to do - not merged: the cleanup PR", "Spike\nLeft to do\n> Not merged upstream yet",
+        "Spike\nStill to do\n<!-- codesmith:footer -->\nx\n<!-- /codesmith:footer -->\nnot merged: X",
+        "Spike\n```yaml\njobs:\n  do-not-merge:\n```", "Spike\n```\nwe do\nnot merge here\n```",
+        "Spike\nThe `do_not_merge` helper now takes an author", "Spike\nLeft to do\nNot merged: the old migration",
+        "Spike\n`do_not_merge(text, author:)` now takes the author",
+        "Spike\nBuilds on [the branch](https://github.com/example/repo/tree/claude/do-not-merge-spellings)",
+        "Spike\nStacked on `claude/do-not-merge-spellings`", "Spike\nSee `jobs.do-not-merge`",
+        "Spike\nBuilds on [base](../tree/claude/do-not-merge-spellings)" ].each do |text|
+        log, status = do_not_merge(text)
+        assert status.success?, "#{text}: #{log}"
+      end
+    end
+
+    should "fail the phrase in its common spellings, and wrapped across a line" do
+      [ "DO-NOT-MERGE: spike", "Spike\ndo_not_merge", "Spike\nDo  not   merge yet", "Spike\nPlease do\nnot merge",
+        "Spike\n> Please do\n> not merge until #12 lands", "Spike\ndo not merge\n#{"filler line\n" * 3_000}",
+        "Spike\n```\ncode\n```\nDo not merge yet", "Spike: `DO-NOT-MERGE` until #12 lands", "[WIP/DO NOT MERGE] spike",
+        "Spike\nhold/do not merge until #12", "Spike\nhold/DO-NOT-MERGE until #12",
+        "Spike\nUses `foo`. DO NOT MERGE: the do-not-merge check is broken, see `bar`.",
+        "Spike\nNeeds `#12`; do_not_merge until `x` ships", "[wip/do-not-merge] spike", "Spike\nwip/do_not_merge",
+        "Spike\nUses `foo. DO NOT MERGE: the do-not-merge check is broken, see `bar`.",
+        "Spike\n`DO NOT MERGE until the do-not-merge check is fixed`",
+        "Spike\nBlocked by https://github.com/o/r/pull/12\u2014do not merge until it lands",
+        "Spike\n```rails test```\nDo not merge until #12 lands", "Spike\n~~~\n```\n~~~\nDo not merge",
+        "Spike\n````\n```\nstill code\n````\nDo not merge", "Spike\n```\n> ```\n```\nDo not merge until #12 lands",
+        "Spike\n> ```\n> code\n\nDo not merge", "Spike\n- ```sh\n  bin/rails test\n  ```\n\nDo not merge until #12 lands" ].each do |text|
+        assert_not do_not_merge(text).last.success?, text
+      end
+    end
+
+    should "read only the title of a Dependabot PR, whose body quotes upstream text" do
+      body = "Bump rack from 3.1 to 3.2\n<details><summary>Commits</summary>\nDo not merge the old API\n</details>\n"
+
+      log, status = do_not_merge(body, author: "dependabot[bot]")
+      assert status.success?, log
+      assert_not do_not_merge("[DO NOT MERGE] Bump rack\nBody.", author: "dependabot[bot]").last.success?
     end
 
     should "pass a PR whose body doesn't" do
@@ -665,9 +715,10 @@ class PrGuardsTest < ActiveSupport::TestCase
     end
   end
 
-  # `gh` answers with the text the step's jq would build, title then body; nil makes `gh` fail.
-  def do_not_merge(text, env = {})
-    run_step(jobs.dig("do-not-merge", "steps").first, { "EVENT" => "pull_request", "PR_NUMBER" => "7" }.merge(env), gh: text)
+  # `gh` answers with the text the step's jq would build: author, title, then body; nil makes `gh` fail.
+  def do_not_merge(text, env = {}, author: "someone")
+    run_step(jobs.dig("do-not-merge", "steps").first, { "EVENT" => "pull_request", "PR_NUMBER" => "7" }.merge(env),
+             gh: text && "#{author}\n#{text}")
   end
 
   # Runs a workflow step's script under bash as GitHub does, with `gh` printing `gh` (or failing on nil).
@@ -677,7 +728,7 @@ class PrGuardsTest < ActiveSupport::TestCase
       File.write("#{dir}/gh", gh.nil? ? "#!/bin/sh\nexit 1\n" : "#!/bin/sh\ncat '#{dir}/answer'\n")
       File.chmod(0o755, "#{dir}/gh")
       env = { "PATH" => "#{dir}:#{ENV.fetch('PATH')}", "RUNNER_TEMP" => dir, "GITHUB_OUTPUT" => "#{dir}/output", "REPO" => "example/repo" }.merge(env)
-      Open3.capture2e(env, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"], chdir: @repo)
+      Open3.capture2e(env, "bash", "--noprofile", "--norc", "-e", "-c", step["run"], chdir: @repo)
     end
   end
 end
