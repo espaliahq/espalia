@@ -48,6 +48,11 @@ files=()
 moves=()
 created=()
 for commit in ${commits[@]+"${commits[@]}"}; do
+  while IFS= read -r file; do
+    [ -n "$file" ] && created+=("$file")
+  done <<< "$(git diff --name-only --no-renames --diff-filter=A "$commit^" "$commit" -- app/contexts)"
+done
+for commit in ${commits[@]+"${commits[@]}"}; do
   changed=$(git diff --name-only --no-renames -G '^[[:space:]]*CODE_VERSION = ' "$commit^" "$commit" -- app/contexts)
   while IFS= read -r file; do
     [ -n "$file" ] || continue
@@ -56,13 +61,7 @@ for commit in ${commits[@]+"${commits[@]}"}; do
     # A commit that moves the line or adds a comment to it, keeping its value, changes nothing.
     [ "$before" != "$after" ] || [ "$before" = "?" ] || continue
     files+=("$file")
-    if git cat-file -e "$commit^:$file" 2> /dev/null; then
-      moves+=("$file ${before:--}>${after:--}")
-    elif [ -n "$moved" ]; then
-      moves+=("$file ?>?")
-    else
-      created+=("$file")
-    fi
+    if git cat-file -e "$commit^:$file" 2> /dev/null; then moves+=("$file ${before:--}>${after:--}"); fi
   done <<< "$changed"
 done
 

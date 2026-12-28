@@ -156,6 +156,19 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_not status.success?, log
     end
 
+    should "pass a projection the PR created and gave a CODE_VERSION later, now identical on the branch it merges into" do
+      FileUtils.mkdir_p("#{@repo}/app/contexts/x/projections")
+      File.write("#{@repo}/app/contexts/x/projections/new.rb", "class Thing\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "add a projection")
+      added = git("rev-parse", "HEAD")
+      versioned = commit("give it a version", "app/contexts/x/projections/new.rb" => 1)
+
+      log, status = check(versioned, versioned, versioned, added)
+      assert status.success?, log
+      assert_includes log, "same as on the branch it merges into"
+    end
+
     should "fail a duplicate bump to a second CODE_VERSION in a file" do
       File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4\nend\nclass Other\n  CODE_VERSION = 7\nend\n")
       git("commit", "-qam", "a second class")
