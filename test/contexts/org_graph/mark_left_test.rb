@@ -716,6 +716,21 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert last_end_data[:capped_by_id]
     end
 
+    should "give a restored end a retirement capped back the leaving its return follows, so a change back ends it there" do
+      start_ada_on(Date.current - 100)
+      mark_left(:ada, on: Date.current - 90)
+      mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
+      mark_left(:ada, on: Date.current - 61)
+      mark_left(:ada, on: Date.current - 80)
+      in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 92).iso8601) }
+      mark_left(:ada, on: Date.current - 50)
+
+      assert_equal [ (Date.current - 92).iso8601, (Date.current - 90).iso8601 ], last_end_data.values_at(:effective_on, :uncapped_on).map(&:to_s)
+      retirement_id = last_end_data[:capped_by_id]
+      in_tenant { OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).lift_membership_caps(@org[:ada].id, ada_unit, capped_by_id: retirement_id) }
+      assert_equal (Date.current - 90).iso8601, membership_end(:ada)
+    end
+
     should "keep taking a correction before a withdrawn return's leaving once one has stood there" do
       start_ada_on(Date.current - 100)
       mark_left(:ada, on: Date.current - 90)

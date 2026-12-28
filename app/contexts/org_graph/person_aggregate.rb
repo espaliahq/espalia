@@ -1276,14 +1276,15 @@ class OrgGraph::PersonAggregate
 
   # The return clears its leaving's ends again, and they go back to where they
   # stood when it cleared them, unless a correction since dated the absence
-  # earlier: then they stay where the correction put them.
+  # earlier: then they stay where the correction put them. An end a
+  # retirement caps since still takes that way back, for a change back to use.
   def restore_return(pair, cleared, restored)
     corrected_on = cleared.delete(:corrected_on)
     @returns << (corrected_on ? [ pair.first, corrected_on ] : pair)
     @return_ends << cleared
     restored.each do |unit_id|
       held = @leaving_ends.delete(unit_id)
-      next unless held && !cleared[:touched].include?(unit_id)
+      next unless held && (cleared[:touched].exclude?(unit_id) || cap_pair(unit_id)[:capped_by_id])
       next cleared[:ends][unit_id] = held.merge(cleared_on: @membership_ends[unit_id]) if corrected_on
 
       on = cleared.dig(:ends, unit_id, :cleared_on) || [ pair.last.to_s, held[:last_change] ].max

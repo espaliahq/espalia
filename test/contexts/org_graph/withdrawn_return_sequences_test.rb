@@ -42,7 +42,8 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     [ true, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -98 ], [ :leave, -50 ], [ :change_back ],
       [ :leave, -61 ], [ :leave, -98 ] ],
     [ true, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :change_back ], [ :leave, -98 ] ],
-    [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -95 ], [ :leave, -30 ] ]
+    [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -95 ], [ :leave, -30 ] ],
+    [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -80 ], [ :retire, -92 ], [ :leave, -50 ], [ :change_back ] ]
   ].freeze
 
   should "hold every sequence a fix came with to the same rules" do
@@ -188,6 +189,7 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
   def check(before, after, (name, _))
     breaks = []
     breaks << "an end past its unit's retirement" if past_retirement?(after)
+    breaks << "an end inside an absence a return ends" if end_while_away?(after)
     breaks << "History drops or keeps other returns" unless history_returns == after[:returns]
     if name == :leave && before[:withdrawn] == after[:withdrawn] && before[:floor] && after[:floor].to_s > before[:floor].to_s
       breaks << "the floor rose on a leaving"
@@ -227,6 +229,20 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
 
     after[:aggregate].instance_variable_get(:@periods).fetch(@unit, []).any? do |period|
       period[:last] && period[:last].to_s > [ @retirement.last, period[:changed_on].to_s ].max
+    end
+  end
+
+  # A membership a return's leaving ended, its unit's last, can't run on after
+  # the leaving that return follows, unless it last changed after that leaving.
+  def end_while_away?(after)
+    periods = after[:aggregate].instance_variable_get(:@periods)
+    after[:aggregate].instance_variable_get(:@returns).any? do |back, left|
+      next false unless left
+
+      (@cleared[back] || {}).each_key.any? do |unit|
+        period = periods.fetch(unit, []).last
+        period&.dig(:last) && period[:changed_on].to_s <= left.to_s && period[:last].to_s > left.to_s && period[:last].to_s < back.to_s
+      end
     end
   end
 
