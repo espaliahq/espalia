@@ -31,13 +31,17 @@ for commit in "$@"; do
   [ "$(git rev-list --parents -n 1 "$commit" | wc -w)" -eq 2 ] && commits+=("$commit")
 done
 
-# A PR that deletes or renames away any file with a CODE_VERSION may have moved it, so nothing
-# it adds counts as new.
+# A PR that takes a CODE_VERSION line out of any file, by deleting it, renaming it away or
+# editing it out, may have moved that projection, so nothing it adds counts as new.
 moved=""
 for commit in ${commits[@]+"${commits[@]}"}; do
-  while IFS= read -r gone; do
-    if [ -n "$gone" ] && [ -n "$(values_in "$commit^" "$gone")" ]; then moved=yes; fi
-  done <<< "$(git diff --name-only --no-renames --diff-filter=D "$commit^" "$commit")"
+  if git diff --no-renames -U0 "$commit^" "$commit" | awk '
+    /^diff --git / { if (gone > 0) found = 1; gone = 0; next }
+    /^-[[:space:]]*CODE_VERSION = / { gone++ }
+    /^\+[[:space:]]*CODE_VERSION = / { gone-- }
+    END { if (gone > 0) found = 1; exit !found }'; then
+    moved=yes
+  fi
 done
 
 files=()
@@ -62,10 +66,6 @@ for commit in ${commits[@]+"${commits[@]}"}; do
   done <<< "$changed"
 done
 
-# A CODE_VERSION the PR removed, or a file it deleted after removing one, may also have moved.
-for entry in ${moves[@]+"${moves[@]}"}; do
-  case "$entry" in *">-") moved=yes ;; esac
-done
 if [ -n "$moved" ]; then
   for file in ${created[@]+"${created[@]}"}; do moves+=("$file ?>?"); done
   created=()
