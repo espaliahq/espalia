@@ -1271,10 +1271,10 @@ class OrgGraph::PersonAggregate
   # that absence began, so the return comes back following the latest one.
   def withdraw_or_restore_returns
     left_on = @left_on.to_date
-    kept = @returns.count { |on, _| on.to_date <= left_on }
-    if kept < @returns.size
-      @returns.drop(kept).zip(@return_ends.drop(kept)).reverse_each { |pair, cleared| withdraw_return(pair, cleared) }
-      @returns, @return_ends = @returns.take(kept), @return_ends.take(kept)
+    going = @returns.each_index.select { @returns[it].first.to_date > left_on }
+    if going.any?
+      going.sort_by { [ @returns[it].first.to_date, it ] }.reverse_each { withdraw_return(@returns[it], @return_ends[it]) }
+      @returns, @return_ends = [ @returns, @return_ends ].map { |list| list.reject.with_index { |_, at| going.include?(at) } }
     else
       restore_return(*@withdrawn.pop) while @withdrawn.last && @withdrawn.last.first.first.to_date <= left_on
     end
