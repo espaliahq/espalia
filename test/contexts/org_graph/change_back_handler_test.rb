@@ -609,6 +609,36 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_raises(RuntimeError, match: OrgGraph::ChangeBackHandler::WITHDREW_RESTORED) { change_back_group(inverse_cause) }
     end
 
+    should "refuse to change back a withdrawn withdrawal on a day before the owner removal it brought back" do
+      removal = owner_removal_in_request
+      change_back(removal)
+      change_back(inverse_of(removal), effective_on: "2026-03-01")
+      change_back_group(new_cause { change_back_group("request-1") })
+      brought_back = as_tenant { OrgUnitActivity.where(unit_id: @payments).order(:position).last }
+      refusal = "A change to Payments is in force again from 2026-03-02, so change this back on that day or later"
+
+      [ "2026-02-15", "2026-03-01" ].each do |day|
+        assert_raises(RuntimeError, match: refusal) { change_back(brought_back, effective_on: day) }
+      end
+      change_back(brought_back, effective_on: "2026-03-02")
+      assert_equal as_tenant { OrgUnit.find(@payments).own_owners.ids.include?(@lead.id) }, owned_on_each_day(through: Date.new(2026, 3, 4)).fetch(Date.new(2026, 3, 4))
+      assert_history_rebuilds_as_live
+    end
+
+    should "refuse to change back a withdrawn withdrawal on a day before the membership it brought back" do
+      as_tenant do
+        OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").set_membership(@lead.id, @payments, **ESPALIA, allocation: 1.0)
+        OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1").rename_unit(@platform, "Core", effective_on: "2026-02-01")
+      end
+      add = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+      change_back(add)
+      change_back(inverse_of(add), effective_on: "2026-03-01")
+      change_back_group(new_cause { change_back_group("request-1") })
+      brought_back = as_tenant { OrgUnitActivity.where(unit_id: @payments).order(:position).last }
+
+      assert_raises(RuntimeError, match: "is in force again from 2026-03-01") { change_back(brought_back, effective_on: "2026-02-15") }
+    end
+
     should "change back the change back that withdrew a membership add restored on a later day, dated history as before" do
       as_tenant do
         OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").set_membership(@lead.id, @payments, **ESPALIA, allocation: 1.0)
