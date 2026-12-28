@@ -209,12 +209,25 @@ class PrGuardsTest < ActiveSupport::TestCase
     should "fail a duplicate bump in a projection moved out of a file that gains another CODE_VERSION" do
       FileUtils.mkdir_p("#{@repo}/lib")
       body = (1..6).map { |n| "  def column_#{n} = true\n" }.join
-      File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 4\nend\n#{body}class Other\n  CODE_VERSION = 2\nend\n")
+      klass = ->(name, version) { "class #{name}\n  # Bump when reset! changes.\n  CODE_VERSION = #{version}\nend\n" }
+      File.write("#{@repo}/lib/thing.rb", "#{klass.("Thing", 4)}#{body}#{klass.("Other", 2)}")
       git("add", "-A")
       git("commit", "-qm", "two classes")
-      File.write("#{@repo}/lib/thing.rb", "class Other\n  CODE_VERSION = 2\nend\n#{body}class Third\n  CODE_VERSION = 1\nend\n")
+      File.write("#{@repo}/lib/thing.rb", "#{klass.("Other", 2)}#{body}#{klass.("Third", 1)}")
       git("add", "-A")
       moved = commit("move one out, add another, bump", "app/contexts/x/projections/moved.rb" => 5)
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+    end
+
+    should "fail a duplicate bump in a projection whose class a file swapped for another, value unchanged" do
+      File.write("#{@repo}/app/contexts/x/projections/kept.rb", "class Thing\n  CODE_VERSION = 4\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "a projection")
+      File.write("#{@repo}/app/contexts/x/projections/kept.rb", "class Other\n  CODE_VERSION = 4\nend\n")
+      git("add", "-A")
+      moved = commit("swap the class out, bump it elsewhere", "app/contexts/x/projections/moved.rb" => 5)
 
       log, status = check(moved, moved, moved)
       assert_not status.success?, log

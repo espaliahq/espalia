@@ -34,29 +34,33 @@ done
 added=$(for commit in ${commits[@]+"${commits[@]}"}; do git diff --name-only --no-renames --diff-filter=A "$commit^" "$commit"; done)
 fork=$(git merge-base "$base" "$head" || true)
 
-# A PR that takes a CODE_VERSION line out of a file, by deleting it, renaming it away or editing
-# it out (any hunk that takes one out, unless it only swaps CODE_VERSION lines one for one), may have moved that projection, so nothing it adds counts as new. A file the PR itself
-# added moves nothing main holds, unless it is also on BASE or where the PR forked from it.
-moved=""
-for commit in ${commits[@]+"${commits[@]}"}; do
-  while IFS= read -r file; do
-    [ -n "$file" ] || continue
-    if ! grep -qxF "$file" <<< "$added" || git cat-file -e "$base:$file" 2> /dev/null ||
-      { [ -n "$fork" ] && git cat-file -e "$fork:$file" 2> /dev/null; }; then
-      moved=yes
-    fi
-  done <<< "$(git diff --no-renames -U0 "$commit^" "$commit" | awk '
-    function done_hunk() {
-      if (out > 0 && (out != put || other > 0) && !(path in seen)) { seen[path] = 1; print path }
-      out = 0; put = 0; other = 0
-    }
-    /^diff --git / { done_hunk(); hunk = 0; path = substr($3, 3); next }
+only_bumps() {
+  git diff --no-renames -U0 "$1^" "$1" -- "$2" | awk '
+    function done_hunk() { if (out != put || other > 0) bad = 1; out = 0; put = 0; other = 0 }
     /^@@ / { done_hunk(); hunk = 1; next }
     !hunk { next }
     /^-[[:space:]]*CODE_VERSION = / { out++; next }
     /^\+[[:space:]]*CODE_VERSION = / { put++; next }
     /^[-+]/ { other++ }
-    END { done_hunk() }')"
+    END { done_hunk(); exit bad }'
+}
+
+# A PR that changes a file already holding a CODE_VERSION may have moved that projection out of it,
+# by renaming the class, swapping it for another or deleting it, so nothing it adds counts as new.
+# A file the PR itself added moves nothing main holds; if main holds it too, from BASE or where the
+# PR forked, only a change that swaps CODE_VERSION lines one for one is let through.
+moved=""
+for commit in ${commits[@]+"${commits[@]}"}; do
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    git show "$commit^:$file" 2> /dev/null | grep -q '^[[:space:]]*CODE_VERSION = ' || continue
+    if ! grep -qxF "$file" <<< "$added"; then
+      moved=yes
+    elif git cat-file -e "$base:$file" 2> /dev/null ||
+      { [ -n "$fork" ] && git cat-file -e "$fork:$file" 2> /dev/null; }; then
+      only_bumps "$commit" "$file" || moved=yes
+    fi
+  done <<< "$(git diff --name-only --no-renames "$commit^" "$commit")"
 done
 
 files=()
