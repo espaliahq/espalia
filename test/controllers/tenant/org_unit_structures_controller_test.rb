@@ -751,6 +751,13 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
 
   def parent_options = names(move_frame.css("select[name='org_unit[parent_id]'] option"))
 
+  def step_takes_move?(unit, parent_id, on)
+    get new_tenant_org_unit_structure_move_path(unit, parent_id:, on:)
+    page = Nokogiri::HTML(response.body)
+    page.at_css("#org-unit-step-refused").nil? &&
+      page.at_css("form[action='#{tenant_org_unit_structure_move_path(unit)}'] select[name^='conversion[']").present?
+  end
+
   def frame_get(unit, on: nil)
     get edit_tenant_org_unit_path(unit, **{ on: }.compact),
         headers: { "Turbo-Frame" => Views::Tenant::OrgGraph::UnitDrawer::MOVE_FRAME_ID }
@@ -800,6 +807,29 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
 
     frame_get(@org[:platform], on: (Date.current - 5).iso8601)
     assert_equal %w[Checkout Payments], names(dated_group.css("option"))
+  end
+
+  should "offer on each date exactly the parents whose move step takes the move (#1165)" do
+    group = SecureRandom.uuid_v7
+    pod = SecureRandom.uuid_v7
+    ActsAsTenant.with_tenant(@tenant) do
+      handler = OrgGraph::StructureCommandHandler.new(actor: pundit_context)
+      handler.declare_structure(@org[:checkout], levels: [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ],
+                                                 conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
+      handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 8)
+      handler.declare_structure(@org[:checkout], levels: [ { level_id: pod, name: "Pod", parent_level_ids: [ pod ], top: true } ],
+                                                 conversion: { @org[:squad] => pod }, effective_on: Date.current - 6)
+      handler.withdraw_structure(@org[:checkout], conversion: { pod => @org[:squad] }, effective_on: Date.current - 4)
+    end
+
+    (3..11).each do |days_ago|
+      on = (Date.current - days_ago).iso8601
+      frame_get(@org[:platform], on:)
+      offered = dated_group ? names(dated_group.css("option")) : []
+      taken = %i[checkout payments].select { step_takes_move?(@org[:platform], @org[it], on) }.map { it.to_s.capitalize }
+
+      assert_equal taken, offered, "on #{on}"
+    end
   end
 
   context "as Platform's owner, with no right to Checkout's structure" do
