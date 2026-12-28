@@ -188,7 +188,63 @@ class HrisSyncJobTest < ActiveSupport::TestCase
     end
   end
 
+  context "a first sync that ends on an error" do
+    setup { @tenant = create(:tenant, :with_hibob_config) }
+
+    should "note it as failed and still raise an error the job does not handle" do
+      Hris::Hibob::Adapter.stub(:new, raising(ArgumentError.new("Ada Lovelace"))) do
+        assert_raises(ArgumentError) { HrisSyncJob.perform_now(@tenant) }
+      end
+
+      assert_equal "failed", @tenant.reload.hris_first_sync_stopped
+      assert @tenant.hris_config.first_sync_stopped_at
+    end
+
+    [ [ Hris::Hibob::Errors::ApiError.new(status: 503, body: nil), 3 ], [ Hris::Hibob::Errors::RateLimitError.new, 5 ] ].each do |error, attempts|
+      should "note #{error.class.name.demodulize} as failed only once its tries run out, and still raise it" do
+        Hris::Hibob::Adapter.stub(:new, raising(error)) do
+          assert_enqueued_with(job: HrisSyncJob) { HrisSyncJob.perform_now(@tenant) }
+          assert_nil @tenant.reload.hris_first_sync_stopped
+
+          job = HrisSyncJob.new(@tenant)
+          job.exception_executions = { [ error.class ].to_s => attempts - 1 }
+          assert_no_enqueued_jobs(only: HrisSyncJob) { assert_raises(error.class) { job.perform_now } }
+        end
+
+        assert_equal "failed", @tenant.reload.hris_first_sync_stopped
+      end
+    end
+
+    should "note a refused login as failed and still drop the job" do
+      Hris::Hibob::Adapter.stub(:new, raising(Hris::Hibob::Errors::AuthenticationError.new)) do
+        with_logger(Logger.new(StringIO.new)) { assert_nothing_raised { HrisSyncJob.perform_now(@tenant) } }
+      end
+
+      assert_equal "failed", @tenant.reload.hris_first_sync_stopped
+    end
+
+    should "note nothing for a tenant past its first sync" do
+      @tenant.update!(org_graph_people_projected_at: Time.current)
+
+      Hris::Hibob::Adapter.stub(:new, raising(ArgumentError.new("boom"))) { assert_raises(ArgumentError) { HrisSyncJob.perform_now(@tenant) } }
+
+      assert_nil @tenant.reload.hris_config.first_sync_stopped
+    end
+
+    should "still raise the sync's own error when the note fails, and report the note's" do
+      reported = []
+      @tenant.define_singleton_method(:note_hris_first_sync_stopped!) { |*| raise ActiveRecord::Deadlocked }
+      Rails.error.stub(:report, ->(error, **) { reported << error.class }) do
+        Hris::Hibob::Adapter.stub(:new, raising(ArgumentError.new("boom"))) { assert_raises(ArgumentError) { HrisSyncJob.perform_now(@tenant) } }
+      end
+
+      assert_equal [ ActiveRecord::Deadlocked ], reported
+    end
+  end
+
   private
+
+  def raising(error) = Object.new.tap { it.define_singleton_method(:sync_people) { raise error } }
 
   def with_logger(logger)
     original = Rails.logger

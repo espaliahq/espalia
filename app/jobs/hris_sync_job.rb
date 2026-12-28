@@ -16,8 +16,20 @@ class HrisSyncJob < ApplicationJob
   # Sync now pressed during a scheduled run would race it to record each new person.
   limits_concurrency to: 1, key: ->(tenant) { tenant.id }, duration: 1.hour
 
-  retry_on Hris::Hibob::Errors::RateLimitError, wait: :polynomially_longer, attempts: 5
-  retry_on Hris::Hibob::Errors::ApiError, wait: :polynomially_longer, attempts: 3
+  # Declared before the handlers below, which take precedence over it.
+  rescue_from StandardError do |error|
+    self.class.note_first_sync_failed(arguments.first)
+    raise error
+  end
+
+  retry_on Hris::Hibob::Errors::RateLimitError, wait: :polynomially_longer, attempts: 5 do |job, error|
+    note_first_sync_failed(job.arguments.first)
+    raise error
+  end
+  retry_on Hris::Hibob::Errors::ApiError, wait: :polynomially_longer, attempts: 3 do |job, error|
+    note_first_sync_failed(job.arguments.first)
+    raise error
+  end
   # A first sync waits out a rebuild or another job holding off its cut-over.
   retry_on Hris::SyncDeferred, wait: 10.minutes, attempts: 6 do |job, error|
     tenant = job.arguments.first.reload
@@ -26,6 +38,7 @@ class HrisSyncJob < ApplicationJob
   end
 
   discard_on Hris::Hibob::Errors::AuthenticationError do |job, error|
+    note_first_sync_failed(job.arguments.first)
     Rails.logger.error("[HrisSyncJob] Auth failed for tenant #{job.arguments.first.id}: #{ErrorReportLog.describe(error)}")
   end
 
@@ -33,6 +46,19 @@ class HrisSyncJob < ApplicationJob
     tenant = job.arguments.first.reload
     tenant.note_hris_first_sync_stopped!("refused") if tenant.hris_first_sync?
     Rails.logger.error("[HrisSyncJob] Sync refused for tenant #{tenant.id}: follow #{error.runbooks.join(', then ')}; #{ErrorReportLog.describe(error)}")
+  end
+
+  # Notes for the HRIS page that a first sync ended on an error, while the
+  # tenant's first sync is still to come. A note that fails is reported, so
+  # the caller still raises the sync's own error.
+  #
+  # @param tenant [Tenant]
+  # @return [void]
+  def self.note_first_sync_failed(tenant)
+    tenant = tenant.reload
+    tenant.note_hris_first_sync_stopped!("failed") if tenant.hris_first_sync?
+  rescue => e
+    Rails.error.report(e, handled: true)
   end
 
   # @param tenant [Tenant] the tenant to sync

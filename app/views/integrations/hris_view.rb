@@ -139,19 +139,19 @@ class Views::Integrations::HrisView < Views::Base
 
   RUNBOOK = "https://github.com/espaliahq/espalia/blob/main/docs/runbooks/org-graph-people-cutover.md"
 
+  FIRST_SYNC_STOP_ALERTS = {
+    "refused" => { tone: :danger, title: "The first sync wrote nothing", anchor: "when-the-first-hris-sync-refuses" },
+    "waited" => { tone: :warning, title: "The first sync stopped waiting", anchor: "when-the-first-hris-sync-waits" },
+    "failed" => { tone: :danger, title: "The first sync failed", anchor: "when-the-first-hris-sync-fails" }
+  }.freeze
+
   def first_sync_stopped_alert
     return unless @first_sync_stopped
 
-    refused = @first_sync_stopped == "refused"
-    render Components::Kit::Alert.new(
-      tone: refused ? :danger : :warning, id: "first-sync-stopped",
-      title: refused ? "The first sync wrote nothing" : "The first sync stopped waiting"
-    ) do |alert|
-      alert.action do
-        a(href: "#{RUNBOOK}##{refused ? 'when-the-first-hris-sync-refuses' : 'when-the-first-hris-sync-waits'}",
-          class: "underline") { "Read the runbook" }
-      end
-      plain refused ? first_sync_refused_text : first_sync_waited_text
+    stop = FIRST_SYNC_STOP_ALERTS.fetch(@first_sync_stopped)
+    render Components::Kit::Alert.new(tone: stop[:tone], id: "first-sync-stopped", title: stop[:title]) do |alert|
+      alert.action { a(href: "#{RUNBOOK}##{stop[:anchor]}", class: "underline") { "Read the runbook" } }
+      plain send(:"first_sync_#{@first_sync_stopped}_text")
     end
   end
 
@@ -251,6 +251,11 @@ class Views::Integrations::HrisView < Views::Base
   def first_sync_waited_text
     "On #{first_sync_stopped_on}, the first sync gave up after trying for about an hour. Another job was working on this " \
       "workspace's people, or the Org Graph was being rebuilt. Press Sync now to try again."
+  end
+
+  def first_sync_failed_text
+    "On #{first_sync_stopped_on}, the first sync stopped on an error before adding anyone from #{provider_label}. " \
+      "Press Sync now to try again. If it fails again, ask whoever runs Espalia to check the sync's logs."
   end
 
   def first_sync_stopped_on
