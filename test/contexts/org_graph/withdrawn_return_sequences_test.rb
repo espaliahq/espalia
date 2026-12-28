@@ -108,9 +108,7 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
   end
 
   context "a stream folded before a return the cap never marked was left as it was" do
-    setup do
-      OrgGraph::PersonAggregate.prepend(UnmarkedLiftAsBefore) unless OrgGraph::PersonAggregate <= UnmarkedLiftAsBefore
-    end
+    setup { fold_as_before }
 
     teardown { UnmarkedLiftAsBefore.on = false }
 
@@ -123,6 +121,22 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
       assert_includes person.instance_variable_get(:@leaving_ends).keys, @unit
       assert attempt([ :leave, -35 ])
       assert_equal day(-35).iso8601, ends[@unit]
+    end
+
+    should "be counted apart, left now or returned since, and not once the next correction moved the end" do
+      steps = [ [ :move, -75 ], [ :move, -45 ], [ :leave, -31 ], [ :retire, -80 ], [ :return, -20 ], [ :change_back ], [ :leave, -21 ], [ :leave, -25 ] ]
+      UnmarkedLiftAsBefore.on = true
+      run_steps([ *steps, [ :return, -10 ] ])
+      run_steps(steps)
+      UnmarkedLiftAsBefore.on = false
+
+      assert_equal({ left: 1, returned: 1 }, ChangedBackLiftCount.counts(@tenant, noted: :changed_back_unmarked))
+      assert_equal({ left: 0, returned: 0 }, ChangedBackLiftCount.counts(@tenant))
+
+      assert attempt([ :leave, -35 ])
+      run_steps(steps)
+
+      assert_equal({ left: 0, returned: 1 }, ChangedBackLiftCount.counts(@tenant, noted: :changed_back_unmarked))
     end
   end
 
@@ -159,10 +173,7 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
       assert_equal({ left: 0, returned: 1 }, ChangedBackLiftCount.counts(@tenant))
     end
 
-    setup do
-      require Rails.root.join("script/org_graph/changed_back_lift_count").to_s
-      OrgGraph::PersonAggregate.prepend(EarlierLiftAsBefore) unless OrgGraph::PersonAggregate <= EarlierLiftAsBefore
-    end
+    setup { fold_as_before }
 
     teardown { EarlierLiftAsBefore.on = false }
 
@@ -313,6 +324,14 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
         @held_ends |= [ unit_id ]
         restored << unit_id
       end
+    end
+  end
+
+  # The count's watch goes on last, so it sees each lift whichever fold runs below it.
+  def fold_as_before
+    require Rails.root.join("script/org_graph/changed_back_lift_count").to_s
+    [ UnmarkedLiftAsBefore, EarlierLiftAsBefore, ChangedBackLiftCount::Watch ].each do |fold|
+      OrgGraph::PersonAggregate.prepend(fold) unless OrgGraph::PersonAggregate <= fold
     end
   end
 
