@@ -558,6 +558,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
 
       assert_equal owned, owned_on_each_day(through: Date.new(2026, 3, 4))
       assert_not_includes as_tenant { OrgUnit.find(@payments).own_owners.ids }, @lead.id
+      assert_history_rebuilds_as_live
     end
 
     should "change back the change back of an owner removal restored on its own day, its own change back withdrawn" do
@@ -571,6 +572,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       change_back_group(inverse_cause)
 
       assert_equal owned, owned_on_each_day(through: Date.new(2026, 3, 4))
+      assert_history_rebuilds_as_live
     end
 
     should "change back the change back that withdrew an owner removal restored later, steps below it, dated history as before" do
@@ -587,6 +589,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       change_back_group(inverse_cause)
 
       assert_equal owned, owned_on_each_day(through: Date.new(2026, 3, 4))
+      assert_history_rebuilds_as_live
     end
 
     should "change back the change back that withdrew a membership add restored on a later day, dated history as before" do
@@ -606,6 +609,9 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
 
       assert_equal held, membership(@lead, @payments).slice(:member_since, :effective_on)
       assert_equal member, member_on_each_day(through: Date.new(2026, 3, 4))
+      assert_history_rebuilds_as_live
+      as_tenant { Projections::Replayer.rebuild(projection_class: OrgGraph::Projections::Members, tenant: @tenant) }
+      assert_equal held, membership(@lead, @payments).slice(:member_since, :effective_on)
     end
 
     should "change back a membership add restored on a later day with the rest of its request" do
@@ -846,6 +852,19 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     causes = as_tenant { OrgUnitActivity.distinct.pluck(:cause_id) }
     yield
     as_tenant { OrgUnitActivity.where.not(cause_id: causes).pick(:cause_id) }
+  end
+
+  # History rebuilt from the events writes the rows the live writes left, and the dated snapshot names the owners
+  # the Structure projection holds once every change has taken effect.
+  def assert_history_rebuilds_as_live
+    columns = OrgFactPeriod.column_names - %w[id]
+    rows = -> { as_tenant { OrgFactPeriod.order(*columns).pluck(*columns) } }
+    live = rows.call
+    as_tenant { Projections::Replayer.rebuild(projection_class: OrgGraph::Projections::History, tenant: @tenant) }
+
+    assert_equal live, rows.call
+    settled = as_tenant { OrgGraph::AsOf.new(context: actor_for(@lead), date: Date.new(2026, 3, 4)).call }
+    assert_equal as_tenant { OrgUnit.find(@payments).own_owners.ids.sort }, settled.units.find { it.id == @payments }.owner_ids
   end
 
   def member_on_each_day(through:)

@@ -167,6 +167,11 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
 
     assert_nil unit(@basket).retired_on
     assert_equal owners, basket_owners_by_day
+    columns = OrgFactPeriod.column_names - %w[id]
+    live = as_tenant { OrgFactPeriod.order(*columns).pluck(*columns) }
+    as_tenant { Projections::Replayer.rebuild(projection_class: OrgGraph::Projections::History, tenant: @tenant) }
+    assert_equal live, as_tenant { OrgFactPeriod.order(*columns).pluck(*columns) }
+    assert_equal as_tenant { OrgUnit.find(@basket).own_owners.ids.sort }, basket_owners_by_day.fetch(@start + 5)
   end
 
   should "retire a creation changed back alone after the last change back of a part changed back more than once" do
