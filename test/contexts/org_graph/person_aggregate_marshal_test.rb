@@ -10,11 +10,6 @@ class OrgGraph::PersonAggregateMarshalTest < ActiveSupport::TestCase
 
   def handled = OrgGraph::PersonAggregate.instance_variable_get(:@on_methods).keys.map(&:to_s).sort
 
-  # Nothing in this release writes the upcoming-leaving events, so the test applies them by hand.
-  def upcoming(event_class, **data)
-    event_class.new(data: { person_id: SecureRandom.uuid_v7, **ESPALIA, effective_on: Date.new(2026, 6, 1), **data })
-  end
-
   def state(aggregate) = aggregate.instance_variables.to_h { [ it, aggregate.instance_variable_get(it) ] }.except(:@unpublished_events, :@version)
 
   should "round-trip through Marshal after every kind of event it handles" do
@@ -40,9 +35,8 @@ class OrgGraph::PersonAggregateMarshalTest < ActiveSupport::TestCase
       -> { person.return_to_work(**ESPALIA, effective_on: "2026-05-01") },
       -> { person.return_to_work(**ESPALIA, effective_on: "2026-05-02") },
       -> { person.leave(**ESPALIA, effective_on: "2026-05-31") },
-      -> { person.apply(upcoming(OrgGraph::Events::UpcomingLeavingDateRecorded, left_on: "2026-06-30")) },
-      -> { person.apply(upcoming(OrgGraph::Events::UpcomingLeavingDateDropped, left_on: "2026-06-30", reason: "superseded")) },
-      -> { person.apply(upcoming(OrgGraph::Events::UpcomingLeavingDateRecorded, left_on: "2026-07-31")) },
+      -> { person.match_status("left", **ESPALIA, effective_on: "2026-06-01", left_on: "2026-06-30") },
+      -> { person.match_status("left", **ESPALIA, effective_on: "2026-06-01", left_on: "2026-05-31") },
       -> { person.forget(effective_on: "2026-06-01", reason: "retention") }
     ]
 

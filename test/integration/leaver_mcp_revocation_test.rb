@@ -150,8 +150,9 @@ class LeaverMcpRevocationTest < ActionDispatch::IntegrationTest
 
       assert_predicate token.reload, :revoked?
       assert_equal "inactive", @person.reload.status
-      leaving = in_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id)).last }
-      assert_equal [ OrgGraph::Events::PersonLeft, PROVENANCE[:effective_on] ], [ leaving.class, leaving.data[:effective_on] ]
+      stream = in_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id)).to_a }
+      assert_equal PROVENANCE[:effective_on], stream.grep(OrgGraph::Events::PersonLeft).last.data[:effective_on]
+      assert_equal "2026-11-20", stream.grep(OrgGraph::Events::UpcomingLeavingDateRecorded).last.data[:left_on]
     end
 
     should "end the token of a person first recorded as already gone" do
