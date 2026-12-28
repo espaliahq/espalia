@@ -1549,6 +1549,7 @@ class OrgGraph::PersonAggregate
   # retirement caps since still takes that way back, for a change back to use.
   def restore_return(pair, cleared, restored)
     corrected_on = cleared.delete(:corrected_on)
+    cleared[:start_before] = @started_on
     @started_on = cleared.delete(:kept_start)
     @returns << (corrected_on ? [ pair.first, corrected_on ] : pair)
     @return_ends << cleared

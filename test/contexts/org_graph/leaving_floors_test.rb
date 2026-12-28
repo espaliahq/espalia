@@ -162,6 +162,17 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
         assert_equal Date.new(2026, 7, 1), person.shown_start
       end
 
+      should "keep a start recorded while the return is withdrawn through a restore and a second withdrawal" do
+        as_tenant do
+          OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date("2027-02-01", **ESPALIA, today: "2026-12-01") }
+          @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-07-01")
+          @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-05-31")
+        end
+
+        assert_nil person.returned_on
+        assert_equal Date.new(2027, 2, 1), person.recorded_start
+      end
+
       should "hold a sync's leaving inside the time back at the leaving that withdrew the return" do
         as_tenant { @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-09-01", employment_status: "left", left_on: "2026-06-15") }
 
