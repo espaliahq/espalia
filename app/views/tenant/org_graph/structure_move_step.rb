@@ -5,11 +5,18 @@
 # type becomes. A type the units last held in the structure they join comes
 # preselected, so a move back puts each where it was. A move dated across a
 # withdrawal of that structure also asks what each type is on the withdrawn
-# days, beneath the parent in the structure above ([#983](https://github.com/espaliahq/espalia/issues/983)).
+# days, beneath the parent in the structure above ([#983](https://github.com/espaliahq/espalia/issues/983)). A move dated into a
+# structure that stands withdrawn today asks its declared days from that
+# structure's rules as they stood ([#988](https://github.com/espaliahq/espalia/issues/988)).
 class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::StructureStep
   # @param parent [OrgUnit, nil] where it moves
   # @param to_top [Boolean] whether it moves to the top of the organisation's
   #   structure; a parent that is no longer live never means the top
+  # @param declared_into [String, nil] the structure the move joins on its
+  #   declared days when that structure stands withdrawn today; nil for the
+  #   one in force beneath the parent
+  # @param declared [OrgGraph::StructureAggregate::HeldRules, nil] its rules
+  #   and the types it accepts on those days
   # @param withdrawn_into [String, nil] the structure the withdrawn days answer
   #   to; nil for the organisation's
   # @param withdrawn [OrgGraph::StructureAggregate::HeldRules, nil] its
@@ -17,10 +24,12 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
   #   across no withdrawal
   # @param withdrawn_editable [Boolean] whether the viewer may change that
   #   structure, which the move also does
-  def initialize(parent:, to_top:, withdrawn_into: nil, withdrawn: nil, withdrawn_editable: true, **)
+  def initialize(parent:, to_top:, declared_into: nil, declared: nil, withdrawn_into: nil, withdrawn: nil, withdrawn_editable: true, **)
     super(**)
     @parent = parent
     @to_top = to_top
+    @declared_into = declared_into
+    @declared = declared
     @withdrawn_into = withdrawn_into
     @withdrawn = withdrawn
     @withdrawn_editable = withdrawn_editable
@@ -32,7 +41,7 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
 
   def allowed? = parent_allowed? && (@withdrawn.nil? || @withdrawn_editable)
 
-  def parent_allowed? = @to_top ? @rights.root_conversion_choice? : @rights.conversion_parent_choices.include?(@parent)
+  def parent_allowed? = @to_top ? @rights.root_conversion_choice? : @parent && @rights.conversion_parent?(@parent, into_id)
 
   def not_allowed_because
     return "#{@unit.name} can't move into another structure from here. Choose a parent in its drawer." unless parent_allowed?
@@ -43,16 +52,23 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
 
   def from_id = @overview.structure_unit_of(@unit)
 
-  def into_id = @overview.structure_beneath(@parent)
+  def into_id = @declared_into || @overview.structure_beneath(@parent)
 
-  def into_kinds = @overview.taxonomy_of(into_id).kinds.select { it.provider == ::OrgGraph::Taxonomy::ESPALIA }
+  def into_kinds
+    return @declared.rules.kinds.select { @declared.changeable_kind_ids.include?(it.id) } if @declared
+
+    @overview.taxonomy_of(into_id).kinds.select { it.provider == ::OrgGraph::Taxonomy::ESPALIA }
+  end
 
   def body
     moved = @overview.converted_with(@unit)
     taken = moved.one? ? "it" : "it and the #{moved.size - 1} #{'unit'.pluralize(moved.size - 1)} beneath it"
     changes = moved.one? ? "it changes" : "each changes"
     p(class: "text-sm text-default") do
-      if @parent
+      if @declared
+        "Moving #{@unit.name} under #{@parent.name} from #{@effective_on} takes #{taken} out of #{structure_name(from_id)} " \
+          "into #{structure_name(into_id)}, which stood declared then and stands withdrawn today, so #{changes} type."
+      elsif @parent
         "Moving #{@unit.name} under #{@parent.name} takes #{taken} out of #{structure_name(from_id)} " \
           "into #{structure_name(into_id)}, so #{changes} type."
       else
@@ -109,6 +125,8 @@ class Views::Tenant::OrgGraph::StructureMoveStep < Views::Tenant::OrgGraph::Stru
   # The types the unit itself may take where it lands. The command refuses
   # the rest; when none fits, the full list lets it say why.
   def own_kinds
+    return into_kinds.select { @declared.fitting_kind_ids.include?(it.id) }.presence || into_kinds if @declared
+
     taxonomy = @overview.taxonomy_of(into_id)
     parent_kind = @overview.seated_parent_kind(@parent)
     fitting = into_kinds.select { parent_kind ? taxonomy.allows?(it.id, beneath: parent_kind) : it.top? }
