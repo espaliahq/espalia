@@ -414,12 +414,14 @@ class Hris::BaseAdapter
   # decided on was written. One that stops before this leaves the hold for the
   # next sync to weigh afresh. One whose writes were refused leaves it too, and
   # records who wasn't written. Either touches the hold only as it read it when
-  # it decided, so one a later run recorded stays.
+  # it decided, so one a later run recorded stays. A leaving can commit and the
+  # person's sync still raise after it, so each is checked against their stream.
   def clear_hold_once_leavings_written(result)
     run, unwritten, held = @leavings_to_write
     return unless run.equal?(result)
 
     while_syncing_as_began do
+      unwritten = unwritten.reject { left_in_org_graph?(it) }
       next HrisSyncIssue.clear_leavings_held(as_seen: held) if unwritten.empty?
 
       HrisSyncIssue.record_leavings_unwritten(provider: provider_name, person_ids: unwritten, as_seen: held)

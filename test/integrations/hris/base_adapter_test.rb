@@ -62,7 +62,7 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     refused = people(*external_ids).map(&:id)
     ActsAsTenant.with_tenant(@tenant) do
       _, decided = @adapter.instance_variable_get(:@leavings_to_write)
-      @adapter.stub(:left_in_org_graph?, true) do
+      @adapter.stub(:left_in_org_graph?, ->(id) { refused.exclude?(id) }) do
         decided.to_a.each do |id|
           @adapter.send(:write_confirmed_leaving, id) { refused.include?(id) ? raise(OrgGraph::ProviderRefused, "refused") : 1 }
         rescue OrgGraph::ProviderRefused
@@ -295,6 +295,27 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
         settle_refusing("syn-8", "syn-9")
 
         assert_equal people("syn-8", "syn-9").map(&:id).sort, unwritten_ids
+      end
+
+      should "not name someone whose leaving was written before the sync raised for them" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        raised_after = people("syn-9").sole.id
+        ActsAsTenant.with_tenant(@tenant) do
+          _, decided = @adapter.instance_variable_get(:@leavings_to_write)
+          @adapter.stub(:left_in_org_graph?, true) do
+            decided.to_a.each do |id|
+              @adapter.send(:write_confirmed_leaving, id) { id == raised_after ? raise(ActiveRecord::StatementInvalid, "after the leaving") : 1 }
+            rescue ActiveRecord::StatementInvalid
+              next
+            end
+            @adapter.send(:apply_confirmed_leavings, @result)
+          end
+        end
+
+        assert_empty unwritten_ids
+        ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
       end
 
       should "name only who the latest such sync couldn't write, keeping the day each was first seen" do
