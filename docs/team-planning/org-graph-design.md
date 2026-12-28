@@ -255,7 +255,10 @@ lists the people with no membership of a live unit, for the "in no team" tray.
   The refusal counts the plans: their names belong to their members.
 - **A unit comes from its level's provider.** Levels an HRIS supplies sit above every
   level Espalia holds, so the same holds for top-level units as for a parent and its
-  child.
+  child. A dated change Espalia makes reads the level's provider on every day it holds:
+  creating a unit, changing its type, converting units into a structure's types or giving
+  them back their old ones is refused if an HRIS supplied that type on any of those days,
+  and the refusal names the HRIS and the first such day.
 - **A mirrored unit carries its reference, and one Espalia holds has none.** Two live
   units never mirror the same reference.
 - **A taxonomy level keeps its id through a rename.** A level that still holds a unit
