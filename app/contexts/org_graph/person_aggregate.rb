@@ -714,8 +714,18 @@ class OrgGraph::PersonAggregate
   #   never left. Anyone else's is an earlier spell's, which History never reads.
   def start_correctable? = pending? || (@employment_status == "employed" && !since_return? && times_away.empty?)
 
-  # @return [Date, nil] their start date, as the stream holds it
-  def started_on = @started_on&.then { it.to_date }
+  # @return [Date, nil] the latest start the stream holds: for someone away,
+  #   one recorded since they left, which the next spell takes on their return
+  def recorded_start = @started_on&.then { it.to_date }
+
+  # @return [Date, nil] the start of their latest time at work as History
+  #   shows it: for someone away, the start of the spell their leaving closed,
+  #   which a start recorded since doesn't move
+  def shown_start
+    OrgGraph::Projections::History.employment_status(@status_events).reverse
+                                  .drop_while { |_, status| status != "employed" }
+                                  .take_while { |_, status| status == "employed" }.last&.first
+  end
 
   # @return [Boolean] whether they had started work, or had before they left.
   #   A hire who never started may drop out on any date.
@@ -726,8 +736,16 @@ class OrgGraph::PersonAggregate
   #   Someone first recorded as left counts as having started.
   def leaves_after_start? = @employment_status != "pending" && !left_before_starting? && !left_before_held_start?
 
-  # @return [Date, nil] the start date no leaving may fall before, for anyone who {#leaves_after_start?}
-  def start_floor = (started_on if leaves_after_start?)
+  # @return [Date, nil] the start date no leaving may fall before, for anyone
+  #   who {#leaves_after_start?}. Someone away with a start recorded since their
+  #   leaving is held to the start of the spell it closed, as History shows it.
+  def start_floor
+    return recorded_start if leaves_after_start?
+
+    # While a return stands, the spell the leaving closed began at it, and has
+    # the return's own floor, whatever start History shows for it.
+    shown_start&.then { it if left_before_held_start? && it <= left_on && returned_on.nil? }
+  end
 
   # @return [Boolean] whether they left as a hire who never started
   def left_before_starting? = left? && @left_from == "pending"
