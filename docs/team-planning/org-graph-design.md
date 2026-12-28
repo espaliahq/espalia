@@ -780,9 +780,10 @@ sync's day for good. The upcoming date stands when a sync sends no date or stops
 returning the person. It gives way to:
 
 - a different later date, which replaces it;
-- the leaving date the stream already records, or a date on or before the sync's day,
-  which a sync corrects to as before and which drops the upcoming date
+- the leaving date the stream already records, which drops the upcoming date
   (`UpcomingLeavingDateDropped`, reason `superseded`);
+- a different date on or before the sync's day, which a sync corrects to as before. The
+  corrected `PersonLeft` clears the upcoming date, so no drop event is written;
 - a later date that a floor on the leaving rules out, which is never recorded and drops
   any upcoming date. For someone who has started, a start still ahead is no floor: they
   leave on the sync's day, and a later date HiBob sends is recorded and written on its day
