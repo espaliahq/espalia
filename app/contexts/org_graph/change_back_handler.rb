@@ -432,9 +432,6 @@ class OrgGraph::ChangeBackHandler
     end
     name = unit_name(unit_for(creation.unit_id))
     raise "#{name} was created across a withdrawal, which can't be changed back yet" if recorded(creation).data[:structure_held_across_id]
-    if retirements.any? { it.unit_id == creation.unit_id }
-      raise "#{name} was created and retired in the same change, which can't be changed back yet"
-    end
     raise "#{name} has changed since it was created, so its creation can't be changed back" if changed_since_created?(creation, entries)
 
     earliest = creation_retired_on(creation, entries, apart_from:)
@@ -462,7 +459,12 @@ class OrgGraph::ChangeBackHandler
   # A dated-apart owner part's inverse withdraws its restoration, which the unit still keeps as its last change.
   def creation_retired_on(creation, entries, apart_from:)
     unit_id = creation.unit_id
-    touches = ->(row) { [ row.unit_id, row.other_unit_id, row.before&.dig("parent_id"), row.after&.dig("parent_id") ].include?(unit_id) }
+    retirements = entries.select { it.event_type == "UnitRetired" && it.unit_id == unit_id }
+    touches = lambda do |row|
+      next false if retirements.any? { retired_with?(row, it) }
+
+      [ row.unit_id, row.other_unit_id, row.before&.dig("parent_id"), row.after&.dig("parent_id") ].include?(unit_id)
+    end
     children = entries.select { it.event_type == "UnitCreated" && it.after&.dig("parent_id") == unit_id }
     done = OrgUnitActivity.caused_by(creation.cause_id).select(&touches).map(&:event_id) - entries.map(&:event_id)
     restorations = entries.select(&touches).select { apart_from && it.subject.to_s.start_with?("owner:") && it.dated_apart? }
