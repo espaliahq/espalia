@@ -73,6 +73,10 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     end
   end
 
+  def unwritten_ids
+    ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.where(kind: "leaving_unwritten").pluck(:person_id).sort }
+  end
+
   def next_sync
     @adapter = AbsenceOnlyAdapter.new(@tenant)
     @result = { errors: [] }
@@ -282,6 +286,63 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
         settle_refusing("syn-9")
 
         assert held_issue
+      end
+
+      should "name each person whose leaving it let through and couldn't write" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle_refusing("syn-8", "syn-9")
+
+        assert_equal people("syn-8", "syn-9").map(&:id).sort, unwritten_ids
+      end
+
+      should "name only who the latest such sync couldn't write, keeping the day each was first seen" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle_refusing("syn-8", "syn-9")
+        travel 1.day
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle_refusing("syn-9")
+
+        issue = ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.find_by!(kind: "leaving_unwritten") }
+        assert_equal [ people("syn-9").first.id, Date.new(2026, 12, 1), Date.new(2026, 12, 2) ],
+                     [ issue.person_id, issue.first_seen_on, issue.last_seen_on ]
+        assert_equal 1, unwritten_ids.size
+      end
+
+      should "clear them with the hold once a sync writes every leaving" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle_refusing("syn-9")
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle
+
+        assert_empty unwritten_ids
+      end
+
+      should "clear them once a sync holds the leavings again" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle_refusing("syn-9")
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2])
+
+        assert held_issue
+        assert_empty unwritten_ids
+      end
+
+      should "name nobody when no hold stands" do
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6 syn-7])
+        settle_refusing("syn-9")
+
+        assert_empty unwritten_ids
       end
 
       should "clear one a run left standing when the next sync finds those people already left" do

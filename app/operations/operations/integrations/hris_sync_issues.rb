@@ -37,6 +37,9 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "admin. hold_id names the hold, and held_version is an opaque token for the people it counts, " \
               "which names no one; integrations_confirm_hris_leavings takes both, and refuses a held_version " \
               "that no longer matches the hold. held_version is null when confirmable is false. " \
+              "unwritten_leavings counts the people whose leaving the last sync let through, as too few left " \
+              "for the brake to hold, and couldn't write, and names each by id and name, with the days a sync " \
+              "first and last couldn't write it; the hold stands until a sync writes them, and they clear with it. " \
               "confirmable is false when the HRIS returned nobody, when the hold was recorded before it " \
               "could be confirmed, or when a confirmed sync let it through and couldn't write all its " \
               "leavings. No admin can let such a hold through; in the last two cases the next sync " \
@@ -121,8 +124,17 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
       message: issue.leavings_held_message,
       confirmable: issue.confirmable?,
       held_version: (issue.held_version if issue.confirmable?),
+      unwritten_leavings: unwritten_leavings,
       confirmation: HrisLeavingsConfirmation.pending_for(issue)&.then { confirmation_payload(it) }
     )
+  end
+
+  def unwritten_leavings
+    people = HrisSyncIssue.unwritten_leaving_rows.map do |row|
+      { person_id: row.person.id, person_name: row.person.name,
+        first_seen_on: row.issue.first_seen_on.iso8601, last_seen_on: row.issue.last_seen_on.iso8601 }
+    end
+    { count: people.size, people: }
   end
 
   def last_leavings_confirmation

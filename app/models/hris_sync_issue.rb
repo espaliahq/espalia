@@ -44,6 +44,12 @@
 #   person. It stands until a sync that returns the person finds the two
 #   agree, through syncs that stop returning them, and goes when they are
 #   forgotten or the HRIS is disconnected.
+# - +leaving_unwritten+: a sync let a person's leaving through, as too few
+#   left for the brake to hold, and couldn't write it while a hold stands
+#   ({Hris::BaseAdapter}). It names the person by id, one row per person, and
+#   says nothing of why. The last such sync's rows replace the ones before.
+#   They go with the hold, once a sync holds again, and when the person is
+#   forgotten.
 # Nothing projects these rows.
 #
 class HrisSyncIssue < ApplicationRecord
@@ -56,7 +62,7 @@ class HrisSyncIssue < ApplicationRecord
   # it over; the sender's runs as soon as it commits.
   HAND_OVER_GRACE = 1.minute
 
-  KINDS = %w[in_structure leavings_held login_address no_admin one_admin unrecorded_person refused_field leaving_date_held].freeze
+  KINDS = %w[in_structure leavings_held login_address no_admin one_admin unrecorded_person refused_field leaving_date_held leaving_unwritten].freeze
 
   # What a leavings_held issue counts. Of the people held, it keeps only these
   # and a digest no reader returns ({#held_people_digest}).
@@ -77,6 +83,9 @@ class HrisSyncIssue < ApplicationRecord
   # A leaving_date_held issue with the person it names.
   HeldLeavingRow = Data.define(:issue, :person)
 
+  # A leaving_unwritten issue with the person it names.
+  UnwrittenLeavingRow = Data.define(:issue, :person)
+
   # @param scope [ActiveRecord::Relation] the in_structure issues to show
   # @return [Array<Row>] oldest first, each with its units, any of which may
   #   be nil once the unit is gone
@@ -94,6 +103,7 @@ class HrisSyncIssue < ApplicationRecord
   validates :counts, presence: true, if: -> { kind == "leavings_held" }
   validates :setting, :field_id, presence: true, if: -> { kind == "refused_field" }
   validates :person_id, :hris_left_on, :held_left_on, presence: true, if: -> { kind == "leaving_date_held" }
+  validates :person_id, presence: true, if: -> { kind == "leaving_unwritten" }
 
   # Reported to the error tracker, handled, when a tenant is first found with
   # no admitted admin. It carries no one's name; the report adds the tenant id.
@@ -354,6 +364,8 @@ class HrisSyncIssue < ApplicationRecord
       end
       # Touched even when nothing changed, so a run that read the hold before can tell it was recorded since.
       issue.lock!.update!(provider:, counts:, last_seen_on: today, updated_at: Time.current) unless issue.previously_new_record?
+      # They were of the last sync that let leavings through, and this one held them.
+      where(tenant:, kind: "leaving_unwritten").delete_all
       send_notice(issue)
       void_unanswering_confirmation(issue)
       issue
@@ -392,6 +404,7 @@ class HrisSyncIssue < ApplicationRecord
       HrisLeavingsConfirmation.void_pending!
       # By id, as a hold another sync recorded after the read above is one this clear never saw.
       where(id: held.map(&:id)).delete_all
+      where(tenant:, kind: "leaving_unwritten").delete_all
     end
   end
 
@@ -501,6 +514,49 @@ class HrisSyncIssue < ApplicationRecord
     people = Person.where(id: issues.map(&:person_id)).index_by(&:id)
     issues.map { HeldLeavingRow.new(issue: it, person: people[it.person_id]) }
   end
+
+  # The leaving_unwritten issues naming someone not forgotten.
+  #
+  # @return [Array<UnwrittenLeavingRow>] oldest first
+  def self.unwritten_leaving_rows
+    issues = where(kind: "leaving_unwritten")
+      .joins("JOIN people ON people.id = hris_sync_issues.person_id AND people.forgotten_at IS NULL")
+      .order(:first_seen_on, :person_id).to_a
+    people = Person.where(id: issues.map(&:person_id)).index_by(&:id)
+    issues.map { UnwrittenLeavingRow.new(issue: it, person: people[it.person_id]) }
+  end
+
+  # Records the people whose leaving a sync let through and couldn't write,
+  # in place of those the last such sync recorded. A person seen again keeps
+  # the day they were first seen. Nothing is recorded once the hold reads
+  # otherwise than +as_seen+, or when there is none: the notice they sit
+  # beside is gone, or a later sync speaks for it.
+  #
+  # @param provider [String]
+  # @param person_ids [Enumerable<String>] the people whose leaving wasn't written
+  # @param as_seen [Array<Array(String, Time)>] a {.leavings_held_seen} read
+  #   from when the sync decided to let the leavings through
+  # @param today [Date]
+  # @return [void]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.record_leavings_unwritten(provider:, person_ids:, as_seen:, today: ActsAsTenant.current_tenant.today)
+    tenant = Tenant.current!
+    transaction do
+      held = where(tenant:, kind: "leavings_held").lock.to_a
+      next if held.empty? || held.map { [ it.id, it.updated_at ] } != as_seen
+
+      where(tenant:, kind: "leaving_unwritten").where.not(person_id: person_ids.to_a).delete_all
+      person_ids.each do |person_id|
+        issue = find_or_initialize_by(kind: "leaving_unwritten", person_id:)
+        issue.first_seen_on ||= today
+        issue.update!(provider:, last_seen_on: today)
+      end
+    end
+  end
+
+  # @param person_id [String] a person being forgotten
+  # @return [void]
+  def self.clear_leaving_unwritten(person_id) = where(kind: "leaving_unwritten", person_id:).delete_all
 
   # Records, or sees again, a person whose leaving a sync held to their latest
   # return. A new date from the HRIS keeps the day it was first seen.

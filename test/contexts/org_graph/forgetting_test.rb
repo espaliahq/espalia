@@ -129,6 +129,15 @@ class OrgGraph::ForgettingTest < ActiveSupport::TestCase
       assert_empty HrisSyncIssue.unscoped.where(kind: "leaving_date_held").where(tenant: @tenant)
     end
 
+    should "leave no unwritten leaving naming the person" do
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 6, inactive: 0, employed: 10, people_digest: "d")
+      HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ @leaver.id ], as_seen: HrisSyncIssue.leavings_held_seen)
+
+      forgetting.forget_due(on: TODAY)
+
+      assert HrisSyncIssue.unscoped.where(kind: "leaving_unwritten").where(person_id: @leaver.id).none?
+    end
+
     should "take only the leavers whose period has ended" do
       recent = leaver("hb-2", left_on: "2030-01-01")
 

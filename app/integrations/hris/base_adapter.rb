@@ -405,12 +405,19 @@ class Hris::BaseAdapter
   end
 
   # A run the brake let through clears the hold only once every leaving it
-  # decided on was written. One that stops before this, or whose writes were
-  # refused, leaves the hold for the next sync to weigh afresh. It clears the
-  # hold only as it read it when it decided, so one a later run recorded stays.
+  # decided on was written. One that stops before this leaves the hold for the
+  # next sync to weigh afresh. One whose writes were refused leaves it too, and
+  # records who wasn't written. Either touches the hold only as it read it when
+  # it decided, so one a later run recorded stays.
   def clear_hold_once_leavings_written(result)
     run, unwritten, held = @leavings_to_write
-    while_syncing_as_began { HrisSyncIssue.clear_leavings_held(as_seen: held) } if run.equal?(result) && unwritten.empty?
+    return unless run.equal?(result)
+
+    while_syncing_as_began do
+      next HrisSyncIssue.clear_leavings_held(as_seen: held) if unwritten.empty?
+
+      HrisSyncIssue.record_leavings_unwritten(provider: provider_name, person_ids: unwritten, as_seen: held)
+    end
   end
 
   # @return [Boolean] false when the confirmation was settled meanwhile, or the run is stale

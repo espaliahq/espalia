@@ -48,6 +48,8 @@ class Views::Integrations::HrisView < Views::Base
   # @param leavings_held [HrisSyncIssue, nil] the absence brake's hold, while it stands
   # @param leavings_confirmation [HrisLeavingsConfirmation, nil] the pending confirmation of that hold
   # @param leavings_shortfall [HrisLeavingsConfirmation, nil] the latest confirmation a sync couldn't write in full
+  # @param unwritten_leavings [Array<HrisSyncIssue::UnwrittenLeavingRow>] the people whose leaving the last
+  #   sync let through and couldn't write
   # @param can_confirm_leavings [Boolean] whether the viewer may confirm it
   # @param refused_fields [Array<HrisSyncIssue::RefusedRow>]
   # @param can_edit_mappings [Boolean]
@@ -58,7 +60,7 @@ class Views::Integrations::HrisView < Views::Base
   def initialize(hris_config:, hris_secrets_stored:, person_rows:, person_units:, role_mapping_rows:,
                  form_config: nil, can_edit_connection: false, errors: [],
                  unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, login_issues: [], held_leavings: [], leavings_held: nil,
-                 leavings_confirmation: nil, leavings_shortfall: nil, can_confirm_leavings: false, mapping_options: {},
+                 leavings_confirmation: nil, leavings_shortfall: nil, unwritten_leavings: [], can_confirm_leavings: false, mapping_options: {},
                  can_edit_mappings: false, refused_fields: [], hris_connected: false, people_rebuilding: false, user: nil, current_tenant: nil, tenants: [])
     @hris_config = hris_config
     @hris_secrets_stored = hris_secrets_stored
@@ -76,6 +78,7 @@ class Views::Integrations::HrisView < Views::Base
     @leavings_held = leavings_held
     @leavings_confirmation = leavings_confirmation
     @leavings_shortfall = leavings_shortfall
+    @unwritten_leavings = unwritten_leavings
     @can_confirm_leavings = can_confirm_leavings
     @refused_fields = refused_fields
     @mapping_options = mapping_options
@@ -159,6 +162,7 @@ class Views::Integrations::HrisView < Views::Base
     render(Components::Kit::Alert.new(tone: :warning, id: "leavings-held", title:)) do |alert|
       plain @leavings_held.leavings_held_message
       p(class: "mt-2") { leavings_shortfall_text } if @leavings_shortfall
+      unwritten_leavings_text if @unwritten_leavings.any?
       if @leavings_confirmation
         p(class: "mt-2") { leavings_confirmed_text }
       elsif @can_confirm_leavings && @leavings_held.confirmable? && !sync_refusal
@@ -176,6 +180,16 @@ class Views::Integrations::HrisView < Views::Base
     "#{@leavings_confirmation.confirmed_by[:name]} confirmed these leavings on #{on}. " \
       "The next sync marks the #{people_count(held_would_leave)} as left " \
       "if #{HrisConfig.provider_label(@leavings_confirmation.provider)} still shows the same people."
+  end
+
+  def unwritten_leavings_text
+    count = @unwritten_leavings.size
+    p(class: "mt-2") do
+      plain "The last sync couldn't mark #{people_count(count)} as left, so this notice stays until a sync does:"
+    end
+    ul(id: "unwritten-leavings", class: "mt-1 list-disc pl-5") do
+      @unwritten_leavings.each { |row| li(data: { unwritten_leaving: row.person.id }) { row.person.name } }
+    end
   end
 
   def leavings_shortfall_text
