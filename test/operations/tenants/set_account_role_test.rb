@@ -161,6 +161,23 @@ class Operations::Tenants::SetAccountRoleTest < ActiveSupport::TestCase
         assert @personless.reload.member?
       end
 
+      should "let it be made a member" do
+        @personless.update_columns(role: "admin")
+
+        result = call({ account_id: @personless.id, role: "member" })
+
+        assert_equal "member", result[:role]
+        assert @personless.reload.member?
+      end
+
+      should "let the handler make it a member too" do
+        @personless.update_columns(role: "admin")
+
+        ActsAsTenant.with_tenant(@tenant) { AccountGrants::CommandHandler.new.set_role(@personless, "member") }
+
+        assert @personless.reload.member?
+      end
+
       should "leave it out of the last-admin count, as before" do
         @personless.update_columns(role: "admin")
 

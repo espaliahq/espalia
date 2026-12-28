@@ -151,11 +151,24 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
       assert_select "form[action=?]", link_tenant_user_path(@tied), count: 0
     end
 
-    should "be refused a role change" do
+    should "be refused a promotion" do
       patch tenant_user_path(@tied), params: { tenant_user: { role: "admin" } }
 
       assert_redirected_to tenant_users_path
       assert_equal TenantUser::NO_ONE_HERE, flash[:alert]
+      assert @tied.reload.member?
+      assert_nil @tied.person_id
+    end
+
+    should "let an admin role be taken back, from a button that is enabled" do
+      @tied.update_columns(role: "admin")
+
+      get tenant_user_path(@tied)
+      assert_select "button:not([disabled])", text: "Demote to member"
+
+      patch tenant_user_path(@tied), params: { tenant_user: { role: "member" } }
+
+      assert_redirected_to tenant_user_path(@tied)
       assert @tied.reload.member?
       assert_nil @tied.person_id
     end

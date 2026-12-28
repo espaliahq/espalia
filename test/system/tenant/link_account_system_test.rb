@@ -42,5 +42,19 @@ class LinkAccountSystemTest < ApplicationSystemTestCase
       screenshot("link_account_linked_#{width}")
       assert_equal @chosen.id, @account.reload.person_id
     end
+
+    should "let an admin take an admin role back from a refused account at #{width} width" do
+      @account.update_columns(role: "admin")
+      resize_page_to(*size) if size
+      sign_in_as(@admin_user)
+      visit tenant_user_path(@account)
+
+      click_on "Demote to member"
+
+      assert_text "Tenant role updated."
+      assert_button "Promote to admin", disabled: true
+      assert_text "Link this account to a person here to make it an admin."
+      assert @account.reload.member?
+    end
   end
 end
