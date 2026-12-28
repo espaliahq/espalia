@@ -338,16 +338,15 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_equal Date.new(2026, 10, 5), OrgGraph::Repository.new.load_person(@person_id).left_on
     end
 
-    should "report nothing for a leaving dated on the sync's day before the start an older stream holds, which the next sync corrects" do
+    should "report nothing for a leaving before the start an older stream holds, dated on the provider's day, which the next sync keeps" do
       OrgGraph::Repository.new.with_person(@person_id) do |person|
         person.apply(OrgGraph::Events::StartDateChanged.new(data: { person_id: @person_id, provider: "hibob", effective_on: "2026-09-20",
                                                                     started_on: "2026-09-20" }))
       end
 
       assert_nil held("2026-09-15", "left", left_on: "2026-09-10")
-      assert_equal Date.new(2026, 9, 15), OrgGraph::Repository.new.load_person(@person_id).left_on
-      assert_nil held("2026-09-16", "left", left_on: "2026-09-10")
       assert_equal Date.new(2026, 9, 10), OrgGraph::Repository.new.load_person(@person_id).left_on
+      assert_equal 0, sync("2026-09-16", "left", left_on: "2026-09-10")
     end
   end
 
@@ -480,6 +479,24 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_equal [ [ OrgGraph::Events::PersonLeft, "2026-11-01" ], [ OrgGraph::Events::UpcomingLeavingDateRecorded, "2026-11-01" ] ], dated_events.last(2)
       assert_equal({ left_on: Date.new(2026, 11, 10), provider: "hibob", upcoming_since: Date.new(2026, 11, 1) },
         OrgGraph::Repository.new.load_person(@person_id).upcoming_leaving)
+    end
+
+    should "leave someone on the provider's date before a start still ahead, the same on a repeat sync of the row" do
+      sync("2026-11-01", "employed", started_on: "2025-06-01")
+      OrgGraph::Repository.new.with_person(@person_id) { it.change_start_date("2026-11-20", provider: "hibob", today: "2026-11-20") }
+
+      assert_equal [ 1, 0 ], [ sync("2026-11-05", "left", started_on: "2026-11-20", left_on: "2026-11-03"),
+                               sync("2026-11-06", "left", started_on: "2026-11-20", left_on: "2026-11-03") ]
+      assert_equal [ [ OrgGraph::Events::PersonLeft, "2026-11-03" ] ], dated_events.select { it.first == OrgGraph::Events::PersonLeft }
+      assert_equal Date.new(2026, 11, 3), OrgGraph::Repository.new.load_person(@person_id).left_on
+    end
+
+    should "leave someone on the sync's day for a date before a start already past, the same on a repeat sync of the row" do
+      sync("2026-11-01", "employed", started_on: "2026-10-20")
+
+      assert_equal [ 1, 0 ], [ sync("2026-11-05", "left", started_on: "2026-10-20", left_on: "2026-10-03"),
+                               sync("2026-11-06", "left", started_on: "2026-10-20", left_on: "2026-10-03") ]
+      assert_equal [ OrgGraph::Events::PersonLeft, "2026-11-05" ], dated_events.last
     end
 
     should "write a later date before a start still ahead on its day, after the provider stops returning the person" do
