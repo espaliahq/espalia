@@ -548,6 +548,23 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     assert_not_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
   end
 
+  should "leave a dated move across a structure whose unit above has gone to the plain move (#988)" do
+    withdrawn_since
+    checkout, gone = @org[:checkout], SecureRandom.uuid_v7
+    repository = ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new }
+    loaded = ActsAsTenant.with_tenant(@tenant) { repository.load_structure }
+    loaded.define_singleton_method(:structures_held_across) { |*| [ checkout, gone ] }
+    repository.define_singleton_method(:load_structure) { loaded }
+    on = (Date.current - 8).iso8601
+
+    OrgGraph::Repository.stub(:new, repository) do
+      patch tenant_org_unit_path(@org[:platform]), params: { effective_on: on, org_unit: { parent_id: checkout } }
+    end
+
+    assert_redirected_to edit_tenant_org_unit_path(@org[:platform], on:)
+    assert flash[:drawer_alert].present?
+  end
+
   should "leave a move dated after the withdrawal to the plain move, and its checks (#988)" do
     withdrawn_since
 

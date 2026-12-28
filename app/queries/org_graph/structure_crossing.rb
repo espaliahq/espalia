@@ -31,10 +31,17 @@ class OrgGraph::StructureCrossing
   def joins_held_structure?
     return false unless @parent_id && @on && @on < Tenant.today.iso8601
 
-    held, = OrgGraph::Repository.new.load_structure.structures_held_across(@unit.id, @parent_id, @on)
-    held.present? && held != structure_left
+    held, above = OrgGraph::Repository.new.load_structure.structures_held_across(@unit.id, @parent_id, @on)
+    held.present? && held != structure_left && live?(held, above)
   rescue ArgumentError # not a date: the move refuses it
     false
+  end
+
+  # The step can't offer a move across a structure whose unit, or the one
+  # above it, has gone, so such a move stays plain and the write names why.
+  def live?(*unit_ids)
+    unit_ids.compact!
+    OrgUnit.where(id: unit_ids, tenant_id: @unit.tenant_id, retired_on: nil).count == unit_ids.size
   end
 
   def uuid?(id) = id.is_a?(String) && Operations::OrgGraph::UnitWrite::UUID_RE.match?(id)
