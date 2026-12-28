@@ -98,6 +98,47 @@ class Tenant::OrgUnitStructureSystemTest < ApplicationSystemTestCase
         assert_equal "Group", type_of(:platform)
       end
 
+      should "offer a parent that fits only on the date chosen, and move into it (#1165)" do
+        group = SecureRandom.uuid_v7
+        on = (Date.current - 8).iso8601
+        ActsAsTenant.with_tenant(@tenant) do
+          tenant_user = TenantUser.find_by!(user: @admin_user)
+          structure = OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin_user, tenant_user:, person: nil))
+          structure.declare_structure(@org[:checkout], levels: [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ],
+                                                       conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
+          structure.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 5)
+        end
+        visit edit_tenant_org_unit_path(@org[:platform])
+        assert_selector "#org-graph-drawer-title", text: "Platform"
+        assert_no_selector "#org-unit-parent optgroup[label*='since withdrawn']"
+
+        date_to = lambda do |day|
+          page.execute_script(<<~JS, day)
+            const field = document.getElementById("org-unit-effective-on")
+            field.value = arguments[0]
+            field.dispatchEvent(new Event("change", { bubbles: true }))
+          JS
+          assert_selector "#org-unit-parent optgroup[label='On #{day}, into a structure since withdrawn']"
+        end
+        date_to.call((Date.current - 9).iso8601)
+        assert_no_sideways_overflow
+        screenshot("dated_parents_#{viewport}")
+
+        select "None (at the top)", from: "org-unit-parent"
+        date_to.call((Date.current - 7).iso8601)
+        assert_equal "None (at the top)", find_by_id("org-unit-parent").find("option:checked").text
+
+        select "Checkout", from: "org-unit-parent"
+        date_to.call(on)
+        assert_equal @org[:checkout], find_by_id("org-unit-parent").value
+        page.execute_script("document.getElementById('org-unit-parent').form.requestSubmit()")
+        assert_text "which stood declared then and stands withdrawn today"
+        select "Group", from: "org-unit-convert-#{@org[:team]}"
+
+        click_button_with_js_fallback "Move Platform", expect_text: "Moved Platform into Checkout's structure from #{on}."
+        assert_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+      end
+
       should "move a unit into a structure on the days it stood declared, though it stands withdrawn today (#988)" do
         group = SecureRandom.uuid_v7
         ledger = SecureRandom.uuid_v7

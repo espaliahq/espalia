@@ -367,9 +367,17 @@ today ([#988](https://github.com/espaliahq/espalia/issues/988)). Today's tree sh
 beneath the parent, so the step reads the one the move holds across on its date. It offers each
 type the types that structure held on its declared days, and the parent only to someone who may
 change that structure. A move the structure refuses for that date names it, shows why and asks
-for another date. A move dated after the withdrawal stays a plain move. The drawer still lists
-only the parents the unit fits beneath today
-([#1165](https://github.com/espaliahq/espalia/issues/1165)).
+for another date. A move dated after the withdrawal stays a plain move.
+
+The drawer offers such parents for a past date
+([#1165](https://github.com/espaliahq/espalia/issues/1165)). Changing its date reloads only
+the parent list, keeping a parent already picked while the new date still offers it. For a past
+day the list adds a group, "On <date>, into a structure since withdrawn", holding each parent
+whose structure stood declared that day and stands withdrawn today. A parent shows there only
+when the step would take the move: to someone who may change that structure and the one above
+it, on a day neither refuses, and where one of the types the step offers fits. The drawer and
+the step read the held structure through one method, `OrgGraphPolicy::UnitRights#held_structures`,
+so the two can't drift. Anyone else sees today's list and learns nothing of the withdrawal.
 
 Such a move changes back as one group, on its own date
 ([#982](https://github.com/espaliahq/espalia/issues/982)). The unit goes back beneath its old

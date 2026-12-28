@@ -9,13 +9,16 @@
 // </div>
 //
 // A link that opens a dated step carries the date in its `on` param instead.
+// A frame marked data-effective-date-target="frame" loads again from its
+// data-url for the new date, as some choices depend on the day, keeping the
+// choice made in its select when the new day still offers it.
 // With no date field drawn, or on a form marked data-effective-date-skip,
 // which carries its own date, the form goes with the date it already holds.
 
 import BaseController from "controllers/base_controller"
 
 export default class extends BaseController {
-  static targets = ["date"]
+  static targets = ["date", "frame"]
 
   // The date field sits outside every form, so no form checks it on submit.
   stamp(event) {
@@ -32,5 +35,14 @@ export default class extends BaseController {
     const url = new URL(event.currentTarget.href)
     url.searchParams.set("on", this.dateTarget.value)
     event.currentTarget.href = url.toString()
+  }
+
+  reframe() {
+    if (!this.hasFrameTarget || !this.dateTarget.checkValidity()) return
+    const url = new URL(this.frameTarget.dataset.url, window.location.origin)
+    url.searchParams.set("on", this.dateTarget.value)
+    const picked = this.frameTarget.querySelector("select")?.selectedOptions[0]
+    if (picked && !picked.disabled) url.searchParams.set("chosen", picked.value || "top")
+    this.frameTarget.src = url.pathname + url.search
   }
 }
