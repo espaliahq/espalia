@@ -4,7 +4,8 @@ require "test_helper"
 
 # Changing back a request that created a unit: the rest of the request goes
 # back first, then the unit retires
-# ([#892](https://github.com/espaliahq/espalia/issues/892)).
+# ([#892](https://github.com/espaliahq/espalia/issues/892)), on its first day when the
+# request also retired it ([#1013](https://github.com/espaliahq/espalia/issues/1013)).
 class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
   setup do
     @tenant = create(:tenant)
@@ -232,6 +233,62 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert_equal @start + 1, unit(core).retired_on
   end
 
+  context "a request that created and retired the same unit" do
+    should "leave no day the unit was live or retired" do
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+        structure.retire_unit(@basket, effective_on: @today)
+      end
+      change_back_whole
+
+      assert_equal [ @start, @start ], [ unit(@basket).created_on, unit(@basket).retired_on ]
+      assert_empty basket_changes_between(@start - 1, @today + 1)
+      request_rows = as_tenant { OrgUnitActivity.where(unit_id: @basket, cause_id: "plan-apply").to_a }
+      assert_equal %w[UnitCreated UnitRetired], request_rows.map(&:event_type).sort
+      assert request_rows.all?(&:changed_back?)
+    end
+
+    should "take back the memberships the request gave it" do
+      request do |structure, people|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+        people.set_membership(@ada.id, @basket, provider: "espalia", effective_on: @start.to_s)
+        structure.retire_unit(@basket, effective_on: @today)
+      end
+      change_back_whole
+
+      assert_not as_tenant { OrgMembership.exists?(person_id: @ada.id, unit_id: @basket) }
+      assert_empty basket_changes_between(@start - 1, @today + 1)
+    end
+
+    should "leave no day for a sub-unit created and retired beneath it" do
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+        structure.create_unit(@aisle, "Aisle", level_id: @pod, parent_id: @basket, effective_on: @start)
+        structure.retire_unit(@aisle, effective_on: @today)
+        structure.retire_unit(@basket, effective_on: @today)
+      end
+      change_back_whole
+
+      assert_equal [ @start, @start ], [ unit(@basket).retired_on, unit(@aisle).retired_on ]
+      changes = as_tenant { OrgGraph::ChangesBetween.new(context: @admin_context, from: @start - 1, to: @today + 1).call.changes }
+      assert_empty changes.select { [ @basket, @aisle ].include?(it.unit_id) }
+    end
+
+    should "count no day the unit was live when its parent's type changes after" do
+      guild = SecureRandom.uuid_v7
+      core = create_unit("Core", @tribe)
+      as_tenant { @system.add_level(guild, "Guild", effective_on: @start) }
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: core, effective_on: @start)
+        structure.retire_unit(@basket, effective_on: @today)
+      end
+      change_back_whole
+
+      as_tenant { @system.change_unit_kind(core, guild, effective_on: @start.to_s) }
+      assert_equal guild, as_tenant { OrgUnit.find(core).level_id }
+    end
+  end
+
   should "show no change to the unit between days around a creation changed back on its own day" do
     create_basket
     change_back_whole
@@ -406,15 +463,6 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       assert_equal written, structure_events.to_a.size
     end
 
-    should "refuse a unit created and retired in the same change" do
-      request do |structure|
-        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
-        structure.retire_unit(@basket, effective_on: @today)
-      end
-
-      assert_refused_whole("Basket was created and retired in the same change, which can't be changed back yet")
-    end
-
     should "refuse a creation that came with a change to a unit's own structure" do
       request do |structure|
         structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
@@ -479,6 +527,10 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
   private
 
   def cause_of(event_type) = as_tenant { OrgUnitActivity.where(unit_id: @basket, event_type:).last.cause_id }
+
+  def basket_changes_between(from, to)
+    as_tenant { OrgGraph::ChangesBetween.new(context: @admin_context, from:, to:).call.changes }.select { it.unit_id == @basket }
+  end
 
   def basket_changes_around_start
     as_tenant { OrgGraph::ChangesBetween.new(context: @admin_context, from: @start - 1, to: @start + 1).call.changes }
