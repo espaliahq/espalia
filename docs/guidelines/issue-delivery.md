@@ -205,8 +205,9 @@ Two of them close review threads, and they are not the same thing.
 - **A PR is ready to merge when** it contains main, CI is green, no thread is
   unresolved, no "changes requested" stands, and it meets the `/code-review`
   bar with no finding left open. "Contains main" is a process rule the
-  merging maintainer checks, not branch protection. A maintainer merges it,
-  never its author; CI merges trusted Dependabot PRs (see
+  merging maintainer checks, not branch protection. A maintainer adds it to the
+  merge queue, never its author; CI approves trusted Dependabot PRs and a
+  maintainer enqueues them (see
   [.github/AGENTS.md](../../.github/AGENTS.md)). An approval is welcome and is not a
   condition. A "changes requested" verdict that stays after its threads are
   closed goes through the `approve` rule below.
