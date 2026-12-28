@@ -348,23 +348,18 @@ class Hris::BaseAdapter
       events
     end
     # Only once the leaving commits, so one rolled back is never counted.
-    if left
-      leavings_written << person_id
-      HrisSyncIssue.clear_leaving_unwritten(person_id)
-    end
+    leavings_written << person_id if left
     written
   end
 
   # Takes a person off the leavings a run under the brake still has to write,
   # once the Org Graph holds them as left. A pass that writes nothing for them,
-  # as Pass 2c does for someone it never recorded, leaves them on.
+  # as Pass 2c does for someone it never recorded, leaves them on. Their row on
+  # the notice goes with the leaving itself ({OrgGraph::SyncHandlers::UnwrittenLeavingClear}).
   def leaving_written(person_id)
     return unless @leavings_to_write&.dig(1)&.include?(person_id)
 
-    return unless left_in_org_graph?(person_id)
-
-    @leavings_to_write[1].delete(person_id)
-    HrisSyncIssue.clear_leaving_unwritten(person_id)
+    @leavings_to_write[1].delete(person_id) if left_in_org_graph?(person_id)
   end
 
   def left_in_org_graph?(person_id) = OrgGraph::Repository.new.load_person(person_id).left?

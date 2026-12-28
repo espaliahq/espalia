@@ -162,10 +162,12 @@ Each section names the writers the run saw and recommends one of two things: **k
 
 | Table | Writers |
 |---|---|
-| `hris_sync_issues` | `HrisSyncIssue.replace_in_structure`; `HrisSyncIssue.replace_refused_fields`; `Hris::LevelHandover#hand_back!` |
+| `hris_sync_issues` | `HrisSyncIssue.replace_in_structure`; `HrisSyncIssue.replace_refused_fields`; `Hris::LevelHandover#hand_back!`; `OrgGraph::SyncHandlers::UnwrittenLeavingClear` |
 | `hris_unit_parent_proposals` | `Hris::LevelMirror#reparent`, `#forget_unread_parents`, `#forget_parent_readings`, `#forget_every_parent_reading`; one `destroy!` with no recorded write (*unreached*, line 327) |
 
 **Keep.** Each sync rebuilds them from what the HRIS reports; they are a to-do list, not a record. What an admin does about an issue already goes through Org Graph commands.
+
+`UnwrittenLeavingClear` is the one writer outside the HRIS code. A `leaving_unwritten` row names someone a sync let leave and couldn't mark as left, and any path can then write that leaving: a later sync, an admin, or an upcoming leaving date. The handler deletes the person's row on `PersonLeft`, or `PersonRecorded` as left, inside the transaction that writes the event, so the row and the leaving commit together. It only deletes, and a missing row is no error. A projection rebuild never runs it, as it is subscribed and not in `Projections::Registry::REPLAYABLE`; a replay that did would find no row a later sync wrote for that person, unless their stream still holds them as left, so its delete would only do what the next sync does.
 
 ### Feedback and evidence working data
 
