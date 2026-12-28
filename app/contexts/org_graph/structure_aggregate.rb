@@ -1461,7 +1461,7 @@ class OrgGraph::StructureAggregate
   # doesn't count.
   # @return [Array(String, Unit), nil] the day and the unit changed
   def last_change_after(on, units, retyped: nil, returning: [])
-    changes = units.flat_map do |child|
+    changes = units.reject(&:never_live).flat_map do |child|
       [ child.created_on, *@parents.fetch(child.unit_id, {}).keys, *@unit_kinds.fetch(child.unit_id, {}).keys ].map { [ it, child ] }
     end
     changes += @unit_kinds.fetch(retyped.unit_id, {}).keys.map { [ it, retyped ] } if retyped
@@ -2397,6 +2397,8 @@ class OrgGraph::StructureAggregate
   # The last day of each span a unit held a kind, nil for one it still holds.
   # A retired unit is still live on the day it retires.
   def held_spans(unit, level_id)
+    return [] if unit.never_live
+
     points = @unit_kinds.fetch(unit.unit_id, {}).sort
     ends = points.drop(1).map { (Date.iso8601(it.first) - 1).iso8601 } + [ unit.retired_on ]
     points.zip(ends).select { |(_, kind), _| kind == level_id }.map(&:last)
@@ -2447,7 +2449,7 @@ class OrgGraph::StructureAggregate
   # live on the day it retires. A placement still held is today's, which
   # ensure_units_still_fit! checks on its own.
   def placements_ended_after(day)
-    @units.values.flat_map do |unit|
+    @units.values.reject(&:never_live).flat_map do |unit|
       points = @parents.fetch(unit.unit_id, {}).sort
       ends = points.drop(1).map(&:first) + [ unit.retired_on && (Date.iso8601(unit.retired_on) + 1).iso8601 ]
       points.zip(ends).flat_map do |(from, parent_id), until_on|

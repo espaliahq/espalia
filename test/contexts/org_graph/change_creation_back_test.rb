@@ -274,6 +274,32 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       assert_empty changes.select { [ @basket, @aisle ].include?(it.unit_id) }
     end
 
+    should "let a type the unit held go from its first day" do
+      crew = SecureRandom.uuid_v7
+      as_tenant { @system.add_level(crew, "Crew", parent_ids: [ @tribe ], top: false, effective_on: @start) }
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: crew, parent_id: @payments, effective_on: @start)
+        structure.retire_unit(@basket, effective_on: @today)
+      end
+      change_back_whole
+
+      as_tenant { @system.remove_level(crew, effective_on: @start.to_s) }
+      assert_not as_tenant { OrgTaxonomyLevel.exists?(id: crew) }
+    end
+
+    should "put back a membership the request ended before the unit retires" do
+      request do |structure, people|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
+        people.set_membership(@ada.id, @basket, provider: "espalia", effective_on: @start.to_s)
+        people.end_membership(@ada.id, @basket, provider: "espalia", effective_on: (@start + 5).to_s)
+        structure.retire_unit(@basket, effective_on: @today)
+      end
+      change_back_whole
+
+      assert_not as_tenant { OrgMembership.exists?(person_id: @ada.id, unit_id: @basket) }
+      assert_empty basket_changes_between(@start - 1, @today + 1)
+    end
+
     should "count no day the unit was live when its parent's type changes after" do
       guild = SecureRandom.uuid_v7
       core = create_unit("Core", @tribe)
