@@ -439,7 +439,7 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
           @aggregate.change_start_date("2025-01-01", **TODAY)
         end
 
-        assert_equal Date.new(2026, 6, 1), @aggregate.started_on
+        assert_equal Date.new(2026, 6, 1), @aggregate.recorded_start
         assert_includes OrgGraph::Projections::History.employment_status(events), [ Date.new(2026, 6, 1), "employed" ]
       end
 
@@ -447,6 +447,80 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
         assert_raises(RuntimeError, match: "Can't change the start date to 2025-01-01: it comes before their time away from 2026-05-01") do
           @aggregate.change_start_date("2025-01-01", provider: "espalia", today: "2026-11-01")
         end
+      end
+    end
+
+    context "for someone away (#1115)" do
+      setup do
+        record(started_on: "2025-01-01")
+        @aggregate.leave(provider: "hibob", effective_on: "2026-04-30")
+      end
+
+      should "keep a start recorded since the leaving for the next spell, showing the closed spell's" do
+        @aggregate.change_start_date("2026-06-01", **TODAY)
+
+        assert_equal [ Date.new(2026, 6, 1), Date.new(2025, 1, 1) ], [ @aggregate.recorded_start, @aggregate.shown_start ]
+        assert_includes OrgGraph::Projections::History.employment_status(events), [ Date.new(2025, 1, 1), "employed" ]
+      end
+
+      should "show the closed spell's start for a start dated before the leaving" do
+        @aggregate.change_start_date("2025-03-01", **TODAY)
+
+        assert_equal [ Date.new(2025, 3, 1), Date.new(2025, 1, 1) ], [ @aggregate.recorded_start, @aggregate.shown_start ]
+      end
+
+      should "still refuse a leaving before a start recorded before the leaving, later than the one History shows" do
+        @aggregate.change_start_date("2025-03-01", **TODAY)
+
+        assert_raises(RuntimeError, match: /They started on 2025-03-01, the earliest leaving date/) do
+          @aggregate.leave(provider: "hibob", effective_on: "2025-02-01")
+        end
+      end
+
+      should "refuse a leaving before the start History shows when a start is recorded since the leaving" do
+        @aggregate.change_start_date("2026-06-01", **TODAY)
+
+        assert_raises(RuntimeError, match: /They started on 2025-01-01, the earliest leaving date/) do
+          @aggregate.leave(provider: "hibob", effective_on: "2024-06-01")
+        end
+      end
+
+      should "leave the return its own floor when History dates the spell from a later start" do
+        @aggregate.return_to_work(provider: "hibob", effective_on: "2026-06-01")
+        @aggregate.change_start_date("2026-07-01", **TODAY)
+        @aggregate.leave(provider: "hibob", effective_on: "2026-08-31")
+        @aggregate.change_start_date("2026-10-01", **TODAY)
+        @aggregate.leave(provider: "hibob", effective_on: "2026-05-31")
+
+        assert_equal Date.new(2026, 5, 31), @aggregate.left_on
+      end
+
+      should "still refuse a leaving before that return's floor when History dates the spell from a later start" do
+        @aggregate.return_to_work(provider: "hibob", effective_on: "2026-06-01")
+        @aggregate.change_start_date("2026-07-01", **TODAY)
+        @aggregate.leave(provider: "hibob", effective_on: "2026-08-31")
+        @aggregate.change_start_date("2026-10-01", **TODAY)
+
+        assert_raises(RuntimeError, match: "so the earliest leaving date is 2026-05-31") do
+          @aggregate.leave(provider: "hibob", effective_on: "2026-05-30")
+        end
+        assert_equal Date.new(2026, 8, 31), @aggregate.left_on
+      end
+
+      should "leave the return its own floor when the closed spell began at a return" do
+        @aggregate.return_to_work(provider: "hibob", effective_on: "2026-06-01")
+        @aggregate.leave(provider: "hibob", effective_on: "2026-08-31")
+        @aggregate.change_start_date("2026-10-01", **TODAY)
+        @aggregate.leave(provider: "hibob", effective_on: "2026-05-31")
+
+        assert_equal Date.new(2026, 5, 31), @aggregate.left_on
+      end
+
+      should "show the recorded start once they return" do
+        @aggregate.change_start_date("2026-06-01", **TODAY)
+        @aggregate.return_to_work(provider: "hibob", effective_on: "2026-06-01")
+
+        assert_equal [ Date.new(2026, 6, 1) ] * 2, [ @aggregate.recorded_start, @aggregate.shown_start ]
       end
     end
 

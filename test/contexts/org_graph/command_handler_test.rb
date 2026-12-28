@@ -32,7 +32,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
 
   def leaving_state(person_id)
     person = OrgGraph::Repository.new.load_person(person_id)
-    [ person.left?, person.started_on.to_s, person.left_on.to_s, person.left_before_starting?, person.started?,
+    [ person.left?, person.recorded_start.to_s, person.left_on.to_s, person.left_before_starting?, person.started?,
       person.leaves_after_start?, OrgLeaver.find_by(person_id:)&.left_on&.iso8601 ]
   end
 
@@ -331,7 +331,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
     should "keep a leaving after the start the stream holds when a settled return holds off the provider's later start" do
       OrgGraph::Repository.new.with_person(@person_id) { it.return_to_work(provider: "espalia", effective_on: "2026-09-10") }
       sync("2026-10-16", "employed", started_on: "2026-10-15")
-      assert_equal Date.new(2025, 6, 1), OrgGraph::Repository.new.load_person(@person_id).started_on
+      assert_equal Date.new(2025, 6, 1), OrgGraph::Repository.new.load_person(@person_id).recorded_start
 
       assert_nil held("2026-11-01", "left", started_on: "2026-10-15", left_on: "2026-10-05")
       assert_equal Date.new(2026, 10, 5), OrgGraph::Repository.new.load_person(@person_id).left_on
@@ -441,7 +441,7 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert stream_events.grep(OrgGraph::Events::PersonReturned).all? { it.data[:effective_on] > left_on }
       person = OrgGraph::Repository.new.load_person(@person_id)
       periods = OrgGraph::Projections::History.employment_status(stream_events).chunk_while { |a, b| a.last == b.last }.map(&:first)
-      assert_equal [ [ person.started_on, "employed" ], [ person.left_on + 1, "left" ], [ person.returned_on, "employed" ] ], periods
+      assert_equal [ [ person.recorded_start, "employed" ], [ person.left_on + 1, "left" ], [ person.returned_on, "employed" ] ], periods
     end
 
     should "return someone on the sync's date when the provider calls off a leaving before a start it moved ahead" do
