@@ -61,17 +61,51 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
         assert_includes response.body, "Framework involvement"
       end
 
-      should "redirect with an alert when the account's person is held by another account" do
+      should "show the account with no person, saying why, when its person is held by another account" do
         ActsAsTenant.with_tenant(@tenant) do
-          held = create(:person, tenant: @tenant, email: @member_user.email)
+          held = create(:person, tenant: @tenant, email: @member_user.email, name: "Held Elsewhere")
           create(:tenant_user, tenant: @tenant, person: nil).link_to!(held, match: :admin)
         end
 
         get tenant_user_path(@member_tu)
 
-        assert_redirected_to root_path
-        assert_match "can't be linked to its person", flash[:alert]
+        assert_response :success
+        assert_includes response.body, "already has an account here, so it can&#39;t link to them"
+        assert_select "button", text: "Link account"
+        assert_select "button", text: "Remove account"
+        assert_not_includes response.body, "Held Elsewhere"
         assert_nil @member_tu.reload.person_id
+      end
+
+      should "show the account with no person, saying why, when its email names someone who has left" do
+        ActsAsTenant.with_tenant(@tenant) do
+          create(:person, tenant: @tenant, email: @member_user.email, name: "Gone Already", status: "inactive")
+        end
+
+        get tenant_user_path(@member_tu)
+
+        assert_response :success
+        assert_includes response.body, "signs in with has left, so it can&#39;t link to them"
+        assert_select "button[disabled]", text: "Promote to admin"
+        assert_includes response.body, "Link this account to a person here to change its role."
+        assert_select "button", text: "Remove account"
+        assert_not_includes response.body, "Gone Already"
+        assert_nil @member_tu.reload.person_id
+      end
+
+      should "offer only removal for an account tied for good" do
+        ActsAsTenant.with_tenant(@tenant) do
+          forgotten = create(:person, tenant: @tenant)
+          forgotten.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+          @member_tu.update_columns(tied_person_id: forgotten.id)
+        end
+
+        get tenant_user_path(@member_tu)
+
+        assert_response :success
+        assert_includes response.body, "stood for someone who was forgotten"
+        assert_select "button", text: "Link account", count: 0
+        assert_select "button", text: "Remove account"
       end
     end
 

@@ -31,7 +31,7 @@ class Tenant::UsersController < ApplicationController
   # GET /tenant/users/:id
   def show
     authorize @tenant_user
-    person = @tenant_user.ensure_person!
+    person, refusal = person_to_show
 
     collaborators = person ? FrameworkState::Collaborator.for_person(person.id).order(:framework_id, :role).to_a : []
     frameworks = person ? FrameworkState::Framework.all.to_a : []
@@ -42,6 +42,7 @@ class Tenant::UsersController < ApplicationController
       frameworks: frameworks,
       last_admin: last_admin?(@tenant_user),
       no_person: person ? nil : @tenant_user.no_person_state,
+      refusal:,
       user: current_user,
       current_tenant: ActsAsTenant.current_tenant,
       tenants: tenants_for_user
@@ -123,6 +124,14 @@ class Tenant::UsersController < ApplicationController
   end
 
   private
+
+  # The page still opens when the account's email can't link it, so an admin
+  # can link or remove it from here.
+  def person_to_show
+    [ @tenant_user.ensure_person!, nil ]
+  rescue AccountGrants::Aggregate::LinkRefused => e
+    [ nil, e ]
+  end
 
   # Read from the admins now, not the one_admin row, which a tenant gets
   # only once a check has run there and which can lag a role change.

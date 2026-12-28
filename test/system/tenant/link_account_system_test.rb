@@ -57,6 +57,23 @@ class LinkAccountSystemTest < ApplicationSystemTestCase
       assert @account.reload.member?
     end
 
+    should "let an admin open an account whose email names a leaver, and see why it has no person, at #{width} width" do
+      other = ActsAsTenant.with_tenant(@tenant) do
+        create(:person, tenant: @tenant, email: "left.us@example.com", status: "inactive")
+        FactoryBot.create(:tenant_user, tenant: @tenant, person: nil, user: FactoryBot.create(:user, email: "left.us@example.com"))
+      end
+      resize_page_to(*size) if size
+      sign_in_as(@admin_user)
+      visit tenant_user_path(other)
+
+      assert_current_path tenant_user_path(other)
+      assert_text "The person whose email this account signs in with has left, so it can't link to them."
+      assert_button "Promote to admin", disabled: true
+      assert_button "Link account"
+      assert_button "Remove account"
+      screenshot("link_account_leaver_address_#{width}")
+    end
+
     should "let an admin remove a refused account at #{width} width" do
       resize_page_to(*size) if size
       sign_in_as(@admin_user)

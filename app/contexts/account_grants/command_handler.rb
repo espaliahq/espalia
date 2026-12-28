@@ -291,9 +291,6 @@ class AccountGrants::CommandHandler
     login.present?
   end
 
-  # Another account's link to the person, or with +ties+ its tie, that only
-  # the column holds, as a release before this stream wrote them there alone.
-  # No unique index on person_id stands behind this read.
   # The accounts the stream ties to the person that are still here. Removal
   # and every other ending keep the tie in the stream, so only these refuse
   # an admin's link.
@@ -302,6 +299,9 @@ class AccountGrants::CommandHandler
     TenantUser.uncached { TenantUser.where(id: tied).pluck(:id) }
   end
 
+  # Another account's link to the person, or with +ties+ its tie, that only
+  # the column holds, as a release before this stream wrote them there alone.
+  # No unique index on person_id stands behind this read.
   def held_in_column(account, person_id, ties:)
     others = TenantUser.unscoped.where(tenant_id: account.tenant_id, forgotten_at: nil).where.not(id: account.id)
     TenantUser.uncached do
