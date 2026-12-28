@@ -263,6 +263,27 @@ class PrGuardsTest < ActiveSupport::TestCase
       end
     end
 
+    should "fail a duplicate bump moved out of a binary-looking file the PR re-added and main holds" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 4\nend\n# \0\n")
+      git("add", "-A")
+      git("commit", "-qm", "a projection")
+      git("checkout", "-q", "-b", "pr")
+      File.delete("#{@repo}/lib/thing.rb")
+      git("add", "-A")
+      git("commit", "-qm", "delete it")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 4\n  # \0\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "re-add it")
+      File.write("#{@repo}/lib/thing.rb", "# \0\n")
+      git("add", "-A")
+      moved = commit("move it out and bump", "app/contexts/x/projections/moved.rb" => 5)
+      commits = git("rev-list", "--no-merges", "main..pr").split
+
+      log, status = check(moved, moved, *commits)
+      assert_not status.success?, log
+    end
+
     should "fail a duplicate bump to a second CODE_VERSION in a file" do
       File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4\nend\nclass Other\n  CODE_VERSION = 7\nend\n")
       git("commit", "-qam", "a second class")

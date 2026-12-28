@@ -37,14 +37,14 @@ added=$(for commit in ${commits[@]+"${commits[@]}"}; do git diff --name-only --n
 fork=$(git merge-base "$base" "$head" || true)
 
 only_bumps() {
-  git diff --no-renames -U0 "$1^" "$1" -- "$2" | awk '
+  git diff --no-color --no-ext-diff --no-textconv --text --no-renames -U0 "$1^" "$1" -- "$2" | awk '
     function done_hunk() { if (out != put || other > 0) bad = 1; out = 0; put = 0; other = 0 }
     /^@@ / { done_hunk(); hunk = 1; next }
     !hunk { next }
     /^-[[:space:]]*CODE_VERSION = / { out++; next }
     /^\+[[:space:]]*CODE_VERSION = / { put++; next }
     /^[-+]/ { other++ }
-    END { done_hunk(); exit bad }'
+    END { done_hunk(); exit bad || !hunk }'
 }
 
 # A PR that changes a file already holding a CODE_VERSION may have moved that projection out of it,
