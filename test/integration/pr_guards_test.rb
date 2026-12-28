@@ -169,6 +169,43 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_includes log, "same as on the branch it merges into"
     end
 
+    should "pass a projection the PR created and renamed, now identical on the branch it merges into" do
+      body = (1..8).map { |n| "  def column_#{n} = true\n" }.join
+      added = commit("add a projection", { "app/contexts/x/projections/held.rb" => 1 }, body)
+      git("mv", "app/contexts/x/projections/held.rb", "app/contexts/x/projections/upcoming.rb")
+      git("commit", "-qm", "rename it")
+      renamed = git("rev-parse", "HEAD")
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("the same projection, landed first", { "app/contexts/x/projections/upcoming.rb" => 1 }, body)
+
+      log, status = check(main, renamed, renamed, added)
+      assert status.success?, log
+      assert_includes log, "upcoming.rb: same as on the branch it merges into"
+    end
+
+    should "fail a duplicate bump in a projection main renamed first, and the PR renamed the same way" do
+      body = (1..8).map { |n| "  def column_#{n} = true\n" }.join
+      start = commit("a projection", { "app/contexts/x/projections/old.rb" => 4 }, body)
+      git("mv", "app/contexts/x/projections/old.rb", "app/contexts/x/projections/new.rb")
+      File.write("#{@repo}/app/contexts/x/projections/new.rb", "class Thing\n  CODE_VERSION = 5\n#{body}end\n")
+      git("commit", "-qam", "rename and bump")
+      mine = git("rev-parse", "HEAD")
+      git("checkout", "-q", "-b", "other", start)
+      git("mv", "app/contexts/x/projections/old.rb", "app/contexts/x/projections/new.rb")
+      File.write("#{@repo}/app/contexts/x/projections/new.rb", "class Thing\n  CODE_VERSION = 5\n#{body}end\n")
+      git("commit", "-qam", "someone else's rename and bump")
+      main = git("rev-parse", "HEAD")
+      git("checkout", "-q", "main")
+      git("merge", "-q", "--no-edit", main)
+      merged = git("rev-parse", "HEAD")
+
+      [ mine, merged ].each do |head|
+        log, status = check(main, head, mine)
+        assert_not status.success?, log
+        assert_not_includes log, "new.rb: same as on the branch it merges into"
+      end
+    end
+
     should "fail a duplicate bump to a second CODE_VERSION in a file" do
       File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4\nend\nclass Other\n  CODE_VERSION = 7\nend\n")
       git("commit", "-qam", "a second class")

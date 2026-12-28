@@ -31,17 +31,26 @@ for commit in "$@"; do
   [ "$(git rev-list --parents -n 1 "$commit" | wc -w)" -eq 2 ] && commits+=("$commit")
 done
 
-# A PR that takes a CODE_VERSION line out of any file, by deleting it, renaming it away or
-# editing it out, may have moved that projection, so nothing it adds counts as new.
+added=$(for commit in ${commits[@]+"${commits[@]}"}; do git diff --name-only --no-renames --diff-filter=A "$commit^" "$commit"; done)
+fork=$(git merge-base "$base" "$head" || true)
+
+# A PR that takes a CODE_VERSION line out of a file, by deleting it, renaming it away or editing
+# it out, may have moved that projection, so nothing it adds counts as new. A file the PR itself
+# added moves nothing main holds, unless it is also on BASE or where the PR forked from it.
 moved=""
 for commit in ${commits[@]+"${commits[@]}"}; do
-  if git diff --no-renames -U0 "$commit^" "$commit" | awk '
-    /^diff --git / { if (gone > 0) found = 1; gone = 0; next }
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    if ! grep -qxF "$file" <<< "$added" || git cat-file -e "$base:$file" 2> /dev/null ||
+      { [ -n "$fork" ] && git cat-file -e "$fork:$file" 2> /dev/null; }; then
+      moved=yes
+    fi
+  done <<< "$(git diff --no-renames -U0 "$commit^" "$commit" | awk '
+    function done_file() { if (gone > 0) print path }
+    /^diff --git / { done_file(); path = substr($3, 3); gone = 0; next }
     /^-[[:space:]]*CODE_VERSION = / { gone++ }
     /^\+[[:space:]]*CODE_VERSION = / { gone-- }
-    END { if (gone > 0) found = 1; exit !found }'; then
-    moved=yes
-  fi
+    END { done_file() }')"
 done
 
 files=()
