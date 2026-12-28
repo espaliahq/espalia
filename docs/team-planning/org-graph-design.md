@@ -366,7 +366,10 @@ The step also takes a move dated into a structure that stood declared then and s
 today ([#988](https://github.com/espaliahq/espalia/issues/988)). Today's tree shows no structure
 beneath the parent, so the step reads the one the move holds across on its date. It offers each
 type the types that structure held on its declared days, and the parent only to someone who may
-change that structure. A move dated after the withdrawal stays a plain move.
+change that structure. A move the structure refuses for that date names it, shows why and asks
+for another date. A move dated after the withdrawal stays a plain move. The drawer still lists
+only the parents the unit fits beneath today
+([#1165](https://github.com/espaliahq/espalia/issues/1165)).
 
 Such a move changes back as one group, on its own date
 ([#982](https://github.com/espaliahq/espalia/issues/982)). The unit goes back beneath its old
