@@ -489,12 +489,13 @@ class OrgGraph::ChangeBackHandler
   # so the preview meets the write's own refusals; the trial is never stored.
   def ensure_creations_retire!(entries, apart_from:, named_day:)
     trial = @repository.load_structure
+    created = entries.select { it.event_type == "UnitCreated" }.map(&:unit_id)
     inverted(entries).each do |entry|
       options = { effective_on: (named_day || inverse_on(entry, apart_from:)).to_s, changed_back_id: entry.event_id }
       case entry.event_type
       when "UnitMoved" then trial.move_unit(entry.unit_id, entry.before["parent_id"], **options)
       when "UnitKindChanged" then trial.change_unit_kind(entry.unit_id, entry.before["level_id"], **options)
-      when *TRACED_DETAILS then trial_detail_back(trial, entry, options)
+      when *TRACED_DETAILS then created.include?(entry.unit_id) && trial_detail_back(trial, entry, options)
       when "UnitCreated"
         trial.retire_unit(entry.unit_id, effective_on: (named_day || creation_retired_on(entry, entries, apart_from:)).to_s,
                                          changed_back_id: entry.event_id)
@@ -505,7 +506,7 @@ class OrgGraph::ChangeBackHandler
   end
 
   # A rename or owner change undone on its own day withdraws it, so a trial retirement on the unit's first day
-  # reads the unit as the change back leaves it.
+  # reads the unit as the change back leaves it. Only units the request created retire, so only theirs are tried.
   def trial_detail_back(trial, entry, options)
     case entry.event_type
     when "UnitRenamed" then trial.rename_unit(entry.unit_id, entry.before["name"], **options)
@@ -591,7 +592,8 @@ class OrgGraph::ChangeBackHandler
       trial.change_unit_kind(entry.unit_id, entry.before["level_id"], **options)
     end
     failing = nil
-    inverted(entries).select { TRACED_DETAILS.include?(it.event_type) }.each do |entry|
+    created = alongside(entries, retirements).select { it.event_type == "UnitCreated" }.map(&:unit_id)
+    inverted(entries).select { TRACED_DETAILS.include?(it.event_type) && created.include?(it.unit_id) }.each do |entry|
       trial_detail_back(trial, entry, { effective_on: inverse_on(entry, apart_from:).to_s, changed_back_id: entry.event_id })
     end
     creations_last(alongside(entries, retirements).select { it.event_type == "UnitCreated" }).each do |creation|

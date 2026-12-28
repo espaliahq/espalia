@@ -394,6 +394,20 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       assert_equal @start + 6, unit(@basket).retired_on
     end
 
+    should "refuse with the reason a unit the request renamed has gone, when another request retired it" do
+      later_day_setup
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: @start)
+        structure.rename_unit(@hall, "Hallway", effective_on: @start + 2)
+        structure.retire_unit(@basket, effective_on: @today)
+      end
+      as_tenant { OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "other").retire_unit(@hall, effective_on: @start + 5) }
+      refusal = as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
+
+      assert_not_equal "Unit is retired", refusal
+      assert_includes refusal, "Hallway"
+    end
+
     should "leave no day for a sub-unit the request created and retired beneath it on a later day" do
       later_day_setup
       request do |structure|
