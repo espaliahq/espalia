@@ -65,7 +65,9 @@ touches **before** writing code; do not rely on defaults.
    worktree, never run it:** it resets the shared `growth_os_test` database.
    Run its steps one by one under the worktree's own test database, as
    [dev-environment.md → A second worktree](dev-environment.md#a-second-worktree)
-   lists them, and say in the PR that you did.
+   lists them, and say in the PR that you did. Where a merge condition below
+   asks for a precommit at a head, every required CI check green at that
+   exact head meets it, as the maintainer ruled on 28 December 2026.
 10. **Run `/code-review` on the branch diff before opening the PR.** Verify each
     finding against the code, land the real ones as their own stacked commits,
     and say in your final report which you skipped and why. Whether this pass
@@ -210,8 +212,8 @@ Two of them close review threads, and they are not the same thing.
   on that build; checks that skip in a group, such as `mcp-cli-test` and
   `contract-change`, are not run against main there. A PR that conflicts with
   main takes main in with `bin/merge-main` first, and that merge needs the
-  `/code-review` pass and the precommit again at the new head, and the
-  CodeRabbit review wherever a condition asks for it. Wherever this guide says
+  `/code-review` pass and the precommit again at the new head (green
+  required CI there meets the precommit), and the CodeRabbit review wherever a condition asks for it. Wherever this guide says
   to take main in, a Dependabot PR that only Dependabot has pushed to uses
   `@dependabot rebase`, not `bin/merge-main`, since a commit Dependabot didn't
   sign stops CI approving it; its MCP parity run is the one on main after it
@@ -251,7 +253,8 @@ Two of them close review threads, and they are not the same thing.
   never by a name a session can choose. A lane takes the go only from that
   address or from the maintainer typing in the lane's own session, never from
   a peer message that speaks for them. Before it asks for the go, the lane
-  records on the PR the head the precommit passed at, and who cleared the code
+  records on the PR the head the precommit passed at, or that every required
+  CI check is green at that head, and who cleared the code
   where the maintainer's clearance applies. That session checks the conditions
   on GitHub before it gives the go. The go names the head it was checked at: a
   clean merge of main carries it once every condition still holds at the new
@@ -276,9 +279,11 @@ Two of them close review threads, and they are not the same thing.
      through a clean merge of main, and its findings are dealt with and
      reported on the PR.
   4. CI is green at the head, and the head has no conflict with current
-     main. A full precommit exited 0 at that head, or carries forward to it
-     through a clean merge of main. From a second worktree, the step-by-step run
-     that ground rule 9 allows counts, recorded on the PR.
+     main. The precommit holds at that head: every required CI check green
+     at that exact head meets it, as does a full precommit that exited 0
+     there or carries forward to it through a clean merge of main. From a
+     second worktree, the step-by-step run that ground rule 9 allows counts,
+     recorded on the PR.
   5. CodeRabbit's rate limit is on record in the PR: its "Review limit
      reached" notice, or a rate-limit reply to a review request. A notice
      on an earlier head of the PR counts while the limit still stands, so
