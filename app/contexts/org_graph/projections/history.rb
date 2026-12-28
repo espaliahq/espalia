@@ -122,12 +122,12 @@ class OrgGraph::Projections::History
   # @param events [Array<RubyEventStore::Event>] a person's status events, oldest first
   # @return [Array<RubyEventStore::Event>] the events without the returns and leavings that don't stand
   def self.standing(events)
-    returns, withdrew, corrections = standing_returns(events.select { STATUS_CHANGES.include?(it.class) })
+    returns, withdrew, moved = standing_returns(events.select { STATUS_CHANGES.include?(it.class) })
     dropped = events.select { it.is_a?(OrgGraph::Events::PersonReturned) && returns.exclude?(it) }
     dropped += withdrew.flat_map { |gone, leavings| gone.none? { returns.include?(it) } ? leavings : [] }
     kept = events - dropped
-    corrections.each do |returned, leaving|
-      next unless leaving && returns.include?(returned)
+    moved.each do |returned, leaving|
+      next unless returns.include?(returned)
 
       kept.delete(leaving)
       kept.insert(kept.index(returned), leaving)
@@ -140,7 +140,8 @@ class OrgGraph::Projections::History
   end
 
   def self.standing_returns(changes)
-    returns, withdrawn, withdrew, corrections, left_on = [], [], [], {}, nil
+    returns, withdrawn, withdrew, corrections, moved, left_on = [], [], [], {}, {}, nil
+    followed_by = ->(returned) { moved[returned] || changes[0...changes.index(returned)].grep(OrgGraph::Events::PersonLeft).last }
     changes.each_with_index do |event, at|
       case event
       when OrgGraph::Events::PersonReturned
@@ -152,8 +153,8 @@ class OrgGraph::Projections::History
         kept = returns.count { status_date(it) <= on }
         if kept < returns.size
           from = changes.index(returns[kept])
-          leavings = changes[from..at].grep(OrgGraph::Events::PersonLeft)
-          followed = changes[0...from].grep(OrgGraph::Events::PersonLeft).last
+          leavings = changes[from..at].grep(OrgGraph::Events::PersonLeft) - moved.values
+          followed = followed_by.(returns[kept])
           leavings.pop if followed && on < status_date(followed)
           withdrew << [ returns.drop(kept), leavings ]
           withdrawn.concat(returns.drop(kept).reverse)
@@ -161,16 +162,20 @@ class OrgGraph::Projections::History
         elsif withdrawn.last && status_date(withdrawn.last) > on
           withdrew.last[1] << event if withdrew.any? && on == left_on && withdrew.last[1].last&.then { status_date(it) == on }
         else
-          returns << withdrawn.pop while withdrawn.last && status_date(withdrawn.last) <= on
+          while withdrawn.last && status_date(withdrawn.last) <= on
+            returned = withdrawn.pop
+            moved[returned] = corrections.delete(returned) if corrections[returned]
+            returns << returned
+          end
         end
         if withdrawn.last
-          followed = changes[0...changes.index(withdrawn.last)].grep(OrgGraph::Events::PersonLeft).last
+          followed = followed_by.(withdrawn.last)
           corrections[withdrawn.last] = (event if followed && on < status_date(followed))
         end
         left_on = on
       end
     end
-    [ returns, withdrew, corrections ]
+    [ returns, withdrew, moved ]
   end
   private_class_method :standing_returns
 

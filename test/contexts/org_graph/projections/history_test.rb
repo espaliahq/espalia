@@ -556,6 +556,24 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_folds_as_projected(@ada)
     end
 
+    should "keep a correction a restored return took through its withdrawal and return again" do
+      later
+      as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-03-31") }
+      later
+      as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-10-15") }
+      later
+      as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-08-31") }
+
+      assert_equal [ [ "2025-06-01", "2026-04-01", "employed" ], [ "2026-04-01", nil, "left" ] ], statuses(@ada)
+      later
+      as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-10-15") }
+
+      assert_equal [ [ "2025-06-01", "2026-04-01", "employed" ], [ "2026-04-01", "2026-09-01", "left" ],
+                     [ "2026-09-01", "2026-10-16", "employed" ], [ "2026-10-16", nil, "left" ] ], statuses(@ada)
+      assert_equal [ [ Date.new(2026, 3, 31), Date.new(2026, 9, 1) ] ], as_tenant { OrgGraph::Repository.new.load_person(@ada.id) }.times_away
+      assert_folds_as_projected(@ada)
+    end
+
     should "keep the absence from the leaving the return followed once a new return ends it" do
       later
       as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-10-01") }
