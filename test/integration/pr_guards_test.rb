@@ -131,6 +131,18 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_not status.success?, log
     end
 
+    should "fail a duplicate bump in a projection moved in from one whose CODE_VERSION the PR removed first" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\nend\n")
+      git("commit", "-qam", "drop the version")
+      dropped = git("rev-parse", "HEAD")
+      git("rm", "-q", PROJECTION)
+      moved = commit("move it and bump", "app/contexts/x/projections/moved.rb" => 5)
+
+      log, status = check(moved, moved, moved, dropped)
+      assert_not status.success?, log
+      assert_not_includes log, "moved.rb: same as on the branch it merges into"
+    end
+
     should "fail a duplicate bump to a second CODE_VERSION in a file" do
       File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4\nend\nclass Other\n  CODE_VERSION = 7\nend\n")
       git("commit", "-qam", "a second class")

@@ -36,7 +36,7 @@ done
 moved=""
 for commit in ${commits[@]+"${commits[@]}"}; do
   while IFS= read -r gone; do
-    if [ -n "$gone" ] && git show "$commit^:$gone" | grep -q '^[[:space:]]*CODE_VERSION = '; then moved=yes; fi
+    if [ -n "$gone" ] && [ -n "$(values_in "$commit^" "$gone")" ]; then moved=yes; fi
   done <<< "$(git diff --name-only --no-renames --diff-filter=D "$commit^" "$commit")"
 done
 
@@ -61,6 +61,15 @@ for commit in ${commits[@]+"${commits[@]}"}; do
     fi
   done <<< "$changed"
 done
+
+# A CODE_VERSION the PR removed, or a file it deleted after removing one, may also have moved.
+for entry in ${moves[@]+"${moves[@]}"}; do
+  case "$entry" in *">-") moved=yes ;; esac
+done
+if [ -n "$moved" ]; then
+  for file in ${created[@]+"${created[@]}"}; do moves+=("$file ?>?"); done
+  created=()
+fi
 
 [ "${#files[@]}" -gt 0 ] || exit 0
 
