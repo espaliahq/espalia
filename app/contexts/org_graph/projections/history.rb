@@ -122,10 +122,16 @@ class OrgGraph::Projections::History
   # @param events [Array<RubyEventStore::Event>] a person's status events, oldest first
   # @return [Array<RubyEventStore::Event>] the events without the returns and leavings that don't stand
   def self.standing(events)
-    returns, withdrew = standing_returns(events.select { STATUS_CHANGES.include?(it.class) })
+    returns, withdrew, corrections = standing_returns(events.select { STATUS_CHANGES.include?(it.class) })
     dropped = events.select { it.is_a?(OrgGraph::Events::PersonReturned) && returns.exclude?(it) }
     dropped += withdrew.flat_map { |gone, leavings| gone.none? { returns.include?(it) } ? leavings : [] }
     kept = events - dropped
+    corrections.each do |returned, leaving|
+      next unless leaving && returns.include?(returned)
+
+      kept.delete(leaving)
+      kept.insert(kept.index(returned), leaving)
+    end
     since_return = kept.select { STATUS_CHANGES.include?(it.class) }.drop_while { !it.is_a?(OrgGraph::Events::PersonReturned) }
     later_leavings = since_return.each_cons(2).filter_map do |earlier, later|
       earlier if earlier.is_a?(OrgGraph::Events::PersonLeft) && later.is_a?(OrgGraph::Events::PersonLeft)
@@ -134,7 +140,7 @@ class OrgGraph::Projections::History
   end
 
   def self.standing_returns(changes)
-    returns, withdrawn, withdrew, left_on = [], [], [], nil
+    returns, withdrawn, withdrew, corrections, left_on = [], [], [], {}, nil
     changes.each_with_index do |event, at|
       case event
       when OrgGraph::Events::PersonReturned
@@ -157,10 +163,14 @@ class OrgGraph::Projections::History
         else
           returns << withdrawn.pop while withdrawn.last && status_date(withdrawn.last) <= on
         end
+        if withdrawn.last
+          followed = changes[0...changes.index(withdrawn.last)].grep(OrgGraph::Events::PersonLeft).last
+          corrections[withdrawn.last] = (event if followed && on < status_date(followed))
+        end
         left_on = on
       end
     end
-    [ returns, withdrew ]
+    [ returns, withdrew, corrections ]
   end
   private_class_method :standing_returns
 
