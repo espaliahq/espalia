@@ -89,6 +89,8 @@ module RuboCop
         # Calls that hand on a hash's pairs as a collection of pairs.
         PAIR_KEEPS = %i[select filter reject find_all sort sort_by to_a take drop take_while drop_while reverse uniq
                         compact lazy].freeze
+        # The element calls that hand on a hash's pairs as a sorted or cut list.
+        SORTS_PAIRS = %i[sort_by find_all take_while drop_while].freeze
         # Calls that hand on one element, or as many as a count asks for.
         COUNTED = %i[first last sample min_by max_by].freeze
         # Calls whose block's first parameter is an element of the collection.
@@ -1129,12 +1131,21 @@ module RuboCop
           end
         end
 
-        # The hash whose pairs a chain of calls such as `sort_by` or `select`
-        # hands on, so a block over the chain still takes a key and a value.
+        # The hash whose pairs a chain through `sort_by` or another of
+        # SORTS_PAIRS hands on, so a block over the chain still takes a key and
+        # a value. Other chains keep the receiver, so they are judged as before
+        # those calls handed on what a collection holds.
         def pair_source(node)
-          node = node.receiver while node&.call_type? && keeps_pairs?(node) && node.receiver
-          node = pair_source(node.send_node.receiver) if node && BLOCKS.include?(node.type) && keeps_pairs?(node.send_node)
-          node
+          start = node
+          sorted = false
+          loop do
+            call = node&.call_type? ? node : (node.send_node if node && BLOCKS.include?(node.type))
+            break unless call&.receiver && keeps_pairs?(call)
+
+            sorted ||= SORTS_PAIRS.include?(call.method_name)
+            node = call.receiver
+          end
+          sorted ? node : start
         end
 
         # `first(3)` hands on pairs, where `first` and `sample(random: rng)`

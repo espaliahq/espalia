@@ -1405,14 +1405,23 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       assert_empty offenses_for(%(def run(e)\n  errors = [ e ]\n  Rails.logger.warn(errors.sort_by(&:class).first.class.name)\nend\n))
     end
 
-    should "read a key and a value off the pairs a sort or select hands on" do
+    should "judge a key off a select or first(n) chain as before, as its keys may come from a hash merged in" do
+      source = %(def run(e)\n  other = { e.message => e }\n  failures = {}\n  failures.update(other)\n  CHAIN.each { |msg, err| Rails.logger.info("m=\#{msg}") }\nend\n)
+      %w[failures.select(&:first) failures.to_a failures.first(3)].each do |chain|
+        assert_equal 1, offenses_for(source.sub("CHAIN", chain)).size, chain
+      end
+    end
+
+    should "read a key and a value off the pairs sort_by or find_all hands on" do
       source = %(def run(rows, e)\n  failures = {}\n  rows.each { |row| failures[row.id] = e }\n  CHAIN.each { |id, err| LOG }\nend\n)
-      [ "failures.sort_by { |id, _| id }", "failures.select { |id, _| id }", "failures.to_a", "failures.sort.first(3)" ].each do |chain|
+      [ "failures.sort_by { |id, _| id }", "failures.find_all { |id, _| id }", "failures.select { |id, _| id }.sort_by(&:first)",
+        "failures.sort_by(&:first).first(3)" ].each do |chain|
         with_chain = source.sub("CHAIN", chain)
         assert_empty offenses_for(with_chain.sub("LOG", %(Rails.logger.info("id=\#{id}")))), chain
         assert_equal 1, offenses_for(with_chain.sub("LOG", %(Rails.logger.info(err.message)))).size, chain
       end
-      [ "failures.max_by(&:last)", "failures.find(&:last)", "failures.sample(random: rng)", "failures.find(-> { [] }) { |_, v| v }" ].each do |chain|
+      [ "failures.sort_by(&:first).max_by(&:last)", "failures.sort_by(&:first).find(&:last)",
+        "failures.sort_by(&:first).sample(random: rng)", "failures.sort_by(&:first).find(-> { [] }) { |_, v| v }" ].each do |chain|
         assert_equal 1, offenses_for(source.sub("CHAIN", chain).sub("LOG", %(Rails.logger.info("id=\#{id}")))).size, chain
       end
     end
