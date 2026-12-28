@@ -3,9 +3,8 @@
 # Counts the people of one tenant whose stream holds a retirement that capped
 # an earlier period of a unit, that cap's change back while a return stood, a
 # leaving that withdrew the return, then a correction of that leaving, where
-# the unit's membership end is not the leaving the stream holds. Before #1170
-# such a correction left the unit's end where it was. Reads only, and prints
-# only the count.
+# the unit's membership end is not the leaving the stream holds. A one-time
+# check: it reads only, and prints only the count.
 #
 #   bin/rails runner script/org_graph/changed_back_lift_count.rb TENANT_ID
 module ChangedBackLiftCount
