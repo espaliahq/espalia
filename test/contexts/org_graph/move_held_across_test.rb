@@ -279,6 +279,19 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     end
   end
 
+  should "read the declared days' rules from the structure as it stood, though it stands withdrawn today (#988)" do
+    as_tenant do
+      loaded = structure
+      declared = loaded.declared_rules_held_across(@ledger, @payments, @today + 2)
+      assert_equal %w[Group Stream], declared.rules.kinds.map(&:name)
+      assert_equal [ @group, @stream ], declared.changeable_kind_ids
+      assert_equal [ @group ], declared.fitting_kind_ids
+      assert_equal [ @stream ], loaded.declared_rules_held_across(@ledger, @hub, @today + 2).fitting_kind_ids
+      assert_nil loaded.declared_rules_held_across(@ledger, @payments, @today + 4)
+      assert_nil loaded.declared_rules_held_across(@ledger, @core, @today + 2)
+    end
+  end
+
   should "name a parent that isn't there, given a withdrawn conversion" do
     error = assert_raises(OrgGraph::StructureAggregate::UnitUnavailable) do
       as_tenant { @admin.move_unit(@ledger, SecureRandom.uuid_v7, effective_on: @today + 2, conversion: {}, withdrawn_conversion: {}) }

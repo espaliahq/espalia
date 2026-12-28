@@ -447,6 +447,173 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     assert_not_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
   end
 
+  # Checkout's structure of Groups, declared ten days ago and withdrawn five days ago.
+  def withdrawn_since
+    group = SecureRandom.uuid_v7
+    levels = [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ]
+    ActsAsTenant.with_tenant(@tenant) do
+      handler = OrgGraph::StructureCommandHandler.new(actor: pundit_context)
+      handler.declare_structure(@org[:checkout], levels:, conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
+      handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 5)
+    end
+    group
+  end
+
+  should "move a unit into a structure on the days it stood declared, though it stands withdrawn today (#988)" do
+    group = withdrawn_since
+    on = (Date.current - 8).iso8601
+
+    patch tenant_org_unit_path(@org[:platform]), params: { effective_on: on, org_unit: { parent_id: @org[:checkout] } }
+    assert_redirected_to new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on:)
+    follow_redirect!
+
+    assert_includes drawer.text, "Moving Platform under Checkout from #{on} takes it out of the organisation's structure " \
+                                 "into Checkout's structure, which stood declared then and stands withdrawn today, so it changes type."
+    assert_equal %w[Group], options("conversion[#{@org[:team]}]")
+    assert_equal %w[Squad], options("withdrawn_conversion[#{@org[:team]}]")
+
+    post tenant_org_unit_structure_move_path(@org[:platform]),
+         params: { parent_id: @org[:checkout], effective_on: on, conversion: { @org[:team] => group },
+                   withdrawn_conversion: { @org[:team] => @org[:squad] } }
+
+    assert_redirected_to edit_tenant_org_unit_path(@org[:platform], on:)
+    assert_equal "Moved Platform into Checkout's structure from #{on}.", flash[:notice]
+    assert_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+    assert_equal "Squad", type_of(:platform)
+    stood = ActsAsTenant.with_tenant(@tenant) { OrgGraph::AsOf.new(context: pundit_context, date: Date.current - 7).call }
+    assert_equal group, stood.units.find { it.id == @org[:platform] }.level_id
+  end
+
+  should "say a move dated on a withdrawn day joins the structure only on its declared days (#988)" do
+    group = SecureRandom.uuid_v7
+    levels = [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ]
+    ActsAsTenant.with_tenant(@tenant) do
+      handler = OrgGraph::StructureCommandHandler.new(actor: pundit_context)
+      handler.declare_structure(@org[:checkout], levels:, conversion: { @org[:squad] => group }, effective_on: Date.current - 20)
+      handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 15)
+      handler.declare_structure(@org[:checkout], levels:, conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
+      handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 5)
+    end
+    on = (Date.current - 12).iso8601
+
+    get new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on:)
+
+    assert_includes drawer.text, "Moving Platform under Checkout from #{on} takes it out of the organisation's structure " \
+                                 "into Checkout's structure on the days that structure stood declared. It stood withdrawn on " \
+                                 "#{on} and stands withdrawn today, so it changes type on those days."
+    assert_not_includes drawer.text, "stood declared then"
+
+    post tenant_org_unit_structure_move_path(@org[:platform]),
+         params: { parent_id: @org[:checkout], effective_on: on, conversion: { @org[:team] => group },
+                   withdrawn_conversion: { @org[:team] => @org[:squad] } }
+
+    assert_equal "Moved Platform under Checkout from #{on}, into Checkout's structure on the days it stood declared.", flash[:notice]
+    assert_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+  end
+
+  should "ask for the withdrawn days' types of a move dated into a structure since withdrawn, naming it (#988)" do
+    group = withdrawn_since
+    on = (Date.current - 8).iso8601
+
+    post tenant_org_unit_structure_move_path(@org[:platform]),
+         params: { parent_id: @org[:checkout], effective_on: on, conversion: { @org[:team] => group } }
+
+    assert_equal "Checkout's structure stood withdrawn on some of the days from #{on}. Say what each type becomes on those days.",
+                 flash[:drawer_alert]
+    assert_not_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+  end
+
+  should "name the structure a refused move dated into a since-withdrawn one joins, and ask only for another date (#988)" do
+    withdrawn_since
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::StructureCommandHandler.new(actor: pundit_context).add_level(SecureRandom.uuid_v7, "Cell", effective_on: Date.current - 3)
+    end
+    on = (Date.current - 8).iso8601
+
+    get new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on:)
+
+    assert_includes drawer.text, "into Checkout's structure, which stood declared then and stands withdrawn today"
+    assert_equal "The rules above Checkout's structure changed on #{Date.current - 3}, so date the move then or later.",
+                 drawer.at_css("#org-unit-step-refused").text
+    assert_empty drawer.css("select[name^='conversion'], select[name^='withdrawn_conversion']")
+    form = drawer.at_css("form[action='#{tenant_org_unit_path(@org[:platform])}']")
+    assert_equal [ "patch", @org[:checkout], on ],
+                 %w[_method org_unit[parent_id] effective_on].map { form.at_css("input[name='#{it}']")["value"] }
+
+    later = (Date.current - 3).iso8601
+    patch tenant_org_unit_path(@org[:platform]), params: { effective_on: later, org_unit: { parent_id: @org[:checkout] } }
+    assert_redirected_to edit_tenant_org_unit_path(@org[:platform], on: later)
+    assert_equal "Team can't sit under Team", flash[:drawer_alert]
+  end
+
+  should "come back from a write refused for the declared days to the step that names the structure it joins (#988)" do
+    group, band = Array.new(2) { SecureRandom.uuid_v7 }
+    ActsAsTenant.with_tenant(@tenant) do
+      handler = OrgGraph::StructureCommandHandler.new(actor: pundit_context)
+      handler.declare_structure(@org[:checkout], levels: [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ],
+                                                 conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
+      handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 7)
+      handler.declare_structure(@org[:checkout], levels: [ { level_id: band, name: "Band", parent_level_ids: [ band ], top: true } ],
+                                                 conversion: { @org[:squad] => band }, effective_on: Date.current - 6)
+      handler.withdraw_structure(@org[:checkout], conversion: { band => @org[:squad] }, effective_on: Date.current - 5)
+    end
+    on = (Date.current - 8).iso8601
+
+    post tenant_org_unit_structure_move_path(@org[:platform]),
+         params: { parent_id: @org[:checkout], effective_on: on, conversion: { @org[:team] => group },
+                   withdrawn_conversion: { @org[:team] => @org[:squad] } }
+    assert_redirected_to new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on:,
+                                                                  conversion: { @org[:team] => group },
+                                                                  withdrawn_conversion: { @org[:team] => @org[:squad] })
+    follow_redirect!
+
+    refusal = "Checkout's structure had other rules from #{Date.current - 6}, so date the move then or later"
+    assert_equal refusal, drawer.at_css("#org-unit-alert").text.strip
+    assert_includes drawer.text, "into Checkout's structure, which stood declared then and stands withdrawn today"
+    assert_equal "#{refusal}.", drawer.at_css("#org-unit-step-refused").text
+    assert_empty drawer.css("select[name^='conversion']")
+    assert_not_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+  end
+
+  should "leave a dated move across a structure whose unit above has gone to the plain move (#988)" do
+    withdrawn_since
+    checkout, gone = @org[:checkout], SecureRandom.uuid_v7
+    repository = ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new }
+    loaded = ActsAsTenant.with_tenant(@tenant) { repository.load_structure }
+    loaded.define_singleton_method(:structures_held_across) { |*| [ checkout, gone ] }
+    repository.define_singleton_method(:load_structure) { loaded }
+    on = (Date.current - 8).iso8601
+
+    OrgGraph::Repository.stub(:new, repository) do
+      patch tenant_org_unit_path(@org[:platform]), params: { effective_on: on, org_unit: { parent_id: checkout } }
+    end
+
+    assert_redirected_to edit_tenant_org_unit_path(@org[:platform], on:)
+    assert flash[:drawer_alert].present?
+  end
+
+  should "make a plain move of a step whose date is changed to one after the withdrawal (#988)" do
+    group = withdrawn_since
+    later = (Date.current - 3).iso8601
+
+    post tenant_org_unit_structure_move_path(@org[:platform]),
+         params: { parent_id: @org[:checkout], effective_on: later, conversion: { @org[:team] => group },
+                   withdrawn_conversion: { @org[:team] => @org[:squad] } }
+
+    assert_redirected_to edit_tenant_org_unit_path(@org[:platform], on: later)
+    assert_equal "Team can't sit under Team", flash[:drawer_alert]
+    assert_not_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+  end
+
+  should "leave a move dated after the withdrawal to the plain move, and its checks (#988)" do
+    withdrawn_since
+
+    patch tenant_org_unit_path(@org[:platform]), params: { effective_on: (Date.current - 3).iso8601, org_unit: { parent_id: @org[:checkout] } }
+
+    assert_redirected_to edit_tenant_org_unit_path(@org[:platform], on: (Date.current - 3).iso8601)
+    assert_equal "Team can't sit under Team", flash[:drawer_alert]
+  end
+
   def pundit_context
     ActsAsTenant.with_tenant(@tenant) do
       admin = TenantUser.find_by!(user: @admin_user)
@@ -573,6 +740,53 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
       assert_select "##{Views::Tenant::OrgGraph::ActivitySidebar::ID}", text: /Withdrew its structure/
       tree = Nokogiri::HTML5(response.body).css("nav[aria-labelledby='org-graph-tree-label'] a[href*='unit=']")
       assert_equal %w[Engineering Checkout Payments Platform], tree.map { it.at_css("span span").text }
+    end
+  end
+
+  context "as Platform's owner, with no right to Checkout's structure" do
+    setup do
+      @owner_user = owner_user = create(:user)
+      withdrawn_since
+      ActsAsTenant.with_tenant(@tenant) do
+        create(:tenant_user, tenant: @tenant, user: owner_user, person: @org[:ada], role: :member)
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                         .add_unit_owner(@org[:platform], @org[:ada].id, effective_on: "2026-01-01")
+      end
+      sign_out @admin_user
+      sign_in owner_user
+    end
+
+    should "get the plain move's refusal for a move dated into a structure since withdrawn, and learn nothing of it (#988)" do
+      on = (Date.current - 8).iso8601
+
+      patch tenant_org_unit_path(@org[:platform]), params: { effective_on: on, org_unit: { parent_id: @org[:checkout] } }
+      assert_redirected_to edit_tenant_org_unit_path(@org[:platform], on:)
+      alert = flash[:drawer_alert]
+      follow_redirect!
+
+      [ alert.to_s, drawer.text ].each do |said|
+        assert_no_match(/withdrawn|Checkout's structure|Group/, said)
+      end
+      assert_not_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+    end
+
+    should "learn nothing of it by opening the move step directly (#988)" do
+      get new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on: (Date.current - 8).iso8601)
+
+      assert_response :success
+      assert_equal "Platform can't move into another structure from here. Choose a parent in its drawer.",
+                   drawer.at_css("#org-unit-step-blocked").text
+      assert_no_match(/withdrawn|Checkout's structure|Group/, response.body)
+    end
+
+    should "get the same from the move step's own write (#988)" do
+      on = (Date.current - 8).iso8601
+
+      post tenant_org_unit_structure_move_path(@org[:platform]), params: { parent_id: @org[:checkout], effective_on: on }
+
+      assert_redirected_to edit_tenant_org_unit_path(@org[:platform], on:)
+      assert_no_match(/withdrawn|Checkout's structure|Group/, flash[:drawer_alert].to_s)
+      assert_not_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
     end
   end
 

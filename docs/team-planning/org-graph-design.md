@@ -362,6 +362,15 @@ For the moved unit's own type it offers only those that fit beneath the parent o
 withdrawn day. A date changed on the step to one across a withdrawal returns to the step to ask.
 Someone who can't change the structure above is asked for a later date instead.
 
+The step also takes a move dated into a structure that stood declared then and stands withdrawn
+today ([#988](https://github.com/espaliahq/espalia/issues/988)). Today's tree shows no structure
+beneath the parent, so the step reads the one the move holds across on its date. It offers each
+type the types that structure held on its declared days, and the parent only to someone who may
+change that structure. A move the structure refuses for that date names it, shows why and asks
+for another date. A move dated after the withdrawal stays a plain move. The drawer still lists
+only the parents the unit fits beneath today
+([#1165](https://github.com/espaliahq/espalia/issues/1165)).
+
 Such a move changes back as one group, on its own date
 ([#982](https://github.com/espaliahq/espalia/issues/982)). The unit goes back beneath its old
 parent, and each type change the move wrote is undone on its own day, to the type the unit
@@ -847,8 +856,13 @@ effect before the latest standing return; one dated the day before it takes effe
 withdraws it, so after a same-day undo an admin can still end their access that day. Nor can it
 go before the leaving that return followed, which a sync's return dated on its own leaving day
 would otherwise allow. Once a
-return is withdrawn, the floor is the leaving it had followed: the memberships that leaving ended
-can't move with a correction before it. A sync's leaving dated
+return is withdrawn, the memberships the leaving before it ended are that leaving's again, so a
+correction moves them. That leaving stays the floor only while one of them has changed since the
+return, as that one can't move. A later leaving dated on or after the withdrawn return brings it
+back, its memberships end on the leaving before it again, and History shows the return as learned
+when that leaving was. While it stays withdrawn, and after any later return, History dates that
+absence from the leaving before it, or from the withdrawing leaving if that one is earlier still,
+as the memberships do. A sync's leaving dated
 before the latest standing return is recorded on the sync's day, and a sync's correction to a date before
 it is ignored; only a marking may be dated the day before it. A hire who left before starting can't be returned; they are recorded again as a hire.
 Once an HRIS adopts their row and holds the fact, its sync overrules the marked status. It

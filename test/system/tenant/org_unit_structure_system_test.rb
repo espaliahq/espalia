@@ -98,6 +98,34 @@ class Tenant::OrgUnitStructureSystemTest < ApplicationSystemTestCase
         assert_equal "Group", type_of(:platform)
       end
 
+      should "move a unit into a structure on the days it stood declared, though it stands withdrawn today (#988)" do
+        group = SecureRandom.uuid_v7
+        ledger = SecureRandom.uuid_v7
+        on = (Date.current - 8).iso8601
+        ActsAsTenant.with_tenant(@tenant) do
+          tenant_user = TenantUser.find_by!(user: @admin_user)
+          structure = OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin_user, tenant_user:, person: nil))
+          structure.create_unit(ledger, "Ledger", level_id: @org[:squad], parent_id: @org[:platform], effective_on: "2026-01-01")
+          structure.declare_structure(@org[:checkout], levels: [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ],
+                                                       conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
+          structure.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 5)
+        end
+        visit edit_tenant_org_unit_path(ledger, on:)
+        assert_selector "#org-graph-drawer-title", text: "Ledger"
+
+        select "Checkout", from: "org-unit-parent"
+        page.execute_script("document.getElementById('org-unit-parent').form.requestSubmit()")
+        assert_text "which stood declared then and stands withdrawn today"
+        select "Group", from: "org-unit-convert-#{@org[:squad]}"
+        within("#org-unit-withdrawn-conversion") { select "Squad", from: "org-unit-withdrawn-convert-#{@org[:squad]}" }
+        assert_no_sideways_overflow
+        screenshot("move_into_since_withdrawn_step_#{viewport}")
+
+        click_button_with_js_fallback "Move Ledger", expect_text: "Moved Ledger into Checkout's structure from #{on}."
+        assert_equal @org[:checkout], overview.unit(ledger).parent_id
+        assert_equal "Squad", overview.then { it.level_of(it.unit(ledger)).name }
+      end
+
       should "move a unit back out of a structure, each type preselected as it was before (#521)" do
         group = SecureRandom.uuid_v7
         ActsAsTenant.with_tenant(@tenant) do
