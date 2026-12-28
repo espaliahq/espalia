@@ -320,6 +320,10 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       "moved" => ->(structure, _) { structure.move_unit(@basket, @hall, effective_on: @start + 3) },
       "retyped" => ->(structure, _) { structure.change_unit_kind(@basket, @crew, effective_on: @start + 3) },
       "gave an owner to" => ->(structure, _) { structure.add_unit_owner(@basket, @ada.id, effective_on: @start + 3) },
+      "gave an owner to and took them from" => lambda { |structure, _|
+        structure.add_unit_owner(@basket, @ada.id, effective_on: @start + 3)
+        structure.remove_unit_owner(@basket, @ada.id, effective_on: @start + 5)
+      },
       "gave a member to" => ->(_, people) { people.set_membership(@ada.id, @basket, provider: "espalia", effective_on: (@start + 3).to_s) }
     }.each do |change, write|
       should "leave no day the unit was live or retired when the request #{change} it on a later day" do
