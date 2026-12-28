@@ -35,7 +35,7 @@ added=$(for commit in ${commits[@]+"${commits[@]}"}; do git diff --name-only --n
 fork=$(git merge-base "$base" "$head" || true)
 
 # A PR that takes a CODE_VERSION line out of a file, by deleting it, renaming it away or editing
-# it out, may have moved that projection, so nothing it adds counts as new. A file the PR itself
+# it out (any hunk that takes one out, unless it only swaps CODE_VERSION lines one for one), may have moved that projection, so nothing it adds counts as new. A file the PR itself
 # added moves nothing main holds, unless it is also on BASE or where the PR forked from it.
 moved=""
 for commit in ${commits[@]+"${commits[@]}"}; do
@@ -46,11 +46,17 @@ for commit in ${commits[@]+"${commits[@]}"}; do
       moved=yes
     fi
   done <<< "$(git diff --no-renames -U0 "$commit^" "$commit" | awk '
-    function done_file() { if (gone > 0) print path }
-    /^diff --git / { done_file(); path = substr($3, 3); gone = 0; next }
-    /^-[[:space:]]*CODE_VERSION = / { gone++ }
-    /^\+[[:space:]]*CODE_VERSION = / { gone-- }
-    END { done_file() }')"
+    function done_hunk() {
+      if (out > 0 && (out != put || other > 0) && !(path in seen)) { seen[path] = 1; print path }
+      out = 0; put = 0; other = 0
+    }
+    /^diff --git / { done_hunk(); hunk = 0; path = substr($3, 3); next }
+    /^@@ / { done_hunk(); hunk = 1; next }
+    !hunk { next }
+    /^-[[:space:]]*CODE_VERSION = / { out++; next }
+    /^\+[[:space:]]*CODE_VERSION = / { put++; next }
+    /^[-+]/ { other++ }
+    END { done_hunk() }')"
 done
 
 files=()

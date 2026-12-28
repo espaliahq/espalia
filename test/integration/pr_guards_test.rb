@@ -206,6 +206,20 @@ class PrGuardsTest < ActiveSupport::TestCase
       end
     end
 
+    should "fail a duplicate bump in a projection moved out of a file that gains another CODE_VERSION" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      body = (1..6).map { |n| "  def column_#{n} = true\n" }.join
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 4\nend\n#{body}class Other\n  CODE_VERSION = 2\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "two classes")
+      File.write("#{@repo}/lib/thing.rb", "class Other\n  CODE_VERSION = 2\nend\n#{body}class Third\n  CODE_VERSION = 1\nend\n")
+      git("add", "-A")
+      moved = commit("move one out, add another, bump", "app/contexts/x/projections/moved.rb" => 5)
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+    end
+
     should "fail a duplicate bump to a second CODE_VERSION in a file" do
       File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4\nend\nclass Other\n  CODE_VERSION = 7\nend\n")
       git("commit", "-qam", "a second class")
