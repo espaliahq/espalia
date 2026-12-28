@@ -113,6 +113,13 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
   end
 
   context "the count of people whose streams hold an earlier period's lift" do
+    should "count apart a person who returned after a correction that left the unit's end behind" do
+      EarlierLiftAsBefore.on = true
+      run_steps([ [ :move, -75 ], [ :move, -45 ], [ :leave, -40 ], [ :return, -20 ], [ :retire, -97 ], [ :change_back ], [ :leave, -21 ], [ :leave, -35 ], [ :return, -10 ] ])
+
+      assert_equal({ left: 0, returned: 1 }, ChangedBackLiftCount.counts(@tenant))
+    end
+
     setup do
       require Rails.root.join("script/org_graph/changed_back_lift_count").to_s
       OrgGraph::PersonAggregate.prepend(EarlierLiftAsBefore) unless OrgGraph::PersonAggregate <= EarlierLiftAsBefore
@@ -129,13 +136,13 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
       withdrawn_first = [ [ :move, -75 ], [ :move, -45 ], [ :leave, -40 ], [ :return, -20 ], [ :retire, -97 ], [ :leave, -21 ], [ :change_back ], [ :leave, -35 ] ]
       run_steps(withdrawn_first)
 
-      assert_equal 2, ChangedBackLiftCount.count(@tenant)
+      assert_equal({ left: 2, returned: 0 }, ChangedBackLiftCount.counts(@tenant))
 
       EarlierLiftAsBefore.on = false
       tails.each { run_steps([ *sequence.(it), [ :leave, -35 ] ]) }
       run_steps(withdrawn_first)
 
-      assert_equal 2, ChangedBackLiftCount.count(@tenant)
+      assert_equal({ left: 2, returned: 0 }, ChangedBackLiftCount.counts(@tenant))
     end
   end
 
