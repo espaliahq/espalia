@@ -640,11 +640,23 @@ class Tenant < ApplicationRecord
     OpenSSL::HMAC.hexdigest("SHA256", key, [ id, *account_of.hris_account ].map(&:to_s).join("\0"))
   end
 
+  # The HRIS account and sync switch as saved now.
+  HrisSync = Data.define(:connection_digest, :writes)
+
   # {#hris_connection_digest} as saved now, read under the lock a settings
   # save takes, so a save still in flight is waited for.
   #
   # @return [String]
-  def saved_hris_connection_digest = Tenant.where(id:).lock("FOR KEY SHARE").first.hris_connection_digest
+  def saved_hris_connection_digest = saved_hris_sync.connection_digest
+
+  # {#saved_hris_connection_digest}, with whether the HRIS sync is on
+  # ({HrisConfig#configured?}), from the same read of the saved row.
+  #
+  # @return [HrisSync]
+  def saved_hris_sync
+    saved = Tenant.where(id:).lock("FOR KEY SHARE").first
+    HrisSync.new(connection_digest: saved.hris_connection_digest, writes: saved.hris_config.configured?(saved))
+  end
 
   protected
 

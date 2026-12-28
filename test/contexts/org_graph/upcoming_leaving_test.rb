@@ -86,19 +86,19 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
   should "drop a date another account sent as disconnected on its day, and write one the current account sent" do
     sync("2026-03-05", left_on: "2026-03-31", syncing_as: -> { "account-a" })
 
-    assert_equal :disconnected, as_tenant { @handler.apply_upcoming_leaving(@sam.id, today: Date.new(2026, 3, 31), connected_as: -> { "account-b" }) }
+    assert_equal :disconnected, as_tenant { @handler.apply_upcoming_leaving(@sam.id, today: Date.new(2026, 3, 31), connected_as: -> { Tenant::HrisSync.new(connection_digest: "account-b", writes: true) }) }
     assert_nil person.upcoming_leaving
     assert_equal Date.new(2026, 2, 28), person.left_on
 
     sync("2026-04-01", left_on: "2026-04-30", syncing_as: -> { "account-b" })
-    assert_equal :applied, as_tenant { @handler.apply_upcoming_leaving(@sam.id, today: Date.new(2026, 4, 30), connected_as: -> { "account-b" }) }
+    assert_equal :applied, as_tenant { @handler.apply_upcoming_leaving(@sam.id, today: Date.new(2026, 4, 30), connected_as: -> { Tenant::HrisSync.new(connection_digest: "account-b", writes: true) }) }
     assert_equal Date.new(2026, 4, 30), person.left_on
   end
 
   should "write a date that carries no account, whatever account the tenant has now" do
     sync("2026-03-05", left_on: "2026-03-31")
 
-    assert_equal :applied, as_tenant { @handler.apply_upcoming_leaving(@sam.id, today: Date.new(2026, 3, 31), connected_as: -> { "account-b" }) }
+    assert_equal :applied, as_tenant { @handler.apply_upcoming_leaving(@sam.id, today: Date.new(2026, 3, 31), connected_as: -> { Tenant::HrisSync.new(connection_digest: "account-b", writes: true) }) }
   end
 
   should "write nothing when a sync sends the upcoming date again" do

@@ -821,7 +821,9 @@ carries `upcoming_since`, the day the date arrived. If the provider no longer su
 person's status, the job drops the date with reason `refused` and reports it. For a tenant whose
 HRIS sync is off, or that has no HRIS connected, it writes nothing: its dates wait, and the
 first run once the sync is on again writes those due. It still drops a due date as `refused`
-there once the provider no longer supplies the person's status. It finds the
+there once the provider no longer supplies the person's status. It reads the switch for each
+person, once their stream is locked (`Tenant#saved_hris_sync`), so a sync turned off mid-run
+writes nothing after. It finds the
 dates due in `org_graph/upcoming_leavings`, so it skips a tenant while that projection or
 `org_graph/structure` rebuilds, or while its people cut-over runs, and writes their dates
 on the next run. Retention reads `OrgLeaver`, which an upcoming date doesn't touch, so a
