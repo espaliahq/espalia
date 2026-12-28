@@ -21,6 +21,8 @@ module OrgUnitDrawer
     return if @unit
 
     authorize_units!
+    return render_turbo_frame_recovery("That unit isn't in the Org Graph. Reload to see the Units page.") if turbo_frame_request?
+
     redirect_to tenant_org_graph_path(**comparison_params), alert: "That unit isn't in the Org Graph."
   end
 

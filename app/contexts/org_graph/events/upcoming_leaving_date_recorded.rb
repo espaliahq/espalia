@@ -15,6 +15,9 @@
 #   @option data [String] :provider who sent the date (see {OrgGraph::PersonAggregate::PROVIDERS})
 #   @option data [String] :effective_on ISO date of the sync that sent it
 #   @option data [String] :left_on ISO date of the leaving it holds, after `effective_on`
+#   @option data [String] :connection_digest the keyed digest of the HRIS account
+#     the sync ran under ({Tenant#hris_connection_digest}); absent for a date
+#     recorded before syncs carried it, or by a provider with no account
 #
 class OrgGraph::Events::UpcomingLeavingDateRecorded < RubyEventStore::Event
 end

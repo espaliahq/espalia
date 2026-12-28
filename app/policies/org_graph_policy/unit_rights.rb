@@ -19,7 +19,11 @@ class OrgGraphPolicy::UnitRights
   def rename? = @unit.held_by_espalia? && @policy.edit_unit?(@unit)
 
   # @return [Boolean]
-  def move? = rename? && (parent_choices.any? || root_choice? || conversion_parent_choices.any? || root_conversion_choice?)
+  # @param on [String, nil] the drawer's date; a past one adds {#dated_parent_choices}
+  def move?(on = nil)
+    rename? && (parent_choices.any? || root_choice? || conversion_parent_choices.any? || root_conversion_choice? ||
+                dated_parent_choices(on).any?)
+  end
 
   # Whether the viewer sees allocations and job titles: people's facts are
   # for admins and editors.
@@ -133,6 +137,38 @@ class OrgGraphPolicy::UnitRights
       @policy.create_unit?(parent) && may_edit_structure?(into)
   end
 
+  # Parents the unit fits beneath only on a past day: each whose own structure
+  # stood declared then and stands withdrawn today, so neither list for today
+  # holds it ([#1165](https://github.com/espaliahq/espalia/issues/1165)). Only
+  # for someone who may change that structure and the one above it, as the
+  # step requires, so no one else learns of the withdrawal; and only where the
+  # move would work, so not on a day either side refuses it, nor where none of
+  # the types the step offers fits.
+  #
+  # @param on [String, nil] ISO date
+  # @return [Array<OrgUnit>] in tree order; empty for today, a later day or no day
+  def dated_parent_choices(on)
+    (@dated_parent_choices ||= {})[on] ||= past?(on) ? dated_parents(on) : []
+  end
+
+  # The structure a move beneath the parent from that day holds across a
+  # withdrawal of, and the one above it, as the structure-move step reads
+  # them: both still live, and the held one either the structure beneath the
+  # parent today or one no longer declared.
+  #
+  # @param structure [OrgGraph::StructureAggregate]
+  # @param parent [OrgUnit]
+  # @param on [String] ISO date
+  # @return [Array(String, String), Array(String, nil), nil] nil when the
+  #   move holds across no withdrawal the step would describe
+  def held_structures(structure, parent, on)
+    held, above = structure.structures_held_across(@unit.id, parent.id, on)
+    return unless held && @overview.unit(held)
+    return if above && @overview.unit(above).nil?
+
+    [ held, above ] if held == @overview.structure_beneath(parent) || !@overview.declares_structure?(@overview.unit(held))
+  end
+
   # Whether the unit may move out of a unit's own structure to the top of the
   # organisation's, taking a type that may sit there ([#521](https://github.com/espaliahq/espalia/issues/521)).
   #
@@ -199,6 +235,49 @@ class OrgGraphPolicy::UnitRights
   # An HRIS keeps the type of a unit it supplies, so none may convert.
   def may_cross_from?(from)
     rename? && @overview.converted_with(@unit).all?(&:held_by_espalia?) && may_edit_structure?(from)
+  end
+
+  def past?(on)
+    on.present? && Date.iso8601(on) < Tenant.today
+  rescue ArgumentError
+    false
+  end
+
+  def dated_parents(on)
+    from = @overview.structure_unit_of(@unit)
+    return [] unless may_cross_from?(from)
+
+    structure = OrgGraph::Repository.new.load_structure
+    offered = parent_choices + conversion_parent_choices
+    @overview.in_tree_order.select do |parent|
+      next false if offered.include?(parent)
+
+      held, above = held_across(structure, parent, on)
+      held && held != from && conversion_parent?(parent, held) && may_edit_structure?(above) &&
+        fits_held?(structure, parent, on) && withdrawn_readable?(structure, parent, on)
+    end
+  end
+
+  # A history the aggregate can't read for this parent leaves it out, rather
+  # than taking the drawer down.
+  def held_across(structure, parent, on)
+    held_structures(structure, parent, on) || []
+  rescue RuntimeError, ArgumentError
+    []
+  end
+
+  # The step asks what each type becomes on the withdrawn days from these.
+  def withdrawn_readable?(structure, parent, on)
+    structure.withdrawn_rules_held_across(@unit.id, parent.id, on).present?
+  rescue RuntimeError, ArgumentError
+    false
+  end
+
+  def fits_held?(structure, parent, on)
+    held = structure.declared_rules_held_across(@unit.id, parent.id, on)
+    held.present? && held.changeable_kind_ids.intersect?(held.fitting_kind_ids)
+  rescue RuntimeError, ArgumentError
+    false
   end
 
   def may_edit_structure?(structure_unit_id) = @policy.edit_structure_of?(structure_unit_id && @overview.unit(structure_unit_id))

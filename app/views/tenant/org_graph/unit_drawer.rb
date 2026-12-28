@@ -7,8 +7,12 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
   include Phlex::Rails::Helpers::Routes
   include Views::Tenant::OrgGraph::KeepsComparison
   include Views::Tenant::OrgGraph::Formatting
+  include Phlex::Rails::Helpers::TurboFrameTag
 
   DATE_ID = "org-unit-effective-on"
+  MOVE_FRAME_ID = "org-unit-move"
+  # What a date change sends for a "None (at the top)" pick, whose value is empty.
+  TOP = "top"
 
   # @param unit [OrgUnit]
   # @param overview [OrgGraph::UnitsOverview] opened at the unit
@@ -18,7 +22,9 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
   # @param alert [String, nil] why the last change was refused
   # @param sync_issues [Array<HrisSyncIssue::Row>] what the HRIS sync couldn't do to the
   #   unit, given only to a viewer who may see the HRIS page
-  def initialize(unit:, overview:, rights:, effective_on:, alert: nil, confirmations: nil, sync_issues: [])
+  # @param chosen [String, nil] the parent picked before the date changed, or {TOP}
+  def initialize(unit:, overview:, rights:, effective_on:, alert: nil, confirmations: nil, sync_issues: [], chosen: nil)
+    @chosen = chosen
     @sync_issues = sync_issues
     @confirmations = confirmations
     @unit = unit
@@ -65,7 +71,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
       input(
         type: "date", id: DATE_ID, value: @effective_on, required: true,
         class: "#{Components::Kit::Field::INPUT} mt-1 sm:w-48",
-        aria: { describedby: "#{DATE_ID}-hint" }, data: { effective_date_target: "date" }
+        aria: { describedby: "#{DATE_ID}-hint" }, data: { effective_date_target: "date", action: "change->effective-date#reframe" }
       )
     end
   end
@@ -78,7 +84,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
       held_note unless @unit.held_by_espalia?
       @rights.rename? ? rename_form : fact("Name", @unit.name)
       @rights.change_type? ? type_form : fact(words("unit_type"), @overview.level_of(@unit)&.name || "None")
-      @rights.move? ? move_form : fact("Parent", parent_name)
+      move_frame
     end
   end
 
@@ -125,17 +131,27 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
     end
   end
 
+  # Loads again when the date changes, as a past date can offer more parents.
+  # Its form still moves the whole page.
+  def move_frame
+    turbo_frame_tag(MOVE_FRAME_ID, target: "_top", data: { effective_date_target: "frame", url: edit_tenant_org_unit_path(@unit, **compared) }) do
+      @rights.rename? && @rights.move?(@effective_on) ? move_form : fact("Parent", parent_name)
+    end
+  end
+
   def move_form
     drawer_form(tenant_org_unit_path(@unit), method: "patch", class: "space-y-1") do
       label(for: "org-unit-parent", class: "block text-xs text-muted") { "Parent" }
       div(class: "flex gap-2") do
         stays = !current_place_offered?
+        chosen = chosen_parent_id
         select(id: "org-unit-parent", name: "org_unit[parent_id]", required: stays,
                class: "#{Components::Kit::Field::SELECT} flex-1 min-w-0") do
-          current_place_option if stays
-          option(value: "", selected: @unit.parent_id.nil?) { "None (at the top)" } if @rights.root_choice?
-          @rights.parent_choices.each { |unit| unit_option(unit, selected: unit.id == @unit.parent_id) }
-          conversion_choices
+          current_place_option(selected: chosen.nil?) if stays
+          option(value: "", selected: chosen == TOP || (chosen.nil? && @unit.parent_id.nil?)) { "None (at the top)" } if @rights.root_choice?
+          @rights.parent_choices.each { |unit| unit_option(unit, selected: unit.id == (chosen || @unit.parent_id)) }
+          conversion_choices(chosen)
+          dated_choices(chosen)
         end
         submit("Move")
       end
@@ -144,12 +160,23 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
 
   # A parent in another structure: choosing one leads to a step
   # that asks what each type becomes there.
-  def conversion_choices
+  def conversion_choices(chosen)
     return if @rights.conversion_parent_choices.empty? && !@rights.root_conversion_choice?
 
     optgroup(label: "Into another structure, changing types") do
-      option(value: "") { "None (at the top)" } if @rights.root_conversion_choice?
-      @rights.conversion_parent_choices.each { |unit| unit_option(unit) }
+      option(value: "", selected: chosen == TOP) { "None (at the top)" } if @rights.root_conversion_choice?
+      @rights.conversion_parent_choices.each { |unit| unit_option(unit, selected: unit.id == chosen) }
+    end
+  end
+
+  # Parents whose structure stood declared on the drawer's date and stands
+  # withdrawn today; choosing one leads to the step that asks for both days' types.
+  def dated_choices(chosen)
+    parents = @rights.dated_parent_choices(@effective_on)
+    return if parents.empty?
+
+    optgroup(label: "On #{@effective_on}, into a structure since withdrawn") do
+      parents.each { |unit| unit_option(unit, selected: unit.id == chosen) }
     end
   end
 
@@ -167,15 +194,25 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
 
   def words(key) = I18n.t("org_graph.#{key}")
 
+  # The parent picked before the date changed, kept only while the new date
+  # still offers it; otherwise the select starts again from where the unit is.
+  def chosen_parent_id
+    return if @chosen.blank?
+    return (TOP if @rights.root_choice? || @rights.root_conversion_choice?) if @chosen == TOP
+
+    offered = @rights.parent_choices + @rights.conversion_parent_choices + @rights.dated_parent_choices(@effective_on)
+    @chosen if offered.any? { |unit| unit.id == @chosen }
+  end
+
   def current_place_offered?
     @unit.parent_id.nil? ? @rights.root_choice? : @rights.parent_choices.any? { |unit| unit.id == @unit.parent_id }
   end
 
   # Without it the browser selects the first choice, and Move would send the unit somewhere nobody picked (#448).
   # As the select's first empty option it also makes `required` hold Move back until they choose.
-  def current_place_option
+  def current_place_option(selected:)
     place = @unit.parent_id.nil? ? "At the top" : @unit.parent.name
-    option(value: "", disabled: true, selected: true) { "#{place} (stays where it is)" }
+    option(value: "", disabled: true, selected:) { "#{place} (stays where it is)" }
   end
 
   def unit_option(unit, selected: false)

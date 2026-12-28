@@ -465,6 +465,7 @@ class OrgGraph::Forgetting
                           forgotten_external_id_digest: digest, forgotten_at: now, updated_at: now)
     HrisSyncIssue.remove_login_rows(person_id: person.id)
     HrisSyncIssue.clear_leaving_date_held(person.id)
+    HrisSyncIssue.clear_leaving_unwritten(person.id)
     accounts = AuditMetadata.wrap_event_store { AccountGrants::CommandHandler.new.unlink_forgotten(person.id) }
     logins = TenantUser.where(id: accounts).where.not(user_id: nil).pluck(:user_id)
     raise AccountsChanged unless (logins - locked.map(&:id)).empty?

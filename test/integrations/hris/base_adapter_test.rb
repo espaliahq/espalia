@@ -62,7 +62,7 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     refused = people(*external_ids).map(&:id)
     ActsAsTenant.with_tenant(@tenant) do
       _, decided = @adapter.instance_variable_get(:@leavings_to_write)
-      @adapter.stub(:left_in_org_graph?, true) do
+      @adapter.stub(:left_in_org_graph?, ->(id) { refused.exclude?(id) }) do
         decided.to_a.each do |id|
           @adapter.send(:write_confirmed_leaving, id) { refused.include?(id) ? raise(OrgGraph::ProviderRefused, "refused") : 1 }
         rescue OrgGraph::ProviderRefused
@@ -71,6 +71,10 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       end
       @adapter.send(:apply_confirmed_leavings, @result)
     end
+  end
+
+  def unwritten_ids
+    ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.where(kind: "leaving_unwritten").pluck(:person_id).sort }
   end
 
   def next_sync
@@ -282,6 +286,84 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
         settle_refusing("syn-9")
 
         assert held_issue
+      end
+
+      should "name each person whose leaving it let through and couldn't write" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle_refusing("syn-8", "syn-9")
+
+        assert_equal people("syn-8", "syn-9").map(&:id).sort, unwritten_ids
+      end
+
+      should "not name someone whose leaving was written before the sync raised for them" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        raised_after = people("syn-9").sole.id
+        ActsAsTenant.with_tenant(@tenant) do
+          _, decided = @adapter.instance_variable_get(:@leavings_to_write)
+          @adapter.stub(:left_in_org_graph?, true) do
+            decided.to_a.each do |id|
+              @adapter.send(:write_confirmed_leaving, id) { id == raised_after ? raise(ActiveRecord::StatementInvalid, "after the leaving") : 1 }
+            rescue ActiveRecord::StatementInvalid
+              next
+            end
+            @adapter.send(:apply_confirmed_leavings, @result)
+          end
+        end
+
+        assert_empty unwritten_ids
+        ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
+      end
+
+      should "name only who the latest such sync couldn't write, keeping the day each was first seen" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle_refusing("syn-8", "syn-9")
+        travel 1.day
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle_refusing("syn-9")
+
+        issue = ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.find_by!(kind: "leaving_unwritten") }
+        assert_equal [ people("syn-9").first.id, Date.new(2026, 12, 1), Date.new(2026, 12, 2) ],
+                     [ issue.person_id, issue.first_seen_on, issue.last_seen_on ]
+        assert_equal 1, unwritten_ids.size
+      end
+
+      should "clear them with the hold once a sync writes every leaving" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle_refusing("syn-9")
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle
+
+        assert_empty unwritten_ids
+      end
+
+      should "clear them once a sync holds the leavings again" do
+        absent(%w[syn-0 syn-1 syn-2 syn-3])
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4])
+        settle_refusing("syn-9")
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2])
+
+        assert held_issue
+        assert_empty unwritten_ids
+      end
+
+      should "name nobody when no hold stands" do
+        next_sync
+        absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6 syn-7])
+        settle_refusing("syn-9")
+
+        assert_empty unwritten_ids
       end
 
       should "clear one a run left standing when the next sync finds those people already left" do
@@ -557,6 +639,51 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
     end
 
+    should "stop naming someone an earlier sync couldn't mark as left once one under the brake does, before it ends" do
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: people("syn-8", "syn-9").map(&:id), as_seen: HrisSyncIssue.leavings_held_seen)
+      end
+      @adapter.instance_variable_set(:@leavings_to_write, [ @result, people("syn-8", "syn-9").map(&:id).to_set, nil ])
+
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.stub(:left_in_org_graph?, true) { @adapter.send(:leaving_written, people("syn-8").sole.id) }
+      end
+
+      assert_equal [ people("syn-9").sole.id ], unwritten_ids
+    end
+
+    should "stop naming someone an earlier sync couldn't mark as left once this one does, before it settles" do
+      left_out = people("syn-4").sole
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ left_out.id ], as_seen: HrisSyncIssue.leavings_held_seen)
+      end
+      assert_equal [ left_out.id ], unwritten_ids
+
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.stub(:left_in_this_run?, true) { @adapter.send(:write_confirmed_leaving, left_out.id) { 1 } }
+      end
+
+      assert_empty unwritten_ids
+      assert_equal "pending", @confirmation.reload.outcome
+    end
+
+    should "keep naming who it still couldn't mark as left when it falls short" do
+      written, refused = people("syn-4", "syn-5")
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ written.id, refused.id ], as_seen: HrisSyncIssue.leavings_held_seen)
+      end
+
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.stub(:left_in_this_run?, true) { @adapter.send(:write_confirmed_leaving, written.id) { 1 } }
+        @adapter.send(:apply_confirmed_leavings, @result)
+      end
+
+      assert_equal "attempted", @confirmation.reload.outcome
+      assert_equal [ refused.id ], unwritten_ids
+    end
+
     should "apply although the hold row carries more than the four counts" do
       assert_operator held_issue.counts.keys.size, :>, HrisSyncIssue::HELD_COUNTS.size
       @confirmation.update_columns(counts: held_issue.counts)
@@ -698,6 +825,35 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
 
       @confirmation.reload
       assert_equal [ "pending", 0 ], [ @confirmation.outcome, @confirmation.attempts.size ]
+    end
+
+    should "keep it pending, and offered, during a sync that can't write the Org Graph and brought someone back" do
+      ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-10", status: "active") }
+      @adapter.define_singleton_method(:org_graph_writable?) { false }
+
+      assert_empty absent(%w[syn-0 syn-1 syn-2 syn-3 syn-10])
+
+      assert_equal 11, held_counts["employed"]
+      @confirmation.reload
+      assert_equal [ "pending", 0 ], [ @confirmation.outcome, @confirmation.attempts.size ]
+      assert @confirmation.stands_for?(held_issue), "the HRIS page no longer shows the confirmation"
+    end
+
+    should "void it during a sync that can't write the Org Graph and holds other leaving counts" do
+      @adapter.define_singleton_method(:org_graph_writable?) { false }
+
+      absent(%w[syn-0 syn-1 syn-2])
+
+      assert_equal "voided", @confirmation.reload.outcome
+    end
+
+    should "void it during a sync that can't write the Org Graph and holds other people in the same counts" do
+      @adapter.define_singleton_method(:org_graph_writable?) { false }
+
+      absent(%w[syn-0 syn-1 syn-2 syn-4])
+
+      assert_equal @confirmation.counts, held_counts
+      assert_equal "voided", @confirmation.reload.outcome
     end
 
     should "name nobody and no digest in what the run reports" do

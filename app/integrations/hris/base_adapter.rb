@@ -235,6 +235,10 @@ class Hris::BaseAdapter
 
   def syncing_as_began? = Tenant.where(id: tenant.id).lock("FOR KEY SHARE").first.hris_syncs_as?(@began_as)
 
+  # @return [String, false] the account this run reads, for an upcoming
+  #   leaving date to carry, or false once the settings it began with changed
+  def syncing_as_digest = syncing_as_began? && tenant.hris_connection_digest(account_of: @began_as)
+
   def brake_trips?(current_external_ids, turning_inactive, result)
     @confirmed_leavings = @confirmation_withdrawn = @leavings_written = @leavings_to_write = nil
     return false if current_external_ids.empty?
@@ -344,7 +348,10 @@ class Hris::BaseAdapter
       events
     end
     # Only once the leaving commits, so one rolled back is never counted.
-    leavings_written << person_id if left
+    if left
+      leavings_written << person_id
+      HrisSyncIssue.clear_leaving_unwritten(person_id)
+    end
     written
   end
 
@@ -354,7 +361,10 @@ class Hris::BaseAdapter
   def leaving_written(person_id)
     return unless @leavings_to_write&.dig(1)&.include?(person_id)
 
-    @leavings_to_write[1].delete(person_id) if left_in_org_graph?(person_id)
+    return unless left_in_org_graph?(person_id)
+
+    @leavings_to_write[1].delete(person_id)
+    HrisSyncIssue.clear_leaving_unwritten(person_id)
   end
 
   def left_in_org_graph?(person_id) = OrgGraph::Repository.new.load_person(person_id).left?
@@ -405,12 +415,21 @@ class Hris::BaseAdapter
   end
 
   # A run the brake let through clears the hold only once every leaving it
-  # decided on was written. One that stops before this, or whose writes were
-  # refused, leaves the hold for the next sync to weigh afresh. It clears the
-  # hold only as it read it when it decided, so one a later run recorded stays.
+  # decided on was written. One that stops before this leaves the hold for the
+  # next sync to weigh afresh. One whose writes were refused leaves it too, and
+  # records who wasn't written. Either touches the hold only as it read it when
+  # it decided, so one a later run recorded stays. A leaving can commit and the
+  # person's sync still raise after it, so each is checked against their stream.
   def clear_hold_once_leavings_written(result)
     run, unwritten, held = @leavings_to_write
-    while_syncing_as_began { HrisSyncIssue.clear_leavings_held(as_seen: held) } if run.equal?(result) && unwritten.empty?
+    return unless run.equal?(result)
+
+    while_syncing_as_began do
+      unwritten = unwritten.reject { left_in_org_graph?(it) }
+      next HrisSyncIssue.clear_leavings_held(as_seen: held) if unwritten.empty?
+
+      HrisSyncIssue.record_leavings_unwritten(provider: provider_name, person_ids: unwritten, as_seen: held)
+    end
   end
 
   # @return [Boolean] false when the confirmation was settled meanwhile, or the run is stale
