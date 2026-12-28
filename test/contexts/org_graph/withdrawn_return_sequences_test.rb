@@ -126,13 +126,16 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
       EarlierLiftAsBefore.on = true
       tails.each { run_steps(sequence.(it)) }
       attempt([ :leave, -35 ])
+      withdrawn_first = [ [ :move, -75 ], [ :move, -45 ], [ :leave, -40 ], [ :return, -20 ], [ :retire, -97 ], [ :leave, -21 ], [ :change_back ], [ :leave, -35 ] ]
+      run_steps(withdrawn_first)
 
-      assert_equal 1, ChangedBackLiftCount.count(@tenant)
+      assert_equal 2, ChangedBackLiftCount.count(@tenant)
 
       EarlierLiftAsBefore.on = false
       tails.each { run_steps([ *sequence.(it), [ :leave, -35 ] ]) }
+      run_steps(withdrawn_first)
 
-      assert_equal 1, ChangedBackLiftCount.count(@tenant)
+      assert_equal 2, ChangedBackLiftCount.count(@tenant)
     end
   end
 
