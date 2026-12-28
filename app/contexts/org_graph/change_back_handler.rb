@@ -15,6 +15,8 @@
 class OrgGraph::ChangeBackHandler
   include OrgGraph::Authorization
 
+  TRACED_DETAILS = %w[UnitRenamed UnitOwnerAdded UnitOwnerRemoved].freeze
+  private_constant :TRACED_DETAILS
   ESPALIA = OrgGraph::StructureAggregate::ESPALIA
   WHOLE_STRUCTURE = "This came with a change to a unit's own structure, so change the whole change back"
   WHOLE_MOVE = "This came with a move between structures, so change the whole change back"
@@ -456,9 +458,12 @@ class OrgGraph::ChangeBackHandler
 
   # No earlier than the last inverse that touches the unit, the retirement of a sub-unit the request created,
   # or a part of the request already changed back on its own, whose change back the unit keeps as its last change.
-  # A dated-apart owner part's inverse withdraws its restoration, which the unit still keeps as its last change.
+  # A unit the request also retired goes on its first day, as its later changes go on theirs, unless something
+  # else keeps a later day: a sub-unit the request created that stays live past its own first day, or a part
+  # already changed back on its own.
   def creation_retired_on(creation, entries, apart_from:)
     unit_id = creation.unit_id
+    first_day = creation.effective_on.to_date
     retirements = entries.select { it.event_type == "UnitRetired" && it.unit_id == unit_id }
     touches = lambda do |row|
       next false if retirements.any? { retired_with?(row, it) }
@@ -467,22 +472,43 @@ class OrgGraph::ChangeBackHandler
     end
     children = entries.select { it.event_type == "UnitCreated" && it.after&.dig("parent_id") == unit_id }
     done = OrgUnitActivity.caused_by(creation.cause_id).select(&touches).map(&:event_id) - entries.map(&:event_id)
-    restorations = entries.select(&touches).select { apart_from && it.subject.to_s.start_with?("owner:") && it.dated_apart? }
-    [ *entries.select(&touches).map { inverse_on(it, apart_from:) },
-      *restorations.flat_map { it.change_backs.map(&:effective_on) },
-      *OrgUnitActivity.where(event_id: OrgUnitActivity.change_backs_of(done)).map(&:effective_on),
-      *children.map { creation_retired_on(it, entries, apart_from:) } ].max
+    kept = standing_change_backs(done).map(&:effective_on)
+    retired_children = children.to_h { [ it, creation_retired_on(it, entries, apart_from:) ] }
+    unmade = retirements.any? && kept.all? { it.to_date <= first_day } &&
+             entries.select(&touches).all? { undone_on_own_day?(it, entries, apart_from:) } &&
+             retired_children.all? { |child, on| on == child.effective_on.to_date }
+    return first_day if unmade
+
+    [ *entries.select(&touches).map { inverse_on(it, apart_from:) }, *kept, *retired_children.values ].max
+  end
+
+  # One the trials skip, as replaced since or retired beneath, leaves its day for the check that names why.
+  def undone_on_own_day?(entry, entries, apart_from:)
+    inverse_on(entry, apart_from:).to_date == entry.effective_on.to_date &&
+      !retired_since(entry, entries.select { it.event_type == "UnitRetired" }) && entry_latest?(entry, entries, apart_from:)
+  end
+
+  # The change backs of parts already changed back on their own that still stand: a withdrawn one leaves no day.
+  def standing_change_backs(part_ids)
+    part_ids.flat_map do |part_id|
+      chain = OrgUnitActivity.where(event_id: [ part_id, *OrgUnitActivity.change_backs_of([ part_id ]) ])
+                             .order(:position).uniq(&:event_id)
+      withdrawn = OrgGraph::Withdrawal.withdrawn(chain.map { [ it.event_id, it.effective_on, it.changes_back_id ] })
+      chain.reject { it.event_id == part_id || withdrawn.include?(it.event_id) }
+    end
   end
 
   # Moves the request's units back on a structure loaded for this alone, then retires the units it created,
   # so the preview meets the write's own refusals; the trial is never stored.
   def ensure_creations_retire!(entries, apart_from:, named_day:)
     trial = @repository.load_structure
+    created = entries.select { it.event_type == "UnitCreated" }.map(&:unit_id)
     inverted(entries).each do |entry|
       options = { effective_on: (named_day || inverse_on(entry, apart_from:)).to_s, changed_back_id: entry.event_id }
       case entry.event_type
       when "UnitMoved" then trial.move_unit(entry.unit_id, entry.before["parent_id"], **options)
       when "UnitKindChanged" then trial.change_unit_kind(entry.unit_id, entry.before["level_id"], **options)
+      when *TRACED_DETAILS then created.include?(entry.unit_id) && trial_detail_back(trial, entry, options)
       when "UnitCreated"
         trial.retire_unit(entry.unit_id, effective_on: (named_day || creation_retired_on(entry, entries, apart_from:)).to_s,
                                          changed_back_id: entry.event_id)
@@ -490,6 +516,16 @@ class OrgGraph::ChangeBackHandler
     end
   rescue *OrgGraph::StructureAggregate::REFUSALS => e
     raise e.message
+  end
+
+  # A rename or owner change undone on its own day withdraws it, so a trial retirement on the unit's first day
+  # reads the unit as the change back leaves it. Only units the request created retire, so only theirs are tried.
+  def trial_detail_back(trial, entry, options)
+    case entry.event_type
+    when "UnitRenamed" then trial.rename_unit(entry.unit_id, entry.before["name"], **options)
+    when "UnitOwnerAdded" then trial.remove_unit_owner(entry.unit_id, entry.person_id, **options)
+    when "UnitOwnerRemoved" then trial.add_unit_owner(entry.unit_id, entry.person_id, **options)
+    end
   end
 
   # A unit retired through a succession stays retired, as its successors carry on from it.
@@ -569,6 +605,10 @@ class OrgGraph::ChangeBackHandler
       trial.change_unit_kind(entry.unit_id, entry.before["level_id"], **options)
     end
     failing = nil
+    created = alongside(entries, retirements).select { it.event_type == "UnitCreated" }.map(&:unit_id)
+    inverted(entries).select { TRACED_DETAILS.include?(it.event_type) && created.include?(it.unit_id) }.each do |entry|
+      trial_detail_back(trial, entry, { effective_on: inverse_on(entry, apart_from:).to_s, changed_back_id: entry.event_id })
+    end
     creations_last(alongside(entries, retirements).select { it.event_type == "UnitCreated" }).each do |creation|
       trial.retire_unit(creation.unit_id, effective_on: creation_retired_on(creation, entries, apart_from:).to_s, changed_back_id: creation.event_id)
     end

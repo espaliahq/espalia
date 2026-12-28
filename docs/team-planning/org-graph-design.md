@@ -621,8 +621,12 @@ activity reads "Changed back the unit's creation", and the creation is marked ch
 Retired on its first day, the unit leaves history as if it had never been, so no day shows it
 created, renamed or moved; changing that retirement back brings its creation back.
 A request that also retired the unit changes back the same way: the retirement goes back on
-its own day first, then the unit retires on its first day, unless another part of the request
-changed the unit later. A retirement changed back on its own day no longer dates its parent's
+its own day first, and every later change the request made to the unit goes back on its own
+day, which withdraws it. Then the unit retires on its first day, however late the request changed
+it, as nothing outside the request changed it. A part changed back on its own day before then leaves
+no later day either, however its chain went back and forth, and an owner change restored on a later
+day goes with it. A part back in force from a later day keeps the unit live until that day.
+A retirement changed back on its own day no longer dates its parent's
 last change, and a unit retired on its first day counts no day live in the structure's checks.
 It needs the right to change the unit, read again under the lock.
 
