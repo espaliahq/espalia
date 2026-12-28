@@ -84,6 +84,24 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
 
   def members_of(unit) = ActsAsTenant.with_tenant(@tenant) { OrgMembership.where(unit_id: @org[unit]).pluck(:person_id, :allocation).sort }
 
+  should "refuse a move held across a withdrawal whose history it can't read, with the command's message (#1174)" do
+    group, band = Array.new(2) { SecureRandom.uuid_v7 }
+    ActsAsTenant.with_tenant(@tenant) do
+      handler = OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person))
+      [ [ group, "Group", 10, 7 ], [ band, "Band", 6, 5 ] ].each do |level, name, from, until_on|
+        handler.declare_structure(@org[:checkout], levels: [ { level_id: level, name:, parent_level_ids: [ level ], top: true } ],
+                                                   conversion: { @org[:squad] => level }, effective_on: Date.current - from)
+        handler.withdraw_structure(@org[:checkout], conversion: { level => @org[:squad] }, effective_on: Date.current - until_on)
+      end
+    end
+
+    error = assert_raises(Operations::Base::ParameterError) do
+      call(Operations::OrgGraph::MoveUnit, unit_id: @org[:platform], parent_id: @org[:checkout], effective_on: (Date.current - 8).iso8601,
+                                           conversion: { @org[:team] => group }, withdrawn_conversion: { @org[:team] => @org[:squad] })
+    end
+    assert_equal "Checkout's structure had other rules from #{Date.current - 6}, so date the move then or later", error.message
+  end
+
   context "DeclareStructure" do
     should "give a unit its own types, minting their ids and converting the units beneath it" do
       result = declare

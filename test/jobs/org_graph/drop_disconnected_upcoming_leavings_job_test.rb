@@ -76,6 +76,21 @@ class OrgGraph::DropDisconnectedUpcomingLeavingsJobTest < ActiveJob::TestCase
     assert_empty drops(fresh)
   end
 
+  should "keep a date recorded with no account once the new account sends it again before the drop runs" do
+    sam = leaver(syncing_as: nil)
+    Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+    as_tenant do
+      @handler.sync_person(sam.id, provider: "hibob", effective_on: "2026-03-02", employment_status: "left", left_on: "2026-03-31",
+                                   syncing_as: -> { @tenant.reload.hris_connection_digest })
+    end
+
+    perform_enqueued_jobs
+
+    assert_equal [ sam.id ], upcoming
+    assert_empty drops(sam)
+    assert_equal [ Date.new(2026, 3, 1) ], as_tenant { OrgUpcomingLeaving.pluck(:upcoming_since) }
+  end
+
   should "report a person whose drop fails and still drop the rest" do
     sam, ana = leaver, leaver
     failing = [ sam.id, ana.id ].min

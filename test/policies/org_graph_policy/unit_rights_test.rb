@@ -139,6 +139,101 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
     end
   end
 
+  def declare_dated(unit, name, from:, until_on:, inner: @org[:squad])
+    level = SecureRandom.uuid_v7
+    as_tenant do
+      @handler.declare_structure(@org[unit], levels: [ { level_id: level, name:, parent_level_ids: [ level ], top: true } ],
+                                             conversion: { inner => level }, effective_on: Date.current - from)
+      @handler.withdraw_structure(@org[unit], conversion: { level => inner }, effective_on: Date.current - until_on) if until_on
+    end
+    level
+  end
+
+  def dated_history = as_tenant { OrgGraph::Repository.new.load_structure }
+
+  def refusal_reading(...) = assert_raises(OrgGraph::StructureAggregate::UnreadableHistory) { as_tenant { dated_history.declared_rules_held_across(...) } }.message
+
+  context "with a dated parent (#1174)" do
+    setup do
+      @handler = as_tenant { OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)) }
+      @on = (Date.current - 8).iso8601
+    end
+
+    should "leave out a parent whose structure had other rules on the declared days" do
+      declare_dated(:checkout, "Group", from: 10, until_on: 7)
+      declare_dated(:checkout, "Band", from: 6, until_on: 5)
+
+      assert_match(/had other rules from/, refusal_reading(@org[:platform], @org[:checkout], @on))
+      assert_not_includes as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on).map(&:name) }, "Checkout"
+    end
+
+    should "leave out a parent whose rules above changed on the withdrawn days" do
+      declare_dated(:checkout, "Group", from: 10, until_on: 5)
+      as_tenant { @handler.add_level(SecureRandom.uuid_v7, "Cell", effective_on: Date.current - 3) }
+
+      assert_match(/\AThe rules above Checkout's structure changed on/, refusal_reading(@org[:platform], @org[:checkout], @on))
+      assert_not_includes as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on).map(&:name) }, "Checkout"
+    end
+
+    should "leave out a parent whose structure above stood withdrawn on its withdrawn days" do
+      area, cell = Array.new(2) { SecureRandom.uuid_v7 }
+      as_tenant do
+        @handler.declare_structure(@org[:engineering], levels: [ { level_id: area, name: "Area", parent_level_ids: [ area ], top: true },
+                                                                 { level_id: cell, name: "Cell", parent_level_ids: [ area ], top: false } ],
+                                                       conversion: { @org[:team] => area, @org[:squad] => cell }, effective_on: Date.current - 12)
+      end
+      declare_dated(:checkout, "Group", from: 10, until_on: 7, inner: cell)
+      as_tenant { @handler.withdraw_structure(@org[:engineering], conversion: { area => @org[:team], cell => @org[:squad] }, effective_on: Date.current - 6) }
+      error = assert_raises(OrgGraph::StructureAggregate::UnreadableHistory) do
+        as_tenant { dated_history.withdrawn_rules_held_across(@org[:platform], @org[:checkout], @on) }
+      end
+      assert_match(/\AEngineering's structure stood withdrawn on/, error.message)
+
+      rights = rights_for(@org[:platform])
+      # The declared side refuses this history first; let it pass so the withdrawn read is the one asked.
+      rights.stub(:fits_held?, true) do
+        assert_not_includes as_tenant { rights.dated_parent_choices(@on).map(&:name) }, "Checkout"
+      end
+    end
+
+    should "leave out a parent no type of the moved unit may sit under on the withdrawn days, which the command refuses too" do
+      as_tenant do
+        @handler.move_unit(@org[:payments], nil, effective_on: Date.current - 21)
+        @handler.set_kind_parents(@org[:squad], parent_ids: [], top: true, effective_on: Date.current - 20)
+      end
+      group = SecureRandom.uuid_v7
+      as_tenant do
+        @handler.declare_structure(@org[:checkout], levels: [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ],
+                                                    conversion: {}, effective_on: Date.current - 10)
+        @handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:team] }, effective_on: Date.current - 5)
+      end
+
+      held = as_tenant { dated_history.declared_rules_held_across(@org[:platform], @org[:checkout], @on) }
+      assert_includes held.fitting_kind_ids, group, "the declared days take a Group"
+      assert_not_includes as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on).map(&:name) }, "Checkout"
+      [ @org[:team], @org[:squad] ].each do |withdrawn|
+        assert_raises(RuntimeError) do
+          as_tenant do
+            @handler.move_unit(@org[:platform], @org[:checkout], effective_on: @on, conversion: { @org[:team] => group },
+                                                                 withdrawn_conversion: { @org[:team] => withdrawn })
+          end
+        end
+      end
+    end
+
+    should "raise any other error, rather than leave the parent out" do
+      declare_dated(:checkout, "Group", from: 10, until_on: 5)
+      loaded = dated_history
+      loaded.define_singleton_method(:declared_rules_held_across) { |*| raise "a bug" }
+      repository = OrgGraph::Repository.new
+      repository.define_singleton_method(:load_structure) { loaded }
+
+      OrgGraph::Repository.stub(:new, repository) do
+        assert_equal "a bug", assert_raises(RuntimeError) { as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on) } }.message
+      end
+    end
+  end
+
   context "with a unit's own structure (#494)" do
     setup do
       group = SecureRandom.uuid_v7
@@ -220,6 +315,7 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
       as_tenant do
         actor = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)
         handler = OrgGraph::StructureCommandHandler.new(actor:)
+        handler.set_kind_parents(@org[:squad], parent_ids: [ @org[:team], @org[:squad] ], top: false, effective_on: Date.current - 12)
         handler.declare_structure(@org[:checkout], levels: [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ],
                                                    conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
         handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 5)
@@ -238,7 +334,7 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
       payments = @org[:payments]
       OrgGraph::StructureAggregate.alias_method :real_structures_held_across, :structures_held_across
       OrgGraph::StructureAggregate.define_method(:structures_held_across) do |unit_id, parent_id, on|
-        raise "unreadable" if parent_id == payments
+        raise OrgGraph::StructureAggregate::UnreadableHistory, "unreadable" if parent_id == payments
 
         real_structures_held_across(unit_id, parent_id, on)
       end
@@ -282,7 +378,7 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
       payments = @org[:payments]
       OrgGraph::StructureAggregate.alias_method :real_withdrawn_rules_held_across, :withdrawn_rules_held_across
       OrgGraph::StructureAggregate.define_method(:withdrawn_rules_held_across) do |unit_id, parent_id, on|
-        raise "no rules stood above then" if parent_id == payments
+        raise OrgGraph::StructureAggregate::UnreadableHistory, "no rules stood above then" if parent_id == payments
 
         real_withdrawn_rules_held_across(unit_id, parent_id, on)
       end
