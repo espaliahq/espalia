@@ -9,8 +9,8 @@
 #   bin/rails runner script/org_graph/changed_back_lift_count.rb TENANT_ID
 module ChangedBackLiftCount
   # Notes each unit whose earlier period's cap is changed back while a return,
-  # standing or withdrawn, holds that cap's mark, with how many status events
-  # came before it.
+  # standing or withdrawn, that cleared the unit's end holds that cap's mark,
+  # with how many status events came before it.
   module Watch
     # @return [Hash{String => Integer}] each unit noted, by the status events before its lift
     def changed_back_earlier_periods = @changed_back_earlier_periods ||= {}
@@ -19,7 +19,7 @@ module ChangedBackLiftCount
 
     def lift_capped(unit_id, cap_id, lifted_on, lifted)
       latest = @periods.fetch(unit_id, []).last&.fetch(:entered_by, nil)
-      marked = [ *@return_ends, *@withdrawn.map { it[1] } ].any? { |cleared| cleared[:capped]&.key?(cap_id) }
+      marked = [ *@return_ends, *@withdrawn.map { it[1] } ].any? { |cleared| cleared[:capped]&.key?(cap_id) && cleared[:ends].key?(unit_id) }
       changed_back_earlier_periods[unit_id] ||= @status_events.size if lifted && lifted[:entered_by] != latest && marked
       super
     end
