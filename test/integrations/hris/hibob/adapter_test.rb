@@ -1594,13 +1594,13 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
           @upcoming = -> { new_events.select { it.is_a?(OrgGraph::Events::UpcomingLeavingDateRecorded) } }
         end
 
-        should "record no upcoming date read before another account was saved, though the leaving stands" do
+        should "record nothing read before another account was saved, the leaving included (#1053)" do
           adapter = build_adapter(@leaving_later)
           Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
-          adapter.sync_people
+          result = adapter.sync_people
 
-          assert_empty @upcoming.()
-          assert_includes new_events.map(&:class), OrgGraph::Events::PersonLeft
+          assert_empty new_events
+          assert_operator result[:org_graph_skipped_after_account_change], :>, 0
         end
 
         should "record no upcoming date read before the HRIS was disconnected" do

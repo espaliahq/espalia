@@ -134,6 +134,47 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
     assert_equal "pending", confirmation.reload.outcome
   end
 
+  context "the Org Graph" do
+    setup { @tenant.claim_hris_facts! }
+
+    should "write no fact once another account is saved while a run writes one" do
+      outcomes = race(first: -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") },
+                      second: -> { record_differences })
+
+      assert_equal %i[committed committed], outcomes
+      assert_empty people_written
+    end
+
+    should "write no fact once the HRIS is disconnected while a run writes one" do
+      outcomes = race(first: -> { Tenant.find(@tenant.id).disconnect_hris! },
+                      second: -> { record_differences })
+
+      assert_equal %i[committed committed], outcomes
+      assert_empty people_written
+    end
+
+    should "write no fact for anyone after another account is saved between two people" do
+      result = record_differences(between: -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") })
+
+      assert_equal [ staff.first.id ], people_written
+      assert_equal 2, result[:org_graph_skipped_after_account_change]
+    end
+
+    should "write no fact for anyone after the HRIS is disconnected between two people" do
+      result = record_differences(between: -> { Tenant.find(@tenant.id).disconnect_hris! })
+
+      assert_equal [ staff.first.id ], people_written
+      assert_equal 2, result[:org_graph_skipped_after_account_change]
+    end
+
+    should "go on writing for the same account when the sync is switched off between two people" do
+      result = record_differences(between: -> { Tenant.find(@tenant.id).update_hris!(settings: { sync_enabled: false }) })
+
+      assert_equal staff.map(&:id).sort, people_written.sort
+      assert_equal 0, result[:org_graph_skipped_after_account_change]
+    end
+  end
+
   should "keep a hold another run records while a clear for every hold runs" do
     confirm_a_hold_while_clearing(as_seen: nil)
 
@@ -183,6 +224,37 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
       @writers_unconfirmed = false
     else
       flunk "a writer could not be confirmed stopped" unless $!
+    end
+  end
+
+  def staff = ActsAsTenant.with_tenant(@tenant) { Person.order(:external_id).to_a }
+
+  # Pass 2b for every person, as a run that began with @began writes it.
+  # +between+ runs once the first person's write has committed.
+  def record_differences(between: nil)
+    adapter = Hris::Hibob::Adapter.new(@began)
+    adapter.singleton_class.prepend(SaveBetweenWrites) if between
+    adapter.instance_variable_set(:@between, between)
+    result = adapter.send(:build_initial_result)
+    rows = staff.to_h { [ it, { title: "Software Engineer", status: "active" } ] }
+    ActsAsTenant.with_tenant(@tenant) { adapter.send(:record_org_graph_differences, rows, {}, result) }
+    adapter.send(:note_org_graph_writes_skipped, result)
+    assert_empty result[:errors]
+    result
+  end
+
+  module SaveBetweenWrites
+    private
+
+    def writing_as_began(&)
+      @between.call if (@writes = @writes.to_i + 1) == 2
+      super
+    end
+  end
+
+  def people_written
+    ActsAsTenant.with_tenant(@tenant) do
+      staff.map(&:id).select { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(it)).count.positive? }
     end
   end
 

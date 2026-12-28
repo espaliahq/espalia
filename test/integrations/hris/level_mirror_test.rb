@@ -54,6 +54,25 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
     end
   end
 
+  context "a sync whose HRIS account changes" do
+    should "write no more units or memberships once another account is saved between two commands" do
+      adapter = Hris::Hibob::Adapter.new(Tenant.find(@tenant.id))
+      writes = 0
+      writing = lambda do |&write|
+        Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" }) if (writes += 1) == 2
+        adapter.send(:writing_as_began, &write)
+      end
+
+      result = mirror_with({ @staff[0] => { division: "d1", team: "t1" } }, writing:)
+
+      assert unit("work.division/d1")
+      assert_nil OrgUnit.find_by(external_ref: "work.department/t1")
+      assert_nil team_membership(@staff[0])
+      assert_equal 1, result[:org_graph_events]
+      assert_operator writes, :>, 2
+    end
+  end
+
   context "units" do
     should "create a unit for each value someone holds, under the parent its people share" do
       mirror(@staff[0] => { division: "d1", team: "t1" }, @staff[1] => { division: "d1", team: "t1" })

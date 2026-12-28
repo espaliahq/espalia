@@ -235,6 +235,38 @@ class Hris::BaseAdapter
 
   def syncing_as_began? = Tenant.where(id: tenant.id).lock("FOR KEY SHARE").first.hris_syncs_as?(@began_as)
 
+  # Every write a run makes to the Org Graph goes through here, so a run that
+  # began under another HRIS account, or before a disconnect, writes nothing
+  # once that save commits. The next run, under the account saved, writes what
+  # it reports. Switching the sync off mid-run doesn't stop it. The tenant is
+  # taken FOR KEY SHARE in the transaction that writes, before the person and
+  # structure streams, as saving or disconnecting the HRIS takes it FOR UPDATE.
+  #
+  # @return [Object, nil] what the block returned, or nil once the account changed
+  def writing_as_began
+    return skip_org_graph_write if @account_changed
+
+    Person.transaction(requires_new: true) do
+      next skip_org_graph_write(account_changed: true) unless Tenant.where(id: tenant.id).lock("FOR KEY SHARE").first.hris_account_as?(@began_as)
+
+      yield
+    end
+  end
+
+  def skip_org_graph_write(account_changed: false)
+    @account_changed ||= account_changed
+    @org_graph_writes_skipped = @org_graph_writes_skipped.to_i + 1
+    nil
+  end
+
+  # @param result [Hash] running tally, which takes the count of writes skipped
+  def note_org_graph_writes_skipped(result)
+    skipped = result[:org_graph_skipped_after_account_change] = @org_graph_writes_skipped.to_i
+    return if skipped.zero?
+
+    Rails.logger.info("[Hris] Sync #{sync_correlation_id} for tenant #{tenant.id} skipped #{skipped} Org Graph writes once the HRIS account changed")
+  end
+
   # @return [String, false] the account this run reads, for an upcoming
   #   leaving date to carry, or false once the settings it began with changed
   def syncing_as_digest = syncing_as_began? && tenant.hris_connection_digest(account_of: @began_as)

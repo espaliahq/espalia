@@ -71,8 +71,10 @@ class Hris::LevelMirror
   #   writes; by default each change is its own
   # @param brake [Boolean] false for a handover, whose admin has confirmed
   #   what it ends
+  # @param writing [#call] runs each Org Graph command in its block and returns
+  #   nil when the write was skipped, as {Hris::BaseAdapter#writing_as_began} does
   def initialize(provider:, catalogue:, readings:, result:, levels: self.class.levels(provider), today: Tenant.today,
-                 cause_id: nil, brake: true)
+                 cause_id: nil, brake: true, writing: ->(&write) { write.call })
     @provider = provider
     @levels = levels
     @fields = catalogue.index_by(&:id)
@@ -81,6 +83,7 @@ class Hris::LevelMirror
     @today = today
     @cause_id = cause_id
     @brake = brake
+    @writing = writing
     @units = {}
   end
 
@@ -158,7 +161,8 @@ class Hris::LevelMirror
       else
         unit_id = SecureRandom.uuid_v7
         placed, in_structure = outside_structures(unit_id, name, parent)
-        units[ref] = create(level_plan, unit_id, ref, name, placed)
+        created = create(level_plan, unit_id, ref, name, placed)
+        units[ref] = created if created
       end
       @result[:units_in_structures] << in_structure if in_structure
     rescue => e
@@ -224,8 +228,11 @@ class Hris::LevelMirror
       parent = nil
       @result[:split_units] << { unit_id:, name: }
     end
-    structure.create_unit(unit_id, name, level_id: level_plan.level.id, parent_id: parent, provider: @provider,
-                          external_ref: ref, effective_on: @today)
+    return unless written do
+      structure.create_unit(unit_id, name, level_id: level_plan.level.id, parent_id: parent, provider: @provider,
+                            external_ref: ref, effective_on: @today)
+    end
+
     @parent_ids[unit_id] = parent
     counted
     OrgUnit.find(unit_id)
@@ -234,8 +241,7 @@ class Hris::LevelMirror
   def rename(unit, name)
     return if unit.name == name
 
-    structure.rename_unit(unit.id, name, provider: @provider, effective_on: @today)
-    counted
+    written { structure.rename_unit(unit.id, name, provider: @provider, effective_on: @today) } and counted
   end
 
   def reparent(unit, parent)
@@ -249,7 +255,8 @@ class Hris::LevelMirror
     elsif parent == unit.parent_id
       proposal&.destroy!
     elsif proposal&.parent_id == parent
-      structure.move_unit(unit.id, parent, provider: @provider, effective_on: @today)
+      return unless written { structure.move_unit(unit.id, parent, provider: @provider, effective_on: @today) }
+
       @parent_ids[unit.id] = parent
       proposal.destroy!
       counted
@@ -306,11 +313,14 @@ class Hris::LevelMirror
   def write_membership(change)
     people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: cause_id)
     person_id = change[:person].id
-    case change[:action]
-    when :set then people.set_membership(person_id, change[:to], provider: @provider, effective_on: @today)
-    when :move then people.move_membership(person_id, change[:from], change[:to], effective_on: @today)
-    when :end then people.end_membership(person_id, change[:from], provider: @provider, effective_on: @today)
+    return false unless written do
+      case change[:action]
+      when :set then people.set_membership(person_id, change[:to], provider: @provider, effective_on: @today)
+      when :move then people.move_membership(person_id, change[:from], change[:to], effective_on: @today)
+      when :end then people.end_membership(person_id, change[:from], provider: @provider, effective_on: @today)
+      end
     end
+
     counted
     true
   rescue => e
@@ -333,8 +343,7 @@ class Hris::LevelMirror
     return if braked?(retiring.size, live, "mirrored units would retire", "no unit was retired")
 
     retiring.each do |unit|
-      structure.retire_unit(unit.id, provider: @provider, effective_on: @today)
-      counted
+      written { structure.retire_unit(unit.id, provider: @provider, effective_on: @today) } and counted
     rescue => e
       report(e, unit_id: unit.id)
       @result[:errors] << { unit_id: unit.id, error: e.message }
@@ -373,4 +382,7 @@ class Hris::LevelMirror
   def cause_id = @cause_id || SecureRandom.uuid_v7
 
   def counted = @result[:org_graph_events] += 1
+
+  # @return [Boolean] false when the sync skipped the write
+  def written(&write) = !@writing.call { write.call; true }.nil?
 end
