@@ -27,9 +27,8 @@ class AllowLeavingUnwrittenHrisSyncIssuesTest < ActiveSupport::TestCase
         HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ person.id ], as_seen: HrisSyncIssue.leavings_held_seen)
       end
     end
-    ActsAsTenant.with_tenant(@tenant) do
-      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 6, inactive: 0, employed: 10, people_digest: "d")
-    end
+    HrisSyncIssue.create!(tenant: @tenant, kind: "leavings_held", provider: "hibob", first_seen_on: Date.current, last_seen_on: Date.current,
+                          counts: { "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 })
     record.()
 
     migrate(:down)
