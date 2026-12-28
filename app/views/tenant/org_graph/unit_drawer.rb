@@ -131,11 +131,12 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
     end
   end
 
-  # Loads again when the date changes, as a past date can offer more parents.
-  # Its form still moves the whole page.
+  # Loads again when the date changes, as a past date can offer more parents,
+  # for a viewer who may move the unit on some day. Its form still moves the whole page.
   def move_frame
-    turbo_frame_tag(MOVE_FRAME_ID, target: "_top", data: { effective_date_target: "frame", url: edit_tenant_org_unit_path(@unit, **compared) }) do
-      @rights.rename? && @rights.move?(@effective_on) ? move_form : fact("Parent", parent_name)
+    reload = { effective_date_target: "frame", url: edit_tenant_org_unit_path(@unit, **compared) } if @rights.rename?
+    turbo_frame_tag(MOVE_FRAME_ID, target: "_top", data: reload || {}) do
+      @rights.move?(@effective_on) ? move_form : fact("Parent", parent_name)
     end
   end
 
@@ -175,7 +176,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
     parents = @rights.dated_parent_choices(@effective_on)
     return if parents.empty?
 
-    optgroup(label: "On #{@effective_on}, into a structure since withdrawn") do
+    optgroup(label: "On #{Date.iso8601(@effective_on).strftime('%-d %b %Y')}, into a structure since withdrawn") do
       parents.each { |unit| unit_option(unit, selected: unit.id == chosen) }
     end
   end

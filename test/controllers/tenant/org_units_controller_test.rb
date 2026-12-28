@@ -181,6 +181,14 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
     context "when the drawer's date changes (#1165)" do
       setup { @frame = { "Turbo-Frame" => Views::Tenant::OrgGraph::UnitDrawer::MOVE_FRAME_ID } }
 
+      should "reload the parent for a viewer who may move the unit (#1174)" do
+        get edit_tenant_org_unit_path(@org[:platform])
+
+        frame = drawer.at_css("turbo-frame##{@frame['Turbo-Frame']}")
+        assert_equal "frame", frame["data-effective-date-target"]
+        assert_equal edit_tenant_org_unit_path(@org[:platform]), frame["data-url"]
+      end
+
       should "answer for a unit whose parent can't change here with its parent, read-only" do
         ActsAsTenant.with_tenant(@tenant) do
           OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
@@ -567,6 +575,14 @@ class Tenant::OrgUnitsControllerTest < ActionDispatch::IntegrationTest
         @org[:dot].update!(manager:)
       end
       sign_in @manager_user
+    end
+
+    should "not reload the parent, shown read-only, when the drawer's date changes (#1174)" do
+      get edit_tenant_org_unit_path(@org[:platform])
+
+      frame = drawer.at_css("turbo-frame##{Views::Tenant::OrgGraph::UnitDrawer::MOVE_FRAME_ID}")
+      assert_includes frame.text, "Parent"
+      assert_nil frame["data-effective-date-target"]
     end
 
     should "open any unit's drawer, linking only their report and showing no allocation" do
